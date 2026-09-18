@@ -1,13 +1,13 @@
 import {
   Bell,
   CreditCard,
-  Heart,
   LifeBuoy,
   LogOut,
   MessageSquare,
   RotateCcw,
   Settings,
   Shield,
+  Sofa,
   Store,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -15,15 +15,14 @@ import { Link, useNavigate } from 'react-router';
 import { useLogout, useMe } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
 import { Alert } from '../components/ui/Alert';
+import { BrandMark } from '../components/ui/BrandMark';
 import { Button } from '../components/ui/Button';
-import { Card, SectionLabel } from '../components/ui/Card';
 import { ListGroup, ListRow } from '../components/ui/ListRow';
 import { ONBOARDING_DISMISSED_KEY } from '../rooms/RoomsOnboarding';
 
 /**
- * Screen 18 — Profile [FR-ACC-11]. Every entry leads to a working destination or is absent
- * (NFR-USE-08): favourites, reviews and notifications are Second Increment, so they are not rendered yet.
- * Guests see sign-in and support entries only.
+ * Screen 18 — Profile [FR-ACC-04/06/09 · FR-SUB-15]. Every entry leads to a working destination or
+ * is absent (NFR-USE-08). Guests see the sign-in card only.
  */
 export function ProfilePage() {
   const { t } = useTranslation();
@@ -34,30 +33,31 @@ export function ProfilePage() {
 
   if (!principal) {
     return (
-      <div className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('nav.profile')}</h1>
-        <Card className="p-4">
-          <p className="text-ink-700">{t('auth.signInHint')}</p>
-          <div className="mt-4 flex gap-3">
-            <Link
-              to="/login"
-              state={{ returnTo: '/profile' }}
-              className="flex h-11 flex-1 items-center justify-center rounded-xl bg-ink-950 font-semibold text-ink-50"
-            >
-              {t('auth.signIn')}
-            </Link>
-            <Link
-              to="/register"
-              className="flex h-11 flex-1 items-center justify-center rounded-xl border border-ink-300 font-semibold"
-            >
-              {t('auth.register')}
-            </Link>
-          </div>
-        </Card>
-        <SectionLabel>{t('profile.support')}</SectionLabel>
-        <ListGroup>
-          <ListRow icon={<LifeBuoy className="size-4" />} title={t('profile.help')} to="/support" />
-        </ListGroup>
+      <div className="mx-auto mt-4 w-full max-w-[440px] rounded-[20px] bg-white p-5 ring-1 ring-ink-200 md:mt-16 md:p-8">
+        <BrandMark className="mb-5" />
+        <h1 className="text-xl font-semibold tracking-tight">{t('nav.profile')}</h1>
+        <p className="mt-1 text-sm text-ink-500">{t('auth.signInHint')}</p>
+        <div className="mt-5 space-y-3">
+          <Link
+            to="/login"
+            state={{ returnTo: '/profile' }}
+            className="flex h-12 w-full items-center justify-center rounded-xl bg-emerald-500 text-[15px] font-semibold text-white hover:bg-emerald-600"
+          >
+            {t('auth.signIn')}
+          </Link>
+          <Link
+            to="/register"
+            className="flex h-12 w-full items-center justify-center rounded-xl border border-ink-200 bg-ink-50 text-[15px] font-semibold hover:bg-ink-100"
+          >
+            {t('auth.register')}
+          </Link>
+        </div>
+        <Link
+          to="/support"
+          className="mt-4 inline-block text-sm text-ink-700 underline-offset-2 hover:underline"
+        >
+          {t('profile.help')}
+        </Link>
       </div>
     );
   }
@@ -67,64 +67,54 @@ export function ProfilePage() {
   const isVendor = principal.role === 'VENDOR_USER';
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center gap-4">
-        <div className="flex size-16 items-center justify-center rounded-full bg-ink-100 text-xl font-semibold text-ink-700">
+    <div className="mx-auto max-w-[400px] space-y-4 md:pt-10">
+      <div className="flex items-center gap-3">
+        <div className="flex size-10 items-center justify-center rounded-full bg-emerald-500 text-base font-semibold text-white">
           {(data?.name ?? principal.email).slice(0, 1).toUpperCase()}
         </div>
         <div className="min-w-0">
-          <h1 className="truncate text-xl font-semibold tracking-tight">{data?.name ?? '…'}</h1>
-          <p className="truncate text-sm text-ink-500">{principal.email}</p>
-          {ent && (
-            <p className="text-sm text-ink-700">
-              {ent.plan.name} ·{' '}
-              {t('profile.roomsUsed', { used: ent.rooms.used, limit: ent.rooms.limit ?? '∞' })}
-            </p>
-          )}
+          <h1 className="truncate text-[15px] font-semibold tracking-tight">{data?.name ?? '…'}</h1>
+          <p className="truncate text-xs text-ink-500">{principal.email}</p>
         </div>
       </div>
 
       {data && !data.emailVerified && <Alert tone="warning">{t('profile.verifyPending')}</Alert>}
 
-      <div className="grid grid-cols-2 gap-3">
-        <Link
-          to="/messages"
-          className="rounded-card border border-ink-200 bg-white p-4 hover:bg-ink-50"
-        >
-          <MessageSquare className="size-5 text-ink-700" aria-hidden />
-          <p className="mt-2 font-semibold">{t('nav.messages')}</p>
-        </Link>
-        <div className="rounded-card border border-ink-200 bg-white p-4 opacity-60">
-          <Bell className="size-5 text-ink-700" aria-hidden />
-          <p className="mt-2 font-semibold">{t('profile.notifications')}</p>
-          <p className="text-xs text-ink-500">{t('common.comingSoon')}</p>
-        </div>
-      </div>
-
-      <SectionLabel>{t('profile.account')}</SectionLabel>
       <ListGroup>
         <ListRow
           icon={<CreditCard className="size-4" />}
-          title={t('profile.plan')}
+          title={t('profile.planShort')}
           meta={ent?.plan.name}
           to="/plans"
         />
         <ListRow
           icon={<Settings className="size-4" />}
           title={t('profile.settings')}
-          meta={t('profile.settingsMeta')}
           to="/settings"
         />
-        <ListRow icon={<Shield className="size-4" />} title={t('profile.privacy')} to="/privacy" />
+        <ListRow
+          icon={<Shield className="size-4" />}
+          title={t('profile.privacyShort')}
+          to="/privacy"
+        />
       </ListGroup>
 
-      <SectionLabel>{t('profile.myContent')}</SectionLabel>
       <ListGroup>
         <ListRow
-          icon={<Heart className="size-4" />}
+          icon={<Sofa className="size-4" />}
           title={t('nav.rooms')}
           meta={ent ? `${ent.rooms.used}` : undefined}
           to="/rooms"
+        />
+        <ListRow
+          icon={<MessageSquare className="size-4" />}
+          title={t('nav.messages')}
+          to="/messages"
+        />
+        <ListRow
+          icon={<Bell className="size-4" />}
+          title={t('profile.notifications')}
+          to="/notifications"
         />
         <ListRow
           icon={<RotateCcw className="size-4" />}
@@ -137,20 +127,16 @@ export function ProfilePage() {
       </ListGroup>
 
       {isVendor && (
-        <>
-          <SectionLabel>{t('profile.vendorSection')}</SectionLabel>
-          <ListGroup>
-            <ListRow
-              icon={<Store className="size-4" />}
-              title={t('nav.vendorPortal')}
-              meta={data?.vendor?.status}
-              to="/vendor"
-            />
-          </ListGroup>
-        </>
+        <ListGroup>
+          <ListRow
+            icon={<Store className="size-4" />}
+            title={t('nav.vendorPortal')}
+            meta={data?.vendor ? t(`vendor.status.${data.vendor.status}`) : undefined}
+            to="/vendor"
+          />
+        </ListGroup>
       )}
 
-      <SectionLabel>{t('profile.support')}</SectionLabel>
       <ListGroup>
         <ListRow icon={<LifeBuoy className="size-4" />} title={t('profile.help')} to="/support" />
       </ListGroup>
@@ -158,6 +144,8 @@ export function ProfilePage() {
       <Button
         variant="secondary"
         block
+        size="sm"
+        className="h-10 rounded-lg"
         loading={logout.isPending}
         onClick={() => logout.mutateAsync().finally(() => navigate('/'))}
       >

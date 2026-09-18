@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -5,7 +6,7 @@ import { isApiError } from '../../api/client';
 import { useVerifyEmail } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 
-/** Landing page for the verification link in the registration e-mail (FR-ACC-01). */
+/** Screen 34 — landing page for the verification link in the registration e-mail (FR-ACC-01). */
 export function VerifyEmailPage() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
@@ -18,16 +19,29 @@ export function VerifyEmailPage() {
   }, [token]);
 
   return (
-    <div className="space-y-4 py-8 text-center">
-      <h1 className="text-2xl font-semibold tracking-tight">{t('verify.title')}</h1>
-      {verify.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
-      {verify.isSuccess && <Alert tone="success">{t('verify.success')}</Alert>}
-      {(verify.isError || !token) && (
-        <Alert tone="danger">{isApiError(verify.error) ? verify.error.message : t('verify.invalid')}</Alert>
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold tracking-tight">
+        {verify.isPending ? t('verify.verifying') : t('verify.title')}
+      </h1>
+      {verify.isPending && <p className="text-sm text-ink-500">{t('common.loading')}</p>}
+      {verify.isSuccess && (
+        <p
+          role="status"
+          className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1.5 text-sm font-medium text-emerald-600"
+        >
+          <Check className="size-4" aria-hidden /> {t('verify.success')}
+        </p>
       )}
-      <Link to="/" className="inline-block text-sm text-ink-700 underline-offset-2 hover:underline">
-        {t('nav.discover')}
-      </Link>
+      {(verify.isError || !token) && (
+        <Alert tone="danger">
+          {isApiError(verify.error) ? verify.error.message : t('verify.invalid')}
+        </Alert>
+      )}
+      <p>
+        <Link to="/" className="text-sm text-ink-700 underline-offset-2 hover:underline">
+          {t('verify.back')}
+        </Link>
+      </p>
     </div>
   );
 }

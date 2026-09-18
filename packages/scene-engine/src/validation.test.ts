@@ -43,6 +43,39 @@ const products = new Map<string, ProductDims>([
   ['table', { productId: 'table', width: 1.2, depth: 0.7, height: 0.45, anchorType: 'FLOOR' }],
   ['lamp', { productId: 'lamp', width: 0.3, depth: 0.3, height: 0.5, anchorType: 'SURFACE' }],
   ['sconce', { productId: 'sconce', width: 0.2, depth: 0.1, height: 0.3, anchorType: 'WALL' }],
+  [
+    'rug',
+    {
+      productId: 'rug',
+      width: 2,
+      depth: 1.5,
+      height: 0.015,
+      anchorType: 'FLOOR',
+      categorySlug: 'hali',
+    },
+  ],
+  [
+    'dtable',
+    {
+      productId: 'dtable',
+      width: 1.6,
+      depth: 0.9,
+      height: 0.75,
+      anchorType: 'FLOOR',
+      categorySlug: 'yemek-masasi',
+    },
+  ],
+  [
+    'chair',
+    {
+      productId: 'chair',
+      width: 0.45,
+      depth: 0.5,
+      height: 0.85,
+      anchorType: 'FLOOR',
+      categorySlug: 'sandalye',
+    },
+  ],
 ]);
 
 const item = (
@@ -152,6 +185,64 @@ describe('placement validation (FR-DSN-26)', () => {
     const codes = r.issues.map((i) => `${i.code}:${i.severity}`);
     expect(codes).toContain('DOOR_SWING:BLOCK');
     expect(codes).toContain('ITEM_OVERLAP:WARNING');
+  });
+
+  it('lets a rug lie under furniture, in a door arc and across the walkway', () => {
+    // Rug spans the whole room centre: sofa and table stand on it, it reaches into the door arc.
+    const r = validateScene(
+      room,
+      scene([
+        item('rug', 'rug', 2, 1.2),
+        item('s1', 'sofa', 1.2, 2.4),
+        item('t1', 'table', 2, 1.3),
+      ]),
+      products,
+    );
+    const codes = r.issues.map((i) => i.code);
+    expect(codes).not.toContain('ITEM_OVERLAP');
+    expect(codes).not.toContain('DOOR_SWING');
+    expect(codes).not.toContain('WALKWAY_CLEARANCE');
+    expect(r.ok).toBe(true);
+  });
+
+  it('lets a chair tuck under a table but warns when it is pushed fully under', () => {
+    // Table centred at (2, 1.8): x 1.2..2.8, z 1.35..2.25. Chair centre just outside the table edge → tucked.
+    const tucked = validateScene(
+      room,
+      scene([item('t', 'dtable', 2, 1.8), item('c', 'chair', 2, 1.15)]),
+      products,
+      { skipWalkway: true },
+    );
+    expect(tucked.issues.map((i) => i.code)).not.toContain('ITEM_OVERLAP');
+    // Chair centre inside the table top → warning, still not a block.
+    const under = validateScene(
+      room,
+      scene([item('t', 'dtable', 2, 1.8), item('c', 'chair', 2, 1.5)]),
+      products,
+      { skipWalkway: true },
+    );
+    const issue = under.issues.find((i) => i.code === 'ITEM_OVERLAP');
+    expect(issue).toMatchObject({ severity: 'WARNING', details: { kind: 'chair-under-table' } });
+    expect(under.ok).toBe(true);
+  });
+
+  it('warns when furniture stands right in front of a door, even when it swings outward', () => {
+    const out: RoomDocument = {
+      ...room,
+      openings: [{ ...room.openings[0]!, swing: 'OUTWARD_LEFT' }, room.openings[1]!],
+    };
+    // Sofa 0.35 m inside the doorway strip (door x 0.5..1.4, z 0..0.6).
+    const r = validateScene(out, scene([item('s1', 'sofa', 1.2, 0.8)]), products, {
+      skipWalkway: true,
+    });
+    const codes = r.issues.map((i) => `${i.code}:${i.severity}`);
+    expect(codes).toContain('DOOR_CLEARANCE:WARNING');
+    expect(codes).not.toContain('DOOR_SWING:BLOCK');
+    // Moved away from the door: clean.
+    const clear = validateScene(out, scene([item('s1', 'sofa', 1.2, 2.2)]), products, {
+      skipWalkway: true,
+    });
+    expect(clear.issues).toEqual([]);
   });
 
   it('warns when a wardrobe wall leaves no 0.60 m path to the window', () => {

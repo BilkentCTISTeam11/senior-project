@@ -4,7 +4,8 @@ import { type ProductDims, type ValidationResult, validateScene } from '@keyif/s
 import { type EditorProduct } from './editor.api';
 
 export type CameraMode = 'ORBIT' | 'TOP_DOWN' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN';
-export type Sheet = null | 'catalog' | 'floor' | 'wall' | 'lighting' | 'variant' | 'cost';
+export type Sheet =
+  null | 'catalog' | 'decor' | 'room' | 'floor' | 'wall' | 'lighting' | 'variant' | 'cost';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
 
@@ -66,6 +67,8 @@ interface EditorState {
   redo: () => void;
   markSaved: (version: number) => void;
   setName: (name: string) => void;
+  /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
+  setRoom: (room: RoomDocument) => void;
 }
 
 function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDims> {
@@ -77,6 +80,7 @@ function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDim
       depth: p.depth,
       height: p.height,
       anchorType: p.anchorType,
+      categorySlug: p.categorySlug,
     });
   return m;
 }
@@ -129,14 +133,19 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   addProducts: (products) =>
     set((s) => ({
-      products: { ...s.products, ...Object.fromEntries(products.map((p) => [p.id, p])) },
+      products: {
+        ...s.products,
+        ...Object.fromEntries(products.map((p) => [p.id, p])),
+      },
     })),
   select: (id) => set({ selectedId: id }),
   setCameraMode: (mode) => set({ cameraMode: mode }), // FR-DSN-17: selection and scene untouched
   setElevationWall: (wall) => set({ elevationWall: wall }),
   openSheet: (sheet) => set({ sheet }),
   requestCamera: (kind) =>
-    set((s) => ({ cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 } })),
+    set((s) => ({
+      cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 },
+    })),
   setDragging: (dragging) => {
     set({ dragging });
     // Full validation (incl. walkway) once the drag ends.
@@ -200,7 +209,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       (s) => ({
         ...s,
         items: s.items.map((i) =>
-          i.id === id ? { ...i, position, ...(wallIndex !== undefined ? { wallIndex } : {}) } : i,
+          i.id === id
+            ? {
+                ...i,
+                position,
+                ...(wallIndex !== undefined ? { wallIndex } : {}),
+              }
+            : i,
         ),
       }),
       { transient: get().dragging },
@@ -251,7 +266,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     ),
   setLighting: (preset) => get().commit((s) => ({ ...s, lighting: { ...s.lighting, preset } })),
   setFixture: (itemId) =>
-    get().commit((s) => ({ ...s, lighting: { ...s.lighting, fixtureItemId: itemId } })),
+    get().commit((s) => ({
+      ...s,
+      lighting: { ...s.lighting, fixtureItemId: itemId },
+    })),
   undo: () => {
     const { past, scene, room, products } = get();
     const prev = past[past.length - 1];
@@ -278,6 +296,11 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   markSaved: (version) => set({ version, dirty: false, lastSavedAt: Date.now() }),
   setName: (name) => set({ name, dirty: true }),
+  setRoom: (room) =>
+    set((s) => ({
+      room,
+      validation: s.scene ? validateScene(room, s.scene, dimsOf(s.products)) : s.validation,
+    })),
 }));
 
 function normalizeAngle(a: number): number {

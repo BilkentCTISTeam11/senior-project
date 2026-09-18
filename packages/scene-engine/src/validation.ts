@@ -19,7 +19,7 @@ import {
   placedItemRotationY,
   type Footprint,
 } from './geometry';
-import { ensureCounterClockwise, wallsOf } from './polygon';
+import { ensureCounterClockwise, pointInPolygon, wallsOf } from './polygon';
 import { walkwayClearance } from './walkway';
 
 /** What the engine needs to know about a product; comes from the catalog, never from the client scene. */
@@ -29,6 +29,32 @@ export interface ProductDims {
   depth: number;
   height: number;
   anchorType: AnchorType;
+  /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
+  categorySlug?: string;
+}
+
+/**
+ * How an item behaves in overlap checks:
+ * - rug: flat, anything may stand on it, never blocks a door or a walkway;
+ * - table: has an open underside, chairs may tuck under it;
+ * - chair: may sit partly under a table;
+ * - solid: everything else.
+ */
+export type ProductKind = 'rug' | 'table' | 'chair' | 'solid';
+
+const RUG_CATEGORIES = new Set(['hali', 'kilim', 'paspas']);
+const TABLE_CATEGORIES = new Set(['yemek-masasi', 'sehpa', 'masa', 'calisma-masasi', 'yan-sehpa']);
+const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
+/** Floor items this thin are treated as rugs even without a category. */
+const RUG_MAX_HEIGHT = 0.03;
+
+export function productKind(dims: ProductDims): ProductKind {
+  const slug = dims.categorySlug ?? '';
+  if (RUG_CATEGORIES.has(slug) || (dims.anchorType === 'FLOOR' && dims.height <= RUG_MAX_HEIGHT))
+    return 'rug';
+  if (TABLE_CATEGORIES.has(slug)) return 'table';
+  if (CHAIR_CATEGORIES.has(slug)) return 'chair';
+  return 'solid';
 }
 
 export type Severity = 'BLOCK' | 'WARNING';
@@ -37,6 +63,7 @@ export type IssueCode =
   | 'ROOM_BOUNDARY'
   | 'ANCHOR_SURFACE'
   | 'DOOR_SWING'
+  | 'DOOR_CLEARANCE'
   | 'WALKWAY_CLEARANCE'
   | 'ITEM_OVERLAP'
   | 'CAPTURED_OVERLAP'
@@ -49,6 +76,8 @@ export interface PlacementIssue {
   /** Placed item id(s) involved. */
   itemIds: string[];
   message: string;
+  /** Extra facts for localised messages (counts, widths, sub-kind). */
+  details?: Record<string, string | number>;
 }
 
 export interface ItemClearance {
@@ -155,6 +184,11 @@ export function validateScene(
     .filter((o) => o.type === 'DOOR')
     .map((o) => ({ id: o.id, poly: doorSwingPolygon(polygon, o) }))
     .filter((d): d is { id: string; poly: Vec2[] } => d.poly !== null);
+  // The strip just inside every door (any swing direction): keep it free so the door stays usable.
+  const doorFronts = room.openings
+    .filter((o) => o.type === 'DOOR')
+    .map((o) => ({ id: o.id, poly: doorFrontPolygon(polygon, o, opt.walkwayWidth) }))
+    .filter((d): d is { id: string; poly: Vec2[] } => d.poly !== null);
 
   for (const p of placed) {
     // Anchor surface (FR-DSN-04): the stored anchor must match the product's anchor type; SURFACE needs a host.
@@ -226,8 +260,9 @@ export function validateScene(
       }
     }
 
-    // Door swing (BLOCK) — floor items only; wall/ceiling items above the arc are fine.
-    if (p.anchor === 'FLOOR') {
+    // Door swing (BLOCK) — solid floor items only; a rug under the arc and wall/ceiling items above it are fine.
+    if (p.anchor === 'FLOOR' && productKind(p.dims) !== 'rug') {
+      let inArc = false;
       for (const arc of doorArcs) {
         if (convexPolygonsOverlap(p.corners, arc.poly)) {
           issues.push({
@@ -236,7 +271,23 @@ export function validateScene(
             itemIds: [p.id],
             message: 'This item blocks a door from opening.',
           });
+          inArc = true;
           break;
+        }
+      }
+      // Door front (WARNING): the walkway-wide strip inside the doorway, also for outward-opening doors.
+      if (!inArc) {
+        for (const front of doorFronts) {
+          if (convexPolygonsOverlap(p.corners, front.poly)) {
+            issues.push({
+              code: 'DOOR_CLEARANCE',
+              severity: 'WARNING',
+              itemIds: [p.id],
+              message: `This item is closer than ${opt.walkwayWidth.toFixed(2)} m to a door.`,
+              details: { width: opt.walkwayWidth },
+            });
+            break;
+          }
         }
       }
     }
@@ -248,15 +299,33 @@ export function validateScene(
     for (let j = i + 1; j < floorItems.length; j++) {
       const a = floorItems[i]!,
         b = floorItems[j]!;
-      if (convexPolygonsOverlap(a.corners, b.corners)) {
+      const ka = productKind(a.dims);
+      const kb = productKind(b.dims);
+      // Rugs lie under everything.
+      if (ka === 'rug' || kb === 'rug') continue;
+      if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
+      // A chair may tuck under a table as long as its centre (the seat) stays outside the table top.
+      if ((ka === 'table' && kb === 'chair') || (ka === 'chair' && kb === 'table')) {
+        const chair = ka === 'chair' ? a : b;
+        const table = ka === 'table' ? a : b;
+        if (!pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners)) continue;
         issues.push({
           code: 'ITEM_OVERLAP',
           severity: 'WARNING',
-          itemIds: [a.id, b.id],
-          message: 'Two items overlap.',
+          itemIds: [chair.id, table.id],
+          message: 'The chair is pushed too far under the table.',
+          details: { kind: 'chair-under-table' },
         });
+        continue;
       }
+      issues.push({
+        code: 'ITEM_OVERLAP',
+        severity: 'WARNING',
+        itemIds: [a.id, b.id],
+        message: 'Two items overlap.',
+      });
     }
+    if (productKind(floorItems[i]!.dims) === 'rug') continue;
     for (const c of captured) {
       if (convexPolygonsOverlap(floorItems[i]!.corners, c.corners)) {
         issues.push({
@@ -297,7 +366,10 @@ export function validateScene(
 
   // Walkway (WARNING): a continuous path ≥ walkwayWidth from the entrance door to every other opening.
   if (!opt.skipWalkway) {
-    const obstacles = [...floorItems.map((p) => p.corners), ...captured.map((c) => c.corners)];
+    const obstacles = [
+      ...floorItems.filter((p) => productKind(p.dims) !== 'rug').map((p) => p.corners),
+      ...captured.map((c) => c.corners),
+    ];
     const blocked = walkwayClearance(polygon, room.openings, obstacles, opt.walkwayWidth);
     if (blocked.length > 0) {
       issues.push({
@@ -305,11 +377,34 @@ export function validateScene(
         severity: 'WARNING',
         itemIds: [],
         message: `The path from the entrance to ${blocked.length === 1 ? 'an opening' : `${blocked.length} openings`} is narrower than ${opt.walkwayWidth.toFixed(2)} m.`,
+        details: { count: blocked.length, width: opt.walkwayWidth },
       });
     }
   }
 
   return { ok: !issues.some((i) => i.severity === 'BLOCK'), issues, clearances };
+}
+
+/** Rectangle just inside a doorway: door width along the wall × `depth` into the room. */
+function doorFrontPolygon(
+  polygon: readonly Vec2[],
+  opening: { wallIndex: number; offset: number; width: number },
+  depth: number,
+): Vec2[] | null {
+  const wall = wallsOf(polygon)[opening.wallIndex];
+  if (!wall) return null;
+  const a: Vec2 = [
+    wall.start[0] + wall.dir[0] * opening.offset,
+    wall.start[1] + wall.dir[1] * opening.offset,
+  ];
+  const b: Vec2 = [a[0] + wall.dir[0] * opening.width, a[1] + wall.dir[1] * opening.width];
+  const n = wall.inwardNormal;
+  return [
+    a,
+    b,
+    [b[0] + n[0] * depth, b[1] + n[1] * depth],
+    [a[0] + n[0] * depth, a[1] + n[1] * depth],
+  ];
 }
 
 function signedDistanceToWall(x: number, z: number, start: Vec2, inward: Vec2): number {

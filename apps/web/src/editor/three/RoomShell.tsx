@@ -1,8 +1,18 @@
-import { useMemo } from 'react';
-import { BufferAttribute, BufferGeometry, DoubleSide } from 'three';
+import { useFrame, useThree } from '@react-three/fiber';
+import { useMemo, useRef } from 'react';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  DoubleSide,
+  type Group,
+  MathUtils,
+  type Material,
+  type Mesh,
+} from 'three';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { doorSwingPolygon, extrudeRoom, type MeshData, wallsOf } from '@keyif/scene-engine';
 import { materialByKey } from '../materials';
+import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
 
 function toGeometry(m: MeshData): BufferGeometry {
@@ -14,49 +24,152 @@ function toGeometry(m: MeshData): BufferGeometry {
   return g;
 }
 
+/** A wall whose outside faces the camera would hide the interior: fade it out (dot < this threshold). */
+const HIDE_THRESHOLD = -0.12;
+const FADE_SPEED = 10; // per second
+
 /**
- * Floor, walls and (optionally) ceiling from the frozen room document (FR-DSN-01).
- * Walls facing the camera are hidden in orbit/dollhouse modes so the interior stays visible.
+ * Floor, walls and openings from the frozen room document (FR-DSN-01).
+ * Walls are hidden by camera *direction*, re-evaluated every frame while orbiting: whichever wall
+ * the user turns the camera behind fades out (IKEA-Kreativ style), the others fade back in.
  */
-export function RoomShell({ room, scene, hideWalls }: { room: RoomDocument; scene: SceneDocument; hideWalls: Set<number> }) {
+export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const geometry = useMemo(() => extrudeRoom(room), [room]);
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
-  const wallGeos = useMemo(() => geometry.walls.map((w) => ({ index: w.wallIndex, geo: toGeometry(w) })), [geometry]);
+  const wallGeos = useMemo(
+    () => geometry.walls.map((w) => ({ index: w.wallIndex, geo: toGeometry(w) })),
+    [geometry],
+  );
+  const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const floor = materialByKey(scene.floor.key);
-  const openings = useMemo(() => wallsOf(room.floorPolygon), [room]);
+  const floorMaps = useMemo(() => surfaceMaps(scene.floor.key), [scene.floor.key]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
+  const elevationWall = useEditorStore((s) => s.elevationWall);
   const select = useEditorStore((s) => s.select);
+  const { camera } = useThree();
+
+  // One group per wall (wall mesh + its door/window overlays) so they fade together.
+  const groups = useRef<(Group | null)[]>([]);
+  const alphas = useRef<number[]>([]);
+
+  useFrame((_, delta) => {
+    const base = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
+    const cam = camera.position;
+    for (const w of walls) {
+      let target = base;
+      if (cameraMode === 'ELEVATION') target = w.index === elevationWall ? base : 0;
+      else if (cameraMode !== 'TOP_DOWN') {
+        const mx = (w.start[0] + w.end[0]) / 2;
+        const mz = (w.start[1] + w.end[1]) / 2;
+        const dx = cam.x - mx;
+        const dz = cam.z - mz;
+        const len = Math.hypot(dx, dz) || 1;
+        const facing = (dx / len) * w.inwardNormal[0] + (dz / len) * w.inwardNormal[1];
+        if (facing < HIDE_THRESHOLD) target = 0;
+      }
+      const current = alphas.current[w.index] ?? base;
+      const next = MathUtils.damp(current, target, FADE_SPEED, delta);
+      if (Math.abs(next - current) < 1e-4 && current === target) continue;
+      alphas.current[w.index] = Math.abs(next - target) < 0.005 ? target : next;
+      const g = groups.current[w.index];
+      if (!g) continue;
+      const a = alphas.current[w.index]!;
+      g.visible = a > 0.02;
+      g.traverse((o) => {
+        const mesh = o as Mesh;
+        if (!mesh.isMesh) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats as (Material & { opacity: number; userData: { base?: number } })[]) {
+          const own = m.userData.base ?? 1;
+          m.transparent = true;
+          m.opacity = own * a;
+          m.depthWrite = a > 0.5;
+        }
+      });
+    }
+  });
 
   return (
     <group>
-      <mesh geometry={floorGeo} receiveShadow onPointerDown={(e) => { if (e.button === 0 && !e.altKey) select(null); }}>
-        <meshStandardMaterial color={floor.color} roughness={floor.roughness} metalness={floor.metalness ?? 0} />
+      <mesh
+        geometry={floorGeo}
+        receiveShadow
+        onPointerDown={(e) => {
+          if (e.button === 0 && !e.altKey) select(null);
+        }}
+      >
+        <meshStandardMaterial
+          map={floorMaps.map}
+          map-repeat={[floorMaps.repeat, floorMaps.repeat]}
+          bumpMap={floorMaps.bumpMap}
+          bumpMap-repeat={[floorMaps.repeat, floorMaps.repeat]}
+          bumpScale={floorMaps.bumpScale}
+          roughness={floor.roughness}
+          metalness={floor.metalness ?? 0}
+        />
       </mesh>
       {wallGeos.map(({ index, geo }) => {
-        const key = scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
+        const key =
+          scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
         const mat = materialByKey(key);
-        const hidden = hideWalls.has(index);
+        const maps = surfaceMaps(key);
+        const wall = walls[index];
         return (
-          <mesh key={index} geometry={geo} visible={!hidden} receiveShadow>
-            <meshStandardMaterial color={mat.color} roughness={mat.roughness} side={DoubleSide} transparent={cameraMode === 'DOLLHOUSE'} opacity={cameraMode === 'DOLLHOUSE' ? 0.85 : 1} />
-          </mesh>
-        );
-      })}
-      {/* Openings drawn as overlays: door leaf + swing arc on the floor, window as a lighter panel. */}
-      {room.openings.map((o) => {
-        const wall = openings[o.wallIndex];
-        if (!wall) return null;
-        const cx = wall.start[0] + wall.dir[0] * (o.offset + o.width / 2) + wall.inwardNormal[0] * 0.012;
-        const cz = wall.start[1] + wall.dir[1] * (o.offset + o.width / 2) + wall.inwardNormal[1] * 0.012;
-        const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
-        const arc = o.type === 'DOOR' ? doorSwingPolygon(room.floorPolygon, o) : null;
-        return (
-          <group key={o.id}>
-            <mesh position={[cx, o.sillHeight + o.height / 2, cz]} rotation={[0, angle, 0]}>
-              <planeGeometry args={[o.width, o.height]} />
-              <meshStandardMaterial color={o.type === 'WINDOW' ? '#cfe3f5' : '#c9b79c'} roughness={0.5} side={DoubleSide} transparent opacity={o.type === 'WINDOW' ? 0.8 : 1} />
+          <group
+            key={index}
+            ref={(el) => {
+              groups.current[index] = el;
+            }}
+          >
+            <mesh geometry={geo} receiveShadow>
+              <meshStandardMaterial
+                map={maps.map}
+                map-repeat={[maps.repeat, maps.repeat]}
+                bumpMap={maps.bumpMap}
+                bumpMap-repeat={[maps.repeat, maps.repeat]}
+                bumpScale={maps.bumpScale}
+                roughness={mat.roughness}
+                side={DoubleSide}
+                transparent
+                userData={{ base: 1 }}
+              />
             </mesh>
-            {arc && <ArcOverlay points={arc} />}
+            {/* Openings drawn as overlays on their wall: door leaf + swing arc on the floor, window as a lighter panel. */}
+            {wall &&
+              room.openings
+                .filter((o) => o.wallIndex === index)
+                .map((o) => {
+                  const cx =
+                    wall.start[0] +
+                    wall.dir[0] * (o.offset + o.width / 2) +
+                    wall.inwardNormal[0] * 0.012;
+                  const cz =
+                    wall.start[1] +
+                    wall.dir[1] * (o.offset + o.width / 2) +
+                    wall.inwardNormal[1] * 0.012;
+                  const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
+                  const arc = o.type === 'DOOR' ? doorSwingPolygon(room.floorPolygon, o) : null;
+                  const base = o.type === 'WINDOW' ? 0.8 : 1;
+                  return (
+                    <group key={o.id}>
+                      <mesh
+                        position={[cx, o.sillHeight + o.height / 2, cz]}
+                        rotation={[0, angle, 0]}
+                      >
+                        <planeGeometry args={[o.width, o.height]} />
+                        <meshStandardMaterial
+                          color={o.type === 'WINDOW' ? '#cfe3f5' : '#c9b79c'}
+                          roughness={0.5}
+                          side={DoubleSide}
+                          transparent
+                          opacity={base}
+                          userData={{ base }}
+                        />
+                      </mesh>
+                      {arc && <ArcOverlay points={arc} />}
+                    </group>
+                  );
+                })}
           </group>
         );
       })}
@@ -70,7 +183,17 @@ function ArcOverlay({ points }: { points: [number, number][] }) {
     const pos: number[] = [];
     // Fan triangles from the hinge.
     for (let i = 1; i < points.length - 1; i++) {
-      pos.push(points[0]![0], 0.004, points[0]![1], points[i]![0], 0.004, points[i]![1], points[i + 1]![0], 0.004, points[i + 1]![1]);
+      pos.push(
+        points[0]![0],
+        0.004,
+        points[0]![1],
+        points[i]![0],
+        0.004,
+        points[i]![1],
+        points[i + 1]![0],
+        0.004,
+        points[i + 1]![1],
+      );
     }
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
     g.computeVertexNormals();
@@ -78,7 +201,14 @@ function ArcOverlay({ points }: { points: [number, number][] }) {
   }, [points]);
   return (
     <mesh geometry={geo}>
-      <meshBasicMaterial color="#c9643a" transparent opacity={0.18} side={DoubleSide} depthWrite={false} />
+      <meshBasicMaterial
+        color="#c9643a"
+        transparent
+        opacity={0.18}
+        side={DoubleSide}
+        depthWrite={false}
+        userData={{ base: 0.18 }}
+      />
     </mesh>
   );
 }

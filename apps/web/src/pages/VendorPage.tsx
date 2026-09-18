@@ -12,7 +12,8 @@ export function VendorPage() {
   const { slug } = useParams();
   const vendor = useVendor(slug);
   if (vendor.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
-  if (vendor.isError || !vendor.data) return <p className="text-danger-600">{t('catalog.notFound')}</p>;
+  if (vendor.isError || !vendor.data)
+    return <p className="text-danger-600">{t('catalog.notFound')}</p>;
   const v = vendor.data;
   return (
     <section className="space-y-5">
@@ -25,7 +26,12 @@ export function VendorPage() {
         )}
         <span>{t('vendorPublic.listings', { count: v.productCount })}</span>
         {v.websiteUrl && (
-          <a href={v.websiteUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent-600 hover:underline">
+          <a
+            href={v.websiteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-emerald-600 hover:underline"
+          >
             <ExternalLink className="size-4" aria-hidden /> {t('catalog.vendorSite')}
           </a>
         )}
@@ -43,7 +49,10 @@ export function VendorPage() {
                 {l.city}
               </p>
               {l.latitude !== null && (
-                <Link to={`/map?vendor=${v.slug}`} className="text-sm text-accent-600 hover:underline">
+                <Link
+                  to={`/map?vendor=${v.slug}`}
+                  className="text-sm text-emerald-600 hover:underline"
+                >
                   {t('map.showOnMap')}
                 </Link>
               )}
@@ -53,7 +62,11 @@ export function VendorPage() {
       </div>
 
       <h2 className="font-semibold">{t('vendorPublic.products')}</h2>
-      {v.products.length === 0 ? <p className="text-ink-500">{t('catalog.empty')}</p> : <ProductGrid products={v.products} />}
+      {v.products.length === 0 ? (
+        <p className="text-ink-500">{t('catalog.empty')}</p>
+      ) : (
+        <ProductGrid products={v.products} />
+      )}
     </section>
   );
 }

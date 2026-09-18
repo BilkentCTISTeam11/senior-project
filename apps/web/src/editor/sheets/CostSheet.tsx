@@ -15,13 +15,24 @@ export function useCostSummary() {
     if (!scene) return null;
     const priced = new Map<string, PricedProduct>();
     for (const p of Object.values(products)) {
-      priced.set(p.id, { productId: p.id, name: p.name, price: p.price, currency: p.currency, vendor: p.vendor, variants: p.variants.map((v) => ({ id: v.id, name: v.name, priceDelta: v.priceDelta })) });
+      priced.set(p.id, {
+        productId: p.id,
+        name: p.name,
+        price: p.price,
+        currency: p.currency,
+        vendor: p.vendor,
+        variants: p.variants.map((v) => ({
+          id: v.id,
+          name: v.name,
+          priceDelta: v.priceDelta,
+        })),
+      });
     }
     return summarizeCost(scene, priced);
   }, [scene, products]);
 }
 
-/** Screen 13 — Cost summary [FR-DSN-15/16 · FR-SCAN-10 · NFR-LEG-05]. */
+/** Screen 13 — Cost summary panel [FR-DSN-15/16 · FR-SCAN-10 · NFR-LEG-05]: one group per vendor, grand total, "Satıcılara sor". */
 export function CostSheet({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const cost = useCostSummary();
@@ -32,44 +43,70 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   if (!cost) return null;
   return (
     <Sheet title={t('editor.costTitle')} onClose={onClose}>
-      {cost.vendors.length === 0 && <p className="text-ink-500">{t('editor.costEmpty')}</p>}
-      {cost.vendors.map((v) => (
-        <section key={v.vendorId} className="mb-4">
-          <h3 className="mb-2 text-sm font-semibold">
-            <Link to={`/v/${v.vendorSlug}`} className="hover:underline">{v.companyName}</Link>
-          </h3>
-          <div className="space-y-2">
-            {cost.lines.filter((l) => l.vendorId === v.vendorId).map((l) => {
-              const p = products[l.productId];
-              return (
-                <Link key={l.itemId} to={p ? `/p/${p.slug}` : '#'} className="flex items-center gap-3 rounded-card border border-ink-200 bg-white p-3">
-                  <div className="size-12 shrink-0 overflow-hidden rounded-lg bg-ink-100">{p?.thumbnailUrl && <img src={p.thumbnailUrl} alt="" className="size-full object-cover" />}</div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {l.name}
-                      {l.variantName && <span className="text-ink-500"> · {l.variantName}</span>}
-                    </p>
-                    <p className="text-sm text-ink-700">{formatPrice(l.unitPrice, cost.currency)}</p>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-          <p className="mt-2 text-right text-sm">
-            {t('editor.subtotal')} <strong>{formatPrice(v.subtotal, cost.currency)}</strong>
-          </p>
-        </section>
-      ))}
-      <p className="mt-6 text-right text-lg font-semibold">
-        {t('editor.grandTotal')} {formatPrice(cost.total, cost.currency)}
-      </p>
-      {cost.unpriced.length > 0 && <p className="mt-1 text-xs text-warning-600">{t('editor.unpriced', { count: cost.unpriced.length })}</p>}
-      <p className="mt-3 text-xs text-ink-500">{t('editor.capturedNotPriced')}</p>
-      <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
-      <Button block className="mt-4" disabled={cost.vendors.length === 0 || dirty} onClick={() => navigate(`/messages/new?design=${designId}`)}>
+      {cost.vendors.length === 0 && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
+      <div className="space-y-3">
+        {cost.vendors.map((v) => (
+          <section key={v.vendorId} className="rounded-xl bg-white p-3.5 ring-1 ring-ink-200">
+            <h3 className="mb-2 text-sm font-semibold">
+              <Link to={`/v/${v.vendorSlug}`} className="hover:underline">
+                {v.companyName}
+              </Link>
+            </h3>
+            <ul className="space-y-1.5">
+              {cost.lines
+                .filter((l) => l.vendorId === v.vendorId)
+                .map((l) => {
+                  const p = products[l.productId];
+                  return (
+                    <li key={l.itemId} className="flex items-center gap-3 text-[13px]">
+                      <div className="size-9 shrink-0 overflow-hidden rounded-md bg-ink-100">
+                        {p?.thumbnailUrl && (
+                          <img src={p.thumbnailUrl} alt="" className="size-full object-cover" />
+                        )}
+                      </div>
+                      <Link
+                        to={p ? `/p/${p.slug}` : '#'}
+                        className="min-w-0 flex-1 truncate text-ink-700 hover:underline"
+                      >
+                        {l.name}
+                        {l.variantName && <span className="text-ink-500"> · {l.variantName}</span>}
+                      </Link>
+                      <span className="shrink-0 font-medium">
+                        {formatPrice(l.unitPrice, cost.currency)}
+                      </span>
+                    </li>
+                  );
+                })}
+            </ul>
+            <p className="mt-2 text-right text-xs text-ink-500">
+              {t('editor.subtotal')}{' '}
+              <strong className="text-ink-950">{formatPrice(v.subtotal, cost.currency)}</strong>
+            </p>
+          </section>
+        ))}
+      </div>
+      <div className="mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3">
+        <p className="flex-1 text-[15px] font-semibold">{t('editor.grandTotal')}</p>
+        <p className="text-base font-semibold text-emerald-600">
+          {formatPrice(cost.total, cost.currency)}
+        </p>
+      </div>
+      {cost.unpriced.length > 0 && (
+        <p className="mt-1 text-xs text-warning-600">
+          {t('editor.unpriced', { count: cost.unpriced.length })}
+        </p>
+      )}
+      <Button
+        block
+        className="mt-4 rounded-[10px]"
+        disabled={cost.vendors.length === 0 || dirty}
+        onClick={() => navigate(`/messages/new?design=${designId}`)}
+      >
         {t('editor.askVendors')}
       </Button>
-      {dirty && <p className="mt-1 text-center text-xs text-ink-500">{t('editor.saveFirst')}</p>}
+      {dirty && <p className="mt-1.5 text-center text-xs text-ink-500">{t('editor.saveFirst')}</p>}
+      <p className="mt-3 text-xs text-ink-500">{t('editor.capturedNotPriced')}</p>
+      <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
     </Sheet>
   );
 }

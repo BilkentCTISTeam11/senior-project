@@ -6,57 +6,78 @@ import { formatPrice, type ProductCard as ProductCardData } from '../../catalog/
 import { cn } from '../../lib/cn';
 
 /**
- * Figma symbol "ProductCard" (165×224 @390): image, dot indicator, name, vendor, price + [3D] badge.
+ * Figma "ProductCard" (Web Screens 03/04): flat card — rounded image, name, vendor, price, [3D] badge.
  * Swiping between photographs in-card (FR-CAT-12) is Second Increment; v1 cycles on dot tap.
  */
-export function ProductCardView({ product, className }: { product: ProductCardData; className?: string }) {
+export function ProductCardView({
+  product,
+  className,
+}: {
+  product: ProductCardData;
+  className?: string;
+}) {
   const { t } = useTranslation();
   const [index, setIndex] = useState(0);
   const image = product.images[index] ?? product.images[0];
   return (
-    <Link
-      to={`/p/${product.slug}`}
-      className={cn('group flex flex-col overflow-hidden rounded-card border border-ink-200 bg-white', className)}
-    >
-      <div className="relative aspect-[4/3] bg-ink-100">
+    <Link to={`/p/${product.slug}`} className={cn('group flex flex-col', className)}>
+      <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-ink-100">
         {image ? (
-          <img src={image.url} alt={product.name} loading="lazy" className="size-full object-cover" />
+          <img
+            src={image.url}
+            alt={product.name}
+            loading="lazy"
+            className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
         ) : (
-          <div className="flex size-full items-center justify-center text-xs text-ink-500">{t('catalog.noPhoto')}</div>
+          <div className="flex size-full items-center justify-center text-xs text-ink-500">
+            {t('catalog.noPhoto')}
+          </div>
         )}
         {product.has3d && (
           <span className="absolute right-2 top-2 flex items-center gap-1 rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[11px] font-semibold text-ink-50">
             <Box className="size-3" aria-hidden /> 3D
           </span>
         )}
+        {product.images.length > 1 && (
+          <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1" aria-hidden>
+            {product.images.slice(0, 5).map((_, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setIndex(i);
+                }}
+                className={cn('size-1.5 rounded-full', i === index ? 'bg-ink-950' : 'bg-white/80')}
+              />
+            ))}
+          </div>
+        )}
       </div>
-      {product.images.length > 1 && (
-        <div className="flex justify-center gap-1 pt-2" aria-hidden>
-          {product.images.slice(0, 5).map((_, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                setIndex(i);
-              }}
-              className={cn('size-1.5 rounded-full', i === index ? 'bg-ink-950' : 'bg-ink-300')}
-            />
-          ))}
-        </div>
-      )}
-      <div className="flex flex-1 flex-col p-3">
-        <p className="line-clamp-2 text-[15px] font-medium leading-snug">{product.name}</p>
+      <div className="flex flex-1 flex-col pt-2.5">
+        <p className="line-clamp-2 text-[15px] font-semibold leading-snug">{product.name}</p>
         <p className="mt-0.5 text-xs text-ink-500">{product.vendor.companyName}</p>
-        <p className="mt-auto pt-2 text-sm font-semibold">{formatPrice(product.price, product.currency)}</p>
+        <p className="mt-1 text-sm font-semibold">{formatPrice(product.price, product.currency)}</p>
       </div>
     </Link>
   );
 }
 
-export function ProductGrid({ products, className }: { products: ProductCardData[]; className?: string }) {
+export function ProductGrid({
+  products,
+  className,
+}: {
+  products: ProductCardData[];
+  className?: string;
+}) {
   return (
-    <div className={cn('grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4', className)}>
+    <div
+      className={cn(
+        'grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5',
+        className,
+      )}
+    >
       {products.map((p) => (
         <ProductCardView key={p.id} product={p} />
       ))}

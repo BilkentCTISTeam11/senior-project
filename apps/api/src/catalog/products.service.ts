@@ -89,7 +89,9 @@ export class ProductsService {
         WHERE ${where} ORDER BY ${orderBy} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`),
       this.prisma.$queryRaw<{ count: bigint }[]>(Prisma.sql`
         SELECT count(*)::bigint AS count FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id WHERE ${where}`),
-      this.prisma.$queryRaw<{ colours: string[]; materials: string[]; styles: string[]; cities: string[] }[]>(Prisma.sql`
+      this.prisma.$queryRaw<
+        { colours: string[]; materials: string[]; styles: string[]; cities: string[] }[]
+      >(Prisma.sql`
         SELECT
           coalesce(array_agg(DISTINCT c) FILTER (WHERE c IS NOT NULL), '{}') AS colours,
           coalesce(array_agg(DISTINCT m) FILTER (WHERE m IS NOT NULL), '{}') AS materials,
@@ -154,6 +156,7 @@ export class ProductsService {
       where: { id: { in: ids } },
       include: {
         vendor: { select: { id: true, slug: true, companyName: true, status: true } },
+        category: { select: { slug: true } },
         images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
         variants: { orderBy: { sortOrder: 'asc' } },
         assets: { where: { status: 'VALIDATED' }, orderBy: { version: 'desc' } },
@@ -172,11 +175,21 @@ export class ProductsService {
         height: p.height,
         anchorType: p.anchorType,
         fixtureType: p.fixtureType,
+        categorySlug: p.category.slug,
         thumbnailUrl: p.images[0]?.url ?? null,
         available: p.status === 'ACTIVE' && !p.deletedAt && p.vendor.status === 'APPROVED',
         vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
-        variants: p.variants.map((v) => ({ id: v.id, name: v.name, type: v.type, value: v.value, priceDelta: Number(v.priceDelta), available: v.available })),
-        asset: current ? { id: current.id, version: current.version, tier: current.tier, glbUrl: current.glbUrl } : null,
+        variants: p.variants.map((v) => ({
+          id: v.id,
+          name: v.name,
+          type: v.type,
+          value: v.value,
+          priceDelta: Number(v.priceDelta),
+          available: v.available,
+        })),
+        asset: current
+          ? { id: current.id, version: current.version, tier: current.tier, glbUrl: current.glbUrl }
+          : null,
         /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
         assetVersions: p.assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl })),
       };
@@ -197,10 +210,27 @@ export class ProductsService {
             websiteUrl: true,
             averageRating: true,
             ratingCount: true,
-            locations: { select: { id: true, name: true, address: true, city: true, district: true, latitude: true, longitude: true } },
+            locations: {
+              select: {
+                id: true,
+                name: true,
+                address: true,
+                city: true,
+                district: true,
+                latitude: true,
+                longitude: true,
+              },
+            },
           },
         },
-        category: { select: { id: true, slug: true, name: true, parent: { select: { slug: true, name: true } } } },
+        category: {
+          select: {
+            id: true,
+            slug: true,
+            name: true,
+            parent: { select: { slug: true, name: true } },
+          },
+        },
         images: { orderBy: { sortOrder: 'asc' } },
         variants: { where: { available: true }, orderBy: { sortOrder: 'asc' } },
         assets: { where: { isCurrent: true, status: 'VALIDATED' }, take: 1 },
@@ -217,7 +247,9 @@ export class ProductsService {
     const otherCards = others.length ? await this.cardsByIds(others.map((o) => o.id)) : [];
 
     // FR-REC-06: log the view (member) and bump the denormalised counter; fire-and-forget.
-    void this.prisma.product.update({ where: { id: p.id }, data: { viewCount: { increment: 1 } } }).catch(() => undefined);
+    void this.prisma.product
+      .update({ where: { id: p.id }, data: { viewCount: { increment: 1 } } })
+      .catch(() => undefined);
     if (viewerUserId) {
       void this.prisma.interactionEvent
         .create({ data: { userId: viewerUserId, productId: p.id, type: InteractionType.VIEW } })

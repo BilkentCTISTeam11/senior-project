@@ -1,22 +1,34 @@
-import { ChevronLeft, Redo2, Undo2 } from 'lucide-react';
+import { AlignJustify, ArrowRight, Paintbrush, Redo2, Save, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
 import { Chip } from '../components/ui/Chip';
+import { cn } from '../lib/cn';
+import { EditorMenu } from './chrome/EditorMenu';
+import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
+import { ToolRail } from './chrome/ToolRail';
+import { ViewToggles } from './chrome/ViewToggles';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
-import { type CameraMode, useEditorStore } from './editor.store';
+import { useEditorStore } from './editor.store';
+import { issueText } from './issues';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
-import { FloorSheet, LightingSheet, VariantSheet, WallSheet } from './sheets/StyleSheets';
+import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
+const DECOR_CATEGORY = 'dekorasyon';
 
-/** Screen 10 — Design editor [FR-DSN-01…04, 10, 11, 15…18, 20, 22, 23, 25, 26 · FR-MOB-05]. */
+/**
+ * Screens 10–13 — Design editor [FR-DSN-01…04, 10, 11, 15…18, 20, 22, 23, 25, 26 · FR-MOB-05].
+ * Full-bleed viewport with floating chrome (Figma "Web Screens", IKEA-Kreativ style):
+ * top-left menu + save · top-right running total + summary · right tool rail with panels ·
+ * bottom-left view toggles · bottom-centre "Odayı özelleştir" · bottom-right undo/redo.
+ */
 export function EditorPage() {
   const { t } = useTranslation();
   const { designId } = useParams();
@@ -35,17 +47,15 @@ export function EditorPage() {
     const ids = [...new Set(design.data.scene.items.map((i) => i.productId))];
     fetchProductsBatch(ids)
       .then((products) => {
-        useEditorStore
-          .getState()
-          .load({
-            designId: design.data!.id,
-            roomId: room.data!.id,
-            name: design.data!.name,
-            version: design.data!.version,
-            room: room.data!.document,
-            scene: design.data!.scene,
-            products,
-          });
+        useEditorStore.getState().load({
+          designId: design.data!.id,
+          roomId: room.data!.id,
+          name: design.data!.name,
+          version: design.data!.version,
+          room: room.data!.document,
+          scene: design.data!.scene,
+          products,
+        });
       })
       .catch((e) => setLoadError(isApiError(e) ? e.message : t('common.error')));
   }, [design.data, room.data, loaded, t]);
@@ -93,7 +103,7 @@ export function EditorPage() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, []);
 
-  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate.
+  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Escape closes the open panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useEditorStore.getState();
@@ -113,6 +123,8 @@ export function EditorPage() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void doSave();
+      } else if (e.key === 'Escape' && s.sheet) {
+        s.openSheet(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -125,7 +137,7 @@ export function EditorPage() {
   const blocks = validation?.issues.filter((i) => i.severity === 'BLOCK') ?? [];
   const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
   const mode = store.cameraMode;
-  const canEdit = mode !== 'FLOOR_PLAN';
+  const closeSheet = () => store.openSheet(null);
 
   if (design.isError || room.isError || loadError)
     return (
@@ -135,89 +147,104 @@ export function EditorPage() {
     );
   if (!loaded) return <div className="p-6 text-ink-500">{t('common.loading')}</div>;
 
-  const modes: { key: CameraMode; label: string }[] = [
-    { key: 'ORBIT', label: t('editor.modes.orbit') },
-    { key: 'TOP_DOWN', label: t('editor.modes.topDown') },
-    { key: 'DOLLHOUSE', label: t('editor.modes.dollhouse') },
-    { key: 'ELEVATION', label: t('editor.modes.elevation') },
-  ];
+  const status = save.isPending
+    ? t('editor.saving')
+    : dirty
+      ? t('editor.unsaved')
+      : t('editor.saved', { v: store.version });
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-ink-50" data-testid="editor">
-      {/* App bar */}
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-ink-200 bg-white px-2">
-        <Link
-          to="/rooms"
-          aria-label={t('common.back')}
-          className="flex size-10 items-center justify-center rounded-full hover:bg-ink-100"
-        >
-          <ChevronLeft className="size-5" />
-        </Link>
-        <input
-          value={store.name}
-          onChange={(e) => store.setName(e.target.value)}
-          aria-label={t('editor.designName')}
-          className="min-w-0 flex-1 truncate bg-transparent text-base font-semibold focus:outline-none"
-        />
-        <span className="hidden text-xs text-ink-500 sm:inline">
-          {save.isPending
-            ? t('editor.saving')
-            : dirty
-              ? t('editor.unsaved')
-              : t('editor.saved', { v: store.version })}
-        </span>
-        <button
-          type="button"
+    <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
+      {/* Viewport fills the screen; everything else floats above it. */}
+      <div className="absolute inset-0">
+        {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
+      </div>
+
+      {/* Top-left: menu + save (Figma "TopLeft"). */}
+      <div className="absolute left-3 top-3 z-10 flex items-center gap-3 md:left-8 md:top-8">
+        <EditorMenu />
+        <FloatPill
           onClick={() => void doSave()}
           disabled={!dirty || save.isPending}
-          className="h-9 rounded-lg bg-ink-950 px-3 text-sm font-semibold text-ink-50 disabled:bg-ink-300"
+          aria-describedby="editor-save-status"
         >
+          <Save className="size-4" aria-hidden />
           {t('common.save')}
+        </FloatPill>
+        <span
+          id="editor-save-status"
+          className="hidden text-xs text-ink-500 md:inline"
+          aria-live="polite"
+        >
+          {status}
+        </span>
+      </div>
+
+      {/* Top-right: running total (FR-DSN-16 "remains visible during editing") + summary (Figma "TopRight"). */}
+      <div
+        className={cn(
+          'absolute right-3 top-3 z-10 flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-8 md:h-12 md:pl-[18px] md:pr-1.5',
+          FLOAT_SHADOW,
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => store.openSheet('cost')}
+          className="flex items-center gap-2 pr-3 text-base font-semibold md:pr-5 md:text-lg"
+          data-testid="running-total"
+          aria-label={t('editor.grandTotal')}
+        >
+          <AlignJustify className="size-4 text-ink-500" aria-hidden />
+          {cost ? formatPrice(cost.total, cost.currency) : '—'}
         </button>
-      </header>
+        <button
+          type="button"
+          onClick={() => store.openSheet('cost')}
+          className="flex h-9 items-center gap-2 rounded-full bg-ink-950 px-4 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:px-[18px]"
+        >
+          {t('editor.summary')}
+          <ArrowRight className="size-4" aria-hidden />
+        </button>
+      </div>
 
-      {saveError && (
-        <div className="px-3 pt-2">
-          <Alert tone="danger">
-            {saveError}{' '}
-            {saveError === t('editor.conflict') && (
-              <button type="button" className="underline" onClick={() => window.location.reload()}>
-                {t('editor.reload')}
-              </button>
-            )}
-          </Alert>
-        </div>
-      )}
-
-      {/* Viewport */}
-      <div className="relative min-h-0 flex-1">
-        {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
-
-        {/* Validation badges (FR-DSN-26) */}
-        {(blocks.length > 0 || warnings.length > 0) && mode !== 'FLOOR_PLAN' && (
-          <div className="pointer-events-none absolute left-3 top-3 max-w-[80%] space-y-1">
-            {blocks.slice(0, 2).map((i, k) => (
-              <p
-                key={k}
-                className="rounded-lg bg-danger-600 px-2 py-1 text-xs font-medium text-white"
-              >
-                {i.message}
-              </p>
-            ))}
-            {warnings.slice(0, 2).map((i, k) => (
-              <p
-                key={k}
-                className="rounded-lg bg-warning-600 px-2 py-1 text-xs font-medium text-white"
-              >
-                {i.message}
-              </p>
-            ))}
+      {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
+      <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
+        {saveError && (
+          <div className="pointer-events-auto w-full">
+            <Alert tone="danger">
+              {saveError}{' '}
+              {saveError === t('editor.conflict') && (
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => window.location.reload()}
+                >
+                  {t('editor.reload')}
+                </button>
+              )}
+            </Alert>
           </div>
         )}
-
-        {/* Elevation wall switcher (FR-DSN-25) */}
+        {mode !== 'FLOOR_PLAN' &&
+          blocks.slice(0, 2).map((i, k) => (
+            <p
+              key={`b${k}`}
+              className="rounded-full bg-danger-600 px-3 py-1 text-xs font-medium text-white shadow"
+            >
+              {issueText(t, i)}
+            </p>
+          ))}
+        {mode !== 'FLOOR_PLAN' &&
+          warnings.slice(0, 2).map((i, k) => (
+            <p
+              key={`w${k}`}
+              className="rounded-full bg-warning-600 px-3 py-1 text-xs font-medium text-white shadow"
+            >
+              {issueText(t, i)}
+            </p>
+          ))}
         {mode === 'ELEVATION' && store.room && (
-          <div className="absolute left-3 top-3 flex gap-1">
+          <div className="pointer-events-auto flex flex-wrap justify-center gap-1.5">
             {store.room.floorPolygon.map((_, i) => (
               <Chip
                 key={i}
@@ -229,79 +256,43 @@ export function EditorPage() {
             ))}
           </div>
         )}
-
-        {store.sheet === 'catalog' && <CatalogSheet onClose={() => store.openSheet(null)} />}
-        {store.sheet === 'floor' && <FloorSheet onClose={() => store.openSheet(null)} />}
-        {store.sheet === 'wall' && <WallSheet onClose={() => store.openSheet(null)} />}
-        {store.sheet === 'lighting' && <LightingSheet onClose={() => store.openSheet(null)} />}
-        {store.sheet === 'variant' && <VariantSheet onClose={() => store.openSheet(null)} />}
-        {store.sheet === 'cost' && <CostSheet onClose={() => store.openSheet(null)} />}
       </div>
 
-      {/* Toolbar (screen 10 chips) */}
-      <div className="shrink-0 border-t border-ink-200 bg-white px-3 py-2">
-        <div className="flex flex-wrap gap-2">
-          <Chip onClick={() => store.requestCamera('reset')}>{t('editor.resetView')}</Chip>
-          {modes.map((m) => (
-            <Chip key={m.key} active={mode === m.key} onClick={() => store.setCameraMode(m.key)}>
-              {m.label}
-            </Chip>
-          ))}
-          <Chip
-            onClick={store.undo}
-            disabled={store.past.length === 0}
-            aria-label={t('editor.undo')}
-          >
-            <Undo2 className="size-4" />
-          </Chip>
-          <Chip
-            onClick={store.redo}
-            disabled={store.future.length === 0}
-            aria-label={t('editor.redo')}
-          >
-            <Redo2 className="size-4" />
-          </Chip>
-          <Chip
-            active={store.sheet === 'catalog'}
-            onClick={() => store.openSheet('catalog')}
-            disabled={!canEdit}
-          >
-            + {t('editor.addProduct')}
-          </Chip>
-          <Chip active={store.sheet === 'floor'} onClick={() => store.openSheet('floor')}>
-            {t('editor.floor')}
-          </Chip>
-          <Chip active={store.sheet === 'wall'} onClick={() => store.openSheet('wall')}>
-            {t('editor.wall')}
-          </Chip>
-          <Chip active={store.sheet === 'lighting'} onClick={() => store.openSheet('lighting')}>
-            {t('editor.lighting')}
-          </Chip>
+      {/* Right edge: tool rail; its panels open to the left (Figma "ToolRail" + "CatalogPanel"). */}
+      <ToolRail />
+      {store.sheet === 'catalog' && <CatalogSheet onClose={closeSheet} />}
+      {store.sheet === 'decor' && (
+        <CatalogSheet onClose={closeSheet} title={t('editor.decor')} category={DECOR_CATEGORY} />
+      )}
+      {(store.sheet === 'room' ||
+        store.sheet === 'floor' ||
+        store.sheet === 'wall' ||
+        store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
+      {store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
+      {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
+
+      {/* Bottom row: view toggles · customize room · undo/redo. */}
+      <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8">
+        <div className="pointer-events-auto">
+          <ViewToggles />
         </div>
-      </div>
-
-      {/* Bottom bar: 3D | 2D | Plan + running total (FR-DSN-16 "remains visible during editing") */}
-      <div className="flex h-14 shrink-0 items-center gap-2 border-t border-ink-200 bg-ink-50 px-3 pb-[env(safe-area-inset-bottom)]">
-        <Chip
-          active={mode !== 'FLOOR_PLAN' && mode !== 'TOP_DOWN'}
-          onClick={() => store.setCameraMode('ORBIT')}
+        <FloatPill
+          tone="dark"
+          onClick={() => store.openSheet('room')}
+          aria-label={t('editor.customizeRoom')}
+          className="pointer-events-auto h-12 md:h-14 md:pl-[22px] md:pr-6"
         >
-          3D
-        </Chip>
-        <Chip active={mode === 'TOP_DOWN'} onClick={() => store.setCameraMode('TOP_DOWN')}>
-          2D
-        </Chip>
-        <Chip active={mode === 'FLOOR_PLAN'} onClick={() => store.setCameraMode('FLOOR_PLAN')}>
-          {t('editor.plan')}
-        </Chip>
-        <button
-          type="button"
-          onClick={() => store.openSheet('cost')}
-          className="ml-auto flex items-center gap-1 text-base font-semibold"
-          data-testid="running-total"
-        >
-          {cost ? formatPrice(cost.total, cost.currency) : '—'} <span aria-hidden>›</span>
-        </button>
+          <Paintbrush className="size-4" aria-hidden />
+          <span className="hidden sm:inline">{t('editor.customizeRoom')}</span>
+        </FloatPill>
+        <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
+          <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
+            <Undo2 className="size-5" aria-hidden />
+          </Fab>
+          <Fab label={t('editor.redo')} onClick={store.redo} disabled={store.future.length === 0}>
+            <Redo2 className="size-5" aria-hidden />
+          </Fab>
+        </div>
       </div>
     </div>
   );

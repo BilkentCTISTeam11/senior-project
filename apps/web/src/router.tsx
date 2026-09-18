@@ -16,6 +16,11 @@ import { RegisterUserPage } from './pages/auth/RegisterUserPage';
 import { RegisterVendorPage } from './pages/auth/RegisterVendorPage';
 import { VendorSubmittedPage } from './pages/auth/VendorSubmittedPage';
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
+import {
+  ForgotPasswordPage,
+  ForgotPasswordSentPage,
+  ResetPasswordPage,
+} from './pages/auth/ForgotPasswordPages';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { MapPage } from './pages/MapPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -23,6 +28,8 @@ import { ProductPage } from './pages/ProductPage';
 import { SearchPage } from './pages/SearchPage';
 import { VendorPage } from './pages/VendorPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { PlansPage } from './pages/PlansPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { RoomConfiguratorPage } from './pages/RoomConfiguratorPage';
@@ -88,6 +95,7 @@ export const router = createBrowserRouter([
             <MessagesPage />
           </RequireAuth>
         ),
+        children: [{ path: ':id', element: <ThreadPage scope="user" /> }],
       },
       {
         path: 'messages/new',
@@ -97,17 +105,24 @@ export const router = createBrowserRouter([
           </RequireAuth>
         ),
       },
+      { path: 'profile', Component: ProfilePage },
+      { path: 'plans', Component: PlansPage },
       {
-        path: 'messages/:id',
+        path: 'settings',
         element: (
-          <RequireAuth feature="messages">
-            <ThreadPage scope="user" />
+          <RequireAuth feature="profile">
+            <SettingsPage />
           </RequireAuth>
         ),
       },
-      { path: 'profile', Component: ProfilePage },
-      { path: 'plans', Component: PlansPage },
-      { path: 'settings', element: <PlaceholderPage titleKey="profile.settings" /> },
+      {
+        path: 'notifications',
+        element: (
+          <RequireAuth feature="profile">
+            <NotificationsPage />
+          </RequireAuth>
+        ),
+      },
       { path: 'privacy', element: <PlaceholderPage titleKey="profile.privacy" /> },
       { path: 'support', element: <PlaceholderPage titleKey="profile.help" /> },
       { path: '*', Component: NotFoundPage },
@@ -128,10 +143,12 @@ export const router = createBrowserRouter([
       { path: 'login', Component: LoginPage },
       { path: 'register', Component: RegisterChoicePage },
       { path: 'register/user', Component: RegisterUserPage },
-      { path: 'register/vendor', Component: RegisterVendorPage },
+      { path: 'register/vendor', Component: RegisterVendorPage, handle: { wide: true } },
       { path: 'register/vendor/submitted', Component: VendorSubmittedPage },
       { path: 'verify-email', Component: VerifyEmailPage },
-      { path: 'forgot-password', element: <PlaceholderPage titleKey="login.forgot" /> },
+      { path: 'forgot-password', Component: ForgotPasswordPage },
+      { path: 'forgot-password/sent', Component: ForgotPasswordSentPage },
+      { path: 'reset-password', Component: ResetPasswordPage },
     ],
   },
   {
@@ -146,8 +163,11 @@ export const router = createBrowserRouter([
       { path: 'products', Component: VendorProductsPage },
       { path: 'products/new', Component: VendorProductEditPage },
       { path: 'products/:id', Component: VendorProductEditPage },
-      { path: 'inbox', Component: VendorInboxPage },
-      { path: 'inbox/:id', element: <ThreadPage scope="vendor" /> },
+      {
+        path: 'inbox',
+        Component: VendorInboxPage,
+        children: [{ path: ':id', element: <ThreadPage scope="vendor" /> }],
+      },
     ],
   },
   {
