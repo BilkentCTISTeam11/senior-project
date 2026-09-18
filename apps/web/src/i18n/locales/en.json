@@ -40,11 +40,18 @@
       "location": "Store location",
       "submit": "Submit application",
       "submittedTitle": "Application received",
-      "submittedBody": "We'll review your company details and e-mail you the outcome. Meanwhile you can open the portal and manage store locations."
+      "submittedBody": "We'll review your company details and e-mail you the outcome. Meanwhile you can open the portal and manage store locations.",
+      "heading": "Join as a vendor",
+      "subtitle": "List your products and talk to customers directly.",
+      "optional": "Optional details",
+      "goToPortal": "Go to Vendor Portal"
     },
     "privacyPrefix": "I have read and accept the privacy notice:",
     "privacyLink": "Privacy notice",
-    "marketing": "Send me product news and offers (optional)."
+    "marketing": "Send me product news and offers (optional).",
+    "chooseTitle": "Choose account type",
+    "haveAccount": "Already have an account?",
+    "changeType": "Change account type"
   },
   "fields": {
     "name": "Full name",
@@ -74,12 +81,15 @@
       "title": "Profile needs an account"
     },
     "body": "Creating a room, saving a design and messaging a vendor are tied to your account. Browsing the catalog stays open to everyone.",
-    "keepBrowsing": "Keep browsing"
+    "keepBrowsing": "Keep browsing",
+    "title": "Sign in to continue"
   },
   "verify": {
     "title": "E-mail verification",
     "success": "Your e-mail address is verified. Thank you!",
-    "invalid": "This link is invalid or has expired."
+    "invalid": "This link is invalid or has expired.",
+    "verifying": "Verifying e-mail",
+    "back": "Back to Discover"
   },
   "profile": {
     "account": "Account",
@@ -93,7 +103,9 @@
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
     "roomsUsed": "{{used}} / {{limit}} rooms used",
-    "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox."
+    "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
+    "planShort": "Plan",
+    "privacyShort": "Privacy"
   },
   "plans": {
     "title": "Choose your plan",
@@ -115,7 +127,8 @@
       "capture": "Room capture with LiDAR (Class A devices)",
       "ai": "AI design assistant",
       "placements": "{{n}} placements per design"
-    }
+    },
+    "select": "Select"
   },
   "vendor": {
     "status": {
@@ -134,7 +147,8 @@
     "listings": "Active listings",
     "inquiries": "Inquiries",
     "locations": "Store locations",
-    "notGeocoded": "Not placed on the map yet."
+    "notGeocoded": "Not placed on the map yet.",
+    "inbox": "Inbox"
   },
   "vendorProducts": {
     "nav": {
@@ -157,7 +171,7 @@
       "placeholder": "3D model upload will be added in the next step"
     },
     "list": {
-      "title": "Products",
+      "title": "My products",
       "new": "New product",
       "quota": "{{used}} / {{limit}} active products",
       "empty": "No products yet",
@@ -318,7 +332,14 @@
       "reason": "Reason (sent to the applicant)",
       "approve": "Approve",
       "reject": "Reject",
-      "suspend": "Suspend"
+      "suspend": "Suspend",
+      "filters": {
+        "PENDING": "Pending",
+        "APPROVED": "Approved",
+        "REJECTED": "Rejected",
+        "SUSPENDED": "Suspended"
+      },
+      "reasonRequired": "Write a reason first."
     }
   },
   "common": {
@@ -328,7 +349,10 @@
     "back": "Back",
     "save": "Save",
     "cancel": "Cancel",
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "close": "Close",
+    "previous": "Previous",
+    "nextItem": "Next"
   },
   "health": {
     "title": "System status",
@@ -362,7 +386,9 @@
     "vendorSite": "Visit the vendor's site",
     "otherFromVendor": "More from {{vendor}}",
     "placeInRoom": "Place in my room",
-    "askVendor": "Ask the vendor"
+    "askVendor": "Ask the vendor",
+    "openMedia": "Open photo",
+    "mediaViewer": "Media viewer"
   },
   "search": {
     "filter": "Filter",
@@ -389,7 +415,11 @@
       "city": "City",
       "availability": "Availability",
       "has3d": "3D model available"
-    }
+    },
+    "sortBy": "Sort: {{sort}}",
+    "apply": "Apply",
+    "history": "Recent searches",
+    "popular": "Popular searches"
   },
   "map": {
     "title": "Vendor locations",
@@ -408,8 +438,8 @@
       "metres": "{{value}} m"
     },
     "onboarding": {
-      "title": "Start creating your rooms",
-      "body": "On this device, you can draw a room by entering dimensions or use a ready-made template.",
+      "title": "Start designing your room",
+      "body": "Pick one of two ways in: measure quickly or use a ready template.",
       "start": "Start",
       "reopen": "Show introduction again"
     },
@@ -425,8 +455,8 @@
     },
     "new": {
       "title": "Create a room",
-      "heading": "Two ways to build your room",
-      "body": "Every web device can create a room, open the editor and save a design."
+      "heading": "Create a new room",
+      "body": "Enter your measurements or start from a template."
     },
     "list": {
       "title": "My Rooms",
@@ -440,7 +470,9 @@
       "collapse": "Collapse",
       "designs": "Saved designs",
       "noDesigns": "There are no saved designs in this room yet.",
-      "designMeta": "v{{version}} · {{items}} items"
+      "designMeta": "v{{version}} · {{items}} items",
+      "new": "New room",
+      "open": "Open"
     },
     "sources": {
       "CONFIGURATOR_RECT": "Quick configurator",
@@ -527,7 +559,8 @@
       "dimensions": "Width and depth must be between 100 and 3000 cm.",
       "polygon": "Draw a closed, non-intersecting room with at least three corners.",
       "openings": "Door and window width and position must fit on the selected wall."
-    }
+    },
+    "captureSoon": "LiDAR room capture is coming to the phone app."
   },
   "editor": {
     "addProduct": "Add product",
@@ -629,6 +662,45 @@
     "newTitle": "Ask the vendor",
     "aboutDesign": "About the design “{{name}}”",
     "designAttachedNote": "The product list and prices will be attached; a separate conversation opens with each vendor.",
-    "to": "Your message to {{name}}"
+    "to": "Your message to {{name}}",
+    "selectThread": "Pick a conversation or message a vendor from a product page.",
+    "total": "Total"
+  },
+  "forgot": {
+    "title": "Forgot your password",
+    "body": "Enter your e-mail and we will send you a link.",
+    "send": "Send link",
+    "sentTitle": "Check your e-mail",
+    "sentBody": "We sent a link to {{email}}.",
+    "openMail": "Open my e-mail",
+    "resend": "Did not arrive? Send again",
+    "notAvailable": "Password reset is not live yet; the team can help by e-mail."
+  },
+  "reset": {
+    "title": "Set a new password",
+    "password": "New password",
+    "repeat": "New password (repeat)",
+    "save": "Save password",
+    "mismatch": "Passwords do not match."
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "languages": {
+      "tr": "Türkçe",
+      "en": "English"
+    },
+    "notifications": "Notifications",
+    "changePassword": "Change password",
+    "deleteAccount": "Delete account",
+    "deleteAccountNote": "Write to support to delete your account; your data is removed within 30 days."
+  },
+  "notifications": {
+    "title": "Notifications",
+    "empty": "No notifications yet.",
+    "unread": "You have {{count}} unread messages",
+    "verify": "Your e-mail address is not verified yet",
+    "plan": "Your plan: {{name}}",
+    "now": "now"
   }
 }

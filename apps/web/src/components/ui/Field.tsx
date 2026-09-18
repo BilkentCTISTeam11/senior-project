@@ -16,7 +16,7 @@ interface BaseProps {
 export interface FieldProps extends BaseProps, InputHTMLAttributes<HTMLInputElement> {}
 
 const control =
-  'w-full rounded-xl border bg-white px-4 text-[15px] text-ink-950 placeholder:text-ink-300 focus:outline-none focus:ring-2 focus:ring-accent-500/40 disabled:bg-ink-100';
+  'w-full rounded-xl border bg-white px-4 text-[15px] text-ink-950 placeholder:text-ink-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:bg-ink-100';
 
 /** Figma symbol "Field": 48px outlined input with a visible label above (labels are never placeholder-only). */
 export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
@@ -36,7 +36,7 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className={cn('h-12', control, error ? 'border-danger-600' : 'border-ink-300')}
+        className={cn('h-12', control, error ? 'border-danger-600' : 'border-ink-200')}
         {...rest}
       />
       {error ? (
@@ -69,7 +69,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function 
         ref={ref}
         id={inputId}
         aria-invalid={error ? true : undefined}
-        className={cn('min-h-24 py-3', control, error ? 'border-danger-600' : 'border-ink-300')}
+        className={cn('min-h-24 py-3', control, error ? 'border-danger-600' : 'border-ink-200')}
         {...rest}
       />
       {error ? (
@@ -100,7 +100,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className={cn('h-12', control, error ? 'border-danger-600' : 'border-ink-300')}
+        className={cn('h-12', control, error ? 'border-danger-600' : 'border-ink-200')}
         {...rest}
       >
         {children}

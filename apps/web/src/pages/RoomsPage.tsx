@@ -1,4 +1,13 @@
-import { Copy, DoorOpen, Edit3, FolderPlus, ImageOff, Plus, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  Copy,
+  DoorOpen,
+  Edit3,
+  FolderPlus,
+  ImageOff,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
@@ -8,7 +17,6 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card, SectionLabel } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
-import { PageHeader } from '../components/ui/PageHeader';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
 import {
@@ -32,6 +40,7 @@ type DialogState =
   | { kind: 'deleteDesign'; design: DesignView }
   | null;
 
+/** Screen 16 — My Rooms · saved designs [FR-ROOM-06 · FR-DSN-12 · UC-24]: one row per room, "Aç" opens the latest design. */
 export function RoomsPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -94,6 +103,12 @@ export function RoomsPage() {
     }
   };
 
+  const openRoom = (room: RoomView, roomDesigns: DesignView[]) => {
+    const latest = [...roomDesigns].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    if (latest) navigate(`/editor/${latest.id}`);
+    else setDialog({ kind: 'newDesign', room, name: room.name });
+  };
+
   const quota = me.data?.entitlements.rooms;
   const busy =
     createDesign.isPending ||
@@ -101,27 +116,34 @@ export function RoomsPage() {
     renameDesign.isPending ||
     deleteRoom.isPending ||
     deleteDesign.isPending;
+  const fmtArea = (n: number) =>
+    new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }).format(n);
 
   return (
-    <section className="space-y-5">
-      <PageHeader
-        title={t('rooms.list.title')}
-        actions={
-          <Link
-            to="/rooms/new"
-            aria-label={t('rooms.list.create')}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-ink-950 px-3 text-sm font-semibold text-ink-50"
-          >
-            <Plus className="size-4" aria-hidden />
-            <span className="hidden sm:inline">{t('rooms.list.create')}</span>
-          </Link>
-        }
-      />
-      {quota && (
-        <p className="text-sm text-ink-500">
-          {t('rooms.list.quota', { used: quota.used, limit: quota.limit ?? t('rooms.unlimited') })}
-        </p>
-      )}
+    <section className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">{t('rooms.list.title')}</h1>
+          {quota && (
+            <p className="text-xs text-ink-500">
+              {t('rooms.list.quota', {
+                used: quota.used,
+                limit: quota.limit ?? t('rooms.unlimited'),
+              })}
+            </p>
+          )}
+        </div>
+        <Link
+          to="/rooms/new"
+          className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-[13px] font-semibold text-white hover:bg-emerald-600"
+        >
+          <Plus className="size-4" aria-hidden />
+          {t('rooms.list.new')}
+        </Link>
+      </div>
       {Boolean(actionError) && (
         <Alert tone="danger">
           {isApiError(actionError) ? actionError.message : t('common.error')}
@@ -133,67 +155,70 @@ export function RoomsPage() {
       {(rooms.isError || designs.isError) && <Alert tone="danger">{t('common.error')}</Alert>}
 
       {rooms.data?.length === 0 && (
-        <Card className="flex flex-col items-center p-10 text-center">
+        <div className="flex flex-col items-center rounded-xl border border-ink-200 bg-ink-50 p-10 text-center">
           <DoorOpen className="size-10 text-ink-300" aria-hidden />
           <h2 className="mt-3 text-lg font-semibold">{t('rooms.list.empty')}</h2>
           <p className="mt-1 text-sm text-ink-500">{t('rooms.list.emptyBody')}</p>
           <Link
             to="/rooms/new"
-            className="mt-5 inline-flex h-12 items-center gap-2 rounded-xl bg-ink-950 px-5 font-semibold text-ink-50"
+            className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-500 px-5 text-sm font-semibold text-white hover:bg-emerald-600"
           >
             <Plus className="size-4" aria-hidden />
             {t('rooms.list.create')}
           </Link>
-        </Card>
+        </div>
       )}
 
-      <div className="space-y-4">
+      <div className="space-y-3">
         {rooms.data?.map((room) => {
           const roomDesigns = designs.data?.filter((design) => design.roomId === room.id) ?? [];
           return (
-            <details
-              key={room.id}
-              className="group rounded-card border border-ink-200 bg-white"
-              open={roomDesigns.length > 0}
-            >
-              <summary className="cursor-pointer list-none p-4 marker:hidden">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                  <div className="flex h-28 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-ink-50 sm:w-40">
-                    <FloorPlanSvg document={room.document} width={160} height={108} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h2 className="truncate text-lg font-semibold">{room.name}</h2>
-                    <p className="mt-1 text-sm text-ink-500">{t(`rooms.sources.${room.source}`)}</p>
-                    <p className="mt-2 text-sm text-ink-700">
-                      {t('rooms.list.roomMeta', {
-                        area: new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', {
-                          minimumFractionDigits: 1,
-                          maximumFractionDigits: 1,
-                        }).format(room.area),
-                        ceiling: new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        }).format(room.ceilingHeight),
-                        designs: roomDesigns.length,
-                      })}
-                    </p>
-                    <p className="mt-1 text-xs text-ink-500">
-                      {t('rooms.list.updated', {
-                        date: new Date(room.updatedAt).toLocaleDateString(
-                          i18n.resolvedLanguage ?? 'tr',
-                        ),
-                      })}
-                    </p>
-                  </div>
-                  <span className="text-sm font-medium text-ink-500 group-open:hidden">
-                    {t('rooms.list.expand')}
-                  </span>
-                  <span className="hidden text-sm font-medium text-ink-500 group-open:inline">
-                    {t('rooms.list.collapse')}
-                  </span>
+            <details key={room.id} className="group rounded-xl border border-ink-200 bg-ink-50">
+              {/* <summary> must be the first child of <details>; the whole row toggles, "Aç" opens the editor. */}
+              <summary className="flex cursor-pointer list-none items-center gap-3 p-3 marker:hidden md:gap-4 [&::-webkit-details-marker]:hidden">
+                <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
+                  <FloorPlanSvg document={room.document} width={72} height={60} />
                 </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-sm font-semibold">{room.name}</h2>
+                  <p className="mt-0.5 text-xs text-ink-500">
+                    {t('rooms.list.roomMeta', {
+                      area: fmtArea(room.area),
+                      ceiling: new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      }).format(room.ceilingHeight),
+                      designs: roomDesigns.length,
+                    })}
+                  </p>
+                  <p className="hidden text-[11px] text-ink-500 sm:block">
+                    {t('rooms.sources.' + room.source)} ·{' '}
+                    {t('rooms.list.updated', {
+                      date: new Date(room.updatedAt).toLocaleDateString(
+                        i18n.resolvedLanguage ?? 'tr',
+                      ),
+                    })}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openRoom(room, roomDesigns);
+                  }}
+                  className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
+                >
+                  {t('rooms.list.open')}
+                </button>
+                <span
+                  className="flex size-8 items-center justify-center rounded-full text-ink-500"
+                  aria-hidden
+                >
+                  <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+                </span>
               </summary>
-              <div className="border-t border-ink-200 px-4 pb-4 pt-3">
+              <div className="border-t border-ink-200 px-3 pb-3 pt-3">
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
@@ -221,17 +246,17 @@ export function RoomsPage() {
                     {t('rooms.actions.deleteRoom')}
                   </Button>
                 </div>
-                <SectionLabel className="mt-5">{t('rooms.list.designs')}</SectionLabel>
+                <SectionLabel className="mt-4">{t('rooms.list.designs')}</SectionLabel>
                 {roomDesigns.length === 0 ? (
                   <p className="mt-2 text-sm text-ink-500">{t('rooms.list.noDesigns')}</p>
                 ) : (
-                  <div className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200">
+                  <div className="mt-2 divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
                     {roomDesigns.map((design) => (
                       <div
                         key={design.id}
                         className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center"
                       >
-                        <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
+                        <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
                           {design.thumbnailUrl ? (
                             <img
                               src={design.thumbnailUrl}
@@ -243,7 +268,7 @@ export function RoomsPage() {
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium">{design.name}</p>
+                          <p className="truncate text-sm font-medium">{design.name}</p>
                           <p className="text-xs text-ink-500">
                             {t('rooms.list.designMeta', {
                               version: design.version,
@@ -254,7 +279,7 @@ export function RoomsPage() {
                         <div className="flex flex-wrap gap-1">
                           <Link
                             to={`/editor/${design.id}`}
-                            className="inline-flex h-9 items-center rounded-lg bg-ink-950 px-3 text-sm font-semibold text-ink-50"
+                            className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
                           >
                             {t('rooms.actions.openDesign')}
                           </Link>
@@ -304,8 +329,8 @@ export function RoomsPage() {
           aria-modal="true"
           aria-labelledby="room-dialog-title"
         >
-          <Card className="w-full max-w-md p-5 shadow-xl">
-            <h2 id="room-dialog-title" className="text-lg font-semibold">
+          <Card className="w-full max-w-md rounded-[20px] bg-ink-50 p-5 shadow-xl">
+            <h2 id="room-dialog-title" className="text-[17px] font-semibold">
               {t(`rooms.dialogs.${dialog.kind}.title`)}
             </h2>
             {'name' in dialog ? (

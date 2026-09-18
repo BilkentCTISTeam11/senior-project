@@ -36,7 +36,7 @@ const STATUSES: StatusFilter[] = ['ALL', 'DRAFT', 'ACTIVE', 'INACTIVE'];
 
 const statusTone: Record<ProductStatus, string> = {
   DRAFT: 'bg-ink-100 text-ink-700',
-  ACTIVE: 'bg-success-600/10 text-success-600',
+  ACTIVE: 'bg-emerald-100 text-emerald-600',
   INACTIVE: 'bg-warning-600/10 text-warning-600',
 };
 
@@ -92,7 +92,7 @@ export function VendorProductsPage() {
           <Link
             to="/vendor/products/new"
             aria-label={t('vendorProducts.list.new')}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-ink-950 px-3 text-sm font-semibold text-ink-50 hover:bg-ink-900"
+            className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-[13px] font-semibold text-white hover:bg-emerald-600"
           >
             <Plus className="size-4" aria-hidden />
             <span className="hidden sm:inline">{t('vendorProducts.list.new')}</span>
@@ -151,7 +151,7 @@ export function VendorProductsPage() {
 
       {products.data && products.data.items.length > 0 && (
         <Card className="overflow-hidden">
-          <div className="hidden grid-cols-[minmax(240px,2fr)_minmax(140px,1fr)_120px_110px_120px_150px] gap-3 border-b border-ink-200 bg-ink-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-ink-500 lg:grid">
+          <div className="hidden grid-cols-[minmax(240px,2fr)_minmax(140px,1fr)_120px_110px_120px_150px] gap-3 border-b border-ink-200 px-4 py-3 text-xs text-ink-500 lg:grid">
             <span>{t('vendorProducts.list.columns.product')}</span>
             <span>{t('vendorProducts.list.columns.category')}</span>
             <span>{t('vendorProducts.list.columns.price')}</span>
@@ -252,7 +252,7 @@ function ProductRow({
       className="grid gap-3 p-4 lg:grid-cols-[minmax(240px,2fr)_minmax(140px,1fr)_120px_110px_120px_150px] lg:items-center"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-ink-100">
+        <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
           {product.thumbnailUrl ? (
             <img src={product.thumbnailUrl} alt="" className="size-full object-cover" />
           ) : (

@@ -326,9 +326,9 @@ export function RoomConfiguratorPage() {
         </Alert>
       )}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">
-        <Card className="overflow-hidden bg-ink-100/60 p-3">
+        <div className="overflow-hidden rounded-2xl bg-ink-100 p-3">
           {mode === 'quick' ? (
-            <div className="flex min-h-72 items-center justify-center">
+            <div className="flex min-h-72 items-center justify-center rounded-xl bg-ink-50">
               <FloorPlanSvg document={quickDoc} width={600} height={400} showDimensions />
             </div>
           ) : closed && freeformDoc ? (
@@ -385,10 +385,10 @@ export function RoomConfiguratorPage() {
               </div>
             </div>
           )}
-        </Card>
+        </div>
 
         <div className="space-y-5">
-          <Card className="space-y-4 p-4">
+          <div className="space-y-4">
             <Field
               label={t('rooms.fields.name')}
               value={name}
@@ -438,7 +438,7 @@ export function RoomConfiguratorPage() {
                 onBlur={applyEdgeLength}
               />
             )}
-          </Card>
+          </div>
 
           {mode === 'quick' ? (
             <OpeningEditors
@@ -472,7 +472,7 @@ export function RoomConfiguratorPage() {
         </div>
       </div>
 
-      <div className="sticky bottom-3 z-20 mt-5 rounded-2xl border border-ink-200 bg-white/95 p-3 shadow-lg backdrop-blur">
+      <div className="sticky bottom-3 z-20 mt-5 rounded-2xl bg-ink-50/95 p-3 shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-6">
         <Button block loading={busy} onClick={() => void save()}>
           {t('rooms.configurator.save')}
         </Button>
@@ -496,7 +496,7 @@ function FreeformGrid({
     <svg
       data-testid="freeform-grid"
       viewBox={`0 0 ${GRID_WIDTH} ${GRID_HEIGHT}`}
-      className="aspect-[5/4] w-full cursor-crosshair rounded-lg bg-white"
+      className="aspect-[5/4] w-full cursor-crosshair rounded-xl bg-ink-50"
       onClick={onClick}
       role="application"
       aria-label={t('rooms.configurator.gridLabel')}
@@ -530,7 +530,7 @@ function FreeformGrid({
           cx={point[0] * GRID_SCALE}
           cy={point[1] * GRID_SCALE}
           r={index === 0 ? 8 : 6}
-          className="fill-accent-600 stroke-white stroke-[2]"
+          className="fill-emerald-500 stroke-white stroke-[2]"
         />
       ))}
       {points.length === 0 && (

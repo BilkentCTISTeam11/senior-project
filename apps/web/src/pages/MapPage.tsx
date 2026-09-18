@@ -1,13 +1,12 @@
 import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Navigation } from 'lucide-react';
+import { Navigation, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { type MapMarker, useMapLocations } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
 import { Chip, ChipRow } from '../components/ui/Chip';
-import { PageHeader } from '../components/ui/PageHeader';
 
 const MAPTILER_KEY = import.meta.env.VITE_MAPTILER_KEY as string | undefined;
 const STYLE_URL = MAPTILER_KEY
@@ -15,7 +14,7 @@ const STYLE_URL = MAPTILER_KEY
   : 'https://demotiles.maplibre.org/style.json'; // key-less fallback for local dev
 const TURKEY_CENTER: [number, number] = [32.85, 39.0];
 
-/** Screen 17 — Vendor map [FR-MAP-01/02/03/06]: MapLibre (provider-independent), markers, filters, bottom card. */
+/** Screen 17 — Vendor map [FR-MAP-01/02/03/06]: MapLibre (provider-independent), markers, filters, floating vendor card. */
 export function MapPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
@@ -61,7 +60,7 @@ export function MapPage() {
     for (const m of markers.data) {
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = 'size-7 rounded-full border-2 border-white bg-accent-600 shadow-md';
+      el.className = 'size-7 rounded-full border-2 border-white bg-emerald-500 shadow-md';
       el.setAttribute('aria-label', m.vendor.companyName);
       el.addEventListener('click', () => setSelected(m));
       const marker = new Marker({ element: el }).setLngLat([m.longitude, m.latitude]).addTo(map);
@@ -82,8 +81,8 @@ export function MapPage() {
   };
 
   return (
-    <section className="flex h-[calc(100dvh-8.5rem)] flex-col md:h-[calc(100dvh-7rem)]">
-      <PageHeader title={t('map.title')} back />
+    <section className="flex h-[calc(100dvh-8.5rem)] flex-col md:h-[calc(100dvh-8rem)]">
+      <h1 className="sr-only">{t('map.title')}</h1>
       <ChipRow className="mb-3">
         <Chip
           active={!category && !city && !vendor}
@@ -91,15 +90,6 @@ export function MapPage() {
         >
           {t('catalog.all')}
         </Chip>
-        {categories.data?.map((c) => (
-          <Chip
-            key={c.id}
-            active={category === c.slug}
-            onClick={() => setFilter('category', category === c.slug ? undefined : c.slug)}
-          >
-            {c.name}
-          </Chip>
-        ))}
         {cities.map((c) => (
           <Chip
             key={c}
@@ -109,30 +99,56 @@ export function MapPage() {
             {c}
           </Chip>
         ))}
+        {categories.data?.map((c) => (
+          <Chip
+            key={c.id}
+            active={category === c.slug}
+            onClick={() => setFilter('category', category === c.slug ? undefined : c.slug)}
+          >
+            {c.name}
+          </Chip>
+        ))}
       </ChipRow>
-      <div className="relative flex-1 overflow-hidden rounded-card border border-ink-200">
+      <div className="relative flex-1 overflow-hidden rounded-2xl bg-ink-100">
         <div ref={containerRef} className="absolute inset-0" />
         {markers.data && markers.data.length === 0 && (
-          <p className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-white/90 px-3 py-1 text-sm text-ink-700">
+          <p className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-ink-50/95 px-3 py-1 text-sm text-ink-700 shadow">
             {t('map.empty')}
           </p>
         )}
         {shown && (
-          <div className="absolute inset-x-3 bottom-3 rounded-card border border-ink-200 bg-white p-4 shadow-lg">
-            <Link to={`/v/${shown.vendor.slug}`} className="block font-semibold hover:underline">
-              {shown.vendor.companyName} — {shown.name}
-            </Link>
-            <p className="text-sm text-ink-700">
-              {shown.address}, {shown.district ? `${shown.district}, ` : ''}
-              {shown.city} · {t('vendorPublic.listings', { count: shown.vendor.productCount })}
-            </p>
+          <div className="absolute bottom-4 left-4 w-[360px] max-w-[calc(100%-2rem)] rounded-xl bg-ink-50 p-3.5 shadow-[0_6px_18px_rgba(26,23,20,0.16)]">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <Link
+                  to={`/v/${shown.vendor.slug}`}
+                  className="block truncate text-sm font-semibold hover:underline"
+                >
+                  {shown.vendor.companyName} — {shown.name}
+                </Link>
+                <p className="mt-0.5 text-xs text-ink-500">
+                  {shown.address}, {shown.district ? `${shown.district}, ` : ''}
+                  {shown.city} · {t('vendorPublic.listings', { count: shown.vendor.productCount })}
+                </p>
+              </div>
+              {selected && (
+                <button
+                  type="button"
+                  onClick={() => setSelected(null)}
+                  aria-label={t('common.close')}
+                  className="-mr-1 -mt-1 flex size-7 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100"
+                >
+                  <X className="size-4" />
+                </button>
+              )}
+            </div>
             <a
               href={`https://www.google.com/maps/dir/?api=1&destination=${shown.latitude},${shown.longitude}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-3 flex h-11 items-center justify-center gap-2 rounded-xl border border-ink-300 font-semibold"
+              className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:underline"
             >
-              <Navigation className="size-4" aria-hidden /> {t('map.directions')}
+              <Navigation className="size-3.5" aria-hidden /> {t('map.directions')}
             </a>
           </div>
         )}

@@ -1,5 +1,5 @@
-import { SlidersHorizontal, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Check, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import {
@@ -12,8 +12,8 @@ import { useCategoryTree } from '../catalog/categories.api';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { Button } from '../components/ui/Button';
-import { Chip, ChipRow } from '../components/ui/Chip';
-import { PageHeader } from '../components/ui/PageHeader';
+import { Chip } from '../components/ui/Chip';
+import { cn } from '../lib/cn';
 
 const SORTS: NonNullable<ProductQuery['sort']>[] = [
   'relevance',
@@ -21,8 +21,13 @@ const SORTS: NonNullable<ProductQuery['sort']>[] = [
   'price_desc',
   'newest',
 ];
+const FLOAT = 'shadow-[0_6px_18px_rgba(26,23,20,0.16)]';
 
-/** Screens 04 / 21 / 22 — Search results, filters and sort (FR-CAT-04/05/06). State lives in the URL (FR-CAT-14). */
+/**
+ * Screens 04 / 21 / 22 — Search results, filter panel and sort popover (FR-CAT-04/05/06).
+ * State lives in the URL (FR-CAT-14). From md up the filter panel floats under the "Filtre" chip;
+ * on phones it is a full-screen sheet.
+ */
 export function SearchPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
@@ -30,7 +35,9 @@ export function SearchPage() {
   const products = useProducts(query);
   const categories = useCategoryTree();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
   const [draft, setDraft] = useState<ProductQuery>(query);
+  const sortRef = useRef<HTMLDivElement>(null);
 
   const apply = (next: ProductQuery) => setParams(toSearchParams({ ...next, page: undefined }));
   const activeFilterCount = [
@@ -47,91 +54,135 @@ export function SearchPage() {
   const toggleIn = (list: string[] | undefined, value: string) =>
     list?.includes(value) ? list.filter((v) => v !== value) : [...(list ?? []), value];
 
+  useEffect(() => {
+    if (!sortOpen && !filtersOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (sortRef.current && !sortRef.current.contains(e.target as Node)) setSortOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSortOpen(false);
+        setFiltersOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [sortOpen, filtersOpen]);
+
   const facets = products.data?.facets;
+  const sort = query.sort ?? 'relevance';
 
   return (
     <section className="space-y-4">
-      <PageHeader title={t('nav.search')} back="/" />
-      <SearchBar initial={query.q ?? ''} autoFocus={!query.q} className="max-w-2xl" />
+      <h1 className="sr-only">{t('nav.search')}</h1>
+      <SearchBar initial={query.q ?? ''} autoFocus={!query.q} className="md:hidden" />
 
-      <div className="flex items-center gap-2">
+      <div className="relative flex items-center gap-2">
         <Chip
-          active={activeFilterCount > 0}
+          active={filtersOpen || activeFilterCount > 0}
+          aria-expanded={filtersOpen}
           onClick={() => {
             setDraft(query);
-            setFiltersOpen(true);
+            setFiltersOpen((o) => !o);
           }}
         >
           <SlidersHorizontal className="mr-1 size-3.5" aria-hidden />
           {t('search.filter')}
           {activeFilterCount > 0 && ` · ${activeFilterCount}`}
         </Chip>
-        <select
-          aria-label={t('search.sort')}
-          value={query.sort ?? 'relevance'}
-          onChange={(e) => apply({ ...query, sort: e.target.value as ProductQuery['sort'] })}
-          className="h-8 rounded-full border border-ink-300 bg-white px-3 text-sm text-ink-700"
-        >
-          {SORTS.map((s) => (
-            <option key={s} value={s}>
-              {t(`search.sorts.${s}`)}
-            </option>
-          ))}
-        </select>
+
+        <div ref={sortRef} className="relative">
+          <Chip
+            active={sortOpen}
+            aria-haspopup="listbox"
+            aria-expanded={sortOpen}
+            onClick={() => setSortOpen((o) => !o)}
+          >
+            {t('search.sortBy', { sort: t(`search.sorts.${sort}`) })}
+            <ChevronDown className="ml-1 size-3.5" aria-hidden />
+          </Chip>
+          {sortOpen && (
+            <ul
+              role="listbox"
+              aria-label={t('search.sort')}
+              className={cn(
+                'absolute left-0 top-full z-30 mt-2 w-56 rounded-2xl bg-ink-50 p-2',
+                FLOAT,
+              )}
+            >
+              {SORTS.map((s) => {
+                const active = s === sort;
+                return (
+                  <li key={s}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        apply({ ...query, sort: s });
+                        setSortOpen(false);
+                      }}
+                      className={cn(
+                        'flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm',
+                        active
+                          ? 'bg-emerald-100 text-emerald-600'
+                          : 'text-ink-700 hover:bg-ink-100',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'flex size-3.5 items-center justify-center rounded-full border',
+                          active ? 'border-emerald-500 bg-emerald-500' : 'border-ink-300',
+                        )}
+                        aria-hidden
+                      >
+                        {active && <Check className="size-2.5 text-white" />}
+                      </span>
+                      {t(`search.sorts.${s}`)}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
         <span className="ml-auto text-sm text-ink-500">
           {products.data ? t('search.results', { count: products.data.total }) : ''}
         </span>
-      </div>
 
-      {products.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
-      {products.data && products.data.items.length === 0 && (
-        <p className="text-ink-500">{t('catalog.empty')}</p>
-      )}
-      {products.data && <ProductGrid products={products.data.items} />}
-      {products.data && products.data.total > products.data.pageSize && (
-        <div className="flex items-center justify-center gap-3 pt-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={(query.page ?? 1) <= 1}
-            onClick={() => setParams(toSearchParams({ ...query, page: (query.page ?? 1) - 1 }))}
+        {filtersOpen && (
+          <div
+            role="dialog"
+            aria-label={t('search.filters')}
+            className={cn(
+              'fixed inset-0 z-30 flex flex-col bg-ink-50 md:absolute md:inset-auto md:left-0 md:top-full md:mt-2 md:w-[380px] md:max-h-[70vh] md:rounded-2xl',
+              FLOAT,
+            )}
           >
-            {t('common.back')}
-          </Button>
-          <span className="text-sm text-ink-500">
-            {query.page ?? 1} / {Math.ceil(products.data.total / products.data.pageSize)}
-          </span>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={(query.page ?? 1) >= Math.ceil(products.data.total / products.data.pageSize)}
-            onClick={() => setParams(toSearchParams({ ...query, page: (query.page ?? 1) + 1 }))}
-          >
-            {t('search.next')}
-          </Button>
-        </div>
-      )}
-
-      {filtersOpen && (
-        <div
-          className="fixed inset-0 z-30 flex flex-col bg-ink-50 md:items-center md:justify-center md:bg-ink-950/40"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('search.filters')}
-        >
-          <div className="flex h-full w-full flex-col bg-ink-50 md:h-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl md:border md:border-ink-200">
-            <div className="flex h-14 items-center gap-2 border-b border-ink-200 px-4">
+            <div className="flex h-14 items-center gap-2 px-5 md:h-auto md:pb-2 md:pt-5">
+              <h2 className="flex-1 text-[17px] font-semibold">{t('search.filters')}</h2>
+              <button
+                type="button"
+                onClick={() => setDraft({ q: draft.q, sort: draft.sort })}
+                className="text-xs font-medium text-ink-700 hover:underline"
+              >
+                {t('search.clear')}
+              </button>
               <button
                 type="button"
                 onClick={() => setFiltersOpen(false)}
                 aria-label={t('common.cancel')}
-                className="-ml-2 flex size-10 items-center justify-center"
+                className="-mr-2 flex size-9 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950"
               >
-                <X className="size-5" />
+                <X className="size-[18px]" />
               </button>
-              <h2 className="text-lg font-semibold">{t('search.filters')}</h2>
             </div>
-            <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-3">
               <FilterGroup label={t('search.f.category')}>
                 {categories.data?.map((c) => (
                   <Chip
@@ -149,12 +200,12 @@ export function SearchPage() {
                 ))}
               </FilterGroup>
               <FilterGroup label={t('search.f.price')}>
-                <div className="flex w-full items-center gap-2">
+                <div className="grid w-full grid-cols-2 gap-2">
                   <input
                     type="number"
                     inputMode="numeric"
                     min={0}
-                    placeholder="0"
+                    placeholder={t('search.f.priceMin')}
                     value={draft.priceMin ?? ''}
                     onChange={(e) =>
                       setDraft({
@@ -162,15 +213,14 @@ export function SearchPage() {
                         priceMin: e.target.value ? Number(e.target.value) : undefined,
                       })
                     }
-                    className="h-10 w-full rounded-lg border border-ink-300 px-3"
+                    className="h-10 w-full rounded-lg border border-ink-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                     aria-label={t('search.f.priceMin')}
                   />
-                  <span className="text-ink-500">–</span>
                   <input
                     type="number"
                     inputMode="numeric"
                     min={0}
-                    placeholder="50000"
+                    placeholder={t('search.f.priceMax')}
                     value={draft.priceMax ?? ''}
                     onChange={(e) =>
                       setDraft({
@@ -178,12 +228,24 @@ export function SearchPage() {
                         priceMax: e.target.value ? Number(e.target.value) : undefined,
                       })
                     }
-                    className="h-10 w-full rounded-lg border border-ink-300 px-3"
+                    className="h-10 w-full rounded-lg border border-ink-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                     aria-label={t('search.f.priceMax')}
                   />
-                  <span className="text-sm text-ink-500">TL</span>
                 </div>
               </FilterGroup>
+              {facets && facets.cities.length > 0 && (
+                <FilterGroup label={t('search.f.city')}>
+                  {facets.cities.map((c) => (
+                    <Chip
+                      key={c}
+                      active={draft.city === c}
+                      onClick={() => setDraft({ ...draft, city: draft.city === c ? undefined : c })}
+                    >
+                      {c}
+                    </Chip>
+                  ))}
+                </FilterGroup>
+              )}
               {facets && facets.colours.length > 0 && (
                 <FilterGroup label={t('search.f.colour')}>
                   {facets.colours.map((c) => (
@@ -223,19 +285,6 @@ export function SearchPage() {
                   ))}
                 </FilterGroup>
               )}
-              {facets && facets.cities.length > 0 && (
-                <FilterGroup label={t('search.f.city')}>
-                  {facets.cities.map((c) => (
-                    <Chip
-                      key={c}
-                      active={draft.city === c}
-                      onClick={() => setDraft({ ...draft, city: draft.city === c ? undefined : c })}
-                    >
-                      {c}
-                    </Chip>
-                  ))}
-                </FilterGroup>
-              )}
               <FilterGroup label={t('search.f.availability')}>
                 <Chip
                   active={draft.has3d}
@@ -245,25 +294,49 @@ export function SearchPage() {
                 </Chip>
               </FilterGroup>
             </div>
-            <div className="flex gap-3 border-t border-ink-200 p-4">
-              <Button
-                variant="secondary"
-                block
-                onClick={() => setDraft({ q: draft.q, sort: draft.sort })}
-              >
-                {t('search.clear')}
-              </Button>
+            <div className="px-5 pb-5 pt-2">
               <Button
                 block
+                size="sm"
+                className="h-10 rounded-lg"
                 onClick={() => {
                   apply(draft);
                   setFiltersOpen(false);
                 }}
               >
-                {t('search.show')}
+                {t('search.apply')}
               </Button>
             </div>
           </div>
+        )}
+      </div>
+
+      {products.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
+      {products.data && products.data.items.length === 0 && (
+        <p className="text-ink-500">{t('catalog.empty')}</p>
+      )}
+      {products.data && <ProductGrid products={products.data.items} />}
+      {products.data && products.data.total > products.data.pageSize && (
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={(query.page ?? 1) <= 1}
+            onClick={() => setParams(toSearchParams({ ...query, page: (query.page ?? 1) - 1 }))}
+          >
+            {t('common.back')}
+          </Button>
+          <span className="text-sm text-ink-500">
+            {query.page ?? 1} / {Math.ceil(products.data.total / products.data.pageSize)}
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={(query.page ?? 1) >= Math.ceil(products.data.total / products.data.pageSize)}
+            onClick={() => setParams(toSearchParams({ ...query, page: (query.page ?? 1) + 1 }))}
+          >
+            {t('search.next')}
+          </Button>
         </div>
       )}
     </section>
@@ -273,8 +346,8 @@ export function SearchPage() {
 function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <p className="mb-2 text-sm font-semibold">{label}</p>
-      <ChipRow className="mx-0 flex-wrap px-0">{children}</ChipRow>
+      <p className="mb-2 text-xs text-ink-500">{label}</p>
+      <div className="flex flex-wrap gap-2">{children}</div>
     </div>
   );
 }

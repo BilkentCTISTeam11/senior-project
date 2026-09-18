@@ -18,22 +18,45 @@ export interface ListRowProps {
 export function ListRow({ title, meta, icon, to, onClick, className, plain }: ListRowProps) {
   const body = (
     <>
-      {icon && <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-ink-100 text-ink-700">{icon}</span>}
+      {icon && (
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
+          {icon}
+        </span>
+      )}
       <span className="flex-1 text-[15px] font-medium text-ink-950">{title}</span>
       {meta && <span className="text-sm text-ink-500">{meta}</span>}
       {!plain && <ChevronRight className="size-4 text-ink-300" aria-hidden />}
     </>
   );
   const cls = cn(
-    'flex min-h-16 w-full items-center gap-3 px-4 text-left',
-    (to || onClick) && 'hover:bg-ink-50 active:bg-ink-100',
+    'flex min-h-14 w-full items-center gap-3 px-4 text-left',
+    (to || onClick) && 'hover:bg-ink-100 active:bg-ink-200',
     className,
   );
-  if (to) return <Link to={to} className={cls}>{body}</Link>;
-  if (onClick) return <button type="button" onClick={onClick} className={cls}>{body}</button>;
+  if (to)
+    return (
+      <Link to={to} className={cls}>
+        {body}
+      </Link>
+    );
+  if (onClick)
+    return (
+      <button type="button" onClick={onClick} className={cls}>
+        {body}
+      </button>
+    );
   return <div className={cls}>{body}</div>;
 }
 
 export function ListGroup({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('divide-y divide-ink-200 rounded-card border border-ink-200 bg-white', className)}>{children}</div>;
+  return (
+    <div
+      className={cn(
+        'divide-y divide-ink-200 rounded-xl border border-ink-200 bg-ink-50',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
 }

@@ -5,11 +5,14 @@ import { isApiError } from '../../api/client';
 import { useRegisterVendor } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { SectionLabel } from '../../components/ui/Card';
+import { Checkbox } from '../../components/ui/Checkbox';
 import { Field, TextArea } from '../../components/ui/Field';
-import { PageHeader } from '../../components/ui/PageHeader';
 
-/** Screen 26b — Create account · Vendor [FR-ACC-02]: company, tax id, contact, at least one store location. */
+function Section({ title }: { title: string }) {
+  return <h2 className="pt-1 text-sm font-semibold text-emerald-600">{title}</h2>;
+}
+
+/** Screen 32 — Register · Vendor [FR-ACC-02]: company, tax id, contact, at least one store location. */
 export function RegisterVendorPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -29,8 +32,12 @@ export function RegisterVendorPage() {
     district: '',
     privacy: false,
   });
-  const set = (k: keyof typeof f) => (e: { target: { value: string; checked?: boolean; type?: string } }) =>
-    setF((s) => ({ ...s, [k]: e.target.type === 'checkbox' ? Boolean(e.target.checked) : e.target.value }));
+  const set =
+    (k: keyof typeof f) => (e: { target: { value: string; checked?: boolean; type?: string } }) =>
+      setF((s) => ({
+        ...s,
+        [k]: e.target.type === 'checkbox' ? Boolean(e.target.checked) : e.target.value,
+      }));
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -45,7 +52,12 @@ export function RegisterVendorPage() {
         websiteUrl: f.websiteUrl || undefined,
         description: f.description || undefined,
         privacyConsent: true,
-        location: { name: f.locName, address: f.address, city: f.city, district: f.district || undefined },
+        location: {
+          name: f.locName,
+          address: f.address,
+          city: f.city,
+          district: f.district || undefined,
+        },
       })
       .catch(() => null);
     if (ok) navigate('/register/vendor/submitted', { replace: true });
@@ -53,8 +65,10 @@ export function RegisterVendorPage() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <PageHeader title={t('register.vendor.title')} back="/register" />
-      <p className="text-sm text-ink-500">{t('register.vendor.intro')}</p>
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">{t('register.vendor.heading')}</h1>
+        <p className="mt-1 text-sm text-ink-500">{t('register.vendor.subtitle')}</p>
+      </div>
       {register.isError && (
         <Alert tone="danger">
           {isApiError(register.error) ? register.error.message : t('common.error')}
@@ -68,46 +82,110 @@ export function RegisterVendorPage() {
         </Alert>
       )}
 
-      <SectionLabel>{t('register.vendor.company')}</SectionLabel>
-      <Field label={t('fields.companyName')} required minLength={2} value={f.companyName} onChange={set('companyName')} />
+      <Section title={t('register.vendor.company')} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field
+          label={t('fields.companyName')}
+          required
+          minLength={2}
+          value={f.companyName}
+          onChange={set('companyName')}
+        />
+        <Field
+          label={t('fields.taxId')}
+          required
+          inputMode="numeric"
+          pattern="\d{10,11}"
+          hint={t('fields.taxIdHint')}
+          value={f.taxId}
+          onChange={set('taxId')}
+        />
+      </div>
       <Field
-        label={t('fields.taxId')}
-        required
-        inputMode="numeric"
-        pattern="\d{10,11}"
-        hint={t('fields.taxIdHint')}
-        value={f.taxId}
-        onChange={set('taxId')}
+        label={t('fields.website')}
+        type="url"
+        placeholder="https://"
+        value={f.websiteUrl}
+        onChange={set('websiteUrl')}
       />
-      <Field label={t('fields.website')} type="url" placeholder="https://" value={f.websiteUrl} onChange={set('websiteUrl')} />
-      <TextArea label={t('fields.description')} maxLength={2000} value={f.description} onChange={set('description')} />
 
-      <SectionLabel>{t('register.vendor.contact')}</SectionLabel>
-      <Field label={t('fields.contactName')} required minLength={2} value={f.name} onChange={set('name')} />
-      <Field label={t('fields.email')} type="email" required value={f.email} onChange={set('email')} />
-      <Field label={t('fields.phone')} type="tel" value={f.contactPhone} onChange={set('contactPhone')} />
-      <Field label={t('fields.password')} type="password" required minLength={8} hint={t('fields.passwordHint')} value={f.password} onChange={set('password')} />
+      <Section title={t('register.vendor.contact')} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field
+          label={t('fields.contactName')}
+          required
+          minLength={2}
+          value={f.name}
+          onChange={set('name')}
+        />
+        <Field
+          label={t('fields.email')}
+          type="email"
+          required
+          value={f.email}
+          onChange={set('email')}
+        />
+      </div>
+      <Field
+        label={t('fields.password')}
+        type="password"
+        required
+        minLength={8}
+        hint={t('fields.passwordHint')}
+        value={f.password}
+        onChange={set('password')}
+      />
 
-      <SectionLabel>{t('register.vendor.location')}</SectionLabel>
-      <Field label={t('fields.locationName')} required value={f.locName} onChange={set('locName')} />
-      <Field label={t('fields.address')} required minLength={5} value={f.address} onChange={set('address')} />
+      <Section title={t('register.vendor.location')} />
+      <Field
+        label={t('fields.locationName')}
+        required
+        value={f.locName}
+        onChange={set('locName')}
+      />
+      <Field
+        label={t('fields.address')}
+        required
+        minLength={5}
+        value={f.address}
+        onChange={set('address')}
+      />
       <div className="grid grid-cols-2 gap-3">
         <Field label={t('fields.city')} required value={f.city} onChange={set('city')} />
         <Field label={t('fields.district')} value={f.district} onChange={set('district')} />
       </div>
 
-      <label className="flex items-start gap-3 text-sm">
-        <input type="checkbox" required className="mt-1 size-4" checked={f.privacy} onChange={set('privacy')} />
-        <span>
-          {t('register.privacyPrefix')}{' '}
-          <Link to="/privacy" className="underline">
-            {t('register.privacyLink')}
-          </Link>
-        </span>
-      </label>
+      {/* Optional profile details are not on the Figma card; kept behind a disclosure so nothing is lost. */}
+      <details className="rounded-xl border border-ink-200 px-4 py-3">
+        <summary className="cursor-pointer text-sm font-semibold text-ink-700">
+          {t('register.vendor.optional')}
+        </summary>
+        <div className="mt-3 space-y-3">
+          <Field
+            label={t('fields.phone')}
+            type="tel"
+            value={f.contactPhone}
+            onChange={set('contactPhone')}
+          />
+          <TextArea
+            label={t('fields.description')}
+            maxLength={2000}
+            value={f.description}
+            onChange={set('description')}
+          />
+        </div>
+      </details>
+
+      <Checkbox required checked={f.privacy} onChange={set('privacy')}>
+        {t('register.privacyPrefix')}{' '}
+        <Link to="/privacy" className="underline">
+          {t('register.privacyLink')}
+        </Link>
+      </Checkbox>
       <Button type="submit" block loading={register.isPending}>
         {t('register.vendor.submit')}
       </Button>
+      <p className="text-xs text-ink-500">{t('register.vendor.intro')}</p>
     </form>
   );
 }
