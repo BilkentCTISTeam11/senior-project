@@ -41,6 +41,7 @@ const scene: SceneDocument = {
   floor: { key: 'floor/oak-light' },
   defaultWall: { key: 'wall/paint-white' },
   walls: [],
+  openings: [],
   lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
 };
 

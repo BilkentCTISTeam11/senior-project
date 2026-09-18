@@ -1,0 +1,60 @@
+import { type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
+
+/** Door leaf shapes (FR-DSN-07 spirit: a small curated set, no free-form geometry). */
+export const DOOR_STYLES = ['FLAT', 'PANEL', 'GLAZED', 'DOUBLE'] as const;
+export type DoorStyle = (typeof DOOR_STYLES)[number];
+/** Window frame layouts. */
+export const WINDOW_STYLES = ['SINGLE', 'DOUBLE', 'GRID', 'TRANSOM'] as const;
+export type WindowStyle = (typeof WINDOW_STYLES)[number];
+
+export interface OpeningColor {
+  key: string;
+  hex: string;
+}
+/** Frame / leaf colours shared by doors and windows. */
+export const OPENING_COLORS: OpeningColor[] = [
+  { key: 'white', hex: '#f4f1ec' },
+  { key: 'cream', hex: '#e6dcc6' },
+  { key: 'oak', hex: '#c69a5c' },
+  { key: 'walnut', hex: '#6b4a33' },
+  { key: 'anthracite', hex: '#3a3a3c' },
+  { key: 'sage', hex: '#8a9a7b' },
+  { key: 'navy', hex: '#2f3f5c' },
+];
+
+export const DEFAULT_DOOR_STYLE: DoorStyle = 'PANEL';
+export const DEFAULT_WINDOW_STYLE: WindowStyle = 'DOUBLE';
+export const DEFAULT_OPENING_COLOR = 'white';
+
+export interface ResolvedOpeningFinish {
+  style: DoorStyle | WindowStyle;
+  colorKey: string;
+  hex: string;
+}
+
+/** Style + colour for an opening, falling back to the defaults for its type. */
+export function resolveOpeningFinish(
+  scene: Pick<SceneDocument, 'openings'>,
+  opening: Pick<RoomOpening, 'id' | 'type'>,
+): ResolvedOpeningFinish {
+  // Scenes saved before this field existed arrive without it until they are re-parsed.
+  const finish = (scene.openings ?? []).find((o) => o.openingId === opening.id);
+  const fallback = opening.type === 'DOOR' ? DEFAULT_DOOR_STYLE : DEFAULT_WINDOW_STYLE;
+  const allowed: readonly string[] = opening.type === 'DOOR' ? DOOR_STYLES : WINDOW_STYLES;
+  const style = (finish?.style && allowed.includes(finish.style) ? finish.style : fallback) as
+    DoorStyle | WindowStyle;
+  const colorKey =
+    OPENING_COLORS.find((c) => c.key === finish?.color)?.key ?? DEFAULT_OPENING_COLOR;
+  const hex = OPENING_COLORS.find((c) => c.key === colorKey)!.hex;
+  return { style, colorKey, hex };
+}
+
+/** Slightly darker shade of a hex colour (for recessed panels / frame edges). */
+export function shade(hex: string, factor: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) =>
+    Math.max(0, Math.min(255, Math.round(v * factor)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
+}

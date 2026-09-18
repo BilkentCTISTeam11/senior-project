@@ -1,5 +1,6 @@
 import {
   BrickWall,
+  DoorOpen,
   Flower2,
   House,
   LayoutGrid,
@@ -15,15 +16,18 @@ import { Fab, FLOAT_SHADOW } from './Fab';
 type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room'>;
 
 const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
-  { key: 'catalog', Icon: Plus, labelKey: 'editor.addProduct' },
   { key: 'floor', Icon: LayoutGrid, labelKey: 'editor.floor' },
   { key: 'wall', Icon: BrickWall, labelKey: 'editor.wall' },
+  { key: 'openings', Icon: DoorOpen, labelKey: 'editor.openings' },
   { key: 'lighting', Icon: Lightbulb, labelKey: 'editor.lighting' },
   { key: 'decor', Icon: Flower2, labelKey: 'editor.decor' },
+  // Catalog last: the most-used tool sits closest to the thumb / bottom controls.
+  { key: 'catalog', Icon: Plus, labelKey: 'editor.addProduct' },
 ];
 
 /**
- * Figma editor "ToolRail" (screens 10–13): home button + five tools on the right edge.
+ * Figma editor "ToolRail" (screens 10–13): home button + six tools on the right edge. The pill
+ * scrolls on short viewports so the last tools never fall behind the bottom controls.
  * A tool opens its panel to the left of the rail; pressing it again closes the panel.
  */
 export function ToolRail() {
@@ -54,7 +58,10 @@ export function ToolRail() {
         <House className="size-5" aria-hidden />
       </Fab>
       <div
-        className={cn('flex flex-col gap-1 rounded-[28px] bg-ink-950 px-1.5 py-2.5', FLOAT_SHADOW)}
+        className={cn(
+          'flex max-h-[calc(100dvh-240px)] flex-col gap-0.5 overflow-y-auto rounded-[28px] bg-ink-950 px-1.5 py-2 [scrollbar-width:none] md:gap-1 md:py-2.5',
+          FLOAT_SHADOW,
+        )}
       >
         {TOOLS.map(({ key, Icon, labelKey }) => {
           const active = sheet === key;
