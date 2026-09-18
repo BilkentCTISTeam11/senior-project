@@ -25,7 +25,8 @@ export function DiscoverPage() {
   return (
     <section className="space-y-5">
       <h1 className="sr-only">{t('app.name')}</h1>
-      <SearchBar />
+      {/* Search now lives in the desktop header (Yön A); kept here only for mobile quick access. */}
+      <SearchBar className="md:hidden" />
 
       {!authed && (
         <Card className="flex items-center justify-between gap-3 p-4">

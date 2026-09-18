@@ -82,7 +82,7 @@ export function MapPage() {
   };
 
   return (
-    <section className="flex h-[calc(100dvh-8.5rem)] flex-col md:h-[calc(100dvh-6rem)]">
+    <section className="flex h-[calc(100dvh-8.5rem)] flex-col md:h-[calc(100dvh-7rem)]">
       <PageHeader title={t('map.title')} back />
       <ChipRow className="mb-3">
         <Chip

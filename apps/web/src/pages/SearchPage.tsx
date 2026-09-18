@@ -52,7 +52,7 @@ export function SearchPage() {
   return (
     <section className="space-y-4">
       <PageHeader title={t('nav.search')} back="/" />
-      <SearchBar initial={query.q ?? ''} autoFocus={!query.q} />
+      <SearchBar initial={query.q ?? ''} autoFocus={!query.q} className="max-w-2xl" />
 
       <div className="flex items-center gap-2">
         <Chip

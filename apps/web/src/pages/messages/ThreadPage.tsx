@@ -58,7 +58,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
         {messages.map((m) => (
           <div key={m.id} className={cn('flex', m.mine ? 'justify-end' : 'justify-start')}>
-            <div className={cn('max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px]', m.mine ? 'bg-ink-950 text-ink-50' : 'bg-white text-ink-950 border border-ink-200')}>
+            <div className={cn('max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px] md:max-w-md', m.mine ? 'bg-ink-950 text-ink-50' : 'bg-white text-ink-950 border border-ink-200')}>
               {!m.mine && <p className="mb-0.5 text-xs font-semibold text-ink-500">{m.senderName}</p>}
               <p className="whitespace-pre-wrap">{m.body}</p>
               {m.attachedDesign && <DesignCard design={m.attachedDesign} mine={m.mine} scope={scope} />}

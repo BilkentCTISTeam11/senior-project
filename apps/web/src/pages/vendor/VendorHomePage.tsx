@@ -42,7 +42,7 @@ export function VendorHomePage() {
         {v.decisionReason && <span className="block mt-1">{t('vendor.reason')}: {v.decisionReason}</span>}
       </Alert>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card className="p-4">
           <p className="text-xs text-ink-500">{t('vendor.listings')}</p>
           <p className="mt-1 text-2xl font-semibold">

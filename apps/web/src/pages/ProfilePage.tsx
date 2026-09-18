@@ -34,7 +34,7 @@ export function ProfilePage() {
 
   if (!principal) {
     return (
-      <div className="space-y-4">
+      <div className="mx-auto max-w-2xl space-y-4">
         <h1 className="text-2xl font-semibold tracking-tight">{t('nav.profile')}</h1>
         <Card className="p-4">
           <p className="text-ink-700">{t('auth.signInHint')}</p>
@@ -67,7 +67,7 @@ export function ProfilePage() {
   const isVendor = principal.role === 'VENDOR_USER';
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-2xl space-y-5">
       <div className="flex items-center gap-4">
         <div className="flex size-16 items-center justify-center rounded-full bg-ink-100 text-xl font-semibold text-ink-700">
           {(data?.name ?? principal.email).slice(0, 1).toUpperCase()}
