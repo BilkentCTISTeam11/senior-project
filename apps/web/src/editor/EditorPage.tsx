@@ -13,6 +13,7 @@ import { ToolRail } from './chrome/ToolRail';
 import { ViewToggles } from './chrome/ViewToggles';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
+import { issueText } from './issues';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
@@ -230,7 +231,7 @@ export function EditorPage() {
               key={`b${k}`}
               className="rounded-full bg-danger-600 px-3 py-1 text-xs font-medium text-white shadow"
             >
-              {i.message}
+              {issueText(t, i)}
             </p>
           ))}
         {mode !== 'FLOOR_PLAN' &&
@@ -239,7 +240,7 @@ export function EditorPage() {
               key={`w${k}`}
               className="rounded-full bg-warning-600 px-3 py-1 text-xs font-medium text-white shadow"
             >
-              {i.message}
+              {issueText(t, i)}
             </p>
           ))}
         {mode === 'ELEVATION' && store.room && (
@@ -263,9 +264,10 @@ export function EditorPage() {
       {store.sheet === 'decor' && (
         <CatalogSheet onClose={closeSheet} title={t('editor.decor')} category={DECOR_CATEGORY} />
       )}
-      {(store.sheet === 'floor' || store.sheet === 'wall' || store.sheet === 'lighting') && (
-        <RoomSheet tab={store.sheet} onClose={closeSheet} />
-      )}
+      {(store.sheet === 'room' ||
+        store.sheet === 'floor' ||
+        store.sheet === 'wall' ||
+        store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
 
@@ -276,7 +278,7 @@ export function EditorPage() {
         </div>
         <FloatPill
           tone="dark"
-          onClick={() => store.openSheet('floor')}
+          onClick={() => store.openSheet('room')}
           aria-label={t('editor.customizeRoom')}
           className="pointer-events-auto h-12 md:h-14 md:pl-[22px] md:pr-6"
         >

@@ -1,6 +1,23 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { emptyScene, RoomDocumentSchema, type SceneDocument, SceneDocumentSchema } from '@keyif/scene-schema';
-import { type CostSummary, type PricedProduct, type ProductDims, summarizeCost, validateScene, type ValidationResult } from '@keyif/scene-engine';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  emptyScene,
+  RoomDocumentSchema,
+  type SceneDocument,
+  SceneDocumentSchema,
+} from '@keyif/scene-schema';
+import {
+  type CostSummary,
+  type PricedProduct,
+  type ProductDims,
+  summarizeCost,
+  validateScene,
+  type ValidationResult,
+} from '@keyif/scene-engine';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -35,7 +52,10 @@ export class DesignsService {
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
-    const rows = await this.prisma.design.findMany({ where: { userId, deletedAt: null, ...(roomId ? { roomId } : {}) }, orderBy: { updatedAt: 'desc' } });
+    const rows = await this.prisma.design.findMany({
+      where: { userId, deletedAt: null, ...(roomId ? { roomId } : {}) },
+      orderBy: { updatedAt: 'desc' },
+    });
     return rows.map((d) => this.view(d));
   }
 
@@ -47,11 +67,21 @@ export class DesignsService {
   }
 
   async create(userId: string, roomId: string, name: string): Promise<DesignView> {
-    const room = await this.prisma.room.findFirst({ where: { id: roomId, userId, deletedAt: null } });
+    const room = await this.prisma.room.findFirst({
+      where: { id: roomId, userId, deletedAt: null },
+    });
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     await this.entitlements.assertUser(userId, 'design.create');
     const scene = emptyScene(roomId);
-    const design = await this.prisma.design.create({ data: { userId, roomId, name, scene: scene as unknown as Prisma.InputJsonValue, itemCount: 0 } });
+    const design = await this.prisma.design.create({
+      data: {
+        userId,
+        roomId,
+        name,
+        scene: scene as unknown as Prisma.InputJsonValue,
+        itemCount: 0,
+      },
+    });
     return this.view(design);
   }
 
@@ -59,22 +89,42 @@ export class DesignsService {
    * Optimistic concurrency: the client sends the version it loaded; a stale save is refused
    * (409) so two tabs cannot silently overwrite each other. `autosave` marks FR-DSN-11 idle saves.
    */
-  async save(userId: string, id: string, input: { scene: unknown; baseVersion: number; name?: string; autosave?: boolean }): Promise<DesignSaveResult> {
+  async save(
+    userId: string,
+    id: string,
+    input: { scene: unknown; baseVersion: number; name?: string; autosave?: boolean },
+  ): Promise<DesignSaveResult> {
     const design = await this.owned(userId, id);
     if (design.version !== input.baseVersion) {
-      throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'This design was changed elsewhere. Reload to continue.', details: { currentVersion: design.version } });
+      throw new ConflictException({
+        code: 'VERSION_CONFLICT',
+        message: 'This design was changed elsewhere. Reload to continue.',
+        details: { currentVersion: design.version },
+      });
     }
     const parsed = SceneDocumentSchema.safeParse(input.scene);
     if (!parsed.success) {
-      throw new BadRequestException({ code: 'SCENE_INVALID', message: 'The scene document is not valid.', details: parsed.error.issues.slice(0, 10) });
+      throw new BadRequestException({
+        code: 'SCENE_INVALID',
+        message: 'The scene document is not valid.',
+        details: parsed.error.issues.slice(0, 10),
+      });
     }
     const scene = parsed.data;
-    if (scene.roomId !== design.roomId) throw new BadRequestException({ code: 'SCENE_ROOM_MISMATCH', message: 'Scene belongs to a different room.' });
+    if (scene.roomId !== design.roomId)
+      throw new BadRequestException({
+        code: 'SCENE_ROOM_MISMATCH',
+        message: 'Scene belongs to a different room.',
+      });
 
     await this.entitlements.assertUser(userId, 'design.place', scene.items.length); // FR-SUB-10 placement quota
     const { validation, cost, dims } = await this.evaluate(design.roomId, scene);
     if (!validation.ok) {
-      throw new BadRequestException({ code: 'PLACEMENT_BLOCKED', message: validation.issues.find((i) => i.severity === 'BLOCK')!.message, details: validation });
+      throw new BadRequestException({
+        code: 'PLACEMENT_BLOCKED',
+        message: validation.issues.find((i) => i.severity === 'BLOCK')!.message,
+        details: validation,
+      });
     }
 
     // FR-REC-06: log newly placed products (diff against the previous scene).
@@ -84,11 +134,26 @@ export class DesignsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.design.update({
         where: { id },
-        data: { scene: scene as unknown as Prisma.InputJsonValue, version: { increment: 1 }, itemCount: scene.items.length, ...(input.name ? { name: input.name } : {}) },
+        data: {
+          scene: scene as unknown as Prisma.InputJsonValue,
+          version: { increment: 1 },
+          itemCount: scene.items.length,
+          ...(input.name ? { name: input.name } : {}),
+        },
       });
       if (newlyPlaced.length > 0) {
-        await tx.interactionEvent.createMany({ data: newlyPlaced.map((i) => ({ userId, productId: i.productId, type: InteractionType.PLACE, metadata: { designId: id, autosave: Boolean(input.autosave) } })) });
-        await tx.product.updateMany({ where: { id: { in: [...new Set(newlyPlaced.map((i) => i.productId))] } }, data: { placeCount: { increment: 1 } } });
+        await tx.interactionEvent.createMany({
+          data: newlyPlaced.map((i) => ({
+            userId,
+            productId: i.productId,
+            type: InteractionType.PLACE,
+            metadata: { designId: id, autosave: Boolean(input.autosave) },
+          })),
+        });
+        await tx.product.updateMany({
+          where: { id: { in: [...new Set(newlyPlaced.map((i) => i.productId))] } },
+          data: { placeCount: { increment: 1 } },
+        });
       }
       return row;
     });
@@ -96,7 +161,11 @@ export class DesignsService {
   }
 
   /** Dry run for the editor when it wants the server's opinion without persisting (e.g. before an inquiry). */
-  async check(userId: string, id: string, scene: unknown): Promise<{ validation: ValidationResult; cost: CostSummary }> {
+  async check(
+    userId: string,
+    id: string,
+    scene: unknown,
+  ): Promise<{ validation: ValidationResult; cost: CostSummary }> {
     const design = await this.owned(userId, id);
     const parsed = SceneDocumentSchema.parse(scene);
     const { validation, cost } = await this.evaluate(design.roomId, parsed);
@@ -112,7 +181,13 @@ export class DesignsService {
     const design = await this.owned(userId, id);
     await this.entitlements.assertUser(userId, 'design.create');
     const copy = await this.prisma.design.create({
-      data: { userId, roomId: design.roomId, name: `${design.name} (kopya)`, scene: design.scene as Prisma.InputJsonValue, itemCount: design.itemCount },
+      data: {
+        userId,
+        roomId: design.roomId,
+        name: `${design.name} (kopya)`,
+        scene: design.scene as Prisma.InputJsonValue,
+        itemCount: design.itemCount,
+      },
     });
     return this.view(copy);
   }
@@ -125,25 +200,42 @@ export class DesignsService {
   // ───────────────────────── internals ─────────────────────────
 
   /** Catalog snapshot for the products in a scene: dimensions for validation, prices for the summary. */
-  async catalogFor(scene: SceneDocument): Promise<{ dims: Map<string, ProductDims>; priced: Map<string, PricedProduct> }> {
+  async catalogFor(
+    scene: SceneDocument,
+  ): Promise<{ dims: Map<string, ProductDims>; priced: Map<string, PricedProduct> }> {
     const ids = [...new Set(scene.items.map((i) => i.productId))];
     const rows = ids.length
       ? await this.prisma.product.findMany({
           where: { id: { in: ids }, deletedAt: null },
-          include: { vendor: { select: { id: true, slug: true, companyName: true } }, variants: { select: { id: true, name: true, priceDelta: true } } },
+          include: {
+            vendor: { select: { id: true, slug: true, companyName: true } },
+            category: { select: { slug: true } },
+            variants: { select: { id: true, name: true, priceDelta: true } },
+          },
         })
       : [];
     const dims = new Map<string, ProductDims>();
     const priced = new Map<string, PricedProduct>();
     for (const p of rows) {
-      dims.set(p.id, { productId: p.id, width: p.width, depth: p.depth, height: p.height, anchorType: p.anchorType });
+      dims.set(p.id, {
+        productId: p.id,
+        width: p.width,
+        depth: p.depth,
+        height: p.height,
+        anchorType: p.anchorType,
+        categorySlug: p.category.slug,
+      });
       priced.set(p.id, {
         productId: p.id,
         name: p.name,
         price: Number(p.price),
         currency: p.currency,
         vendor: p.vendor,
-        variants: p.variants.map((v) => ({ id: v.id, name: v.name, priceDelta: Number(v.priceDelta) })),
+        variants: p.variants.map((v) => ({
+          id: v.id,
+          name: v.name,
+          priceDelta: Number(v.priceDelta),
+        })),
       });
     }
     return { dims, priced };

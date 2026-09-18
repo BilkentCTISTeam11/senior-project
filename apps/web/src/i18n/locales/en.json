@@ -629,7 +629,15 @@
       "paintTerracotta": "Terracotta",
       "paintNavy": "Navy",
       "paintCharcoal": "Charcoal",
-      "brickWhite": "White brick"
+      "brickWhite": "White brick",
+      "herringboneOak": "Herringbone oak",
+      "marbleWhite": "White marble",
+      "concrete": "Concrete",
+      "brickTerracotta": "Red brick",
+      "wallpaperStripeSage": "Striped sage",
+      "wallpaperDamaskCream": "Damask cream",
+      "wallpaperGeoNavy": "Geometric navy",
+      "wallpaperFloralBlush": "Floral blush"
     },
     "lightingPresets": {
       "daylight": "Daylight",
@@ -645,7 +653,26 @@
     "decor": "Decoration",
     "backToRooms": "Back to My Rooms",
     "viewSection": "View",
-    "tools": "Tools"
+    "tools": "Tools",
+    "dimensions": "Dimensions",
+    "dimensionsHint": "Changing dimensions updates the room; doors and windows are kept, items left outside get a warning.",
+    "applyDimensions": "Save dimensions",
+    "dimensionsSaved": "Room dimensions updated.",
+    "wallLengthN": "Wall {{n}} (cm)",
+    "polygonNote": "Free-form room: adjust each wall length separately.",
+    "roomNameLabel": "Room name",
+    "issues": {
+      "ROOM_BOUNDARY": "Part of this item is outside the room.",
+      "ANCHOR_SURFACE": "This item must sit on a suitable surface.",
+      "DOOR_SWING": "This item blocks a door from opening.",
+      "DOOR_CLEARANCE": "This item is closer than {{width}} m to a door; keep the doorway clear.",
+      "WALKWAY_CLEARANCE": "The path from the entrance to {{count}} opening(s) is narrower than {{width}} m.",
+      "ITEM_OVERLAP": "Two items overlap.",
+      "CHAIR_UNDER_TABLE": "The chair is pushed too far under the table.",
+      "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
+      "WALL_PENETRATION": "This item goes through the wall.",
+      "UNKNOWN_PRODUCT": "This product is no longer available."
+    }
   },
   "messages": {
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",

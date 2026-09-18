@@ -12,7 +12,7 @@ import { cn } from '../../lib/cn';
 import { type Sheet, useEditorStore } from '../editor.store';
 import { Fab, FLOAT_SHADOW } from './Fab';
 
-type Tool = Exclude<Sheet, null | 'variant' | 'cost'>;
+type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room'>;
 
 const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'catalog', Icon: Plus, labelKey: 'editor.addProduct' },

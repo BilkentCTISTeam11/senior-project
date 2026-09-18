@@ -4,7 +4,8 @@ import { type ProductDims, type ValidationResult, validateScene } from '@keyif/s
 import { type EditorProduct } from './editor.api';
 
 export type CameraMode = 'ORBIT' | 'TOP_DOWN' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN';
-export type Sheet = null | 'catalog' | 'decor' | 'floor' | 'wall' | 'lighting' | 'variant' | 'cost';
+export type Sheet =
+  null | 'catalog' | 'decor' | 'room' | 'floor' | 'wall' | 'lighting' | 'variant' | 'cost';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
 
@@ -66,6 +67,8 @@ interface EditorState {
   redo: () => void;
   markSaved: (version: number) => void;
   setName: (name: string) => void;
+  /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
+  setRoom: (room: RoomDocument) => void;
 }
 
 function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDims> {
@@ -77,6 +80,7 @@ function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDim
       depth: p.depth,
       height: p.height,
       anchorType: p.anchorType,
+      categorySlug: p.categorySlug,
     });
   return m;
 }
@@ -292,6 +296,11 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   markSaved: (version) => set({ version, dirty: false, lastSavedAt: Date.now() }),
   setName: (name) => set({ name, dirty: true }),
+  setRoom: (room) =>
+    set((s) => ({
+      room,
+      validation: s.scene ? validateScene(room, s.scene, dimsOf(s.products)) : s.validation,
+    })),
 }));
 
 function normalizeAngle(a: number): number {

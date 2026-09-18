@@ -3,11 +3,12 @@ import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
-import { Box3, type Group, Plane, Raycaster, Vector3 } from 'three';
+import { Box3, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { placedItemRotationY, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { loadProxyTexture } from './proxyTexture';
 
 interface Props {
   item: PlacedItem;
@@ -267,16 +268,50 @@ function Model({
   return <primitive object={scene} />;
 }
 
+/**
+ * Placeholder box. While a GLB loads it is a translucent block; products with no model show their
+ * photo (or a generic silhouette + name) on the four sides so the room reads as furnished (FR-DSN-14).
+ */
 function Proxy({ product, tone }: { product: EditorProduct; tone: 'loading' | 'placeholder' }) {
+  const [texture, setTexture] = useState<Texture | null>(null);
+  const { invalidate } = useThree();
+  useEffect(() => {
+    if (tone !== 'placeholder') return;
+    let alive = true;
+    void loadProxyTexture(product).then((tex) => {
+      if (alive) {
+        setTexture(tex);
+        invalidate();
+      }
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.id, product.thumbnailUrl, tone]);
+
+  if (!texture)
+    return (
+      <mesh position={[0, product.height / 2, 0]} castShadow>
+        <boxGeometry args={[product.width, product.height, product.depth]} />
+        <meshStandardMaterial
+          color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
+          roughness={0.9}
+          transparent
+          opacity={tone === 'loading' ? 0.6 : 0.95}
+        />
+      </mesh>
+    );
+  // Box face order: +x, -x, +y (top), -y, +z (front), -z.
   return (
     <mesh position={[0, product.height / 2, 0]} castShadow>
       <boxGeometry args={[product.width, product.height, product.depth]} />
-      <meshStandardMaterial
-        color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
-        roughness={0.9}
-        transparent
-        opacity={tone === 'loading' ? 0.6 : 0.95}
-      />
+      <meshStandardMaterial attach="material-0" map={texture} roughness={0.85} />
+      <meshStandardMaterial attach="material-1" map={texture} roughness={0.85} />
+      <meshStandardMaterial attach="material-2" color="#d9d2c8" roughness={0.9} />
+      <meshStandardMaterial attach="material-3" color="#b8afa4" roughness={0.9} />
+      <meshStandardMaterial attach="material-4" map={texture} roughness={0.85} />
+      <meshStandardMaterial attach="material-5" map={texture} roughness={0.85} />
     </mesh>
   );
 }

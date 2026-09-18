@@ -5,10 +5,13 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
 import { FLOOR_MATERIALS, LIGHTING_PRESETS, type MaterialDef, WALL_MATERIALS } from '../materials';
 import { selectSelectedItem, useEditorStore } from '../editor.store';
+import { DimensionsTab } from './DimensionsTab';
 import { Sheet } from './Sheet';
+import { surfacePreviewUrl } from '../three/surfaceTextures';
 
-export type RoomTab = 'floor' | 'wall' | 'lighting';
+export type RoomTab = 'room' | 'floor' | 'wall' | 'lighting';
 const ROOM_TABS: { key: RoomTab; labelKey: string }[] = [
+  { key: 'room', labelKey: 'editor.dimensions' },
   { key: 'floor', labelKey: 'editor.floor' },
   { key: 'wall', labelKey: 'editor.wall' },
   { key: 'lighting', labelKey: 'editor.lighting' },
@@ -37,17 +40,11 @@ function Swatches({
             current === m.key ? 'ring-emerald-500' : 'ring-ink-200 hover:ring-ink-300',
           )}
         >
-          <div
-            className="aspect-square"
-            style={{
-              background: m.color,
-              backgroundImage:
-                m.pattern === 'planks'
-                  ? 'repeating-linear-gradient(90deg, rgba(0,0,0,0.08) 0 1px, transparent 1px 18px)'
-                  : m.pattern === 'tiles'
-                    ? 'repeating-linear-gradient(0deg, rgba(0,0,0,0.08) 0 1px, transparent 1px 16px), repeating-linear-gradient(90deg, rgba(0,0,0,0.08) 0 1px, transparent 1px 16px)'
-                    : undefined,
-            }}
+          <img
+            src={surfacePreviewUrl(m.key)}
+            alt=""
+            className="aspect-square w-full object-cover"
+            draggable={false}
           />
           <p className="px-2 py-1.5 text-xs font-medium">{t(`editor.materials.${m.nameKey}`)}</p>
         </button>
@@ -170,7 +167,7 @@ function LightingTab() {
 }
 
 /**
- * "Odayı özelleştir" panel: floor · wall · lighting as tabs in one panel. The rail's Zemin / Duvar /
+ * "Odayı özelleştir" panel: dimensions · floor · wall · lighting as tabs in one panel. The rail's Zemin / Duvar /
  * Aydınlatma tools and the bottom-centre button all open this panel on the matching tab.
  */
 export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void }) {
@@ -200,6 +197,7 @@ export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void 
   return (
     <Sheet title={t('editor.customizeRoom')} onClose={onClose} tabs={tabs}>
       <div role="tabpanel">
+        {tab === 'room' && <DimensionsTab />}
         {tab === 'floor' && <FloorTab />}
         {tab === 'wall' && <WallTab />}
         {tab === 'lighting' && <LightingTab />}

@@ -629,7 +629,15 @@
       "paintTerracotta": "Terrakota",
       "paintNavy": "Lacivert",
       "paintCharcoal": "Antrasit",
-      "brickWhite": "Beyaz tuğla"
+      "brickWhite": "Beyaz tuğla",
+      "herringboneOak": "Balıksırtı meşe",
+      "marbleWhite": "Beyaz mermer",
+      "concrete": "Beton",
+      "brickTerracotta": "Kırmızı tuğla",
+      "wallpaperStripeSage": "Çizgili adaçayı",
+      "wallpaperDamaskCream": "Damask krem",
+      "wallpaperGeoNavy": "Geometrik lacivert",
+      "wallpaperFloralBlush": "Çiçekli pudra"
     },
     "lightingPresets": {
       "daylight": "Gün ışığı",
@@ -645,7 +653,26 @@
     "decor": "Dekorasyon",
     "backToRooms": "Odalarım'a dön",
     "viewSection": "Görünüm",
-    "tools": "Araçlar"
+    "tools": "Araçlar",
+    "dimensions": "Ölçüler",
+    "dimensionsHint": "Ölçüleri değiştirmek odayı günceller; kapı ve pencereler korunur, dışarıda kalan eşyalar uyarı alır.",
+    "applyDimensions": "Ölçüleri kaydet",
+    "dimensionsSaved": "Oda ölçüleri güncellendi.",
+    "wallLengthN": "{{n}}. duvar (cm)",
+    "polygonNote": "Serbest çizilen oda: her duvarın uzunluğunu ayrı ayrı değiştirebilirsin.",
+    "roomNameLabel": "Oda adı",
+    "issues": {
+      "ROOM_BOUNDARY": "Bu eşyanın bir kısmı odanın dışında.",
+      "ANCHOR_SURFACE": "Bu eşya uygun bir yüzeye yerleştirilmeli.",
+      "DOOR_SWING": "Bu eşya kapının açılmasını engelliyor.",
+      "DOOR_CLEARANCE": "Bu eşya kapıya {{width}} m'den yakın; kapı önünü boş bırak.",
+      "WALKWAY_CLEARANCE": "Girişten {{count}} açıklığa giden yol {{width}} m'den dar.",
+      "ITEM_OVERLAP": "İki eşya çakışıyor.",
+      "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
+      "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
+      "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
+      "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
+    }
   },
   "messages": {
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",

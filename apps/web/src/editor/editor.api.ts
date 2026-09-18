@@ -14,10 +14,18 @@ export interface EditorProduct {
   height: number;
   anchorType: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   fixtureType: string;
+  categorySlug?: string;
   thumbnailUrl: string | null;
   available: boolean;
   vendor: { id: string; slug: string; companyName: string };
-  variants: { id: string; name: string; type: 'MATERIAL' | 'COLOUR' | 'FINISH'; value: string; priceDelta: number; available: boolean }[];
+  variants: {
+    id: string;
+    name: string;
+    type: 'MATERIAL' | 'COLOUR' | 'FINISH';
+    value: string;
+    priceDelta: number;
+    available: boolean;
+  }[];
   asset: { id: string; version: number; tier: string; glbUrl: string | null } | null;
   assetVersions: { version: number; glbUrl: string | null }[];
 }
@@ -46,24 +54,41 @@ export interface RoomView {
   area: number;
   ceilingHeight: number;
   document: RoomDocument;
+  updatedAt: string;
 }
 
 export const useDesign = (id: string | undefined) =>
-  useQuery({ queryKey: ['design', id], queryFn: () => api<DesignWithEvaluation>(`/designs/${id}`), enabled: Boolean(id), staleTime: Infinity });
+  useQuery({
+    queryKey: ['design', id],
+    queryFn: () => api<DesignWithEvaluation>(`/designs/${id}`),
+    enabled: Boolean(id),
+    staleTime: Infinity,
+  });
 
 export const useRoom = (id: string | undefined) =>
-  useQuery({ queryKey: ['room', id], queryFn: () => api<RoomView>(`/rooms/${id}`), enabled: Boolean(id), staleTime: Infinity });
+  useQuery({
+    queryKey: ['room', id],
+    queryFn: () => api<RoomView>(`/rooms/${id}`),
+    enabled: Boolean(id),
+    staleTime: Infinity,
+  });
 
 export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
-  return api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(ids.join(','))}`, { anonymous: true });
+  return api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(ids.join(','))}`, {
+    anonymous: true,
+  });
 }
 
 export function useSaveDesign(id: string | undefined) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { scene: SceneDocument; baseVersion: number; name?: string; autosave?: boolean }) =>
-      api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body }),
+    mutationFn: (body: {
+      scene: SceneDocument;
+      baseVersion: number;
+      name?: string;
+      autosave?: boolean;
+    }) => api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body }),
     onSuccess: (data) => {
       qc.setQueryData(['design', id], data);
       void qc.invalidateQueries({ queryKey: ['designs'] });
