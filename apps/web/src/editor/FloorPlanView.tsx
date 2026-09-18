@@ -1,0 +1,183 @@
+import { useTranslation } from 'react-i18next';
+import {
+  doorSwingPolygon,
+  footprintCorners,
+  placedItemRotationY,
+  polygonArea,
+  wallsOf,
+} from '@keyif/scene-engine';
+import { useEditorStore } from './editor.store';
+
+/**
+ * Screen 12 — annotated floor plan [FR-DSN-17/18/19]: wall lengths, openings, footprints of
+ * placed and captured items; tapping selects and reveals clearances; dragging disabled.
+ */
+export function FloorPlanView() {
+  const { t } = useTranslation();
+  const room = useEditorStore((s) => s.room);
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
+  const selectedId = useEditorStore((s) => s.selectedId);
+  const select = useEditorStore((s) => s.select);
+  const validation = useEditorStore((s) => s.validation);
+  if (!room || !scene) return null;
+
+  const poly = room.floorPolygon;
+  const xs = poly.map((p) => p[0]),
+    zs = poly.map((p) => p[1]);
+  const minX = Math.min(...xs),
+    maxX = Math.max(...xs),
+    minZ = Math.min(...zs),
+    maxZ = Math.max(...zs);
+  const pad = 0.8;
+  const vb = `${minX - pad} ${minZ - pad} ${maxX - minX + pad * 2} ${maxZ - minZ + pad * 2}`;
+  const walls = wallsOf(poly);
+  const area = polygonArea(poly);
+  const clearance = validation?.clearances.find((c) => c.itemId === selectedId);
+  const selectedProduct = selectedId
+    ? products[scene.items.find((i) => i.id === selectedId)?.productId ?? '']
+    : undefined;
+  const fmt = (n: number) => `${n.toFixed(2)} m`;
+
+  return (
+    <div className="flex h-full flex-col">
+      <svg
+        viewBox={vb}
+        className="min-h-0 flex-1 bg-white"
+        preserveAspectRatio="xMidYMid meet"
+        style={{ fontFamily: 'inherit' }}
+      >
+        {/* Room outline */}
+        <polygon
+          points={poly.map((p) => p.join(',')).join(' ')}
+          fill="#f7f4ef"
+          stroke="#1f1b16"
+          strokeWidth={0.06}
+        />
+        {/* Wall lengths (FR-DSN-18) */}
+        {walls.map((w) => {
+          const mx = (w.start[0] + w.end[0]) / 2 - w.inwardNormal[0] * 0.3;
+          const mz = (w.start[1] + w.end[1]) / 2 - w.inwardNormal[1] * 0.3;
+          return (
+            <text
+              key={w.index}
+              x={mx}
+              y={mz}
+              fontSize={0.22}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fill="#4f4840"
+            >
+              {fmt(w.length)}
+            </text>
+          );
+        })}
+        {/* Openings */}
+        {room.openings.map((o) => {
+          const w = walls[o.wallIndex];
+          if (!w) return null;
+          const ax = w.start[0] + w.dir[0] * o.offset,
+            az = w.start[1] + w.dir[1] * o.offset;
+          const bx = ax + w.dir[0] * o.width,
+            bz = az + w.dir[1] * o.width;
+          const arc = o.type === 'DOOR' ? doorSwingPolygon(poly, o) : null;
+          return (
+            <g key={o.id}>
+              <line
+                x1={ax}
+                y1={az}
+                x2={bx}
+                y2={bz}
+                stroke={o.type === 'WINDOW' ? '#5b8fc9' : '#ffffff'}
+                strokeWidth={0.1}
+              />
+              {arc && (
+                <polygon
+                  points={arc.map((p) => p.join(',')).join(' ')}
+                  fill="rgba(201,100,58,0.15)"
+                  stroke="#c9643a"
+                  strokeWidth={0.02}
+                />
+              )}
+            </g>
+          );
+        })}
+        {/* Captured objects (proxies) */}
+        {room.capturedObjects
+          .filter((c) => c.visible)
+          .map((c) => {
+            const pts = footprintCorners({
+              cx: c.position.x,
+              cz: c.position.z,
+              width: c.width,
+              depth: c.depth,
+              rotationY: c.rotationY,
+            });
+            return (
+              <polygon
+                key={c.id}
+                points={pts.map((p) => p.join(',')).join(' ')}
+                fill="#d9d2c8"
+                stroke="#7d746a"
+                strokeWidth={0.03}
+                strokeDasharray="0.08 0.06"
+              />
+            );
+          })}
+        {/* Placed items */}
+        {scene.items.map((item) => {
+          const p = products[item.productId];
+          if (!p) return null;
+          const pts = footprintCorners({
+            cx: item.position.x,
+            cz: item.position.z,
+            width: p.width,
+            depth: p.depth,
+            rotationY: placedItemRotationY(item, poly),
+          });
+          const sel = item.id === selectedId;
+          const blocked = validation?.issues.some(
+            (i) => i.severity === 'BLOCK' && i.itemIds.includes(item.id),
+          );
+          return (
+            <g key={item.id} onClick={() => select(item.id)} className="cursor-pointer">
+              <polygon
+                points={pts.map((q) => q.join(',')).join(' ')}
+                fill={sel ? 'rgba(201,100,58,0.35)' : 'rgba(31,27,22,0.12)'}
+                stroke={blocked ? '#b3261e' : sel ? '#c9643a' : '#2b2620'}
+                strokeWidth={sel ? 0.05 : 0.03}
+              />
+              <text
+                x={item.position.x}
+                y={item.position.z}
+                fontSize={0.16}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fill="#1f1b16"
+              >
+                {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="border-t border-ink-200 bg-ink-50 px-4 py-3 text-sm">
+        <p>
+          {t('editor.roomArea')} <strong>{area.toFixed(2)} m²</strong> · {t('editor.ceiling')}{' '}
+          <strong>{fmt(room.ceilingHeight)}</strong>
+        </p>
+        {clearance && selectedProduct ? (
+          <p className="mt-1 text-ink-700">
+            {t('editor.selected')}: <strong>{selectedProduct.name}</strong>
+            {clearance.nearestWall &&
+              ` · ${fmt(clearance.nearestWall.distance)} ${t('editor.toWall', { n: clearance.nearestWall.wallIndex + 1 })}`}
+            {clearance.neighbours[0] &&
+              ` · ${fmt(clearance.neighbours[0].distance)} ${t('editor.toNeighbour')}`}
+          </p>
+        ) : (
+          <p className="mt-1 text-ink-500">{t('editor.tapToInspect')}</p>
+        )}
+      </div>
+    </div>
+  );
+}

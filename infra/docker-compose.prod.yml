@@ -1,0 +1,116 @@
+# Production composition for the single VPS (CON-10, NFR-MNT-05).
+#   docker compose -f infra/docker-compose.prod.yml --env-file .env.production up -d
+# Images are built by CI and pushed to GHCR; the deploy workflow pulls them and restarts.
+
+name: keyif-prod
+
+services:
+  postgres:
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/postgres:latest
+    build:
+      context: ./docker
+      dockerfile: postgres.Dockerfile
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-keyif}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-keyif}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-keyif} -d ${POSTGRES_DB:-keyif}']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    command: ['valkey-server', '--save', '', '--appendonly', 'no', '--maxmemory', '256mb', '--maxmemory-policy', 'noeviction']
+    restart: unless-stopped
+
+  migrate:
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
+    env_file: ${ENV_FILE:-.env.production}
+    working_dir: /app/api
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
+    env_file: ${ENV_FILE:-.env.production}
+    environment:
+      NODE_ENV: production
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_started
+    healthcheck:
+      test: ['CMD-SHELL', 'node -e "fetch(\"http://localhost:3000/api/v1/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  worker:
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/api:${IMAGE_TAG:-latest}
+    env_file: ${ENV_FILE:-.env.production}
+    environment:
+      NODE_ENV: production
+      BLENDER_MODE: docker
+      BLENDER_DOCKER_IMAGE: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/blender:latest
+      WORKER_TMP_DIR: /work
+    command: ['node', '/app/worker/dist/main.js']
+    volumes:
+      # Blender runs as a sibling container: the worker needs the Docker socket and a shared temp dir.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - worker-tmp:/work
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/web:${IMAGE_TAG:-latest}
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  backup:
+    # NFR-REL-05: nightly pg_dump to the S3 bucket (R2). Restore: see docs/ops/restore.md
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/postgres:latest
+    env_file: ${ENV_FILE:-.env.production}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        apt-get update -qq && apt-get install -y -qq curl unzip >/dev/null && \
+        curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o /tmp/aws.zip && unzip -q /tmp/aws.zip -d /tmp && /tmp/aws/install >/dev/null; \
+        while true; do \
+          f=/tmp/keyif-$(date +%Y%m%d-%H%M).sql.gz; \
+          pg_dump "$$DATABASE_URL" | gzip > "$$f" && \
+          AWS_ACCESS_KEY_ID=$$S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$$S3_SECRET_ACCESS_KEY aws --endpoint-url "$$S3_ENDPOINT" s3 cp "$$f" "s3://$$S3_BUCKET/backups/$$(basename $$f)" && rm -f "$$f"; \
+          sleep 86400; \
+        done
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  worker-tmp:
+  caddy-data:
+  caddy-config:

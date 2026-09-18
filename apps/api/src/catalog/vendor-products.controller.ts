@@ -1,0 +1,319 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { type Request } from 'express';
+import sharp, { type Metadata, type Sharp } from 'sharp';
+import { type AuthUser } from '../auth/auth.types';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { VendorId } from '../common/decorators/vendor-id.decorator';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { ProductStatus, Role } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+import { VendorScoped } from '../tenancy/tenant.guard';
+import { TenantService } from '../tenancy/tenant.service';
+import { CreateProductDto, ReorderImagesDto, UpdateProductDto, VendorProductQueryDto } from './dto/vendor-product.dto';
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[ıİ]/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ğ/g, 'g')
+    .replace(/ç/g, 'c')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 70);
+}
+
+/**
+ * FR-VND-01/02/05/06 + FR-SUB-03: vendor product management, web-only (FR-VND-14).
+ * Every query is scoped by the tenant id from the token (FR-ACC-13).
+ */
+@ApiTags('vendor')
+@ApiBearerAuth()
+@Roles(Role.VENDOR_USER)
+@VendorScoped({ approvedOnly: true })
+@Controller('vendor/products')
+export class VendorProductsController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenant: TenantService,
+    private readonly storage: StorageService,
+    private readonly entitlements: EntitlementsService,
+  ) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Own listings with status, counts and quota' })
+  async list(@VendorId() vendorId: string, @Query() q: VendorProductQueryDto) {
+    const page = q.page ?? 1;
+    const pageSize = q.pageSize ?? 30;
+    const where = { vendorId, deletedAt: null, ...(q.status ? { status: q.status as ProductStatus } : {}) };
+    const [items, total, entitlements] = await Promise.all([
+      this.prisma.product.findMany({
+        where,
+        orderBy: { updatedAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          category: { select: { id: true, slug: true, name: true } },
+          images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
+          assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
+          _count: { select: { variants: true, inquiries: true } },
+        },
+      }),
+      this.prisma.product.count({ where }),
+      this.entitlements.forVendor(vendorId),
+    ]);
+    return {
+      items: items.map((p) => ({
+        id: p.id,
+        slug: p.slug,
+        name: p.name,
+        status: p.status,
+        price: Number(p.price),
+        currency: p.currency,
+        category: p.category,
+        thumbnailUrl: p.images[0]?.url ?? null,
+        asset: p.assets[0] ?? null,
+        variantCount: p._count.variants,
+        inquiryCount: p._count.inquiries,
+        viewCount: p.viewCount,
+        placeCount: p.placeCount,
+        updatedAt: p.updatedAt,
+      })),
+      page,
+      pageSize,
+      total,
+      entitlements,
+    };
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Create a listing (stays DRAFT until activated; FR-VND-01)' })
+  async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
+    await this.assertLeafCategory(dto.categoryId);
+    const { variants, ...fields } = dto;
+    const product = await this.prisma.product.create({
+      data: {
+        vendorId,
+        ...fields,
+        description: fields.description ?? '',
+        slug: await this.uniqueSlug(dto.name),
+        status: ProductStatus.DRAFT,
+        variants: variants?.length
+          ? { create: variants.map((v, i) => ({ name: v.name, type: v.type, value: v.value, priceDelta: v.priceDelta ?? 0, available: v.available ?? true, sortOrder: i })) }
+          : undefined,
+      },
+      include: { variants: true, images: true },
+    });
+    return this.serialize(product);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Own listing detail for editing' })
+  async detail(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
+    const product = await this.owned(id, vendorId, user, req);
+    return this.serialize(product);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Edit a listing; variants array (when present) replaces the set, matched by id' })
+  async update(
+    @VendorId() vendorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateProductDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    const product = await this.owned(id, vendorId, user, req);
+    if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
+    const { variants, ...fields } = dto;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (variants) {
+        const keep = variants.filter((v) => v.id).map((v) => v.id!);
+        await tx.productVariant.deleteMany({ where: { productId: product.id, id: { notIn: keep } } });
+        for (const [i, v] of variants.entries()) {
+          const data = { name: v.name, type: v.type, value: v.value, priceDelta: v.priceDelta ?? 0, available: v.available ?? true, sortOrder: i };
+          if (v.id) await tx.productVariant.updateMany({ where: { id: v.id, productId: product.id }, data });
+          else await tx.productVariant.create({ data: { ...data, productId: product.id } });
+        }
+      }
+      return tx.product.update({ where: { id: product.id }, data: fields, include: { variants: { orderBy: { sortOrder: 'asc' } }, images: { orderBy: { sortOrder: 'asc' } } } });
+    });
+    return this.serialize(updated);
+  }
+
+  @Post(':id/activate')
+  @ApiOperation({ summary: 'Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image' })
+  async activate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
+    const product = await this.owned(id, vendorId, user, req);
+    if (product.status === ProductStatus.ACTIVE) return this.serialize(product);
+    const imageCount = await this.prisma.productImage.count({ where: { productId: product.id } });
+    if (imageCount === 0) {
+      throw new BadRequestException({ code: 'IMAGE_REQUIRED', message: 'Add at least one photograph before publishing.' });
+    }
+    await this.entitlements.assertVendor(vendorId, 'listing.activate');
+    const updated = await this.prisma.product.update({ where: { id: product.id }, data: { status: ProductStatus.ACTIVE }, include: { variants: true, images: true } });
+    return this.serialize(updated);
+  }
+
+  @Post(':id/deactivate')
+  @ApiOperation({ summary: 'Hide the listing from the public catalog (FR-VND-02)' })
+  async deactivate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
+    const product = await this.owned(id, vendorId, user, req);
+    const updated = await this.prisma.product.update({ where: { id: product.id }, data: { status: ProductStatus.INACTIVE }, include: { variants: true, images: true } });
+    return this.serialize(updated);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Soft-delete; existing designs keep rendering (FR-VND-02)' })
+  async remove(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request): Promise<void> {
+    const product = await this.owned(id, vendorId, user, req);
+    await this.prisma.product.update({ where: { id: product.id }, data: { status: ProductStatus.DELETED, deletedAt: new Date() } });
+  }
+
+  // ───────────────────────── images ─────────────────────────
+
+  @Post(':id/images')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
+  @ApiOperation({ summary: 'Upload a product photograph (JPEG/PNG/WebP, ≤ 8 MB); re-encoded to JPEG ≤ 1600px (NFR-SEC-04)' })
+  async uploadImage(
+    @VendorId() vendorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    const product = await this.owned(id, vendorId, user, req);
+    if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach a file in the "file" field.' });
+
+    // Content inspection, not extension: sharp refuses anything that is not a real raster image.
+    let pipeline: Sharp;
+    let meta: Metadata;
+    try {
+      pipeline = sharp(file.buffer, { failOn: 'error' }).rotate();
+      meta = await pipeline.metadata();
+    } catch {
+      throw new BadRequestException({ code: 'IMAGE_INVALID', message: 'The file is not a valid image.' });
+    }
+    if (!meta.format || !['jpeg', 'png', 'webp', 'heif', 'avif'].includes(meta.format)) {
+      throw new BadRequestException({ code: 'IMAGE_FORMAT', message: 'Use a JPEG, PNG or WebP photograph.' });
+    }
+    let out: { data: Buffer; info: { width: number; height: number } };
+    try {
+      out = await pipeline.resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84, mozjpeg: true }).toBuffer({ resolveWithObject: true });
+    } catch {
+      // A valid header with a corrupt body (truncated upload, wrong extension) is still a client error.
+      throw new BadRequestException({ code: 'IMAGE_INVALID', message: 'The image could not be decoded. Try exporting it again.' });
+    }
+
+    const key = this.storage.newKey(`products/${product.id}/images`, 'jpg');
+    const url = await this.storage.put(key, out.data, 'image/jpeg');
+    const count = await this.prisma.productImage.count({ where: { productId: product.id } });
+    const image = await this.prisma.productImage.create({
+      data: { productId: product.id, objectKey: key, url, width: out.info.width, height: out.info.height, sortOrder: count },
+    });
+    return image;
+  }
+
+  @Put(':id/images/order')
+  @ApiOperation({ summary: 'Reorder photographs (FR-AST-11)' })
+  async reorderImages(
+    @VendorId() vendorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReorderImagesDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    const product = await this.owned(id, vendorId, user, req);
+    await this.prisma.$transaction(
+      dto.imageIds.map((imageId, i) => this.prisma.productImage.updateMany({ where: { id: imageId, productId: product.id }, data: { sortOrder: i } })),
+    );
+    return this.prisma.productImage.findMany({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
+  }
+
+  @Delete(':id/images/:imageId')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Remove a photograph' })
+  async deleteImage(
+    @VendorId() vendorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('imageId', ParseUUIDPipe) imageId: string,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ): Promise<void> {
+    const product = await this.owned(id, vendorId, user, req);
+    const image = await this.prisma.productImage.findFirst({ where: { id: imageId, productId: product.id } });
+    if (!image) return;
+    await this.prisma.productImage.delete({ where: { id: image.id } });
+    await this.storage.delete(image.objectKey);
+  }
+
+  // ───────────────────────── internals ─────────────────────────
+
+  private async owned(id: string, vendorId: string, user: AuthUser, req: Request) {
+    const row = await this.prisma.product.findFirst({
+      where: { id, deletedAt: null },
+      include: { variants: { orderBy: { sortOrder: 'asc' } }, images: { orderBy: { sortOrder: 'asc' } } },
+    });
+    return this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+  }
+
+  private async assertLeafCategory(categoryId: string): Promise<void> {
+    const cat = await this.prisma.category.findUnique({ where: { id: categoryId }, include: { _count: { select: { children: true } } } });
+    if (!cat) throw new BadRequestException({ code: 'CATEGORY_UNKNOWN', message: 'Unknown category.' });
+    if (cat._count.children > 0) throw new BadRequestException({ code: 'CATEGORY_NOT_LEAF', message: 'Pick the most specific category.' });
+  }
+
+  private async uniqueSlug(name: string): Promise<string> {
+    const base = slugify(name) || 'urun';
+    for (let i = 0; i < 50; i++) {
+      const candidate = i === 0 ? base : `${base}-${i + 1}`;
+      const taken = await this.prisma.product.findUnique({ where: { slug: candidate }, select: { id: true } });
+      if (!taken) return candidate;
+    }
+    return `${base}-${Date.now().toString(36)}`;
+  }
+
+  private serialize(p: {
+    price: unknown;
+    averageScore: unknown;
+    variants?: { priceDelta: unknown }[];
+    [k: string]: unknown;
+  }) {
+    return {
+      ...p,
+      price: Number(p.price),
+      averageScore: Number(p.averageScore),
+      variants: p.variants?.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),
+    };
+  }
+}

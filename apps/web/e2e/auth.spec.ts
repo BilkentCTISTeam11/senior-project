@@ -1,0 +1,97 @@
+import { expect, test } from '@playwright/test';
+
+const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+test.describe('guest first launch and account flows', () => {
+  test('first launch lands on Discover as a guest with no login screen (FR-ACC-07)', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Keyif' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
+    await expect(page).not.toHaveURL(/login/);
+  });
+
+  test('guest opening My Rooms sees the sign-in gate, not onboarding (FR-ACC-08)', async ({ page }) => {
+    await page.goto('/rooms');
+    await expect(page.getByRole('heading', { name: /hesap gerekiyor/i })).toBeVisible();
+    await page.getByRole('link', { name: 'Göz atmaya devam et' }).click();
+    await expect(page).toHaveURL('/');
+  });
+
+  test('end user registers, sees plan on profile, signs out (FR-ACC-01/11)', async ({ page }) => {
+    const email = `e2e-${stamp()}@test.local`;
+    await page.goto('/register');
+    await page.getByRole('link', { name: /Kullanıcı/ }).click();
+    await page.getByLabel('Ad Soyad').fill('E2E Kullanıcı');
+    await page.getByRole('textbox', { name: 'E-posta' }).fill(email);
+    await page.getByLabel('Şifre', { exact: true }).fill('password123');
+    await page.getByLabel(/KVKK/).check();
+    await page.getByRole('button', { name: 'Hesap oluştur' }).click();
+    await expect(page).toHaveURL('/');
+    // Inline sign-in affordance disappears for an authenticated user.
+    await expect(page.getByRole('link', { name: 'Giriş yap' })).toHaveCount(0);
+
+    await page.goto('/profile');
+    await expect(page.getByText(email)).toBeVisible();
+    await expect(page.getByText(/Ücretsiz/).first()).toBeVisible();
+    await expect(page.getByText(/doğrulanmadı/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Çıkış yap' }).click();
+    await expect(page).toHaveURL('/');
+    await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
+  });
+
+  test('login with wrong password shows a generic error (FR-ACC-03)', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByLabel('E-posta').fill('nobody@test.local');
+    await page.getByLabel('Şifre').fill('wrong-password');
+    await page.getByRole('button', { name: 'Giriş yap' }).click();
+    await expect(page.getByRole('alert')).toContainText(/incorrect/i);
+  });
+
+  test('vendor applies, lands on pending confirmation, portal shows PENDING (FR-ACC-02)', async ({ page }) => {
+    const email = `e2e-vendor-${stamp()}@test.local`;
+    await page.goto('/register/vendor');
+    await page.getByLabel('Firma adı').fill('E2E Mobilya');
+    await page.getByLabel(/Vergi/).fill('1234567890');
+    await page.getByLabel('Yetkili kişi').fill('E2E Yetkili');
+    await page.getByLabel('E-posta').fill(email);
+    await page.getByLabel('Şifre').fill('password123');
+    await page.getByLabel('Mağaza adı').fill('Merkez');
+    await page.getByLabel('Adres').fill('Moda Cad. No:1');
+    await page.getByLabel('Şehir').fill('İstanbul');
+    await page.getByLabel(/KVKK/).check();
+    await page.getByRole('button', { name: 'Başvuruyu gönder' }).click();
+    await expect(page.getByRole('heading', { name: 'Başvurun alındı' })).toBeVisible();
+    await page.getByRole('link', { name: 'Satıcı Paneli' }).click();
+    await expect(page.getByText('İnceleme bekliyor')).toBeVisible();
+    await expect(page.getByText('E2E Mobilya')).toBeVisible();
+  });
+
+  test('admin approves a pending vendor from the console (FR-ADM-01)', async ({ page }) => {
+    // Create a vendor via the API to keep the test focused on the console.
+    const email = `e2e-approve-${stamp()}@test.local`;
+    const res = await page.request.post('/api/v1/auth/register-vendor', {
+      data: {
+        name: 'Onay Test',
+        email,
+        password: 'password123',
+        companyName: `Onay Mobilya ${stamp()}`,
+        taxId: '1234567890',
+        privacyConsent: true,
+        location: { name: 'Merkez', address: 'Test Cad. 5', city: 'Ankara' },
+      },
+    });
+    expect(res.ok()).toBeTruthy();
+
+    await page.goto('/login');
+    await page.getByLabel('E-posta').fill('admin@keyif.local');
+    await page.getByLabel('Şifre').fill('admin12345');
+    await page.getByRole('button', { name: 'Giriş yap' }).click();
+    await expect(page).toHaveURL('/admin');
+    const card = page.locator('div', { hasText: email }).filter({ has: page.getByRole('button', { name: 'Onayla' }) }).last();
+    await card.getByRole('button', { name: 'Onayla' }).click();
+    await expect(page.getByText(email)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Onaylandı' }).click();
+    await expect(page.getByText(email)).toBeVisible();
+  });
+});

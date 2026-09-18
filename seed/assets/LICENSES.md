@@ -1,0 +1,22 @@
+# Seed model asset register
+
+All models below are derived from Kenney's [Furniture Kit](https://kenney.nl/assets/furniture-kit), authored by Kenney and released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The original OBJ coordinates are Y-up. During conversion each model was centered on X/Z, placed on y=0, and scaled per axis to metres; the recorded factor order is `(x, y, z)`.
+
+| Seed file | Source model | Source URL | Author | Licence | Applied scale factor (x, y, z) |
+| --- | --- | --- | --- | --- | --- |
+| `armchair.glb` | `loungeChair.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.167347, 0.191304, 0.214634)` |
+| `bed.glb` | `bedDouble.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.182008, 0.288000, 0.192000)` |
+| `bookcase.glb` | `bookcaseOpen.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.287500, 0.213636, 0.136000)` |
+| `chandelier.glb` | `lampSquareCeiling.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.633333, 0.282609, 0.350000)` |
+| `coffee-table.glb` | `tableCoffee.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.151287, 0.182609, 0.162500)` |
+| `dining-chair.glb` | `chairCushion.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.240000, 0.182609, 0.260000)` |
+| `dining-table.glb` | `table.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.219849, 0.232605, 0.205645)` |
+| `floor-lamp.glb` | `lampRoundFloor.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.342017, 0.200000, 0.296195)` |
+| `mirror.glb` | `bathroomMirror.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.238933, 0.391142, 0.034626)` |
+| `nightstand.glb` | `cabinetBedDrawerTable.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.180451, 0.208967, 0.184077)` |
+| `pendant.glb` | `lampSquareCeiling.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.316667, 0.313043, 0.316667)` |
+| `rug.glb` | `rugRectangle.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.127389, 0.150000, 0.326087)` |
+| `sofa.glb` | `loungeSofaLong.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.193878, 0.195652, 0.104878)` |
+| `table-lamp.glb` | `lampRoundTable.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.184163, 0.146380, 0.159490)` |
+| `wall-sconce.glb` | `lampSquareCeiling.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.150000, 0.182609, 0.200000)` |
+| `wardrobe.glb` | `bookcaseClosedWide.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.275000, 0.275949, 0.248000)` |

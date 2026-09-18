@@ -1,0 +1,973 @@
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ImagePlus,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useNavigate, useParams } from 'react-router';
+import { isApiError } from '../../api/client';
+import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
+import { Card, SectionLabel } from '../../components/ui/Card';
+import { ChipsInput } from '../../components/ui/ChipsInput';
+import { Field, Select, TextArea } from '../../components/ui/Field';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { cn } from '../../lib/cn';
+import {
+  type AnchorType,
+  type FixtureType,
+  type ProductImage,
+  type ProductInput,
+  type ProductVariantInput,
+  type VariantType,
+  useActivateProduct,
+  useCreateProduct,
+  useDeleteImage,
+  useReorderImages,
+  useUpdateProduct,
+  useUploadProductImage,
+  useVendorProduct,
+} from '../../vendor/products.api';
+
+interface ProductFormState {
+  name: string;
+  description: string;
+  categoryId: string;
+  categoryPath: string[];
+  price: string;
+  widthCm: string;
+  depthCm: string;
+  heightCm: string;
+  anchorType: AnchorType;
+  fixtureType: FixtureType;
+  materials: string[];
+  colours: string[];
+  styleTags: string[];
+  externalUrl: string;
+  variants: ProductVariantInput[];
+}
+
+type FormErrors = Partial<Record<keyof ProductFormState | 'form' | `variant-${number}`, string>>;
+type UploadState = 'uploading' | 'done' | 'error';
+
+const ANCHORS: AnchorType[] = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
+const FIXTURES: FixtureType[] = [
+  'NONE',
+  'CHANDELIER',
+  'PENDANT',
+  'SPOT',
+  'LED_STRIP',
+  'FLOOR_LAMP',
+  'TABLE_LAMP',
+  'SCONCE',
+];
+const VARIANT_TYPES: VariantType[] = ['MATERIAL', 'COLOUR', 'FINISH'];
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+const emptyForm = (): ProductFormState => ({
+  name: '',
+  description: '',
+  categoryId: '',
+  categoryPath: [],
+  price: '',
+  widthCm: '',
+  depthCm: '',
+  heightCm: '',
+  anchorType: 'FLOOR',
+  fixtureType: 'NONE',
+  materials: [],
+  colours: [],
+  styleTags: [],
+  externalUrl: '',
+  variants: [],
+});
+
+function findCategoryPath(
+  tree: CategoryNode[],
+  targetId: string,
+  path: string[] = [],
+): string[] | null {
+  for (const node of tree) {
+    const next = [...path, node.id];
+    if (node.id === targetId) return next;
+    const found = findCategoryPath(node.children, targetId, next);
+    if (found) return found;
+  }
+  return null;
+}
+
+function nodeAtPath(tree: CategoryNode[], path: string[], level: number): CategoryNode | undefined {
+  let options = tree;
+  let node: CategoryNode | undefined;
+  for (let index = 0; index <= level; index += 1) {
+    node = options.find((option) => option.id === path[index]);
+    if (!node) return undefined;
+    options = node.children;
+  }
+  return node;
+}
+
+function categoryOptions(tree: CategoryNode[], path: string[], level: number): CategoryNode[] {
+  if (level === 0) return tree;
+  return nodeAtPath(tree, path, level - 1)?.children ?? [];
+}
+
+function inputFromForm(form: ProductFormState): ProductInput {
+  return {
+    name: form.name.trim(),
+    description: form.description.trim() || undefined,
+    categoryId: form.categoryId,
+    price: Number(form.price),
+    width: Number(form.widthCm) / 100,
+    depth: Number(form.depthCm) / 100,
+    height: Number(form.heightCm) / 100,
+    anchorType: form.anchorType,
+    fixtureType: form.fixtureType,
+    materials: form.materials,
+    colours: form.colours,
+    styleTags: form.styleTags,
+    externalUrl: form.externalUrl.trim() || undefined,
+    variants: form.variants.map((variant) => ({
+      ...variant,
+      name: variant.name.trim(),
+      value: variant.value.trim(),
+      priceDelta: Number(variant.priceDelta ?? 0),
+      available: variant.available ?? true,
+    })),
+  };
+}
+
+export function VendorProductEditPage() {
+  const { id } = useParams<{ id: string }>();
+  const editing = Boolean(id);
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const categories = useCategoryTree();
+  const product = useVendorProduct(id);
+  const create = useCreateProduct();
+  const update = useUpdateProduct();
+  const activate = useActivateProduct();
+  const upload = useUploadProductImage();
+  const reorder = useReorderImages();
+  const deleteImage = useDeleteImage();
+  const [form, setForm] = useState<ProductFormState>(emptyForm);
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [serverError, setServerError] = useState<unknown>();
+  const [saveStatus, setSaveStatus] = useState('');
+  const [uploadStates, setUploadStates] = useState<Record<string, UploadState>>({});
+  const hydratedId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!id || !product.data || !categories.data || hydratedId.current === id) return;
+    const value = product.data;
+    setForm({
+      name: value.name,
+      description: value.description ?? '',
+      categoryId: value.categoryId,
+      categoryPath: findCategoryPath(categories.data, value.categoryId) ?? [],
+      price: String(value.price),
+      widthCm: String(Math.round(value.width * 10000) / 100),
+      depthCm: String(Math.round(value.depth * 10000) / 100),
+      heightCm: String(Math.round(value.height * 10000) / 100),
+      anchorType: value.anchorType,
+      fixtureType: value.fixtureType ?? 'NONE',
+      materials: value.materials ?? [],
+      colours: value.colours ?? [],
+      styleTags: value.styleTags ?? [],
+      externalUrl: value.externalUrl ?? '',
+      variants: value.variants.map((variant) => ({ ...variant })),
+    });
+    hydratedId.current = id;
+  }, [categories.data, id, product.data]);
+
+  const rootCategory = categories.data
+    ? nodeAtPath(categories.data, form.categoryPath, 0)
+    : undefined;
+  const showFixture =
+    rootCategory?.slug === 'aydinlatma' ||
+    form.anchorType === 'CEILING' ||
+    form.anchorType === 'WALL';
+  const busy = create.isPending || update.isPending || activate.isPending;
+
+  const validate = (): boolean => {
+    const next: FormErrors = {};
+    const nameLength = form.name.trim().length;
+    if (nameLength < 2 || nameLength > 140) next.name = t('vendorProducts.validation.name');
+    if (form.description.length > 4000)
+      next.description = t('vendorProducts.validation.description');
+    if (!form.categoryId) next.categoryId = t('vendorProducts.validation.category');
+    const price = Number(form.price);
+    if (!form.price || !Number.isFinite(price) || price < 0 || price > 10_000_000)
+      next.price = t('vendorProducts.validation.price');
+    (['widthCm', 'depthCm', 'heightCm'] as const).forEach((field) => {
+      const value = Number(form[field]);
+      if (!form[field] || !Number.isFinite(value) || value < 1 || value > 2000)
+        next[field] = t('vendorProducts.validation.dimension');
+    });
+    if (form.externalUrl) {
+      try {
+        const parsed = new URL(form.externalUrl);
+        if (!['http:', 'https:'].includes(parsed.protocol))
+          next.externalUrl = t('vendorProducts.validation.url');
+      } catch {
+        next.externalUrl = t('vendorProducts.validation.url');
+      }
+    }
+    if (form.materials.length > 12) next.materials = t('vendorProducts.validation.chips');
+    if (form.colours.length > 12) next.colours = t('vendorProducts.validation.chips');
+    if (form.styleTags.length > 12) next.styleTags = t('vendorProducts.validation.chips');
+    if (form.variants.length > 24) next.variants = t('vendorProducts.validation.variantsLimit');
+    form.variants.forEach((variant, index) => {
+      if (
+        !variant.name.trim() ||
+        variant.name.trim().length > 80 ||
+        !variant.value.trim() ||
+        variant.value.trim().length > 120 ||
+        !Number.isFinite(Number(variant.priceDelta ?? 0))
+      ) {
+        next[`variant-${index}`] = t('vendorProducts.validation.variant');
+      }
+    });
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const mapServerErrors = (error: unknown) => {
+    if (!isApiError(error) || error.code !== 'VALIDATION_FAILED' || !Array.isArray(error.details))
+      return;
+    const fields: (keyof ProductFormState)[] = [
+      'name',
+      'description',
+      'categoryId',
+      'price',
+      'widthCm',
+      'depthCm',
+      'heightCm',
+      'anchorType',
+      'fixtureType',
+      'materials',
+      'colours',
+      'styleTags',
+      'externalUrl',
+      'variants',
+    ];
+    const aliases: Partial<Record<keyof ProductFormState, string>> = {
+      widthCm: 'width',
+      depthCm: 'depth',
+      heightCm: 'height',
+    };
+    const mapped: FormErrors = {};
+    for (const field of fields) {
+      const apiField = aliases[field] ?? field;
+      const detail = error.details.find(
+        (item) => typeof item === 'string' && item.toLowerCase().includes(apiField.toLowerCase()),
+      );
+      if (typeof detail === 'string') mapped[field] = detail;
+    }
+    setErrors((current) => ({ ...current, ...mapped }));
+  };
+
+  const save = async (publish: boolean) => {
+    setServerError(undefined);
+    setSaveStatus('');
+    if (!validate()) return;
+    try {
+      const input = inputFromForm({
+        ...form,
+        fixtureType: showFixture ? form.fixtureType : 'NONE',
+      });
+      const saved = id ? await update.mutateAsync({ id, input }) : await create.mutateAsync(input);
+      if (id) {
+        setForm((current) => ({
+          ...current,
+          variants: saved.variants.map((variant) => ({ ...variant })),
+        }));
+      }
+      if (publish) {
+        if (saved.images.length === 0) {
+          setErrors((current) => ({
+            ...current,
+            form: t('vendorProducts.validation.photoRequired'),
+          }));
+          if (!id) navigate(`/vendor/products/${saved.id}`, { replace: true });
+          return;
+        }
+        await activate.mutateAsync(saved.id);
+        navigate('/vendor/products');
+        return;
+      }
+      setSaveStatus(t('vendorProducts.form.saved'));
+      if (!id) navigate(`/vendor/products/${saved.id}`, { replace: true });
+    } catch (error) {
+      setServerError(error);
+      mapServerErrors(error);
+    }
+  };
+
+  const setField = <K extends keyof ProductFormState>(field: K, value: ProductFormState[K]) => {
+    setForm((current) => ({ ...current, [field]: value }));
+    setErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
+    setSaveStatus('');
+  };
+
+  const selectCategory = (level: number, categoryId: string) => {
+    const nextPath = [...form.categoryPath.slice(0, level), categoryId].filter(Boolean);
+    const selected =
+      categoryId && categories.data ? nodeAtPath(categories.data, nextPath, level) : undefined;
+    setForm((current) => ({
+      ...current,
+      categoryPath: nextPath,
+      categoryId: selected && selected.children.length === 0 ? selected.id : '',
+    }));
+    setErrors((current) => ({ ...current, categoryId: undefined }));
+  };
+
+  const addVariant = () => {
+    if (form.variants.length >= 24) return;
+    setField('variants', [
+      ...form.variants,
+      { name: '', type: 'MATERIAL', value: '', priceDelta: 0, available: true },
+    ]);
+  };
+
+  const updateVariant = (index: number, patch: Partial<ProductVariantInput>) => {
+    setField(
+      'variants',
+      form.variants.map((variant, itemIndex) =>
+        itemIndex === index ? { ...variant, ...patch } : variant,
+      ),
+    );
+    setErrors((current) => ({ ...current, [`variant-${index}`]: undefined }));
+  };
+
+  const moveVariant = (index: number, offset: -1 | 1) => {
+    const target = index + offset;
+    if (target < 0 || target >= form.variants.length) return;
+    const next = [...form.variants];
+    [next[index], next[target]] = [next[target]!, next[index]!];
+    setField('variants', next);
+  };
+
+  const processFiles = async (files: File[]) => {
+    if (!id) return;
+    setServerError(undefined);
+    for (const file of files) {
+      const key = `${file.name}-${file.lastModified}`;
+      if (!IMAGE_TYPES.includes(file.type) || file.size > MAX_IMAGE_BYTES) {
+        setUploadStates((current) => ({ ...current, [key]: 'error' }));
+        continue;
+      }
+      setUploadStates((current) => ({ ...current, [key]: 'uploading' }));
+      try {
+        await upload.mutateAsync({ id, file });
+        setUploadStates((current) => ({ ...current, [key]: 'done' }));
+      } catch (error) {
+        setUploadStates((current) => ({ ...current, [key]: 'error' }));
+        setServerError(error);
+      }
+    }
+    await product.refetch();
+  };
+
+  const onFiles = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    void processFiles(files);
+  };
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    void processFiles(Array.from(event.dataTransfer.files));
+  };
+
+  const moveImage = async (images: ProductImage[], index: number, offset: -1 | 1) => {
+    if (!id) return;
+    const target = index + offset;
+    if (target < 0 || target >= images.length) return;
+    const next = [...images];
+    [next[index], next[target]] = [next[target]!, next[index]!];
+    try {
+      await reorder.mutateAsync({ id, imageIds: next.map((image) => image.id) });
+      await product.refetch();
+    } catch (error) {
+      setServerError(error);
+    }
+  };
+
+  const removeImage = async (imageId: string) => {
+    if (!id) return;
+    try {
+      await deleteImage.mutateAsync({ id, imageId });
+      await product.refetch();
+    } catch (error) {
+      setServerError(error);
+    }
+  };
+
+  if (editing && (product.isPending || categories.isPending))
+    return <p className="text-ink-500">{t('common.loading')}</p>;
+  if (editing && product.isError)
+    return (
+      <Alert tone="danger">
+        {isApiError(product.error) ? product.error.message : t('common.error')}
+      </Alert>
+    );
+
+  return (
+    <section className="pb-4">
+      <PageHeader
+        title={editing ? t('vendorProducts.form.editTitle') : t('vendorProducts.form.newTitle')}
+        back="/vendor/products"
+      />
+
+      <form className="space-y-6" onSubmit={(event) => event.preventDefault()}>
+        {(Boolean(serverError) || errors.form) && (
+          <Alert tone="danger">
+            <p>
+              {errors.form ?? (isApiError(serverError) ? serverError.message : t('common.error'))}
+            </p>
+            {isApiError(serverError) &&
+              serverError.code === 'VALIDATION_FAILED' &&
+              Array.isArray(serverError.details) && (
+                <ul className="mt-2 list-disc pl-5">
+                  {serverError.details.map((detail, index) => (
+                    <li key={index}>{String(detail)}</li>
+                  ))}
+                </ul>
+              )}
+            {isApiError(serverError) && serverError.code === 'QUOTA_EXCEEDED' && (
+              <Link to="/vendor" className="mt-2 inline-block font-semibold underline">
+                {t('vendorProducts.errors.upgrade')}
+              </Link>
+            )}
+          </Alert>
+        )}
+
+        <FormSection title={t('vendorProducts.form.sections.basics')}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field
+              className="md:col-span-2"
+              label={t('vendorProducts.fields.name')}
+              value={form.name}
+              maxLength={140}
+              error={errors.name}
+              onChange={(event) => setField('name', event.target.value)}
+            />
+            <TextArea
+              className="md:col-span-2"
+              label={t('vendorProducts.fields.description')}
+              value={form.description}
+              maxLength={4000}
+              error={errors.description}
+              onChange={(event) => setField('description', event.target.value)}
+            />
+            <Field
+              label={t('vendorProducts.fields.price')}
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max="10000000"
+              step="0.01"
+              value={form.price}
+              error={errors.price}
+              onChange={(event) => setField('price', event.target.value)}
+            />
+            <Field
+              label={t('vendorProducts.fields.externalUrl')}
+              type="url"
+              value={form.externalUrl}
+              maxLength={500}
+              placeholder={t('vendorProducts.placeholders.url')}
+              error={errors.externalUrl}
+              onChange={(event) => setField('externalUrl', event.target.value)}
+            />
+          </div>
+        </FormSection>
+
+        <FormSection title={t('vendorProducts.form.sections.category')}>
+          <div className="grid gap-4 md:grid-cols-3">
+            {[0, 1, 2].map((level) => {
+              const options = categories.data
+                ? categoryOptions(categories.data, form.categoryPath, level)
+                : [];
+              return (
+                <Select
+                  key={level}
+                  label={t(`vendorProducts.fields.categoryLevel${level + 1}`)}
+                  value={form.categoryPath[level] ?? ''}
+                  disabled={level > 0 && options.length === 0}
+                  error={level === 2 ? errors.categoryId : undefined}
+                  onChange={(event) => selectCategory(level, event.target.value)}
+                >
+                  <option value="">{t('vendorProducts.placeholders.category')}</option>
+                  {options.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </Select>
+              );
+            })}
+          </div>
+          {errors.categoryId && form.categoryPath.length < 3 && (
+            <p className="mt-2 text-sm text-danger-600">{errors.categoryId}</p>
+          )}
+        </FormSection>
+
+        <FormSection
+          title={t('vendorProducts.form.sections.dimensions')}
+          description={t('vendorProducts.form.dimensionsShared')}
+        >
+          <div className="grid gap-4 md:grid-cols-3">
+            <DimensionField
+              field="widthCm"
+              label={t('vendorProducts.fields.width')}
+              value={form.widthCm}
+              error={errors.widthCm}
+              onChange={setField}
+            />
+            <DimensionField
+              field="depthCm"
+              label={t('vendorProducts.fields.depth')}
+              value={form.depthCm}
+              error={errors.depthCm}
+              onChange={setField}
+            />
+            <DimensionField
+              field="heightCm"
+              label={t('vendorProducts.fields.height')}
+              value={form.heightCm}
+              error={errors.heightCm}
+              onChange={setField}
+            />
+          </div>
+        </FormSection>
+
+        <FormSection title={t('vendorProducts.form.sections.placement')}>
+          <fieldset>
+            <legend className="mb-2 text-sm font-medium text-ink-700">
+              {t('vendorProducts.fields.anchorType')}
+            </legend>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {ANCHORS.map((anchor) => (
+                <label
+                  key={anchor}
+                  className={cn(
+                    'cursor-pointer rounded-xl border p-3',
+                    form.anchorType === anchor
+                      ? 'border-ink-950 bg-ink-50'
+                      : 'border-ink-200 bg-white',
+                  )}
+                >
+                  <span className="flex items-center gap-2 font-medium">
+                    <input
+                      type="radio"
+                      name="anchorType"
+                      value={anchor}
+                      checked={form.anchorType === anchor}
+                      onChange={() => setField('anchorType', anchor)}
+                    />
+                    {t(`vendorProducts.anchors.${anchor}.label`)}
+                  </span>
+                  <span className="mt-1 block pl-6 text-xs text-ink-500">
+                    {t(`vendorProducts.anchors.${anchor}.hint`)}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {showFixture && (
+            <Select
+              className="mt-4 max-w-md"
+              label={t('vendorProducts.fields.fixtureType')}
+              value={form.fixtureType}
+              error={errors.fixtureType}
+              onChange={(event) => setField('fixtureType', event.target.value as FixtureType)}
+            >
+              {FIXTURES.map((fixture) => (
+                <option key={fixture} value={fixture}>
+                  {t(`vendorProducts.fixtures.${fixture}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </FormSection>
+
+        <FormSection title={t('vendorProducts.form.sections.attributes')}>
+          <div className="grid gap-4 lg:grid-cols-3">
+            <ChipsInput
+              label={t('vendorProducts.fields.materials')}
+              hint={t('vendorProducts.form.chipHint')}
+              placeholder={t('vendorProducts.placeholders.chip')}
+              removeLabel={(value) => t('vendorProducts.actions.removeChip', { value })}
+              values={form.materials}
+              onChange={(values) => setField('materials', values)}
+              error={errors.materials}
+            />
+            <ChipsInput
+              label={t('vendorProducts.fields.colours')}
+              hint={t('vendorProducts.form.chipHint')}
+              placeholder={t('vendorProducts.placeholders.chip')}
+              removeLabel={(value) => t('vendorProducts.actions.removeChip', { value })}
+              values={form.colours}
+              onChange={(values) => setField('colours', values)}
+              error={errors.colours}
+            />
+            <ChipsInput
+              label={t('vendorProducts.fields.styleTags')}
+              hint={t('vendorProducts.form.chipHint')}
+              placeholder={t('vendorProducts.placeholders.chip')}
+              removeLabel={(value) => t('vendorProducts.actions.removeChip', { value })}
+              values={form.styleTags}
+              onChange={(values) => setField('styleTags', values)}
+              error={errors.styleTags}
+            />
+          </div>
+        </FormSection>
+
+        <FormSection
+          title={t('vendorProducts.form.sections.variants')}
+          description={t('vendorProducts.form.dimensionsShared')}
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={form.variants.length >= 24}
+              onClick={addVariant}
+            >
+              <Plus className="size-4" aria-hidden />
+              {t('vendorProducts.variants.add')}
+            </Button>
+          }
+        >
+          {form.variants.length === 0 ? (
+            <p className="text-sm text-ink-500">{t('vendorProducts.variants.empty')}</p>
+          ) : (
+            <div className="space-y-3">
+              {form.variants.map((variant, index) => (
+                <Card key={variant.id ?? index} className="p-3">
+                  <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1.2fr_1fr_auto] lg:items-end">
+                    <Field
+                      label={t('vendorProducts.variants.name')}
+                      value={variant.name}
+                      maxLength={80}
+                      onChange={(event) => updateVariant(index, { name: event.target.value })}
+                    />
+                    <Select
+                      label={t('vendorProducts.variants.type')}
+                      value={variant.type}
+                      onChange={(event) => {
+                        const type = event.target.value as VariantType;
+                        updateVariant(index, {
+                          type,
+                          value:
+                            type === 'COLOUR' && !variant.value.startsWith('#')
+                              ? '#000000'
+                              : variant.value,
+                        });
+                      }}
+                    >
+                      {VARIANT_TYPES.map((type) => (
+                        <option key={type} value={type}>
+                          {t(`vendorProducts.variantTypes.${type}`)}
+                        </option>
+                      ))}
+                    </Select>
+                    {variant.type === 'COLOUR' ? (
+                      <Field
+                        label={t('vendorProducts.variants.value')}
+                        type="color"
+                        value={variant.value.startsWith('#') ? variant.value : '#000000'}
+                        onChange={(event) => updateVariant(index, { value: event.target.value })}
+                      />
+                    ) : (
+                      <Field
+                        label={t('vendorProducts.variants.value')}
+                        value={variant.value}
+                        maxLength={120}
+                        onChange={(event) => updateVariant(index, { value: event.target.value })}
+                      />
+                    )}
+                    <Field
+                      label={t('vendorProducts.variants.priceDelta')}
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      value={variant.priceDelta ?? 0}
+                      onChange={(event) =>
+                        updateVariant(index, {
+                          priceDelta: event.target.value === '' ? 0 : Number(event.target.value),
+                        })
+                      }
+                    />
+                    <div className="flex items-center justify-between gap-1 lg:pb-1.5">
+                      <label className="mr-2 inline-flex items-center gap-2 text-sm text-ink-700">
+                        <input
+                          type="checkbox"
+                          checked={variant.available ?? true}
+                          onChange={(event) =>
+                            updateVariant(index, { available: event.target.checked })
+                          }
+                        />
+                        {t('vendorProducts.variants.available')}
+                      </label>
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        aria-label={t('vendorProducts.actions.moveUp')}
+                        onClick={() => moveVariant(index, -1)}
+                        className="flex size-9 items-center justify-center rounded-lg hover:bg-ink-100 disabled:opacity-30"
+                      >
+                        <ArrowUp className="size-4" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === form.variants.length - 1}
+                        aria-label={t('vendorProducts.actions.moveDown')}
+                        onClick={() => moveVariant(index, 1)}
+                        className="flex size-9 items-center justify-center rounded-lg hover:bg-ink-100 disabled:opacity-30"
+                      >
+                        <ArrowDown className="size-4" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('vendorProducts.actions.removeVariant')}
+                        onClick={() =>
+                          setField(
+                            'variants',
+                            form.variants.filter((_, itemIndex) => itemIndex !== index),
+                          )
+                        }
+                        className="flex size-9 items-center justify-center rounded-lg text-danger-600 hover:bg-danger-600/10"
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                      </button>
+                    </div>
+                  </div>
+                  {errors[`variant-${index}`] && (
+                    <p className="mt-2 text-sm text-danger-600">{errors[`variant-${index}`]}</p>
+                  )}
+                </Card>
+              ))}
+            </div>
+          )}
+          {errors.variants && <p className="mt-2 text-sm text-danger-600">{errors.variants}</p>}
+        </FormSection>
+
+        <FormSection
+          title={t('vendorProducts.form.sections.photos')}
+          description={
+            editing ? t('vendorProducts.photos.publishHint') : t('vendorProducts.photos.saveFirst')
+          }
+        >
+          {editing && (
+            <>
+              <div
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={onDrop}
+                className="rounded-xl border-2 border-dashed border-ink-300 bg-ink-50 p-6 text-center"
+              >
+                <ImagePlus className="mx-auto size-7 text-ink-500" aria-hidden />
+                <p className="mt-2 text-sm text-ink-700">{t('vendorProducts.photos.drop')}</p>
+                <label
+                  htmlFor="product-photo-upload"
+                  className="mt-3 inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-ink-300 bg-white px-3 text-sm font-semibold hover:bg-ink-100"
+                >
+                  <Upload className="size-4" aria-hidden />
+                  {t('vendorProducts.photos.choose')}
+                </label>
+                <input
+                  id="product-photo-upload"
+                  className="sr-only"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  onChange={onFiles}
+                />
+              </div>
+              {Object.keys(uploadStates).length > 0 && (
+                <div className="mt-3 space-y-1" aria-live="polite">
+                  {Object.entries(uploadStates).map(([name, state]) => (
+                    <p
+                      key={name}
+                      className={cn(
+                        'text-sm',
+                        state === 'error' ? 'text-danger-600' : 'text-ink-500',
+                      )}
+                    >
+                      {t('vendorProducts.photos.fileState', {
+                        name: name.split('-').slice(0, -1).join('-'),
+                        state: t(`vendorProducts.photos.states.${state}`),
+                      })}
+                    </p>
+                  ))}
+                </div>
+              )}
+              <PhotoGrid
+                images={product.data?.images ?? []}
+                busy={reorder.isPending || deleteImage.isPending}
+                onMove={(index, offset) =>
+                  void moveImage(product.data?.images ?? [], index, offset)
+                }
+                onDelete={(imageId) => void removeImage(imageId)}
+              />
+            </>
+          )}
+        </FormSection>
+
+        <FormSection title={t('vendorProducts.form.sections.asset')}>
+          <Card className="border-dashed bg-ink-50 p-5 text-sm text-ink-500">
+            {t('vendorProducts.asset.placeholder')}
+          </Card>
+        </FormSection>
+
+        <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-2xl border border-ink-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center">
+          <p className="min-h-5 flex-1 text-sm text-ink-500" role="status">
+            {saveStatus || t('vendorProducts.form.statusHint')}
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            loading={busy && !activate.isPending}
+            onClick={() => void save(false)}
+          >
+            {t('vendorProducts.form.saveDraft')}
+          </Button>
+          <Button
+            type="button"
+            loading={busy && activate.isPending}
+            onClick={() => void save(true)}
+          >
+            {t('vendorProducts.form.publish')}
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function FormSection({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section>
+      <div className="mb-2 flex items-end justify-between gap-3">
+        <div>
+          <SectionLabel>{title}</SectionLabel>
+          {description && <p className="mt-1 px-1 text-sm text-ink-500">{description}</p>}
+        </div>
+        {action}
+      </div>
+      <Card className="p-4">{children}</Card>
+    </section>
+  );
+}
+
+function DimensionField({
+  field,
+  label,
+  value,
+  error,
+  onChange,
+}: {
+  field: 'widthCm' | 'depthCm' | 'heightCm';
+  label: string;
+  value: string;
+  error?: string;
+  onChange: <K extends keyof ProductFormState>(field: K, value: ProductFormState[K]) => void;
+}) {
+  const { t } = useTranslation();
+  const preview =
+    value && Number.isFinite(Number(value))
+      ? t('vendorProducts.form.metresPreview', { value: (Number(value) / 100).toFixed(2) })
+      : undefined;
+  return (
+    <Field
+      label={label}
+      type="number"
+      inputMode="decimal"
+      min="1"
+      max="2000"
+      step="0.1"
+      value={value}
+      hint={preview}
+      error={error}
+      onChange={(event) => onChange(field, event.target.value)}
+    />
+  );
+}
+
+function PhotoGrid({
+  images,
+  busy,
+  onMove,
+  onDelete,
+}: {
+  images: ProductImage[];
+  busy: boolean;
+  onMove: (index: number, offset: -1 | 1) => void;
+  onDelete: (imageId: string) => void;
+}) {
+  const { t } = useTranslation();
+  if (images.length === 0)
+    return <p className="mt-4 text-sm text-ink-500">{t('vendorProducts.photos.empty')}</p>;
+  return (
+    <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {images.map((image, index) => (
+        <div key={image.id} className="overflow-hidden rounded-xl border border-ink-200 bg-white">
+          <img
+            src={image.url}
+            alt={t('vendorProducts.photos.imageAlt', { number: index + 1 })}
+            className="aspect-square w-full object-cover"
+          />
+          <div className="flex justify-center gap-1 p-1">
+            <button
+              type="button"
+              disabled={busy || index === 0}
+              aria-label={t('vendorProducts.actions.moveLeft')}
+              onClick={() => onMove(index, -1)}
+              className="flex size-9 items-center justify-center rounded-lg hover:bg-ink-100 disabled:opacity-30"
+            >
+              <ArrowLeft className="size-4" aria-hidden />
+            </button>
+            <button
+              type="button"
+              disabled={busy || index === images.length - 1}
+              aria-label={t('vendorProducts.actions.moveRight')}
+              onClick={() => onMove(index, 1)}
+              className="flex size-9 items-center justify-center rounded-lg hover:bg-ink-100 disabled:opacity-30"
+            >
+              <ArrowRight className="size-4" aria-hidden />
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={t('vendorProducts.actions.deletePhoto')}
+              onClick={() => onDelete(image.id)}
+              className="flex size-9 items-center justify-center rounded-lg text-danger-600 hover:bg-danger-600/10 disabled:opacity-30"
+            >
+              <Trash2 className="size-4" aria-hidden />
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

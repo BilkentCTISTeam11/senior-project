@@ -1,0 +1,415 @@
+import { Html, useGLTF } from '@react-three/drei';
+import { type ThreeEvent, useThree } from '@react-three/fiber';
+import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
+import { Box3, type Group, Plane, Raycaster, Vector3 } from 'three';
+import { type PlacedItem } from '@keyif/scene-schema';
+import { placedItemRotationY, wallsOf } from '@keyif/scene-engine';
+import { type EditorProduct } from '../editor.api';
+import { useEditorStore } from '../editor.store';
+
+interface Props {
+  item: PlacedItem;
+  product: EditorProduct;
+  selected: boolean;
+  blocked: boolean;
+  warned: boolean;
+  editable: boolean;
+}
+
+/** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
+export function PlacedItemMesh(props: Props) {
+  const url =
+    props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
+    props.product.asset?.glbUrl ??
+    null;
+  return (
+    <Draggable {...props}>
+      {url ? (
+        <ModelErrorBoundary fallback={<Proxy product={props.product} tone="placeholder" />}>
+          <Suspense fallback={<Proxy product={props.product} tone="loading" />}>
+            <Model url={url} product={props.product} variantValue={variantColour(props)} />
+          </Suspense>
+        </ModelErrorBoundary>
+      ) : (
+        <Proxy product={props.product} tone="placeholder" />
+      )}
+      {(props.selected || props.blocked || props.warned) && (
+        <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
+      )}
+      {props.selected && props.editable && (
+        <SelectionToolbar item={props.item} product={props.product} />
+      )}
+    </Draggable>
+  );
+}
+
+function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
+  const { t } = useTranslation();
+  const sheet = useEditorStore((s) => s.sheet);
+  const rotateItem = useEditorStore((s) => s.rotateItem);
+  const openSheet = useEditorStore((s) => s.openSheet);
+  const removeItem = useEditorStore((s) => s.removeItem);
+
+  if (sheet) return null;
+
+  const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
+
+  return (
+    <Html position={[0, product.height + 0.12, 0]} center>
+      <div
+        className="flex items-center gap-1 rounded-full border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
+        onPointerDown={stopCanvasEvent}
+        onPointerMove={stopCanvasEvent}
+        onPointerUp={stopCanvasEvent}
+      >
+        {item.anchor !== 'WALL' && (
+          <>
+            <ToolbarButton
+              label={t('editor.rotateLeft')}
+              onClick={() => rotateItem(item.id, -Math.PI / 12)}
+            >
+              <RotateCcw className="size-4" />
+            </ToolbarButton>
+            <ToolbarButton
+              label={t('editor.rotateRight')}
+              onClick={() => rotateItem(item.id, Math.PI / 12)}
+            >
+              <RotateCw className="size-4" />
+            </ToolbarButton>
+            <RotationAngleInput item={item} />
+          </>
+        )}
+        {product.variants.length > 0 && (
+          <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
+            <Palette className="size-4" />
+          </ToolbarButton>
+        )}
+        <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
+          <Trash2 className="size-4" />
+        </ToolbarButton>
+      </div>
+    </Html>
+  );
+}
+
+function RotationAngleInput({ item }: { item: PlacedItem }) {
+  const { t } = useTranslation();
+  const setRotation = useEditorStore((s) => s.setRotation);
+  const [draft, setDraft] = useState(() => displayDegrees(item.rotationY));
+  const input = useRef<HTMLInputElement>(null);
+  const edited = useRef(false);
+
+  useEffect(() => {
+    if (document.activeElement !== input.current) setDraft(displayDegrees(item.rotationY));
+  }, [item.rotationY]);
+
+  const commit = () => {
+    const current = useEditorStore.getState().scene?.items.find((i) => i.id === item.id);
+    if (!current) return;
+    if (!edited.current) {
+      setDraft(displayDegrees(current.rotationY));
+      return;
+    }
+    edited.current = false;
+    const raw = draft.trim();
+    const degrees = raw ? Number(raw.replace(',', '.')) : NaN;
+    if (!Number.isFinite(degrees)) {
+      setDraft(displayDegrees(current.rotationY));
+      return;
+    }
+    const normalized = ((degrees % 360) + 360) % 360;
+    const currentDegrees = ((((current.rotationY * 180) / Math.PI) % 360) + 360) % 360;
+    if (Math.abs(normalized - currentDegrees) > 1e-9)
+      setRotation(item.id, (normalized * Math.PI) / 180);
+    setDraft(displayDegrees((normalized * Math.PI) / 180));
+  };
+
+  return (
+    <div className="flex h-8 items-center rounded-full border border-ink-200 px-2 text-ink-700">
+      <input
+        ref={input}
+        type="number"
+        inputMode="decimal"
+        step="any"
+        aria-label={t('editor.rotationAngle')}
+        title={t('editor.rotationAngle')}
+        value={draft}
+        onChange={(event) => {
+          edited.current = true;
+          setDraft(event.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === 'Escape') {
+            edited.current = false;
+            setDraft(
+              displayDegrees(
+                useEditorStore.getState().scene?.items.find((i) => i.id === item.id)?.rotationY ??
+                  item.rotationY,
+              ),
+            );
+            event.currentTarget.blur();
+          }
+        }}
+        className="w-11 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      />
+      <span aria-hidden="true" className="text-xs">
+        °
+      </span>
+    </div>
+  );
+}
+
+function displayDegrees(radians: number): string {
+  const degrees = ((((radians * 180) / Math.PI) % 360) + 360) % 360;
+  return String((Math.round(degrees * 100) / 100) % 360);
+}
+
+function ToolbarButton({
+  label,
+  onClick,
+  children,
+  danger,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={
+        danger
+          ? 'flex size-8 items-center justify-center rounded-full text-danger-600 hover:bg-danger-50'
+          : 'flex size-8 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100'
+      }
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * NFR-REL-01: a CDN/asset failure degrades this item to its proxy instead of taking the
+ * whole editor down. Class component because React error boundaries have no hook form.
+ */
+class ModelErrorBoundary extends Component<
+  { fallback: React.ReactNode; children: React.ReactNode },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown): void {
+    console.warn('3D asset failed to load; showing proxy', error);
+  }
+  override render(): React.ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+function variantColour(p: Props): string | null {
+  const v = p.product.variants.find((v) => v.id === p.item.variantId);
+  return v && v.type === 'COLOUR' && /^#([0-9a-f]{3}){1,2}$/i.test(v.value) ? v.value : null;
+}
+
+function Model({
+  url,
+  product,
+  variantValue,
+}: {
+  url: string;
+  product: EditorProduct;
+  variantValue: string | null;
+}) {
+  const gltf = useGLTF(url);
+  // Clone per instance so the same product placed twice does not share transforms; tint for COLOUR variants (FR-DSN-09).
+  const scene = useMemo(() => {
+    const cloned = gltf.scene.clone(true);
+    cloned.traverse((o) => {
+      const mesh = o as unknown as {
+        isMesh?: boolean;
+        material?: { clone?: () => unknown } & Record<string, unknown>;
+        castShadow?: boolean;
+        receiveShadow?: boolean;
+      };
+      if (mesh.isMesh) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        if (variantValue && mesh.material?.clone) {
+          const m = mesh.material.clone() as { color?: { set: (c: string) => void } };
+          m.color?.set(variantValue);
+          (mesh as unknown as { material: unknown }).material = m;
+        }
+      }
+    });
+    // Guarantee the declared size: scale uniformly if the file is off by more than 5 % (the worker already normalises, this is belt and braces).
+    const box = new Box3().setFromObject(cloned);
+    const size = new Vector3();
+    box.getSize(size);
+    const target = Math.max(product.width, product.depth, product.height);
+    const actual = Math.max(size.x, size.y, size.z);
+    if (actual > 0 && Math.abs(actual - target) / target > 0.05)
+      cloned.scale.setScalar(target / actual);
+    return cloned;
+  }, [gltf.scene, variantValue, product.width, product.depth, product.height]);
+  return <primitive object={scene} />;
+}
+
+function Proxy({ product, tone }: { product: EditorProduct; tone: 'loading' | 'placeholder' }) {
+  return (
+    <mesh position={[0, product.height / 2, 0]} castShadow>
+      <boxGeometry args={[product.width, product.height, product.depth]} />
+      <meshStandardMaterial
+        color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
+        roughness={0.9}
+        transparent
+        opacity={tone === 'loading' ? 0.6 : 0.95}
+      />
+    </mesh>
+  );
+}
+
+function SelectionRing({
+  product,
+  blocked,
+  warned,
+}: {
+  product: EditorProduct;
+  blocked: boolean;
+  warned: boolean;
+}) {
+  const color = blocked ? '#b3261e' : warned ? '#b7791f' : '#c9643a';
+  const pad = 0.04;
+  return (
+    <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <ringGeometry args={[0, 1, 4]} />
+      <meshBasicMaterial visible={false} />
+      <mesh>
+        <planeGeometry args={[product.width + pad * 2, product.depth + pad * 2]} />
+        <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
+      </mesh>
+    </mesh>
+  );
+}
+
+/**
+ * Pointer drag on the floor plane (FLOOR/SURFACE), along the wall line (WALL) or the
+ * ceiling plane (CEILING). Rotation is done from the toolbar / handle, not by dragging.
+ */
+function Draggable({ item, product, editable, children }: Props & { children: React.ReactNode }) {
+  const group = useRef<Group>(null);
+  const { camera, gl } = useThree();
+  const select = useEditorStore((s) => s.select);
+  const moveItem = useEditorStore((s) => s.moveItem);
+  const setDragging = useEditorStore((s) => s.setDragging);
+  const room = useEditorStore((s) => s.room);
+  const dragState = useRef<{ plane: Plane; offset: Vector3; wallIndex?: number } | null>(null);
+  const raycaster = useMemo(() => new Raycaster(), []);
+
+  const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    select(item.id);
+    if (!editable || e.button !== 0) return;
+    const y =
+      item.anchor === 'CEILING' ? item.position.y : item.anchor === 'WALL' ? item.position.y : 0;
+    const plane = new Plane(new Vector3(0, 1, 0), -y);
+    const hit = new Vector3();
+    e.ray.intersectPlane(plane, hit);
+    dragState.current = {
+      plane,
+      offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
+    };
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    setDragging(true);
+  };
+
+  const onPointerMove = (e: ThreeEvent<PointerEvent>) => {
+    const d = dragState.current;
+    if (!d || !room) return;
+    e.stopPropagation();
+    const rect = gl.domElement.getBoundingClientRect();
+    const ndc = {
+      x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    };
+    raycaster.setFromCamera(ndc as never, camera);
+    const hit = new Vector3();
+    if (!raycaster.ray.intersectPlane(d.plane, hit)) return;
+    let x = hit.x + d.offset.x;
+    let z = hit.z + d.offset.z;
+    let wallIndex = item.wallIndex;
+    if (item.anchor === 'WALL') {
+      // Snap to the nearest wall: project onto it, keep depth/2 inside (FR-DSN-04).
+      const walls = wallsOf(room.floorPolygon);
+      let best = walls[0]!;
+      let bestD = Infinity;
+      for (const w of walls) {
+        const t = Math.max(
+          0,
+          Math.min(w.length, (x - w.start[0]) * w.dir[0] + (z - w.start[1]) * w.dir[1]),
+        );
+        const px = w.start[0] + w.dir[0] * t;
+        const pz = w.start[1] + w.dir[1] * t;
+        const dd = Math.hypot(px - x, pz - z);
+        if (dd < bestD) {
+          bestD = dd;
+          best = w;
+        }
+      }
+      const t = Math.max(
+        product.width / 2,
+        Math.min(
+          best.length - product.width / 2,
+          (x - best.start[0]) * best.dir[0] + (z - best.start[1]) * best.dir[1],
+        ),
+      );
+      x = best.start[0] + best.dir[0] * t + best.inwardNormal[0] * (product.depth / 2);
+      z = best.start[1] + best.dir[1] * t + best.inwardNormal[1] * (product.depth / 2);
+      wallIndex = best.index;
+    }
+    moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex);
+  };
+
+  const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
+    if (!dragState.current) return;
+    e.stopPropagation();
+    dragState.current = null;
+    (e.target as Element).releasePointerCapture?.(e.pointerId);
+    setDragging(false);
+    // Final (non-transient) commit so the drop is one undo entry.
+    moveItem(item.id, item.position, item.wallIndex);
+  };
+
+  const rotation: [number, number, number] = [
+    0,
+    room ? placedItemRotationY(item, room.floorPolygon) : item.rotationY,
+    0,
+  ];
+
+  return (
+    <group
+      ref={group}
+      position={[item.position.x, item.position.y, item.position.z]}
+      rotation={rotation}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+    >
+      {children}
+    </group>
+  );
+}
+
+const round = (n: number) => Math.round(n * 1000) / 1000;

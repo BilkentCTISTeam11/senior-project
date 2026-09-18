@@ -1,0 +1,289 @@
+import { create } from 'zustand';
+import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type ProductDims, type ValidationResult, validateScene } from '@keyif/scene-engine';
+import { type EditorProduct } from './editor.api';
+
+export type CameraMode = 'ORBIT' | 'TOP_DOWN' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN';
+export type Sheet = null | 'catalog' | 'floor' | 'wall' | 'lighting' | 'variant' | 'cost';
+
+const UNDO_DEPTH = 30; // FR-DSN-10
+
+interface EditorState {
+  designId: string | null;
+  roomId: string | null;
+  name: string;
+  version: number;
+  room: RoomDocument | null;
+  scene: SceneDocument | null;
+  products: Record<string, EditorProduct>;
+  selectedId: string | null;
+  cameraMode: CameraMode;
+  elevationWall: number;
+  sheet: Sheet;
+  dirty: boolean;
+  dragging: boolean;
+  validation: ValidationResult | null;
+  lastSavedAt: number | null;
+  lastChangeAt: number | null;
+  past: SceneDocument[];
+  future: SceneDocument[];
+  /** Incremented to ask the viewport to re-frame the camera (reset view / focus). */
+  cameraRequest: { kind: 'reset' | 'focus'; nonce: number } | null;
+
+  load: (args: {
+    designId: string;
+    roomId: string;
+    name: string;
+    version: number;
+    room: RoomDocument;
+    scene: SceneDocument;
+    products: EditorProduct[];
+  }) => void;
+  addProducts: (products: EditorProduct[]) => void;
+  select: (id: string | null) => void;
+  setCameraMode: (mode: CameraMode) => void;
+  setElevationWall: (wall: number) => void;
+  openSheet: (sheet: Sheet) => void;
+  requestCamera: (kind: 'reset' | 'focus') => void;
+  setDragging: (dragging: boolean) => void;
+
+  /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
+  commit: (
+    mutate: (scene: SceneDocument) => SceneDocument,
+    options?: { transient?: boolean },
+  ) => void;
+  addItem: (product: EditorProduct, position?: { x: number; z: number }) => string;
+  moveItem: (id: string, position: { x: number; y: number; z: number }, wallIndex?: number) => void;
+  rotateItem: (id: string, deltaRadians: number) => void;
+  setRotation: (id: string, radians: number) => void;
+  removeItem: (id: string) => void;
+  setVariant: (id: string, variantId: string | null) => void;
+  setFloor: (key: string) => void;
+  setWall: (key: string, wallIndex?: number) => void;
+  setLighting: (preset: SceneDocument['lighting']['preset']) => void;
+  setFixture: (itemId: string | null) => void;
+  undo: () => void;
+  redo: () => void;
+  markSaved: (version: number) => void;
+  setName: (name: string) => void;
+}
+
+function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDims> {
+  const m = new Map<string, ProductDims>();
+  for (const p of Object.values(products))
+    m.set(p.id, {
+      productId: p.id,
+      width: p.width,
+      depth: p.depth,
+      height: p.height,
+      anchorType: p.anchorType,
+    });
+  return m;
+}
+
+function newId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export const useEditorStore = create<EditorState>()((set, get) => ({
+  designId: null,
+  roomId: null,
+  name: '',
+  version: 0,
+  room: null,
+  scene: null,
+  products: {},
+  selectedId: null,
+  cameraMode: 'ORBIT',
+  elevationWall: 0,
+  sheet: null,
+  dirty: false,
+  dragging: false,
+  validation: null,
+  lastSavedAt: null,
+  lastChangeAt: null,
+  past: [],
+  future: [],
+  cameraRequest: null,
+
+  load: ({ designId, roomId, name, version, room, scene, products }) => {
+    const map = Object.fromEntries(products.map((p) => [p.id, p]));
+    set({
+      designId,
+      roomId,
+      name,
+      version,
+      room,
+      scene,
+      products: map,
+      selectedId: null,
+      dirty: false,
+      past: [],
+      future: [],
+      validation: validateScene(room, scene, dimsOf(map)),
+      lastSavedAt: Date.now(),
+      lastChangeAt: null,
+    });
+  },
+  addProducts: (products) =>
+    set((s) => ({
+      products: { ...s.products, ...Object.fromEntries(products.map((p) => [p.id, p])) },
+    })),
+  select: (id) => set({ selectedId: id }),
+  setCameraMode: (mode) => set({ cameraMode: mode }), // FR-DSN-17: selection and scene untouched
+  setElevationWall: (wall) => set({ elevationWall: wall }),
+  openSheet: (sheet) => set({ sheet }),
+  requestCamera: (kind) =>
+    set((s) => ({ cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 } })),
+  setDragging: (dragging) => {
+    set({ dragging });
+    // Full validation (incl. walkway) once the drag ends.
+    if (!dragging) {
+      const { room, scene, products } = get();
+      if (room && scene) set({ validation: validateScene(room, scene, dimsOf(products)) });
+    }
+  },
+
+  commit: (mutate, options) => {
+    const { scene, room, products, past, dragging } = get();
+    if (!scene || !room) return;
+    const next = mutate(scene);
+    if (next === scene) return;
+    const transient = options?.transient ?? false;
+    set({
+      scene: next,
+      dirty: true,
+      lastChangeAt: Date.now(),
+      // Transient updates (mid-drag) do not create undo entries; the drop does.
+      past: transient ? past : [...past.slice(-(UNDO_DEPTH - 1)), scene],
+      future: transient ? get().future : [],
+      validation: validateScene(room, next, dimsOf(products), {
+        skipWalkway: dragging || transient,
+      }),
+    });
+  },
+
+  addItem: (product, position) => {
+    const { room, scene, products } = get();
+    const id = newId();
+    if (!room || !scene) return id;
+    if (!products[product.id]) get().addProducts([product]);
+    // Default drop point: room centre, nudged so repeated adds do not stack exactly.
+    const xs = room.floorPolygon.map((p) => p[0]);
+    const zs = room.floorPolygon.map((p) => p[1]);
+    const cx =
+      position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
+    const cz =
+      position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+    const anchor = product.anchorType;
+    const y =
+      anchor === 'CEILING' ? room.ceilingHeight - product.height : anchor === 'WALL' ? 1.4 : 0;
+    const item: PlacedItem = {
+      id,
+      productId: product.id,
+      variantId: null,
+      assetVersion: product.asset?.version ?? 1,
+      position: { x: cx, y, z: cz },
+      rotationY: 0,
+      anchor,
+      origin: 'MANUAL',
+      ...(anchor === 'WALL' ? { wallIndex: 0 } : {}),
+    };
+    get().commit((s) => ({ ...s, items: [...s.items, item] }));
+    set({ selectedId: id });
+    return id;
+  },
+  moveItem: (id, position, wallIndex) =>
+    get().commit(
+      (s) => ({
+        ...s,
+        items: s.items.map((i) =>
+          i.id === id ? { ...i, position, ...(wallIndex !== undefined ? { wallIndex } : {}) } : i,
+        ),
+      }),
+      { transient: get().dragging },
+    ),
+  // WALL items face their wall; rotationY is ignored and must not create undo entries.
+  rotateItem: (id, delta) => {
+    if (get().scene?.items.find((i) => i.id === id)?.anchor === 'WALL') return;
+    get().commit((s) => ({
+      ...s,
+      items: s.items.map((i) =>
+        i.id === id ? { ...i, rotationY: normalizeAngle(i.rotationY + delta) } : i,
+      ),
+    }));
+  },
+  setRotation: (id, radians) => {
+    if (get().scene?.items.find((i) => i.id === id)?.anchor === 'WALL') return;
+    get().commit((s) => ({
+      ...s,
+      items: s.items.map((i) => (i.id === id ? { ...i, rotationY: normalizeAngle(radians) } : i)),
+    }));
+  },
+  removeItem: (id) => {
+    get().commit((s) => ({
+      ...s,
+      items: s.items.filter((i) => i.id !== id && i.parentItemId !== id),
+      lighting:
+        s.lighting.fixtureItemId === id ? { ...s.lighting, fixtureItemId: null } : s.lighting,
+    }));
+    if (get().selectedId === id) set({ selectedId: null });
+  },
+  setVariant: (id, variantId) =>
+    get().commit((s) => ({
+      ...s,
+      items: s.items.map((i) => (i.id === id ? { ...i, variantId } : i)),
+    })),
+  setFloor: (key) => get().commit((s) => ({ ...s, floor: { key } })),
+  setWall: (key, wallIndex) =>
+    get().commit((s) =>
+      wallIndex === undefined
+        ? { ...s, defaultWall: { key }, walls: [] }
+        : {
+            ...s,
+            walls: [
+              ...s.walls.filter((w) => w.wallIndex !== wallIndex),
+              { wallIndex, material: { key } },
+            ],
+          },
+    ),
+  setLighting: (preset) => get().commit((s) => ({ ...s, lighting: { ...s.lighting, preset } })),
+  setFixture: (itemId) =>
+    get().commit((s) => ({ ...s, lighting: { ...s.lighting, fixtureItemId: itemId } })),
+  undo: () => {
+    const { past, scene, room, products } = get();
+    const prev = past[past.length - 1];
+    if (!prev || !scene || !room) return;
+    set({
+      scene: prev,
+      past: past.slice(0, -1),
+      future: [scene, ...get().future].slice(0, UNDO_DEPTH),
+      dirty: true,
+      validation: validateScene(room, prev, dimsOf(products)),
+    });
+  },
+  redo: () => {
+    const { future, scene, room, products } = get();
+    const next = future[0];
+    if (!next || !scene || !room) return;
+    set({
+      scene: next,
+      future: future.slice(1),
+      past: [...get().past, scene].slice(-UNDO_DEPTH),
+      dirty: true,
+      validation: validateScene(room, next, dimsOf(products)),
+    });
+  },
+  markSaved: (version) => set({ version, dirty: false, lastSavedAt: Date.now() }),
+  setName: (name) => set({ name, dirty: true }),
+}));
+
+function normalizeAngle(a: number): number {
+  const twoPi = Math.PI * 2;
+  return ((a % twoPi) + twoPi) % twoPi;
+}
+
+export const selectSelectedItem = (s: EditorState) =>
+  s.scene?.items.find((i) => i.id === s.selectedId) ?? null;

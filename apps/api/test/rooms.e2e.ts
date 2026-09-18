@@ -1,0 +1,141 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+
+/** FR-ROOM-01/02/05/06/07, FR-SUB-10/14, FR-DSN-11/16/26 (server side). Uses the seeded catalog. */
+describe('rooms and designs', () => {
+  let t: TestApp;
+  let token: string;
+  let sofa: { id: string; width: number; depth: number };
+  let lamp: { id: string } | null;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    const u = await registerUser(t);
+    token = u.accessToken;
+    const s = await t.prisma.product.findFirstOrThrow({ where: { status: 'ACTIVE', anchorType: 'FLOOR', vendor: { status: 'APPROVED' } }, orderBy: { width: 'desc' } });
+    sofa = { id: s.id, width: s.width, depth: s.depth };
+    lamp = await t.prisma.product.findFirst({ where: { status: 'ACTIVE', anchorType: 'CEILING' } });
+  });
+
+  afterAll(async () => {
+    await t.close();
+  });
+
+  it('lists templates publicly, including two bedrooms (FR-ROOM-05)', async () => {
+    const res = await t.http().get('/api/v1/rooms/templates').expect(200);
+    expect(res.body.length).toBeGreaterThanOrEqual(6);
+    expect(res.body.filter((r: { templateKey: string }) => r.templateKey.startsWith('bedroom')).length).toBeGreaterThanOrEqual(2);
+    expect(res.body[0].document.schemaVersion).toBe(1);
+  });
+
+  it('rejects an open/self-intersecting polygon and an opening wider than its wall (FR-ROOM-02)', async () => {
+    const bad = await t
+      .http()
+      .post('/api/v1/rooms/polygon')
+      .set(bearer(token))
+      .send({ name: 'Bow tie', ceilingHeight: 2.6, floorPolygon: [[0, 0], [2, 2], [2, 0], [0, 2]] })
+      .expect(400);
+    expect(bad.body.code).toBe('POLYGON_INVALID');
+    const wide = await t
+      .http()
+      .post('/api/v1/rooms/rect')
+      .set(bearer(token))
+      .send({ name: 'X', ceilingHeight: 2.6, width: 3, depth: 3, openings: [{ wallIndex: 0, type: 'DOOR', width: 2, height: 2.1, offset: 2 }] })
+      .expect(400);
+    expect(wide.body.code).toBe('OPENING_TOO_WIDE');
+  });
+
+  it('free tier allows exactly one room, then answers 403 QUOTA_EXCEEDED (FR-SUB-10/14)', async () => {
+    const room = await t
+      .http()
+      .post('/api/v1/rooms/rect')
+      .set(bearer(token))
+      .send({ name: 'Salon', ceilingHeight: 2.7, width: 4, depth: 3, openings: [{ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, offset: 0.5, swing: 'INWARD_LEFT' }] })
+      .expect(201);
+    expect(room.body.area).toBe(12);
+    expect(room.body.document.openings[0].swing).toBe('INWARD_LEFT');
+    const second = await t.http().post('/api/v1/rooms/from-template').set(bearer(token)).send({ templateKey: 'bedroom-small' }).expect(403);
+    expect(second.body.code).toBe('QUOTA_EXCEEDED');
+    const list = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
+    expect(list.body).toHaveLength(1);
+  });
+
+  it('saves a design with versioning, validation and cost; blocks bad placements; conflicts on stale version (FR-DSN-11/16/26)', async () => {
+    const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
+    const roomId = rooms.body[0].id as string;
+    const created = await t.http().post('/api/v1/designs').set(bearer(token)).send({ roomId, name: 'Deneme' }).expect(201);
+    expect(created.body.version).toBe(1);
+    const base = created.body.scene;
+
+    const item = (id: string, productId: string, x: number, z: number, anchor = 'FLOOR') => ({
+      id,
+      productId,
+      variantId: null,
+      assetVersion: 1,
+      position: { x, y: 0, z },
+      rotationY: 0,
+      anchor,
+      origin: 'MANUAL',
+    });
+
+    // Outside the room → PLACEMENT_BLOCKED with the engine's issue list.
+    const blocked = await t
+      .http()
+      .put(`/api/v1/designs/${created.body.id}`)
+      .set(bearer(token))
+      .send({ scene: { ...base, items: [item('a', sofa.id, 10, 10)] }, baseVersion: 1 })
+      .expect(400);
+    expect(blocked.body.code).toBe('PLACEMENT_BLOCKED');
+    expect(blocked.body.details.issues[0].code).toBe('ROOM_BOUNDARY');
+
+    // Valid placement: sofa centred in the back half, away from the door swing.
+    const ok = await t
+      .http()
+      .put(`/api/v1/designs/${created.body.id}`)
+      .set(bearer(token))
+      .send({ scene: { ...base, items: [item('a', sofa.id, 2, 3 - sofa.depth / 2 - 0.1)] }, baseVersion: 1 })
+      .expect(200);
+    expect(ok.body.version).toBe(2);
+    expect(ok.body.itemCount).toBe(1);
+    expect(ok.body.validation.ok).toBe(true);
+    expect(ok.body.cost.total).toBeGreaterThan(0);
+    expect(ok.body.cost.vendors).toHaveLength(1);
+    expect(ok.body.cost.lines[0].itemId).toBe('a');
+
+    // FR-REC-06: the placement was logged.
+    const events = await t.prisma.interactionEvent.count({ where: { productId: sofa.id, type: 'PLACE' } });
+    expect(events).toBeGreaterThanOrEqual(1);
+
+    // Stale version → 409.
+    const stale = await t.http().put(`/api/v1/designs/${created.body.id}`).set(bearer(token)).send({ scene: ok.body.scene, baseVersion: 1 }).expect(409);
+    expect(stale.body.code).toBe('VERSION_CONFLICT');
+
+    // Anchor mismatch: a ceiling fixture declared as FLOOR is blocked.
+    if (lamp) {
+      const wrong = await t
+        .http()
+        .post(`/api/v1/designs/${created.body.id}/check`)
+        .set(bearer(token))
+        .send({ scene: { ...base, items: [item('l', lamp.id, 2, 1.5, 'FLOOR')] } })
+        .expect(201);
+      expect(wrong.body.validation.issues.map((i: { code: string }) => i.code)).toContain('ANCHOR_SURFACE');
+    }
+
+    // Reload round-trip (FR-ROOM-07 / FR-DSN-11): identical scene comes back with validation + cost.
+    const reloaded = await t.http().get(`/api/v1/designs/${created.body.id}`).set(bearer(token)).expect(200);
+    expect(reloaded.body.scene).toEqual(ok.body.scene);
+    expect(reloaded.body.version).toBe(2);
+
+    // Second design on the free tier is refused.
+    const again = await t.http().post('/api/v1/designs').set(bearer(token)).send({ roomId, name: 'İkinci' }).expect(403);
+    expect(again.body.code).toBe('QUOTA_EXCEEDED');
+  });
+
+  it('other users cannot see my rooms or designs', async () => {
+    const other = await registerUser(t);
+    const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
+    await t.http().get(`/api/v1/rooms/${rooms.body[0].id}`).set(bearer(other.accessToken)).expect(404);
+    const designs = await t.http().get('/api/v1/designs').set(bearer(token)).expect(200);
+    await t.http().get(`/api/v1/designs/${designs.body[0].id}`).set(bearer(other.accessToken)).expect(404);
+  });
+});

@@ -1,0 +1,313 @@
+import { describe, expect, it } from 'vitest';
+import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
+import { summarizeCost } from './cost';
+import { extrudeRoom, triangulate } from './extrude';
+import { doorSwingPolygon, footprintCorners } from './geometry';
+import { type ProductDims, validateScene } from './validation';
+
+const room: RoomDocument = {
+  schemaVersion: 1,
+  source: 'CONFIGURATOR_RECT',
+  originClass: 'C',
+  floorPolygon: rectangularRoomPolygon(4, 3), // x: 0..4, z: 0..3
+  ceilingHeight: 2.7,
+  openings: [
+    // Entrance door on wall 0 (z = 0, running +x), hinge on the left, swings into the room.
+    {
+      id: 'door',
+      wallIndex: 0,
+      type: 'DOOR',
+      width: 0.9,
+      height: 2.1,
+      sillHeight: 0,
+      offset: 0.5,
+      swing: 'INWARD_LEFT',
+    },
+    // Window on wall 2 (z = 3).
+    {
+      id: 'win',
+      wallIndex: 2,
+      type: 'WINDOW',
+      width: 1.2,
+      height: 1.2,
+      sillHeight: 0.9,
+      offset: 0.2,
+      swing: 'NONE',
+    }, // x ≈ 2.6..3.8
+  ],
+  capturedObjects: [],
+};
+
+const products = new Map<string, ProductDims>([
+  ['sofa', { productId: 'sofa', width: 1.8, depth: 0.9, height: 0.85, anchorType: 'FLOOR' }],
+  ['table', { productId: 'table', width: 1.2, depth: 0.7, height: 0.45, anchorType: 'FLOOR' }],
+  ['lamp', { productId: 'lamp', width: 0.3, depth: 0.3, height: 0.5, anchorType: 'SURFACE' }],
+  ['sconce', { productId: 'sconce', width: 0.2, depth: 0.1, height: 0.3, anchorType: 'WALL' }],
+]);
+
+const item = (
+  id: string,
+  productId: string,
+  x: number,
+  z: number,
+  extra: Partial<SceneDocument['items'][number]> = {},
+): SceneDocument['items'][number] => ({
+  id,
+  productId,
+  variantId: null,
+  assetVersion: 1,
+  position: { x, y: 0, z },
+  rotationY: 0,
+  anchor: products.get(productId)?.anchorType ?? 'FLOOR',
+  origin: 'MANUAL',
+  ...extra,
+});
+
+const scene = (items: SceneDocument['items']): SceneDocument => ({
+  schemaVersion: 1,
+  roomId: 'r',
+  items,
+  floor: { key: 'floor/oak-light' },
+  defaultWall: { key: 'wall/paint-white' },
+  walls: [],
+  lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
+});
+
+describe('geometry', () => {
+  it('rotates a footprint about Y', () => {
+    const c = footprintCorners({ cx: 1, cz: 1, width: 2, depth: 1, rotationY: Math.PI / 2 });
+    const xs = c.map((p) => p[0]),
+      zs = c.map((p) => p[1]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(1);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(2);
+  });
+
+  it('builds an inward door arc anchored at the hinge', () => {
+    const arc = doorSwingPolygon(room.floorPolygon, room.openings[0]!)!;
+    expect(arc[0]).toEqual([0.5, 0]);
+    // Every swept point lies inside the room (z > 0) and within one door width of the hinge.
+    for (const p of arc.slice(1)) {
+      expect(p[1]).toBeGreaterThanOrEqual(-1e-9);
+      expect(Math.hypot(p[0] - 0.5, p[1])).toBeCloseTo(0.9, 6);
+    }
+  });
+
+  it('triangulates a concave L-shape without dropping area', () => {
+    const L: [number, number][] = [
+      [0, 0],
+      [4, 0],
+      [4, 2],
+      [2, 2],
+      [2, 4],
+      [0, 4],
+    ];
+    const tris = triangulate(L);
+    expect(tris.length).toBe((L.length - 2) * 3);
+    let area = 0;
+    for (let i = 0; i < tris.length; i += 3) {
+      const [a, b, c] = [L[tris[i]!]!, L[tris[i + 1]!]!, L[tris[i + 2]!]!];
+      area += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
+    }
+    expect(area).toBeCloseTo(12);
+  });
+
+  it('extrudes watertight shell geometry with the right area and perimeter (FR-ROOM-04)', () => {
+    const g = extrudeRoom(room);
+    expect(g.area).toBeCloseTo(12);
+    expect(g.perimeter).toBeCloseTo(14);
+    expect(g.walls).toHaveLength(4);
+    expect(g.floor.indices.length).toBe(6);
+    expect(g.walls[0]!.positions[4]).toBe(0); // starts on the floor
+    expect(g.walls[0]!.positions[7]).toBeCloseTo(2.7); // rises to the ceiling
+  });
+});
+
+describe('placement validation (FR-DSN-26)', () => {
+  it('accepts a sensible layout', () => {
+    // Sofa along the back wall left of the window, table in front of it; the 0.60 m corridor stays open.
+    const r = validateScene(
+      room,
+      scene([item('s1', 'sofa', 1.2, 2.4), item('t1', 'table', 1.2, 1.3)]),
+      products,
+    );
+    expect(r.issues).toEqual([]);
+    expect(r.ok).toBe(true);
+    expect(r.clearances[0]!.nearestWall!.distance).toBeCloseTo(0.15, 6);
+    expect(r.clearances[0]!.neighbours[0]).toMatchObject({ id: 't1', kind: 'item' });
+  });
+
+  it('blocks an item poking outside the room', () => {
+    const r = validateScene(room, scene([item('s1', 'sofa', 3.5, 1.5)]), products);
+    expect(r.issues.map((i) => i.code)).toContain('ROOM_BOUNDARY');
+    expect(r.ok).toBe(false);
+  });
+
+  it('blocks an item in the door swing arc but only warns for overlap', () => {
+    const r = validateScene(
+      room,
+      scene([item('t1', 'table', 0.9, 0.5), item('t2', 'table', 1.2, 0.6)]),
+      products,
+      { skipWalkway: true },
+    );
+    const codes = r.issues.map((i) => `${i.code}:${i.severity}`);
+    expect(codes).toContain('DOOR_SWING:BLOCK');
+    expect(codes).toContain('ITEM_OVERLAP:WARNING');
+  });
+
+  it('warns when a wardrobe wall leaves no 0.60 m path to the window', () => {
+    // A 3.9 m wide block across the room at z≈1.5 leaves 5 cm at one side.
+    const wide = new Map(products);
+    wide.set('wall', { productId: 'wall', width: 3.9, depth: 0.5, height: 2, anchorType: 'FLOOR' });
+    const blocked = validateScene(
+      room,
+      scene([{ ...item('w', 'sofa', 2.05, 1.5), productId: 'wall' }]),
+      wide,
+    );
+    expect(blocked.issues.map((i) => i.code)).toContain('WALKWAY_CLEARANCE');
+    expect(blocked.ok).toBe(true); // a warning, not a block
+
+    const narrower = new Map(products);
+    narrower.set('wall', {
+      productId: 'wall',
+      width: 3.2,
+      depth: 0.5,
+      height: 2,
+      anchorType: 'FLOOR',
+    });
+    // Same block pushed against the left wall leaves an 0.80 m gap on the right.
+    const open = validateScene(
+      room,
+      scene([{ ...item('w', 'sofa', 1.6, 1.5), productId: 'wall' }]),
+      narrower,
+    );
+    expect(open.issues.map((i) => i.code)).not.toContain('WALKWAY_CLEARANCE');
+  });
+
+  it('requires SURFACE items to sit on a host and WALL items to be on their wall', () => {
+    const floating = validateScene(room, scene([item('l', 'lamp', 2, 1.3)]), products, {
+      skipWalkway: true,
+    });
+    expect(floating.issues[0]).toMatchObject({ code: 'ANCHOR_SURFACE', severity: 'BLOCK' });
+
+    const hosted = validateScene(
+      room,
+      scene([
+        item('t1', 'table', 2, 1.3),
+        item('l', 'lamp', 2.2, 1.3, { parentItemId: 't1', position: { x: 2.2, y: 0.45, z: 1.3 } }),
+      ]),
+      products,
+      { skipWalkway: true },
+    );
+    expect(hosted.issues).toEqual([]);
+
+    // Sconce on wall 0 (z = 0): centre must be depth/2 = 0.05 m into the room.
+    const onWall = validateScene(
+      room,
+      scene([item('sc', 'sconce', 2, 0.05, { wallIndex: 0, position: { x: 2, y: 1.6, z: 0.05 } })]),
+      products,
+      { skipWalkway: true },
+    );
+    expect(onWall.issues).toEqual([]);
+    const through = validateScene(
+      room,
+      scene([item('sc', 'sconce', 2, -0.2, { wallIndex: 0, position: { x: 2, y: 1.6, z: -0.2 } })]),
+      products,
+      { skipWalkway: true },
+    );
+    expect(through.issues.map((i) => i.code)).toContain('WALL_PENETRATION');
+  });
+
+  it('validates a wall item using the wall angle, even when its stored rotation differs', () => {
+    const wallProducts = new Map(products);
+    wallProducts.set('wide-sconce', {
+      productId: 'wide-sconce',
+      width: 0.8,
+      depth: 0.1,
+      height: 0.3,
+      anchorType: 'WALL',
+    });
+    // Wall 1 is x = 4; local width runs along the wall, not across its boundary.
+    const sconce = item('sc', 'wide-sconce', 3.94, 1.5, {
+      anchor: 'WALL',
+      wallIndex: 1,
+      rotationY: 0,
+    });
+    const result = validateScene(room, scene([sconce]), wallProducts, { skipWalkway: true });
+    expect(result.issues).toEqual([]);
+    expect(result.clearances[0]?.walls[1]).toBeCloseTo(0.01);
+  });
+
+  it('blocks unknown products and warns on overlap with captured furniture', () => {
+    const withCaptured: RoomDocument = {
+      ...room,
+      capturedObjects: [
+        {
+          id: 'bed',
+          category: 'bed',
+          width: 1.6,
+          depth: 2,
+          height: 0.5,
+          position: { x: 1, y: 0, z: 2 },
+          rotationY: 0,
+          visible: true,
+          userCorrected: false,
+        },
+      ],
+    };
+    const r = validateScene(
+      withCaptured,
+      scene([item('s1', 'sofa', 1.2, 1.8), item('x', 'ghost', 3, 2)]),
+      products,
+      { skipWalkway: true },
+    );
+    const codes = r.issues.map((i) => i.code);
+    expect(codes).toContain('CAPTURED_OVERLAP');
+    expect(codes).toContain('UNKNOWN_PRODUCT');
+  });
+});
+
+describe('cost summary (FR-DSN-16)', () => {
+  it('sums per vendor with variant deltas and excludes missing products', () => {
+    const priced = new Map([
+      [
+        'sofa',
+        {
+          productId: 'sofa',
+          name: 'Kanepe',
+          price: 10000,
+          currency: 'TRY',
+          vendor: { id: 'v1', slug: 'v1', companyName: 'V1' },
+          variants: [{ id: 'red', name: 'Kırmızı', priceDelta: 500.5 }],
+        },
+      ],
+      [
+        'table',
+        {
+          productId: 'table',
+          name: 'Sehpa',
+          price: 2000,
+          currency: 'TRY',
+          vendor: { id: 'v2', slug: 'v2', companyName: 'V2' },
+          variants: [],
+        },
+      ],
+    ]);
+    const s = summarizeCost(
+      scene([
+        item('a', 'sofa', 1, 1, { variantId: 'red' }),
+        item('b', 'table', 2, 2),
+        item('c', 'table', 3, 2),
+        item('d', 'ghost', 0, 0),
+      ]),
+      priced,
+    );
+    expect(s.total).toBe(14500.5);
+    expect(s.vendors.map((v) => [v.companyName, v.subtotal])).toEqual([
+      ['V1', 10500.5],
+      ['V2', 4000],
+    ]);
+    expect(s.lines[0]!.variantName).toBe('Kırmızı');
+    expect(s.unpriced).toEqual(['d']);
+    expect(s.itemCount).toBe(3);
+  });
+});

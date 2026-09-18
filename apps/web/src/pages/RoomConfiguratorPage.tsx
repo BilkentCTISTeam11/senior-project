@@ -1,0 +1,668 @@
+import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import { type MouseEvent, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+import {
+  ensureCounterClockwise,
+  polygonArea,
+  validatePolygon,
+  wallsOf,
+  type PolygonIssue,
+} from '@keyif/scene-engine';
+import {
+  type OpeningType,
+  type RoomDocument,
+  type RoomOpening,
+  type SwingDirection,
+  type Vec2,
+} from '@keyif/scene-schema';
+import { isApiError } from '../api/client';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Card, SectionLabel } from '../components/ui/Card';
+import { Chip } from '../components/ui/Chip';
+import { Field, Select } from '../components/ui/Field';
+import { PageHeader } from '../components/ui/PageHeader';
+import { cn } from '../lib/cn';
+import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
+import {
+  type OpeningInput,
+  useCreateDesign,
+  useCreatePolygonRoom,
+  useCreateRectRoom,
+} from '../rooms/rooms.api';
+
+type Mode = 'quick' | 'freeform';
+const SWINGS: SwingDirection[] = ['INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'];
+const GRID_WIDTH = 600;
+const GRID_HEIGHT = 480;
+const GRID_SCALE = 50;
+
+function roomDocument(
+  floorPolygon: Vec2[],
+  ceilingHeight: number,
+  openings: RoomOpening[],
+): RoomDocument {
+  return {
+    schemaVersion: 1,
+    source: 'CONFIGURATOR_RECT',
+    originClass: 'C',
+    floorPolygon,
+    ceilingHeight,
+    openings,
+    capturedObjects: [],
+  };
+}
+
+function openingInput(opening: RoomOpening): OpeningInput {
+  const { id: _id, ...input } = opening;
+  return input;
+}
+
+export function RoomConfiguratorPage() {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const createRect = useCreateRectRoom();
+  const createPolygon = useCreatePolygonRoom();
+  const createDesign = useCreateDesign();
+  const [mode, setMode] = useState<Mode>('quick');
+  const [name, setName] = useState(t('rooms.configurator.defaultName'));
+  const [ceilingCm, setCeilingCm] = useState('270');
+  const [widthCm, setWidthCm] = useState('420');
+  const [depthCm, setDepthCm] = useState('360');
+  const [quickOpenings, setQuickOpenings] = useState<RoomOpening[]>([
+    {
+      id: 'quick-door',
+      wallIndex: 0,
+      type: 'DOOR',
+      width: 0.9,
+      height: 2.1,
+      sillHeight: 0,
+      offset: 0.9,
+      swing: 'INWARD_LEFT',
+    },
+  ]);
+  const [points, setPoints] = useState<Vec2[]>([]);
+  const [closed, setClosed] = useState(false);
+  const [freeformOpenings, setFreeformOpenings] = useState<RoomOpening[]>([]);
+  const [openingTool, setOpeningTool] = useState<OpeningType>('DOOR');
+  const [selectedEdge, setSelectedEdge] = useState<number>();
+  const [edgeLengthCm, setEdgeLengthCm] = useState('');
+  const [serverEdges, setServerEdges] = useState<number[]>([]);
+  const [error, setError] = useState<unknown>();
+  const [fieldError, setFieldError] = useState('');
+
+  const width = Number(widthCm) / 100;
+  const depth = Number(depthCm) / 100;
+  const ceiling = Number(ceilingCm) / 100;
+  const quickPolygon: Vec2[] = [
+    [0, 0],
+    [width || 1, 0],
+    [width || 1, depth || 1],
+    [0, depth || 1],
+  ];
+  const quickDoc = roomDocument(quickPolygon, ceiling || 2.7, quickOpenings);
+  const polygonIssues = useMemo(
+    () => (points.length >= 3 ? validatePolygon(points) : []),
+    [points],
+  );
+  const invalidEdges = useMemo(() => {
+    const edges = new Set(serverEdges);
+    polygonIssues.forEach((issue) => {
+      if ('edgeIndex' in issue) edges.add(issue.edgeIndex);
+      if ('edgeA' in issue) edges.add(issue.edgeA);
+      if ('edgeB' in issue) edges.add(issue.edgeB);
+    });
+    return [...edges];
+  }, [polygonIssues, serverEdges]);
+  const normalizedPoints = closed ? ensureCounterClockwise(points) : points;
+  const freeformDoc = closed
+    ? roomDocument(normalizedPoints, ceiling || 2.7, freeformOpenings)
+    : null;
+  const busy = createRect.isPending || createPolygon.isPending || createDesign.isPending;
+
+  const setActiveMode = (next: Mode) => {
+    setMode(next);
+    setError(undefined);
+    setFieldError('');
+  };
+
+  const handleGridClick = (event: MouseEvent<SVGSVGElement>) => {
+    if (closed) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = (((event.clientX - rect.left) / rect.width) * GRID_WIDTH) / GRID_SCALE;
+    const z = (((event.clientY - rect.top) / rect.height) * GRID_HEIGHT) / GRID_SCALE;
+    const snapped: Vec2 = [Math.round(x * 10) / 10, Math.round(z * 10) / 10];
+    if (
+      points.length >= 3 &&
+      Math.hypot(snapped[0] - points[0]![0], snapped[1] - points[0]![1]) <= 0.3
+    ) {
+      const normalized = ensureCounterClockwise(points);
+      setPoints(normalized);
+      setClosed(true);
+      setServerEdges([]);
+      return;
+    }
+    if (points.some((point) => point[0] === snapped[0] && point[1] === snapped[1])) return;
+    setPoints((current) => [...current, snapped]);
+    setServerEdges([]);
+  };
+
+  const undoPoint = () => {
+    setFreeformOpenings([]);
+    setSelectedEdge(undefined);
+    if (closed) setClosed(false);
+    else setPoints((current) => current.slice(0, -1));
+  };
+
+  const clearPoints = () => {
+    setPoints([]);
+    setClosed(false);
+    setFreeformOpenings([]);
+    setSelectedEdge(undefined);
+    setServerEdges([]);
+  };
+
+  const selectDimension = (edgeIndex: number) => {
+    const wall = wallsOf(normalizedPoints)[edgeIndex];
+    if (!wall) return;
+    setSelectedEdge(edgeIndex);
+    setEdgeLengthCm(String(Math.round(wall.length * 100)));
+  };
+
+  const applyEdgeLength = () => {
+    if (selectedEdge === undefined) return;
+    const value = Number(edgeLengthCm) / 100;
+    const walls = wallsOf(normalizedPoints);
+    const wall = walls[selectedEdge];
+    if (!wall || !Number.isFinite(value) || value < 0.1 || value > 30) return;
+    const next = [...normalizedPoints] as Vec2[];
+    const endpoint = (selectedEdge + 1) % next.length;
+    next[endpoint] = [wall.start[0] + wall.dir[0] * value, wall.start[1] + wall.dir[1] * value];
+    setPoints(next);
+    setFreeformOpenings([]);
+    setServerEdges([]);
+  };
+
+  const addOpening = (edgeIndex: number) => {
+    if (!freeformDoc || freeformOpenings.length >= 20) return;
+    const wall = wallsOf(freeformDoc.floorPolygon)[edgeIndex];
+    if (!wall) return;
+    const openingWidth = Math.min(
+      openingTool === 'DOOR' ? 0.9 : 1.2,
+      Math.max(0.3, wall.length - 0.1),
+    );
+    const opening: RoomOpening = {
+      id: `opening-${Date.now()}-${freeformOpenings.length}`,
+      wallIndex: edgeIndex,
+      type: openingTool,
+      width: openingWidth,
+      height: openingTool === 'DOOR' ? 2.1 : 1.2,
+      sillHeight: openingTool === 'DOOR' ? 0 : 0.9,
+      offset: Math.max(0, (wall.length - openingWidth) / 2),
+      swing: openingTool === 'DOOR' ? 'INWARD_LEFT' : 'NONE',
+    };
+    setFreeformOpenings((current) => [...current, opening]);
+  };
+
+  const mapPolygonError = (value: unknown) => {
+    if (!isApiError(value) || value.code !== 'POLYGON_INVALID' || !Array.isArray(value.details))
+      return;
+    const edges = new Set<number>();
+    (value.details as PolygonIssue[]).forEach((issue) => {
+      if ('edgeIndex' in issue) edges.add(issue.edgeIndex);
+      if ('edgeA' in issue) edges.add(issue.edgeA);
+      if ('edgeB' in issue) edges.add(issue.edgeB);
+    });
+    setServerEdges([...edges]);
+  };
+
+  const save = async () => {
+    setError(undefined);
+    setFieldError('');
+    if (
+      !name.trim() ||
+      name.trim().length > 80 ||
+      !Number.isFinite(ceiling) ||
+      ceiling < 2 ||
+      ceiling > 6
+    ) {
+      setFieldError(t('rooms.validation.basics'));
+      return;
+    }
+    if (
+      mode === 'quick' &&
+      (!Number.isFinite(width) ||
+        !Number.isFinite(depth) ||
+        width < 1 ||
+        width > 30 ||
+        depth < 1 ||
+        depth > 30)
+    ) {
+      setFieldError(t('rooms.validation.dimensions'));
+      return;
+    }
+    if (
+      mode === 'freeform' &&
+      (!closed || normalizedPoints.length < 3 || polygonIssues.length > 0)
+    ) {
+      setFieldError(t('rooms.validation.polygon'));
+      return;
+    }
+    const activePolygon = mode === 'quick' ? quickPolygon : normalizedPoints;
+    const activeOpenings = mode === 'quick' ? quickOpenings : freeformOpenings;
+    const activeWalls = wallsOf(activePolygon);
+    const openingsValid = activeOpenings.every((opening) => {
+      const wall = activeWalls[opening.wallIndex];
+      return (
+        wall &&
+        opening.width >= 0.3 &&
+        opening.width <= 6 &&
+        opening.offset >= 0 &&
+        opening.offset + opening.width <= wall.length + 1e-6
+      );
+    });
+    if (!openingsValid) {
+      setFieldError(t('rooms.validation.openings'));
+      return;
+    }
+    try {
+      const room =
+        mode === 'quick'
+          ? await createRect.mutateAsync({
+              name: name.trim(),
+              ceilingHeight: ceiling,
+              width,
+              depth,
+              openings: quickOpenings.map(openingInput),
+            })
+          : await createPolygon.mutateAsync({
+              name: name.trim(),
+              ceilingHeight: ceiling,
+              floorPolygon: normalizedPoints,
+              openings: freeformOpenings.map(openingInput),
+            });
+      const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
+      navigate(`/editor/${design.id}`);
+    } catch (value) {
+      if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
+        navigate('/plans', { state: { reason: 'quota' } });
+        return;
+      }
+      setError(value);
+      mapPolygonError(value);
+    }
+  };
+
+  return (
+    <section className="mx-auto max-w-4xl pb-4">
+      <PageHeader title={t('rooms.configurator.title')} back="/rooms/new" />
+      <div
+        className="mb-4 flex gap-2"
+        role="tablist"
+        aria-label={t('rooms.configurator.modesLabel')}
+      >
+        <Chip
+          role="tab"
+          active={mode === 'quick'}
+          aria-selected={mode === 'quick'}
+          onClick={() => setActiveMode('quick')}
+        >
+          {t('rooms.configurator.quick')}
+        </Chip>
+        <Chip
+          role="tab"
+          active={mode === 'freeform'}
+          aria-selected={mode === 'freeform'}
+          onClick={() => setActiveMode('freeform')}
+        >
+          {t('rooms.configurator.freeform')}
+        </Chip>
+      </div>
+
+      {(Boolean(error) || fieldError) && (
+        <Alert tone="danger" className="mb-4">
+          {fieldError || (isApiError(error) ? error.message : t('common.error'))}
+        </Alert>
+      )}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">
+        <Card className="overflow-hidden bg-ink-100/60 p-3">
+          {mode === 'quick' ? (
+            <div className="flex min-h-72 items-center justify-center">
+              <FloorPlanSvg document={quickDoc} width={600} height={400} showDimensions />
+            </div>
+          ) : closed && freeformDoc ? (
+            <div className="relative flex min-h-72 items-center justify-center bg-[linear-gradient(to_right,#d9d2c8_1px,transparent_1px),linear-gradient(to_bottom,#d9d2c8_1px,transparent_1px)] bg-[size:50px_50px]">
+              <FloorPlanSvg
+                document={freeformDoc}
+                width={GRID_WIDTH}
+                height={GRID_HEIGHT}
+                showDimensions
+                highlightEdges={invalidEdges}
+                onEdgeClick={addOpening}
+                onDimensionClick={selectDimension}
+              />
+            </div>
+          ) : (
+            <FreeformGrid points={points} invalidEdges={invalidEdges} onClick={handleGridClick} />
+          )}
+          {mode === 'freeform' && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-ink-500">
+                {closed
+                  ? t('rooms.configurator.area', {
+                      area: polygonArea(normalizedPoints).toLocaleString(
+                        i18n.resolvedLanguage ?? 'tr',
+                        {
+                          minimumFractionDigits: 1,
+                          maximumFractionDigits: 1,
+                        },
+                      ),
+                    })
+                  : t('rooms.configurator.gridHint')}
+              </p>
+              <div className="flex gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={points.length === 0}
+                  onClick={undoPoint}
+                >
+                  <Undo2 className="size-4" aria-hidden />
+                  {t('rooms.configurator.undo')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={points.length === 0}
+                  onClick={clearPoints}
+                >
+                  <RotateCcw className="size-4" aria-hidden />
+                  {t('rooms.configurator.clear')}
+                </Button>
+              </div>
+            </div>
+          )}
+        </Card>
+
+        <div className="space-y-5">
+          <Card className="space-y-4 p-4">
+            <Field
+              label={t('rooms.fields.name')}
+              value={name}
+              maxLength={80}
+              onChange={(event) => setName(event.target.value)}
+            />
+            {mode === 'quick' && (
+              <div className="grid grid-cols-2 gap-3">
+                <Field
+                  label={t('rooms.fields.width')}
+                  type="number"
+                  inputMode="decimal"
+                  min="100"
+                  max="3000"
+                  value={widthCm}
+                  onChange={(event) => setWidthCm(event.target.value)}
+                />
+                <Field
+                  label={t('rooms.fields.depth')}
+                  type="number"
+                  inputMode="decimal"
+                  min="100"
+                  max="3000"
+                  value={depthCm}
+                  onChange={(event) => setDepthCm(event.target.value)}
+                />
+              </div>
+            )}
+            <Field
+              label={t('rooms.fields.ceiling')}
+              type="number"
+              inputMode="decimal"
+              min="200"
+              max="600"
+              value={ceilingCm}
+              onChange={(event) => setCeilingCm(event.target.value)}
+            />
+            {mode === 'freeform' && selectedEdge !== undefined && (
+              <Field
+                label={t('rooms.fields.edgeLength', { number: selectedEdge + 1 })}
+                type="number"
+                inputMode="decimal"
+                min="10"
+                max="3000"
+                value={edgeLengthCm}
+                onChange={(event) => setEdgeLengthCm(event.target.value)}
+                onBlur={applyEdgeLength}
+              />
+            )}
+          </Card>
+
+          {mode === 'quick' ? (
+            <OpeningEditors
+              polygon={quickPolygon}
+              openings={quickOpenings}
+              setOpenings={setQuickOpenings}
+              allowWindowToggle
+            />
+          ) : closed && freeformDoc ? (
+            <Card className="p-4">
+              <SectionLabel>{t('rooms.openings.title')}</SectionLabel>
+              <p className="mt-2 text-sm text-ink-500">{t('rooms.openings.tapEdge')}</p>
+              <div className="mt-3 flex gap-2">
+                <Chip active={openingTool === 'DOOR'} onClick={() => setOpeningTool('DOOR')}>
+                  {t('rooms.openings.DOOR')}
+                </Chip>
+                <Chip active={openingTool === 'WINDOW'} onClick={() => setOpeningTool('WINDOW')}>
+                  {t('rooms.openings.WINDOW')}
+                </Chip>
+              </div>
+              {freeformOpenings.length > 0 && (
+                <OpeningEditors
+                  polygon={normalizedPoints}
+                  openings={freeformOpenings}
+                  setOpenings={setFreeformOpenings}
+                  embedded
+                />
+              )}
+            </Card>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="sticky bottom-3 z-20 mt-5 rounded-2xl border border-ink-200 bg-white/95 p-3 shadow-lg backdrop-blur">
+        <Button block loading={busy} onClick={() => void save()}>
+          {t('rooms.configurator.save')}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function FreeformGrid({
+  points,
+  invalidEdges,
+  onClick,
+}: {
+  points: Vec2[];
+  invalidEdges: number[];
+  onClick: (event: MouseEvent<SVGSVGElement>) => void;
+}) {
+  const { t } = useTranslation();
+  const edgeSet = new Set(invalidEdges);
+  return (
+    <svg
+      data-testid="freeform-grid"
+      viewBox={`0 0 ${GRID_WIDTH} ${GRID_HEIGHT}`}
+      className="aspect-[5/4] w-full cursor-crosshair rounded-lg bg-white"
+      onClick={onClick}
+      role="application"
+      aria-label={t('rooms.configurator.gridLabel')}
+    >
+      <defs>
+        <pattern id="minor-grid" width="5" height="5" patternUnits="userSpaceOnUse">
+          <path d="M 5 0 L 0 0 0 5" fill="none" className="stroke-ink-100 stroke-[0.5]" />
+        </pattern>
+        <pattern id="major-grid" width="50" height="50" patternUnits="userSpaceOnUse">
+          <rect width="50" height="50" fill="url(#minor-grid)" />
+          <path d="M 50 0 L 0 0 0 50" fill="none" className="stroke-ink-300 stroke-[1]" />
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#major-grid)" />
+      {points.map((point, index) => {
+        const next = points[index + 1];
+        return next ? (
+          <line
+            key={`edge-${index}`}
+            x1={point[0] * GRID_SCALE}
+            y1={point[1] * GRID_SCALE}
+            x2={next[0] * GRID_SCALE}
+            y2={next[1] * GRID_SCALE}
+            className={cn('stroke-ink-900 stroke-[4]', edgeSet.has(index) && 'stroke-danger-600')}
+          />
+        ) : null;
+      })}
+      {points.map((point, index) => (
+        <circle
+          key={`point-${index}`}
+          cx={point[0] * GRID_SCALE}
+          cy={point[1] * GRID_SCALE}
+          r={index === 0 ? 8 : 6}
+          className="fill-accent-600 stroke-white stroke-[2]"
+        />
+      ))}
+      {points.length === 0 && (
+        <text x="300" y="240" textAnchor="middle" className="fill-ink-500 text-[16px]">
+          {t('rooms.configurator.tapCorners')}
+        </text>
+      )}
+    </svg>
+  );
+}
+
+function OpeningEditors({
+  polygon,
+  openings,
+  setOpenings,
+  allowWindowToggle = false,
+  embedded = false,
+}: {
+  polygon: Vec2[];
+  openings: RoomOpening[];
+  setOpenings: (openings: RoomOpening[]) => void;
+  allowWindowToggle?: boolean;
+  embedded?: boolean;
+}) {
+  const { t } = useTranslation();
+  const walls = wallsOf(polygon);
+  const update = (index: number, patch: Partial<RoomOpening>) =>
+    setOpenings(
+      openings.map((opening, itemIndex) =>
+        itemIndex === index ? { ...opening, ...patch } : opening,
+      ),
+    );
+  const hasWindow = openings.some((opening) => opening.type === 'WINDOW');
+  const toggleWindow = () => {
+    if (hasWindow) setOpenings(openings.filter((opening) => opening.type !== 'WINDOW'));
+    else {
+      const wall = walls[2] ?? walls[0];
+      if (!wall) return;
+      const width = Math.min(1.2, Math.max(0.3, wall.length - 0.1));
+      setOpenings([
+        ...openings,
+        {
+          id: 'quick-window',
+          wallIndex: wall.index,
+          type: 'WINDOW',
+          width,
+          height: 1.2,
+          sillHeight: 0.9,
+          offset: Math.max(0, (wall.length - width) / 2),
+          swing: 'NONE',
+        },
+      ]);
+    }
+  };
+
+  const content = (
+    <>
+      {!embedded && <SectionLabel>{t('rooms.openings.title')}</SectionLabel>}
+      {allowWindowToggle && (
+        <Button type="button" size="sm" variant="secondary" className="mt-3" onClick={toggleWindow}>
+          {hasWindow ? t('rooms.openings.removeWindow') : t('rooms.openings.addWindow')}
+        </Button>
+      )}
+      <div className="mt-3 space-y-4">
+        {openings.map((opening, index) => (
+          <div key={opening.id} className="space-y-3 rounded-xl border border-ink-200 p-3">
+            <div className="flex items-center justify-between">
+              <p className="font-medium">{t(`rooms.openings.${opening.type}`)}</p>
+              {embedded && (
+                <button
+                  type="button"
+                  aria-label={t('rooms.openings.remove')}
+                  onClick={() =>
+                    setOpenings(openings.filter((_, itemIndex) => itemIndex !== index))
+                  }
+                  className="flex size-8 items-center justify-center rounded-lg text-danger-600 hover:bg-danger-600/10"
+                >
+                  <Trash2 className="size-4" aria-hidden />
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Select
+                label={t('rooms.openings.wall')}
+                value={opening.wallIndex}
+                onChange={(event) =>
+                  update(index, { wallIndex: Number(event.target.value), offset: 0 })
+                }
+              >
+                {walls.map((wall) => (
+                  <option key={wall.index} value={wall.index}>
+                    {t('rooms.openings.wallNumber', { number: wall.index + 1 })}
+                  </option>
+                ))}
+              </Select>
+              <Field
+                label={t('rooms.openings.width')}
+                type="number"
+                inputMode="decimal"
+                min="30"
+                max="600"
+                value={Math.round(opening.width * 100)}
+                onChange={(event) => update(index, { width: Number(event.target.value) / 100 })}
+              />
+              <Field
+                label={t('rooms.openings.offset')}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                value={Math.round(opening.offset * 100)}
+                onChange={(event) => update(index, { offset: Number(event.target.value) / 100 })}
+              />
+              {opening.type === 'DOOR' && (
+                <Select
+                  label={t('rooms.openings.swing')}
+                  value={opening.swing}
+                  onChange={(event) =>
+                    update(index, { swing: event.target.value as SwingDirection })
+                  }
+                >
+                  {SWINGS.map((swing) => (
+                    <option key={swing} value={swing}>
+                      {t(`rooms.openings.swings.${swing}`)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+  return embedded ? <div className="mt-4">{content}</div> : <Card className="p-4">{content}</Card>;
+}

@@ -1,0 +1,200 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { api } from '../api/client';
+
+export interface ProductCard {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  currency: string;
+  width: number;
+  depth: number;
+  height: number;
+  anchorType: string;
+  thumbnailUrl: string | null;
+  images: { url: string; width: number | null; height: number | null }[];
+  has3d: boolean;
+  averageScore: number;
+  reviewCount: number;
+  vendor: { id: string; slug: string; companyName: string };
+  category: { id: string; slug: string; name: string };
+}
+
+export interface ProductPage {
+  items: ProductCard[];
+  page: number;
+  pageSize: number;
+  total: number;
+  facets: { colours: string[]; materials: string[]; styles: string[]; cities: string[] };
+}
+
+export interface ProductQuery {
+  q?: string;
+  category?: string;
+  priceMin?: number;
+  priceMax?: number;
+  colour?: string[];
+  material?: string[];
+  style?: string[];
+  vendor?: string;
+  city?: string;
+  has3d?: boolean;
+  sort?: 'relevance' | 'price_asc' | 'price_desc' | 'newest';
+  page?: number;
+  pageSize?: number;
+}
+
+export interface StoreLocation {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  district: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+export interface ProductDetail {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  price: number;
+  currency: string;
+  width: number;
+  depth: number;
+  height: number;
+  anchorType: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  fixtureType: string;
+  materials: string[];
+  colours: string[];
+  styleTags: string[];
+  externalUrl: string | null;
+  averageScore: number;
+  reviewCount: number;
+  images: { id: string; url: string; width: number | null; height: number | null }[];
+  variants: {
+    id: string;
+    name: string;
+    type: 'MATERIAL' | 'COLOUR' | 'FINISH';
+    value: string;
+    priceDelta: number;
+    available: boolean;
+  }[];
+  asset: {
+    id: string;
+    version: number;
+    tier: string;
+    glbUrl: string | null;
+    usdzUrl: string | null;
+    thumbnailUrl: string | null;
+    triangleCount: number | null;
+  } | null;
+  vendor: {
+    id: string;
+    slug: string;
+    companyName: string;
+    description: string | null;
+    websiteUrl: string | null;
+    averageRating: number;
+    ratingCount: number;
+    locations: StoreLocation[];
+  };
+  category: {
+    id: string;
+    slug: string;
+    name: string;
+    parent: { slug: string; name: string } | null;
+  };
+  otherFromVendor: ProductCard[];
+}
+
+export interface VendorProfile {
+  id: string;
+  slug: string;
+  companyName: string;
+  description: string | null;
+  websiteUrl: string | null;
+  contactEmail: string | null;
+  averageRating: number;
+  ratingCount: number;
+  productCount: number;
+  locations: StoreLocation[];
+  products: ProductCard[];
+}
+
+export interface MapMarker {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  district: string | null;
+  latitude: number;
+  longitude: number;
+  vendor: { id: string; slug: string; companyName: string; productCount: number };
+}
+
+export function toSearchParams(q: ProductQuery): URLSearchParams {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) {
+    if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) continue;
+    p.set(k, Array.isArray(v) ? v.join(',') : String(v));
+  }
+  return p;
+}
+
+export function fromSearchParams(p: URLSearchParams): ProductQuery {
+  const list = (k: string) => p.get(k)?.split(',').filter(Boolean);
+  const num = (k: string) => (p.get(k) ? Number(p.get(k)) : undefined);
+  return {
+    q: p.get('q') ?? undefined,
+    category: p.get('category') ?? undefined,
+    priceMin: num('priceMin'),
+    priceMax: num('priceMax'),
+    colour: list('colour'),
+    material: list('material'),
+    style: list('style'),
+    vendor: p.get('vendor') ?? undefined,
+    city: p.get('city') ?? undefined,
+    has3d: p.get('has3d') === 'true' ? true : undefined,
+    sort: (p.get('sort') as ProductQuery['sort']) ?? undefined,
+    page: num('page'),
+  };
+}
+
+export const useProducts = (query: ProductQuery) =>
+  useQuery({
+    queryKey: ['products', query],
+    queryFn: () => api<ProductPage>(`/products?${toSearchParams(query)}`),
+    placeholderData: keepPreviousData,
+  });
+
+export const useProduct = (slug: string | undefined) =>
+  useQuery({
+    queryKey: ['product', slug],
+    queryFn: () => api<ProductDetail>(`/products/${slug}`),
+    enabled: Boolean(slug),
+  });
+
+export const useVendor = (slug: string | undefined) =>
+  useQuery({
+    queryKey: ['vendor', slug],
+    queryFn: () => api<VendorProfile>(`/vendors/${slug}`, { anonymous: true }),
+    enabled: Boolean(slug),
+  });
+
+export const useMapLocations = (params: { city?: string; category?: string; vendor?: string }) =>
+  useQuery({
+    queryKey: ['map', params],
+    queryFn: () =>
+      api<MapMarker[]>(`/map/locations?${toSearchParams(params)}`, { anonymous: true }),
+    staleTime: 60_000,
+  });
+
+export const formatPrice = (value: number, currency = 'TRY'): string =>
+  new Intl.NumberFormat('tr-TR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(
+    value,
+  );
+
+export const formatDims = (p: { width: number; depth: number; height: number }): string =>
+  `G ${Math.round(p.width * 100)} · D ${Math.round(p.depth * 100)} · Y ${Math.round(p.height * 100)} cm`;

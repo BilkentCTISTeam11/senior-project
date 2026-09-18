@@ -1,0 +1,62 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import { LoggerModule } from 'nestjs-pino';
+import { AdminModule } from './admin/admin.module';
+import { AssetsModule } from './assets/assets.module';
+import { AuthModule } from './auth/auth.module';
+import { CatalogModule } from './catalog/catalog.module';
+import { StorageModule } from './storage/storage.module';
+import { AppConfigModule } from './config/app-config.module';
+import { AppConfigService } from './config/app-config.service';
+import { EntitlementsModule } from './entitlements/entitlements.module';
+import { GeoModule } from './geo/geo.module';
+import { HealthModule } from './health/health.module';
+import { MailModule } from './mail/mail.module';
+import { MessagingModule } from './messaging/messaging.module';
+import { PlansModule } from './plans/plans.module';
+import { PrismaModule } from './prisma/prisma.module';
+import { RateLimitModule } from './rate-limit/rate-limit.module';
+import { RoomsModule } from './rooms/rooms.module';
+import { TenancyModule } from './tenancy/tenancy.module';
+import { UsersModule } from './users/users.module';
+import { VendorModule } from './vendor/vendor.module';
+
+@Module({
+  imports: [
+    AppConfigModule,
+    LoggerModule.forRootAsync({
+      inject: [AppConfigService],
+      useFactory: (config: AppConfigService) => ({
+        pinoHttp: {
+          level: config.logLevel,
+          transport: config.isProduction
+            ? undefined
+            : { target: 'pino-pretty', options: { singleLine: true, colorize: true } },
+          redact: ['req.headers.authorization', 'req.headers.cookie'],
+          autoLogging: { ignore: (req) => req.url?.startsWith('/api/v1/health') ?? false },
+        },
+      }),
+    }),
+    PrismaModule,
+    RateLimitModule,
+    MailModule,
+    GeoModule,
+    StorageModule,
+    EntitlementsModule,
+    // Guard order: Throttler (here) → JwtAuth → Roles (AuthModule) → Tenant (TenancyModule).
+    AuthModule,
+    TenancyModule,
+    HealthModule,
+    PlansModule,
+    UsersModule,
+    VendorModule,
+    AdminModule,
+    CatalogModule,
+    AssetsModule,
+    RoomsModule,
+    MessagingModule,
+  ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+})
+export class AppModule {}

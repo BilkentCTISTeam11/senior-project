@@ -1,0 +1,8 @@
+[
+  { "key": "bedroom-small", "name": "Küçük Yatak Odası", "file": "bedroom-small.json" },
+  { "key": "bedroom-large", "name": "Geniş Yatak Odası", "file": "bedroom-large.json" },
+  { "key": "living-room", "name": "Salon", "file": "living-room.json" },
+  { "key": "studio", "name": "Stüdyo Daire", "file": "studio.json" },
+  { "key": "dining-room", "name": "Yemek Odası", "file": "dining-room.json" },
+  { "key": "home-office", "name": "Ev Ofisi", "file": "home-office.json" }
+]

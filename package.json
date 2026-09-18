@@ -1,0 +1,48 @@
+{
+  "name": "keyif",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Multi-Vendor 3D Room Design and Furniture Commerce Platform — CTIS 411 Team 11",
+  "packageManager": "pnpm@12.3.4",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter './apps/*' dev",
+    "build": "pnpm -r build",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r exec vitest run --passWithNoTests --exclude 'e2e/**'",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
+    "db:deploy": "pnpm --filter @keyif/api prisma:deploy",
+    "db:migrate": "pnpm --filter @keyif/api prisma:migrate",
+    "db:generate": "pnpm --filter @keyif/api prisma:generate",
+    "db:studio": "pnpm --filter @keyif/api prisma:studio",
+    "seed": "pnpm --filter @keyif/api seed",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "22.20.2",
+    "eslint": "10.10.0",
+    "eslint-config-prettier": "10.1.8",
+    "husky": "9.1.7",
+    "lint-staged": "17.5.1",
+    "prettier": "3.9.6",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.70.0"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs}": [
+      "eslint --fix --max-warnings 0",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml,css}": [
+      "prettier --write"
+    ]
+  }
+}

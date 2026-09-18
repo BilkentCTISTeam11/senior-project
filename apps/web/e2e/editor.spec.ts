@@ -1,0 +1,87 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Registers a user, creates a room + empty design through the API and signs the browser in. */
+async function setup(page: Page) {
+  const email = `e2e-editor-${stamp()}@test.local`;
+  const reg = await page.request.post('/api/v1/auth/register', { data: { name: 'Editor Test', email, password: 'password123', privacyConsent: true } });
+  expect(reg.ok()).toBeTruthy();
+  const { accessToken } = (await reg.json()) as { accessToken: string };
+  const auth = { Authorization: `Bearer ${accessToken}` };
+  const room = await page.request.post('/api/v1/rooms/rect', {
+    headers: auth,
+    data: { name: 'E2E Salon', ceilingHeight: 2.7, width: 4.2, depth: 3.6, openings: [{ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, offset: 0.4, swing: 'INWARD_LEFT' }] },
+  });
+  expect(room.ok()).toBeTruthy();
+  const roomId = ((await room.json()) as { id: string }).id;
+  const design = await page.request.post('/api/v1/designs', { headers: auth, data: { roomId, name: 'E2E Tasarım' } });
+  expect(design.ok()).toBeTruthy();
+  const designId = ((await design.json()) as { id: string }).id;
+  // Seed the browser session: the app reads the access token from localStorage (zustand persist).
+  await page.goto('/');
+  await page.evaluate((token) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })), accessToken);
+  return { designId, auth };
+}
+
+test.describe('3D design editor', () => {
+  test('opens a design, places two products from two vendors, shows the running cost, saves and reloads (§10.1)', async ({ page }) => {
+    const { designId, auth } = await setup(page);
+    await page.goto(`/editor/${designId}`);
+    await expect(page.getByTestId('editor')).toBeVisible();
+    await expect(page.locator('canvas')).toBeVisible();
+    await expect(page.getByTestId('running-total')).toContainText('₺0');
+
+    // Add first product.
+    await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    const cards = page.getByRole('dialog').locator('button').filter({ hasText: /cm/ });
+    await expect(cards.first()).toBeVisible();
+    const firstVendor = await cards.first().locator('p.text-xs').first().textContent();
+    await cards.first().click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('running-total')).not.toContainText('₺0');
+
+    // Add a product from a different vendor.
+    await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    const other = page.getByRole('dialog').locator('button').filter({ hasText: /cm/ }).filter({ hasNotText: firstVendor!.trim() });
+    await expect(other.first()).toBeVisible();
+    await other.first().click();
+
+    // Cost sheet lists two vendors.
+    await page.getByTestId('running-total').click();
+    const sheet = page.getByRole('dialog', { name: 'Maliyet özeti' });
+    await expect(sheet.getByText('Ara toplam')).toHaveCount(2);
+    await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
+
+    // Undo removes the last item, redo brings it back (FR-DSN-10).
+    const totalBefore = await page.getByTestId('running-total').textContent();
+    await page.getByRole('button', { name: 'Geri al' }).click();
+    await expect(page.getByTestId('running-total')).not.toHaveText(totalBefore!);
+    await page.getByRole('button', { name: 'Yinele' }).click();
+    await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
+
+    // Camera modes keep selection and scene (FR-DSN-17): switch through them.
+    for (const name of ['Üstten', 'Bebek evi', 'Duvar görünümü', '3D']) {
+      await page.getByRole('button', { name, exact: true }).first().click();
+    }
+    await page.getByRole('button', { name: 'Plan', exact: true }).click();
+    await expect(page.getByText(/Oda alanı/)).toContainText('15.12');
+    await page.getByRole('button', { name: '3D', exact: true }).first().click();
+
+    // Change floor and wall materials.
+    await page.getByRole('button', { name: 'Zemin', exact: true }).click();
+    await page.getByRole('button', { name: 'Ceviz' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).last().click();
+
+    // Save → version 2; reload keeps the total (round trip, FR-DSN-11).
+    const saveButton = page.getByRole('button', { name: 'Kaydet' });
+    await saveButton.click();
+    await expect(saveButton).toBeDisabled(); // nothing left unsaved
+    await page.reload();
+    await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
+    await expect(saveButton).toBeDisabled();
+    const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers: auth });
+    expect(((await saved.json()) as { version: number; itemCount: number }).version).toBe(2);
+    expect(((await saved.json()) as { itemCount: number }).itemCount).toBe(2);
+  });
+});

@@ -1,0 +1,158 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type RoomDocument,
+  type RoomOpening,
+  type RoomSource,
+  type SceneDocument,
+  type Vec2,
+} from '@keyif/scene-schema';
+import { api } from '../api/client';
+import { meQueryKey } from '../auth/auth.api';
+
+export interface RoomView {
+  id: string;
+  name: string;
+  source: RoomSource;
+  originClass: 'A' | 'B' | 'C';
+  isTemplate: boolean;
+  templateKey: string | null;
+  area: number;
+  ceilingHeight: number;
+  document: RoomDocument;
+  designCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DesignView {
+  id: string;
+  roomId: string;
+  name: string;
+  version: number;
+  itemCount: number;
+  thumbnailUrl: string | null;
+  scene: SceneDocument;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type OpeningInput = Omit<RoomOpening, 'id'>;
+
+export interface RectRoomInput {
+  name: string;
+  ceilingHeight: number;
+  width: number;
+  depth: number;
+  openings?: OpeningInput[];
+}
+
+export interface PolygonRoomInput {
+  name: string;
+  ceilingHeight: number;
+  floorPolygon: Vec2[];
+  openings?: OpeningInput[];
+}
+
+const roomsKey = ['rooms'] as const;
+const designsKey = ['designs'] as const;
+
+export const useRooms = () =>
+  useQuery({ queryKey: roomsKey, queryFn: () => api<RoomView[]>('/rooms') });
+
+export const useRoom = (id: string | undefined) =>
+  useQuery({
+    queryKey: ['room', id],
+    queryFn: () => api<RoomView>(`/rooms/${id}`),
+    enabled: Boolean(id),
+  });
+
+export const useTemplates = () =>
+  useQuery({
+    queryKey: [...roomsKey, 'templates'],
+    queryFn: () => api<RoomView[]>('/rooms/templates', { anonymous: true }),
+    staleTime: 5 * 60_000,
+  });
+
+function useRoomMutation<TData, TVariables>(mutationFn: (variables: TVariables) => Promise<TData>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: roomsKey });
+      void queryClient.invalidateQueries({ queryKey: meQueryKey });
+    },
+  });
+}
+
+function useDesignMutation<TData, TVariables>(
+  mutationFn: (variables: TVariables) => Promise<TData>,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: designsKey });
+      void queryClient.invalidateQueries({ queryKey: roomsKey });
+      void queryClient.invalidateQueries({ queryKey: meQueryKey });
+    },
+  });
+}
+
+export const useCreateRectRoom = () =>
+  useRoomMutation((input: RectRoomInput) =>
+    api<RoomView>('/rooms/rect', { method: 'POST', body: input }),
+  );
+
+export const useCreatePolygonRoom = () =>
+  useRoomMutation((input: PolygonRoomInput) =>
+    api<RoomView>('/rooms/polygon', { method: 'POST', body: input }),
+  );
+
+export const useCreateFromTemplate = () =>
+  useRoomMutation((input: { templateKey: string; name?: string }) =>
+    api<RoomView>('/rooms/from-template', { method: 'POST', body: input }),
+  );
+
+export const useUpdateRoom = () =>
+  useRoomMutation(
+    ({
+      id,
+      input,
+    }: {
+      id: string;
+      input: {
+        name?: string;
+        ceilingHeight?: number;
+        floorPolygon?: Vec2[];
+        openings?: OpeningInput[];
+      };
+    }) => api<RoomView>(`/rooms/${id}`, { method: 'PATCH', body: input }),
+  );
+
+export const useDeleteRoom = () =>
+  useRoomMutation((id: string) => api<void>(`/rooms/${id}`, { method: 'DELETE' }));
+
+export const useDesigns = (roomId?: string) =>
+  useQuery({
+    queryKey: [...designsKey, roomId ?? 'all'],
+    queryFn: () =>
+      api<DesignView[]>(`/designs${roomId ? `?roomId=${encodeURIComponent(roomId)}` : ''}`),
+  });
+
+export const useCreateDesign = () =>
+  useDesignMutation((input: { roomId: string; name: string }) =>
+    api<DesignView>('/designs', { method: 'POST', body: input }),
+  );
+
+export const useDeleteDesign = () =>
+  useDesignMutation((id: string) => api<void>(`/designs/${id}`, { method: 'DELETE' }));
+
+export const useRenameDesign = () =>
+  useDesignMutation(({ id, name }: { id: string; name: string }) =>
+    api<DesignView>(`/designs/${id}`, { method: 'PATCH', body: { name } }),
+  );
+
+export const useDuplicateDesign = () =>
+  useDesignMutation((id: string) =>
+    api<DesignView>(`/designs/${id}/duplicate`, { method: 'POST', body: {} }),
+  );

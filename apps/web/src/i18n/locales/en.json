@@ -1,0 +1,625 @@
+{
+  "app": {
+    "name": "Keyif",
+    "tagline": "See local vendors' products in your own room.",
+    "notASeller": "Keyif does not sell products. Prices are vendor-supplied and indicative."
+  },
+  "nav": {
+    "discover": "Discover",
+    "search": "Search",
+    "rooms": "My Rooms",
+    "messages": "Messages",
+    "profile": "Profile",
+    "vendorPortal": "Vendor Portal",
+    "admin": "Admin"
+  },
+  "auth": {
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "register": "Create account",
+    "signInHint": "Sign in to create rooms, save designs and message vendors."
+  },
+  "login": {
+    "title": "Welcome back",
+    "subtitle": "Log in to manage your rooms, designs and messages.",
+    "forgot": "Forgot password?"
+  },
+  "register": {
+    "choose": "How would you like to join?",
+    "user": {
+      "title": "End user",
+      "body": "Browse, save rooms, message vendors",
+      "note": "Your account is active right away; we sent a link to verify your e-mail."
+    },
+    "vendor": {
+      "title": "Vendor",
+      "body": "List products, reach local buyers",
+      "intro": "Applications are reviewed by our team. Until approval you can sign in and see your status, but not publish products.",
+      "company": "Company",
+      "contact": "Contact and sign-in",
+      "location": "Store location",
+      "submit": "Submit application",
+      "submittedTitle": "Application received",
+      "submittedBody": "We'll review your company details and e-mail you the outcome. Meanwhile you can open the portal and manage store locations."
+    },
+    "privacyPrefix": "I have read and accept the privacy notice:",
+    "privacyLink": "Privacy notice",
+    "marketing": "Send me product news and offers (optional)."
+  },
+  "fields": {
+    "name": "Full name",
+    "email": "E-mail",
+    "password": "Password",
+    "passwordHint": "At least 8 characters.",
+    "companyName": "Company name",
+    "taxId": "Tax / registry number",
+    "taxIdHint": "10 or 11 digits.",
+    "website": "Website",
+    "description": "Company description",
+    "contactName": "Contact person",
+    "phone": "Phone",
+    "locationName": "Store name",
+    "address": "Address",
+    "city": "City",
+    "district": "District"
+  },
+  "gate": {
+    "rooms": {
+      "title": "My Rooms needs an account"
+    },
+    "messages": {
+      "title": "Messages need an account"
+    },
+    "profile": {
+      "title": "Profile needs an account"
+    },
+    "body": "Creating a room, saving a design and messaging a vendor are tied to your account. Browsing the catalog stays open to everyone.",
+    "keepBrowsing": "Keep browsing"
+  },
+  "verify": {
+    "title": "E-mail verification",
+    "success": "Your e-mail address is verified. Thank you!",
+    "invalid": "This link is invalid or has expired."
+  },
+  "profile": {
+    "account": "Account",
+    "myContent": "My content",
+    "vendorSection": "Vendor — shown only on a vendor account",
+    "support": "Support",
+    "help": "Help",
+    "plan": "Plan & quota",
+    "settings": "Settings",
+    "settingsMeta": "account info, language",
+    "privacy": "Privacy & consents",
+    "notifications": "Notifications",
+    "roomsUsed": "{{used}} / {{limit}} rooms used",
+    "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox."
+  },
+  "plans": {
+    "title": "Choose your plan",
+    "limitTitle": "You've hit a limit on the free plan",
+    "chooseTitle": "Pick the plan that fits you",
+    "noPayment": "No payment step — selecting a plan changes your entitlements directly.",
+    "free": "0 TL",
+    "perMonth": " / mo",
+    "perYear": " / yr",
+    "unlimited": "Unlimited",
+    "current": "Current plan",
+    "choose": "Choose {{name}}",
+    "stayFree": "Stay on Free",
+    "switched": "Plan updated.",
+    "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
+    "f": {
+      "rooms": "{{rooms}} rooms · {{designs}} designs",
+      "configurator": "Configurator & templates",
+      "capture": "Room capture with LiDAR (Class A devices)",
+      "ai": "AI design assistant",
+      "placements": "{{n}} placements per design"
+    }
+  },
+  "vendor": {
+    "status": {
+      "PENDING": "Pending review",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "SUSPENDED": "Suspended"
+    },
+    "statusHint": {
+      "PENDING": "You'll get an e-mail once your application is reviewed.",
+      "APPROVED": "You can add products and answer inquiries.",
+      "REJECTED": "Your application was not approved.",
+      "SUSPENDED": "Your listings are currently hidden."
+    },
+    "reason": "Reason",
+    "listings": "Active listings",
+    "inquiries": "Inquiries",
+    "locations": "Store locations",
+    "notGeocoded": "Not placed on the map yet."
+  },
+  "vendorProducts": {
+    "nav": {
+      "label": "Vendor portal navigation",
+      "dashboard": "Dashboard",
+      "products": "Products"
+    },
+    "unlimited": "Unlimited",
+    "status": {
+      "ALL": "All",
+      "DRAFT": "Draft",
+      "ACTIVE": "Active",
+      "INACTIVE": "Inactive"
+    },
+    "asset": {
+      "NONE": "No 3D",
+      "PENDING": "3D pending",
+      "VALIDATED": "3D validated",
+      "REJECTED": "3D rejected",
+      "placeholder": "3D model upload will be added in the next step"
+    },
+    "list": {
+      "title": "Products",
+      "new": "New product",
+      "quota": "{{used}} / {{limit}} active products",
+      "empty": "No products yet",
+      "emptyHint": "Add your first product to start building your catalogue.",
+      "noPhoto": "No photo",
+      "page": "Page {{page}} / {{pages}}",
+      "next": "Next",
+      "columns": {
+        "product": "Product",
+        "category": "Category",
+        "price": "Price",
+        "status": "Status",
+        "performance": "Performance",
+        "actions": "Actions"
+      }
+    },
+    "metrics": {
+      "views": "Views",
+      "placements": "Placements",
+      "inquiries": "Inquiries"
+    },
+    "actions": {
+      "edit": "Edit",
+      "activate": "Publish",
+      "deactivate": "Deactivate",
+      "delete": "Delete",
+      "removeChip": "Remove {{value}}",
+      "removeVariant": "Remove option",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "moveLeft": "Move left",
+      "moveRight": "Move right",
+      "deletePhoto": "Delete photo"
+    },
+    "delete": {
+      "title": "Delete product?",
+      "body": "“{{name}}” will be removed from your catalogue. This cannot be undone."
+    },
+    "errors": {
+      "upgrade": "View plan options"
+    },
+    "form": {
+      "newTitle": "New product",
+      "editTitle": "Edit product",
+      "saveDraft": "Save as draft",
+      "publish": "Publish",
+      "saved": "Changes saved.",
+      "statusHint": "Your changes may not be saved yet.",
+      "chipHint": "Type and press Enter. Up to 12 tags.",
+      "dimensionsShared": "Dimensions are shared across all options.",
+      "metresPreview": "API value: {{value}} m",
+      "sections": {
+        "basics": "Basic information",
+        "category": "Category",
+        "dimensions": "Dimensions",
+        "placement": "Placement",
+        "attributes": "Materials, colours and style",
+        "variants": "Options",
+        "photos": "Photos",
+        "asset": "3D model"
+      }
+    },
+    "fields": {
+      "name": "Product name",
+      "description": "Description",
+      "price": "Price (TRY)",
+      "externalUrl": "Product link",
+      "categoryLevel1": "Main category",
+      "categoryLevel2": "Subcategory",
+      "categoryLevel3": "Product type",
+      "width": "Width (cm)",
+      "depth": "Depth (cm)",
+      "height": "Height (cm)",
+      "anchorType": "Anchor type",
+      "fixtureType": "Lighting fixture type",
+      "materials": "Materials",
+      "colours": "Colours",
+      "styleTags": "Style tags"
+    },
+    "placeholders": {
+      "url": "https://store.example/product",
+      "category": "Select",
+      "chip": "Type a value"
+    },
+    "anchors": {
+      "FLOOR": {
+        "label": "Floor",
+        "hint": "The product stands on the floor."
+      },
+      "WALL": {
+        "label": "Wall",
+        "hint": "The product is fixed to a wall."
+      },
+      "CEILING": {
+        "label": "Ceiling",
+        "hint": "The product hangs from the ceiling."
+      },
+      "SURFACE": {
+        "label": "Surface",
+        "hint": "The product sits on a table or shelf."
+      }
+    },
+    "fixtures": {
+      "NONE": "Not specified",
+      "CHANDELIER": "Chandelier",
+      "PENDANT": "Pendant",
+      "SPOT": "Spot",
+      "LED_STRIP": "LED strip",
+      "FLOOR_LAMP": "Floor lamp",
+      "TABLE_LAMP": "Table lamp",
+      "SCONCE": "Sconce"
+    },
+    "variantTypes": {
+      "MATERIAL": "Material",
+      "COLOUR": "Colour",
+      "FINISH": "Finish"
+    },
+    "variants": {
+      "add": "Add option",
+      "empty": "No options have been added for this product.",
+      "name": "Option name",
+      "type": "Type",
+      "value": "Value",
+      "priceDelta": "Price difference (TRY)",
+      "available": "Available"
+    },
+    "photos": {
+      "publishHint": "At least 1 photo is required to publish. JPEG, PNG or WebP; up to 8 MB.",
+      "saveFirst": "Save the draft before adding photos.",
+      "drop": "Drop photos here or choose them from your device.",
+      "choose": "Choose photos",
+      "empty": "No photos have been added yet.",
+      "imageAlt": "Product photo {{number}}",
+      "fileState": "{{name}} — {{state}}",
+      "states": {
+        "uploading": "Uploading…",
+        "done": "Uploaded",
+        "error": "Upload failed; use a JPEG, PNG or WebP file up to 8 MB."
+      }
+    },
+    "validation": {
+      "name": "Product name must be 2–140 characters.",
+      "description": "Description can be up to 4000 characters.",
+      "category": "Select a category at the lowest level.",
+      "price": "Price must be between 0 and 10,000,000.",
+      "dimension": "Dimension must be between 1 and 2000 cm.",
+      "url": "Enter a valid http or https URL.",
+      "chips": "You can add up to 12 values.",
+      "variantsLimit": "You can add up to 24 options.",
+      "variant": "Name and value are required; price difference must be a number.",
+      "photoRequired": "Add at least one photo before publishing. Your draft was saved."
+    }
+  },
+  "admin": {
+    "vendors": {
+      "title": "Vendor applications",
+      "empty": "No vendors in this state.",
+      "reason": "Reason (sent to the applicant)",
+      "approve": "Approve",
+      "reject": "Reject",
+      "suspend": "Suspend"
+    }
+  },
+  "common": {
+    "loading": "Loading…",
+    "error": "Something went wrong.",
+    "retry": "Retry",
+    "back": "Back",
+    "save": "Save",
+    "cancel": "Cancel",
+    "comingSoon": "Coming soon"
+  },
+  "health": {
+    "title": "System status",
+    "apiUp": "API is up",
+    "apiDown": "API unreachable"
+  },
+  "discover": {
+    "signInTitle": "Save rooms and message vendors",
+    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms."
+  },
+  "catalog": {
+    "searchPlaceholder": "Search products, vendors, materials",
+    "all": "All",
+    "empty": "No products for this selection.",
+    "notFound": "Product not found.",
+    "noPhoto": "No photo",
+    "has3d": "3D model available",
+    "anchor": "Anchor",
+    "anchors": {
+      "FLOOR": "floor",
+      "WALL": "wall",
+      "CEILING": "ceiling",
+      "SURFACE": "surface"
+    },
+    "variants": "Options",
+    "standard": "Standard",
+    "variantsNote": "Dimensions are the same across all options.",
+    "description": "Description",
+    "materials": "Material",
+    "colours": "Colour",
+    "vendorSite": "Visit the vendor's site",
+    "otherFromVendor": "More from {{vendor}}",
+    "placeInRoom": "Place in my room",
+    "askVendor": "Ask the vendor"
+  },
+  "search": {
+    "filter": "Filter",
+    "sort": "Sort",
+    "sorts": {
+      "relevance": "Relevance",
+      "price_asc": "Price: low to high",
+      "price_desc": "Price: high to low",
+      "newest": "Newest"
+    },
+    "results": "{{count}} results",
+    "next": "Next",
+    "filters": "Filters",
+    "clear": "Clear all",
+    "show": "Show results",
+    "f": {
+      "category": "Category",
+      "price": "Price range",
+      "priceMin": "Min",
+      "priceMax": "Max",
+      "colour": "Colour",
+      "material": "Material",
+      "style": "Style",
+      "city": "City",
+      "availability": "Availability",
+      "has3d": "3D model available"
+    }
+  },
+  "map": {
+    "title": "Vendor locations",
+    "empty": "No locations for this filter.",
+    "directions": "Get directions",
+    "showOnMap": "Show on map"
+  },
+  "vendorPublic": {
+    "listings": "{{count}} products",
+    "products": "Products"
+  },
+  "rooms": {
+    "unlimited": "Unlimited",
+    "captureNote": "On LiDAR-equipped iPhones, you can also start by scanning a real room.",
+    "units": {
+      "metres": "{{value}} m"
+    },
+    "onboarding": {
+      "title": "Start creating your rooms",
+      "body": "On this device, you can draw a room by entering dimensions or use a ready-made template.",
+      "start": "Start",
+      "reopen": "Show introduction again"
+    },
+    "routes": {
+      "configurator": {
+        "title": "Room configurator",
+        "body": "Enter dimensions or draw a floor plan"
+      },
+      "templates": {
+        "title": "Ready-made template",
+        "body": "Start from a ready-made room plan"
+      }
+    },
+    "new": {
+      "title": "Create a room",
+      "heading": "Two ways to build your room",
+      "body": "Every web device can create a room, open the editor and save a design."
+    },
+    "list": {
+      "title": "My Rooms",
+      "create": "Create room",
+      "quota": "{{used}} / {{limit}} rooms used",
+      "empty": "You have no rooms yet",
+      "emptyBody": "Draw your first room or start from a ready-made template.",
+      "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
+      "updated": "Updated: {{date}}",
+      "expand": "Show designs and actions",
+      "collapse": "Collapse",
+      "designs": "Saved designs",
+      "noDesigns": "There are no saved designs in this room yet.",
+      "designMeta": "v{{version}} · {{items}} items"
+    },
+    "sources": {
+      "CONFIGURATOR_RECT": "Quick configurator",
+      "CONFIGURATOR_POLYGON": "Freeform drawing",
+      "TEMPLATE": "Ready-made template",
+      "CAPTURE": "Room scan"
+    },
+    "actions": {
+      "newDesign": "New design",
+      "openDesign": "Open in editor",
+      "renameRoom": "Rename room",
+      "deleteRoom": "Delete room",
+      "renameDesign": "Rename design",
+      "duplicateDesign": "Duplicate design",
+      "deleteDesign": "Delete design",
+      "delete": "Delete"
+    },
+    "dialogs": {
+      "name": "Name",
+      "newDesign": { "title": "New design" },
+      "renameRoom": { "title": "Rename room" },
+      "renameDesign": { "title": "Rename design" },
+      "deleteRoom": {
+        "title": "Delete room?",
+        "body": "“{{name}}” and all its designs will be deleted."
+      },
+      "deleteDesign": {
+        "title": "Delete design?",
+        "body": "“{{name}}” will be deleted."
+      }
+    },
+    "fields": {
+      "name": "Room name",
+      "width": "Width (cm)",
+      "depth": "Depth (cm)",
+      "ceiling": "Ceiling height (cm)",
+      "edgeLength": "Wall {{number}} length (cm)"
+    },
+    "configurator": {
+      "title": "Room configurator",
+      "modesLabel": "Drawing mode",
+      "quick": "Rectangular (quick)",
+      "freeform": "Freeform",
+      "defaultName": "My new room",
+      "save": "Save and open editor",
+      "gridLabel": "Freeform room drawing area",
+      "tapCorners": "Tap the canvas to add a corner",
+      "gridHint": "Add corners in order; tap the first corner to close.",
+      "undo": "Undo last corner",
+      "clear": "Clear",
+      "area": "Area: {{area}} m²"
+    },
+    "openings": {
+      "title": "Doors and windows",
+      "DOOR": "Door",
+      "WINDOW": "Window",
+      "addWindow": "Add window",
+      "removeWindow": "Remove window",
+      "tapEdge": "Choose an opening type, then tap the wall where you want to add it.",
+      "wall": "Wall",
+      "wallNumber": "Wall {{number}}",
+      "width": "Opening width (cm)",
+      "offset": "Distance from wall start (cm)",
+      "swing": "Swing direction",
+      "remove": "Remove opening",
+      "swings": {
+        "INWARD_LEFT": "Inward, left",
+        "INWARD_RIGHT": "Inward, right",
+        "OUTWARD_LEFT": "Outward, left",
+        "OUTWARD_RIGHT": "Outward, right"
+      }
+    },
+    "templates": {
+      "title": "Choose a template",
+      "body": "Templates open directly in the editor on every web device.",
+      "empty": "There are no ready-made templates yet.",
+      "area": "{{area}} m²",
+      "openings": "{{windows}} windows · {{doors}} doors",
+      "confirmTitle": "Use this template",
+      "use": "Use template"
+    },
+    "validation": {
+      "basics": "Room name must be 1–80 characters and ceiling height 200–600 cm.",
+      "dimensions": "Width and depth must be between 100 and 3000 cm.",
+      "polygon": "Draw a closed, non-intersecting room with at least three corners.",
+      "openings": "Door and window width and position must fit on the selected wall."
+    }
+  },
+  "editor": {
+    "addProduct": "Add product",
+    "only3d": "3D available only",
+    "placements": "{{count}} items placed",
+    "placementsOf": "{{count}} / {{limit}} items",
+    "placementLimit": "You've reached your plan limit.",
+    "floor": "Floor",
+    "wall": "Wall",
+    "allWalls": "All walls",
+    "wallN": "Wall {{n}}",
+    "lighting": "Lighting",
+    "preset": "Preset",
+    "fixture": "Fixture",
+    "noFixture": "No lighting product in the room yet. Add a chandelier or floor lamp from the catalog.",
+    "noFixtureLight": "Fixture light off",
+    "lightingNote": "Light changes with the preset and the chosen fixture; this is not a photometric simulation.",
+    "variant": "Option",
+    "noVariants": "This product has no vendor-defined options.",
+    "costTitle": "Cost summary",
+    "costEmpty": "No products placed yet.",
+    "subtotal": "Subtotal",
+    "grandTotal": "Grand total",
+    "unpriced": "{{count}} items are no longer in the catalog and are not priced.",
+    "capturedNotPriced": "Your existing furniture is not priced and never enters this total.",
+    "askVendors": "Ask vendors about this design",
+    "saveFirst": "Save the design first.",
+    "roomArea": "Room area",
+    "ceiling": "Ceiling",
+    "selected": "Selected",
+    "toWall": "to wall {{n}}",
+    "toNeighbour": "to the nearest item",
+    "tapToInspect": "Tap an item to see its clearances.",
+    "designName": "Design name",
+    "saving": "Saving…",
+    "unsaved": "Unsaved changes",
+    "saved": "Saved · v{{v}}",
+    "conflict": "This design was changed elsewhere.",
+    "reload": "Reload",
+    "blockedSave": "Could not save: {{reason}}",
+    "rotateLeft": "Rotate left",
+    "rotateRight": "Rotate right",
+    "rotationAngle": "Rotation angle (degrees)",
+    "delete": "Remove",
+    "resetView": "Reset view",
+    "undo": "Undo",
+    "redo": "Redo",
+    "plan": "Plan",
+    "modes": {
+      "orbit": "3D",
+      "topDown": "Top-down",
+      "dollhouse": "Dollhouse",
+      "elevation": "Elevation"
+    },
+    "materials": {
+      "oakLight": "Light oak",
+      "oakDark": "Dark oak",
+      "walnut": "Walnut",
+      "greyLaminate": "Grey laminate",
+      "whiteTile": "White tile",
+      "anthraciteTile": "Anthracite tile",
+      "carpetBeige": "Beige carpet",
+      "paintWhite": "White paint",
+      "paintCream": "Cream",
+      "paintSage": "Sage",
+      "paintTerracotta": "Terracotta",
+      "paintNavy": "Navy",
+      "paintCharcoal": "Charcoal",
+      "brickWhite": "White brick"
+    },
+    "lightingPresets": {
+      "daylight": "Daylight",
+      "warmEvening": "Warm evening",
+      "coolWhite": "Cool white",
+      "dim": "Dim"
+    }
+  },
+  "messages": {
+    "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",
+    "emptyVendor": "No inquiries yet.",
+    "you": "You",
+    "read": "read",
+    "placeholder": "Write a message…",
+    "send": "Send",
+    "attachDesign": "Attach design",
+    "attached": "Attached design: {{name}}",
+    "noDesigns": "You have no saved designs.",
+    "moreLines": "+{{count}} more items",
+    "openDesign": "Open design",
+    "newTitle": "Ask the vendor",
+    "aboutDesign": "About the design “{{name}}”",
+    "designAttachedNote": "The product list and prices will be attached; a separate conversation opens with each vendor.",
+    "to": "Your message to {{name}}"
+  }
+}

@@ -1,0 +1,625 @@
+{
+  "app": {
+    "name": "Keyif",
+    "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
+    "notASeller": "Keyif ürün satmaz. Fiyatlar satıcı tarafından sağlanır ve yol göstericidir."
+  },
+  "nav": {
+    "discover": "Keşfet",
+    "search": "Ara",
+    "rooms": "Odalarım",
+    "messages": "Mesajlar",
+    "profile": "Profil",
+    "vendorPortal": "Satıcı Paneli",
+    "admin": "Yönetim"
+  },
+  "auth": {
+    "signIn": "Giriş yap",
+    "signOut": "Çıkış yap",
+    "register": "Hesap oluştur",
+    "signInHint": "Oda oluşturmak, tasarım kaydetmek ve satıcılara yazmak için giriş yapın."
+  },
+  "login": {
+    "title": "Tekrar hoş geldin",
+    "subtitle": "Odalarını, tasarımlarını ve mesajlarını yönetmek için giriş yap.",
+    "forgot": "Şifreni mi unuttun?"
+  },
+  "register": {
+    "choose": "Nasıl katılmak istersin?",
+    "user": {
+      "title": "Kullanıcı",
+      "body": "Ürünlere göz at, odalarını kaydet, satıcılara yaz",
+      "note": "Hesabın hemen aktif olur; e-posta adresini doğrulaman için bir bağlantı gönderdik."
+    },
+    "vendor": {
+      "title": "Satıcı",
+      "body": "Ürünlerini listele, yerel alıcılara ulaş",
+      "intro": "Başvurun ekibimiz tarafından incelenir. Onaylanana kadar ürün ekleyemezsin ama panele girip durumunu görebilirsin.",
+      "company": "Firma",
+      "contact": "İletişim ve giriş",
+      "location": "Mağaza konumu",
+      "submit": "Başvuruyu gönder",
+      "submittedTitle": "Başvurun alındı",
+      "submittedBody": "Firma bilgilerini inceleyip sonucu e-posta ile bildireceğiz. Bu arada paneline girip mağaza konumlarını düzenleyebilirsin."
+    },
+    "privacyPrefix": "KVKK aydınlatma metnini okudum ve kabul ediyorum:",
+    "privacyLink": "Gizlilik bildirimi",
+    "marketing": "Kampanya ve yenilik e-postaları almak istiyorum (isteğe bağlı)."
+  },
+  "fields": {
+    "name": "Ad Soyad",
+    "email": "E-posta",
+    "password": "Şifre",
+    "passwordHint": "En az 8 karakter.",
+    "companyName": "Firma adı",
+    "taxId": "Vergi / sicil numarası",
+    "taxIdHint": "10 ya da 11 haneli.",
+    "website": "Web sitesi",
+    "description": "Firma açıklaması",
+    "contactName": "Yetkili kişi",
+    "phone": "Telefon",
+    "locationName": "Mağaza adı",
+    "address": "Adres",
+    "city": "Şehir",
+    "district": "İlçe"
+  },
+  "gate": {
+    "rooms": {
+      "title": "Odalarım için hesap gerekiyor"
+    },
+    "messages": {
+      "title": "Mesajlar için hesap gerekiyor"
+    },
+    "profile": {
+      "title": "Profil için hesap gerekiyor"
+    },
+    "body": "Oda oluşturmak, tasarım kaydetmek ve satıcıya mesaj atmak hesabına bağlıdır. Kataloğa göz atmak herkese açık.",
+    "keepBrowsing": "Göz atmaya devam et"
+  },
+  "verify": {
+    "title": "E-posta doğrulama",
+    "success": "E-posta adresin doğrulandı. Teşekkürler!",
+    "invalid": "Bu bağlantı geçersiz ya da süresi dolmuş."
+  },
+  "profile": {
+    "account": "Hesap",
+    "myContent": "İçeriğim",
+    "vendorSection": "Satıcı — yalnızca satıcı hesaplarında görünür",
+    "support": "Destek",
+    "help": "Yardım",
+    "plan": "Plan ve kota",
+    "settings": "Ayarlar",
+    "settingsMeta": "hesap, dil",
+    "privacy": "Gizlilik ve izinler",
+    "notifications": "Bildirimler",
+    "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
+    "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla."
+  },
+  "plans": {
+    "title": "Planını seç",
+    "limitTitle": "Ücretsiz planın sınırına ulaştın",
+    "chooseTitle": "Sana uygun planı seç",
+    "noPayment": "Ödeme adımı yok — plan seçimi yetkilerini doğrudan değiştirir.",
+    "free": "0 TL",
+    "perMonth": " / ay",
+    "perYear": " / yıl",
+    "unlimited": "Sınırsız",
+    "current": "Mevcut planın",
+    "choose": "{{name}} seç",
+    "stayFree": "Ücretsiz kal",
+    "switched": "Planın güncellendi.",
+    "capabilityNote": "Oda tarama yalnızca LiDAR'lı iOS cihazlarda kullanılabilir; bu ekran bunu açıklar, akışı engellemez.",
+    "f": {
+      "rooms": "{{rooms}} oda · {{designs}} tasarım",
+      "configurator": "Oda düzenleyici ve şablonlar",
+      "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
+      "ai": "Yapay zekâ tasarım asistanı",
+      "placements": "Tasarım başına {{n}} ürün"
+    }
+  },
+  "vendor": {
+    "status": {
+      "PENDING": "İnceleme bekliyor",
+      "APPROVED": "Onaylandı",
+      "REJECTED": "Reddedildi",
+      "SUSPENDED": "Askıya alındı"
+    },
+    "statusHint": {
+      "PENDING": "Başvurun incelendiğinde e-posta alacaksın.",
+      "APPROVED": "Ürün ekleyebilir ve mesajlara cevap verebilirsin.",
+      "REJECTED": "Başvurun onaylanmadı.",
+      "SUSPENDED": "Listelerin şu an gizli."
+    },
+    "reason": "Gerekçe",
+    "listings": "Aktif ürün",
+    "inquiries": "Sorular",
+    "locations": "Mağaza konumları",
+    "notGeocoded": "Haritada konum henüz belirlenmedi."
+  },
+  "vendorProducts": {
+    "nav": {
+      "label": "Satıcı paneli gezinmesi",
+      "dashboard": "Panel",
+      "products": "Ürünler"
+    },
+    "unlimited": "Sınırsız",
+    "status": {
+      "ALL": "Tümü",
+      "DRAFT": "Taslak",
+      "ACTIVE": "Aktif",
+      "INACTIVE": "Pasif"
+    },
+    "asset": {
+      "NONE": "3D yok",
+      "PENDING": "3D bekliyor",
+      "VALIDATED": "3D doğrulandı",
+      "REJECTED": "3D reddedildi",
+      "placeholder": "3D model yükleme bir sonraki adımda eklenecek"
+    },
+    "list": {
+      "title": "Ürünler",
+      "new": "Yeni ürün",
+      "quota": "{{used}} / {{limit}} aktif ürün",
+      "empty": "Henüz ürün yok",
+      "emptyHint": "İlk ürününü ekleyerek kataloğunu oluşturmaya başla.",
+      "noPhoto": "Fotoğraf yok",
+      "page": "{{page}} / {{pages}}. sayfa",
+      "next": "Sonraki",
+      "columns": {
+        "product": "Ürün",
+        "category": "Kategori",
+        "price": "Fiyat",
+        "status": "Durum",
+        "performance": "Performans",
+        "actions": "İşlemler"
+      }
+    },
+    "metrics": {
+      "views": "Görüntülenme",
+      "placements": "Yerleştirme",
+      "inquiries": "Soru"
+    },
+    "actions": {
+      "edit": "Düzenle",
+      "activate": "Yayınla",
+      "deactivate": "Yayından kaldır",
+      "delete": "Sil",
+      "removeChip": "{{value}} etiketini kaldır",
+      "removeVariant": "Seçeneği kaldır",
+      "moveUp": "Yukarı taşı",
+      "moveDown": "Aşağı taşı",
+      "moveLeft": "Sola taşı",
+      "moveRight": "Sağa taşı",
+      "deletePhoto": "Fotoğrafı sil"
+    },
+    "delete": {
+      "title": "Ürün silinsin mi?",
+      "body": "“{{name}}” kataloğundan kaldırılacak. Bu işlem geri alınamaz."
+    },
+    "errors": {
+      "upgrade": "Plan seçeneklerini görüntüle"
+    },
+    "form": {
+      "newTitle": "Yeni ürün",
+      "editTitle": "Ürünü düzenle",
+      "saveDraft": "Taslak olarak kaydet",
+      "publish": "Yayınla",
+      "saved": "Değişiklikler kaydedildi.",
+      "statusHint": "Değişikliklerin henüz kaydedilmemiş olabilir.",
+      "chipHint": "Yazıp Enter tuşuna bas. En fazla 12 etiket.",
+      "dimensionsShared": "Ölçüler tüm seçeneklerde ortaktır.",
+      "metresPreview": "API değeri: {{value}} m",
+      "sections": {
+        "basics": "Temel bilgiler",
+        "category": "Kategori",
+        "dimensions": "Ölçüler",
+        "placement": "Yerleşim",
+        "attributes": "Malzeme, renk ve stil",
+        "variants": "Seçenekler",
+        "photos": "Fotoğraflar",
+        "asset": "3D model"
+      }
+    },
+    "fields": {
+      "name": "Ürün adı",
+      "description": "Açıklama",
+      "price": "Fiyat (TRY)",
+      "externalUrl": "Ürün bağlantısı",
+      "categoryLevel1": "Ana kategori",
+      "categoryLevel2": "Alt kategori",
+      "categoryLevel3": "Ürün türü",
+      "width": "Genişlik (cm)",
+      "depth": "Derinlik (cm)",
+      "height": "Yükseklik (cm)",
+      "anchorType": "Sabitleme türü",
+      "fixtureType": "Aydınlatma türü",
+      "materials": "Malzemeler",
+      "colours": "Renkler",
+      "styleTags": "Stil etiketleri"
+    },
+    "placeholders": {
+      "url": "https://magaza.example/urun",
+      "category": "Seçin",
+      "chip": "Bir değer yazın"
+    },
+    "anchors": {
+      "FLOOR": {
+        "label": "Zemin",
+        "hint": "Ürün zeminin üzerinde durur."
+      },
+      "WALL": {
+        "label": "Duvar",
+        "hint": "Ürün duvara sabitlenir."
+      },
+      "CEILING": {
+        "label": "Tavan",
+        "hint": "Ürün tavana asılır."
+      },
+      "SURFACE": {
+        "label": "Yüzey",
+        "hint": "Ürün masa veya raf üzerine yerleşir."
+      }
+    },
+    "fixtures": {
+      "NONE": "Belirtilmedi",
+      "CHANDELIER": "Avize",
+      "PENDANT": "Sarkıt",
+      "SPOT": "Spot",
+      "LED_STRIP": "LED şerit",
+      "FLOOR_LAMP": "Lambader",
+      "TABLE_LAMP": "Masa lambası",
+      "SCONCE": "Aplik"
+    },
+    "variantTypes": {
+      "MATERIAL": "Malzeme",
+      "COLOUR": "Renk",
+      "FINISH": "Yüzey"
+    },
+    "variants": {
+      "add": "Seçenek ekle",
+      "empty": "Bu ürün için henüz seçenek eklenmedi.",
+      "name": "Seçenek adı",
+      "type": "Tür",
+      "value": "Değer",
+      "priceDelta": "Fiyat farkı (TRY)",
+      "available": "Mevcut"
+    },
+    "photos": {
+      "publishHint": "Yayınlamak için en az 1 fotoğraf gerekir. JPEG, PNG veya WebP; en fazla 8 MB.",
+      "saveFirst": "Fotoğraf eklemek için önce taslağı kaydet.",
+      "drop": "Fotoğrafları buraya sürükle veya cihazından seç.",
+      "choose": "Fotoğraf seç",
+      "empty": "Henüz fotoğraf eklenmedi.",
+      "imageAlt": "Ürün fotoğrafı {{number}}",
+      "fileState": "{{name}} — {{state}}",
+      "states": {
+        "uploading": "Yükleniyor…",
+        "done": "Yüklendi",
+        "error": "Yüklenemedi; dosya JPEG, PNG veya WebP ve en fazla 8 MB olmalı."
+      }
+    },
+    "validation": {
+      "name": "Ürün adı 2–140 karakter olmalı.",
+      "description": "Açıklama en fazla 4000 karakter olabilir.",
+      "category": "En alt seviyeden bir kategori seç.",
+      "price": "Fiyat 0–10.000.000 arasında olmalı.",
+      "dimension": "Ölçü 1–2000 cm arasında olmalı.",
+      "url": "Geçerli bir http veya https bağlantısı gir.",
+      "chips": "En fazla 12 değer eklenebilir.",
+      "variantsLimit": "En fazla 24 seçenek eklenebilir.",
+      "variant": "Ad ve değer zorunludur; fiyat farkı sayı olmalıdır.",
+      "photoRequired": "Yayınlamadan önce en az bir fotoğraf ekle. Taslağın kaydedildi."
+    }
+  },
+  "admin": {
+    "vendors": {
+      "title": "Satıcı başvuruları",
+      "empty": "Bu durumda satıcı yok.",
+      "reason": "Gerekçe (başvurana iletilir)",
+      "approve": "Onayla",
+      "reject": "Reddet",
+      "suspend": "Askıya al"
+    }
+  },
+  "common": {
+    "loading": "Yükleniyor…",
+    "error": "Bir şeyler ters gitti.",
+    "retry": "Tekrar dene",
+    "back": "Geri",
+    "save": "Kaydet",
+    "cancel": "Vazgeç",
+    "comingSoon": "Yakında"
+  },
+  "health": {
+    "title": "Sistem durumu",
+    "apiUp": "API çalışıyor",
+    "apiDown": "API'ye ulaşılamıyor"
+  },
+  "discover": {
+    "signInTitle": "Odalarını kaydet, satıcılara yaz",
+    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar."
+  },
+  "catalog": {
+    "searchPlaceholder": "Ürün, satıcı ya da malzeme ara",
+    "all": "Tümü",
+    "empty": "Bu seçimde ürün yok.",
+    "notFound": "Ürün bulunamadı.",
+    "noPhoto": "Fotoğraf yok",
+    "has3d": "3D model var",
+    "anchor": "Yerleşim",
+    "anchors": {
+      "FLOOR": "zemin",
+      "WALL": "duvar",
+      "CEILING": "tavan",
+      "SURFACE": "yüzey"
+    },
+    "variants": "Seçenekler",
+    "standard": "Standart",
+    "variantsNote": "Ölçüler tüm seçeneklerde aynıdır.",
+    "description": "Açıklama",
+    "materials": "Malzeme",
+    "colours": "Renk",
+    "vendorSite": "Satıcının sitesine git",
+    "otherFromVendor": "{{vendor}} satıcısından diğer ürünler",
+    "placeInRoom": "Odama yerleştir",
+    "askVendor": "Satıcıya sor"
+  },
+  "search": {
+    "filter": "Filtre",
+    "sort": "Sırala",
+    "sorts": {
+      "relevance": "İlgi",
+      "price_asc": "Fiyat: artan",
+      "price_desc": "Fiyat: azalan",
+      "newest": "En yeni"
+    },
+    "results": "{{count}} sonuç",
+    "next": "Sonraki",
+    "filters": "Filtreler",
+    "clear": "Temizle",
+    "show": "Sonuçları göster",
+    "f": {
+      "category": "Kategori",
+      "price": "Fiyat aralığı",
+      "priceMin": "En az",
+      "priceMax": "En çok",
+      "colour": "Renk",
+      "material": "Malzeme",
+      "style": "Stil",
+      "city": "Şehir",
+      "availability": "Kullanılabilirlik",
+      "has3d": "3D modeli olanlar"
+    }
+  },
+  "map": {
+    "title": "Satıcı konumları",
+    "empty": "Bu filtrede konum yok.",
+    "directions": "Yol tarifi al",
+    "showOnMap": "Haritada göster"
+  },
+  "vendorPublic": {
+    "listings": "{{count}} ürün",
+    "products": "Ürünler"
+  },
+  "rooms": {
+    "unlimited": "Sınırsız",
+    "captureNote": "LiDAR'lı iPhone'larda gerçek bir odayı tarayarak başlamak da mümkündür.",
+    "units": {
+      "metres": "{{value}} m"
+    },
+    "onboarding": {
+      "title": "Odalarını oluşturmaya başla",
+      "body": "Bu cihazda odanı ölçülerini girerek çizebilir veya hazır bir şablon kullanabilirsin.",
+      "start": "Başla",
+      "reopen": "Tanıtımı tekrar göster"
+    },
+    "routes": {
+      "configurator": {
+        "title": "Oda düzenleyici",
+        "body": "Ölçüleri gir veya bir kat planı çiz"
+      },
+      "templates": {
+        "title": "Hazır şablon",
+        "body": "Hazır bir oda planından başla"
+      }
+    },
+    "new": {
+      "title": "Oda oluştur",
+      "heading": "Odanı oluşturmanın iki yolu",
+      "body": "Her web cihazında bir oda oluşturabilir, düzenleyiciyi açabilir ve tasarımını kaydedebilirsin."
+    },
+    "list": {
+      "title": "Odalarım",
+      "create": "Oda oluştur",
+      "quota": "{{used}} / {{limit}} oda kullanıldı",
+      "empty": "Henüz odan yok",
+      "emptyBody": "İlk odanı çiz veya hazır bir şablondan başla.",
+      "roomMeta": "{{area}} m² · {{ceiling}} m tavan · {{designs}} tasarım",
+      "updated": "Güncellendi: {{date}}",
+      "expand": "Tasarım ve işlemleri göster",
+      "collapse": "Daralt",
+      "designs": "Kayıtlı tasarımlar",
+      "noDesigns": "Bu odada henüz kayıtlı tasarım yok.",
+      "designMeta": "v{{version}} · {{items}} ürün"
+    },
+    "sources": {
+      "CONFIGURATOR_RECT": "Hızlı düzenleyici",
+      "CONFIGURATOR_POLYGON": "Serbest çizim",
+      "TEMPLATE": "Hazır şablon",
+      "CAPTURE": "Oda taraması"
+    },
+    "actions": {
+      "newDesign": "Yeni tasarım",
+      "openDesign": "Düzenleyicide aç",
+      "renameRoom": "Odayı yeniden adlandır",
+      "deleteRoom": "Odayı sil",
+      "renameDesign": "Tasarımı yeniden adlandır",
+      "duplicateDesign": "Tasarımı çoğalt",
+      "deleteDesign": "Tasarımı sil",
+      "delete": "Sil"
+    },
+    "dialogs": {
+      "name": "Ad",
+      "newDesign": { "title": "Yeni tasarım" },
+      "renameRoom": { "title": "Odayı yeniden adlandır" },
+      "renameDesign": { "title": "Tasarımı yeniden adlandır" },
+      "deleteRoom": {
+        "title": "Oda silinsin mi?",
+        "body": "“{{name}}” ve içindeki tüm tasarımlar silinecek."
+      },
+      "deleteDesign": {
+        "title": "Tasarım silinsin mi?",
+        "body": "“{{name}}” silinecek."
+      }
+    },
+    "fields": {
+      "name": "Oda adı",
+      "width": "Genişlik (cm)",
+      "depth": "Derinlik (cm)",
+      "ceiling": "Tavan yüksekliği (cm)",
+      "edgeLength": "{{number}}. duvar uzunluğu (cm)"
+    },
+    "configurator": {
+      "title": "Oda düzenleyici",
+      "modesLabel": "Çizim modu",
+      "quick": "Dikdörtgen (hızlı)",
+      "freeform": "Serbest çizim",
+      "defaultName": "Yeni odam",
+      "save": "Kaydet ve düzenleyiciyi aç",
+      "gridLabel": "Serbest oda çizim alanı",
+      "tapCorners": "Köşe eklemek için alana dokun",
+      "gridHint": "Köşeleri sırayla ekle; kapatmak için ilk köşeye dokun.",
+      "undo": "Son köşeyi geri al",
+      "clear": "Temizle",
+      "area": "Alan: {{area}} m²"
+    },
+    "openings": {
+      "title": "Kapı ve pencereler",
+      "DOOR": "Kapı",
+      "WINDOW": "Pencere",
+      "addWindow": "Pencere ekle",
+      "removeWindow": "Pencereyi kaldır",
+      "tapEdge": "Açıklık türünü seç, ardından eklemek istediğin duvara dokun.",
+      "wall": "Duvar",
+      "wallNumber": "{{number}}. duvar",
+      "width": "Açıklık genişliği (cm)",
+      "offset": "Duvar başlangıcından uzaklık (cm)",
+      "swing": "Açılma yönü",
+      "remove": "Açıklığı kaldır",
+      "swings": {
+        "INWARD_LEFT": "İçe, sola",
+        "INWARD_RIGHT": "İçe, sağa",
+        "OUTWARD_LEFT": "Dışa, sola",
+        "OUTWARD_RIGHT": "Dışa, sağa"
+      }
+    },
+    "templates": {
+      "title": "Hazır şablon seç",
+      "body": "Şablonlar her web cihazında doğrudan düzenleyicide açılır.",
+      "empty": "Henüz hazır şablon yok.",
+      "area": "{{area}} m²",
+      "openings": "{{windows}} pencere · {{doors}} kapı",
+      "confirmTitle": "Bu şablonu kullan",
+      "use": "Şablonu kullan"
+    },
+    "validation": {
+      "basics": "Oda adı 1–80 karakter, tavan yüksekliği 200–600 cm olmalı.",
+      "dimensions": "Genişlik ve derinlik 100–3000 cm arasında olmalı.",
+      "polygon": "En az üç köşeli, kapalı ve kesişmeyen bir oda çiz.",
+      "openings": "Kapı ve pencerelerin genişliği ile konumu seçilen duvara sığmalı."
+    }
+  },
+  "editor": {
+    "addProduct": "Ürün ekle",
+    "only3d": "Sadece 3D modeli olanlar",
+    "placements": "{{count}} ürün yerleştirildi",
+    "placementsOf": "{{count}} / {{limit}} ürün",
+    "placementLimit": "Plan sınırına ulaştın.",
+    "floor": "Zemin",
+    "wall": "Duvar",
+    "allWalls": "Tüm duvarlar",
+    "wallN": "Duvar {{n}}",
+    "lighting": "Aydınlatma",
+    "preset": "Ön ayar",
+    "fixture": "Armatür",
+    "noFixture": "Odada henüz bir aydınlatma ürünü yok. Katalogdan bir avize ya da lambader ekle.",
+    "noFixtureLight": "Armatür ışığı kapalı",
+    "lightingNote": "Işık, ön ayar ve seçilen armatürle değişir; fotometrik simülasyon değildir.",
+    "variant": "Seçenek",
+    "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
+    "costTitle": "Maliyet özeti",
+    "costEmpty": "Henüz ürün yerleştirilmedi.",
+    "subtotal": "Ara toplam",
+    "grandTotal": "Genel toplam",
+    "unpriced": "{{count}} ürün artık katalogda değil ve fiyatlanmadı.",
+    "capturedNotPriced": "Mevcut eşyaların fiyatlanmaz ve bu toplama girmez.",
+    "askVendors": "Bu tasarım için satıcılara sor",
+    "saveFirst": "Önce tasarımı kaydet.",
+    "roomArea": "Oda alanı",
+    "ceiling": "Tavan",
+    "selected": "Seçili",
+    "toWall": "duvar {{n}}'e",
+    "toNeighbour": "en yakın eşyaya",
+    "tapToInspect": "Ölçüleri görmek için bir eşyaya dokun.",
+    "designName": "Tasarım adı",
+    "saving": "Kaydediliyor…",
+    "unsaved": "Kaydedilmemiş değişiklikler",
+    "saved": "Kaydedildi · v{{v}}",
+    "conflict": "Bu tasarım başka bir yerde değiştirildi.",
+    "reload": "Yeniden yükle",
+    "blockedSave": "Kaydedilemedi: {{reason}}",
+    "rotateLeft": "Sola döndür",
+    "rotateRight": "Sağa döndür",
+    "rotationAngle": "Dönüş açısı (derece)",
+    "delete": "Kaldır",
+    "resetView": "Görünümü sıfırla",
+    "undo": "Geri al",
+    "redo": "Yinele",
+    "plan": "Plan",
+    "modes": {
+      "orbit": "3D",
+      "topDown": "Üstten",
+      "dollhouse": "Bebek evi",
+      "elevation": "Duvar görünümü"
+    },
+    "materials": {
+      "oakLight": "Açık meşe",
+      "oakDark": "Koyu meşe",
+      "walnut": "Ceviz",
+      "greyLaminate": "Gri laminat",
+      "whiteTile": "Beyaz seramik",
+      "anthraciteTile": "Antrasit seramik",
+      "carpetBeige": "Bej halı",
+      "paintWhite": "Beyaz boya",
+      "paintCream": "Krem",
+      "paintSage": "Adaçayı",
+      "paintTerracotta": "Terrakota",
+      "paintNavy": "Lacivert",
+      "paintCharcoal": "Antrasit",
+      "brickWhite": "Beyaz tuğla"
+    },
+    "lightingPresets": {
+      "daylight": "Gün ışığı",
+      "warmEvening": "Sıcak akşam",
+      "coolWhite": "Soğuk beyaz",
+      "dim": "Loş"
+    }
+  },
+  "messages": {
+    "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
+    "emptyVendor": "Henüz soru gelmedi.",
+    "you": "Sen",
+    "read": "okundu",
+    "placeholder": "Mesajını yaz…",
+    "send": "Gönder",
+    "attachDesign": "Tasarım ekle",
+    "attached": "Ekli tasarım: {{name}}",
+    "noDesigns": "Kayıtlı tasarımın yok.",
+    "moreLines": "+{{count}} ürün daha",
+    "openDesign": "Tasarımı aç",
+    "newTitle": "Satıcıya sor",
+    "aboutDesign": "“{{name}}” tasarımı hakkında",
+    "designAttachedNote": "Ürün listesi ve fiyatlar mesaja eklenecek; her satıcıya ayrı bir sohbet açılır.",
+    "to": "{{name}} için mesajın"
+  }
+}

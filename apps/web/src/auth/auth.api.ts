@@ -1,0 +1,147 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, type TokenPair } from '../api/client';
+import { useAuthStore } from './auth.store';
+
+export interface QuotaLine {
+  used: number;
+  limit: number | null;
+}
+
+export interface UserEntitlements {
+  plan: { id: string; code: string; name: string; period: string };
+  rooms: QuotaLine;
+  designs: QuotaLine;
+  placementsPerDesign: QuotaLine;
+  captureEnabled: boolean;
+  aiEnabled: boolean;
+  aiAllowanceRemaining: number;
+  variantsEnabled: boolean;
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  name: string;
+  role: 'END_USER' | 'VENDOR_USER' | 'ADMIN';
+  emailVerified: boolean;
+  onboardingSeen: boolean;
+  locale: string;
+  createdAt: string;
+  vendor: { id: string; status: string; companyName: string; slug: string } | null;
+  entitlements: UserEntitlements;
+  consents: { type: string; grantedAt: string; withdrawnAt: string | null }[];
+}
+
+export interface PlanDefinition {
+  id: string;
+  audience: 'VENDOR' | 'END_USER';
+  code: string;
+  name: string;
+  period: 'NONE' | 'MONTHLY' | 'ANNUAL';
+  price: number;
+  currency: string;
+  listingQuota: number | null;
+  roomQuota: number | null;
+  designQuota: number | null;
+  placementQuota: number | null;
+  captureEnabled: boolean;
+  aiEnabled: boolean;
+  aiAllowance: number;
+  variantsEnabled: boolean;
+  isDefault: boolean;
+}
+
+export const meQueryKey = ['me'] as const;
+
+export function useMe(enabled = true) {
+  const authed = useAuthStore((s) => s.principal !== null);
+  return useQuery({
+    queryKey: meQueryKey,
+    queryFn: () => api<Me>('/users/me'),
+    enabled: enabled && authed,
+    staleTime: 60_000,
+  });
+}
+
+export function usePlans(audience: 'END_USER' | 'VENDOR') {
+  return useQuery({
+    queryKey: ['plans', audience],
+    queryFn: () => api<PlanDefinition[]>(`/plans?audience=${audience}`, { anonymous: true }),
+    staleTime: 5 * 60_000,
+  });
+}
+
+function useTokenMutation<TVars>(path: string) {
+  const setTokens = useAuthStore((s) => s.setTokens);
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: TVars) => api<TokenPair>(path, { method: 'POST', body: vars, anonymous: true }),
+    onSuccess: (pair) => {
+      setTokens(pair);
+      void qc.invalidateQueries({ queryKey: meQueryKey });
+    },
+  });
+}
+
+export const useLogin = () => useTokenMutation<{ email: string; password: string }>('/auth/login');
+
+export const useRegisterUser = () =>
+  useTokenMutation<{
+    name: string;
+    email: string;
+    password: string;
+    privacyConsent: true;
+    marketingConsent?: boolean;
+  }>('/auth/register');
+
+export const useRegisterVendor = () =>
+  useTokenMutation<{
+    name: string;
+    email: string;
+    password: string;
+    companyName: string;
+    taxId: string;
+    contactPhone?: string;
+    websiteUrl?: string;
+    description?: string;
+    privacyConsent: true;
+    location: { name: string; address: string; city: string; district?: string };
+  }>('/auth/register-vendor');
+
+export function useLogout() {
+  const clear = useAuthStore((s) => s.clear);
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>('/auth/logout', { method: 'POST', body: {} }),
+    onSettled: () => {
+      clear();
+      qc.clear();
+    },
+  });
+}
+
+export function useSetOnboardingSeen() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>('/users/me/onboarding', { method: 'PATCH', body: { seen: true } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: meQueryKey }),
+  });
+}
+
+export function useSwitchPlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (planCode: string) =>
+      api<UserEntitlements>('/users/me/plan', { method: 'POST', body: { planCode } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: meQueryKey }),
+  });
+}
+
+export function useVerifyEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (token: string) =>
+      api<void>('/auth/verify-email', { method: 'POST', body: { token }, anonymous: true }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: meQueryKey }),
+  });
+}

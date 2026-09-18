@@ -1,0 +1,67 @@
+# Local development infrastructure. Application processes (api, worker, web) run
+# on the host with `pnpm dev`; only stateful services live here.
+# Production composition (with api/worker/web/caddy images) lives in
+# infra/docker-compose.prod.yml (added in Faz 7).
+
+name: keyif
+
+services:
+  postgres:
+    # PostGIS + pgvector on Postgres 16 — single instance per CON-10.
+    build:
+      context: ./docker
+      dockerfile: postgres.Dockerfile
+    environment:
+      POSTGRES_USER: keyif
+      POSTGRES_PASSWORD: keyif
+      POSTGRES_DB: keyif
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Extensions are created by the first Prisma migration, not by an init
+      # script, so dev and production databases start from the same state.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U keyif -d keyif']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    command:
+      ['valkey-server', '--save', '', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - '1025:1025' # SMTP
+      - '8025:8025' # Web UI
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+
+  s3:
+    # S3-compatible object storage for local dev (Cloudflare R2 in prod).
+    # RustFS is the maintained MinIO replacement (MinIO OSS archived 2026-04).
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: keyifadmin
+      RUSTFS_SECRET_KEY: keyifsecret
+      RUSTFS_CONSOLE_ENABLE: 'true'
+    ports:
+      - '9000:9000' # S3 API
+      - '9001:9001' # Console
+    volumes:
+      - s3-data:/data
+
+volumes:
+  postgres-data:
+  s3-data:

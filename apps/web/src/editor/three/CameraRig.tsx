@@ -1,0 +1,149 @@
+import { OrbitControls } from '@react-three/drei';
+import { useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
+import { type RoomDocument } from '@keyif/scene-schema';
+import { wallsOf } from '@keyif/scene-engine';
+import { type CameraMode, useEditorStore } from '../editor.store';
+
+/**
+ * FR-DSN-20/22/23/25: per-mode camera rules. Orbit is bounded so a first-time user cannot
+ * lose the room off-screen; top-down locks rotation; dollhouse is a fixed corner preset with
+ * tighter angle bounds; elevation is a straight-on view of one wall.
+ */
+export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
+  const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
+  const { camera, size } = useThree();
+  const mutableCamera = useRef(camera);
+  const request = useEditorStore((s) => s.cameraRequest);
+  const selectedId = useEditorStore((s) => s.selectedId);
+  const scene = useEditorStore((s) => s.scene);
+  const elevationWall = useEditorStore((s) => s.elevationWall);
+  const dragging = useEditorStore((s) => s.dragging);
+
+  const bounds = useMemo(() => {
+    const xs = room.floorPolygon.map((p) => p[0]);
+    const zs = room.floorPolygon.map((p) => p[1]);
+    const minX = Math.min(...xs),
+      maxX = Math.max(...xs),
+      minZ = Math.min(...zs),
+      maxZ = Math.max(...zs);
+    return {
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      cx: (minX + maxX) / 2,
+      cz: (minZ + maxZ) / 2,
+      span: Math.max(maxX - minX, maxZ - minZ, room.ceilingHeight),
+    };
+  }, [room]);
+
+  const frame = (kind: 'reset' | 'focus') => {
+    const c = controls.current;
+    if (!c) return;
+    const target = new Vector3(bounds.cx, room.ceilingHeight * 0.35, bounds.cz);
+    if (kind === 'focus' && selectedId) {
+      const item = scene?.items.find((i) => i.id === selectedId);
+      if (item) target.set(item.position.x, item.position.y + 0.4, item.position.z);
+    }
+    const dist =
+      kind === 'focus' && selectedId ? Math.max(2.5, bounds.span * 0.6) : bounds.span * 1.35;
+    if (mode === 'TOP_DOWN') {
+      camera.position.set(target.x, dist * 2, target.z + 0.001);
+    } else if (mode === 'DOLLHOUSE') {
+      camera.position.set(
+        bounds.maxX + dist * 0.6,
+        room.ceilingHeight + dist * 0.55,
+        bounds.maxZ + dist * 0.6,
+      );
+    } else if (mode === 'ELEVATION') {
+      const w = wallsOf(room.floorPolygon)[elevationWall];
+      if (w) {
+        const mx = (w.start[0] + w.end[0]) / 2,
+          mz = (w.start[1] + w.end[1]) / 2;
+        target.set(mx, room.ceilingHeight / 2, mz);
+        camera.position.set(
+          mx + w.inwardNormal[0] * dist,
+          room.ceilingHeight / 2,
+          mz + w.inwardNormal[1] * dist,
+        );
+      }
+    } else {
+      camera.position.set(
+        target.x + dist * 0.55,
+        room.ceilingHeight * 0.9 + dist * 0.35,
+        target.z + dist * 0.85,
+      );
+    }
+    c.target.copy(target);
+    c.update();
+    fitOrtho();
+  };
+
+  const fitOrtho = () => {
+    const cam = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
+    if ((cam as OrthographicCamera).isOrthographicCamera) {
+      const o = cam as OrthographicCamera;
+      const aspect = size.width / size.height;
+      const half =
+        (mode === 'ELEVATION' ? Math.max(bounds.span, room.ceilingHeight) : bounds.span) * 0.62;
+      o.left = -half * aspect;
+      o.right = half * aspect;
+      o.top = half;
+      o.bottom = -half;
+      o.near = 0.1;
+      o.far = 100;
+      o.updateProjectionMatrix();
+    }
+  };
+
+  // Re-frame on mode change, elevation wall change, and explicit reset/focus requests.
+  useEffect(() => {
+    mutableCamera.current = camera;
+  }, [camera]);
+  useEffect(() => {
+    frame('reset');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, elevationWall, bounds]);
+  useEffect(() => {
+    if (request) frame(request.kind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
+  useEffect(fitOrtho, [size]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const orbitLimits =
+    mode === 'DOLLHOUSE'
+      ? { minPolar: MathUtils.degToRad(25), maxPolar: MathUtils.degToRad(60) }
+      : { minPolar: MathUtils.degToRad(10), maxPolar: MathUtils.degToRad(88) };
+  const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE';
+
+  return (
+    <OrbitControls
+      ref={controls}
+      makeDefault
+      enabled={!dragging}
+      enableRotate={rotate}
+      enablePan
+      enableZoom
+      enableDamping
+      dampingFactor={0.12}
+      minDistance={1.2}
+      maxDistance={bounds.span * 3}
+      minPolarAngle={orbitLimits.minPolar}
+      maxPolarAngle={orbitLimits.maxPolar}
+      // Keep the pan target inside the room so the user can never lose it (FR-DSN-22).
+      onChange={() => {
+        const c = controls.current;
+        if (!c) return;
+        const t = c.target;
+        const m = 1.5;
+        t.x = MathUtils.clamp(t.x, bounds.minX - m, bounds.maxX + m);
+        t.z = MathUtils.clamp(t.z, bounds.minZ - m, bounds.maxZ + m);
+        t.y = MathUtils.clamp(t.y, 0, room.ceilingHeight);
+      }}
+      mouseButtons={{ LEFT: rotate ? 0 : 2, MIDDLE: 1, RIGHT: 2 }}
+      touches={{ ONE: rotate ? 0 : 1, TWO: 2 }}
+    />
+  );
+}

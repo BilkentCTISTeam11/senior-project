@@ -1,0 +1,264 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InteractionType, Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
+
+export interface ProductCard {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  currency: string;
+  width: number;
+  depth: number;
+  height: number;
+  anchorType: string;
+  thumbnailUrl: string | null;
+  images: { url: string; width: number | null; height: number | null }[];
+  has3d: boolean;
+  averageScore: number;
+  reviewCount: number;
+  vendor: { id: string; slug: string; companyName: string };
+  category: { id: string; slug: string; name: string };
+}
+
+export interface ProductPage {
+  items: ProductCard[];
+  page: number;
+  pageSize: number;
+  total: number;
+  /** Facet counts for the filter surface (computed on the unfiltered-by-that-facet set would be ideal; v1 = current result set). */
+  facets: { colours: string[]; materials: string[]; styles: string[]; cities: string[] };
+}
+
+const PUBLIC_WHERE = Prisma.sql`p.status = 'ACTIVE' AND p.deleted_at IS NULL AND v.status = 'APPROVED'`;
+
+@Injectable()
+export class ProductsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Public listing: raw SQL for search/filter/sort over ids, Prisma for hydration. */
+  async list(q: ProductQueryDto): Promise<ProductPage> {
+    const page = q.page ?? 1;
+    const pageSize = q.pageSize ?? 24;
+    const conditions: Prisma.Sql[] = [PUBLIC_WHERE];
+    const query = q.q?.trim();
+
+    if (query) conditions.push(Prisma.sql`p."searchVector" @@ keyif_search_query(${query})`);
+    if (q.category) {
+      conditions.push(Prisma.sql`p.category_id IN (
+        WITH RECURSIVE sub AS (
+          SELECT id FROM categories WHERE slug = ${q.category}
+          UNION ALL
+          SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
+        ) SELECT id FROM sub)`);
+    }
+    if (q.priceMin !== undefined) conditions.push(Prisma.sql`p.price >= ${q.priceMin}`);
+    if (q.priceMax !== undefined) conditions.push(Prisma.sql`p.price <= ${q.priceMax}`);
+    if (q.colour?.length) conditions.push(Prisma.sql`p.colours && ${q.colour}::text[]`);
+    if (q.material?.length) conditions.push(Prisma.sql`p.materials && ${q.material}::text[]`);
+    if (q.style?.length) conditions.push(Prisma.sql`p.style_tags && ${q.style}::text[]`);
+    if (q.vendor) conditions.push(Prisma.sql`v.slug = ${q.vendor}`);
+    if (q.city) {
+      conditions.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM store_locations sl WHERE sl.vendor_id = v.id AND tr_fold(sl.city) = tr_fold(${q.city}))`,
+      );
+    }
+    if (q.has3d) {
+      conditions.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED')`,
+      );
+    }
+
+    const where = Prisma.join(conditions, ' AND ');
+    const sort = q.sort ?? ProductSort.RELEVANCE;
+    const orderBy =
+      sort === ProductSort.PRICE_ASC
+        ? Prisma.sql`p.price ASC, p.created_at DESC`
+        : sort === ProductSort.PRICE_DESC
+          ? Prisma.sql`p.price DESC, p.created_at DESC`
+          : sort === ProductSort.NEWEST
+            ? Prisma.sql`p.created_at DESC`
+            : query
+              ? Prisma.sql`ts_rank_cd(p."searchVector", keyif_search_query(${query})) DESC, p.created_at DESC`
+              : Prisma.sql`p.place_count DESC, p.view_count DESC, p.created_at DESC`;
+
+    const [idRows, countRows, facetRows] = await Promise.all([
+      this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+        SELECT p.id FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+        WHERE ${where} ORDER BY ${orderBy} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`),
+      this.prisma.$queryRaw<{ count: bigint }[]>(Prisma.sql`
+        SELECT count(*)::bigint AS count FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id WHERE ${where}`),
+      this.prisma.$queryRaw<{ colours: string[]; materials: string[]; styles: string[]; cities: string[] }[]>(Prisma.sql`
+        SELECT
+          coalesce(array_agg(DISTINCT c) FILTER (WHERE c IS NOT NULL), '{}') AS colours,
+          coalesce(array_agg(DISTINCT m) FILTER (WHERE m IS NOT NULL), '{}') AS materials,
+          coalesce(array_agg(DISTINCT s) FILTER (WHERE s IS NOT NULL), '{}') AS styles,
+          coalesce(array_agg(DISTINCT sl.city) FILTER (WHERE sl.city IS NOT NULL), '{}') AS cities
+        FROM products p
+        JOIN vendor_profiles v ON v.id = p.vendor_id
+        LEFT JOIN LATERAL unnest(p.colours) c ON true
+        LEFT JOIN LATERAL unnest(p.materials) m ON true
+        LEFT JOIN LATERAL unnest(p.style_tags) s ON true
+        LEFT JOIN store_locations sl ON sl.vendor_id = v.id
+        WHERE ${where}`),
+    ]);
+
+    const ids = idRows.map((r) => r.id);
+    const items = ids.length ? await this.cardsByIds(ids) : [];
+    const facets = facetRows[0] ?? { colours: [], materials: [], styles: [], cities: [] };
+    return { items, page, pageSize, total: Number(countRows[0]?.count ?? 0), facets };
+  }
+
+  async cardsByIds(ids: string[]): Promise<ProductCard[]> {
+    const rows = await this.prisma.product.findMany({
+      where: { id: { in: ids } },
+      include: {
+        vendor: { select: { id: true, slug: true, companyName: true } },
+        category: { select: { id: true, slug: true, name: true } },
+        images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
+        assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true }, take: 1 },
+      },
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return ids
+      .map((id) => byId.get(id))
+      .filter((r): r is NonNullable<typeof r> => Boolean(r))
+      .map((p) => ({
+        id: p.id,
+        slug: p.slug,
+        name: p.name,
+        price: Number(p.price),
+        currency: p.currency,
+        width: p.width,
+        depth: p.depth,
+        height: p.height,
+        anchorType: p.anchorType,
+        thumbnailUrl: p.images[0]?.url ?? null,
+        images: p.images,
+        has3d: p.assets.length > 0,
+        averageScore: Number(p.averageScore),
+        reviewCount: p.reviewCount,
+        vendor: p.vendor,
+        category: p.category,
+      }));
+  }
+
+  /**
+   * Editor lookup by ids. Deleted/inactive products are still returned (existing designs must keep
+   * rendering, FR-VND-02) but flagged `available: false` so the editor can say so.
+   */
+  async editorBatch(ids: string[]) {
+    if (ids.length === 0) return [];
+    const rows = await this.prisma.product.findMany({
+      where: { id: { in: ids } },
+      include: {
+        vendor: { select: { id: true, slug: true, companyName: true, status: true } },
+        images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
+        variants: { orderBy: { sortOrder: 'asc' } },
+        assets: { where: { status: 'VALIDATED' }, orderBy: { version: 'desc' } },
+      },
+    });
+    return rows.map((p) => {
+      const current = p.assets.find((a) => a.isCurrent) ?? p.assets[0] ?? null;
+      return {
+        id: p.id,
+        slug: p.slug,
+        name: p.name,
+        price: Number(p.price),
+        currency: p.currency,
+        width: p.width,
+        depth: p.depth,
+        height: p.height,
+        anchorType: p.anchorType,
+        fixtureType: p.fixtureType,
+        thumbnailUrl: p.images[0]?.url ?? null,
+        available: p.status === 'ACTIVE' && !p.deletedAt && p.vendor.status === 'APPROVED',
+        vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
+        variants: p.variants.map((v) => ({ id: v.id, name: v.name, type: v.type, value: v.value, priceDelta: Number(v.priceDelta), available: v.available })),
+        asset: current ? { id: current.id, version: current.version, tier: current.tier, glbUrl: current.glbUrl } : null,
+        /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
+        assetVersions: p.assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl })),
+      };
+    });
+  }
+
+  /** FR-CAT-03: product detail incl. media, variants, current asset, vendor block + locations, vendor's other listings. */
+  async detailBySlug(slug: string, viewerUserId?: string) {
+    const p = await this.prisma.product.findFirst({
+      where: { slug, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+      include: {
+        vendor: {
+          select: {
+            id: true,
+            slug: true,
+            companyName: true,
+            description: true,
+            websiteUrl: true,
+            averageRating: true,
+            ratingCount: true,
+            locations: { select: { id: true, name: true, address: true, city: true, district: true, latitude: true, longitude: true } },
+          },
+        },
+        category: { select: { id: true, slug: true, name: true, parent: { select: { slug: true, name: true } } } },
+        images: { orderBy: { sortOrder: 'asc' } },
+        variants: { where: { available: true }, orderBy: { sortOrder: 'asc' } },
+        assets: { where: { isCurrent: true, status: 'VALIDATED' }, take: 1 },
+      },
+    });
+    if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+
+    const others = await this.prisma.product.findMany({
+      where: { vendorId: p.vendorId, id: { not: p.id }, status: 'ACTIVE', deletedAt: null },
+      orderBy: { placeCount: 'desc' },
+      take: 6,
+      select: { id: true },
+    });
+    const otherCards = others.length ? await this.cardsByIds(others.map((o) => o.id)) : [];
+
+    // FR-REC-06: log the view (member) and bump the denormalised counter; fire-and-forget.
+    void this.prisma.product.update({ where: { id: p.id }, data: { viewCount: { increment: 1 } } }).catch(() => undefined);
+    if (viewerUserId) {
+      void this.prisma.interactionEvent
+        .create({ data: { userId: viewerUserId, productId: p.id, type: InteractionType.VIEW } })
+        .catch(() => undefined);
+    }
+
+    const asset = p.assets[0];
+    return {
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      description: p.description,
+      price: Number(p.price),
+      currency: p.currency,
+      width: p.width,
+      depth: p.depth,
+      height: p.height,
+      anchorType: p.anchorType,
+      fixtureType: p.fixtureType,
+      materials: p.materials,
+      colours: p.colours,
+      styleTags: p.styleTags,
+      externalUrl: p.externalUrl,
+      averageScore: Number(p.averageScore),
+      reviewCount: p.reviewCount,
+      images: p.images.map((i) => ({ id: i.id, url: i.url, width: i.width, height: i.height })),
+      variants: p.variants.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),
+      asset: asset
+        ? {
+            id: asset.id,
+            version: asset.version,
+            tier: asset.tier,
+            glbUrl: asset.glbUrl,
+            usdzUrl: asset.usdzUrl,
+            thumbnailUrl: asset.thumbnailUrl,
+            triangleCount: asset.triangleCount,
+          }
+        : null,
+      vendor: { ...p.vendor, averageRating: Number(p.vendor.averageRating) },
+      category: p.category,
+      otherFromVendor: otherCards,
+    };
+  }
+}

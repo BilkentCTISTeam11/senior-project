@@ -1,0 +1,100 @@
+import { ValidationPipe, VersioningType, type INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import cookieParser from 'cookie-parser';
+import { config as loadEnv } from 'dotenv';
+import { resolve } from 'node:path';
+import request from 'supertest';
+import { AppModule } from '../../src/app.module';
+import { HttpExceptionFilter } from '../../src/common/http-exception.filter';
+import { NoopMailer } from '../../src/mail/adapters';
+import { MailerPort } from '../../src/mail/mailer.port';
+import { PrismaService } from '../../src/prisma/prisma.service';
+
+loadEnv({ path: [resolve(__dirname, '../../.env'), resolve(__dirname, '../../../../.env')], quiet: true });
+process.env.NODE_ENV = 'test';
+process.env.MAIL_PROVIDER = 'noop';
+process.env.LOG_LEVEL = 'silent';
+
+export interface TestApp {
+  app: INestApplication;
+  prisma: PrismaService;
+  /** Captured outgoing mail (MAIL_PROVIDER=noop under test). */
+  mail: NoopMailer;
+  http: () => ReturnType<typeof request>;
+  close: () => Promise<void>;
+}
+
+/** Boots the real AppModule against the dev database (run `pnpm infra:up` + migrations first). */
+export async function createTestApp(): Promise<TestApp> {
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const app = moduleRef.createNestApplication({ logger: false });
+  app.use(cookieParser());
+  app.setGlobalPrefix('api');
+  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+  app.useGlobalFilters(new HttpExceptionFilter());
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+    }),
+  );
+  await app.init();
+  const prisma = app.get(PrismaService);
+  const mail = app.get(MailerPort) as NoopMailer;
+  return {
+    app,
+    prisma,
+    mail,
+    http: () => request(app.getHttpServer()),
+    close: () => app.close(),
+  };
+}
+
+export const unique = (prefix: string): string =>
+  `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+export async function registerUser(t: TestApp, overrides: Partial<{ name: string; email: string; password: string }> = {}) {
+  const body = {
+    name: 'Test User',
+    email: `${unique('user')}@test.local`,
+    password: 'password123',
+    privacyConsent: true,
+    ...overrides,
+  };
+  const res = await t.http().post('/api/v1/auth/register').send(body).expect(201);
+  return { ...body, accessToken: res.body.accessToken as string, refreshToken: res.body.refreshToken as string };
+}
+
+export async function registerVendor(t: TestApp, companyName = `Test Vendor ${unique('')}`) {
+  const body = {
+    name: 'Vendor Contact',
+    email: `${unique('vendor')}@test.local`,
+    password: 'password123',
+    companyName,
+    taxId: '1234567890',
+    privacyConsent: true,
+    location: {
+      name: 'Merkez',
+      address: 'Moda Cad. 1',
+      city: 'İstanbul',
+      district: 'Kadıköy',
+      latitude: 40.98,
+      longitude: 29.03,
+    },
+  };
+  const res = await t.http().post('/api/v1/auth/register-vendor').send(body).expect(201);
+  return { ...body, accessToken: res.body.accessToken as string, refreshToken: res.body.refreshToken as string };
+}
+
+export async function loginAs(t: TestApp, email: string, password: string): Promise<string> {
+  const res = await t.http().post('/api/v1/auth/login').send({ email, password }).expect(200);
+  return res.body.accessToken as string;
+}
+
+export async function adminToken(t: TestApp): Promise<string> {
+  return loginAs(t, process.env.ADMIN_EMAIL ?? 'admin@keyif.local', process.env.ADMIN_PASSWORD ?? 'admin12345');
+}
+
+export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });

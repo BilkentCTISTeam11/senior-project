@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "source": "TEMPLATE",
+  "originClass": "C",
+  "floorPolygon": [
+    [0, 0],
+    [5.4, 0],
+    [5.4, 4.2],
+    [0, 4.2]
+  ],
+  "ceilingHeight": 2.85,
+  "openings": [
+    {
+      "id": "door-main",
+      "wallIndex": 0,
+      "type": "DOOR",
+      "width": 1,
+      "height": 2.1,
+      "sillHeight": 0,
+      "offset": 0.4,
+      "swing": "INWARD_LEFT"
+    },
+    {
+      "id": "window-main",
+      "wallIndex": 2,
+      "type": "WINDOW",
+      "width": 2.4,
+      "height": 1.35,
+      "sillHeight": 0.9,
+      "offset": 1.5,
+      "swing": "NONE"
+    }
+  ],
+  "capturedObjects": []
+}

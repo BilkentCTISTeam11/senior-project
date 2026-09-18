@@ -1,0 +1,45 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Native modules / postinstall scripts that are allowed to run (pnpm 12 format).
+allowBuilds:
+  '@prisma/engines': true
+  prisma: true
+  '@swc/core': true
+  argon2: true
+  esbuild: true
+  sharp: true
+  msgpackr-extract: true
+  '@scarf/scarf': false
+
+# pnpm 12 defaults to a minimum release age; these pinned versions are newer
+# than that window and were vetted by hand when the stack was chosen (2026-09-10).
+minimumReleaseAgeExclude:
+  - '@aws-sdk/checksums@3.1001.0'
+  - '@aws-sdk/client-s3@3.1129.0'
+  - '@aws-sdk/core@3.978.0'
+  - '@aws-sdk/credential-provider-env@3.972.71'
+  - '@aws-sdk/credential-provider-http@3.972.73'
+  - '@aws-sdk/credential-provider-ini@3.973.16'
+  - '@aws-sdk/credential-provider-login@3.972.78'
+  - '@aws-sdk/credential-provider-node@3.972.83'
+  - '@aws-sdk/credential-provider-process@3.972.71'
+  - '@aws-sdk/credential-provider-sso@3.973.15'
+  - '@aws-sdk/credential-provider-web-identity@3.972.77'
+  - '@aws-sdk/middleware-sdk-s3@3.972.76'
+  - '@aws-sdk/nested-clients@3.997.45'
+  - '@aws-sdk/s3-request-presigner@3.1129.0'
+  - '@aws-sdk/token-providers@3.1129.0'
+  - '@types/node@22.20.2'
+  - '@types/react-dom@19.3.0'
+  - '@types/react@19.3.0'
+  - lint-staged@17.5.1
+  - lucide-react@1.44.0
+  - nodemailer@10.0.3
+  - react-dom@19.2.8 || 19.3.0
+  - react@19.2.8 || 19.3.0
+  - resend@6.27.0
+  - scheduler@0.28.0
+  - vite@8.3.0
+  - zod@4.6.1

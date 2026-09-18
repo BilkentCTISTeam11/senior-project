@@ -1,0 +1,149 @@
+/**
+ * Asset pipeline (FigJam "Asset Upload and Validation Pipeline v2"):
+ *   consume job → fetch raw → convert to GLB → normalise → inspect → validate (CON-06 + scale)
+ *   → store GLB → set version/current → status VALIDATED, or REJECTED with a human-readable reason.
+ */
+import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob } from '@keyif/jobs';
+import type pino from 'pino';
+import { config } from './config.js';
+import { ConversionError, fbxToGlb, gltfJsonToGlb, objToGlb } from './convert.js';
+import { promoteAsset, updateAsset } from './db.js';
+import { buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
+import { getObject, putObject } from './storage.js';
+
+const budget = {
+  maxTriangles: config.ASSET_MAX_TRIANGLES,
+  maxFileBytes: config.ASSET_MAX_FILE_BYTES,
+  maxTexturePx: config.ASSET_MAX_TEXTURE_PX,
+};
+
+export async function handleJob(job: AssetJob, log: pino.Logger): Promise<AssetJobResult> {
+  switch (job.type) {
+    case 'process-asset':
+      return processAsset(job, log);
+    case 'generate-parametric':
+      return generateParametric(job, log);
+  }
+}
+
+async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<AssetJobResult> {
+  const started = Date.now();
+  const done = (partial: Omit<AssetJobResult, 'assetId' | 'processingMs'>): AssetJobResult => ({
+    assetId: job.assetId,
+    processingMs: Date.now() - started,
+    ...partial,
+  });
+
+  try {
+    await updateAsset(job.assetId, { status: 'CONVERTING' });
+    const raw = await getObject(job.rawObjectKey);
+
+    let glb: Buffer;
+    switch (job.sourceFormat) {
+      case 'GLB':
+        glb = raw;
+        break;
+      case 'GLTF':
+        glb = await gltfJsonToGlb(raw);
+        break;
+      case 'OBJ':
+        glb = await objToGlb(raw);
+        break;
+      case 'FBX':
+        glb = await fbxToGlb(raw);
+        break;
+    }
+
+    await updateAsset(job.assetId, { status: 'VALIDATING' });
+    let doc;
+    try {
+      doc = await readGlb(glb);
+    } catch (err) {
+      throw new ConversionError(`The file is not a valid glTF binary: ${(err as Error).message.split('\n')[0]}`);
+    }
+    doc = await normalizeGlb(doc);
+    const out = await writeGlb(doc);
+    const report = await inspectGlb(doc);
+    const issues = validateGlb(report, out.length, budget, job.declared);
+
+    if (issues.length > 0) {
+      const reason = issues.map((i) => i.message).join(' ');
+      await updateAsset(job.assetId, {
+        status: 'REJECTED',
+        rejectionReason: reason,
+        triangleCount: report.triangleCount,
+        fileSize: out.length,
+        bounds: report.size,
+        processingMs: Date.now() - started,
+      });
+      log.info({ assetId: job.assetId, issues: issues.map((i) => i.code) }, 'asset rejected');
+      return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
+    }
+
+    const key = `products/${job.productId}/assets/${job.assetId}.glb`;
+    const url = await putObject(key, out, 'model/gltf-binary');
+    await updateAsset(job.assetId, {
+      status: 'VALIDATED',
+      rejectionReason: null,
+      glbObjectKey: key,
+      glbUrl: url,
+      triangleCount: report.triangleCount,
+      fileSize: out.length,
+      bounds: report.size,
+      processingMs: Date.now() - started,
+    });
+    await promoteAsset(job.assetId, job.productId);
+    log.info({ assetId: job.assetId, triangles: report.triangleCount, bytes: out.length, ms: Date.now() - started }, 'asset validated');
+    return done({ status: 'VALIDATED', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
+  } catch (err) {
+    if (err instanceof ConversionError) {
+      await updateAsset(job.assetId, { status: 'REJECTED', rejectionReason: err.message, processingMs: Date.now() - started });
+      log.info({ assetId: job.assetId, reason: err.message }, 'asset rejected (conversion)');
+      return done({ status: 'REJECTED', reason: err.message });
+    }
+    await updateAsset(job.assetId, {
+      status: 'FAILED',
+      rejectionReason: 'Processing failed on our side. Please try again or contact support.',
+      processingMs: Date.now() - started,
+    });
+    log.error({ assetId: job.assetId, err }, 'asset processing failed');
+    throw err; // let BullMQ retry per ASSET_JOB_OPTIONS
+  }
+}
+
+async function generateParametric(job: GenerateParametricJob, log: pino.Logger): Promise<AssetJobResult> {
+  const started = Date.now();
+  try {
+    await updateAsset(job.assetId, { status: 'CONVERTING' });
+    let photo: Buffer | undefined;
+    if (job.photoUrl) {
+      try {
+        const res = await fetch(job.photoUrl, { signal: AbortSignal.timeout(10_000) });
+        if (res.ok) photo = Buffer.from(await res.arrayBuffer());
+      } catch {
+        photo = undefined; // untextured placeholder is still valid
+      }
+    }
+    const glb = await buildParametricBox(job.declared, photo);
+    const report = await inspectGlb(await readGlb(glb));
+    const key = `products/${job.productId}/assets/${job.assetId}.glb`;
+    const url = await putObject(key, glb, 'model/gltf-binary');
+    await updateAsset(job.assetId, {
+      status: 'VALIDATED',
+      rejectionReason: null,
+      glbObjectKey: key,
+      glbUrl: url,
+      triangleCount: report.triangleCount,
+      fileSize: glb.length,
+      bounds: report.size,
+      processingMs: Date.now() - started,
+    });
+    await promoteAsset(job.assetId, job.productId);
+    log.info({ assetId: job.assetId, ms: Date.now() - started }, 'parametric placeholder generated');
+    return { assetId: job.assetId, status: 'VALIDATED', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: glb.length, bounds: report.size, processingMs: Date.now() - started };
+  } catch (err) {
+    await updateAsset(job.assetId, { status: 'FAILED', rejectionReason: 'Placeholder generation failed. Please try again.', processingMs: Date.now() - started });
+    log.error({ assetId: job.assetId, err }, 'parametric generation failed');
+    throw err;
+  }
+}

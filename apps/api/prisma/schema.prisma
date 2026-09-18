@@ -1,0 +1,607 @@
+// Keyif — Prisma schema v1 (First Increment subset of SRS v0.5 §8).
+// Conventions: snake_case columns/tables, UUIDv7 ids, metres everywhere (CON-07).
+// Tenant boundary = VendorProfile: every vendor-owned row reaches it by ONE
+// foreign-key path (FR-ACC-13), so isolation is enforced in one guard.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+  runtime      = "nodejs"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [vector, postgis, unaccent, pg_trgm]
+}
+
+// ───────────────────────────── Accounts & access ─────────────────────────────
+
+enum Role {
+  END_USER
+  VENDOR_USER
+  ADMIN
+}
+
+model User {
+  id             String   @id @default(uuid(7))
+  email          String   @unique
+  passwordHash   String   @map("password_hash")
+  role           Role     @default(END_USER)
+  name           String
+  emailVerified  Boolean  @default(false) @map("email_verified")
+  onboardingSeen Boolean  @default(false) @map("onboarding_seen") // FR-ACC-10
+  locale         String   @default("tr")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  vendorProfile VendorProfile?
+  subscriptions UserSubscription[]
+  consents      UserConsent[]
+  tokens        UserToken[]
+  refreshTokens RefreshToken[]
+  rooms         Room[]
+  designs       Design[]
+  inquiries     InquiryThread[]
+  messages      Message[]
+  interactions  InteractionEvent[]
+  vendorDecisions VendorProfile[] @relation("VendorDecidedBy")
+
+  @@map("users")
+}
+
+enum UserTokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+}
+
+/// Single-use, time-limited tokens delivered by e-mail (FR-ACC-01, FR-ACC-05).
+model UserToken {
+  id        String        @id @default(uuid(7))
+  userId    String        @map("user_id")
+  type      UserTokenType
+  tokenHash String        @unique @map("token_hash")
+  expiresAt DateTime      @map("expires_at")
+  usedAt    DateTime?     @map("used_at")
+  createdAt DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("user_tokens")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid(7))
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  userAgent String?   @map("user_agent")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+enum ConsentType {
+  PRIVACY
+  CAPTURE
+  CAMERA
+  MARKETING
+}
+
+model UserConsent {
+  id          String      @id @default(uuid(7))
+  userId      String      @map("user_id")
+  type        ConsentType
+  grantedAt   DateTime    @default(now()) @map("granted_at")
+  withdrawnAt DateTime?   @map("withdrawn_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("user_consents")
+}
+
+// ───────────────────────────── Plans & quotas (SUB) ─────────────────────────────
+
+enum PlanAudience {
+  VENDOR
+  END_USER
+}
+
+enum PlanPeriod {
+  NONE
+  MONTHLY
+  ANNUAL
+}
+
+/// Shared between vendors and end users; entitlements only, no payment (CON-02).
+model PlanDefinition {
+  id              String       @id @default(uuid(7))
+  audience        PlanAudience
+  code            String       @unique // e.g. "user_free", "user_premium_monthly", "vendor_free"
+  name            String
+  period          PlanPeriod   @default(NONE)
+  price           Decimal      @default(0) @db.Decimal(12, 2)
+  currency        String       @default("TRY")
+  listingQuota    Int?         @map("listing_quota") // vendor
+  roomQuota       Int?         @map("room_quota") // end user
+  designQuota     Int?         @map("design_quota")
+  placementQuota  Int?         @map("placement_quota")
+  captureEnabled  Boolean      @default(false) @map("capture_enabled")
+  aiEnabled       Boolean      @default(false) @map("ai_enabled")
+  aiAllowance     Int          @default(0) @map("ai_allowance")
+  variantsEnabled Boolean      @default(true) @map("variants_enabled")
+  isDefault       Boolean      @default(false) @map("is_default")
+  sortOrder       Int          @default(0) @map("sort_order")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  userSubscriptions UserSubscription[]
+  vendorProfiles    VendorProfile[]
+
+  @@map("plan_definitions")
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+model UserSubscription {
+  id                   String             @id @default(uuid(7))
+  userId               String             @map("user_id")
+  planId               String             @map("plan_id")
+  status               SubscriptionStatus @default(ACTIVE)
+  startedAt            DateTime           @default(now()) @map("started_at")
+  expiresAt            DateTime?          @map("expires_at")
+  aiAllowanceRemaining Int                @default(0) @map("ai_allowance_remaining")
+
+  user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan PlanDefinition @relation(fields: [planId], references: [id])
+
+  @@index([userId, status])
+  @@map("user_subscriptions")
+}
+
+// ───────────────────────────── Vendors (tenant) ─────────────────────────────
+
+enum VendorStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+model VendorProfile {
+  id             String       @id @default(uuid(7))
+  userId         String       @unique @map("user_id")
+  companyName    String       @map("company_name")
+  slug           String       @unique
+  taxId          String       @map("tax_id")
+  description    String?
+  contactPhone   String?      @map("contact_phone")
+  contactEmail   String?      @map("contact_email")
+  websiteUrl     String?      @map("website_url")
+  status         VendorStatus @default(PENDING)
+  decisionReason String?      @map("decision_reason")
+  decidedAt      DateTime?    @map("decided_at")
+  decidedById    String?      @map("decided_by_id")
+  planId         String       @map("plan_id")
+  averageRating  Decimal      @default(0) @map("average_rating") @db.Decimal(3, 2)
+  ratingCount    Int          @default(0) @map("rating_count")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy User?           @relation("VendorDecidedBy", fields: [decidedById], references: [id])
+  plan      PlanDefinition  @relation(fields: [planId], references: [id])
+  locations StoreLocation[]
+  products  Product[]
+  inquiries InquiryThread[]
+
+  @@index([status])
+  @@map("vendor_profiles")
+}
+
+model StoreLocation {
+  id        String  @id @default(uuid(7))
+  vendorId  String  @map("vendor_id")
+  name      String
+  address   String
+  city      String
+  district  String?
+  latitude  Float?
+  longitude Float?
+  /// PostGIS point kept in sync with latitude/longitude by trigger; used for FR-MAP-04 radius search.
+  geom      Unsupported("geography(Point,4326)")?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@index([city])
+  @@map("store_locations")
+}
+
+// ───────────────────────────── Catalog (CAT / VND / AST) ─────────────────────────────
+
+model Category {
+  id        String  @id @default(uuid(7))
+  parentId  String? @map("parent_id")
+  name      String
+  slug      String  @unique
+  depth     Int     @default(0) // 0..2 (FR-CAT-01: three levels)
+  sortOrder Int     @default(0) @map("sort_order")
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@index([parentId])
+  @@map("categories")
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+  DELETED
+}
+
+/// Placement behaviour (FR-CAT-10 / FR-DSN-04).
+enum AnchorType {
+  FLOOR
+  WALL
+  CEILING
+  SURFACE
+}
+
+enum FixtureType {
+  NONE
+  CHANDELIER
+  PENDANT
+  SPOT
+  LED_STRIP
+  FLOOR_LAMP
+  TABLE_LAMP
+  SCONCE
+}
+
+model Product {
+  id           String        @id @default(uuid(7))
+  vendorId     String        @map("vendor_id")
+  categoryId   String        @map("category_id")
+  name         String
+  slug         String        @unique
+  description  String        @default("")
+  price        Decimal       @db.Decimal(12, 2)
+  currency     String        @default("TRY")
+  /// Dimensions in metres (CON-07). Fixed per product; variants share them (FR-VND-06).
+  width        Float
+  depth        Float
+  height       Float
+  anchorType   AnchorType    @default(FLOOR) @map("anchor_type")
+  fixtureType  FixtureType   @default(NONE) @map("fixture_type")
+  materials    String[]      @default([])
+  colours      String[]      @default([])
+  styleTags    String[]      @default([]) @map("style_tags")
+  externalUrl  String?       @map("external_url") // FR-VND-05
+  status       ProductStatus @default(DRAFT)
+  averageScore Decimal       @default(0) @map("average_score") @db.Decimal(3, 2)
+  reviewCount  Int           @default(0) @map("review_count")
+  viewCount    Int           @default(0) @map("view_count")
+  placeCount   Int           @default(0) @map("place_count")
+  /// Maintained by trigger from name/description/materials/category/vendor (FR-CAT-04).
+  searchVector Unsupported("tsvector")?
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  deletedAt    DateTime?     @map("deleted_at")
+
+  vendor       VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  category     Category           @relation(fields: [categoryId], references: [id])
+  variants     ProductVariant[]
+  images       ProductImage[]
+  assets       Asset3D[]
+  inquiries    InquiryThread[]
+  interactions InteractionEvent[]
+
+  @@index([vendorId, status])
+  @@index([categoryId, status])
+  @@index([status, createdAt])
+  @@map("products")
+}
+
+enum VariantType {
+  MATERIAL
+  COLOUR
+  FINISH
+}
+
+model ProductVariant {
+  id         String      @id @default(uuid(7))
+  productId  String      @map("product_id")
+  name       String
+  type       VariantType
+  /// Hex colour or texture asset key, chosen by `type`.
+  value      String
+  priceDelta Decimal     @default(0) @map("price_delta") @db.Decimal(12, 2)
+  available  Boolean     @default(true)
+  sortOrder  Int         @default(0) @map("sort_order")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+model ProductImage {
+  id                    String   @id @default(uuid(7))
+  productId             String   @map("product_id")
+  objectKey             String   @map("object_key")
+  url                   String
+  width                 Int?
+  height                Int?
+  sortOrder             Int      @default(0) @map("sort_order")
+  /// Visual search (FR-REC-09) — populated in the Second Increment.
+  embedding             Unsupported("vector(512)")?
+  embeddingModelVersion String?  @map("embedding_model_version")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, sortOrder])
+  @@map("product_images")
+}
+
+enum AssetTier {
+  TIER1_TEAM
+  TIER2_PARAMETRIC
+  TIER3_VENDOR_SCAN
+}
+
+enum AssetSourceFormat {
+  GLB
+  GLTF
+  OBJ
+  FBX
+  GENERATED
+}
+
+enum AssetStatus {
+  PENDING
+  CONVERTING
+  VALIDATING
+  VALIDATED
+  REJECTED
+  FAILED
+}
+
+model Asset3D {
+  id               String            @id @default(uuid(7))
+  productId        String            @map("product_id")
+  tier             AssetTier
+  sourceFormat     AssetSourceFormat @map("source_format")
+  rawObjectKey     String?           @map("raw_object_key")
+  glbObjectKey     String?           @map("glb_object_key")
+  glbUrl           String?           @map("glb_url")
+  usdzUrl          String?           @map("usdz_url")
+  thumbnailUrl     String?           @map("thumbnail_url")
+  triangleCount    Int?              @map("triangle_count")
+  fileSize         Int?              @map("file_size")
+  /// Measured bounding box of the normalised GLB (metres), for scale sanity vs product dimensions.
+  boundsWidth      Float?            @map("bounds_width")
+  boundsDepth      Float?            @map("bounds_depth")
+  boundsHeight     Float?            @map("bounds_height")
+  version          Int               @default(1)
+  status           AssetStatus       @default(PENDING)
+  rejectionReason  String?           @map("rejection_reason")
+  isCurrent        Boolean           @default(false) @map("is_current")
+  processingMs     Int?              @map("processing_ms") // NFR-PERF-05 evidence
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, isCurrent])
+  @@index([status])
+  @@map("assets_3d")
+}
+
+// ───────────────────────────── Rooms & designs (ROOM / DSN) ─────────────────────────────
+
+enum RoomSource {
+  CONFIGURATOR_RECT
+  CONFIGURATOR_POLYGON
+  TEMPLATE
+  CAPTURE
+}
+
+enum CapabilityClass {
+  A
+  B
+  C
+}
+
+model Room {
+  id             String          @id @default(uuid(7))
+  userId         String?         @map("user_id") // null => platform template (FR-ROOM-05)
+  name           String
+  source         RoomSource
+  originClass    CapabilityClass @default(C) @map("origin_class")
+  isTemplate     Boolean         @default(false) @map("is_template")
+  templateKey    String?         @unique @map("template_key")
+  /// Closed floor polygon [[x,z],...] in metres, counter-clockwise, Y-up world (CON-07).
+  floorPolygon   Json            @map("floor_polygon")
+  ceilingHeight  Float           @map("ceiling_height")
+  /// Client-independent room document (scene-schema RoomDocument v1) — NFR-MNT-01.
+  document       Json
+  schemaVersion  Int             @default(1) @map("schema_version")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  deletedAt      DateTime?       @map("deleted_at")
+
+  user     User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  openings RoomOpening[]
+  designs  Design[]
+
+  @@index([userId])
+  @@index([isTemplate])
+  @@map("rooms")
+}
+
+enum OpeningType {
+  DOOR
+  WINDOW
+  OPENING
+}
+
+enum SwingDirection {
+  NONE
+  INWARD_LEFT
+  INWARD_RIGHT
+  OUTWARD_LEFT
+  OUTWARD_RIGHT
+}
+
+model RoomOpening {
+  id            String         @id @default(uuid(7))
+  roomId        String         @map("room_id")
+  wallIndex     Int            @map("wall_index")
+  type          OpeningType
+  width         Float
+  height        Float
+  sillHeight    Float          @default(0) @map("sill_height")
+  offset        Float // distance from wall start along the wall, metres
+  swing         SwingDirection @default(NONE) // feeds FR-DSN-26 door-swing check
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId])
+  @@map("room_openings")
+}
+
+model Design {
+  id            String    @id @default(uuid(7))
+  userId        String    @map("user_id")
+  roomId        String    @map("room_id")
+  name          String
+  /// scene-schema SceneDocument v1: placed items, floor/wall materials, lighting (NFR-MNT-01).
+  scene         Json
+  schemaVersion Int       @default(1) @map("schema_version")
+  version       Int       @default(1) // server-assigned monotonic (FR-DSN-11)
+  itemCount     Int       @default(0) @map("item_count")
+  thumbnailUrl  String?   @map("thumbnail_url")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room     Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([userId])
+  @@index([roomId])
+  @@map("designs")
+}
+
+// ───────────────────────────── Messaging (MSG) ─────────────────────────────
+
+enum InquiryStatus {
+  OPEN
+  CLOSED
+}
+
+model InquiryThread {
+  id            String        @id @default(uuid(7))
+  userId        String        @map("user_id")
+  vendorId      String        @map("vendor_id")
+  productId     String?       @map("product_id")
+  status        InquiryStatus @default(OPEN)
+  lastMessageAt DateTime      @default(now()) @map("last_message_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor   VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  product  Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  messages Message[]
+
+  @@index([userId, lastMessageAt])
+  @@index([vendorId, lastMessageAt])
+  @@map("inquiry_threads")
+}
+
+model Message {
+  id               String    @id @default(uuid(7))
+  threadId         String    @map("thread_id")
+  senderId         String    @map("sender_id")
+  body             String
+  attachedDesignId String?   @map("attached_design_id")
+  /// Snapshot of the design's product list at send time (prices may change later).
+  attachedSummary  Json?     @map("attached_summary")
+  sentAt           DateTime  @default(now()) @map("sent_at")
+  readAt           DateTime? @map("read_at")
+
+  thread         InquiryThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender         User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  attachedDesign Design?       @relation(fields: [attachedDesignId], references: [id], onDelete: SetNull)
+
+  @@index([threadId, sentAt])
+  @@map("messages")
+}
+
+// ───────────────────────────── Interaction log (REC) ─────────────────────────────
+
+enum InteractionType {
+  VIEW
+  SEARCH
+  FAVOURITE
+  FOLLOW
+  PLACE
+  INQUIRY
+  AI_ACCEPT
+  REVIEW
+  VISUAL_SEARCH
+}
+
+/// FR-REC-06: behaviour log + review-eligibility basis (CON-14). Never stores images.
+model InteractionEvent {
+  id        String          @id @default(uuid(7))
+  userId    String?         @map("user_id")
+  productId String?         @map("product_id")
+  type      InteractionType
+  metadata  Json?
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  user    User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([userId, type, createdAt])
+  @@index([productId, type])
+  @@map("interaction_events")
+}
+
+// ───────────────────────────── Security audit ─────────────────────────────
+
+/// NFR-SEC-09: cross-tenant access attempts.
+model TenantAccessLog {
+  id             String   @id @default(uuid(7))
+  actorUserId    String?  @map("actor_user_id")
+  actorVendorId  String?  @map("actor_vendor_id")
+  resourceType   String   @map("resource_type")
+  resourceId     String   @map("resource_id")
+  ownerVendorId  String?  @map("owner_vendor_id")
+  method         String
+  path           String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([actorUserId, createdAt])
+  @@map("tenant_access_logs")
+}

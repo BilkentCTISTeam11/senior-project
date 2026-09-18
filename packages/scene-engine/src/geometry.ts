@@ -1,0 +1,206 @@
+/**
+ * Floor-plane geometry helpers. Everything is in metres on the XZ plane (CON-07);
+ * `y` is height. Footprints are oriented rectangles (OBB) — good enough for furniture.
+ */
+import { type PlacedItem, type Vec2 } from '@keyif/scene-schema';
+import { pointInPolygon, segmentsIntersect, wallsOf } from './polygon';
+
+export interface Footprint {
+  /** Centre on the floor plane. */
+  cx: number;
+  cz: number;
+  /** Full extents along the item's local X (width) and local Z (depth). */
+  width: number;
+  depth: number;
+  /** Rotation about +Y in radians. */
+  rotationY: number;
+}
+
+/** WALL rotationY is unused; the wall's inward normal determines its visible angle. */
+export function placedItemRotationY(
+  item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex'>,
+  polygon: readonly Vec2[],
+): number {
+  if (item.anchor !== 'WALL') return item.rotationY;
+  const wall = item.wallIndex === undefined ? undefined : wallsOf(polygon)[item.wallIndex];
+  return wall ? Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]) : 0;
+}
+
+/** The four corners of an oriented rectangle, counter-clockwise in (x, z). */
+export function footprintCorners(f: Footprint): Vec2[] {
+  const hw = f.width / 2;
+  const hd = f.depth / 2;
+  const c = Math.cos(f.rotationY);
+  const s = Math.sin(f.rotationY);
+  const local: Vec2[] = [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw, hd],
+    [-hw, hd],
+  ];
+  return local.map(([x, z]) => [f.cx + x * c + z * s, f.cz + -x * s + z * c] as Vec2);
+}
+
+/** Axis-aligned bounds of a set of points. */
+export function aabbOf(points: readonly Vec2[]): {
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+} {
+  let minX = Infinity,
+    minZ = Infinity,
+    maxX = -Infinity,
+    maxZ = -Infinity;
+  for (const [x, z] of points) {
+    if (x < minX) minX = x;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (z > maxZ) maxZ = z;
+  }
+  return { minX, minZ, maxX, maxZ };
+}
+
+/** Separating-axis test for two convex polygons (both CCW or CW, any). */
+export function convexPolygonsOverlap(
+  a: readonly Vec2[],
+  b: readonly Vec2[],
+  tolerance = 1e-4,
+): boolean {
+  const axes: Vec2[] = [];
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const [x1, z1] = poly[i]!;
+      const [x2, z2] = poly[(i + 1) % poly.length]!;
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 1e-9) continue;
+      axes.push([-(z2 - z1) / len, (x2 - x1) / len]);
+    }
+  }
+  for (const [ax, az] of axes) {
+    let aMin = Infinity,
+      aMax = -Infinity,
+      bMin = Infinity,
+      bMax = -Infinity;
+    for (const [x, z] of a) {
+      const p = x * ax + z * az;
+      if (p < aMin) aMin = p;
+      if (p > aMax) aMax = p;
+    }
+    for (const [x, z] of b) {
+      const p = x * ax + z * az;
+      if (p < bMin) bMin = p;
+      if (p > bMax) bMax = p;
+    }
+    if (aMax < bMin + tolerance || bMax < aMin + tolerance) return false;
+  }
+  return true;
+}
+
+/** True when every corner of the footprint is inside (or on) the room polygon and no edge crosses a wall. */
+export function footprintInsidePolygon(
+  corners: readonly Vec2[],
+  polygon: readonly Vec2[],
+): boolean {
+  for (const c of corners) if (!pointInPolygon(c, polygon)) return false;
+  // Corners inside but an edge could still cut across a concave notch.
+  const n = polygon.length;
+  for (let i = 0; i < corners.length; i++) {
+    const a = corners[i]!;
+    const b = corners[(i + 1) % corners.length]!;
+    for (let j = 0; j < n; j++) {
+      const p = polygon[j]!;
+      const q = polygon[(j + 1) % n]!;
+      if (properIntersection(a, b, p, q)) return false;
+    }
+  }
+  return true;
+}
+
+/** Strict crossing (shared endpoints / collinear touching do not count). */
+function properIntersection(a1: Vec2, a2: Vec2, b1: Vec2, b2: Vec2): boolean {
+  const o = (p: Vec2, q: Vec2, r: Vec2) =>
+    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = o(b1, b2, a1);
+  const d2 = o(b1, b2, a2);
+  const d3 = o(a1, a2, b1);
+  const d4 = o(a1, a2, b2);
+  const eps = 1e-7;
+  return (
+    ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
+    ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps))
+  );
+}
+
+/** Distance from a point to a segment. */
+export function distancePointToSegment(p: Vec2, a: Vec2, b: Vec2): number {
+  const abx = b[0] - a[0];
+  const abz = b[1] - a[1];
+  const len2 = abx * abx + abz * abz;
+  let t = len2 === 0 ? 0 : ((p[0] - a[0]) * abx + (p[1] - a[1]) * abz) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - (a[0] + t * abx), p[1] - (a[1] + t * abz));
+}
+
+/** Minimum distance between two convex polygons (0 when they overlap). */
+export function polygonDistance(a: readonly Vec2[], b: readonly Vec2[]): number {
+  if (convexPolygonsOverlap(a, b)) return 0;
+  let best = Infinity;
+  for (const [p, q] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    for (const pt of p) {
+      for (let i = 0; i < q.length; i++) {
+        best = Math.min(best, distancePointToSegment(pt, q[i]!, q[(i + 1) % q.length]!));
+      }
+    }
+  }
+  return best;
+}
+
+/** Clearance from a footprint to each wall (FR-DSN-19); index = wall index. */
+export function clearanceToWalls(corners: readonly Vec2[], polygon: readonly Vec2[]): number[] {
+  return wallsOf(polygon).map((w) =>
+    Math.min(...corners.map((c) => distancePointToSegment(c, w.start, w.end))),
+  );
+}
+
+/** Floor arc swept by a door (FR-DSN-26 door-swing block): a quarter disc approximated by a polygon. */
+export function doorSwingPolygon(
+  polygon: readonly Vec2[],
+  opening: { wallIndex: number; offset: number; width: number; swing: string },
+  segments = 8,
+): Vec2[] | null {
+  if (opening.swing === 'NONE') return null;
+  const wall = wallsOf(polygon)[opening.wallIndex];
+  if (!wall) return null;
+  const inward = opening.swing.startsWith('INWARD');
+  if (!inward) return null; // outward swings sweep outside the room and cannot block anything inside.
+  const hingeAtEnd = opening.swing.endsWith('RIGHT');
+  const hinge: Vec2 = hingeAtEnd
+    ? [
+        wall.start[0] + wall.dir[0] * (opening.offset + opening.width),
+        wall.start[1] + wall.dir[1] * (opening.offset + opening.width),
+      ]
+    : [wall.start[0] + wall.dir[0] * opening.offset, wall.start[1] + wall.dir[1] * opening.offset];
+  // Sweep from the closed position (along the wall, towards the other jamb) to fully open (inward normal).
+  const closedDir: Vec2 = hingeAtEnd ? [-wall.dir[0], -wall.dir[1]] : [wall.dir[0], wall.dir[1]];
+  const openDir: Vec2 = [wall.inwardNormal[0], wall.inwardNormal[1]];
+  const pts: Vec2[] = [hinge];
+  for (let i = 0; i <= segments; i++) {
+    const t = (i / segments) * (Math.PI / 2);
+    const dx = closedDir[0] * Math.cos(t) + openDir[0] * Math.sin(t);
+    const dz = closedDir[1] * Math.cos(t) + openDir[1] * Math.sin(t);
+    pts.push([hinge[0] + dx * opening.width, hinge[1] + dz * opening.width]);
+  }
+  return pts;
+}
+
+/** Convenience: does any polygon edge intersect the segment? */
+export function segmentCrossesPolygon(a: Vec2, b: Vec2, polygon: readonly Vec2[]): boolean {
+  const n = polygon.length;
+  for (let i = 0; i < n; i++)
+    if (segmentsIntersect(a, b, polygon[i]!, polygon[(i + 1) % n]!)) return true;
+  return false;
+}

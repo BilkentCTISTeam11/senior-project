@@ -1,0 +1,163 @@
+import { type Vec2 } from '@keyif/scene-schema';
+
+export type PolygonIssue =
+  | { code: 'TOO_FEW_VERTICES'; message: string }
+  | { code: 'DEGENERATE_EDGE'; message: string; edgeIndex: number }
+  | { code: 'SELF_INTERSECTING'; message: string; edgeA: number; edgeB: number }
+  | { code: 'ZERO_AREA'; message: string };
+
+const EPS = 1e-6;
+
+/** Signed area via the shoelace formula; positive = counter-clockwise on the XZ plane viewed from +Y. */
+export function signedArea(polygon: readonly Vec2[]): number {
+  let sum = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    const [x1, z1] = polygon[i]!;
+    const [x2, z2] = polygon[(i + 1) % polygon.length]!;
+    sum += x1 * z2 - x2 * z1;
+  }
+  return sum / 2;
+}
+
+export function polygonArea(polygon: readonly Vec2[]): number {
+  return Math.abs(signedArea(polygon));
+}
+
+export function isCounterClockwise(polygon: readonly Vec2[]): boolean {
+  return signedArea(polygon) > 0;
+}
+
+/** Returns a CCW copy; the contract requires CCW so callers can rely on outward normals. */
+export function ensureCounterClockwise(polygon: readonly Vec2[]): Vec2[] {
+  const copy = polygon.map(([x, z]) => [x, z] as Vec2);
+  return isCounterClockwise(copy) ? copy : copy.reverse();
+}
+
+function orient(a: Vec2, b: Vec2, c: Vec2): number {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+function onSegment(a: Vec2, b: Vec2, p: Vec2): boolean {
+  return (
+    Math.min(a[0], b[0]) - EPS <= p[0] &&
+    p[0] <= Math.max(a[0], b[0]) + EPS &&
+    Math.min(a[1], b[1]) - EPS <= p[1] &&
+    p[1] <= Math.max(a[1], b[1]) + EPS
+  );
+}
+
+/** Proper or touching intersection of segments (a1,a2) and (b1,b2). */
+export function segmentsIntersect(a1: Vec2, a2: Vec2, b1: Vec2, b2: Vec2): boolean {
+  const d1 = orient(b1, b2, a1);
+  const d2 = orient(b1, b2, a2);
+  const d3 = orient(a1, a2, b1);
+  const d4 = orient(a1, a2, b2);
+  if (
+    ((d1 > EPS && d2 < -EPS) || (d1 < -EPS && d2 > EPS)) &&
+    ((d3 > EPS && d4 < -EPS) || (d3 < -EPS && d4 > EPS))
+  ) {
+    return true;
+  }
+  if (Math.abs(d1) <= EPS && onSegment(b1, b2, a1)) return true;
+  if (Math.abs(d2) <= EPS && onSegment(b1, b2, a2)) return true;
+  if (Math.abs(d3) <= EPS && onSegment(a1, a2, b1)) return true;
+  if (Math.abs(d4) <= EPS && onSegment(a1, a2, b2)) return true;
+  return false;
+}
+
+/**
+ * FR-ROOM-02: a floor polygon must be closed, simple (no self-intersections) and
+ * have positive area. Adjacent edges are allowed to touch at their shared vertex.
+ */
+export function validatePolygon(polygon: readonly Vec2[]): PolygonIssue[] {
+  const issues: PolygonIssue[] = [];
+  const n = polygon.length;
+  if (n < 3) {
+    issues.push({ code: 'TOO_FEW_VERTICES', message: 'A room needs at least three corners.' });
+    return issues;
+  }
+  for (let i = 0; i < n; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % n]!;
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3) {
+      issues.push({
+        code: 'DEGENERATE_EDGE',
+        message: 'Two corners are on top of each other.',
+        edgeIndex: i,
+      });
+    }
+  }
+  if (issues.length > 0) return issues;
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      // Skip adjacent edges (they share a vertex by construction).
+      if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+      if (
+        segmentsIntersect(polygon[i]!, polygon[(i + 1) % n]!, polygon[j]!, polygon[(j + 1) % n]!)
+      ) {
+        issues.push({
+          code: 'SELF_INTERSECTING',
+          message: 'Walls cross each other.',
+          edgeA: i,
+          edgeB: j,
+        });
+      }
+    }
+  }
+  if (issues.length === 0 && polygonArea(polygon) < 0.01) {
+    issues.push({ code: 'ZERO_AREA', message: 'The room has no floor area.' });
+  }
+  return issues;
+}
+
+/** Ray-casting point-in-polygon; points on the boundary count as inside. */
+export function pointInPolygon(point: Vec2, polygon: readonly Vec2[]): boolean {
+  const [px, pz] = point;
+  let inside = false;
+  const n = polygon.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const [xi, zi] = polygon[i]!;
+    const [xj, zj] = polygon[j]!;
+    // boundary check
+    if (
+      Math.abs(orient(polygon[j]!, polygon[i]!, point)) <= EPS &&
+      onSegment(polygon[j]!, polygon[i]!, point)
+    ) {
+      return true;
+    }
+    const intersects = zi > pz !== zj > pz && px < ((xj - xi) * (pz - zi)) / (zj - zi) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+export interface WallSegment {
+  index: number;
+  start: Vec2;
+  end: Vec2;
+  length: number;
+  /** Unit direction along the wall (start → end). */
+  dir: Vec2;
+  /** Unit normal pointing INTO the room (valid for CCW polygons). */
+  inwardNormal: Vec2;
+}
+
+export function wallsOf(polygon: readonly Vec2[]): WallSegment[] {
+  const n = polygon.length;
+  const walls: WallSegment[] = [];
+  for (let i = 0; i < n; i++) {
+    const start = polygon[i]!;
+    const end = polygon[(i + 1) % n]!;
+    const dx = end[0] - start[0];
+    const dz = end[1] - start[1];
+    const length = Math.hypot(dx, dz);
+    const dir: Vec2 = [dx / length, dz / length];
+    // The contract fixes orientation as "positive signed area in (x, z)". For that
+    // winding the interior lies to the LEFT of each edge, i.e. rotate the
+    // direction (dx, dz) by +90°: (−dz, dx).
+    const inwardNormal: Vec2 = [-dir[1], dir[0]];
+    walls.push({ index: i, start, end, length, dir, inwardNormal });
+  }
+  return walls;
+}

@@ -1,0 +1,87 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { type AuthUser } from '../auth/auth.types';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { VendorId } from '../common/decorators/vendor-id.decorator';
+import { Role } from '../generated/prisma/client';
+import { VendorScoped } from '../tenancy/tenant.guard';
+import { MessagingService } from './messaging.service';
+
+class OpenThreadDto {
+  @ApiPropertyOptional({ description: 'Product the question is about (FR-MSG-01)' }) @IsOptional() @IsUUID() productId?: string;
+  @ApiPropertyOptional({ description: 'Vendor, when not about one product (e.g. from a design cost summary)' }) @IsOptional() @IsUUID() vendorId?: string;
+  @ApiProperty({ minLength: 1, maxLength: 4000 }) @IsString() @Length(1, 4000) body!: string;
+  @ApiPropertyOptional({ description: 'Attach a saved design snapshot (FR-MSG-04)' }) @IsOptional() @IsUUID() designId?: string;
+}
+
+class ReplyDto {
+  @ApiProperty({ minLength: 1, maxLength: 4000 }) @IsString() @Length(1, 4000) body!: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() designId?: string;
+}
+
+/** End-user side (FR-MSG-01/02/04/05). */
+@ApiTags('messaging')
+@ApiBearerAuth()
+@Roles(Role.END_USER, Role.VENDOR_USER, Role.ADMIN)
+@Controller('inquiries')
+export class InquiriesController {
+  constructor(private readonly messaging: MessagingService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'My inquiry threads with unread counts' })
+  list(@CurrentUser() user: AuthUser) {
+    return this.messaging.listForUser(user.id);
+  }
+
+  @Get('unread-count')
+  @ApiOperation({ summary: 'Unread messages addressed to me (badge)' })
+  async unread(@CurrentUser() user: AuthUser) {
+    return { unread: await this.messaging.unreadCount(user) };
+  }
+
+  @Post()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Open a thread about a product (or vendor), optionally attaching a design' })
+  open(@CurrentUser() user: AuthUser, @Body() dto: OpenThreadDto) {
+    return this.messaging.openThread(user, dto);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Thread with messages (both parties)' })
+  detail(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.messaging.threadDetail(user, id);
+  }
+
+  @Post(':id/messages')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Reply (both parties)' })
+  reply(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReplyDto) {
+    return this.messaging.reply(user, id, dto);
+  }
+
+  @Post(':id/read')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Mark the other party’s messages as read' })
+  read(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.messaging.markRead(user, id);
+  }
+}
+
+/** Vendor inbox (FR-VND-12) — the phone-friendly reply path in the First Increment demo. */
+@ApiTags('vendor')
+@ApiBearerAuth()
+@Roles(Role.VENDOR_USER)
+@VendorScoped({ approvedOnly: true })
+@Controller('vendor/inquiries')
+export class VendorInquiriesController {
+  constructor(private readonly messaging: MessagingService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Threads addressed to my store, newest first' })
+  list(@VendorId() vendorId: string, @CurrentUser() user: AuthUser) {
+    return this.messaging.listForVendor(vendorId, user.id);
+  }
+}

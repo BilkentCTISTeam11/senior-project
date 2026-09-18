@@ -1,0 +1,116 @@
+import {
+  CreateBucketCommand,
+  DeleteObjectCommand,
+  HeadBucketCommand,
+  HeadObjectCommand,
+  PutBucketCorsCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import { AppConfigService } from '../config/app-config.service';
+
+/**
+ * S3-compatible object storage (Cloudflare R2 in production, RustFS locally).
+ * Keys are namespaced per resource: products/<productId>/images/<id>.jpg, products/<productId>/assets/<id>.glb …
+ * NFR-SEC-04: files are stored outside the executable path and validated by content before upload.
+ */
+@Injectable()
+export class StorageService implements OnModuleInit {
+  private readonly log = new Logger(StorageService.name);
+  readonly client: S3Client;
+  readonly bucket: string;
+  private readonly publicUrl: string;
+  private readonly corsOrigins: string[];
+
+  constructor(config: AppConfigService) {
+    const s3 = config.s3;
+    this.corsOrigins = config.corsOrigins;
+    this.bucket = s3.bucket;
+    this.publicUrl = s3.publicUrl.replace(/\/$/, '');
+    this.client = new S3Client({
+      endpoint: s3.endpoint,
+      region: s3.region,
+      forcePathStyle: s3.forcePathStyle,
+      credentials: { accessKeyId: s3.accessKeyId, secretAccessKey: s3.secretAccessKey },
+    });
+  }
+
+  async onModuleInit(): Promise<void> {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+    } catch {
+      try {
+        await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }));
+        this.log.log(`created bucket ${this.bucket}`);
+      } catch (err) {
+        this.log.warn({ err }, `bucket ${this.bucket} not reachable; uploads will fail until storage is up`);
+        return;
+      }
+    }
+    // The editor fetches GLBs with XHR (three.js loaders), which needs CORS on the bucket —
+    // <img> tags do not, which is why photos work without it. Applied on every boot so R2
+    // and the local store stay in sync with CORS_ORIGINS.
+    try {
+      await this.client.send(
+        new PutBucketCorsCommand({
+          Bucket: this.bucket,
+          CORSConfiguration: {
+            CORSRules: [
+              {
+                AllowedOrigins: this.corsOrigins,
+                AllowedMethods: ['GET', 'HEAD'],
+                AllowedHeaders: ['*'],
+                ExposeHeaders: ['ETag', 'Content-Length'],
+                MaxAgeSeconds: 86400,
+              },
+            ],
+          },
+        }),
+      );
+    } catch (err) {
+      this.log.warn({ err }, 'could not apply bucket CORS; 3D assets may fail to load in the browser');
+    }
+  }
+
+  publicUrlFor(key: string): string {
+    return `${this.publicUrl}/${key}`;
+  }
+
+  newKey(prefix: string, ext: string): string {
+    return `${prefix}/${Date.now().toString(36)}-${randomBytes(6).toString('hex')}.${ext.replace(/^\./, '')}`;
+  }
+
+  async put(key: string, body: Buffer | Uint8Array, contentType: string, cacheControl = 'public, max-age=31536000, immutable'): Promise<string> {
+    await this.client.send(
+      new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType, CacheControl: cacheControl }),
+    );
+    return this.publicUrlFor(key);
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key })).catch((err) => {
+      this.log.warn({ err, key }, 'delete failed');
+    });
+  }
+
+  async exists(key: string): Promise<boolean> {
+    try {
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Presigned PUT for large uploads (3D assets) so bytes never transit the API process. */
+  async presignPut(key: string, contentType: string, expiresInSeconds = 900): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType }),
+      { expiresIn: expiresInSeconds },
+    );
+  }
+}

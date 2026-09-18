@@ -1,0 +1,89 @@
+import { useQuery } from '@tanstack/react-query';
+import { type FormEvent, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate, useSearchParams } from 'react-router';
+import { api, isApiError } from '../../api/client';
+import { useProduct } from '../../catalog/catalog.api';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { TextArea } from '../../components/ui/Field';
+import { useOpenThread } from '../../messaging/messaging.api';
+
+/**
+ * Compose the first message: from a product page (?product=slug) or from a design's cost
+ * summary (?design=id → one thread per vendor in the design, each with the snapshot attached).
+ */
+export function NewMessagePage() {
+  const { t } = useTranslation();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const productSlug = params.get('product') ?? undefined;
+  const designId = params.get('design') ?? undefined;
+  const product = useProduct(productSlug);
+  const design = useQuery({
+    queryKey: ['design', designId],
+    queryFn: () => api<{ id: string; name: string; cost: { vendors: { vendorId: string; companyName: string; itemCount: number; subtotal: number }[]; currency: string } }>(`/designs/${designId}`),
+    enabled: Boolean(designId),
+  });
+  const open = useOpenThread();
+  const [body, setBody] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      if (product.data) {
+        const res = await open.mutateAsync({ productId: product.data.id, body, designId });
+        navigate(`/messages/${res.thread.id}`, { replace: true });
+      } else if (design.data) {
+        // One thread per vendor so each store receives only the question relevant to it.
+        let first: string | null = null;
+        for (const v of design.data.cost.vendors) {
+          const res = await open.mutateAsync({ vendorId: v.vendorId, body, designId });
+          first ??= res.thread.id;
+        }
+        navigate(first ? `/messages/${first}` : '/messages', { replace: true });
+      }
+    } catch (err) {
+      setError(isApiError(err) ? err.message : t('common.error'));
+    }
+  };
+
+  const target = product.data ? product.data.vendor.companyName : design.data ? design.data.cost.vendors.map((v) => v.companyName).join(', ') : '';
+
+  return (
+    <form onSubmit={submit} className="mx-auto max-w-lg space-y-4">
+      <PageHeader title={t('messages.newTitle')} back />
+      {product.data && (
+        <Card className="flex items-center gap-3 p-3">
+          <div className="size-12 shrink-0 overflow-hidden rounded-lg bg-ink-100">{product.data.images[0] && <img src={product.data.images[0].url} alt="" className="size-full object-cover" />}</div>
+          <div className="min-w-0">
+            <p className="truncate font-medium">{product.data.name}</p>
+            <p className="text-sm text-ink-500">{product.data.vendor.companyName}</p>
+          </div>
+        </Card>
+      )}
+      {design.data && (
+        <Card className="p-3 text-sm">
+          <p className="font-medium">{t('messages.aboutDesign', { name: design.data.name })}</p>
+          <ul className="mt-1 text-ink-700">
+            {design.data.cost.vendors.map((v) => (
+              <li key={v.vendorId}>{v.companyName} · {t('vendorPublic.listings', { count: v.itemCount })}</li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-ink-500">{t('messages.designAttachedNote')}</p>
+        </Card>
+      )}
+      {design.data && design.data.cost.vendors.length === 0 && <Alert tone="warning">{t('editor.costEmpty')}</Alert>}
+      {error && <Alert tone="danger">{error}</Alert>}
+      <TextArea label={t('messages.to', { name: target })} value={body} onChange={(e) => setBody(e.target.value)} required minLength={1} maxLength={4000} placeholder={t('messages.placeholder')} />
+      <Button type="submit" block loading={open.isPending} disabled={!body.trim() || (!product.data && !(design.data && design.data.cost.vendors.length > 0))}>
+        {t('messages.send')}
+      </Button>
+      <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
+    </form>
+  );
+}

@@ -1,0 +1,96 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+async function freshUser(page: Page, prefix: string) {
+  const email = `${prefix}-${stamp()}@test.local`;
+  const response = await page.request.post('/api/v1/auth/register', {
+    data: { name: 'E2E Oda Kullanıcısı', email, password: 'password123', privacyConsent: true },
+  });
+  expect(response.ok()).toBeTruthy();
+  const { accessToken } = (await response.json()) as { accessToken: string };
+  await page.goto('/');
+  await page.evaluate((token) => {
+    localStorage.setItem(
+      'keyif.auth',
+      JSON.stringify({ state: { accessToken: token }, version: 0 }),
+    );
+    sessionStorage.removeItem('keyif.rooms.onboardingDismissed');
+  }, accessToken);
+  return { email, accessToken };
+}
+
+async function completeOnboarding(page: Page) {
+  await page.goto('/rooms');
+  await expect(page.getByRole('heading', { name: 'Odalarını oluşturmaya başla' })).toBeVisible();
+  await expect(page.getByText(/LiDAR'lı iPhone/)).toBeVisible();
+  await expect(page.getByText(/Oda taraması/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Başla' }).click();
+  await expect(page).toHaveURL('/rooms/new');
+  await expect(page.getByRole('heading', { name: 'Odanı oluşturmanın iki yolu' })).toBeVisible();
+}
+
+test.describe('room creation and My Rooms', () => {
+  test('onboarding appears once and quick mode creates a 320 × 360 cm room with a design', async ({
+    page,
+  }) => {
+    await freshUser(page, 'e2e-room-quick');
+    await completeOnboarding(page);
+    await page.getByRole('link', { name: /Oda düzenleyici/ }).click();
+    await expect(page).toHaveURL('/rooms/new/configurator');
+    await page.getByLabel('Oda adı').fill('E2E Hızlı Oda');
+    await page.getByLabel('Genişlik (cm)').fill('320');
+    await page.getByLabel('Derinlik (cm)').fill('360');
+    await page.getByRole('button', { name: 'Kaydet ve düzenleyiciyi aç' }).click();
+    await expect(page).toHaveURL(/\/editor\/[0-9a-f-]+$/);
+
+    await page.goto('/rooms');
+    await expect(page.getByRole('heading', { name: 'Odalarını oluşturmaya başla' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'E2E Hızlı Oda' })).toBeVisible();
+    await expect(page.getByText('E2E Hızlı Oda', { exact: true })).toHaveCount(2);
+    await expect(page.getByRole('link', { name: 'Düzenleyicide aç' })).toBeVisible();
+  });
+
+  test('a second fresh user creates a room from a template', async ({ page }) => {
+    await freshUser(page, 'e2e-room-template');
+    await completeOnboarding(page);
+    await page.getByRole('link', { name: /Hazır şablon/ }).click();
+    await expect(page).toHaveURL('/rooms/new/templates');
+    const template = page
+      .locator('main button')
+      .filter({ has: page.locator('h2') })
+      .first();
+    await expect(template).toBeVisible();
+    await template.click();
+    await page.getByLabel('Oda adı').fill('E2E Şablon Oda');
+    await page.getByRole('button', { name: 'Şablonu kullan' }).click();
+    await expect(page).toHaveURL(/\/editor\/[0-9a-f-]+$/);
+  });
+
+  test('freeform closes a four-corner room and a second room redirects to the quota plan prompt', async ({
+    page,
+  }) => {
+    await freshUser(page, 'e2e-room-freeform');
+    await completeOnboarding(page);
+    await page.getByRole('link', { name: /Oda düzenleyici/ }).click();
+    await page.getByRole('tab', { name: 'Serbest çizim' }).click();
+    await page.getByLabel('Oda adı').fill('E2E Serbest Oda');
+    const grid = page.getByTestId('freeform-grid');
+    await grid.click({ position: { x: 60, y: 60 } });
+    await grid.click({ position: { x: 260, y: 60 } });
+    await grid.click({ position: { x: 260, y: 220 } });
+    await grid.click({ position: { x: 60, y: 220 } });
+    await grid.click({ position: { x: 60, y: 60 } });
+    await expect(page.getByText(/Alan: .* m²/)).toBeVisible();
+    await page.getByRole('button', { name: 'Kaydet ve düzenleyiciyi aç' }).click();
+    await expect(page).toHaveURL(/\/editor\/[0-9a-f-]+$/);
+
+    await page.goto('/rooms/new/configurator');
+    await page.getByLabel('Oda adı').fill('Kota Aşan Oda');
+    await page.getByRole('button', { name: 'Kaydet ve düzenleyiciyi aç' }).click();
+    await expect(page).toHaveURL('/plans');
+    await expect(
+      page.getByRole('heading', { name: 'Ücretsiz planın sınırına ulaştın' }),
+    ).toBeVisible();
+  });
+});

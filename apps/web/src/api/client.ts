@@ -1,0 +1,141 @@
+/**
+ * Thin fetch wrapper for the versioned REST API (NFR-MNT-07: one shared contract).
+ * - Attaches the bearer token from the auth store.
+ * - On 401 TOKEN_INVALID, refreshes once via the httpOnly cookie and retries.
+ * - Normalises errors into ApiError { statusCode, code, message, details }.
+ */
+import { useAuthStore } from '../auth/auth.store';
+
+export const API_BASE = '/api/v1';
+
+export interface ApiErrorBody {
+  statusCode: number;
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+export class ApiError extends Error {
+  readonly statusCode: number;
+  readonly code: string;
+  readonly details?: unknown;
+  constructor(body: ApiErrorBody) {
+    super(body.message);
+    this.name = 'ApiError';
+    this.statusCode = body.statusCode;
+    this.code = body.code;
+    this.details = body.details;
+  }
+}
+
+export interface TokenPair {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function tryRefresh(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/auth/refresh`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        });
+        if (!res.ok) {
+          useAuthStore.getState().clear();
+          return false;
+        }
+        const pair = (await res.json()) as TokenPair;
+        useAuthStore.getState().setTokens(pair);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+export interface RequestOptions extends Omit<RequestInit, 'body'> {
+  body?: unknown;
+  /** Skip the bearer header (login/register). */
+  anonymous?: boolean;
+}
+
+export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { body, anonymous, headers, ...rest } = options;
+  const run = async (): Promise<Response> => {
+    const token = anonymous ? null : useAuthStore.getState().accessToken;
+    return fetch(`${API_BASE}${path}`, {
+      ...rest,
+      credentials: 'include',
+      headers: {
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(headers as Record<string, string> | undefined),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  };
+
+  let res = await run();
+  if (res.status === 401 && !anonymous) {
+    const refreshed = await tryRefresh();
+    if (refreshed) res = await run();
+  }
+
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  const data: unknown = text ? JSON.parse(text) : undefined;
+  if (!res.ok) {
+    const b = (data ?? {}) as Partial<ApiErrorBody>;
+    throw new ApiError({
+      statusCode: b.statusCode ?? res.status,
+      code: b.code ?? 'ERROR',
+      message: b.message ?? res.statusText,
+      details: b.details,
+    });
+  }
+  return data as T;
+}
+
+/** Multipart counterpart to api(); the browser owns the content-type boundary. */
+export async function apiUpload<T = unknown>(path: string, formData: FormData): Promise<T> {
+  const run = (): Promise<Response> => {
+    const token = useAuthStore.getState().accessToken;
+    return fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: token ? { authorization: `Bearer ${token}` } : undefined,
+      body: formData,
+    });
+  };
+
+  let res = await run();
+  if (res.status === 401) {
+    const refreshed = await tryRefresh();
+    if (refreshed) res = await run();
+  }
+
+  const text = await res.text();
+  const data: unknown = text ? JSON.parse(text) : undefined;
+  if (!res.ok) {
+    const b = (data ?? {}) as Partial<ApiErrorBody>;
+    throw new ApiError({
+      statusCode: b.statusCode ?? res.status,
+      code: b.code ?? 'ERROR',
+      message: b.message ?? res.statusText,
+      details: b.details,
+    });
+  }
+  return data as T;
+}
+
+export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;

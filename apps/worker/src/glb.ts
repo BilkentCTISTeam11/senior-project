@@ -1,0 +1,257 @@
+/**
+ * GLB inspection, normalisation and CON-06 validation with glTF-Transform.
+ * Pure functions over buffers so they are unit-testable without storage or a database.
+ */
+import { Document, NodeIO, Primitive } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { dedup, flatten, prune, resample } from '@gltf-transform/functions';
+import sharp from 'sharp';
+import { type AssetBudget } from '@keyif/jobs';
+
+export interface Bounds {
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
+export interface GlbReport {
+  triangleCount: number;
+  meshCount: number;
+  textureCount: number;
+  maxTextureSize: number;
+  bounds: Bounds;
+  /** Bounding box extents in metres: x = width, y = height, z = depth. */
+  size: { width: number; height: number; depth: number };
+}
+
+export interface ValidationIssue {
+  code:
+    | 'TRIANGLES_OVER_BUDGET'
+    | 'FILE_OVER_BUDGET'
+    | 'TEXTURE_OVER_BUDGET'
+    | 'NO_GEOMETRY'
+    | 'SCALE_MISMATCH'
+    | 'NOT_ON_FLOOR';
+  message: string;
+}
+
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+
+export async function readGlb(buffer: Buffer): Promise<Document> {
+  return io.readBinary(new Uint8Array(buffer));
+}
+
+export async function writeGlb(doc: Document): Promise<Buffer> {
+  return Buffer.from(await io.writeBinary(doc));
+}
+
+function primitiveTriangles(prim: Primitive): number {
+  const indices = prim.getIndices();
+  const count = indices ? indices.getCount() : (prim.getAttribute('POSITION')?.getCount() ?? 0);
+  switch (prim.getMode()) {
+    case Primitive.Mode.TRIANGLES:
+      return Math.floor(count / 3);
+    case Primitive.Mode.TRIANGLE_STRIP:
+    case Primitive.Mode.TRIANGLE_FAN:
+      return Math.max(0, count - 2);
+    default:
+      return 0;
+  }
+}
+
+/** World-space AABB by walking the scene graph (respects node transforms). */
+export function computeBounds(doc: Document): Bounds {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
+  if (!scene) return { min: [0, 0, 0], max: [0, 0, 0] };
+  scene.traverse((node) => {
+    const mesh = node.getMesh();
+    if (!mesh) return;
+    const m = node.getWorldMatrix();
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION');
+      if (!pos) continue;
+      const v: number[] = [0, 0, 0];
+      for (let i = 0; i < pos.getCount(); i++) {
+        pos.getElement(i, v);
+        const x = v[0]!, y = v[1]!, z = v[2]!;
+        const wx = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
+        const wy = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
+        const wz = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
+        if (wx < min[0]) min[0] = wx;
+        if (wy < min[1]) min[1] = wy;
+        if (wz < min[2]) min[2] = wz;
+        if (wx > max[0]) max[0] = wx;
+        if (wy > max[1]) max[1] = wy;
+        if (wz > max[2]) max[2] = wz;
+      }
+    }
+  });
+  if (!Number.isFinite(min[0])) return { min: [0, 0, 0], max: [0, 0, 0] };
+  return { min, max };
+}
+
+export async function inspectGlb(doc: Document): Promise<GlbReport> {
+  let triangleCount = 0;
+  const meshes = doc.getRoot().listMeshes();
+  for (const mesh of meshes) for (const prim of mesh.listPrimitives()) triangleCount += primitiveTriangles(prim);
+
+  let maxTextureSize = 0;
+  const textures = doc.getRoot().listTextures();
+  for (const tex of textures) {
+    const img = tex.getImage();
+    if (!img) continue;
+    try {
+      const meta = await sharp(Buffer.from(img)).metadata();
+      maxTextureSize = Math.max(maxTextureSize, meta.width ?? 0, meta.height ?? 0);
+    } catch {
+      // Unreadable texture: count it as over budget so the vendor gets a clear message.
+      maxTextureSize = Math.max(maxTextureSize, Number.POSITIVE_INFINITY);
+    }
+  }
+
+  const bounds = computeBounds(doc);
+  return {
+    triangleCount,
+    meshCount: meshes.length,
+    textureCount: textures.length,
+    maxTextureSize,
+    bounds,
+    size: {
+      width: bounds.max[0] - bounds.min[0],
+      height: bounds.max[1] - bounds.min[1],
+      depth: bounds.max[2] - bounds.min[2],
+    },
+  };
+}
+
+/**
+ * Normalise for the editor: flatten the node hierarchy, drop unused data, dedup
+ * accessors, then translate so the model is centred on X/Z and rests on y = 0.
+ * (Vendors never see coordinate systems — NFR-USE-02.)
+ */
+export async function normalizeGlb(doc: Document): Promise<Document> {
+  await doc.transform(flatten(), dedup(), resample(), prune());
+  const bounds = computeBounds(doc);
+  const cx = (bounds.min[0] + bounds.max[0]) / 2;
+  const cz = (bounds.min[2] + bounds.max[2]) / 2;
+  const dy = bounds.min[1];
+  if (Math.abs(cx) > 1e-6 || Math.abs(cz) > 1e-6 || Math.abs(dy) > 1e-6) {
+    const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
+    if (scene) {
+      const pivot = doc.createNode('keyif-origin');
+      for (const child of scene.listChildren()) {
+        scene.removeChild(child);
+        pivot.addChild(child);
+      }
+      pivot.setTranslation([-cx, -dy, -cz]);
+      scene.addChild(pivot);
+      await doc.transform(flatten());
+    }
+  }
+  return doc;
+}
+
+/**
+ * CON-06 + scale/origin sanity (FR-AST-02). `declared` = vendor-entered dimensions.
+ * A model may be rotated relative to the declared width/depth, so both orientations are accepted.
+ */
+export function validateGlb(
+  report: GlbReport,
+  fileSize: number,
+  budget: AssetBudget,
+  declared?: { width: number; depth: number; height: number },
+): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  if (report.triangleCount === 0) {
+    issues.push({ code: 'NO_GEOMETRY', message: 'The file contains no triangle geometry.' });
+    return issues;
+  }
+  if (report.triangleCount > budget.maxTriangles) {
+    issues.push({
+      code: 'TRIANGLES_OVER_BUDGET',
+      message: `Model has ${report.triangleCount.toLocaleString('en')} triangles; the limit is ${budget.maxTriangles.toLocaleString('en')}. Export with a lower detail preset.`,
+    });
+  }
+  if (fileSize > budget.maxFileBytes) {
+    issues.push({
+      code: 'FILE_OVER_BUDGET',
+      message: `File is ${(fileSize / 1048576).toFixed(1)} MB; the limit is ${(budget.maxFileBytes / 1048576).toFixed(0)} MB. Reduce texture size or mesh detail.`,
+    });
+  }
+  if (report.maxTextureSize > budget.maxTexturePx) {
+    issues.push({
+      code: 'TEXTURE_OVER_BUDGET',
+      message: `A texture is larger than ${budget.maxTexturePx}×${budget.maxTexturePx} px. Export textures at ${budget.maxTexturePx} px or smaller.`,
+    });
+  }
+  if (declared) {
+    const s = report.size;
+    const ratio = (a: number, b: number) => Math.max(a, b) / Math.max(1e-6, Math.min(a, b));
+    const direct = Math.max(ratio(s.width, declared.width), ratio(s.depth, declared.depth), ratio(s.height, declared.height));
+    const rotated = Math.max(ratio(s.width, declared.depth), ratio(s.depth, declared.width), ratio(s.height, declared.height));
+    const best = Math.min(direct, rotated);
+    // Tolerate 35% (scanning noise, rounding); beyond 2× is almost always a unit error (cm/mm vs m).
+    if (best > 1.35) {
+      const hint = best > 2 ? ' This usually means the model was exported in centimetres or millimetres instead of metres.' : '';
+      issues.push({
+        code: 'SCALE_MISMATCH',
+        message: `Model measures ${fmt(s.width)} × ${fmt(s.depth)} × ${fmt(s.height)} m but the listing says ${fmt(declared.width)} × ${fmt(declared.depth)} × ${fmt(declared.height)} m.${hint}`,
+      });
+    }
+  }
+  return issues;
+}
+
+const fmt = (n: number) => n.toFixed(2);
+
+/** FR-AST-03: Tier 2 parametric placeholder — a box at the declared size, resting on y = 0, optional photo on the front face. */
+export async function buildParametricBox(
+  size: { width: number; depth: number; height: number },
+  photo?: Buffer,
+): Promise<Buffer> {
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const { width: w, depth: d, height: h } = size;
+  const hw = w / 2, hd = d / 2;
+
+  // 24 vertices (4 per face) so normals and UVs are per-face; front face = +Z.
+  const faces: { n: [number, number, number]; v: [number, number, number][] }[] = [
+    { n: [0, 0, 1], v: [[-hw, 0, hd], [hw, 0, hd], [hw, h, hd], [-hw, h, hd]] },
+    { n: [0, 0, -1], v: [[hw, 0, -hd], [-hw, 0, -hd], [-hw, h, -hd], [hw, h, -hd]] },
+    { n: [1, 0, 0], v: [[hw, 0, hd], [hw, 0, -hd], [hw, h, -hd], [hw, h, hd]] },
+    { n: [-1, 0, 0], v: [[-hw, 0, -hd], [-hw, 0, hd], [-hw, h, hd], [-hw, h, -hd]] },
+    { n: [0, 1, 0], v: [[-hw, h, hd], [hw, h, hd], [hw, h, -hd], [-hw, h, -hd]] },
+    { n: [0, -1, 0], v: [[-hw, 0, -hd], [hw, 0, -hd], [hw, 0, hd], [-hw, 0, hd]] },
+  ];
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  faces.forEach((f, fi) => {
+    const base = fi * 4;
+    for (const p of f.v) positions.push(...p);
+    for (let i = 0; i < 4; i++) normals.push(...f.n);
+    uvs.push(0, 1, 1, 1, 1, 0, 0, 0);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  });
+
+  const material = doc.createMaterial('placeholder').setBaseColorFactor([0.82, 0.78, 0.72, 1]).setRoughnessFactor(0.9).setMetallicFactor(0);
+  if (photo) {
+    const jpeg = await sharp(photo).resize({ width: 1024, height: 1024, fit: 'inside' }).jpeg({ quality: 80 }).toBuffer();
+    const texture = doc.createTexture('photo').setImage(new Uint8Array(jpeg)).setMimeType('image/jpeg');
+    material.setBaseColorTexture(texture).setBaseColorFactor([1, 1, 1, 1]);
+  }
+
+  const prim = doc
+    .createPrimitive()
+    .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(positions)).setBuffer(buffer))
+    .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(normals)).setBuffer(buffer))
+    .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(uvs)).setBuffer(buffer))
+    .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint16Array(indices)).setBuffer(buffer))
+    .setMaterial(material);
+  const mesh = doc.createMesh('placeholder').addPrimitive(prim);
+  const node = doc.createNode('placeholder').setMesh(mesh);
+  doc.createScene('scene').addChild(node);
+  return writeGlb(doc);
+}

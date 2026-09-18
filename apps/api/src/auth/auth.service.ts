@@ -1,0 +1,319 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import argon2 from 'argon2';
+import { createHash, randomBytes } from 'node:crypto';
+import { AppConfigService } from '../config/app-config.service';
+import {
+  ConsentType,
+  PlanAudience,
+  Prisma,
+  Role,
+  UserTokenType,
+  VendorStatus,
+} from '../generated/prisma/client';
+import { MailService } from '../mail/mail.service';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  type AccessTokenPayload,
+  type AuthUser,
+  type RefreshTokenPayload,
+  type TokenPair,
+} from './auth.types';
+import { type LoginDto, type RegisterUserDto, type RegisterVendorDto } from './dto/auth.dto';
+
+const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function ttlToSeconds(ttl: string): number {
+  const m = /^(\d+)([smhd])$/.exec(ttl);
+  if (!m) throw new Error(`Invalid TTL "${ttl}"`);
+  const n = Number(m[1]);
+  return { s: n, m: n * 60, h: n * 3600, d: n * 86400 }[m[2] as 's' | 'm' | 'h' | 'd'];
+}
+
+function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[ıİ]/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ğ/g, 'g')
+    .replace(/ç/g, 'c')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+@Injectable()
+export class AuthService {
+  private readonly log = new Logger(AuthService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly config: AppConfigService,
+    private readonly mail: MailService,
+  ) {}
+
+  // ───────────────────────── registration ─────────────────────────
+
+  /** FR-ACC-01: end-user account, immediately active, verification e-mail sent. */
+  async registerUser(dto: RegisterUserDto, userAgent?: string): Promise<TokenPair> {
+    const email = dto.email.toLowerCase().trim();
+    await this.assertEmailFree(email);
+    const passwordHash = await argon2.hash(dto.password);
+    const plan = await this.defaultPlan(PlanAudience.END_USER);
+
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        passwordHash,
+        name: dto.name.trim(),
+        role: Role.END_USER,
+        subscriptions: { create: { planId: plan.id, aiAllowanceRemaining: plan.aiAllowance } },
+        consents: {
+          create: [
+            { type: ConsentType.PRIVACY },
+            ...(dto.marketingConsent ? [{ type: ConsentType.MARKETING }] : []),
+          ],
+        },
+      },
+    });
+
+    await this.issueEmailVerification(user.id, user.email, user.name);
+    return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  /** FR-ACC-02: vendor application; account usable but vendor profile stays PENDING until FR-ADM-01. */
+  async registerVendor(dto: RegisterVendorDto, userAgent?: string): Promise<TokenPair> {
+    const email = dto.email.toLowerCase().trim();
+    await this.assertEmailFree(email);
+    const passwordHash = await argon2.hash(dto.password);
+    const plan = await this.defaultPlan(PlanAudience.VENDOR);
+    const slug = await this.uniqueVendorSlug(dto.companyName);
+
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        passwordHash,
+        name: dto.name.trim(),
+        role: Role.VENDOR_USER,
+        consents: { create: [{ type: ConsentType.PRIVACY }] },
+        vendorProfile: {
+          create: {
+            companyName: dto.companyName.trim(),
+            slug,
+            taxId: dto.taxId,
+            description: dto.description?.trim(),
+            contactPhone: dto.contactPhone?.trim(),
+            contactEmail: email,
+            websiteUrl: dto.websiteUrl?.trim(),
+            status: VendorStatus.PENDING,
+            planId: plan.id,
+            locations: {
+              create: {
+                name: dto.location.name.trim(),
+                address: dto.location.address.trim(),
+                city: dto.location.city.trim(),
+                district: dto.location.district?.trim(),
+                latitude: dto.location.latitude,
+                longitude: dto.location.longitude,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    await this.issueEmailVerification(user.id, user.email, user.name);
+    void this.mail.sendVendorApplicationReceived(email, dto.companyName);
+    void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
+    return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  // ───────────────────────── login / refresh / logout ─────────────────────────
+
+  /** FR-ACC-03: never reveals whether the e-mail or the password was wrong. */
+  async login(dto: LoginDto, userAgent?: string): Promise<TokenPair> {
+    const email = dto.email.toLowerCase().trim();
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    const invalid = new UnauthorizedException({
+      code: 'INVALID_CREDENTIALS',
+      message: 'E-mail or password is incorrect.',
+    });
+    if (!user || user.deletedAt) {
+      // Constant-time-ish: still run a hash verify so timing does not leak existence.
+      await argon2.verify(
+        '$argon2id$v=19$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        dto.password,
+      ).catch(() => false);
+      throw invalid;
+    }
+    const ok = await argon2.verify(user.passwordHash, dto.password);
+    if (!ok) throw invalid;
+    return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  /** Rotating refresh: the presented token is revoked and a new pair is issued. */
+  async refresh(refreshToken: string, userAgent?: string): Promise<TokenPair> {
+    let payload: RefreshTokenPayload;
+    try {
+      payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
+        secret: this.config.jwt.refreshSecret,
+      });
+      if (payload.typ !== 'refresh') throw new Error('wrong type');
+    } catch {
+      throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    }
+
+    const row = await this.prisma.refreshToken.findUnique({ where: { id: payload.jti } });
+    if (!row || row.revokedAt || row.expiresAt < new Date() || row.tokenHash !== sha256(refreshToken)) {
+      // Reuse of a revoked token means theft: revoke the whole family for this user.
+      if (row?.revokedAt) {
+        await this.prisma.refreshToken.updateMany({
+          where: { userId: row.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        this.log.warn({ userId: row.userId }, 'refresh token reuse detected; sessions revoked');
+      }
+      throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    }
+
+    await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
+    return this.issueTokens(await this.principal(row.userId), userAgent);
+  }
+
+  async logout(refreshToken: string | undefined): Promise<void> {
+    if (!refreshToken) return;
+    try {
+      const payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
+        secret: this.config.jwt.refreshSecret,
+        ignoreExpiration: true,
+      });
+      await this.prisma.refreshToken.updateMany({
+        where: { id: payload.jti, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    } catch {
+      /* already invalid */
+    }
+  }
+
+  // ───────────────────────── e-mail verification ─────────────────────────
+
+  async verifyEmail(rawToken: string): Promise<void> {
+    const row = await this.prisma.userToken.findUnique({ where: { tokenHash: sha256(rawToken) } });
+    if (!row || row.type !== UserTokenType.EMAIL_VERIFY || row.usedAt || row.expiresAt < new Date()) {
+      throw new BadRequestException({ code: 'TOKEN_INVALID', message: 'This link is invalid or has expired.' });
+    }
+    await this.prisma.$transaction([
+      this.prisma.userToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
+      this.prisma.user.update({ where: { id: row.userId }, data: { emailVerified: true } }),
+    ]);
+  }
+
+  async resendVerification(userId: string): Promise<void> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (user.emailVerified) return;
+    await this.issueEmailVerification(user.id, user.email, user.name);
+  }
+
+  // ───────────────────────── internals ─────────────────────────
+
+  /** Builds the principal embedded in access tokens. */
+  async principal(userId: string): Promise<AuthUser> {
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      include: { vendorProfile: { select: { id: true, status: true } } },
+    });
+    return {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      vendorId: user.vendorProfile?.id,
+      vendorStatus: user.vendorProfile?.status,
+    };
+  }
+
+  private async issueTokens(user: AuthUser, userAgent?: string): Promise<TokenPair> {
+    const { accessSecret, refreshSecret, accessTtl, refreshTtl } = this.config.jwt;
+    const accessPayload: AccessTokenPayload = {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      vendorId: user.vendorId,
+      vendorStatus: user.vendorStatus,
+      typ: 'access',
+    };
+    const accessToken = await this.jwt.signAsync(accessPayload, {
+      secret: accessSecret,
+      expiresIn: ttlToSeconds(accessTtl),
+    });
+
+    const jti = randomBytes(16).toString('hex');
+    const refreshPayload: RefreshTokenPayload = { sub: user.id, jti, typ: 'refresh' };
+    const refreshToken = await this.jwt.signAsync(refreshPayload, {
+      secret: refreshSecret,
+      expiresIn: ttlToSeconds(refreshTtl),
+    });
+    await this.prisma.refreshToken.create({
+      data: {
+        id: jti,
+        userId: user.id,
+        tokenHash: sha256(refreshToken),
+        expiresAt: new Date(Date.now() + ttlToSeconds(refreshTtl) * 1000),
+        userAgent: userAgent?.slice(0, 250),
+      },
+    });
+
+    return { accessToken, refreshToken, expiresIn: ttlToSeconds(accessTtl) };
+  }
+
+  private async issueEmailVerification(userId: string, email: string, name: string): Promise<void> {
+    const raw = randomBytes(32).toString('base64url');
+    await this.prisma.userToken.create({
+      data: {
+        userId,
+        type: UserTokenType.EMAIL_VERIFY,
+        tokenHash: sha256(raw),
+        expiresAt: new Date(Date.now() + EMAIL_VERIFY_TTL_MS),
+      },
+    });
+    await this.mail.sendEmailVerification(email, name, raw);
+  }
+
+  private async assertEmailFree(email: string): Promise<void> {
+    const exists = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (exists) {
+      throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
+    }
+  }
+
+  private async defaultPlan(audience: PlanAudience) {
+    const plan = await this.prisma.planDefinition.findFirst({ where: { audience, isDefault: true } });
+    if (!plan) throw new Error(`No default ${audience} plan seeded`);
+    return plan;
+  }
+
+  private async uniqueVendorSlug(companyName: string): Promise<string> {
+    const base = slugify(companyName) || 'vendor';
+    for (let i = 0; i < 20; i++) {
+      const candidate = i === 0 ? base : `${base}-${i + 1}`;
+      const taken = await this.prisma.vendorProfile.findUnique({ where: { slug: candidate }, select: { id: true } });
+      if (!taken) return candidate;
+    }
+    return `${base}-${randomBytes(3).toString('hex')}`;
+  }
+}
+
+export { Prisma as _PrismaNamespace };

@@ -1,0 +1,130 @@
+import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { type Request, type Response } from 'express';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
+import { AppConfigService } from '../config/app-config.service';
+import { AuthService } from './auth.service';
+import { type AuthUser, type TokenPair } from './auth.types';
+import { LoginDto, RefreshDto, RegisterUserDto, RegisterVendorDto, VerifyEmailDto } from './dto/auth.dto';
+
+const REFRESH_COOKIE = 'keyif_rt';
+
+@ApiTags('auth')
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('register')
+  @ApiOperation({ summary: 'Register as an End User (FR-ACC-01)' })
+  @ApiResponse({ status: 201, description: 'Account created and active; tokens returned' })
+  @ApiResponse({ status: 409, description: 'E-mail already registered' })
+  async register(
+    @Body() dto: RegisterUserDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const tokens = await this.auth.registerUser(dto, req.headers['user-agent']);
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('register-vendor')
+  @ApiOperation({ summary: 'Apply for a Vendor account (FR-ACC-02) — stays pending until admin approval' })
+  async registerVendor(
+    @Body() dto: RegisterVendorDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const tokens = await this.auth.registerVendor(dto, req.headers['user-agent']);
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('login')
+  @ApiOperation({ summary: 'Sign in (FR-ACC-03)' })
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const tokens = await this.auth.login(dto, req.headers['user-agent']);
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('refresh')
+  @ApiOperation({ summary: 'Rotate the refresh token and get a new access token' })
+  async refresh(
+    @Body() dto: RefreshDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const presented = dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined) ?? '';
+    const tokens = await this.auth.refresh(presented, req.headers['user-agent']);
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
+  }
+
+  @Public()
+  @HttpCode(204)
+  @Post('logout')
+  @ApiOperation({ summary: 'Revoke the current session' })
+  async logout(
+    @Body() dto: RefreshDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    await this.auth.logout(dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined));
+    res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('verify-email')
+  @ApiOperation({ summary: 'Confirm the e-mail address from the link sent at registration' })
+  async verifyEmail(@Body() dto: VerifyEmailDto): Promise<void> {
+    await this.auth.verifyEmail(dto.token);
+  }
+
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('resend-verification')
+  @ApiOperation({ summary: 'Send the verification e-mail again' })
+  async resend(@CurrentUser() user: AuthUser): Promise<void> {
+    await this.auth.resendVerification(user.id);
+  }
+
+  @ApiBearerAuth()
+  @Get('session')
+  @ApiOperation({ summary: 'Principal embedded in the current access token' })
+  session(@CurrentUser() user: AuthUser): AuthUser {
+    return user;
+  }
+
+  private setRefreshCookie(res: Response, token: string): void {
+    res.cookie(REFRESH_COOKIE, token, {
+      httpOnly: true,
+      secure: this.config.isProduction,
+      sameSite: 'lax',
+      path: '/api/v1/auth',
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+  }
+}

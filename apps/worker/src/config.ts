@@ -1,0 +1,41 @@
+import { config as loadEnv } from 'dotenv';
+import { z } from 'zod';
+
+loadEnv({ path: ['.env', '../../.env'], quiet: true });
+
+const bool = z
+  .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+  .transform((v) => v === true || v === 'true' || v === '1');
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LOG_LEVEL: z.string().default('info'),
+  DATABASE_URL: z.string().min(1),
+  REDIS_URL: z.string().default('redis://localhost:6379'),
+  S3_ENDPOINT: z.string().url(),
+  S3_REGION: z.string().default('auto'),
+  S3_BUCKET: z.string().min(1),
+  S3_ACCESS_KEY_ID: z.string().min(1),
+  S3_SECRET_ACCESS_KEY: z.string().min(1),
+  S3_FORCE_PATH_STYLE: bool.default(true),
+  ASSET_PUBLIC_URL: z.string().url(),
+  ASSET_MAX_TRIANGLES: z.coerce.number().int().default(50_000),
+  ASSET_MAX_FILE_BYTES: z.coerce.number().int().default(5 * 1024 * 1024),
+  ASSET_MAX_TEXTURE_PX: z.coerce.number().int().default(2048),
+  /** How to reach Blender for FBX/USDZ/thumbnails: "docker" (image below), "local" (blender on PATH) or "off". */
+  BLENDER_MODE: z.enum(['docker', 'local', 'off']).default('off'),
+  BLENDER_DOCKER_IMAGE: z.string().default('keyif-blender:latest'),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+  WORKER_TMP_DIR: z.string().default('./tmp'),
+});
+
+export type WorkerConfig = z.infer<typeof schema>;
+
+export const config: WorkerConfig = (() => {
+  const r = schema.safeParse(process.env);
+  if (!r.success) {
+    const issues = r.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Invalid worker environment:\n${issues}`);
+  }
+  return r.data;
+})();

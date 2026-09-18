@@ -1,0 +1,39 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens. Warm neutral palette suited to furniture photography; the
+ * Figma wireframes are greyscale, so these are the first real brand values and
+ * can be tuned later without touching components.
+ */
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --color-ink-950: #1f1b16;
+  --color-ink-900: #2b2620;
+  --color-ink-700: #4f4840;
+  --color-ink-500: #7d746a;
+  --color-ink-300: #b8afa4;
+  --color-ink-200: #d9d2c8;
+  --color-ink-100: #ece7df;
+  --color-ink-50: #f7f4ef;
+
+  --color-accent-600: #b4552d;
+  --color-accent-500: #c9643a;
+  --color-accent-100: #f6e3d8;
+
+  --color-success-600: #2f7a4f;
+  --color-warning-600: #b7791f;
+  --color-danger-600: #b3261e;
+
+  --radius-card: 0.875rem;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-ink-50 text-ink-950 antialiased;
+}

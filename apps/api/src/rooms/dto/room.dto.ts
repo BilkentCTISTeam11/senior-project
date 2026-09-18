@@ -1,0 +1,79 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsEnum,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Length,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
+
+export class OpeningInputDto {
+  @ApiProperty() @IsInt() @Min(0) wallIndex!: number;
+  @ApiProperty({ enum: OpeningType }) @IsEnum(OpeningType) type!: OpeningType;
+  @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) width!: number;
+  @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) height!: number;
+  @ApiPropertyOptional({ default: 0 }) @IsOptional() @IsNumber() @Min(0) @Max(3) sillHeight?: number;
+  @ApiProperty({ description: 'distance from the wall start, metres' }) @IsNumber() @Min(0) offset!: number;
+  @ApiPropertyOptional({ enum: SwingDirection, default: SwingDirection.NONE }) @IsOptional() @IsEnum(SwingDirection) swing?: SwingDirection;
+}
+
+class RoomBaseDto {
+  @ApiProperty({ example: 'Yatak odam' }) @IsString() @Length(1, 80) name!: string;
+  @ApiProperty({ description: 'metres', example: 2.7 }) @IsNumber() @Min(2) @Max(6) ceilingHeight!: number;
+  @ApiPropertyOptional({ enum: CapabilityClass, default: CapabilityClass.C }) @IsOptional() @IsEnum(CapabilityClass) originClass?: CapabilityClass;
+  @ApiPropertyOptional({ type: [OpeningInputDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => OpeningInputDto)
+  openings?: OpeningInputDto[];
+}
+
+/** FR-ROOM-01: quick rectangular mode. */
+export class CreateRectRoomDto extends RoomBaseDto {
+  @ApiProperty({ description: 'metres', example: 4.2 }) @IsNumber() @Min(1) @Max(30) width!: number;
+  @ApiProperty({ description: 'metres', example: 3.6 }) @IsNumber() @Min(1) @Max(30) depth!: number;
+}
+
+/** FR-ROOM-02: freeform floor polygon. */
+export class CreatePolygonRoomDto extends RoomBaseDto {
+  @ApiProperty({ type: 'array', items: { type: 'array', items: { type: 'number' } }, example: [[0, 0], [4, 0], [4, 3], [0, 3]] })
+  @IsArray()
+  @ArrayMinSize(3)
+  @ArrayMaxSize(40)
+  floorPolygon!: [number, number][];
+}
+
+/** FR-ROOM-05: from a platform template. */
+export class CreateFromTemplateDto {
+  @ApiProperty({ example: 'bedroom-small' }) @IsString() templateKey!: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) name?: string;
+}
+
+export class UpdateRoomDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) name?: string;
+  @ApiPropertyOptional({ description: 'metres' }) @IsOptional() @IsNumber() @Min(2) @Max(6) ceilingHeight?: number;
+  @ApiPropertyOptional({ type: 'array', items: { type: 'array', items: { type: 'number' } } })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(3)
+  @ArrayMaxSize(40)
+  floorPolygon?: [number, number][];
+  @ApiPropertyOptional({ type: [OpeningInputDto], description: 'Replaces the opening set' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => OpeningInputDto)
+  openings?: OpeningInputDto[];
+}

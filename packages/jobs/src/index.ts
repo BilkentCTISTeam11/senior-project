@@ -1,0 +1,65 @@
+/**
+ * @keyif/jobs — BullMQ contracts between the API (producer) and the worker (consumer).
+ * Keep payloads small and serialisable; the worker re-reads rows from the database.
+ */
+
+export const ASSET_QUEUE = 'asset-pipeline';
+
+export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'GENERATED';
+
+/** FR-AST-02: convert (if needed) → validate against CON-06 → store derivatives. */
+export interface ProcessAssetJob {
+  type: 'process-asset';
+  assetId: string;
+  productId: string;
+  /** Object key of the raw upload in the bucket. */
+  rawObjectKey: string;
+  sourceFormat: Exclude<AssetSourceFormat, 'GENERATED'>;
+  /** Vendor-declared dimensions (metres) for the scale sanity check. */
+  declared: { width: number; depth: number; height: number };
+}
+
+/** FR-AST-03: Tier 2 parametric placeholder from dimensions (+ optional photo texture). */
+export interface GenerateParametricJob {
+  type: 'generate-parametric';
+  assetId: string;
+  productId: string;
+  declared: { width: number; depth: number; height: number };
+  anchorType: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  /** Public URL of the product photo to use as the front-face texture, if any. */
+  photoUrl?: string;
+}
+
+export type AssetJob = ProcessAssetJob | GenerateParametricJob;
+
+export interface AssetJobResult {
+  assetId: string;
+  status: 'VALIDATED' | 'REJECTED' | 'FAILED';
+  reason?: string;
+  glbObjectKey?: string;
+  triangleCount?: number;
+  fileSize?: number;
+  bounds?: { width: number; depth: number; height: number };
+  processingMs: number;
+}
+
+/** CON-06 budget; the API passes its configured values so both sides agree. */
+export interface AssetBudget {
+  maxTriangles: number;
+  maxFileBytes: number;
+  maxTexturePx: number;
+}
+
+export const DEFAULT_ASSET_BUDGET: AssetBudget = {
+  maxTriangles: 50_000,
+  maxFileBytes: 5 * 1024 * 1024,
+  maxTexturePx: 2048,
+};
+
+/** Job options shared by producers so retries/backoff are consistent. */
+export const ASSET_JOB_OPTIONS = {
+  attempts: 2,
+  backoff: { type: 'exponential' as const, delay: 5_000 },
+  removeOnComplete: { age: 24 * 3600, count: 500 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+};

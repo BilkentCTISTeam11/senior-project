@@ -1,0 +1,72 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type CostSummary, type ValidationResult } from '@keyif/scene-engine';
+import { api } from '../api/client';
+
+export interface EditorProduct {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  currency: string;
+  width: number;
+  depth: number;
+  height: number;
+  anchorType: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  fixtureType: string;
+  thumbnailUrl: string | null;
+  available: boolean;
+  vendor: { id: string; slug: string; companyName: string };
+  variants: { id: string; name: string; type: 'MATERIAL' | 'COLOUR' | 'FINISH'; value: string; priceDelta: number; available: boolean }[];
+  asset: { id: string; version: number; tier: string; glbUrl: string | null } | null;
+  assetVersions: { version: number; glbUrl: string | null }[];
+}
+
+export interface DesignView {
+  id: string;
+  roomId: string;
+  name: string;
+  version: number;
+  itemCount: number;
+  thumbnailUrl: string | null;
+  scene: SceneDocument;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DesignWithEvaluation extends DesignView {
+  validation: ValidationResult;
+  cost: CostSummary;
+}
+
+export interface RoomView {
+  id: string;
+  name: string;
+  source: string;
+  area: number;
+  ceilingHeight: number;
+  document: RoomDocument;
+}
+
+export const useDesign = (id: string | undefined) =>
+  useQuery({ queryKey: ['design', id], queryFn: () => api<DesignWithEvaluation>(`/designs/${id}`), enabled: Boolean(id), staleTime: Infinity });
+
+export const useRoom = (id: string | undefined) =>
+  useQuery({ queryKey: ['room', id], queryFn: () => api<RoomView>(`/rooms/${id}`), enabled: Boolean(id), staleTime: Infinity });
+
+export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
+  if (ids.length === 0) return [];
+  return api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(ids.join(','))}`, { anonymous: true });
+}
+
+export function useSaveDesign(id: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { scene: SceneDocument; baseVersion: number; name?: string; autosave?: boolean }) =>
+      api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body }),
+    onSuccess: (data) => {
+      qc.setQueryData(['design', id], data);
+      void qc.invalidateQueries({ queryKey: ['designs'] });
+    },
+  });
+}

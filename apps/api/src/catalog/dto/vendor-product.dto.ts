@@ -1,0 +1,166 @@
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUrl,
+  IsUUID,
+  Length,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { AnchorType, FixtureType, VariantType } from '../../generated/prisma/client';
+
+export class VariantInputDto {
+  @ApiPropertyOptional({ description: 'Omit to create; include to update an existing variant' })
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
+  @ApiProperty({ example: 'Antrasit kadife' })
+  @IsString()
+  @Length(1, 80)
+  name!: string;
+
+  @ApiProperty({ enum: VariantType })
+  @IsEnum(VariantType)
+  type!: VariantType;
+
+  @ApiProperty({ description: 'Hex colour (#rrggbb) or texture library key', example: '#3a3a3a' })
+  @IsString()
+  @Length(1, 120)
+  value!: string;
+
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @IsNumber()
+  priceDelta?: number;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  available?: boolean;
+}
+
+/** FR-VND-01: listing fields. Dimensions in metres (CON-07); shared across variants (FR-VND-06). */
+export class CreateProductDto {
+  @ApiProperty({ example: 'Nordic üçlü kanepe' })
+  @IsString()
+  @Length(2, 140)
+  name!: string;
+
+  @ApiPropertyOptional({ maxLength: 4000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  description?: string;
+
+  @ApiProperty({ description: 'Leaf category id' })
+  @IsUUID()
+  categoryId!: string;
+
+  @ApiProperty({ example: 18999.9 })
+  @IsNumber()
+  @Min(0)
+  @Max(10_000_000)
+  price!: number;
+
+  @ApiProperty({ description: 'metres', example: 2.1 })
+  @IsNumber()
+  @Min(0.01)
+  @Max(20)
+  width!: number;
+
+  @ApiProperty({ description: 'metres', example: 0.9 })
+  @IsNumber()
+  @Min(0.01)
+  @Max(20)
+  depth!: number;
+
+  @ApiProperty({ description: 'metres', example: 0.85 })
+  @IsNumber()
+  @Min(0.01)
+  @Max(20)
+  height!: number;
+
+  @ApiProperty({ enum: AnchorType, description: 'Drives placement behaviour (FR-CAT-10)' })
+  @IsEnum(AnchorType)
+  anchorType!: AnchorType;
+
+  @ApiPropertyOptional({ enum: FixtureType, default: FixtureType.NONE })
+  @IsOptional()
+  @IsEnum(FixtureType)
+  fixtureType?: FixtureType;
+
+  @ApiPropertyOptional({ type: [String], example: ['kadife', 'ahşap'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  materials?: string[];
+
+  @ApiPropertyOptional({ type: [String], example: ['antrasit'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  colours?: string[];
+
+  @ApiPropertyOptional({ type: [String], example: ['modern', 'iskandinav'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  styleTags?: string[];
+
+  @ApiPropertyOptional({ description: "Link to the vendor's own store page (FR-VND-05)" })
+  @IsOptional()
+  @IsUrl({ require_tld: false })
+  @MaxLength(500)
+  externalUrl?: string;
+
+  @ApiPropertyOptional({ type: [VariantInputDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(24)
+  @ValidateNested({ each: true })
+  @Type(() => VariantInputDto)
+  variants?: VariantInputDto[];
+}
+
+export class UpdateProductDto extends PartialType(CreateProductDto) {}
+
+export class ReorderImagesDto {
+  @ApiProperty({ type: [String], description: 'Image ids in display order' })
+  @IsArray()
+  @IsUUID('all', { each: true })
+  imageIds!: string[];
+}
+
+export class VendorProductQueryDto {
+  @ApiPropertyOptional({ enum: ['DRAFT', 'ACTIVE', 'INACTIVE'] })
+  @IsOptional()
+  @IsString()
+  status?: 'DRAFT' | 'ACTIVE' | 'INACTIVE';
+
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ default: 30 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize?: number;
+}

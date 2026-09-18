@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+
+/** Runs against the seeded dev database (`pnpm seed`). */
+test.describe('discovery: catalog, search, product, vendor, map', () => {
+  test('Discover lists products from at least two vendors with category chips (FR-CAT-01/02)', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('searchbox')).toBeVisible();
+    const cards = page.locator('a[href^="/p/"]');
+    await expect(cards.first()).toBeVisible();
+    expect(await cards.count()).toBeGreaterThanOrEqual(8);
+    const vendors = new Set(await cards.locator('p.text-xs').allTextContents());
+    expect(vendors.size).toBeGreaterThanOrEqual(2);
+    await page.getByRole('button', { name: 'Aydınlatma' }).click();
+    await expect(cards.first()).toBeVisible();
+    expect(await cards.count()).toBeLessThan(10);
+  });
+
+  test('search tolerates dotless i and filters narrow the result (FR-CAT-04/05)', async ({ page }) => {
+    await page.goto('/search?q=uclu%20avize');
+    await expect(page.getByText(/sonuç/)).toBeVisible();
+    await expect(page.locator('a[href^="/p/"]').first()).toContainText(/Avize/i);
+
+    await page.goto('/search');
+    await page.getByRole('button', { name: /Filtre/ }).click();
+    await page.getByRole('button', { name: '3D modeli olanlar' }).click();
+    await page.getByRole('button', { name: 'Sonuçları göster' }).click();
+    await expect(page).toHaveURL(/has3d=true/);
+    // Wait until the result count reflects the filtered query (previous results stay on screen while loading).
+    const expected = (await (await page.request.get('/api/v1/products?has3d=true&pageSize=24')).json()) as { total: number; items: unknown[] };
+    await expect(page.getByText(new RegExp(`^${expected.total} sonuç`))).toBeVisible();
+    const cards = page.locator('a[href^="/p/"]');
+    await expect(cards).toHaveCount(expected.items.length);
+    // Every card in a has3d result set carries the 3D badge.
+    await expect(cards.filter({ hasText: '3D' })).toHaveCount(expected.items.length);
+  });
+
+  test('product detail shows price, dimensions, vendor block and the no-sale note (FR-CAT-03, NFR-LEG-05)', async ({ page }) => {
+    await page.goto('/p/kubbe-uclu-avize');
+    await expect(page.getByRole('heading', { level: 1, name: 'Kubbe Üçlü Avize' })).toBeVisible();
+    await expect(page.getByText(/₺|TL/).first()).toBeVisible();
+    await expect(page.getByText(/G \d+ · D \d+ · Y \d+ cm/)).toBeVisible();
+    await expect(page.getByText(/Yerleşim: tavan/)).toBeVisible();
+    await expect(page.getByText(/Keyif ürün satmaz/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Odama yerleştir' })).toBeVisible();
+    const vendorLink = page.locator('a[href^="/v/"]').first();
+    const vendorName = await vendorLink.textContent();
+    await vendorLink.click();
+    await expect(page.getByRole('heading', { name: vendorName!.trim() })).toBeVisible();
+    await expect(page.locator('a[href^="/p/"]').first()).toBeVisible();
+  });
+
+  test('vendor map renders markers and a details card (FR-MAP-01/03)', async ({ page }) => {
+    await page.goto('/map');
+    await expect(page.getByRole('heading', { name: 'Satıcı konumları' })).toBeVisible();
+    // MapLibre adds its marker class to the custom element itself.
+    const markers = page.locator('button.maplibregl-marker');
+    await expect(markers.first()).toBeVisible({ timeout: 15_000 });
+    expect(await markers.count()).toBeGreaterThanOrEqual(2);
+    // Markers move while the map animates to the fitted bounds; dispatch the click directly.
+    await markers.first().dispatchEvent('click');
+    await expect(page.getByRole('link', { name: 'Yol tarifi al' })).toBeVisible();
+  });
+});

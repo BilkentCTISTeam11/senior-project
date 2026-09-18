@@ -1,0 +1,91 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { AppConfigService } from '../config/app-config.service';
+import { MailerPort } from './mailer.port';
+
+/**
+ * Transactional templates. Plain text first (works everywhere), minimal HTML second.
+ * Sending never throws into request handlers: a mail outage must not block registration.
+ */
+@Injectable()
+export class MailService {
+  private readonly log = new Logger(MailService.name);
+
+  constructor(
+    private readonly mailer: MailerPort,
+    private readonly config: AppConfigService,
+  ) {}
+
+  async sendEmailVerification(to: string, name: string, token: string): Promise<void> {
+    const url = `${this.config.webUrl}/verify-email?token=${encodeURIComponent(token)}`;
+    await this.safeSend({
+      to,
+      subject: 'Keyif — e-posta adresini doğrula',
+      text: `Merhaba ${name},\n\nKeyif hesabını doğrulamak için bağlantıya tıkla:\n${url}\n\nBu bağlantı 24 saat geçerlidir.`,
+      html: `<p>Merhaba ${escape(name)},</p><p>Keyif hesabını doğrulamak için <a href="${url}">buraya tıkla</a>.</p><p>Bu bağlantı 24 saat geçerlidir.</p>`,
+    });
+  }
+
+  async sendVendorApplicationReceived(to: string, companyName: string): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: 'Keyif — satıcı başvurun alındı',
+      text: `${companyName} için satıcı başvurun alındı. Ekibimiz inceledikten sonra sonucu e-posta ile bildireceğiz.`,
+    });
+  }
+
+  async sendVendorApplicationToAdmin(companyName: string, applicantEmail: string): Promise<void> {
+    await this.safeSend({
+      to: this.config.get('ADMIN_EMAIL'),
+      subject: `Keyif — yeni satıcı başvurusu: ${companyName}`,
+      text: `${companyName} (${applicantEmail}) satıcı başvurusu yaptı. Yönetim paneli: ${this.config.webUrl}/admin/vendors`,
+    });
+  }
+
+  async sendVendorDecision(
+    to: string,
+    companyName: string,
+    approved: boolean,
+    reason?: string,
+  ): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: approved
+        ? `Keyif — ${companyName} satıcı hesabın onaylandı`
+        : `Keyif — ${companyName} satıcı başvurun hakkında`,
+      text: approved
+        ? `Tebrikler! ${companyName} satıcı hesabın onaylandı. Satıcı paneline giriş yapıp ürünlerini ekleyebilirsin: ${this.config.webUrl}/vendor`
+        : `${companyName} için satıcı başvurun onaylanmadı.${reason ? `\n\nGerekçe: ${reason}` : ''}\n\nSorularınız için bize yazabilirsiniz.`,
+    });
+  }
+
+  async sendPasswordReset(to: string, name: string, token: string): Promise<void> {
+    const url = `${this.config.webUrl}/reset-password?token=${encodeURIComponent(token)}`;
+    await this.safeSend({
+      to,
+      subject: 'Keyif — şifre sıfırlama',
+      text: `Merhaba ${name},\n\nŞifreni sıfırlamak için bağlantıya tıkla (30 dakika geçerli, tek kullanımlık):\n${url}\n\nBu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.`,
+    });
+  }
+
+  /** FR-MSG-03: new-message notification by e-mail (push is Second Increment). */
+  async sendInquiryNotification(to: string, fromName: string, excerpt: string, threadId: string, recipient: 'user' | 'vendor'): Promise<void> {
+    const path = recipient === 'vendor' ? `/vendor/inbox/${threadId}` : `/messages/${threadId}`;
+    await this.safeSend({
+      to,
+      subject: `Keyif — ${fromName} sana yazdı`,
+      text: `${fromName}:\n\n"${excerpt.slice(0, 300)}${excerpt.length > 300 ? '…' : ''}"\n\nCevaplamak için: ${this.config.webUrl}${path}`,
+    });
+  }
+
+  private async safeSend(message: Parameters<MailerPort['send']>[0]): Promise<void> {
+    try {
+      await this.mailer.send(message);
+    } catch (err) {
+      this.log.error({ to: message.to, subject: message.subject, err }, 'mail send failed');
+    }
+  }
+}
+
+function escape(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
