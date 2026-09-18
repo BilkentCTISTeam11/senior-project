@@ -553,7 +553,7 @@
     "grandTotal": "Grand total",
     "unpriced": "{{count}} items are no longer in the catalog and are not priced.",
     "capturedNotPriced": "Your existing furniture is not priced and never enters this total.",
-    "askVendors": "Ask vendors about this design",
+    "askVendors": "Ask vendors",
     "saveFirst": "Save the design first.",
     "roomArea": "Room area",
     "ceiling": "Ceiling",
@@ -603,7 +603,16 @@
       "warmEvening": "Warm evening",
       "coolWhite": "Cool white",
       "dim": "Dim"
-    }
+    },
+    "menu": "Menu",
+    "home": "Home view",
+    "summary": "Summary",
+    "customizeRoom": "Customize room",
+    "catalog": "Catalog",
+    "decor": "Decoration",
+    "backToRooms": "Back to My Rooms",
+    "viewSection": "View",
+    "tools": "Tools"
   },
   "messages": {
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",

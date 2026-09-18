@@ -5,27 +5,61 @@ const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 /** Registers a user, creates a room + empty design through the API and signs the browser in. */
 async function setup(page: Page) {
   const email = `e2e-editor-${stamp()}@test.local`;
-  const reg = await page.request.post('/api/v1/auth/register', { data: { name: 'Editor Test', email, password: 'password123', privacyConsent: true } });
+  const reg = await page.request.post('/api/v1/auth/register', {
+    data: {
+      name: 'Editor Test',
+      email,
+      password: 'password123',
+      privacyConsent: true,
+    },
+  });
   expect(reg.ok()).toBeTruthy();
   const { accessToken } = (await reg.json()) as { accessToken: string };
   const auth = { Authorization: `Bearer ${accessToken}` };
   const room = await page.request.post('/api/v1/rooms/rect', {
     headers: auth,
-    data: { name: 'E2E Salon', ceilingHeight: 2.7, width: 4.2, depth: 3.6, openings: [{ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, offset: 0.4, swing: 'INWARD_LEFT' }] },
+    data: {
+      name: 'E2E Salon',
+      ceilingHeight: 2.7,
+      width: 4.2,
+      depth: 3.6,
+      openings: [
+        {
+          wallIndex: 0,
+          type: 'DOOR',
+          width: 0.9,
+          height: 2.1,
+          offset: 0.4,
+          swing: 'INWARD_LEFT',
+        },
+      ],
+    },
   });
   expect(room.ok()).toBeTruthy();
   const roomId = ((await room.json()) as { id: string }).id;
-  const design = await page.request.post('/api/v1/designs', { headers: auth, data: { roomId, name: 'E2E Tasarım' } });
+  const design = await page.request.post('/api/v1/designs', {
+    headers: auth,
+    data: { roomId, name: 'E2E Tasarım' },
+  });
   expect(design.ok()).toBeTruthy();
   const designId = ((await design.json()) as { id: string }).id;
   // Seed the browser session: the app reads the access token from localStorage (zustand persist).
   await page.goto('/');
-  await page.evaluate((token) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })), accessToken);
+  await page.evaluate(
+    (token) =>
+      localStorage.setItem(
+        'keyif.auth',
+        JSON.stringify({ state: { accessToken: token }, version: 0 }),
+      ),
+    accessToken,
+  );
   return { designId, auth };
 }
 
 test.describe('3D design editor', () => {
-  test('opens a design, places two products from two vendors, shows the running cost, saves and reloads (§10.1)', async ({ page }) => {
+  test('opens a design, places two products from two vendors, shows the running cost, saves and reloads (§10.1)', async ({
+    page,
+  }) => {
     const { designId, auth } = await setup(page);
     await page.goto(`/editor/${designId}`);
     await expect(page.getByTestId('editor')).toBeVisible();
@@ -43,7 +77,11 @@ test.describe('3D design editor', () => {
 
     // Add a product from a different vendor.
     await page.getByRole('button', { name: /Ürün ekle/ }).click();
-    const other = page.getByRole('dialog').locator('button').filter({ hasText: /cm/ }).filter({ hasNotText: firstVendor!.trim() });
+    const other = page
+      .getByRole('dialog')
+      .locator('button')
+      .filter({ hasText: /cm/ })
+      .filter({ hasNotText: firstVendor!.trim() });
     await expect(other.first()).toBeVisible();
     await other.first().click();
 
@@ -61,9 +99,12 @@ test.describe('3D design editor', () => {
     await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
 
     // Camera modes keep selection and scene (FR-DSN-17): switch through them.
-    for (const name of ['Üstten', 'Bebek evi', 'Duvar görünümü', '3D']) {
-      await page.getByRole('button', { name, exact: true }).first().click();
+    await page.getByRole('button', { name: 'Üstten', exact: true }).click();
+    for (const name of ['Bebek evi', 'Duvar görünümü']) {
+      await page.getByRole('button', { name: 'Menü' }).click();
+      await page.getByRole('menuitemradio', { name }).click();
     }
+    await page.getByRole('button', { name: '3D', exact: true }).click();
     await page.getByRole('button', { name: 'Plan', exact: true }).click();
     await expect(page.getByText(/Oda alanı/)).toContainText('15.12');
     await page.getByRole('button', { name: '3D', exact: true }).first().click();
@@ -80,7 +121,9 @@ test.describe('3D design editor', () => {
     await page.reload();
     await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
     await expect(saveButton).toBeDisabled();
-    const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers: auth });
+    const saved = await page.request.get(`/api/v1/designs/${designId}`, {
+      headers: auth,
+    });
     expect(((await saved.json()) as { version: number; itemCount: number }).version).toBe(2);
     expect(((await saved.json()) as { itemCount: number }).itemCount).toBe(2);
   });

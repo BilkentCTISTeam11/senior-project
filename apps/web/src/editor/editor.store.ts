@@ -4,7 +4,7 @@ import { type ProductDims, type ValidationResult, validateScene } from '@keyif/s
 import { type EditorProduct } from './editor.api';
 
 export type CameraMode = 'ORBIT' | 'TOP_DOWN' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN';
-export type Sheet = null | 'catalog' | 'floor' | 'wall' | 'lighting' | 'variant' | 'cost';
+export type Sheet = null | 'catalog' | 'decor' | 'floor' | 'wall' | 'lighting' | 'variant' | 'cost';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
 
@@ -129,14 +129,19 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   addProducts: (products) =>
     set((s) => ({
-      products: { ...s.products, ...Object.fromEntries(products.map((p) => [p.id, p])) },
+      products: {
+        ...s.products,
+        ...Object.fromEntries(products.map((p) => [p.id, p])),
+      },
     })),
   select: (id) => set({ selectedId: id }),
   setCameraMode: (mode) => set({ cameraMode: mode }), // FR-DSN-17: selection and scene untouched
   setElevationWall: (wall) => set({ elevationWall: wall }),
   openSheet: (sheet) => set({ sheet }),
   requestCamera: (kind) =>
-    set((s) => ({ cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 } })),
+    set((s) => ({
+      cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 },
+    })),
   setDragging: (dragging) => {
     set({ dragging });
     // Full validation (incl. walkway) once the drag ends.
@@ -200,7 +205,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       (s) => ({
         ...s,
         items: s.items.map((i) =>
-          i.id === id ? { ...i, position, ...(wallIndex !== undefined ? { wallIndex } : {}) } : i,
+          i.id === id
+            ? {
+                ...i,
+                position,
+                ...(wallIndex !== undefined ? { wallIndex } : {}),
+              }
+            : i,
         ),
       }),
       { transient: get().dragging },
@@ -251,7 +262,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     ),
   setLighting: (preset) => get().commit((s) => ({ ...s, lighting: { ...s.lighting, preset } })),
   setFixture: (itemId) =>
-    get().commit((s) => ({ ...s, lighting: { ...s.lighting, fixtureItemId: itemId } })),
+    get().commit((s) => ({
+      ...s,
+      lighting: { ...s.lighting, fixtureItemId: itemId },
+    })),
   undo: () => {
     const { past, scene, room, products } = get();
     const prev = past[past.length - 1];

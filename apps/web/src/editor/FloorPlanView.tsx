@@ -40,10 +40,10 @@ export function FloorPlanView() {
   const fmt = (n: number) => `${n.toFixed(2)} m`;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative h-full">
       <svg
         viewBox={vb}
-        className="min-h-0 flex-1 bg-white"
+        className="size-full bg-ink-100 px-8 pb-40 pt-20 md:px-32 md:pb-48 md:pt-28"
         preserveAspectRatio="xMidYMid meet"
         style={{ fontFamily: 'inherit' }}
       >
@@ -161,7 +161,8 @@ export function FloorPlanView() {
           );
         })}
       </svg>
-      <div className="border-t border-ink-200 bg-ink-50 px-4 py-3 text-sm">
+      {/* Room facts + selected-item clearances float above the bottom chrome. */}
+      <div className="absolute bottom-[calc(0.75rem+3.5rem+0.75rem)] left-1/2 w-[min(92vw,560px)] -translate-x-1/2 rounded-2xl bg-ink-50/95 px-4 py-3 text-sm shadow-[0_6px_18px_rgba(26,23,20,0.16)] backdrop-blur md:bottom-[7.5rem]">
         <p>
           {t('editor.roomArea')} <strong>{area.toFixed(2)} m²</strong> · {t('editor.ceiling')}{' '}
           <strong>{fmt(room.ceilingHeight)}</strong>

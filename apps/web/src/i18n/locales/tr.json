@@ -553,7 +553,7 @@
     "grandTotal": "Genel toplam",
     "unpriced": "{{count}} ürün artık katalogda değil ve fiyatlanmadı.",
     "capturedNotPriced": "Mevcut eşyaların fiyatlanmaz ve bu toplama girmez.",
-    "askVendors": "Bu tasarım için satıcılara sor",
+    "askVendors": "Satıcılara sor",
     "saveFirst": "Önce tasarımı kaydet.",
     "roomArea": "Oda alanı",
     "ceiling": "Tavan",
@@ -603,7 +603,16 @@
       "warmEvening": "Sıcak akşam",
       "coolWhite": "Soğuk beyaz",
       "dim": "Loş"
-    }
+    },
+    "menu": "Menü",
+    "home": "Ana görünüm",
+    "summary": "Özet",
+    "customizeRoom": "Odayı özelleştir",
+    "catalog": "Katalog",
+    "decor": "Dekorasyon",
+    "backToRooms": "Odalarım'a dön",
+    "viewSection": "Görünüm",
+    "tools": "Araçlar"
   },
   "messages": {
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
