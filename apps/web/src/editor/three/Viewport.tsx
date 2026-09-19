@@ -4,7 +4,7 @@ import { MathUtils } from 'three';
 import { LIGHTING_PRESETS } from '../materials';
 import { useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
-import { PlacedItemMesh } from './PlacedItemMesh';
+import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
 
@@ -92,26 +92,29 @@ export function Viewport() {
   const mode = useEditorStore((s) => s.cameraMode);
   const ortho = mode === 'TOP_DOWN' || mode === 'ELEVATION';
   return (
-    <Canvas
-      shadows
-      dpr={[1, 1.75]}
-      orthographic={ortho}
-      camera={
-        ortho
-          ? { position: [0, 20, 0], zoom: 1, near: 0.1, far: 100 }
-          : { fov: 50, position: [5, 4, 6], near: 0.05, far: 200 }
-      }
-      key={ortho ? 'ortho' : 'persp'}
-      className="touch-none"
-      // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
-      data-walk-lock=""
-      onCreated={({ camera }) => {
-        if (ortho) camera.up.set(0, 0, -1);
-        camera.rotation.order = 'YXZ';
-        camera.rotation.x = -MathUtils.degToRad(30);
-      }}
-    >
-      <SceneContents />
-    </Canvas>
+    <div className="relative size-full">
+      <Canvas
+        shadows
+        dpr={[1, 1.75]}
+        orthographic={ortho}
+        camera={
+          ortho
+            ? { position: [0, 20, 0], zoom: 1, near: 0.1, far: 100 }
+            : { fov: 50, position: [5, 4, 6], near: 0.05, far: 200 }
+        }
+        key={ortho ? 'ortho' : 'persp'}
+        className="touch-none"
+        // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
+        data-walk-lock=""
+        onCreated={({ camera }) => {
+          if (ortho) camera.up.set(0, 0, -1);
+          camera.rotation.order = 'YXZ';
+          camera.rotation.x = -MathUtils.degToRad(30);
+        }}
+      >
+        <SceneContents />
+      </Canvas>
+      <SelectedItemToolbar />
+    </div>
   );
 }

@@ -1,27 +1,9 @@
-import { Html, useGLTF } from '@react-three/drei';
+import { useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
-import {
-  Component,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GripVertical, RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
-import {
-  Box3,
-  type Camera,
-  type Group,
-  type Object3D,
-  Plane,
-  Raycaster,
-  type Texture,
-  Vector3,
-} from 'three';
+import { Box3, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { placedItemRotationY, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
@@ -57,91 +39,72 @@ export function PlacedItemMesh(props: Props) {
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
       )}
-      {props.selected && props.editable && (
-        <SelectionToolbar item={props.item} product={props.product} />
-      )}
     </Draggable>
   );
 }
 
+export function SelectedItemToolbar() {
+  const selectedId = useEditorStore((s) => s.selectedId);
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
+  const mode = useEditorStore((s) => s.cameraMode);
+  const sheet = useEditorStore((s) => s.sheet);
+  const item = scene?.items.find((candidate) => candidate.id === selectedId);
+  const product = item && products[item.productId];
+  return item && product && !sheet && mode !== 'WALKTHROUGH' ? (
+    <SelectionToolbar key={item.id} item={item} product={product} />
+  ) : null;
+}
+
 function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const { t } = useTranslation();
-  const { invalidate, size } = useThree();
-  const sheet = useEditorStore((s) => s.sheet);
   const rotateItem = useEditorStore((s) => s.rotateItem);
   const openSheet = useEditorStore((s) => s.openSheet);
   const removeItem = useEditorStore((s) => s.removeItem);
+  const storedPosition = useEditorStore((s) => s.toolbarPosition);
+  const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
+  const viewport = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
-  const toolbarSize = useRef({ width: 200, height: 42 });
-  const dragOffset = useRef({ x: 0, y: 0 });
-  const dragStart = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
-  const corner = useMemo(() => new Vector3(), []);
-
-  useLayoutEffect(() => {
-    const element = toolbar.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => {
-      toolbarSize.current = { width: element.offsetWidth, height: element.offsetHeight };
-      invalidate();
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [invalidate, sheet]);
-
-  useEffect(() => {
-    dragOffset.current = { x: 0, y: 0 };
-    dragStart.current = null;
-    invalidate();
-  }, [item.id, invalidate]);
-
-  const calculatePosition = useCallback(
-    (anchor: Object3D, camera: Camera, size: { width: number; height: number }) => {
-      const halfWidth = product.width / 2;
-      const halfDepth = product.depth / 2;
-      let left = Infinity;
-      let right = -Infinity;
-      let top = Infinity;
-      let bottom = -Infinity;
-      for (const x of [-halfWidth, halfWidth]) {
-        for (const y of [0, product.height]) {
-          for (const z of [-halfDepth, halfDepth]) {
-            corner.set(x, y, z);
-            anchor.localToWorld(corner);
-            corner.project(camera);
-            const screenX = ((corner.x + 1) * size.width) / 2;
-            const screenY = ((1 - corner.y) * size.height) / 2;
-            left = Math.min(left, screenX);
-            right = Math.max(right, screenX);
-            top = Math.min(top, screenY);
-            bottom = Math.max(bottom, screenY);
-          }
-        }
-      }
-      const { width, height } = toolbarSize.current;
-      const margin = 8;
-      const gap = 12;
-      const defaultY =
-        top - gap - height / 2 >= margin ? top - gap - height / 2 : bottom + gap + height / 2;
-      const x = (left + right) / 2 + dragOffset.current.x;
-      const y = defaultY + dragOffset.current.y;
-      return [
-        Math.max(width / 2 + margin, Math.min(size.width - width / 2 - margin, x)),
-        Math.max(height / 2 + margin, Math.min(size.height - height / 2 - margin, y)),
-      ];
-    },
-    [corner, product.width, product.height, product.depth],
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
+  const [toolbarSize, setToolbarSize] = useState({ width: 200, height: 42 });
+  const dragStart = useRef<{ x: number; y: number; toolbarX: number; toolbarY: number } | null>(
+    null,
   );
 
-  if (sheet) return null;
+  useLayoutEffect(() => {
+    const viewportElement = viewport.current;
+    const toolbarElement = toolbar.current;
+    if (!viewportElement || !toolbarElement) return;
+    const observer = new ResizeObserver(() => {
+      setViewportSize({ width: viewportElement.clientWidth, height: viewportElement.clientHeight });
+      setToolbarSize({ width: toolbarElement.offsetWidth, height: toolbarElement.offsetHeight });
+    });
+    observer.observe(viewportElement);
+    observer.observe(toolbarElement);
+    return () => observer.disconnect();
+  }, []);
+
+  const position = clampToolbarPosition(
+    storedPosition ?? {
+      x: viewportSize.width / 2,
+      y: viewportSize.height - toolbarSize.height / 2 - 104,
+    },
+    viewportSize,
+    toolbarSize,
+  );
 
   const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
 
   return (
-    <Html center calculatePosition={calculatePosition}>
+    <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
       <div
         ref={toolbar}
-        className="flex w-max flex-wrap items-center justify-center gap-1 rounded-full border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
-        style={{ maxWidth: Math.max(0, size.width - 16) }}
+        className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-full border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
+        style={{
+          left: position.x,
+          top: position.y,
+          maxWidth: Math.max(0, viewportSize.width - 16),
+        }}
         onPointerDown={stopCanvasEvent}
         onPointerMove={stopCanvasEvent}
         onPointerUp={stopCanvasEvent}
@@ -158,19 +121,24 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             dragStart.current = {
               x: event.clientX,
               y: event.clientY,
-              offsetX: dragOffset.current.x,
-              offsetY: dragOffset.current.y,
+              toolbarX: position.x,
+              toolbarY: position.y,
             };
             event.currentTarget.setPointerCapture(event.pointerId);
           }}
           onPointerMove={(event) => {
             event.stopPropagation();
             if (!dragStart.current) return;
-            dragOffset.current = {
-              x: dragStart.current.offsetX + event.clientX - dragStart.current.x,
-              y: dragStart.current.offsetY + event.clientY - dragStart.current.y,
-            };
-            invalidate();
+            setToolbarPosition(
+              clampToolbarPosition(
+                {
+                  x: dragStart.current.toolbarX + event.clientX - dragStart.current.x,
+                  y: dragStart.current.toolbarY + event.clientY - dragStart.current.y,
+                },
+                viewportSize,
+                toolbarSize,
+              ),
+            );
           }}
           onPointerUp={(event) => {
             event.stopPropagation();
@@ -210,8 +178,32 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           <Trash2 className="size-4" />
         </ToolbarButton>
       </div>
-    </Html>
+    </div>
   );
+}
+
+function clampToolbarPosition(
+  position: { x: number; y: number },
+  viewport: { width: number; height: number },
+  toolbar: { width: number; height: number },
+) {
+  const margin = 8;
+  const xLimit = viewport.width / 2 - toolbar.width / 2 - margin;
+  const yLimit = viewport.height / 2 - toolbar.height / 2 - margin;
+  return {
+    x:
+      viewport.width / 2 +
+      Math.max(
+        -Math.max(0, xLimit),
+        Math.min(Math.max(0, xLimit), position.x - viewport.width / 2),
+      ),
+    y:
+      viewport.height / 2 +
+      Math.max(
+        -Math.max(0, yLimit),
+        Math.min(Math.max(0, yLimit), position.y - viewport.height / 2),
+      ),
+  };
 }
 
 function RotationAngleInput({ item }: { item: PlacedItem }) {

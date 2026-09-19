@@ -129,7 +129,9 @@ test.describe('3D design editor', () => {
     // Change floor and wall materials.
     await page.getByRole('button', { name: 'Zemin', exact: true }).click();
     await page.getByRole('button', { name: 'Ceviz' }).click();
-    // Door shape + colour (openings tab of the same panel).
+    // Door shape + colour — a separate panel (mobile's full-screen sheet, FR-MOB-06, blocks the
+    // tool rail behind it), so close this one before opening the next from the rail.
+    await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).last().click();
     await page.getByRole('button', { name: 'Kapı & pencere' }).click();
     await page.getByRole('button', { name: 'Camlı' }).click();
     await page.getByRole('button', { name: 'Meşe' }).click();

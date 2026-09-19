@@ -38,6 +38,8 @@ interface EditorState {
   /** Camera mode restored when the first-person walkthrough ends. */
   walkthroughReturn: CameraMode;
   sheet: Sheet;
+  /** Center of the selection toolbar in viewport pixels; null uses the bottom-center default. */
+  toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
   dragging: boolean;
   validation: ValidationResult | null;
@@ -64,6 +66,7 @@ interface EditorState {
   enterWalkthrough: () => void;
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
+  setToolbarPosition: (position: { x: number; y: number }) => void;
   requestCamera: (kind: 'reset' | 'focus') => void;
   setDragging: (dragging: boolean) => void;
 
@@ -125,6 +128,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   elevationWall: 0,
   walkthroughReturn: 'ORBIT',
   sheet: null,
+  toolbarPosition: null,
   dirty: false,
   dragging: false,
   validation: null,
@@ -173,6 +177,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   exitWalkthrough: () =>
     set((s) => (s.cameraMode === 'WALKTHROUGH' ? { cameraMode: s.walkthroughReturn } : s)),
   openSheet: (sheet) => set({ sheet }),
+  setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
     set((s) => ({
       cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 },

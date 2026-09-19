@@ -71,3 +71,25 @@ describe('item rotation', () => {
     expect(useEditorStore.getState().scene?.items[1]?.rotationY).toBeCloseTo((10 * Math.PI) / 180);
   });
 });
+
+describe('selection toolbar position', () => {
+  it('survives selection changes and loading another design without changing the scene', () => {
+    useEditorStore.setState({ toolbarPosition: null, scene, dirty: false });
+    useEditorStore.getState().setToolbarPosition({ x: 260, y: 180 });
+    useEditorStore.getState().select('wall');
+    useEditorStore.getState().select('floor');
+    useEditorStore.getState().load({
+      designId: 'next-design',
+      roomId: 'room',
+      name: 'Next design',
+      version: 1,
+      room,
+      scene,
+      products: [],
+    });
+
+    expect(useEditorStore.getState().toolbarPosition).toEqual({ x: 260, y: 180 });
+    expect(useEditorStore.getState().scene).toBe(scene);
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+});
