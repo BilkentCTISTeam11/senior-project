@@ -702,9 +702,29 @@
     "wallLengthN": "{{n}}. duvar (cm)",
     "polygonNote": "Serbest çizilen oda: her duvarın uzunluğunu ayrı ayrı değiştirebilirsin.",
     "roomNameLabel": "Oda adı",
+    "raisedArea": {
+      "title": "Yükseltilmiş alan",
+      "add": "Alan ekle",
+      "remove": "Alanı kaldır",
+      "x": "X konumu (soldan, cm)",
+      "z": "Z konumu (üstten, cm)",
+      "width": "Genişlik (cm)",
+      "depth": "Derinlik (cm)",
+      "elevation": "Yükseklik (cm)",
+      "planLabel": "+{{height}} cm",
+      "invalidNumbers": "Konum ve ölçüler geçerli sayılar olmalı; genişlik, derinlik ve yükseklik sıfırdan büyük olmalı.",
+      "errors": {
+        "TOO_MANY_RAISED_AREAS": "En fazla bir yükseltilmiş alan eklenebilir.",
+        "RAISED_AREA_OUTSIDE": "Yükseltilmiş alan tamamen odanın içinde olmalı.",
+        "RAISED_ELEVATION_RANGE": "Yükseklik 2 ile 100 cm arasında olmalı.",
+        "RAISED_HEADROOM": "Yükseltilmiş alanın üzerinde en az 180 cm tavan boşluğu kalmalı.",
+        "RAISED_AREA_SCHEMA": "Yükseltilmiş alanın ölçüleri geçersiz."
+      }
+    },
     "issues": {
       "ROOM_BOUNDARY": "Bu eşyanın bir kısmı odanın dışında.",
       "VERTICAL_BOUNDARY": "Bu eşyanın bir kısmı zeminin altında veya tavanın üstünde.",
+      "STEP_STRADDLE": "Bu eşya iki zemin seviyesinin üzerine taşıyor.",
       "ANCHOR_SURFACE": "Bu eşya uygun bir yüzeye yerleştirilmeli.",
       "DOOR_SWING": "Bu eşya kapının açılmasını engelliyor.",
       "DOOR_CLEARANCE": "Bu eşya kapıya {{width}} m'den yakın; kapı önünü boş bırak.",

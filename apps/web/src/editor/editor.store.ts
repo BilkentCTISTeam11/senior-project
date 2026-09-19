@@ -5,7 +5,12 @@ import {
   type RoomDocument,
   type SceneDocument,
 } from '@keyif/scene-schema';
-import { type ProductDims, type ValidationResult, validateScene } from '@keyif/scene-engine';
+import {
+  floorElevationAt,
+  type ProductDims,
+  type ValidationResult,
+  validateScene,
+} from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 
 export type CameraMode =
@@ -237,7 +242,12 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
     const anchor = product.anchorType;
     const maxY = Math.max(0, room.ceilingHeight - product.height);
-    const y = anchor === 'CEILING' ? maxY : anchor === 'WALL' ? Math.min(1.4, maxY) : 0;
+    const y =
+      anchor === 'CEILING'
+        ? maxY
+        : anchor === 'WALL'
+          ? Math.min(1.4, maxY)
+          : floorElevationAt(room, cx, cz);
     const item: PlacedItem = {
       id,
       productId: product.id,
@@ -257,6 +267,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     get().commit(
       (s) => {
         const item = s.items.find((i) => i.id === id);
+        const room = get().room;
+        if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
+          position = { ...position, y: floorElevationAt(room, position.x, position.z) };
+        }
         if (
           !item ||
           (item.position.x === position.x &&
@@ -373,10 +387,32 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   markSaved: (version) => set({ version, dirty: false, lastSavedAt: Date.now() }),
   setName: (name) => set({ name, dirty: true }),
   setRoom: (room) =>
-    set((s) => ({
-      room,
-      validation: s.scene ? validateScene(room, s.scene, dimsOf(s.products)) : s.validation,
-    })),
+    set((s) => {
+      const relevel = (scene: SceneDocument): SceneDocument => ({
+        ...scene,
+        items: scene.items.map((item) =>
+          item.anchor === 'FLOOR' || item.anchor === 'SURFACE'
+            ? {
+                ...item,
+                position: {
+                  ...item.position,
+                  y: floorElevationAt(room, item.position.x, item.position.z),
+                },
+              }
+            : item,
+        ),
+      });
+      const scene = s.scene ? relevel(s.scene) : null;
+      return {
+        room,
+        scene,
+        past: s.past.map(relevel),
+        future: s.future.map(relevel),
+        dirty: true,
+        lastChangeAt: Date.now(),
+        validation: scene ? validateScene(room, scene, dimsOf(s.products)) : s.validation,
+      };
+    }),
 }));
 
 function normalizeAngle(a: number): number {

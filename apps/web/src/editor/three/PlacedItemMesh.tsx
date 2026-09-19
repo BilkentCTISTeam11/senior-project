@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { GripVertical, RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
 import { Box3, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
-import { placedItemRotationY, wallsOf } from '@keyif/scene-engine';
+import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { loadProxyTexture } from './proxyTexture';
@@ -661,8 +661,7 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
     if (!editable) return; // read-only modes (walkthrough) never change the selection
     select(item.id);
     if (e.button !== 0) return;
-    const y =
-      item.anchor === 'CEILING' ? item.position.y : item.anchor === 'WALL' ? item.position.y : 0;
+    const y = item.position.y;
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
     e.ray.intersectPlane(plane, hit);
@@ -685,7 +684,18 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
     };
     raycaster.setFromCamera(ndc as never, camera);
     const hit = new Vector3();
-    if (!raycaster.ray.intersectPlane(d.plane, hit)) return;
+    if (item.anchor === 'FLOOR' || item.anchor === 'SURFACE') {
+      // Test the raised plane first: if its projected centre lies on the platform, it is
+      // the surface under the pointer. Otherwise use the base plane. Both use the same drag offset.
+      const elevation = room.raisedAreas[0]?.elevation ?? 0;
+      const raisedHit = new Vector3();
+      const onRaised =
+        elevation > 0 &&
+        raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -elevation), raisedHit) &&
+        floorElevationAt(room, raisedHit.x + d.offset.x, raisedHit.z + d.offset.z) === elevation;
+      const level = onRaised ? elevation : 0;
+      if (!raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -level), hit)) return;
+    } else if (!raycaster.ray.intersectPlane(d.plane, hit)) return;
     let x = hit.x + d.offset.x;
     let z = hit.z + d.offset.z;
     let wallIndex = item.wallIndex;

@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -38,9 +38,20 @@ const FADE_SPEED = 10; // per second
 export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const geometry = useMemo(() => extrudeRoom(room), [room]);
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
+  const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
+  const raisedRiserGeos = useMemo(() => geometry.raisedRisers.map(toGeometry), [geometry]);
   const wallGeos = useMemo(
     () => geometry.walls.map((w) => ({ index: w.wallIndex, geo: toGeometry(w) })),
     [geometry],
+  );
+  useEffect(
+    () => () => {
+      floorGeo.dispose();
+      raisedTopGeos.forEach((geo) => geo.dispose());
+      raisedRiserGeos.forEach((geo) => geo.dispose());
+      wallGeos.forEach(({ geo }) => geo.dispose());
+    },
+    [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos],
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const floor = materialByKey(scene.floor.key);
@@ -110,6 +121,31 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           metalness={floor.metalness ?? 0}
         />
       </mesh>
+      {raisedTopGeos.map((geo, index) => (
+        <mesh
+          key={`raised-top-${index}`}
+          geometry={geo}
+          receiveShadow
+          onPointerDown={(e) => {
+            if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
+          }}
+        >
+          <meshStandardMaterial
+            map={floorMaps.map}
+            map-repeat={[floorMaps.repeat, floorMaps.repeat]}
+            bumpMap={floorMaps.bumpMap}
+            bumpMap-repeat={[floorMaps.repeat, floorMaps.repeat]}
+            bumpScale={floorMaps.bumpScale}
+            roughness={floor.roughness}
+            metalness={floor.metalness ?? 0}
+          />
+        </mesh>
+      ))}
+      {raisedRiserGeos.map((geo, index) => (
+        <mesh key={`raised-riser-${index}`} geometry={geo} receiveShadow>
+          <meshStandardMaterial color="#c9bfb2" roughness={0.88} side={DoubleSide} />
+        </mesh>
+      ))}
       {/* Ceiling only while walking through: from inside, an open top reads as a missing room. */}
       {cameraMode === 'WALKTHROUGH' && (
         <mesh geometry={floorGeo} position={[0, room.ceilingHeight, 0]}>

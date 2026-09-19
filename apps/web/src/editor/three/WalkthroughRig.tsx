@@ -3,7 +3,12 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { type Camera, MathUtils, type PerspectiveCamera } from 'three';
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
-import { clampMoveToPolygon, WALK_MARGIN, walkthroughSpawn } from '@keyif/scene-engine';
+import {
+  clampMoveToPolygon,
+  floorElevationAt,
+  WALK_MARGIN,
+  walkthroughSpawn,
+} from '@keyif/scene-engine';
 
 /** Eye height above the floor for the first-person walkthrough (metres). */
 export const WALKTHROUGH_EYE_HEIGHT = 1.6;
@@ -37,7 +42,10 @@ const KEYS: Record<string, Dir> = {
 /** Place the camera just inside the door (or at the room centre) looking into the room. */
 function spawnCamera(camera: Camera, room: RoomDocument) {
   const spawn = walkthroughSpawn(room.floorPolygon, room.openings);
-  const eye = Math.min(WALKTHROUGH_EYE_HEIGHT, room.ceilingHeight - 0.3);
+  const eye = Math.min(
+    floorElevationAt(room, spawn.position[0], spawn.position[1]) + WALKTHROUGH_EYE_HEIGHT,
+    room.ceilingHeight - 0.3,
+  );
   camera.position.set(spawn.position[0], eye, spawn.position[1]);
   camera.rotation.order = 'YXZ';
   // The camera looks down -Z at yaw 0; yaw for a floor direction (lx, lz) is atan2(-lx, -lz).
@@ -117,15 +125,19 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
     const v = velocity.current;
     v[0] = MathUtils.damp(v[0], wantX, ACCEL, delta);
     v[1] = MathUtils.damp(v[1], wantZ, ACCEL, delta);
-    if (Math.abs(v[0]) < 1e-3 && Math.abs(v[1]) < 1e-3) {
-      v[0] = v[1] = 0;
-      return;
+    if (Math.abs(v[0]) < 1e-3 && Math.abs(v[1]) < 1e-3) v[0] = v[1] = 0;
+    if (v[0] !== 0 || v[1] !== 0) {
+      const from: Vec2 = [camera.position.x, camera.position.z];
+      const to: Vec2 = [from[0] + v[0] * delta, from[1] + v[1] * delta];
+      const next = clampMoveToPolygon(from, to, room.floorPolygon, WALK_MARGIN);
+      camera.position.x = next[0];
+      camera.position.z = next[1];
     }
-    const from: Vec2 = [camera.position.x, camera.position.z];
-    const to: Vec2 = [from[0] + v[0] * delta, from[1] + v[1] * delta];
-    const next = clampMoveToPolygon(from, to, room.floorPolygon, WALK_MARGIN);
-    camera.position.x = next[0];
-    camera.position.z = next[1];
+    const eye = Math.min(
+      floorElevationAt(room, camera.position.x, camera.position.z) + WALKTHROUGH_EYE_HEIGHT,
+      room.ceilingHeight - 0.3,
+    );
+    camera.position.y = MathUtils.damp(camera.position.y, eye, 15, delta);
   });
 
   return (
