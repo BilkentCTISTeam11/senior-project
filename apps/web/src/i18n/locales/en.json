@@ -604,6 +604,7 @@
     "rotateLeft": "Rotate left",
     "rotateRight": "Rotate right",
     "rotationAngle": "Rotation angle (degrees)",
+    "dragToolbar": "Drag toolbar",
     "delete": "Remove",
     "resetView": "Reset view",
     "undo": "Undo",

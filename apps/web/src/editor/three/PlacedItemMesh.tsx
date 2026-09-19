@@ -1,9 +1,27 @@
 import { Html, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
-import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Component,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
-import { Box3, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { GripVertical, RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
+import {
+  Box3,
+  type Camera,
+  type Group,
+  type Object3D,
+  Plane,
+  Raycaster,
+  type Texture,
+  Vector3,
+} from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { placedItemRotationY, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
@@ -48,23 +66,124 @@ export function PlacedItemMesh(props: Props) {
 
 function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const { t } = useTranslation();
+  const { invalidate, size } = useThree();
   const sheet = useEditorStore((s) => s.sheet);
   const rotateItem = useEditorStore((s) => s.rotateItem);
   const openSheet = useEditorStore((s) => s.openSheet);
   const removeItem = useEditorStore((s) => s.removeItem);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const toolbarSize = useRef({ width: 200, height: 42 });
+  const dragOffset = useRef({ x: 0, y: 0 });
+  const dragStart = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
+  const corner = useMemo(() => new Vector3(), []);
+
+  useLayoutEffect(() => {
+    const element = toolbar.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      toolbarSize.current = { width: element.offsetWidth, height: element.offsetHeight };
+      invalidate();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [invalidate, sheet]);
+
+  useEffect(() => {
+    dragOffset.current = { x: 0, y: 0 };
+    dragStart.current = null;
+    invalidate();
+  }, [item.id, invalidate]);
+
+  const calculatePosition = useCallback(
+    (anchor: Object3D, camera: Camera, size: { width: number; height: number }) => {
+      const halfWidth = product.width / 2;
+      const halfDepth = product.depth / 2;
+      let left = Infinity;
+      let right = -Infinity;
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const x of [-halfWidth, halfWidth]) {
+        for (const y of [0, product.height]) {
+          for (const z of [-halfDepth, halfDepth]) {
+            corner.set(x, y, z);
+            anchor.localToWorld(corner);
+            corner.project(camera);
+            const screenX = ((corner.x + 1) * size.width) / 2;
+            const screenY = ((1 - corner.y) * size.height) / 2;
+            left = Math.min(left, screenX);
+            right = Math.max(right, screenX);
+            top = Math.min(top, screenY);
+            bottom = Math.max(bottom, screenY);
+          }
+        }
+      }
+      const { width, height } = toolbarSize.current;
+      const margin = 8;
+      const gap = 12;
+      const defaultY =
+        top - gap - height / 2 >= margin ? top - gap - height / 2 : bottom + gap + height / 2;
+      const x = (left + right) / 2 + dragOffset.current.x;
+      const y = defaultY + dragOffset.current.y;
+      return [
+        Math.max(width / 2 + margin, Math.min(size.width - width / 2 - margin, x)),
+        Math.max(height / 2 + margin, Math.min(size.height - height / 2 - margin, y)),
+      ];
+    },
+    [corner, product.width, product.height, product.depth],
+  );
 
   if (sheet) return null;
 
   const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
 
   return (
-    <Html position={[0, product.height + 0.12, 0]} center>
+    <Html center calculatePosition={calculatePosition}>
       <div
-        className="flex items-center gap-1 rounded-full border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
+        ref={toolbar}
+        className="flex w-max flex-wrap items-center justify-center gap-1 rounded-full border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
+        style={{ maxWidth: Math.max(0, size.width - 16) }}
         onPointerDown={stopCanvasEvent}
         onPointerMove={stopCanvasEvent}
         onPointerUp={stopCanvasEvent}
+        onPointerCancel={stopCanvasEvent}
       >
+        <button
+          type="button"
+          aria-label={t('editor.dragToolbar')}
+          title={t('editor.dragToolbar')}
+          className="flex size-8 touch-none cursor-grab items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 active:cursor-grabbing"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            dragStart.current = {
+              x: event.clientX,
+              y: event.clientY,
+              offsetX: dragOffset.current.x,
+              offsetY: dragOffset.current.y,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            event.stopPropagation();
+            if (!dragStart.current) return;
+            dragOffset.current = {
+              x: dragStart.current.offsetX + event.clientX - dragStart.current.x,
+              y: dragStart.current.offsetY + event.clientY - dragStart.current.y,
+            };
+            invalidate();
+          }}
+          onPointerUp={(event) => {
+            event.stopPropagation();
+            dragStart.current = null;
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }}
+          onPointerCancel={(event) => {
+            event.stopPropagation();
+            dragStart.current = null;
+          }}
+        >
+          <GripVertical className="size-4" />
+        </button>
         {item.anchor !== 'WALL' && (
           <>
             <ToolbarButton

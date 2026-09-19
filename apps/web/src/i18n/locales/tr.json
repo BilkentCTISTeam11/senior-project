@@ -604,6 +604,7 @@
     "rotateLeft": "Sola döndür",
     "rotateRight": "Sağa döndür",
     "rotationAngle": "Dönüş açısı (derece)",
+    "dragToolbar": "Araç çubuğunu sürükle",
     "delete": "Kaldır",
     "resetView": "Görünümü sıfırla",
     "undo": "Geri al",
