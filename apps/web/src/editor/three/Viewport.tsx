@@ -6,6 +6,7 @@ import { useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { PlacedItemMesh } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
+import { WalkthroughRig } from './WalkthroughRig';
 
 function SceneContents() {
   const room = useEditorStore((s) => s.room);
@@ -30,7 +31,7 @@ function SceneContents() {
   const warned = new Set(
     validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
   );
-  const editable = mode !== 'FLOOR_PLAN';
+  const editable = mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH';
 
   return (
     <>
@@ -55,7 +56,11 @@ function SceneContents() {
           castShadow
         />
       )}
-      <CameraRig room={room} mode={mode} />
+      {mode === 'WALKTHROUGH' ? (
+        <WalkthroughRig room={room} />
+      ) : (
+        <CameraRig room={room} mode={mode} />
+      )}
       <RoomShell room={room} scene={scene} />
       {/* Reference grid around the room; sunk 4 cm so it never bleeds through the floor (no z-fighting). */}
       <gridHelper args={[40, 40, '#b8afa4', '#d9d2c8']} position={[0, -0.04, 0]} />
@@ -98,6 +103,8 @@ export function Viewport() {
       }
       key={ortho ? 'ortho' : 'persp'}
       className="touch-none"
+      // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
+      data-walk-lock=""
       onCreated={({ camera }) => {
         if (ortho) camera.up.set(0, 0, -1);
         camera.rotation.order = 'YXZ';

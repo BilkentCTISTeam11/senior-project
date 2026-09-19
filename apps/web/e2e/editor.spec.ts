@@ -60,6 +60,7 @@ test.describe('3D design editor', () => {
   test('opens a design, places two products from two vendors, shows the running cost, saves and reloads (§10.1)', async ({
     page,
   }) => {
+    test.setTimeout(60_000); // long end-to-end flow; the default 30 s is tight on a cold WebGL context
     const { designId, auth } = await setup(page);
     await page.goto(`/editor/${designId}`);
     await expect(page.getByTestId('editor')).toBeVisible();
@@ -109,9 +110,33 @@ test.describe('3D design editor', () => {
     await expect(page.getByText(/Oda alanı/)).toContainText('15.12');
     await page.getByRole('button', { name: '3D', exact: true }).first().click();
 
+    // Walkthrough is view-only: entering hides the editing UI, Esc leaves it (selection/scene kept).
+    // Pointer lock has no touch story, so touch-first devices never get the entry button.
+    const walk = page.getByRole('button', { name: 'Odada gez' });
+    if (test.info().project.name === 'mobile') {
+      await expect(walk).toHaveCount(0);
+    } else {
+      await walk.click();
+      await expect(page.getByRole('button', { name: 'Turdan çık' })).toBeVisible();
+      await expect(page.getByRole('button', { name: /Ürün ekle/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Geri al' })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', { name: 'Turdan çık' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Ürün ekle/ })).toBeVisible();
+      await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
+    }
+
     // Change floor and wall materials.
     await page.getByRole('button', { name: 'Zemin', exact: true }).click();
     await page.getByRole('button', { name: 'Ceviz' }).click();
+    // Door shape + colour (openings tab of the same panel).
+    await page.getByRole('button', { name: 'Kapı & pencere' }).click();
+    await page.getByRole('button', { name: 'Camlı' }).click();
+    await page.getByRole('button', { name: 'Meşe' }).click();
+    await expect(page.getByRole('button', { name: 'Meşe' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).last().click();
 
     // Save → version 2; reload keeps the total (round trip, FR-DSN-11).

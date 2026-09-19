@@ -474,8 +474,9 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
+    if (!editable) return; // read-only modes (walkthrough) never change the selection
     select(item.id);
-    if (!editable || e.button !== 0) return;
+    if (e.button !== 0) return;
     const y =
       item.anchor === 'CEILING' ? item.position.y : item.anchor === 'WALL' ? item.position.y : 0;
     const plane = new Plane(new Vector3(0, 1, 0), -y);

@@ -5,17 +5,20 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
 import { FLOOR_MATERIALS, LIGHTING_PRESETS, type MaterialDef, WALL_MATERIALS } from '../materials';
 import { selectSelectedItem, useEditorStore } from '../editor.store';
+import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
 import { DimensionsTab } from './DimensionsTab';
 import { Sheet } from './Sheet';
 import { surfacePreviewUrl } from '../three/surfaceTextures';
 
-export type RoomTab = 'room' | 'floor' | 'wall' | 'lighting';
-const ROOM_TABS: { key: RoomTab; labelKey: string }[] = [
-  { key: 'room', labelKey: 'editor.dimensions' },
-  { key: 'floor', labelKey: 'editor.floor' },
-  { key: 'wall', labelKey: 'editor.wall' },
-  { key: 'lighting', labelKey: 'editor.lighting' },
-];
+export type RoomTab = 'room' | 'floor' | 'wall' | 'openings' | 'lighting';
+/** Panel title per tool: the rail already names the tool, so the panel repeats just that name. */
+const ROOM_TAB_LABEL: Record<RoomTab, string> = {
+  room: 'editor.dimensions',
+  floor: 'editor.floor',
+  wall: 'editor.wall',
+  openings: 'editor.openings',
+  lighting: 'editor.lighting',
+};
 
 function Swatches({
   items,
@@ -94,6 +97,74 @@ function WallTab() {
   );
 }
 
+/** Door / window shape + colour per opening: a curated set, like materials (no free-form geometry). */
+function OpeningsTab() {
+  const { t } = useTranslation();
+  const scene = useEditorStore((s) => s.scene);
+  const room = useEditorStore((s) => s.room);
+  const setOpeningFinish = useEditorStore((s) => s.setOpeningFinish);
+  if (!scene || !room) return null;
+  if (room.openings.length === 0)
+    return <p className="text-sm text-ink-500">{t('editor.noOpenings')}</p>;
+  const counters: Record<string, number> = {};
+  return (
+    <div className="space-y-5">
+      {room.openings.map((o) => {
+        counters[o.type] = (counters[o.type] ?? 0) + 1;
+        const finish = resolveOpeningFinish(scene, o);
+        const styles = o.type === 'DOOR' ? DOOR_STYLES : WINDOW_STYLES;
+        const styleNs = o.type === 'DOOR' ? 'editor.doorStyles' : 'editor.windowStyles';
+        return (
+          <section key={o.id} className="rounded-xl border border-ink-200 bg-ink-50 p-3">
+            <p className="text-[13px] font-semibold">
+              {t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
+              <span className="font-normal text-ink-500">
+                {' '}
+                · {t('editor.wallN', { n: o.wallIndex + 1 })} · {o.width.toFixed(2)} ×{' '}
+                {o.height.toFixed(2)} m
+              </span>
+            </p>
+            {o.type !== 'OPENING' && (
+              <>
+                <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
+                <ChipRow className="mt-1">
+                  {styles.map((s) => (
+                    <Chip
+                      key={s}
+                      active={finish.style === s}
+                      onClick={() => setOpeningFinish(o.id, { style: s })}
+                    >
+                      {t(`${styleNs}.${s}`)}
+                    </Chip>
+                  ))}
+                </ChipRow>
+              </>
+            )}
+            <p className="mt-2 text-xs text-ink-500">{t('editor.color')}</p>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {OPENING_COLORS.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  title={t(`editor.openingColors.${c.key}`)}
+                  aria-label={t(`editor.openingColors.${c.key}`)}
+                  aria-pressed={finish.colorKey === c.key}
+                  onClick={() => setOpeningFinish(o.id, { color: c.key })}
+                  className={cn(
+                    'size-8 rounded-full border border-ink-950/10 ring-2 ring-offset-2 ring-offset-ink-50 transition-shadow',
+                    finish.colorKey === c.key ? 'ring-emerald-500' : 'ring-transparent',
+                  )}
+                  style={{ backgroundColor: c.hex }}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 /** FR-DSN-08: lighting preset + which placed fixture drives the scene light (no photometric simulation). */
 function LightingTab() {
   const { t } = useTranslation();
@@ -167,39 +238,18 @@ function LightingTab() {
 }
 
 /**
- * "Odayı özelleştir" panel: dimensions · floor · wall · lighting as tabs in one panel. The rail's Zemin / Duvar /
- * Aydınlatma tools and the bottom-centre button all open this panel on the matching tab.
+ * Room panel: dimensions · floor · wall · openings · lighting, one section at a time. The rail's tools
+ * open the matching section; the bottom-centre "Odayı özelleştir" button opens the dimensions.
  */
 export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void }) {
   const { t } = useTranslation();
-  const openSheet = useEditorStore((s) => s.openSheet);
-  const tabs = (
-    <div role="tablist" aria-label={t('editor.customizeRoom')} className="flex gap-2">
-      {ROOM_TABS.map((item) => (
-        <button
-          key={item.key}
-          type="button"
-          role="tab"
-          aria-selected={tab === item.key}
-          onClick={() => openSheet(item.key)}
-          className={cn(
-            'h-9 rounded-full px-4 text-[13px] font-medium transition-colors',
-            tab === item.key
-              ? 'bg-emerald-500 text-white'
-              : 'border border-ink-200 bg-ink-50 text-ink-700 hover:bg-ink-100',
-          )}
-        >
-          {t(item.labelKey)}
-        </button>
-      ))}
-    </div>
-  );
   return (
-    <Sheet title={t('editor.customizeRoom')} onClose={onClose} tabs={tabs}>
+    <Sheet title={t(ROOM_TAB_LABEL[tab])} onClose={onClose}>
       <div role="tabpanel">
         {tab === 'room' && <DimensionsTab />}
         {tab === 'floor' && <FloorTab />}
         {tab === 'wall' && <WallTab />}
+        {tab === 'openings' && <OpeningsTab />}
         {tab === 'lighting' && <LightingTab />}
       </div>
     </Sheet>

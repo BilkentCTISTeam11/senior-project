@@ -11,6 +11,7 @@ import { EditorMenu } from './chrome/EditorMenu';
 import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
 import { ToolRail } from './chrome/ToolRail';
 import { ViewToggles } from './chrome/ViewToggles';
+import { WalkthroughButton, WalkthroughExit } from './chrome/Walkthrough';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { issueText } from './issues';
@@ -108,6 +109,11 @@ export function EditorPage() {
     const onKey = (e: KeyboardEvent) => {
       const s = useEditorStore.getState();
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (s.cameraMode === 'WALKTHROUGH') {
+        // Read-only tour: only Esc, and only when the pointer is not locked (the browser eats it then).
+        if (e.key === 'Escape' && !document.pointerLockElement) s.exitWalkthrough();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) s.redo();
@@ -138,6 +144,7 @@ export function EditorPage() {
   const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
   const mode = store.cameraMode;
   const closeSheet = () => store.openSheet(null);
+  const walking = mode === 'WALKTHROUGH';
 
   if (design.isError || room.isError || loadError)
     return (
@@ -162,7 +169,7 @@ export function EditorPage() {
 
       {/* Top-left: menu + save (Figma "TopLeft"). */}
       <div className="absolute left-3 top-3 z-10 flex items-center gap-3 md:left-8 md:top-8">
-        <EditorMenu />
+        {!walking && <EditorMenu />}
         <FloatPill
           onClick={() => void doSave()}
           disabled={!dirty || save.isPending}
@@ -259,41 +266,51 @@ export function EditorPage() {
       </div>
 
       {/* Right edge: tool rail; its panels open to the left (Figma "ToolRail" + "CatalogPanel"). */}
-      <ToolRail />
-      {store.sheet === 'catalog' && <CatalogSheet onClose={closeSheet} />}
-      {store.sheet === 'decor' && (
+      {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
+      {!walking && <ToolRail />}
+      {!walking && store.sheet === 'catalog' && <CatalogSheet onClose={closeSheet} />}
+      {!walking && store.sheet === 'decor' && (
         <CatalogSheet onClose={closeSheet} title={t('editor.decor')} category={DECOR_CATEGORY} />
       )}
-      {(store.sheet === 'room' ||
-        store.sheet === 'floor' ||
-        store.sheet === 'wall' ||
-        store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
-      {store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
+      {!walking &&
+        (store.sheet === 'room' ||
+          store.sheet === 'floor' ||
+          store.sheet === 'wall' ||
+          store.sheet === 'openings' ||
+          store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
+      {!walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
 
-      {/* Bottom row: view toggles · customize room · undo/redo. */}
-      <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8">
-        <div className="pointer-events-auto">
-          <ViewToggles />
+      {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
+      {walking ? (
+        <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex justify-center md:bottom-8">
+          <WalkthroughExit />
         </div>
-        <FloatPill
-          tone="dark"
-          onClick={() => store.openSheet('room')}
-          aria-label={t('editor.customizeRoom')}
-          className="pointer-events-auto h-12 md:h-14 md:pl-[22px] md:pr-6"
-        >
-          <Paintbrush className="size-4" aria-hidden />
-          <span className="hidden sm:inline">{t('editor.customizeRoom')}</span>
-        </FloatPill>
-        <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-          <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
-            <Undo2 className="size-5" aria-hidden />
-          </Fab>
-          <Fab label={t('editor.redo')} onClick={store.redo} disabled={store.future.length === 0}>
-            <Redo2 className="size-5" aria-hidden />
-          </Fab>
+      ) : (
+        <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8">
+          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
+            <ViewToggles />
+            <WalkthroughButton />
+          </div>
+          <FloatPill
+            tone="dark"
+            onClick={() => store.openSheet('room')}
+            aria-label={t('editor.customizeRoom')}
+            className="pointer-events-auto h-12 md:h-14 md:pl-[22px] md:pr-6"
+          >
+            <Paintbrush className="size-4" aria-hidden />
+            <span className="hidden sm:inline">{t('editor.customizeRoom')}</span>
+          </FloatPill>
+          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
+            <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
+              <Undo2 className="size-5" aria-hidden />
+            </Fab>
+            <Fab label={t('editor.redo')} onClick={store.redo} disabled={store.future.length === 0}>
+              <Redo2 className="size-5" aria-hidden />
+            </Fab>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

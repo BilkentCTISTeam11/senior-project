@@ -1,0 +1,140 @@
+import { PointerLockControls } from '@react-three/drei';
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useRef } from 'react';
+import { type Camera, MathUtils, type PerspectiveCamera } from 'three';
+import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
+import { clampMoveToPolygon, WALK_MARGIN, walkthroughSpawn } from '@keyif/scene-engine';
+
+/** Eye height above the floor for the first-person walkthrough (metres). */
+export const WALKTHROUGH_EYE_HEIGHT = 1.6;
+/** Selector the pointer-lock click handler is bound to (the Canvas wrapper), so UI clicks never lock. */
+export const WALK_LOCK_SELECTOR = '[data-walk-lock]';
+const WALK_SPEED = 1.5; // m/s
+const RUN_SPEED = 3; // m/s with Shift
+const TURN_SPEED = MathUtils.degToRad(100); // per second, Q/E keyboard turn
+const ACCEL = 10; // damping lambda for velocity changes (higher = snappier)
+const WALK_FOV = 70;
+const DEFAULT_FOV = 50;
+const PITCH_LIMIT = MathUtils.degToRad(75);
+
+type Dir = 'f' | 'b' | 'l' | 'r' | 'tl' | 'tr' | 'run' | 'reset';
+const KEYS: Record<string, Dir> = {
+  KeyW: 'f',
+  ArrowUp: 'f',
+  KeyS: 'b',
+  ArrowDown: 'b',
+  KeyA: 'l',
+  ArrowLeft: 'l',
+  KeyD: 'r',
+  ArrowRight: 'r',
+  KeyQ: 'tl',
+  KeyE: 'tr',
+  ShiftLeft: 'run',
+  ShiftRight: 'run',
+  KeyR: 'reset',
+};
+
+/** Place the camera just inside the door (or at the room centre) looking into the room. */
+function spawnCamera(camera: Camera, room: RoomDocument) {
+  const spawn = walkthroughSpawn(room.floorPolygon, room.openings);
+  const eye = Math.min(WALKTHROUGH_EYE_HEIGHT, room.ceilingHeight - 0.3);
+  camera.position.set(spawn.position[0], eye, spawn.position[1]);
+  camera.rotation.order = 'YXZ';
+  // The camera looks down -Z at yaw 0; yaw for a floor direction (lx, lz) is atan2(-lx, -lz).
+  camera.rotation.set(0, Math.atan2(-spawn.look[0], -spawn.look[1]), 0);
+  setFov(camera, WALK_FOV);
+}
+
+function setFov(camera: Camera, fov: number) {
+  const p = camera as PerspectiveCamera;
+  if (!p.isPerspectiveCamera) return;
+  p.fov = fov;
+  p.updateProjectionMatrix();
+}
+
+/**
+ * WALKTHROUGH camera: mouse-look via pointer lock (click the canvas), WASD / arrow keys to walk at
+ * eye height, Shift to run, Q/E to turn without the mouse, R to return to the start. Movement is
+ * velocity-damped so starts and stops feel smooth. Collision is the room boundary only
+ * (`clampMoveToPolygon`); furniture is walkable. Desktop only — pointer lock has no touch story.
+ * The camera is only touched from the frame loop so React never sees a hook value being mutated.
+ */
+export function WalkthroughRig({ room }: { room: RoomDocument }) {
+  const held = useRef(new Set<Dir>());
+  const spawned = useRef<RoomDocument | null>(null);
+  const cameraRef = useRef<Camera | null>(null);
+  const velocity = useRef<Vec2>([0, 0]);
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      const d = KEYS[e.code];
+      if (!d || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (d === 'reset')
+        spawned.current = null; // re-spawn on the next frame
+      else held.current.add(d);
+      e.preventDefault(); // arrows must not scroll the page
+    };
+    const up = (e: KeyboardEvent) => {
+      const d = KEYS[e.code];
+      if (d) held.current.delete(d);
+    };
+    const clear = () => held.current.clear();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', clear);
+      if (cameraRef.current) setFov(cameraRef.current, DEFAULT_FOV);
+      if (document.pointerLockElement) document.exitPointerLock();
+    };
+  }, []);
+
+  useFrame(({ camera }, rawDelta) => {
+    cameraRef.current = camera;
+    if (spawned.current !== room) {
+      spawnCamera(camera, room);
+      spawned.current = room;
+      velocity.current = [0, 0];
+    }
+    const delta = Math.min(rawDelta, 0.1);
+    const h = held.current;
+
+    // Keyboard turn (Q/E) — mouse-look owns the quaternion, so edit the YXZ euler and let it sync.
+    const turn = (h.has('tl') ? 1 : 0) - (h.has('tr') ? 1 : 0);
+    if (turn !== 0) camera.rotation.y += turn * TURN_SPEED * delta;
+
+    // Desired floor velocity from the held keys, in the camera's heading.
+    const f = (h.has('f') ? 1 : 0) - (h.has('b') ? 1 : 0);
+    const r = (h.has('r') ? 1 : 0) - (h.has('l') ? 1 : 0);
+    const yaw = camera.rotation.y; // YXZ order → .y is the heading; pitch is ignored for walking
+    const speed = h.has('run') ? RUN_SPEED : WALK_SPEED;
+    const len = Math.hypot(f, r) || 1;
+    const wantX = ((-Math.sin(yaw) * f + Math.cos(yaw) * r) / len) * speed;
+    const wantZ = ((-Math.cos(yaw) * f - Math.sin(yaw) * r) / len) * speed;
+
+    const v = velocity.current;
+    v[0] = MathUtils.damp(v[0], wantX, ACCEL, delta);
+    v[1] = MathUtils.damp(v[1], wantZ, ACCEL, delta);
+    if (Math.abs(v[0]) < 1e-3 && Math.abs(v[1]) < 1e-3) {
+      v[0] = v[1] = 0;
+      return;
+    }
+    const from: Vec2 = [camera.position.x, camera.position.z];
+    const to: Vec2 = [from[0] + v[0] * delta, from[1] + v[1] * delta];
+    const next = clampMoveToPolygon(from, to, room.floorPolygon, WALK_MARGIN);
+    camera.position.x = next[0];
+    camera.position.z = next[1];
+  });
+
+  return (
+    <PointerLockControls
+      makeDefault
+      selector={WALK_LOCK_SELECTOR}
+      pointerSpeed={0.8}
+      minPolarAngle={Math.PI / 2 - PITCH_LIMIT}
+      maxPolarAngle={Math.PI / 2 + PITCH_LIMIT}
+    />
+  );
+}

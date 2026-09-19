@@ -610,6 +610,44 @@
     "undo": "Undo",
     "redo": "Redo",
     "plan": "Plan",
+    "walkthrough": {
+      "enter": "Walk through",
+      "exit": "Exit tour",
+      "hintTitle": "Room walkthrough",
+      "hint": "Click to look around · WASD/arrow keys walk · Shift run · Q/E turn · R restart · Esc exit",
+      "clickToLook": "Click to look around"
+    },
+
+    "openings": "Doors & windows",
+    "noOpenings": "This room has no doors or windows.",
+    "shape": "Shape",
+    "color": "Colour",
+    "openingTypes": {
+      "DOOR": "Door",
+      "WINDOW": "Window",
+      "OPENING": "Opening"
+    },
+    "doorStyles": {
+      "FLAT": "Flat",
+      "PANEL": "Panelled",
+      "GLAZED": "Glazed",
+      "DOUBLE": "Double leaf"
+    },
+    "windowStyles": {
+      "SINGLE": "Single",
+      "DOUBLE": "Double",
+      "GRID": "Grid",
+      "TRANSOM": "Transom"
+    },
+    "openingColors": {
+      "white": "White",
+      "cream": "Cream",
+      "oak": "Oak",
+      "walnut": "Walnut",
+      "anthracite": "Anthracite",
+      "sage": "Sage",
+      "navy": "Navy"
+    },
     "modes": {
       "orbit": "3D",
       "topDown": "Top-down",

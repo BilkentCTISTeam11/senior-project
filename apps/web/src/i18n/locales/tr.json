@@ -610,6 +610,44 @@
     "undo": "Geri al",
     "redo": "Yinele",
     "plan": "Plan",
+    "walkthrough": {
+      "enter": "Odada gez",
+      "exit": "Turdan çık",
+      "hintTitle": "Odada gezinti",
+      "hint": "Bakmak için tıkla · WASD/ok tuşları yürü · Shift koş · Q/E dön · R başa dön · Esc çık",
+      "clickToLook": "Bakmak için tıkla"
+    },
+
+    "openings": "Kapı & pencere",
+    "noOpenings": "Bu odada kapı veya pencere tanımlı değil.",
+    "shape": "Şekil",
+    "color": "Renk",
+    "openingTypes": {
+      "DOOR": "Kapı",
+      "WINDOW": "Pencere",
+      "OPENING": "Açıklık"
+    },
+    "doorStyles": {
+      "FLAT": "Düz",
+      "PANEL": "Panelli",
+      "GLAZED": "Camlı",
+      "DOUBLE": "Çift kanat"
+    },
+    "windowStyles": {
+      "SINGLE": "Tek kanat",
+      "DOUBLE": "Çift kanat",
+      "GRID": "Izgaralı",
+      "TRANSOM": "Vasistaslı"
+    },
+    "openingColors": {
+      "white": "Beyaz",
+      "cream": "Krem",
+      "oak": "Meşe",
+      "walnut": "Ceviz",
+      "anthracite": "Antrasit",
+      "sage": "Adaçayı",
+      "navy": "Lacivert"
+    },
     "modes": {
       "orbit": "3D",
       "topDown": "Üstten",
