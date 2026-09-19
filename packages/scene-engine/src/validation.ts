@@ -61,6 +61,7 @@ export type Severity = 'BLOCK' | 'WARNING';
 
 export type IssueCode =
   | 'ROOM_BOUNDARY'
+  | 'VERTICAL_BOUNDARY'
   | 'ANCHOR_SURFACE'
   | 'DOOR_SWING'
   | 'DOOR_CLEARANCE'
@@ -68,6 +69,7 @@ export type IssueCode =
   | 'ITEM_OVERLAP'
   | 'CAPTURED_OVERLAP'
   | 'WALL_PENETRATION'
+  | 'WALL_OPENING_OVERLAP'
   | 'UNKNOWN_PRODUCT';
 
 export interface PlacementIssue {
@@ -230,6 +232,19 @@ export function validateScene(
       });
     }
 
+    // The stored y is the item's bottom; every product must fit between floor and ceiling.
+    if (
+      p.item.position.y < -1e-6 ||
+      p.item.position.y + p.dims.height > room.ceilingHeight + 1e-6
+    ) {
+      issues.push({
+        code: 'VERTICAL_BOUNDARY',
+        severity: 'BLOCK',
+        itemIds: [p.id],
+        message: 'Part of this item is below the floor or above the ceiling.',
+      });
+    }
+
     // Wall penetration: floor items must not sink into walls beyond the tolerance; wall items may touch.
     if (p.anchor === 'FLOOR' || p.anchor === 'SURFACE') {
       const wallDist = clearanceToWalls(p.corners, polygon);
@@ -256,6 +271,26 @@ export function validateScene(
             itemIds: [p.id],
             message: 'This item goes through the wall.',
           });
+        }
+        const alongWall =
+          (p.fp.cx - wall.start[0]) * wall.dir[0] + (p.fp.cz - wall.start[1]) * wall.dir[1];
+        for (const opening of room.openings) {
+          if (opening.wallIndex !== p.item.wallIndex) continue;
+          const horizontalOverlap =
+            alongWall + p.dims.width / 2 > opening.offset + 1e-6 &&
+            opening.offset + opening.width > alongWall - p.dims.width / 2 + 1e-6;
+          const verticalOverlap =
+            p.item.position.y + p.dims.height > opening.sillHeight + 1e-6 &&
+            opening.sillHeight + opening.height > p.item.position.y + 1e-6;
+          if (horizontalOverlap && verticalOverlap) {
+            issues.push({
+              code: 'WALL_OPENING_OVERLAP',
+              severity: 'WARNING',
+              itemIds: [p.id],
+              message: 'This wall item overlaps a door or window opening.',
+            });
+            break;
+          }
         }
       }
     }

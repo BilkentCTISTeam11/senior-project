@@ -604,6 +604,8 @@
     "rotateLeft": "Sola döndür",
     "rotateRight": "Sağa döndür",
     "rotationAngle": "Dönüş açısı (derece)",
+    "heightFromFloor": "Zeminden alt kenar yüksekliği (cm)",
+    "dragHeight": "Eşya yüksekliğini sürükle",
     "dragToolbar": "Araç çubuğunu sürükle",
     "delete": "Kaldır",
     "resetView": "Görünümü sıfırla",
@@ -702,6 +704,7 @@
     "roomNameLabel": "Oda adı",
     "issues": {
       "ROOM_BOUNDARY": "Bu eşyanın bir kısmı odanın dışında.",
+      "VERTICAL_BOUNDARY": "Bu eşyanın bir kısmı zeminin altında veya tavanın üstünde.",
       "ANCHOR_SURFACE": "Bu eşya uygun bir yüzeye yerleştirilmeli.",
       "DOOR_SWING": "Bu eşya kapının açılmasını engelliyor.",
       "DOOR_CLEARANCE": "Bu eşya kapıya {{width}} m'den yakın; kapı önünü boş bırak.",
@@ -710,6 +713,7 @@
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
+      "WALL_OPENING_OVERLAP": "Duvar eşyası kapı veya pencere açıklığıyla çakışıyor.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
     }
   },

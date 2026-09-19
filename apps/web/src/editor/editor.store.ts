@@ -42,6 +42,8 @@ interface EditorState {
   toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
   dragging: boolean;
+  /** Scene before a pointer drag, committed to undo history once on release. */
+  dragStartScene: SceneDocument | null;
   validation: ValidationResult | null;
   lastSavedAt: number | null;
   lastChangeAt: number | null;
@@ -77,6 +79,7 @@ interface EditorState {
   ) => void;
   addItem: (product: EditorProduct, position?: { x: number; z: number }) => string;
   moveItem: (id: string, position: { x: number; y: number; z: number }, wallIndex?: number) => void;
+  setItemHeight: (id: string, y: number) => void;
   rotateItem: (id: string, deltaRadians: number) => void;
   setRotation: (id: string, radians: number) => void;
   removeItem: (id: string) => void;
@@ -131,6 +134,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   toolbarPosition: null,
   dirty: false,
   dragging: false,
+  dragStartScene: null,
   validation: null,
   lastSavedAt: null,
   lastChangeAt: null,
@@ -149,6 +153,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       scene,
       products: map,
       selectedId: null,
+      dragging: false,
+      dragStartScene: null,
       dirty: false,
       past: [],
       future: [],
@@ -183,12 +189,19 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 },
     })),
   setDragging: (dragging) => {
-    set({ dragging });
-    // Full validation (incl. walkway) once the drag ends.
-    if (!dragging) {
-      const { room, scene, products } = get();
-      if (room && scene) set({ validation: validateScene(room, scene, dimsOf(products)) });
+    const { scene, dragStartScene, past, room, products } = get();
+    if (dragging) {
+      if (!get().dragging) set({ dragging: true, dragStartScene: scene });
+      return;
     }
+    const changed = Boolean(dragStartScene && scene && dragStartScene !== scene);
+    set({
+      dragging: false,
+      dragStartScene: null,
+      ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
+      // Full validation (including walkway) runs on the settled scene.
+      validation: room && scene ? validateScene(room, scene, dimsOf(products)) : get().validation,
+    });
   },
 
   commit: (mutate, options) => {
@@ -223,8 +236,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const cz =
       position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
     const anchor = product.anchorType;
-    const y =
-      anchor === 'CEILING' ? room.ceilingHeight - product.height : anchor === 'WALL' ? 1.4 : 0;
+    const maxY = Math.max(0, room.ceilingHeight - product.height);
+    const y = anchor === 'CEILING' ? maxY : anchor === 'WALL' ? Math.min(1.4, maxY) : 0;
     const item: PlacedItem = {
       id,
       productId: product.id,
@@ -242,20 +255,35 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   moveItem: (id, position, wallIndex) =>
     get().commit(
-      (s) => ({
-        ...s,
-        items: s.items.map((i) =>
-          i.id === id
-            ? {
-                ...i,
-                position,
-                ...(wallIndex !== undefined ? { wallIndex } : {}),
-              }
-            : i,
-        ),
-      }),
+      (s) => {
+        const item = s.items.find((i) => i.id === id);
+        if (
+          !item ||
+          (item.position.x === position.x &&
+            item.position.y === position.y &&
+            item.position.z === position.z &&
+            (wallIndex === undefined || item.wallIndex === wallIndex))
+        )
+          return s;
+        return {
+          ...s,
+          items: s.items.map((i) =>
+            i.id === id ? { ...i, position, ...(wallIndex !== undefined ? { wallIndex } : {}) } : i,
+          ),
+        };
+      },
       { transient: get().dragging },
     ),
+  setItemHeight: (id, y) => {
+    const { room, products } = get();
+    const item = get().scene?.items.find((i) => i.id === id);
+    const product = item && products[item.productId];
+    if (!room || !item || !product || (item.anchor !== 'WALL' && item.anchor !== 'CEILING')) return;
+    const maxY = Math.max(0, room.ceilingHeight - product.height);
+    const height = Math.min(maxY, Math.round(Math.max(0, Math.min(maxY, y)) * 1000) / 1000);
+    if (!Number.isFinite(height) || Math.abs(item.position.y - height) < 1e-6) return;
+    get().moveItem(id, { ...item.position, y: height }, item.wallIndex);
+  },
   // WALL items face their wall; rotationY is ignored and must not create undo entries.
   rotateItem: (id, delta) => {
     if (get().scene?.items.find((i) => i.id === id)?.anchor === 'WALL') return;

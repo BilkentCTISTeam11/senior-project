@@ -308,6 +308,65 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(through.issues.map((i) => i.code)).toContain('WALL_PENETRATION');
   });
 
+  it('blocks items outside the floor-to-ceiling range, including wall and ceiling products', () => {
+    const verticalProducts = new Map(products);
+    verticalProducts.set('ceiling-light', {
+      productId: 'ceiling-light',
+      width: 0.3,
+      depth: 0.3,
+      height: 0.5,
+      anchorType: 'CEILING',
+    });
+    const belowFloor = item('wall-low', 'sconce', 2, 0.05, {
+      wallIndex: 0,
+      position: { x: 2, y: -0.01, z: 0.05 },
+    });
+    const aboveCeiling = item('ceiling-high', 'ceiling-light', 2, 1.5, {
+      anchor: 'CEILING',
+      position: { x: 2, y: 2.21, z: 1.5 },
+    });
+    const result = validateScene(room, scene([belowFloor, aboveCeiling]), verticalProducts, {
+      skipWalkway: true,
+    });
+    expect(result.issues.filter((issue) => issue.code === 'VERTICAL_BOUNDARY')).toEqual([
+      expect.objectContaining({ severity: 'BLOCK', itemIds: ['wall-low'] }),
+      expect.objectContaining({ severity: 'BLOCK', itemIds: ['ceiling-high'] }),
+    ]);
+    expect(result.ok).toBe(false);
+
+    const onBounds = validateScene(
+      room,
+      scene([
+        { ...belowFloor, position: { ...belowFloor.position, y: 0 } },
+        { ...aboveCeiling, position: { ...aboveCeiling.position, y: 2.2 } },
+      ]),
+      verticalProducts,
+      { skipWalkway: true },
+    );
+    expect(onBounds.issues.map((issue) => issue.code)).not.toContain('VERTICAL_BOUNDARY');
+  });
+
+  it('warns only when a wall item overlaps an opening in both width and height', () => {
+    // Wall 2 runs from x=4 toward x=0; the window spans x=3.8..2.6 and y=0.9..2.1.
+    const wallItem = item('wall', 'sconce', 3.2, 2.95, {
+      wallIndex: 2,
+      position: { x: 3.2, y: 1.2, z: 2.95 },
+    });
+    const validate = (placed: typeof wallItem) =>
+      validateScene(room, scene([placed]), products, { skipWalkway: true });
+    expect(validate(wallItem).issues).toContainEqual(
+      expect.objectContaining({ code: 'WALL_OPENING_OVERLAP', severity: 'WARNING' }),
+    );
+    expect(
+      validate({ ...wallItem, position: { ...wallItem.position, y: 2.2 } }).issues.map(
+        (i) => i.code,
+      ),
+    ).not.toContain('WALL_OPENING_OVERLAP');
+    expect(
+      validate({ ...wallItem, position: { ...wallItem.position, x: 2 } }).issues.map((i) => i.code),
+    ).not.toContain('WALL_OPENING_OVERLAP');
+  });
+
   it('validates a wall item using the wall angle, even when its stored rotation differs', () => {
     const wallProducts = new Map(products);
     wallProducts.set('wide-sconce', {

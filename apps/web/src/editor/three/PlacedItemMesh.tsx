@@ -21,6 +21,7 @@ interface Props {
 
 /** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
 export function PlacedItemMesh(props: Props) {
+  const room = useEditorStore((s) => s.room);
   const url =
     props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
     props.product.asset?.glbUrl ??
@@ -39,6 +40,19 @@ export function PlacedItemMesh(props: Props) {
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
       )}
+      {props.item.anchor === 'CEILING' && room && (
+        <SuspensionRod
+          item={props.item}
+          product={props.product}
+          ceilingHeight={room.ceilingHeight}
+        />
+      )}
+      {props.selected &&
+        props.editable &&
+        room &&
+        (props.item.anchor === 'WALL' || props.item.anchor === 'CEILING') && (
+          <VerticalHeightHandle item={props.item} product={props.product} />
+        )}
     </Draggable>
   );
 }
@@ -169,6 +183,9 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             <RotationAngleInput item={item} />
           </>
         )}
+        {(item.anchor === 'WALL' || item.anchor === 'CEILING') && (
+          <HeightInput item={item} product={product} />
+        )}
         {product.variants.length > 0 && (
           <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
             <Palette className="size-4" />
@@ -276,6 +293,77 @@ function RotationAngleInput({ item }: { item: PlacedItem }) {
       </span>
     </div>
   );
+}
+
+function HeightInput({ item, product }: { item: PlacedItem; product: EditorProduct }) {
+  const { t } = useTranslation();
+  const room = useEditorStore((s) => s.room);
+  const setItemHeight = useEditorStore((s) => s.setItemHeight);
+  const [draft, setDraft] = useState(() => displayCentimetres(item.position.y));
+  const input = useRef<HTMLInputElement>(null);
+  const edited = useRef(false);
+
+  useEffect(() => {
+    if (document.activeElement !== input.current) setDraft(displayCentimetres(item.position.y));
+  }, [item.position.y]);
+
+  const commit = () => {
+    const current = useEditorStore.getState().scene?.items.find((i) => i.id === item.id);
+    if (!current) return;
+    if (edited.current) {
+      edited.current = false;
+      const raw = draft.trim();
+      const centimetres = raw ? Number(raw.replace(',', '.')) : NaN;
+      if (Number.isFinite(centimetres)) setItemHeight(item.id, centimetres / 100);
+    }
+    const settled = useEditorStore.getState().scene?.items.find((i) => i.id === item.id);
+    setDraft(displayCentimetres(settled?.position.y ?? current.position.y));
+  };
+
+  return (
+    <div className="flex h-8 items-center rounded-full border border-ink-200 px-2 text-ink-700">
+      <input
+        ref={input}
+        type="number"
+        inputMode="decimal"
+        step="any"
+        min={0}
+        max={Math.max(0, (room?.ceilingHeight ?? product.height) - product.height) * 100}
+        aria-label={t('editor.heightFromFloor')}
+        title={t('editor.heightFromFloor')}
+        value={draft}
+        onChange={(event) => {
+          edited.current = true;
+          setDraft(event.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === 'Escape') {
+            edited.current = false;
+            setDraft(
+              displayCentimetres(
+                useEditorStore.getState().scene?.items.find((i) => i.id === item.id)?.position.y ??
+                  item.position.y,
+              ),
+            );
+            event.currentTarget.blur();
+          }
+        }}
+        className="w-12 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      />
+      <span aria-hidden="true" className="text-xs">
+        cm
+      </span>
+    </div>
+  );
+}
+
+function displayCentimetres(metres: number): string {
+  return String(Math.round(metres * 10000) / 100);
 }
 
 function displayDegrees(radians: number): string {
@@ -450,6 +538,110 @@ function SelectionRing({
   );
 }
 
+function SuspensionRod({
+  item,
+  product,
+  ceilingHeight,
+}: {
+  item: PlacedItem;
+  product: EditorProduct;
+  ceilingHeight: number;
+}) {
+  const gap = ceilingHeight - item.position.y - product.height;
+  if (gap <= 0.005) return null;
+  return (
+    <mesh position={[0, product.height + gap / 2, 0]} raycast={() => null}>
+      <cylinderGeometry args={[0.008, 0.008, gap, 8]} />
+      <meshStandardMaterial color="#52525b" roughness={0.7} />
+    </mesh>
+  );
+}
+
+function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>) {
+  const { camera, gl } = useThree();
+  const room = useEditorStore((s) => s.room);
+  const setItemHeight = useEditorStore((s) => s.setItemHeight);
+  const setDragging = useEditorStore((s) => s.setDragging);
+  const raycaster = useMemo(() => new Raycaster(), []);
+  const drag = useRef<{
+    plane: Plane;
+    offsetY: number;
+    startY: number;
+    startClientY: number;
+    screenFallback: boolean;
+  } | null>(null);
+
+  const finish = (e: ThreeEvent<PointerEvent>) => {
+    if (!drag.current) return;
+    e.stopPropagation();
+    drag.current = null;
+    (e.target as Element).releasePointerCapture?.(e.pointerId);
+    setDragging(false);
+  };
+
+  return (
+    <mesh
+      position={[0, product.height + 0.1, 0]}
+      renderOrder={10}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (e.button !== 0 || !room) return;
+        const wall =
+          item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+        const normal =
+          item.anchor === 'WALL' && wall
+            ? new Vector3(wall.inwardNormal[0], 0, wall.inwardNormal[1])
+            : new Vector3(
+                camera.position.x - item.position.x,
+                0,
+                camera.position.z - item.position.z,
+              ).normalize();
+        if (normal.lengthSq() < 1e-8) normal.set(0, 0, 1);
+        const plane = new Plane().setFromNormalAndCoplanarPoint(
+          normal,
+          new Vector3(item.position.x, item.position.y + product.height + 0.1, item.position.z),
+        );
+        const hit = new Vector3();
+        const screenFallback =
+          Math.abs(e.ray.direction.dot(normal)) < 0.02 || !e.ray.intersectPlane(plane, hit);
+        drag.current = {
+          plane,
+          offsetY: screenFallback ? 0 : item.position.y - hit.y,
+          startY: item.position.y,
+          startClientY: e.clientY,
+          screenFallback,
+        };
+        (e.target as Element).setPointerCapture?.(e.pointerId);
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        const state = drag.current;
+        if (!state || !room) return;
+        e.stopPropagation();
+        const rect = gl.domElement.getBoundingClientRect();
+        const ndc = {
+          x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
+        };
+        raycaster.setFromCamera(ndc as never, camera);
+        const hit = new Vector3();
+        const y =
+          !state.screenFallback && raycaster.ray.intersectPlane(state.plane, hit)
+            ? hit.y + state.offsetY
+            : state.startY +
+              ((state.startClientY - e.clientY) * room.ceilingHeight) / Math.max(1, rect.height);
+        setItemHeight(item.id, y);
+      }}
+      onPointerUp={finish}
+      onPointerCancel={finish}
+    >
+      <cylinderGeometry args={[0.065, 0.065, 0.16, 12]} />
+      {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
+      <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} />
+    </mesh>
+  );
+}
+
 /**
  * Pointer drag on the floor plane (FLOOR/SURFACE), along the wall line (WALL) or the
  * ceiling plane (CEILING). Rotation is done from the toolbar / handle, not by dragging.
@@ -535,8 +727,6 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
     dragState.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
     setDragging(false);
-    // Final (non-transient) commit so the drop is one undo entry.
-    moveItem(item.id, item.position, item.wallIndex);
   };
 
   const rotation: [number, number, number] = [
@@ -553,6 +743,7 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
     >
       {children}
     </group>

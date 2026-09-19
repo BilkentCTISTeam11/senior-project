@@ -604,6 +604,8 @@
     "rotateLeft": "Rotate left",
     "rotateRight": "Rotate right",
     "rotationAngle": "Rotation angle (degrees)",
+    "heightFromFloor": "Bottom height above floor (cm)",
+    "dragHeight": "Drag item height",
     "dragToolbar": "Drag toolbar",
     "delete": "Remove",
     "resetView": "Reset view",
@@ -702,6 +704,7 @@
     "roomNameLabel": "Room name",
     "issues": {
       "ROOM_BOUNDARY": "Part of this item is outside the room.",
+      "VERTICAL_BOUNDARY": "Part of this item is below the floor or above the ceiling.",
       "ANCHOR_SURFACE": "This item must sit on a suitable surface.",
       "DOOR_SWING": "This item blocks a door from opening.",
       "DOOR_CLEARANCE": "This item is closer than {{width}} m to a door; keep the doorway clear.",
@@ -710,6 +713,7 @@
       "CHAIR_UNDER_TABLE": "The chair is pushed too far under the table.",
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
       "WALL_PENETRATION": "This item goes through the wall.",
+      "WALL_OPENING_OVERLAP": "This wall item overlaps a door or window opening.",
       "UNKNOWN_PRODUCT": "This product is no longer available."
     }
   },
