@@ -20,6 +20,7 @@ import {
   type Footprint,
 } from './geometry';
 import { ensureCounterClockwise, pointInPolygon, wallsOf } from './polygon';
+import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { walkwayClearance } from './walkway';
 
 /** What the engine needs to know about a product; comes from the catalog, never from the client scene. */
@@ -62,6 +63,7 @@ export type Severity = 'BLOCK' | 'WARNING';
 export type IssueCode =
   | 'ROOM_BOUNDARY'
   | 'VERTICAL_BOUNDARY'
+  | 'STEP_STRADDLE'
   | 'ANCHOR_SURFACE'
   | 'DOOR_SWING'
   | 'DOOR_CLEARANCE'
@@ -232,16 +234,29 @@ export function validateScene(
       });
     }
 
-    // The stored y is the item's bottom; every product must fit between floor and ceiling.
+    // Floor/surface items cannot penetrate their local floor; the ceiling stays flat.
+    const localFloor =
+      p.anchor === 'FLOOR' || p.anchor === 'SURFACE' ? floorElevationAt(room, p.fp.cx, p.fp.cz) : 0;
     if (
-      p.item.position.y < -1e-6 ||
-      p.item.position.y + p.dims.height > room.ceilingHeight + 1e-6
+      p.item.position.y < localFloor - 1e-6 ||
+      Math.max(p.item.position.y, localFloor) + p.dims.height > room.ceilingHeight + 1e-6
     ) {
       issues.push({
         code: 'VERTICAL_BOUNDARY',
         severity: 'BLOCK',
         itemIds: [p.id],
         message: 'Part of this item is below the floor or above the ceiling.',
+      });
+    }
+    if (
+      (p.anchor === 'FLOOR' || p.anchor === 'SURFACE') &&
+      footprintTouchesBothLevels(room, p.fp)
+    ) {
+      issues.push({
+        code: 'STEP_STRADDLE',
+        severity: 'BLOCK',
+        itemIds: [p.id],
+        message: 'This item spans both floor levels.',
       });
     }
 
@@ -399,6 +414,7 @@ export function validateScene(
     clearances.push({ itemId: p.id, walls: wallsD, nearestWall: nearest, neighbours });
   }
 
+  // The step is traversable, so raised areas are not walkway obstacles in this 2D search.
   // Walkway (WARNING): a continuous path ≥ walkwayWidth from the entrance door to every other opening.
   if (!opt.skipWalkway) {
     const obstacles = [

@@ -36,6 +36,7 @@ const room: RoomDocument = {
     }, // x ≈ 2.6..3.8
   ],
   capturedObjects: [],
+  raisedAreas: [],
 };
 
 const products = new Map<string, ProductDims>([
@@ -365,6 +366,68 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(
       validate({ ...wallItem, position: { ...wallItem.position, x: 2 } }).issues.map((i) => i.code),
     ).not.toContain('WALL_OPENING_OVERLAP');
+  });
+
+  it('blocks an item crossing the step and checks headroom using the local floor level', () => {
+    const raisedRoom: RoomDocument = {
+      ...room,
+      raisedAreas: [{ id: 'step', x: 1.5, z: 1, width: 1, depth: 1, elevation: 0.4 }],
+    };
+    const stepProducts = new Map(products);
+    stepProducts.set('stool', {
+      productId: 'stool',
+      width: 0.4,
+      depth: 0.4,
+      height: 0.5,
+      anchorType: 'FLOOR',
+    });
+    stepProducts.set('tall', {
+      productId: 'tall',
+      width: 0.4,
+      depth: 0.4,
+      height: 2.4,
+      anchorType: 'FLOOR',
+    });
+    const check = (placed: SceneDocument['items'][number]) =>
+      validateScene(raisedRoom, scene([placed]), stepProducts, { skipWalkway: true });
+    const straddling = check(
+      item('cross', 'stool', 1.5, 1.5, {
+        position: { x: 1.5, y: 0.4, z: 1.5 },
+      }),
+    );
+    expect(straddling.issues).toContainEqual(
+      expect.objectContaining({ code: 'STEP_STRADDLE', severity: 'BLOCK' }),
+    );
+    const onPlatform = check(
+      item('raised', 'stool', 2, 1.5, {
+        position: { x: 2, y: 0.4, z: 1.5 },
+      }),
+    );
+    expect(onPlatform.ok).toBe(true);
+    const onBase = check(item('base', 'stool', 0.8, 1.5));
+    expect(onBase.ok).toBe(true);
+    const tooTall = check(
+      item('tall', 'tall', 2, 1.5, {
+        position: { x: 2, y: 0.4, z: 1.5 },
+      }),
+    );
+    expect(tooTall.issues).toContainEqual(
+      expect.objectContaining({ code: 'VERTICAL_BOUNDARY', severity: 'BLOCK' }),
+    );
+    const sunk = check(item('sunk', 'stool', 2, 1.5));
+    expect(sunk.issues.map((issue) => issue.code)).toContain('VERTICAL_BOUNDARY');
+  });
+
+  it('keeps the raised step traversable in the existing 2D walkway and clearance checks', () => {
+    const raisedRoom: RoomDocument = {
+      ...room,
+      raisedAreas: [{ id: 'step', x: 2.8, z: 0.5, width: 0.5, depth: 0.5, elevation: 0.4 }],
+    };
+    const layout = scene([item('sofa', 'sofa', 1.2, 2.4)]);
+    const base = validateScene(room, layout, products);
+    const raised = validateScene(raisedRoom, layout, products);
+    expect(raised.issues).toEqual(base.issues);
+    expect(raised.clearances).toEqual(base.clearances);
   });
 
   it('validates a wall item using the wall angle, even when its stored rotation differs', () => {

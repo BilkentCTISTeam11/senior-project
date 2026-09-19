@@ -96,6 +96,17 @@ export const CapturedObjectSchema = z.object({
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
 
+/** One axis-aligned raised floor rectangle. x/z are its minimum corner in room coordinates. */
+export const RaisedAreaSchema = z.object({
+  id: z.string().min(1),
+  x: z.number().finite(),
+  z: z.number().finite(),
+  width: z.number().finite().positive(),
+  depth: z.number().finite().positive(),
+  elevation: z.number().finite().positive(),
+});
+export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -106,6 +117,7 @@ export const RoomDocumentSchema = z.object({
   ceilingHeight: z.number().positive().max(10),
   openings: z.array(RoomOpeningSchema).default([]),
   capturedObjects: z.array(CapturedObjectSchema).default([]),
+  raisedAreas: z.array(RaisedAreaSchema).default([]),
 });
 export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 

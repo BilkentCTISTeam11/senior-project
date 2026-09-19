@@ -11,6 +11,7 @@ const room: RoomDocument = {
   ceilingHeight: 2.7,
   openings: [],
   capturedObjects: [],
+  raisedAreas: [],
 };
 
 const scene: SceneDocument = {

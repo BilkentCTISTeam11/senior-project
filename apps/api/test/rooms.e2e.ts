@@ -12,7 +12,10 @@ describe('rooms and designs', () => {
     t = await createTestApp();
     const u = await registerUser(t);
     token = u.accessToken;
-    const s = await t.prisma.product.findFirstOrThrow({ where: { status: 'ACTIVE', anchorType: 'FLOOR', vendor: { status: 'APPROVED' } }, orderBy: { width: 'desc' } });
+    const s = await t.prisma.product.findFirstOrThrow({
+      where: { status: 'ACTIVE', anchorType: 'FLOOR', vendor: { status: 'APPROVED' } },
+      orderBy: { width: 'desc' },
+    });
     sofa = { id: s.id, width: s.width, depth: s.depth };
     lamp = await t.prisma.product.findFirst({ where: { status: 'ACTIVE', anchorType: 'CEILING' } });
   });
@@ -24,7 +27,9 @@ describe('rooms and designs', () => {
   it('lists templates publicly, including two bedrooms (FR-ROOM-05)', async () => {
     const res = await t.http().get('/api/v1/rooms/templates').expect(200);
     expect(res.body.length).toBeGreaterThanOrEqual(6);
-    expect(res.body.filter((r: { templateKey: string }) => r.templateKey.startsWith('bedroom')).length).toBeGreaterThanOrEqual(2);
+    expect(
+      res.body.filter((r: { templateKey: string }) => r.templateKey.startsWith('bedroom')).length,
+    ).toBeGreaterThanOrEqual(2);
     expect(res.body[0].document.schemaVersion).toBe(1);
   });
 
@@ -33,16 +38,47 @@ describe('rooms and designs', () => {
       .http()
       .post('/api/v1/rooms/polygon')
       .set(bearer(token))
-      .send({ name: 'Bow tie', ceilingHeight: 2.6, floorPolygon: [[0, 0], [2, 2], [2, 0], [0, 2]] })
+      .send({
+        name: 'Bow tie',
+        ceilingHeight: 2.6,
+        floorPolygon: [
+          [0, 0],
+          [2, 2],
+          [2, 0],
+          [0, 2],
+        ],
+      })
       .expect(400);
     expect(bad.body.code).toBe('POLYGON_INVALID');
     const wide = await t
       .http()
       .post('/api/v1/rooms/rect')
       .set(bearer(token))
-      .send({ name: 'X', ceilingHeight: 2.6, width: 3, depth: 3, openings: [{ wallIndex: 0, type: 'DOOR', width: 2, height: 2.1, offset: 2 }] })
+      .send({
+        name: 'X',
+        ceilingHeight: 2.6,
+        width: 3,
+        depth: 3,
+        openings: [{ wallIndex: 0, type: 'DOOR', width: 2, height: 2.1, offset: 2 }],
+      })
       .expect(400);
     expect(wide.body.code).toBe('OPENING_TOO_WIDE');
+    const invalidRaised = await t
+      .http()
+      .post('/api/v1/rooms/rect')
+      .set(bearer(token))
+      .send({
+        name: 'Bad step',
+        ceilingHeight: 2.7,
+        width: 4,
+        depth: 3,
+        raisedAreas: [{ id: 'step', x: 1, z: 1, width: 1, depth: 1, elevation: 1 }],
+      })
+      .expect(400);
+    expect(invalidRaised.body.code).toBe('RAISED_AREA_INVALID');
+    expect(invalidRaised.body.details).toContainEqual(
+      expect.objectContaining({ code: 'RAISED_HEADROOM' }),
+    );
   });
 
   it('free tier allows exactly one room, then answers 403 QUOTA_EXCEEDED (FR-SUB-10/14)', async () => {
@@ -50,20 +86,115 @@ describe('rooms and designs', () => {
       .http()
       .post('/api/v1/rooms/rect')
       .set(bearer(token))
-      .send({ name: 'Salon', ceilingHeight: 2.7, width: 4, depth: 3, openings: [{ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, offset: 0.5, swing: 'INWARD_LEFT' }] })
+      .send({
+        name: 'Salon',
+        ceilingHeight: 2.7,
+        width: 4,
+        depth: 3,
+        openings: [
+          {
+            wallIndex: 0,
+            type: 'DOOR',
+            width: 0.9,
+            height: 2.1,
+            offset: 0.5,
+            swing: 'INWARD_LEFT',
+          },
+        ],
+      })
       .expect(201);
     expect(room.body.area).toBe(12);
     expect(room.body.document.openings[0].swing).toBe('INWARD_LEFT');
-    const second = await t.http().post('/api/v1/rooms/from-template').set(bearer(token)).send({ templateKey: 'bedroom-small' }).expect(403);
+    const second = await t
+      .http()
+      .post('/api/v1/rooms/from-template')
+      .set(bearer(token))
+      .send({ templateKey: 'bedroom-small' })
+      .expect(403);
     expect(second.body.code).toBe('QUOTA_EXCEEDED');
     const list = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
     expect(list.body).toHaveLength(1);
   });
 
+  it('re-anchors a raised area with a non-origin polygon and reports structured geometry errors', async () => {
+    const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
+    const roomId = rooms.body[0].id as string;
+    const floorPolygon = [
+      [10, 20],
+      [14, 20],
+      [14, 23],
+      [10, 23],
+    ];
+    const raisedAreas = [{ id: 'step', x: 11, z: 21, width: 1, depth: 1, elevation: 0.4 }];
+    const updated = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ floorPolygon, raisedAreas })
+      .expect(200);
+    expect(updated.body.document.floorPolygon).toEqual([
+      [0, 0],
+      [4, 0],
+      [4, 3],
+      [0, 3],
+    ]);
+    expect(updated.body.document.raisedAreas).toEqual([{ ...raisedAreas[0], x: 1, z: 1 }]);
+    const reloaded = await t.http().get(`/api/v1/rooms/${roomId}`).set(bearer(token)).expect(200);
+    expect(reloaded.body.document.raisedAreas).toEqual(updated.body.document.raisedAreas);
+
+    const bad = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ raisedAreas: [{ ...updated.body.document.raisedAreas[0], x: 3.5 }] })
+      .expect(400);
+    expect(bad.body.code).toBe('RAISED_AREA_INVALID');
+    expect(bad.body.details).toContainEqual(
+      expect.objectContaining({ code: 'RAISED_AREA_OUTSIDE', areaId: 'step' }),
+    );
+    const malformed = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ raisedAreas: [{ ...updated.body.document.raisedAreas[0], width: -1 }] })
+      .expect(400);
+    expect(malformed.body.code).toBe('RAISED_AREA_INVALID');
+    expect(malformed.body.details).toContainEqual(
+      expect.objectContaining({ code: 'RAISED_AREA_SCHEMA' }),
+    );
+
+    const shiftedAgain = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({
+        floorPolygon: [
+          [30, 40],
+          [34, 40],
+          [34, 43],
+          [30, 43],
+        ],
+      })
+      .expect(200);
+    expect(shiftedAgain.body.document.raisedAreas).toEqual([{ ...raisedAreas[0], x: 1, z: 1 }]);
+    // Restore the unraised room for the existing design-placement test below.
+    await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ raisedAreas: [] })
+      .expect(200);
+  });
+
   it('saves a design with versioning, validation and cost; blocks bad placements; conflicts on stale version (FR-DSN-11/16/26)', async () => {
     const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
     const roomId = rooms.body[0].id as string;
-    const created = await t.http().post('/api/v1/designs').set(bearer(token)).send({ roomId, name: 'Deneme' }).expect(201);
+    const created = await t
+      .http()
+      .post('/api/v1/designs')
+      .set(bearer(token))
+      .send({ roomId, name: 'Deneme' })
+      .expect(201);
     expect(created.body.version).toBe(1);
     const base = created.body.scene;
 
@@ -93,7 +224,10 @@ describe('rooms and designs', () => {
       .http()
       .put(`/api/v1/designs/${created.body.id}`)
       .set(bearer(token))
-      .send({ scene: { ...base, items: [item('a', sofa.id, 2, 3 - sofa.depth / 2 - 0.1)] }, baseVersion: 1 })
+      .send({
+        scene: { ...base, items: [item('a', sofa.id, 2, 3 - sofa.depth / 2 - 0.1)] },
+        baseVersion: 1,
+      })
       .expect(200);
     expect(ok.body.version).toBe(2);
     expect(ok.body.itemCount).toBe(1);
@@ -103,11 +237,18 @@ describe('rooms and designs', () => {
     expect(ok.body.cost.lines[0].itemId).toBe('a');
 
     // FR-REC-06: the placement was logged.
-    const events = await t.prisma.interactionEvent.count({ where: { productId: sofa.id, type: 'PLACE' } });
+    const events = await t.prisma.interactionEvent.count({
+      where: { productId: sofa.id, type: 'PLACE' },
+    });
     expect(events).toBeGreaterThanOrEqual(1);
 
     // Stale version → 409.
-    const stale = await t.http().put(`/api/v1/designs/${created.body.id}`).set(bearer(token)).send({ scene: ok.body.scene, baseVersion: 1 }).expect(409);
+    const stale = await t
+      .http()
+      .put(`/api/v1/designs/${created.body.id}`)
+      .set(bearer(token))
+      .send({ scene: ok.body.scene, baseVersion: 1 })
+      .expect(409);
     expect(stale.body.code).toBe('VERSION_CONFLICT');
 
     // Anchor mismatch: a ceiling fixture declared as FLOOR is blocked.
@@ -118,24 +259,43 @@ describe('rooms and designs', () => {
         .set(bearer(token))
         .send({ scene: { ...base, items: [item('l', lamp.id, 2, 1.5, 'FLOOR')] } })
         .expect(201);
-      expect(wrong.body.validation.issues.map((i: { code: string }) => i.code)).toContain('ANCHOR_SURFACE');
+      expect(wrong.body.validation.issues.map((i: { code: string }) => i.code)).toContain(
+        'ANCHOR_SURFACE',
+      );
     }
 
     // Reload round-trip (FR-ROOM-07 / FR-DSN-11): identical scene comes back with validation + cost.
-    const reloaded = await t.http().get(`/api/v1/designs/${created.body.id}`).set(bearer(token)).expect(200);
+    const reloaded = await t
+      .http()
+      .get(`/api/v1/designs/${created.body.id}`)
+      .set(bearer(token))
+      .expect(200);
     expect(reloaded.body.scene).toEqual(ok.body.scene);
     expect(reloaded.body.version).toBe(2);
 
     // Second design on the free tier is refused.
-    const again = await t.http().post('/api/v1/designs').set(bearer(token)).send({ roomId, name: 'İkinci' }).expect(403);
+    const again = await t
+      .http()
+      .post('/api/v1/designs')
+      .set(bearer(token))
+      .send({ roomId, name: 'İkinci' })
+      .expect(403);
     expect(again.body.code).toBe('QUOTA_EXCEEDED');
   });
 
   it('other users cannot see my rooms or designs', async () => {
     const other = await registerUser(t);
     const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
-    await t.http().get(`/api/v1/rooms/${rooms.body[0].id}`).set(bearer(other.accessToken)).expect(404);
+    await t
+      .http()
+      .get(`/api/v1/rooms/${rooms.body[0].id}`)
+      .set(bearer(other.accessToken))
+      .expect(404);
     const designs = await t.http().get('/api/v1/designs').set(bearer(token)).expect(200);
-    await t.http().get(`/api/v1/designs/${designs.body[0].id}`).set(bearer(other.accessToken)).expect(404);
+    await t
+      .http()
+      .get(`/api/v1/designs/${designs.body[0].id}`)
+      .set(bearer(other.accessToken))
+      .expect(404);
   });
 });
