@@ -19,7 +19,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card, SectionLabel } from '../../components/ui/Card';
 import { ChipsInput } from '../../components/ui/ChipsInput';
-import { Field, Select, TextArea } from '../../components/ui/Field';
+import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { cn } from '../../lib/cn';
 import {
@@ -517,16 +517,15 @@ export function VendorProductEditPage() {
               error={errors.description}
               onChange={(event) => setField('description', event.target.value)}
             />
-            <Field
+            <SteppedNumberField
               label={t('vendorProducts.fields.price')}
-              type="number"
-              inputMode="decimal"
-              min="0"
-              max="10000000"
-              step="0.01"
+              min={0}
+              max={10000000}
+              baseStep={100}
+              fastStep={1000}
               value={form.price}
               error={errors.price}
-              onChange={(event) => setField('price', event.target.value)}
+              onValueChange={(value) => setField('price', value)}
             />
             <Field
               label={t('vendorProducts.fields.externalUrl')}
@@ -749,7 +748,7 @@ export function VendorProductEditPage() {
                       label={t('vendorProducts.variants.priceDelta')}
                       type="number"
                       inputMode="decimal"
-                      step="0.01"
+                      step="1"
                       value={variant.priceDelta ?? 0}
                       onChange={(event) =>
                         updateVariant(index, {
