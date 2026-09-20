@@ -1,4 +1,4 @@
-import { AlignJustify, ArrowRight, Paintbrush, Redo2, Save, Undo2 } from 'lucide-react';
+import { ArrowRight, Paintbrush, Redo2, Save, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
@@ -201,7 +201,6 @@ export function EditorPage() {
           data-testid="running-total"
           aria-label={t('editor.grandTotal')}
         >
-          <AlignJustify className="size-4 text-ink-500" aria-hidden />
           {cost ? formatPrice(cost.total, cost.currency) : '—'}
         </button>
         <button
