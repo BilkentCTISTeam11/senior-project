@@ -21,9 +21,10 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     await expect(page.locator('a[href^="/p/"]').first()).toContainText(/Avize/i);
 
     await page.goto('/search');
+    await page.keyboard.press('Escape'); // close the autofocused search box's suggestions panel
     await page.getByRole('button', { name: /Filtre/ }).click();
     await page.getByRole('button', { name: '3D modeli olanlar' }).click();
-    await page.getByRole('button', { name: 'Sonuçları göster' }).click();
+    await page.getByRole('button', { name: 'Uygula' }).click();
     await expect(page).toHaveURL(/has3d=true/);
     // Wait until the result count reflects the filtered query (previous results stay on screen while loading).
     const expected = (await (await page.request.get('/api/v1/products?has3d=true&pageSize=24')).json()) as { total: number; items: unknown[] };

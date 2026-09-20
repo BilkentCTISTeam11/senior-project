@@ -22,12 +22,12 @@ async function freshUser(page: Page, prefix: string) {
 
 async function completeOnboarding(page: Page) {
   await page.goto('/rooms');
-  await expect(page.getByRole('heading', { name: 'Odalarını oluşturmaya başla' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Odanı tasarlamaya başla' })).toBeVisible();
   await expect(page.getByText(/LiDAR'lı iPhone/)).toBeVisible();
   await expect(page.getByText(/Oda taraması/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Başla' }).click();
   await expect(page).toHaveURL('/rooms/new');
-  await expect(page.getByRole('heading', { name: 'Odanı oluşturmanın iki yolu' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Yeni oda oluştur' })).toBeVisible();
 }
 
 test.describe('room creation and My Rooms', () => {
@@ -45,10 +45,10 @@ test.describe('room creation and My Rooms', () => {
     await expect(page).toHaveURL(/\/editor\/[0-9a-f-]+$/);
 
     await page.goto('/rooms');
-    await expect(page.getByRole('heading', { name: 'Odalarını oluşturmaya başla' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Odanı tasarlamaya başla' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'E2E Hızlı Oda' })).toBeVisible();
     await expect(page.getByText('E2E Hızlı Oda', { exact: true })).toHaveCount(2);
-    await expect(page.getByRole('link', { name: 'Düzenleyicide aç' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Aç' })).toBeVisible();
   });
 
   test('a second fresh user creates a room from a template', async ({ page }) => {

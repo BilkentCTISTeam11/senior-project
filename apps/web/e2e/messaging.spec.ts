@@ -56,7 +56,7 @@ test.describe('inquiry messaging', () => {
     await page.getByRole('button', { name: /Sorulacak tasarım/ }).click();
     await page.getByLabel('Mesajını yaz…').fill('İşte tasarım.');
     await page.getByRole('button', { name: 'Gönder', exact: true }).click();
-    await expect(page.getByText('Genel toplam')).toBeVisible();
+    await expect(page.getByText(/^Toplam/)).toBeVisible();
     await expect(page.getByText('₺3.200').first()).toBeVisible();
 
     // Vendor answers from a phone-sized browser.
@@ -65,9 +65,9 @@ test.describe('inquiry messaging', () => {
     await signIn(vp, vendorToken);
     await vp.goto('/vendor/inbox');
     await expect(vp.getByText('Mesaj Kullanıcı')).toBeVisible();
-    await expect(vp.locator('span.bg-accent-600')).toContainText('2');
+    await expect(vp.locator('span.bg-copper-600').first()).toHaveAttribute('aria-label', '2'); // unread dot carries the count as its label
     await vp.getByText('Mesaj Kullanıcı').click();
-    await expect(vp.getByText('Genel toplam')).toBeVisible(); // vendor sees the snapshot too
+    await expect(vp.getByText(/^Toplam/)).toBeVisible(); // vendor sees the snapshot too
     await vp.getByLabel('Mesajını yaz…').fill('Evet, stokta. Kadıköy mağazamızda görebilirsiniz.');
     await vp.getByRole('button', { name: 'Gönder', exact: true }).click();
     await expect(vp.getByText('Kadıköy mağazamızda')).toBeVisible();
@@ -75,7 +75,7 @@ test.describe('inquiry messaging', () => {
 
     // User sees the reply (polling) and the unread badge on the tab.
     await page.goto('/');
-    await expect(page.locator('nav span.bg-accent-600').first()).toContainText('1', { timeout: 20_000 });
+    await expect(page.locator('nav span.bg-copper-600').first()).toContainText('1', { timeout: 20_000 });
     await page.goto('/messages');
     await page.getByText(/Mesaj Mobilya/).first().click();
     await expect(page.getByText('Kadıköy mağazamızda')).toBeVisible();
