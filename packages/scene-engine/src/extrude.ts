@@ -4,8 +4,12 @@
  * server-side check can consume it (NFR-MNT-01).
  */
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
+import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
+
+/** Fixed wall body thickness in metres. It grows outwards from the authored room polygon. */
+export const WALL_THICKNESS = 0.1;
 
 export interface MeshData {
   positions: Float32Array; // xyz triples
@@ -17,6 +21,10 @@ export interface MeshData {
 export interface WallMesh extends MeshData {
   wallIndex: number;
   length: number;
+  /** Exterior vertical face. */
+  outer: MeshData;
+  /** Horizontal top face joining the inner and outer wall faces. */
+  cap: MeshData;
 }
 
 export interface RoomGeometry {
@@ -91,15 +99,17 @@ function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
 }
 
 /**
- * Extrudes the room. Walls are single quads facing inward; openings are not cut
- * (they are drawn as overlays in the editor) which keeps the shell watertight.
+ * Extrudes the room. The authored polygon is the inner face of a fixed-thickness wall body;
+ * openings are not cut (they are drawn as overlays in the editor) which keeps the shell watertight.
  */
 export function extrudeRoom(
   room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight'> &
     Partial<Pick<RoomDocument, 'raisedAreas'>>,
+  wallThickness = WALL_THICKNESS,
 ): RoomGeometry {
   const poly = ensureCounterClockwise(room.floorPolygon);
   const h = room.ceilingHeight;
+  const outerPolygon = offsetPolygon(poly, wallThickness);
   const walls: WallMesh[] = wallsOf(poly).map((w) => {
     const [sx, sz] = w.start;
     const [ex, ez] = w.end;
@@ -109,7 +119,37 @@ export function extrudeRoom(
     const uvs = new Float32Array([0, 0, w.length, 0, w.length, h, 0, h]);
     // Inward-facing: viewed from inside the room the quad must wind CCW.
     const indices = new Uint32Array([0, 2, 1, 0, 3, 2]);
-    return { wallIndex: w.index, length: w.length, positions, normals, uvs, indices };
+    const outerStart = outerPolygon[w.index]!;
+    const outerEnd = outerPolygon[(w.index + 1) % outerPolygon.length]!;
+    const [osx, osz] = outerStart;
+    const [oex, oez] = outerEnd;
+    const outerNormal: Vec2 = [-nx, -nz];
+    const outer: MeshData = {
+      positions: new Float32Array([osx, 0, osz, oex, 0, oez, oex, h, oez, osx, h, osz]),
+      normals: new Float32Array([
+        outerNormal[0],
+        0,
+        outerNormal[1],
+        outerNormal[0],
+        0,
+        outerNormal[1],
+        outerNormal[0],
+        0,
+        outerNormal[1],
+        outerNormal[0],
+        0,
+        outerNormal[1],
+      ]),
+      uvs: new Float32Array([0, 0, w.length, 0, w.length, h, 0, h]),
+      indices: new Uint32Array([0, 2, 1, 0, 3, 2]),
+    };
+    const cap: MeshData = {
+      positions: new Float32Array([sx, h, sz, ex, h, ez, oex, h, oez, osx, h, osz]),
+      normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      uvs: new Float32Array([0, 0, w.length, 0, w.length, wallThickness, 0, wallThickness]),
+      indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    };
+    return { wallIndex: w.index, length: w.length, positions, normals, uvs, indices, outer, cap };
   });
   const area =
     Math.abs(

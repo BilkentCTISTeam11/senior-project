@@ -1,4 +1,5 @@
 export * from './polygon';
+export * from './offset';
 export * from './geometry';
 export * from './raisedAreas';
 export * from './extrude';

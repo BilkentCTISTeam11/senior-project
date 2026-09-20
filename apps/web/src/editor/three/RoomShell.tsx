@@ -41,7 +41,13 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
   const raisedRiserGeos = useMemo(() => geometry.raisedRisers.map(toGeometry), [geometry]);
   const wallGeos = useMemo(
-    () => geometry.walls.map((w) => ({ index: w.wallIndex, geo: toGeometry(w) })),
+    () =>
+      geometry.walls.map((w) => ({
+        index: w.wallIndex,
+        inner: toGeometry(w),
+        outer: toGeometry(w.outer),
+        cap: toGeometry(w.cap),
+      })),
     [geometry],
   );
   useEffect(
@@ -49,7 +55,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorGeo.dispose();
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
-      wallGeos.forEach(({ geo }) => geo.dispose());
+      wallGeos.forEach(({ inner, outer, cap }) => {
+        inner.dispose();
+        outer.dispose();
+        cap.dispose();
+      });
     },
     [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos],
   );
@@ -152,7 +162,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           <meshStandardMaterial color="#f2eee7" roughness={0.95} side={DoubleSide} />
         </mesh>
       )}
-      {wallGeos.map(({ index, geo }) => {
+      {wallGeos.map(({ index, inner, outer, cap }) => {
         const key =
           scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
         const mat = materialByKey(key);
@@ -165,7 +175,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               groups.current[index] = el;
             }}
           >
-            <mesh geometry={geo} receiveShadow>
+            <mesh geometry={inner} receiveShadow>
               <meshStandardMaterial
                 map={maps.map}
                 map-repeat={[maps.repeat, maps.repeat]}
@@ -173,6 +183,24 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 bumpMap-repeat={[maps.repeat, maps.repeat]}
                 bumpScale={maps.bumpScale}
                 roughness={mat.roughness}
+                side={DoubleSide}
+                transparent
+                userData={{ base: 1 }}
+              />
+            </mesh>
+            <mesh geometry={outer} receiveShadow>
+              <meshStandardMaterial
+                color="#d9d2c8"
+                roughness={0.9}
+                side={DoubleSide}
+                transparent
+                userData={{ base: 1 }}
+              />
+            </mesh>
+            <mesh geometry={cap} receiveShadow>
+              <meshStandardMaterial
+                color="#d9d2c8"
+                roughness={0.9}
                 side={DoubleSide}
                 transparent
                 userData={{ base: 1 }}
