@@ -62,8 +62,6 @@ function SceneContents() {
         <CameraRig room={room} mode={mode} />
       )}
       <RoomShell room={room} scene={scene} />
-      {/* Reference grid around the room; sunk 4 cm so it never bleeds through the floor (no z-fighting). */}
-      <gridHelper args={[40, 40, '#b8afa4', '#d9d2c8']} position={[0, -0.04, 0]} />
       {scene.items.map((item) => {
         const product = products[item.productId];
         if (!product) return null;
