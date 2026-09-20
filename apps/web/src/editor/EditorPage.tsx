@@ -119,7 +119,11 @@ export function EditorPage() {
         return;
       if (s.cameraMode === 'WALKTHROUGH') {
         // Read-only tour: only Esc, and only when the pointer is not locked (the browser eats it then).
-        if (e.key === 'Escape' && !document.pointerLockElement) s.exitWalkthrough();
+        // The cost summary is the one panel that can be open over the tour; it takes the first Escape.
+        if (e.key === 'Escape' && !document.pointerLockElement) {
+          if (s.sheet === 'cost') s.openSheet(null);
+          else s.exitWalkthrough();
+        }
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {

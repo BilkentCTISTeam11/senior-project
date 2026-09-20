@@ -18,6 +18,7 @@ export interface ResolvedWalkInput {
 export const screenWalkInput: ScreenInput = { move: [0, 0], turn: 0, run: false };
 export const walkKeys = new Set<WalkDir>();
 const listeners = new Set<() => void>();
+const turnHeld = { left: false, right: false };
 
 export function resolveWalkInput(keys: ReadonlySet<WalkDir>, screen: ScreenInput): ResolvedWalkInput {
   const forward = (keys.has('f') ? 1 : 0) - (keys.has('b') ? 1 : 0) + screen.move[1];
@@ -39,6 +40,12 @@ export function setScreenWalkInput(patch: Partial<ScreenInput>): void {
   notifyWalkInput();
 }
 
+/** Both on-screen turn buttons can be down at once (two fingers): the turn is the difference. */
+export function setScreenTurn(side: 'left' | 'right', held: boolean): void {
+  turnHeld[side] = held;
+  setScreenWalkInput({ turn: (turnHeld.left ? 1 : 0) - (turnHeld.right ? 1 : 0) });
+}
+
 export function setWalkKey(direction: WalkDir, held: boolean): void {
   if (held) walkKeys.add(direction);
   else walkKeys.delete(direction);
@@ -47,6 +54,7 @@ export function setWalkKey(direction: WalkDir, held: boolean): void {
 
 export function clearWalkInput(): void {
   walkKeys.clear();
+  turnHeld.left = turnHeld.right = false;
   screenWalkInput.move = [0, 0];
   screenWalkInput.turn = 0;
   screenWalkInput.run = false;

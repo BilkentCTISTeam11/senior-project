@@ -23,6 +23,9 @@ const WALK_FOV = 70;
 const DEFAULT_FOV = 50;
 const PITCH_LIMIT = MathUtils.degToRad(75);
 
+/** Elements whose own keyboard handling wins over walking (mirrors the editor's shortcut guard). */
+const KEY_OWNERS = 'input, select, textarea, [contenteditable="true"], [role="menu"]';
+
 const KEYS: Record<string, WalkDir | 'reset'> = {
   KeyW: 'f',
   ArrowUp: 'f',
@@ -78,7 +81,11 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const d = KEYS[e.code];
-      if (!d || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+      // Browser shortcuts (Ctrl+R, Cmd+D…), widgets that own their keys (a menu, a field) and an
+      // open panel over the tour (focus may still be on the button that opened it) are not walking.
+      if (!d || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as HTMLElement | null)?.closest(KEY_OWNERS)) return;
+      if (document.querySelector('[role="dialog"]')) return;
       if (d === 'reset')
         spawned.current = null; // re-spawn on the next frame
       else setWalkKey(d, true);
@@ -89,13 +96,21 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
       if (d && d !== 'reset') setWalkKey(d, false);
     };
     const clear = () => clearWalkInput();
+    const clearWhenHidden = () => {
+      if (document.hidden) clearWalkInput();
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', clear);
+    document.addEventListener('visibilitychange', clearWhenHidden);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', clear);
+      document.removeEventListener('visibilitychange', clearWhenHidden);
+      // The input lives in module singletons: a key or joystick held while the tour ends (Esc, the
+      // exit pill) must not start the next tour already walking.
+      clearWalkInput();
       if (cameraRef.current) setFov(cameraRef.current, DEFAULT_FOV);
       if (document.pointerLockElement) document.exitPointerLock();
     };

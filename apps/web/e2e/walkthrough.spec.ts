@@ -66,3 +66,54 @@ test('walkthrough controls mirror keyboard input and reset safely', async ({ pag
   await page.getByRole('button', { name: 'Turdan çık' }).click();
   await expect(page.getByRole('button', { name: 'Odada gez' })).toBeVisible();
 });
+
+test('a tour ended mid-press does not restart walking, and the cost summary owns Escape and the keys', async ({ page }) => {
+  test.setTimeout(60_000);
+  const designId = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await page.getByRole('button', { name: 'Odada gez' }).click();
+
+  const joystick = page.getByRole('group', { name: 'Hareket joystick\'i' });
+  const left = page.getByRole('button', { name: 'Sola dön' });
+  const right = page.getByRole('button', { name: 'Sağa dön' });
+  await expect(joystick).toBeVisible();
+
+  // A pressed on-screen button reads as pressed, not just to the accessibility tree.
+  const idle = await left.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.keyboard.down('q');
+  await expect(left).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => left.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(idle);
+  await page.keyboard.up('q');
+
+  // Space holds a turn on a focused button; two held buttons cancel and leave no residue.
+  await left.focus();
+  await page.keyboard.down('Space');
+  await expect(left).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.up('Space');
+  await expect(left).toHaveAttribute('aria-pressed', 'false');
+  await right.focus();
+  await page.keyboard.down('Enter');
+  await expect(right).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.up('Enter');
+  await expect(right).toHaveAttribute('aria-pressed', 'false');
+
+  // Leave the tour with W still down, come back: the joystick must be idle.
+  await page.keyboard.down('w');
+  await expect(joystick).toHaveAttribute('data-dir', 'forward');
+  await page.getByRole('button', { name: 'Turdan çık' }).click();
+  await page.keyboard.up('w');
+  await page.getByRole('button', { name: 'Odada gez' }).click();
+  await expect(joystick).toHaveAttribute('data-dir', 'idle');
+
+  // The cost summary over the tour: W does not walk behind it, the first Escape closes it, the second leaves.
+  await page.getByTestId('running-total').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.down('w');
+  await expect(joystick).toHaveAttribute('data-dir', 'idle');
+  await page.keyboard.up('w');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(joystick).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Odada gez' })).toBeVisible();
+});
