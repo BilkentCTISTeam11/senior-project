@@ -1,0 +1,142 @@
+import { Check } from 'lucide-react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { cn } from '../../lib/cn';
+import { Fab, FLOAT_SHADOW } from './Fab';
+
+const ITEM_SELECTOR = '[role^="menuitem"]:not([disabled])';
+
+interface DropdownMenuProps {
+  /** Accessible name of both the trigger and the menu. */
+  label: string;
+  icon: ReactNode;
+  tone?: 'light' | 'dark';
+  size?: 'sm' | 'md';
+  /** Positions the trigger's wrapper (`relative` is always applied). */
+  className?: string;
+  /** Positions the panel relative to the trigger, e.g. `right-0 top-full mt-2`. */
+  panelClassName?: string;
+  /** Menu content; call `close()` after an action so the menu does not stay over the viewport. */
+  children: (close: () => void) => ReactNode;
+}
+
+/**
+ * Floating icon button that opens a small action menu (Figma editor chrome). ARIA menu pattern:
+ * the first item takes focus on open, ↑/↓/Home/End move between items, Escape closes and returns
+ * focus to the trigger, a click outside closes.
+ */
+export function DropdownMenu({
+  label,
+  icon,
+  tone = 'light',
+  size = 'md',
+  className,
+  panelClassName,
+  children,
+}: DropdownMenuProps) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+
+  // No ref access here: this one is handed to the render prop, which runs during render.
+  const closeMenu = useCallback(() => setOpen(false), []);
+  const closeAndRefocus = useCallback(() => {
+    setOpen(false);
+    trigger.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const items = () =>
+      Array.from(panel.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []);
+    items()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeAndRefocus();
+        return;
+      }
+      const list = items();
+      if (list.length === 0) return;
+      const at = list.indexOf(document.activeElement as HTMLElement);
+      let next: number | null = null;
+      if (e.key === 'ArrowDown') next = (at + 1) % list.length;
+      else if (e.key === 'ArrowUp') next = (at - 1 + list.length) % list.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = list.length - 1;
+      if (next === null) return;
+      e.preventDefault();
+      list[next]?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, closeAndRefocus]);
+
+  return (
+    <div className={cn('relative', className)}>
+      <Fab
+        ref={trigger}
+        size={size}
+        tone={tone}
+        label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {icon}
+      </Fab>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" aria-hidden onClick={closeMenu} />
+          <div
+            ref={panel}
+            role="menu"
+            aria-label={label}
+            className={cn(
+              'absolute z-20 w-64 rounded-2xl bg-ink-50 p-2',
+              FLOAT_SHADOW,
+              panelClassName,
+            )}
+          >
+            {children(closeMenu)}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const itemClass =
+  'flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm text-ink-950 hover:bg-ink-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent';
+
+interface MenuItemProps {
+  onClick: () => void;
+  icon?: ReactNode;
+  /** Radio semantics (a choice among views); leave undefined for a plain action. */
+  checked?: boolean;
+  /** Marks the item whose panel is currently open. */
+  active?: boolean;
+  disabled?: boolean;
+  children: ReactNode;
+}
+
+export function MenuItem({ onClick, icon, checked, active, disabled, children }: MenuItemProps) {
+  const radio = checked !== undefined;
+  return (
+    <button
+      type="button"
+      role={radio ? 'menuitemradio' : 'menuitem'}
+      aria-checked={radio ? checked : undefined}
+      aria-current={active ? 'true' : undefined}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(itemClass, active && 'bg-ink-100 font-medium')}
+    >
+      {icon ?? (radio ? <span className="size-4" aria-hidden /> : null)}
+      <span className="flex-1">{children}</span>
+      {checked && <Check className="size-4 text-emerald-600" aria-hidden />}
+    </button>
+  );
+}
+
+export function MenuSeparator() {
+  return <div className="my-1.5 border-t border-ink-200" role="separator" />;
+}
