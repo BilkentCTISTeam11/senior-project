@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  type FixtureLight,
   type OpeningFinish,
   type PlacedItem,
   type RoomDocument,
@@ -107,6 +108,13 @@ interface EditorState {
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
   setLighting: (preset: SceneDocument['lighting']['preset']) => void;
   setFixture: (itemId: string | null) => void;
+  setFixtureLight: (
+    itemId: string,
+    patch: Omit<Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp'>>, 'colorTemp'> & {
+      colorTemp?: number | null;
+    },
+    options?: { transient?: boolean },
+  ) => void;
   undo: () => void;
   redo: () => void;
   markSaved: (version: number) => void;
@@ -385,8 +393,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     get().commit((s) => ({
       ...s,
       items: s.items.filter((i) => i.id !== id && i.parentItemId !== id),
-      lighting:
-        s.lighting.fixtureItemId === id ? { ...s.lighting, fixtureItemId: null } : s.lighting,
+      lighting: {
+        ...s.lighting,
+        ...(s.lighting.fixtureItemId === id ? { fixtureItemId: null } : {}),
+        ...(s.lighting.fixtures
+          ? { fixtures: s.lighting.fixtures.filter((fixture) => fixture.itemId !== id) }
+          : {}),
+      },
     }));
     if (get().selectedId === id) set({ selectedId: null });
   },
@@ -426,6 +439,48 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       ...s,
       lighting: { ...s.lighting, fixtureItemId: itemId },
     })),
+  setFixtureLight: (itemId, patch, options) => {
+    const isFixture = () => {
+      const state = get();
+      const item = state.scene?.items.find((candidate) => candidate.id === itemId);
+      return Boolean(item && state.products[item.productId]?.fixtureType !== 'NONE');
+    };
+    if (!isFixture()) return;
+    const mutate = (scene: SceneDocument): SceneDocument => {
+      const fixtures = scene.lighting.fixtures ?? [];
+      const current = fixtures.find((fixture) => fixture.itemId === itemId);
+      const next: FixtureLight = { itemId, on: true, intensity: 1, ...current };
+      if (patch.on !== undefined) next.on = patch.on;
+      if (patch.intensity !== undefined && Number.isFinite(patch.intensity))
+        next.intensity = Math.max(0, Math.min(3, patch.intensity));
+      if (patch.colorTemp === null) delete next.colorTemp;
+      else if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
+        next.colorTemp = Math.round(Math.max(2000, Math.min(6500, patch.colorTemp)));
+      return {
+        ...scene,
+        lighting: {
+          ...scene.lighting,
+          fixtures: [...fixtures.filter((fixture) => fixture.itemId !== itemId), next],
+        },
+      };
+    };
+    const transient = options?.transient ?? false;
+    if (transient) {
+      if (!get().dragging) get().setDragging(true);
+      const current = get().scene;
+      if (!current) return;
+      const next = mutate(current);
+      set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      return;
+    }
+    if (get().dragging) {
+      const current = get().scene;
+      if (current) set({ scene: mutate(current), dirty: true, lastChangeAt: Date.now() });
+      get().setDragging(false);
+      return;
+    }
+    get().commit(mutate);
+  },
   undo: () => {
     const { past, scene, room, products } = get();
     const prev = past[past.length - 1];

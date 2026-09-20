@@ -2,7 +2,7 @@ import { useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GripVertical, RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
+import { GripVertical, Lightbulb, LightbulbOff, Palette, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Box3, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
@@ -90,6 +90,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const rotateItem = useEditorStore((s) => s.rotateItem);
   const openSheet = useEditorStore((s) => s.openSheet);
   const removeItem = useEditorStore((s) => s.removeItem);
+  const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
+  const scene = useEditorStore((s) => s.scene);
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
   const viewport = useRef<HTMLDivElement>(null);
@@ -123,6 +125,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   );
 
   const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
+  const isFixture = product.fixtureType !== 'NONE';
+  const lightOn = scene?.lighting.fixtures?.find((fixture) => fixture.itemId === item.id)?.on ?? true;
 
   return (
     <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
@@ -204,6 +208,15 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         {availableVariants(product).length > 0 && (
           <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
             <Palette className="size-4" />
+          </ToolbarButton>
+        )}
+        {isFixture && (
+          <ToolbarButton
+            label={t('editor.toggleLight')}
+            pressed={lightOn}
+            onClick={() => setFixtureLight(item.id, { on: !lightOn })}
+          >
+            {lightOn ? <Lightbulb className="size-4" /> : <LightbulbOff className="size-4" />}
           </ToolbarButton>
         )}
         <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
@@ -391,16 +404,19 @@ function ToolbarButton({
   onClick,
   children,
   danger,
+  pressed,
 }: {
   label: string;
   onClick: () => void;
   children: React.ReactNode;
   danger?: boolean;
+  pressed?: boolean;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
+      aria-pressed={pressed}
       title={label}
       onClick={onClick}
       className={

@@ -174,6 +174,7 @@ function LightingTab() {
   const products = useEditorStore((s) => s.products);
   const setLighting = useEditorStore((s) => s.setLighting);
   const setFixture = useEditorStore((s) => s.setFixture);
+  const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   if (!scene || !room) return null;
   const fixtures = scene.items.filter(
     (i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',
@@ -231,10 +232,83 @@ function LightingTab() {
           </button>
         ))}
       </div>
-      <p className="mb-2 mt-5 text-sm font-semibold">{t('editor.priorityShadowSource')}</p>
+      <p className="mb-2 mt-5 text-sm font-semibold">{t('editor.lamps')}</p>
       {fixtures.length === 0 ? (
-        <p className="text-sm text-ink-500">{t('editor.noFixture')}</p>
+        <p className="text-sm text-ink-500">{t('editor.addLamp')}</p>
       ) : (
+        <div className="space-y-2">
+          {fixtures.map((fixture) => {
+            const light = scene.lighting.fixtures?.find((entry) => entry.itemId === fixture.id);
+            const on = light?.on ?? true;
+            const intensity = light?.intensity ?? 1;
+            const percent = Math.round(intensity * 100);
+            const product = products[fixture.productId]!;
+            const updateBrightness = (value: string, transient: boolean) =>
+              setFixtureLight(fixture.id, { intensity: Number(value) / 100 }, { transient });
+            return (
+              <section key={fixture.id} className="rounded-xl border border-ink-200 bg-ink-50 p-3">
+                <div className="flex min-w-0 items-center justify-between gap-3">
+                  <p className="truncate text-sm font-medium">{product.name}</p>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={on}
+                    aria-label={t('editor.lightOnOff', { name: product.name })}
+                    onClick={() => setFixtureLight(fixture.id, { on: !on })}
+                    className={cn(
+                      'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+                      on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',
+                    )}
+                  >
+                    {on ? t('editor.on') : t('editor.off')}
+                  </button>
+                </div>
+                <label className="mt-3 block text-xs font-medium text-ink-700">
+                  {t('editor.brightness')} · {percent}%
+                  <input
+                    type="range"
+                    min={0}
+                    max={200}
+                    step={5}
+                    value={percent}
+                    aria-label={t('editor.brightnessFor', { name: product.name })}
+                    onChange={(event) => updateBrightness(event.currentTarget.value, true)}
+                    onPointerUp={(event) => updateBrightness(event.currentTarget.value, false)}
+                    onKeyUp={(event) => updateBrightness(event.currentTarget.value, false)}
+                    onBlur={(event) => updateBrightness(event.currentTarget.value, false)}
+                    className="mt-2 min-h-11 w-full accent-amber-500"
+                  />
+                </label>
+                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('editor.colorTemperature')}>
+                  {[
+                    { label: t('editor.presetColor'), value: null },
+                    { label: t('editor.warm'), value: 2700 },
+                    { label: t('editor.neutral'), value: 4000 },
+                    { label: t('editor.cool'), value: 5500 },
+                  ].map((temperature) => (
+                    <button
+                      key={temperature.label}
+                      type="button"
+                      aria-pressed={(light?.colorTemp ?? null) === temperature.value}
+                      onClick={() => setFixtureLight(fixture.id, { colorTemp: temperature.value })}
+                      className={cn(
+                        'min-h-11 rounded-full px-3 text-xs ring-1',
+                        (light?.colorTemp ?? null) === temperature.value
+                          ? 'bg-amber-100 ring-amber-500'
+                          : 'bg-white ring-ink-200',
+                      )}
+                    >
+                      {temperature.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      <p className="mb-2 mt-5 text-sm font-semibold">{t('editor.priorityShadowSource')}</p>
+      {fixtures.length > 0 && (
         <div className="space-y-2">
           <button
             type="button"

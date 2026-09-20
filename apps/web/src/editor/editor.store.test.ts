@@ -66,6 +66,31 @@ const wallProduct: EditorProduct = {
   assetVersions: [],
 };
 
+const fixtureProduct: EditorProduct = {
+  ...wallProduct,
+  id: 'fixture-product',
+  name: 'Chandelier',
+  anchorType: 'CEILING',
+  fixtureType: 'CHANDELIER',
+};
+
+const fixtureScene: SceneDocument = {
+  ...scene,
+  items: [
+    ...scene.items,
+    {
+      id: 'lamp',
+      productId: 'fixture-product',
+      variantId: null,
+      assetVersion: 1,
+      position: { x: 2, y: 2, z: 1.5 },
+      rotationY: 0,
+      anchor: 'CEILING',
+      origin: 'MANUAL',
+    },
+  ],
+};
+
 describe('item rotation', () => {
   it('ignores both rotation actions for wall items without adding undo history', () => {
     useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
@@ -208,6 +233,77 @@ describe('drag history and height bounds', () => {
     expect(useEditorStore.getState().scene?.items[0]?.position.y).toBe(1.6);
     store.setItemHeight(id, 10);
     expect(useEditorStore.getState().scene?.items[0]?.position.y).toBeCloseTo(2.2);
+  });
+});
+
+describe('fixture light controls', () => {
+  const reset = (sceneToLoad = fixtureScene) =>
+    useEditorStore.setState({
+      scene: sceneToLoad,
+      room,
+      products: { 'fixture-product': fixtureProduct, 'wall-product': wallProduct },
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+    });
+
+  it('creates, merges and clamps fixture entries while ignoring non-fixtures', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { intensity: 5, colorTemp: 1000 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toEqual([
+      { itemId: 'lamp', on: true, intensity: 3, colorTemp: 2000 },
+    ]);
+    store.setFixtureLight('lamp', { on: false });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toMatchObject({ on: false, intensity: 3 });
+    store.setFixtureLight('lamp', { colorTemp: null });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.colorTemp).toBeUndefined();
+    store.setFixtureLight('wall', { on: false });
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toHaveLength(1);
+  });
+
+  it('turns a slider drag into one undo entry from its pre-drag scene', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { intensity: 0.5 }, { transient: true });
+    store.setFixtureLight('lamp', { intensity: 1.5 }, { transient: true });
+    store.setFixtureLight('lamp', { intensity: 1.5 });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.intensity).toBe(1.5);
+    store.undo();
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toBeUndefined();
+  });
+
+  it('makes toggles undoable and restores removed fixture entries', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { on: false });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    store.undo();
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toBeUndefined();
+
+    store.setFixtureLight('lamp', { on: false });
+    store.removeItem('lamp');
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toEqual([]);
+    store.undo();
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toMatchObject({ itemId: 'lamp', on: false });
+  });
+
+  it('loads legacy scenes without creating a fixtures array or dirty state', () => {
+    reset();
+    useEditorStore.getState().load({
+      designId: 'legacy',
+      roomId: 'room',
+      name: 'Legacy',
+      version: 1,
+      room,
+      scene: fixtureScene,
+      products: [fixtureProduct],
+    });
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toBeUndefined();
+    expect(useEditorStore.getState().dirty).toBe(false);
   });
 });
 
