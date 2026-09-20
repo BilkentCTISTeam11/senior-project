@@ -7,6 +7,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import { useEditorStore } from './editor.store';
+import { formatCm, formatDims } from './measure';
 
 /**
  * Screen 12 — annotated floor plan [FR-DSN-17/18/19]: wall lengths, openings, footprints of
@@ -20,6 +21,7 @@ export function FloorPlanView() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const select = useEditorStore((s) => s.select);
   const validation = useEditorStore((s) => s.validation);
+  const showMeasurements = useEditorStore((s) => s.showMeasurements);
   const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
 
   if (!room || !scene) return null;
@@ -41,7 +43,8 @@ export function FloorPlanView() {
   const selectedProduct = selectedId
     ? products[scene.items.find((i) => i.id === selectedId)?.productId ?? '']
     : undefined;
-  const fmt = (n: number) => `${n.toFixed(2)} m`;
+  // With measurements on, every length is a fixed-unit cm label instead of metres.
+  const fmt = (n: number) => (showMeasurements ? formatCm(n) : `${n.toFixed(2)} m`);
 
   return (
     <div className="relative h-full">
@@ -184,7 +187,9 @@ export function FloorPlanView() {
                 dominantBaseline="middle"
                 fill="#1f1b16"
               >
-                {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}
+                {showMeasurements
+                  ? formatDims(p)
+                  : `${Math.round(p.width * 100)}×${Math.round(p.depth * 100)}`}
               </text>
             </g>
           );

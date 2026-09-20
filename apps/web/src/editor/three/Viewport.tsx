@@ -4,6 +4,7 @@ import { MathUtils } from 'three';
 import { LIGHTING_PRESETS } from '../materials';
 import { useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
+import { RoomMeasurements } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
@@ -16,6 +17,7 @@ function SceneContents() {
   const validation = useEditorStore((s) => s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
   const elevationWall = useEditorStore((s) => s.elevationWall);
+  const showMeasurements = useEditorStore((s) => s.showMeasurements);
   const { invalidate } = useThree();
   useEffect(() => invalidate(), [scene, selectedId, validation, mode, invalidate]);
 
@@ -62,6 +64,7 @@ function SceneContents() {
         <CameraRig room={room} mode={mode} />
       )}
       <RoomShell room={room} scene={scene} />
+      {showMeasurements && mode !== 'WALKTHROUGH' && <RoomMeasurements room={room} />}
       {scene.items.map((item) => {
         const product = products[item.productId];
         if (!product) return null;

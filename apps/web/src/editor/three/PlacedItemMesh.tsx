@@ -9,6 +9,7 @@ import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-eng
 import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { ItemMeasurement } from './MeasurementOverlay';
 import { loadProxyTexture } from './proxyTexture';
 
 interface Props {
@@ -23,6 +24,7 @@ interface Props {
 /** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
 export function PlacedItemMesh(props: Props) {
   const room = useEditorStore((s) => s.room);
+  const showMeasurements = useEditorStore((s) => s.showMeasurements);
   const url =
     props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
     props.product.asset?.glbUrl ??
@@ -40,6 +42,9 @@ export function PlacedItemMesh(props: Props) {
       )}
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
+      )}
+      {showMeasurements && props.editable && (
+        <ItemMeasurement item={props.item} product={props.product} selected={props.selected} />
       )}
       {props.item.anchor === 'CEILING' && room && (
         <SuspensionRod

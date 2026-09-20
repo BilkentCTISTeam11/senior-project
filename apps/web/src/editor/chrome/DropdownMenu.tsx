@@ -117,27 +117,44 @@ interface MenuItemProps {
   icon?: ReactNode;
   /** Radio semantics (a choice among views); leave undefined for a plain action. */
   checked?: boolean;
+  /** Checkbox semantics (an on/off setting); pass the current value. */
+  toggled?: boolean;
   /** Marks the item whose panel is currently open. */
   active?: boolean;
   disabled?: boolean;
   children: ReactNode;
 }
 
-export function MenuItem({ onClick, icon, checked, active, disabled, children }: MenuItemProps) {
-  const radio = checked !== undefined;
+export function MenuItem({
+  onClick,
+  icon,
+  checked,
+  toggled,
+  active,
+  disabled,
+  children,
+}: MenuItemProps) {
+  const stateful = checked !== undefined || toggled !== undefined;
+  const on = toggled ?? checked;
   return (
     <button
       type="button"
-      role={radio ? 'menuitemradio' : 'menuitem'}
-      aria-checked={radio ? checked : undefined}
+      role={
+        toggled !== undefined
+          ? 'menuitemcheckbox'
+          : checked !== undefined
+            ? 'menuitemradio'
+            : 'menuitem'
+      }
+      aria-checked={stateful ? on : undefined}
       aria-current={active ? 'true' : undefined}
       disabled={disabled}
       onClick={onClick}
       className={cn(itemClass, active && 'bg-ink-100 font-medium')}
     >
-      {icon ?? (radio ? <span className="size-4" aria-hidden /> : null)}
+      {icon ?? (stateful ? <span className="size-4" aria-hidden /> : null)}
       <span className="flex-1">{children}</span>
-      {checked && <Check className="size-4 text-emerald-600" aria-hidden />}
+      {on && <Check className="size-4 text-emerald-600" aria-hidden />}
     </button>
   );
 }

@@ -109,6 +109,7 @@ test.describe('3D design editor', () => {
 
     // Zoom buttons (3D): each press moves the camera; at the limit the button disables and the
     // opposite direction stays available. The camera mounts asynchronously, so keep pressing.
+    const customize = page.getByRole('button', { name: 'Özelleştir', exact: true });
     const zoomIn = page.getByRole('button', { name: 'Yakınlaştır' });
     const zoomOut = page.getByRole('button', { name: 'Uzaklaştır' });
     await expect(zoomIn).toBeEnabled();
@@ -132,6 +133,11 @@ test.describe('3D design editor', () => {
     for (let i = 0; i < 24; i++) await zoomOut.dispatchEvent('click');
     await expect(zoomOut).toBeDisabled();
     await expect(zoomIn).toBeEnabled();
+
+    // Measurements toggle (Özelleştir menu): plan labels switch to fixed cm; remembered after reload.
+    await customize.click();
+    await page.getByRole('menuitemcheckbox', { name: 'Ölçüleri göster' }).click();
+    await expect(page.getByTestId('floor-plan')).toContainText(/\d+ cm/);
     await page.getByRole('button', { name: '3D', exact: true }).first().click();
 
     // Walkthrough is view-only: entering hides the editing UI, Esc leaves it (selection/scene kept).
@@ -152,7 +158,6 @@ test.describe('3D design editor', () => {
 
     // Change floor and wall materials.
     // The customization menu follows the ARIA menu pattern: first item focused, arrows move, Esc closes.
-    const customize = page.getByRole('button', { name: 'Özelleştir', exact: true });
     await customize.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menuitem', { name: 'Ana görünüm' })).toBeFocused();
@@ -184,6 +189,15 @@ test.describe('3D design editor', () => {
     await page.reload();
     await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
     await expect(saveButton).toBeDisabled();
+
+    // The measurements choice is a per-viewer preference: still on, and 3D shows the product badges.
+    await customize.click();
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Ölçüleri göster' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('item-measurement').first()).toBeVisible({ timeout: 20_000 });
     const saved = await page.request.get(`/api/v1/designs/${designId}`, {
       headers: auth,
     });

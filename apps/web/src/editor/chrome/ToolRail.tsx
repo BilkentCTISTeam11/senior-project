@@ -8,6 +8,7 @@ import {
   type LucideIcon,
   Paintbrush,
   Plus,
+  Ruler,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -39,6 +40,8 @@ export function ToolRail() {
   const select = useEditorStore((s) => s.select);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
   const requestCamera = useEditorStore((s) => s.requestCamera);
+  const showMeasurements = useEditorStore((s) => s.showMeasurements);
+  const toggleMeasurements = useEditorStore((s) => s.toggleMeasurements);
   const canPlace = mode !== 'FLOOR_PLAN';
   const catalogOpen = sheet === 'catalog';
 
@@ -97,6 +100,16 @@ export function ToolRail() {
               }}
             >
               {t('editor.customizeRoom')}
+            </MenuItem>
+            <MenuItem
+              icon={<Ruler className="size-4 text-ink-500" aria-hidden />}
+              toggled={showMeasurements}
+              onClick={() => {
+                toggleMeasurements();
+                close();
+              }}
+            >
+              {t('editor.measurements')}
             </MenuItem>
           </>
         )}

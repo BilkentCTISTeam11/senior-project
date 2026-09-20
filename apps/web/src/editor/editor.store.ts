@@ -64,6 +64,8 @@ interface EditorState {
   zoomAtLimit: ZoomAtLimit;
   /** Zoom of the 2D floor plan (an SVG, so it lives here rather than on a camera); 1 = whole room. */
   planZoom: number;
+  /** Show cm labels for room walls, products and spacing (per viewer, remembered in localStorage). */
+  showMeasurements: boolean;
 
   load: (args: {
     designId: string;
@@ -84,6 +86,7 @@ interface EditorState {
   setToolbarPosition: (position: { x: number; y: number }) => void;
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
+  toggleMeasurements: () => void;
   setDragging: (dragging: boolean) => void;
 
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
@@ -110,6 +113,25 @@ interface EditorState {
   setName: (name: string) => void;
   /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
   setRoom: (room: RoomDocument) => void;
+}
+
+const MEASUREMENTS_KEY = 'keyif.editor.measurements';
+
+// A per-viewer convenience: storage can be missing or throw (private mode), the toggle still works.
+function readMeasurementsPref(): boolean {
+  try {
+    return localStorage.getItem(MEASUREMENTS_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeMeasurementsPref(on: boolean): void {
+  try {
+    localStorage.setItem(MEASUREMENTS_KEY, String(on));
+  } catch {
+    /* not remembered this time */
+  }
 }
 
 /** Plan zoom plus the matching zoom-button limits. */
@@ -162,6 +184,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   cameraRequest: null,
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
+  showMeasurements: readMeasurementsPref(),
 
   load: ({ designId, roomId, name, version, room, scene, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
@@ -225,6 +248,11 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       if (kind === 'reset') return { cameraRequest, ...planZoomState(1) };
       return { cameraRequest };
     }),
+  toggleMeasurements: () => {
+    const next = !get().showMeasurements;
+    writeMeasurementsPref(next);
+    set({ showMeasurements: next });
+  },
   setZoomAtLimit: (limit) =>
     set((s) =>
       s.zoomAtLimit.in === limit.in && s.zoomAtLimit.out === limit.out ? s : { zoomAtLimit: limit },
