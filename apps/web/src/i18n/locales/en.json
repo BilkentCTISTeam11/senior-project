@@ -671,6 +671,7 @@
       "orbit": "3D",
       "topDown": "Top-down",
       "dollhouse": "Dollhouse",
+      "top3d": "3D top view",
       "elevation": "Elevation"
     },
     "materials": {

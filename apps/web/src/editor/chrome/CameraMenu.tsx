@@ -5,6 +5,7 @@ import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 
 const EXTRA_VIEWS: { mode: CameraMode; labelKey: string }[] = [
   { mode: 'DOLLHOUSE', labelKey: 'editor.modes.dollhouse' },
+  { mode: 'TOP_3D', labelKey: 'editor.modes.top3d' },
   { mode: 'ELEVATION', labelKey: 'editor.modes.elevation' },
 ];
 

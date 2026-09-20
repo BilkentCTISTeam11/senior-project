@@ -22,7 +22,7 @@ import { clampZoom, PLAN_ZOOM, type ZoomAtLimit, zoomLimitsOf } from './three/zo
 export type CameraRequestKind = 'reset' | 'focus' | 'zoomIn' | 'zoomOut';
 
 export type CameraMode =
-  'ORBIT' | 'TOP_DOWN' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
+  'ORBIT' | 'TOP_DOWN' | 'TOP_3D' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
 export type Sheet =
   | null
   | 'catalog'

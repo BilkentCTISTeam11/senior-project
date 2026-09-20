@@ -8,7 +8,7 @@ export function ViewToggles() {
   const { t } = useTranslation();
   const mode = useEditorStore((s) => s.cameraMode);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
-  const is3d = mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'ELEVATION';
+  const is3d = mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION';
   return (
     <div
       role="group"

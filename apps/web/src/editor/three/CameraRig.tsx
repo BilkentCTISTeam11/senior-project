@@ -10,6 +10,7 @@ import {
   dollyDistance,
   dollyLimitsOf,
   ORTHO_ZOOM,
+  topViewDistanceToFit,
   type ZoomDirection,
   zoomLimitsOf,
 } from './zoom';
@@ -54,12 +55,12 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     const c = controls.current;
     if (!c) return;
     const target = new Vector3(bounds.cx, room.ceilingHeight * 0.35, bounds.cz);
-    if (kind === 'focus' && selectedId) {
+    const focusing = kind === 'focus' && selectedId && mode !== 'TOP_3D';
+    if (focusing) {
       const item = scene?.items.find((i) => i.id === selectedId);
       if (item) target.set(item.position.x, item.position.y + 0.4, item.position.z);
     }
-    const dist =
-      kind === 'focus' && selectedId ? Math.max(2.5, bounds.span * 0.6) : bounds.span * 1.35;
+    const dist = focusing ? Math.max(2.5, bounds.span * 0.6) : bounds.span * 1.35;
     if (mode === 'TOP_DOWN') {
       camera.position.set(target.x, dist * 2, target.z + 0.001);
     } else if (mode === 'DOLLHOUSE') {
@@ -67,6 +68,20 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         bounds.maxX + dist * 0.6,
         room.ceilingHeight + dist * 0.55,
         bounds.maxZ + dist * 0.6,
+      );
+    } else if (mode === 'TOP_3D') {
+      target.set(bounds.cx, 0.3, bounds.cz);
+      // Wall tops are ceilingHeight closer to the camera than the floor and look correspondingly bigger:
+      // fit the span at that height, i.e. push the camera back by the wall height.
+      const dist =
+        room.ceilingHeight +
+        topViewDistanceToFit(bounds.span, size.width / Math.max(size.height, 1));
+      const polar = MathUtils.degToRad(9);
+      const azimuth = Math.atan2(0.85, 0.55);
+      camera.position.set(
+        target.x + dist * Math.sin(polar) * Math.cos(azimuth),
+        target.y + dist * Math.cos(polar),
+        target.z + dist * Math.sin(polar) * Math.sin(azimuth),
       );
     } else if (mode === 'ELEVATION') {
       const w = wallsOf(room.floorPolygon)[elevationWall];
@@ -172,8 +187,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const orbitLimits =
     mode === 'DOLLHOUSE'
       ? { minPolar: MathUtils.degToRad(25), maxPolar: MathUtils.degToRad(60) }
-      : { minPolar: MathUtils.degToRad(10), maxPolar: MathUtils.degToRad(88) };
-  const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE';
+      : mode === 'TOP_3D'
+        ? { minPolar: 0, maxPolar: MathUtils.degToRad(25) }
+        : { minPolar: MathUtils.degToRad(10), maxPolar: MathUtils.degToRad(88) };
+  const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D';
 
   return (
     <OrbitControls

@@ -5,6 +5,7 @@ import {
   dollyLimitsOf,
   ORTHO_ZOOM,
   PLAN_ZOOM,
+  topViewDistanceToFit,
   ZOOM_STEP,
   zoomLimitsOf,
 } from './zoom';
@@ -47,5 +48,20 @@ describe('dollyDistance (perspective zoom)', () => {
     expect(dollyLimitsOf(10, bounds)).toEqual({ in: false, out: false });
     expect(dollyLimitsOf(1.2, bounds)).toEqual({ in: true, out: false });
     expect(dollyLimitsOf(30, bounds)).toEqual({ in: false, out: true });
+  });
+});
+
+describe('topViewDistanceToFit', () => {
+  it('fits a square and expands for narrow viewports', () => {
+    const square = topViewDistanceToFit(5, 1);
+    expect(square).toBeGreaterThan(5);
+    expect(topViewDistanceToFit(5, 0.45)).toBeGreaterThan(square);
+  });
+
+  it('uses the largest span for both long and tall rooms', () => {
+    const wideRoom = topViewDistanceToFit(10, 16 / 9);
+    const tallRoom = topViewDistanceToFit(10, 9 / 16);
+    expect(wideRoom).toBeGreaterThan(5);
+    expect(tallRoom).toBeGreaterThan(wideRoom);
   });
 });

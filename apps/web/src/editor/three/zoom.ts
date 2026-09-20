@@ -41,3 +41,23 @@ export function dollyDistance(distance: number, direction: ZoomDirection, bounds
 export function dollyLimitsOf(distance: number, bounds: Bounds): ZoomAtLimit {
   return { in: distance <= bounds.min + EPSILON, out: distance >= bounds.max - EPSILON };
 }
+
+/**
+ * Perspective distance that fits a room's largest floor span with a small visual margin.
+ * The span is used for both axes, making this deliberately safe for rooms whose long side
+ * is aligned with either the viewport's horizontal or vertical dimension.
+ */
+export function topViewDistanceToFit(
+  span: number,
+  aspect: number,
+  verticalFovDegrees = 50,
+  margin = 1.15,
+): number {
+  const halfVerticalFov = (verticalFovDegrees * Math.PI) / 360;
+  const halfHorizontalFov = Math.atan(Math.tan(halfVerticalFov) * Math.max(aspect, 1e-6));
+  const halfSpan = span / 2;
+  return Math.max(
+    halfSpan / Math.tan(halfVerticalFov),
+    halfSpan / Math.tan(halfHorizontalFov),
+  ) * margin;
+}

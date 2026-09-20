@@ -101,9 +101,16 @@ test.describe('3D design editor', () => {
 
     // Camera modes keep selection and scene (FR-DSN-17): switch through them.
     await page.getByRole('button', { name: 'Üstten', exact: true }).click();
-    for (const name of ['Bebek evi', 'Duvar görünümü']) {
+    for (const name of ['Bebek evi', '3D üstten', 'Duvar görünümü']) {
       await page.getByRole('button', { name: 'Kamera', exact: true }).click();
-      await page.getByRole('menuitemradio', { name }).click();
+      const view = page.getByRole('menuitemradio', { name });
+      await view.click();
+      if (name === '3D üstten') {
+        await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+        await expect(view).toHaveAttribute('aria-checked', 'true');
+        await expect(page.locator('canvas')).toBeVisible();
+        await page.keyboard.press('Escape');
+      }
     }
     await page.getByRole('button', { name: '3D', exact: true }).click();
 

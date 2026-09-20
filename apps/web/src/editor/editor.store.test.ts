@@ -165,6 +165,17 @@ describe('selection toolbar position', () => {
   });
 });
 
+describe('camera modes', () => {
+  it('enters the 3D top view without changing selection or scene', () => {
+    useEditorStore.setState({ scene, room, selectedId: 'floor', cameraMode: 'ORBIT' });
+    useEditorStore.getState().setCameraMode('TOP_3D');
+    const state = useEditorStore.getState();
+    expect(state.cameraMode).toBe('TOP_3D');
+    expect(state.selectedId).toBe('floor');
+    expect(state.scene).toBe(scene);
+  });
+});
+
 describe('drag history and height bounds', () => {
   it('undoes and redoes a horizontal drag as one step from its starting position', () => {
     useEditorStore.setState({
