@@ -53,7 +53,8 @@ test('raised area and placed item level survive save and reload', async ({ page 
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Odayı özelleştir' }).click();
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
   const sheet = page.getByRole('dialog', { name: 'Ölçüler' });
   await sheet.getByRole('button', { name: 'Alan ekle' }).click();
   const raised = sheet.getByRole('region', { name: 'Yükseltilmiş alan' });

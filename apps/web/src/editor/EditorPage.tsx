@@ -1,4 +1,4 @@
-import { ArrowRight, Paintbrush, Redo2, Save, Undo2 } from 'lucide-react';
+import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
@@ -291,15 +291,6 @@ export function EditorPage() {
             <ViewToggles />
             <WalkthroughButton />
           </div>
-          <FloatPill
-            tone="dark"
-            onClick={() => store.openSheet('room')}
-            aria-label={t('editor.customizeRoom')}
-            className="pointer-events-auto h-12 md:h-14 md:pl-[22px] md:pr-6"
-          >
-            <Paintbrush className="size-4" aria-hidden />
-            <span className="hidden sm:inline">{t('editor.customizeRoom')}</span>
-          </FloatPill>
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
             <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
               <Undo2 className="size-5" aria-hidden />

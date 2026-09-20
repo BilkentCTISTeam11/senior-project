@@ -21,7 +21,7 @@ interface DropdownMenuProps {
 
 /**
  * Floating icon button that opens a small action menu (Figma editor chrome). ARIA menu pattern:
- * the first item takes focus on open, ↑/↓/Home/End move between items, Escape closes and returns
+ * with the keyboard the first item takes focus on open, ↑/↓/Home/End move between items, Escape closes and returns
  * focus to the trigger, a click outside closes.
  */
 export function DropdownMenu({
@@ -36,6 +36,8 @@ export function DropdownMenu({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  // Keyboard activation (Enter/Space) reports click.detail === 0; only then does the first item take focus.
+  const openedByKeyboard = useRef(false);
 
   // No ref access here: this one is handed to the render prop, which runs during render.
   const closeMenu = useCallback(() => setOpen(false), []);
@@ -48,7 +50,7 @@ export function DropdownMenu({
     if (!open) return;
     const items = () =>
       Array.from(panel.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []);
-    items()[0]?.focus();
+    if (openedByKeyboard.current) items()[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeAndRefocus();
@@ -79,7 +81,10 @@ export function DropdownMenu({
         label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={(e) => {
+          openedByKeyboard.current = e.detail === 0;
+          setOpen((o) => !o);
+        }}
       >
         {icon}
       </Fab>

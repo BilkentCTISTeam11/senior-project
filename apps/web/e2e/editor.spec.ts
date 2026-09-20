@@ -129,7 +129,8 @@ test.describe('3D design editor', () => {
     // Change floor and wall materials.
     // The customization menu follows the ARIA menu pattern: first item focused, arrows move, Esc closes.
     const customize = page.getByRole('button', { name: 'Özelleştir', exact: true });
-    await customize.click();
+    await customize.focus();
+    await page.keyboard.press('Enter');
     await expect(page.getByRole('menuitem', { name: 'Ana görünüm' })).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('menuitem', { name: 'Zemin', exact: true })).toBeFocused();

@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Lightbulb,
   type LucideIcon,
+  Paintbrush,
   Plus,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -85,6 +86,17 @@ export function ToolRail() {
                 {t(labelKey)}
               </MenuItem>
             ))}
+            <MenuSeparator />
+            <MenuItem
+              icon={<Paintbrush className="size-4 text-ink-500" aria-hidden />}
+              active={sheet === 'room'}
+              onClick={() => {
+                openSheet(sheet === 'room' ? null : 'room');
+                close();
+              }}
+            >
+              {t('editor.customizeRoom')}
+            </MenuItem>
           </>
         )}
       </DropdownMenu>
