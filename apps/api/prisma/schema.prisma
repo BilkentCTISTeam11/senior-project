@@ -47,6 +47,7 @@ model User {
   inquiries     InquiryThread[]
   messages      Message[]
   interactions  InteractionEvent[]
+  favorites     Favorite[]
   vendorDecisions VendorProfile[] @relation("VendorDecidedBy")
 
   @@map("users")
@@ -312,6 +313,7 @@ model Product {
   assets       Asset3D[]
   inquiries    InquiryThread[]
   interactions InteractionEvent[]
+  favoritedBy  Favorite[]
 
   @@index([vendorId, status])
   @@index([categoryId, status])
@@ -413,6 +415,22 @@ model Asset3D {
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")
+}
+
+/// End-user favourites (Second Increment feature, brought forward): a toggleable saved-product
+/// list, distinct from the append-only `InteractionEvent` FAVOURITE log used for recommendations.
+model Favorite {
+  id        String   @id @default(uuid(7))
+  userId    String   @map("user_id")
+  productId String   @map("product_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@index([userId, createdAt])
+  @@map("favorites")
 }
 
 // ───────────────────────────── Rooms & designs (ROOM / DSN) ─────────────────────────────

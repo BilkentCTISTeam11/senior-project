@@ -7,7 +7,7 @@ import { GuestGate } from './GuestGate';
  * FR-ACC-08: a guest attempting an account-only action sees the sign-in prompt that
  * explains what the account is for, then returns to the attempted action.
  */
-export function RequireAuth({ children, feature }: { children: ReactNode; feature?: 'rooms' | 'messages' | 'profile' }) {
+export function RequireAuth({ children, feature }: { children: ReactNode; feature?: 'rooms' | 'messages' | 'profile' | 'favorites' }) {
   const principal = usePrincipal();
   if (!principal) return <GuestGate feature={feature ?? 'rooms'} />;
   return <>{children}</>;

@@ -8,6 +8,7 @@
     "discover": "Keşfet",
     "search": "Ara",
     "rooms": "Odalarım",
+    "favorites": "Favorilerim",
     "messages": "Mesajlar",
     "profile": "Profil",
     "vendorPortal": "Satıcı Paneli",
@@ -85,6 +86,9 @@
     },
     "profile": {
       "title": "Profil için hesap gerekiyor"
+    },
+    "favorites": {
+      "title": "Favorilerim için hesap gerekiyor"
     },
     "body": "Oda oluşturmak, tasarım kaydetmek ve satıcıya mesaj atmak hesabına bağlıdır. Kataloğa göz atmak herkese açık.",
     "keepBrowsing": "Göz atmaya devam et",
@@ -404,7 +408,16 @@
     "placeInRoom": "Odama yerleştir",
     "askVendor": "Satıcıya sor",
     "openMedia": "Fotoğrafı büyüt",
-    "mediaViewer": "Medya görüntüleyici"
+    "mediaViewer": "Medya görüntüleyici",
+    "addToFavorites": "Favorilere ekle",
+    "removeFromFavorites": "Favorilerden çıkar"
+  },
+  "favorites": {
+    "title": "Favorilerim",
+    "empty": "Henüz favorilere ürün eklemedin.",
+    "browse": "Kataloğa göz at",
+    "added": "Favorilere eklendi",
+    "removed": "Favorilerden çıkarıldı"
   },
   "search": {
     "filter": "Filtre",

@@ -8,6 +8,7 @@
     "discover": "Discover",
     "search": "Search",
     "rooms": "My Rooms",
+    "favorites": "Favorites",
     "messages": "Messages",
     "profile": "Profile",
     "vendorPortal": "Vendor Portal",
@@ -85,6 +86,9 @@
     },
     "profile": {
       "title": "Profile needs an account"
+    },
+    "favorites": {
+      "title": "Favorites need an account"
     },
     "body": "Creating a room, saving a design and messaging a vendor are tied to your account. Browsing the catalog stays open to everyone.",
     "keepBrowsing": "Keep browsing",
@@ -404,7 +408,16 @@
     "placeInRoom": "Place in my room",
     "askVendor": "Ask the vendor",
     "openMedia": "Open photo",
-    "mediaViewer": "Media viewer"
+    "mediaViewer": "Media viewer",
+    "addToFavorites": "Save to favorites",
+    "removeFromFavorites": "Remove from favorites"
+  },
+  "favorites": {
+    "title": "Favorites",
+    "empty": "You haven't saved any products yet.",
+    "browse": "Browse the catalog",
+    "added": "Saved to favorites",
+    "removed": "Removed from favorites"
   },
   "search": {
     "filter": "Filter",

@@ -1,9 +1,10 @@
-import { Compass, Mail, MessageSquare, Search, Shield, Sofa, User } from 'lucide-react';
+import { Compass, Heart, Mail, MessageSquare, Search, Shield, Sofa, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { useIsAuthenticated, usePrincipal } from '../auth/auth.store';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { LocationPicker } from '../components/LocationPicker';
+import { ToastViewport } from '../components/ui/Toast';
 import { cn } from '../lib/cn';
 import { useUnreadCount } from '../messaging/messaging.api';
 
@@ -59,6 +60,16 @@ export function AppLayout() {
               </NavLink>
             )}
             <NavLink
+              to="/favorites"
+              aria-label={t('nav.favorites')}
+              title={t('nav.favorites')}
+              className={({ isActive }) =>
+                cn(pill, 'w-10 justify-center px-0', isActive && 'bg-ink-100')
+              }
+            >
+              <Heart className="size-[18px]" aria-hidden />
+            </NavLink>
+            <NavLink
               to="/messages"
               aria-label={unread > 0 ? `${t('nav.messages')} (${unread})` : t('nav.messages')}
               title={t('nav.messages')}
@@ -88,16 +99,26 @@ export function AppLayout() {
           <NavLink to="/" className="text-lg font-bold tracking-tight text-emerald-500">
             {t('app.name')}
           </NavLink>
-          {isAdmin && (
+          <div className="ml-auto flex items-center gap-2">
             <NavLink
-              to="/admin"
-              aria-label={t('nav.admin')}
-              title={t('nav.admin')}
-              className="ml-auto flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
+              to="/favorites"
+              aria-label={t('nav.favorites')}
+              title={t('nav.favorites')}
+              className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
             >
-              <Shield className="size-[18px]" aria-hidden />
+              <Heart className="size-[18px]" aria-hidden />
             </NavLink>
-          )}
+            {isAdmin && (
+              <NavLink
+                to="/admin"
+                aria-label={t('nav.admin')}
+                title={t('nav.admin')}
+                className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
+              >
+                <Shield className="size-[18px]" aria-hidden />
+              </NavLink>
+            )}
+          </div>
         </div>
       </header>
 
@@ -139,6 +160,7 @@ export function AppLayout() {
           ))}
         </ul>
       </nav>
+      <ToastViewport />
     </div>
   );
 }

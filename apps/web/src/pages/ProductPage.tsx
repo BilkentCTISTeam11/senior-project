@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, useProduct } from '../catalog/catalog.api';
+import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ModelViewer } from '../components/catalog/ModelViewer';
 import { ProductGrid } from '../components/catalog/ProductCard';
@@ -86,7 +87,10 @@ export function ProductPage() {
 
         <div className="space-y-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
+            <div className="flex items-start justify-between gap-3">
+              <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
+              <FavoriteToggleButton productId={p.id} />
+            </div>
             <p className="mt-2 text-lg font-semibold">{formatPrice(price, p.currency)}</p>
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
