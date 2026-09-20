@@ -31,7 +31,9 @@ export function RoomMeasurements({ room }: { room: RoomDocument }) {
             (w.start[1] + w.end[1]) / 2 + w.inwardNormal[1] * 0.3,
           ]}
         >
-          <span className={LABEL}>{formatCm(w.length)}</span>
+          <span className={LABEL} aria-hidden>
+            {formatCm(w.length)}
+          </span>
         </Html>
       ))}
       {first && (
@@ -45,7 +47,7 @@ export function RoomMeasurements({ room }: { room: RoomDocument }) {
             first.start[1] + first.inwardNormal[1] * 0.1,
           ]}
         >
-          <span className={LABEL}>
+          <span className={LABEL} aria-hidden>
             {t('editor.ceiling')} {formatCm(room.ceilingHeight)}
           </span>
         </Html>
@@ -83,6 +85,7 @@ export function ItemMeasurement({
       <div
         className={`${LABEL} !rounded-lg text-center font-medium leading-tight`}
         data-testid="item-measurement"
+        aria-hidden
       >
         <div>{formatDims(product)}</div>
         {lines.map((line, i) => (

@@ -109,7 +109,13 @@ export function EditorPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useEditorStore.getState();
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      // Typing and menu navigation own their keys: no shortcut (Delete, R, Ctrl+Z…) fires from there.
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.closest('[role="menu"], select, textarea, [contenteditable="true"]')
+      )
+        return;
       if (s.cameraMode === 'WALKTHROUGH') {
         // Read-only tour: only Esc, and only when the pointer is not locked (the browser eats it then).
         if (e.key === 'Escape' && !document.pointerLockElement) s.exitWalkthrough();
@@ -130,7 +136,9 @@ export function EditorPage() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void doSave();
-      } else if (e.key === 'Escape' && s.sheet) {
+      } else if (e.key === 'Escape' && s.sheet && !document.querySelector('[role="menu"]')) {
+        // An open menu takes the Escape itself; the panel behind it stays.
+
         s.openSheet(null);
       }
     };
@@ -181,7 +189,7 @@ export function EditorPage() {
         </FloatPill>
         <span
           id="editor-save-status"
-          className="hidden text-xs text-ink-500 md:inline"
+          className="hidden text-xs text-ink-700 md:inline"
           aria-live="polite"
         >
           {status}

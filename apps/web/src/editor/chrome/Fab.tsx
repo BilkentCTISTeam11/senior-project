@@ -26,7 +26,7 @@ export const Fab = forwardRef<HTMLButtonElement, FabProps>(function Fab(
       title={label}
       aria-pressed={active === undefined ? undefined : active}
       className={cn(
-        'flex shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+        'flex shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
         FLOAT_SHADOW,
         size === 'sm' ? 'size-11 md:size-12' : 'size-12 md:size-14',
         dark ? 'bg-ink-950 text-ink-50 hover:bg-ink-900' : 'bg-ink-50 text-ink-950 hover:bg-white',

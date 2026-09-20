@@ -52,7 +52,9 @@ export function DropdownMenu({
       Array.from(panel.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []);
     if (openedByKeyboard.current) items()[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      // Escape and Tab both leave the menu. Tab is not cancelled: focus is already on the trigger, so
+      // it continues to whatever follows the trigger instead of walking through the items.
+      if (e.key === 'Escape' || e.key === 'Tab') {
         closeAndRefocus();
         return;
       }
@@ -61,7 +63,8 @@ export function DropdownMenu({
       const at = list.indexOf(document.activeElement as HTMLElement);
       let next: number | null = null;
       if (e.key === 'ArrowDown') next = (at + 1) % list.length;
-      else if (e.key === 'ArrowUp') next = (at - 1 + list.length) % list.length;
+      else if (e.key === 'ArrowUp')
+        next = at < 0 ? list.length - 1 : (at - 1 + list.length) % list.length;
       else if (e.key === 'Home') next = 0;
       else if (e.key === 'End') next = list.length - 1;
       if (next === null) return;
@@ -71,6 +74,20 @@ export function DropdownMenu({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, closeAndRefocus]);
+
+  // Choosing an item unmounts the focused element with the panel; a keyboard user gets focus back on
+  // the trigger (a panel the item opens then takes it from there). Mouse users are left alone.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      return;
+    }
+    if (wasOpen.current && openedByKeyboard.current && document.activeElement === document.body) {
+      trigger.current?.focus();
+    }
+    wasOpen.current = false;
+  }, [open]);
 
   return (
     <div className={cn('relative', className)}>
@@ -110,7 +127,7 @@ export function DropdownMenu({
 }
 
 const itemClass =
-  'flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm text-ink-950 hover:bg-ink-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent';
+  'flex h-11 w-full items-center gap-2.5 md:h-10 rounded-lg px-3 text-left text-sm text-ink-950 hover:bg-ink-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent';
 
 interface MenuItemProps {
   onClick: () => void;
@@ -149,6 +166,7 @@ export function MenuItem({
       aria-checked={stateful ? on : undefined}
       aria-current={active ? 'true' : undefined}
       disabled={disabled}
+      tabIndex={-1} // arrow keys move between items; Tab leaves the menu
       onClick={onClick}
       className={cn(itemClass, active && 'bg-ink-100 font-medium')}
     >

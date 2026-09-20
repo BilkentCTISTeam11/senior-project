@@ -12,7 +12,8 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     expect(vendors.size).toBeGreaterThanOrEqual(2);
     await page.getByRole('button', { name: 'Aydınlatma' }).click();
     await expect(cards.first()).toBeVisible();
-    expect(await cards.count()).toBeLessThan(10);
+    // The previous, unfiltered list stays on screen until the filtered query returns: poll, don't sample.
+    await expect.poll(() => cards.count()).toBeLessThan(10);
   });
 
   test('search tolerates dotless i and filters narrow the result (FR-CAT-04/05)', async ({ page }) => {

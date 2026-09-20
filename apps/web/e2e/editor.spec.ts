@@ -60,7 +60,7 @@ test.describe('3D design editor', () => {
   test('opens a design, places two products from two vendors, shows the running cost, saves and reloads (§10.1)', async ({
     page,
   }) => {
-    test.setTimeout(60_000); // long end-to-end flow; the default 30 s is tight on a cold WebGL context
+    test.setTimeout(90_000); // long end-to-end flow (menus, zoom, measurements, save/reload); WebGL is software-rendered under load
     const { designId, auth } = await setup(page);
     await page.goto(`/editor/${designId}`);
     await expect(page.getByTestId('editor')).toBeVisible();
@@ -166,6 +166,33 @@ test.describe('3D design editor', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(customize).toBeFocused();
+
+    // Tab leaves the menu (focus moves on from the trigger); ArrowUp in a mouse-opened menu starts
+    // at the last item; choosing an item by keyboard hands focus to the panel it opens; an open
+    // menu takes the Escape before the panel behind it, then Escape closes the panel and returns
+    // focus to the trigger.
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await customize.click();
+    await page.keyboard.press('ArrowUp');
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Ölçüleri göster' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(customize).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    const floorPanel = page.getByRole('dialog', { name: 'Zemin' });
+    await expect(floorPanel).toBeFocused();
+    await customize.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(floorPanel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(floorPanel).toHaveCount(0);
+    await expect(customize).toBeFocused();
+
     await customize.click();
     await page.getByRole('menuitem', { name: 'Zemin', exact: true }).click();
     await page.getByRole('button', { name: 'Ceviz' }).click();
