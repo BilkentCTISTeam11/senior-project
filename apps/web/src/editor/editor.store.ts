@@ -12,6 +12,10 @@ import {
   validateScene,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
+import { clampZoom, PLAN_ZOOM, type ZoomAtLimit, zoomLimitsOf } from './three/zoom';
+
+/** What the viewport is asked to do: re-frame, focus the selection, or one zoom step. */
+export type CameraRequestKind = 'reset' | 'focus' | 'zoomIn' | 'zoomOut';
 
 export type CameraMode =
   'ORBIT' | 'TOP_DOWN' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
@@ -55,7 +59,11 @@ interface EditorState {
   past: SceneDocument[];
   future: SceneDocument[];
   /** Incremented to ask the viewport to re-frame the camera (reset view / focus). */
-  cameraRequest: { kind: 'reset' | 'focus'; nonce: number } | null;
+  cameraRequest: { kind: CameraRequestKind; nonce: number } | null;
+  /** Set by the active view (3D camera or 2D plan) so the zoom buttons can disable at the limit. */
+  zoomAtLimit: ZoomAtLimit;
+  /** Zoom of the 2D floor plan (an SVG, so it lives here rather than on a camera); 1 = whole room. */
+  planZoom: number;
 
   load: (args: {
     designId: string;
@@ -74,7 +82,8 @@ interface EditorState {
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
   setToolbarPosition: (position: { x: number; y: number }) => void;
-  requestCamera: (kind: 'reset' | 'focus') => void;
+  requestCamera: (kind: CameraRequestKind) => void;
+  setZoomAtLimit: (limit: ZoomAtLimit) => void;
   setDragging: (dragging: boolean) => void;
 
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
@@ -101,6 +110,11 @@ interface EditorState {
   setName: (name: string) => void;
   /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
   setRoom: (room: RoomDocument) => void;
+}
+
+/** Plan zoom plus the matching zoom-button limits. */
+function planZoomState(planZoom: number) {
+  return { planZoom, zoomAtLimit: zoomLimitsOf(planZoom, PLAN_ZOOM) };
 }
 
 function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDims> {
@@ -146,6 +160,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   past: [],
   future: [],
   cameraRequest: null,
+  zoomAtLimit: { in: false, out: false },
+  planZoom: 1,
 
   load: ({ designId, roomId, name, version, room, scene, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
@@ -176,7 +192,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       },
     })),
   select: (id) => set({ selectedId: id }),
-  setCameraMode: (mode) => set({ cameraMode: mode }), // FR-DSN-17: selection and scene untouched
+  // FR-DSN-17: selection and scene untouched. Entering the plan starts at its default zoom.
+  setCameraMode: (mode) =>
+    set(mode === 'FLOOR_PLAN' ? { cameraMode: mode, ...planZoomState(1) } : { cameraMode: mode }),
   setElevationWall: (wall) => set({ elevationWall: wall }),
   // FR-DSN-17: entering / leaving the tour never touches the scene or the selection.
   enterWalkthrough: () =>
@@ -186,13 +204,31 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         : { walkthroughReturn: s.cameraMode, cameraMode: 'WALKTHROUGH' },
     ),
   exitWalkthrough: () =>
-    set((s) => (s.cameraMode === 'WALKTHROUGH' ? { cameraMode: s.walkthroughReturn } : s)),
+    set((s) =>
+      s.cameraMode === 'WALKTHROUGH'
+        ? {
+            cameraMode: s.walkthroughReturn,
+            ...(s.walkthroughReturn === 'FLOOR_PLAN' ? planZoomState(s.planZoom) : {}),
+          }
+        : s,
+    ),
   openSheet: (sheet) => set({ sheet }),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
-    set((s) => ({
-      cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 },
-    })),
+    set((s) => {
+      const cameraRequest = { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 };
+      if (s.cameraMode !== 'FLOOR_PLAN') return { cameraRequest }; // the 3D camera handles it
+      if (kind === 'zoomIn')
+        return { cameraRequest, ...planZoomState(clampZoom(s.planZoom, 'in', PLAN_ZOOM)) };
+      if (kind === 'zoomOut')
+        return { cameraRequest, ...planZoomState(clampZoom(s.planZoom, 'out', PLAN_ZOOM)) };
+      if (kind === 'reset') return { cameraRequest, ...planZoomState(1) };
+      return { cameraRequest };
+    }),
+  setZoomAtLimit: (limit) =>
+    set((s) =>
+      s.zoomAtLimit.in === limit.in && s.zoomAtLimit.out === limit.out ? s : { zoomAtLimit: limit },
+    ),
   setDragging: (dragging) => {
     const { scene, dragStartScene, past, room, products } = get();
     if (dragging) {

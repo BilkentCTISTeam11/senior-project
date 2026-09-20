@@ -106,8 +106,32 @@ test.describe('3D design editor', () => {
       await page.getByRole('menuitemradio', { name }).click();
     }
     await page.getByRole('button', { name: '3D', exact: true }).click();
+
+    // Zoom buttons (3D): each press moves the camera; at the limit the button disables and the
+    // opposite direction stays available. The camera mounts asynchronously, so keep pressing.
+    const zoomIn = page.getByRole('button', { name: 'Yakınlaştır' });
+    const zoomOut = page.getByRole('button', { name: 'Uzaklaştır' });
+    await expect(zoomIn).toBeEnabled();
+    await expect(async () => {
+      await zoomIn.dispatchEvent('click');
+      await expect(zoomIn).toBeDisabled({ timeout: 500 });
+    }).toPass({ timeout: 30_000 });
+    await expect(zoomOut).toBeEnabled();
     await page.getByRole('button', { name: 'Plan', exact: true }).click();
     await expect(page.getByText(/Oda alanı/)).toContainText('15.12');
+
+    // Zoom buttons (2D plan): the SVG viewBox shrinks, bounded at both ends, reset on re-entry.
+    const planWidth = async () =>
+      Number((await page.getByTestId('floor-plan').getAttribute('viewBox'))!.split(' ')[2]);
+    await expect(zoomIn).toBeEnabled();
+    const wide = await planWidth();
+    await zoomIn.click();
+    expect(await planWidth()).toBeLessThan(wide);
+    for (let i = 0; i < 12; i++) await zoomIn.dispatchEvent('click');
+    await expect(zoomIn).toBeDisabled();
+    for (let i = 0; i < 24; i++) await zoomOut.dispatchEvent('click');
+    await expect(zoomOut).toBeDisabled();
+    await expect(zoomIn).toBeEnabled();
     await page.getByRole('button', { name: '3D', exact: true }).first().click();
 
     // Walkthrough is view-only: entering hides the editing UI, Esc leaves it (selection/scene kept).

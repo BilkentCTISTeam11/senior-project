@@ -20,6 +20,8 @@ export function FloorPlanView() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const select = useEditorStore((s) => s.select);
   const validation = useEditorStore((s) => s.validation);
+  const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
+
   if (!room || !scene) return null;
 
   const poly = room.floorPolygon;
@@ -30,7 +32,9 @@ export function FloorPlanView() {
     minZ = Math.min(...zs),
     maxZ = Math.max(...zs);
   const pad = 0.8;
-  const vb = `${minX - pad} ${minZ - pad} ${maxX - minX + pad * 2} ${maxZ - minZ + pad * 2}`;
+  const viewW = (maxX - minX + pad * 2) / zoom;
+  const viewH = (maxZ - minZ + pad * 2) / zoom;
+  const vb = `${(minX + maxX) / 2 - viewW / 2} ${(minZ + maxZ) / 2 - viewH / 2} ${viewW} ${viewH}`;
   const walls = wallsOf(poly);
   const area = polygonArea(poly);
   const clearance = validation?.clearances.find((c) => c.itemId === selectedId);
@@ -42,6 +46,7 @@ export function FloorPlanView() {
   return (
     <div className="relative h-full">
       <svg
+        data-testid="floor-plan"
         viewBox={vb}
         className="size-full bg-ink-100 px-8 pb-40 pt-20 md:px-32 md:pb-48 md:pt-28"
         preserveAspectRatio="xMidYMid meet"

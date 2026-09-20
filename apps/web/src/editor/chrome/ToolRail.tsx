@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { type Sheet, useEditorStore } from '../editor.store';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
+import { ZoomButtons } from './ZoomButtons';
 
 type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog'>;
 
@@ -110,6 +111,7 @@ export function ToolRail() {
       >
         <Plus className="size-5" aria-hidden />
       </Fab>
+      <ZoomButtons />
     </div>
   );
 }

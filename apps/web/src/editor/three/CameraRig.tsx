@@ -5,6 +5,16 @@ import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } f
 import { type RoomDocument } from '@keyif/scene-schema';
 import { wallsOf } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
+import {
+  clampZoom,
+  dollyDistance,
+  dollyLimitsOf,
+  ORTHO_ZOOM,
+  type ZoomDirection,
+  zoomLimitsOf,
+} from './zoom';
+
+const MIN_DISTANCE = 1.2;
 
 /**
  * FR-DSN-20/22/23/25: per-mode camera rules. Orbit is bounded so a first-time user cannot
@@ -38,6 +48,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       span: Math.max(maxX - minX, maxZ - minZ, room.ceilingHeight),
     };
   }, [room]);
+  const maxDistance = bounds.span * 3;
 
   const frame = (kind: 'reset' | 'focus') => {
     const c = controls.current;
@@ -77,8 +88,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       );
     }
     c.target.copy(target);
+    const framed = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
+    if ((framed as OrthographicCamera).isOrthographicCamera) {
+      framed.zoom = 1; // a re-frame also resets the ortho zoom
+    }
     c.update();
     fitOrtho();
+    publishZoomLimits();
   };
 
   const fitOrtho = () => {
@@ -98,6 +114,41 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     }
   };
 
+  /** Tells the zoom buttons whether the current view can still zoom in / out. */
+  const publishZoomLimits = () => {
+    const c = controls.current;
+    if (!c) return;
+    const cam = mutableCamera.current;
+    const limit = (cam as OrthographicCamera).isOrthographicCamera
+      ? zoomLimitsOf(cam.zoom, ORTHO_ZOOM)
+      : dollyLimitsOf(cam.position.distanceTo(c.target), {
+          min: MIN_DISTANCE,
+          max: maxDistance,
+        });
+    useEditorStore.getState().setZoomAtLimit(limit);
+  };
+
+  /** One zoom-button step: ortho cameras scale `zoom`, perspective cameras dolly along the view ray. */
+  const zoomBy = (direction: ZoomDirection) => {
+    const c = controls.current;
+    if (!c) return;
+    const cam = mutableCamera.current;
+    if ((cam as OrthographicCamera).isOrthographicCamera) {
+      const o = cam as OrthographicCamera;
+      o.zoom = clampZoom(o.zoom, direction, ORTHO_ZOOM);
+      o.updateProjectionMatrix();
+    } else {
+      const offset = cam.position.clone().sub(c.target);
+      const next = dollyDistance(offset.length(), direction, {
+        min: MIN_DISTANCE,
+        max: maxDistance,
+      });
+      cam.position.copy(c.target).add(offset.setLength(next));
+    }
+    c.update();
+    publishZoomLimits();
+  };
+
   // Re-frame on mode change, elevation wall change, and explicit reset/focus requests.
   useEffect(() => {
     mutableCamera.current = camera;
@@ -106,8 +157,14 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     frame('reset');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, elevationWall, bounds]);
+  // A request that predates this mount (mode switches remount the rig) is not ours to replay.
+  const handledNonce = useRef(request?.nonce ?? 0);
   useEffect(() => {
-    if (request) frame(request.kind);
+    if (!request || request.nonce === handledNonce.current) return;
+    handledNonce.current = request.nonce;
+    if (request.kind === 'zoomIn') zoomBy('in');
+    else if (request.kind === 'zoomOut') zoomBy('out');
+    else frame(request.kind);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
   useEffect(fitOrtho, [size]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -128,8 +185,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       enableZoom
       enableDamping
       dampingFactor={0.12}
-      minDistance={1.2}
-      maxDistance={bounds.span * 3}
+      minDistance={MIN_DISTANCE}
+      maxDistance={maxDistance}
+      minZoom={ORTHO_ZOOM.min}
+      maxZoom={ORTHO_ZOOM.max}
       minPolarAngle={orbitLimits.minPolar}
       maxPolarAngle={orbitLimits.maxPolar}
       // Keep the pan target inside the room so the user can never lose it (FR-DSN-22).
@@ -141,6 +200,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         t.x = MathUtils.clamp(t.x, bounds.minX - m, bounds.maxX + m);
         t.z = MathUtils.clamp(t.z, bounds.minZ - m, bounds.maxZ + m);
         t.y = MathUtils.clamp(t.y, 0, room.ceilingHeight);
+        publishZoomLimits();
       }}
       mouseButtons={{ LEFT: rotate ? 0 : 2, MIDDLE: 1, RIGHT: 2 }}
       touches={{ ONE: rotate ? 0 : 1, TWO: 2 }}

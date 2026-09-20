@@ -298,3 +298,46 @@ describe('adding products', () => {
     expect(state.dirty).toBe(false);
   });
 });
+
+describe('plan zoom', () => {
+  const reset = () =>
+    useEditorStore.setState({
+      cameraMode: 'FLOOR_PLAN',
+      planZoom: 1,
+      zoomAtLimit: { in: false, out: false },
+      cameraRequest: null,
+    });
+
+  it('zooms the plan in and out and stops at the bounds, flagging the limit', () => {
+    reset();
+    const store = () => useEditorStore.getState();
+    for (let i = 0; i < 40; i++) store().requestCamera('zoomIn');
+    expect(store().planZoom).toBe(3);
+    expect(store().zoomAtLimit).toEqual({ in: true, out: false });
+    for (let i = 0; i < 80; i++) store().requestCamera('zoomOut');
+    expect(store().planZoom).toBe(0.5);
+    expect(store().zoomAtLimit).toEqual({ in: false, out: true });
+  });
+
+  it('a reset request and re-entering the plan both return to the default zoom', () => {
+    reset();
+    useEditorStore.getState().requestCamera('zoomIn');
+    expect(useEditorStore.getState().planZoom).toBeGreaterThan(1);
+    useEditorStore.getState().requestCamera('reset');
+    expect(useEditorStore.getState().planZoom).toBe(1);
+
+    useEditorStore.getState().requestCamera('zoomIn');
+    useEditorStore.getState().setCameraMode('ORBIT');
+    useEditorStore.getState().setCameraMode('FLOOR_PLAN');
+    expect(useEditorStore.getState().planZoom).toBe(1);
+    expect(useEditorStore.getState().zoomAtLimit).toEqual({ in: false, out: false });
+  });
+
+  it('leaves the plan zoom alone when a 3D view handles the request', () => {
+    reset();
+    useEditorStore.getState().setCameraMode('ORBIT');
+    useEditorStore.getState().requestCamera('zoomIn');
+    expect(useEditorStore.getState().planZoom).toBe(1);
+    expect(useEditorStore.getState().cameraRequest?.kind).toBe('zoomIn');
+  });
+});
