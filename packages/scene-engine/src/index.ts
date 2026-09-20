@@ -7,3 +7,4 @@ export * from './validation';
 export * from './walkway';
 export * from './cost';
 export * from './walkthrough';
+export * from './visibility';

@@ -10,7 +10,13 @@ import {
   type Mesh,
 } from 'three';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { doorSwingPolygon, extrudeRoom, type MeshData, wallsOf } from '@keyif/scene-engine';
+import {
+  doorSwingPolygon,
+  extrudeRoom,
+  type MeshData,
+  nextWallVisibility,
+  wallsOf,
+} from '@keyif/scene-engine';
 import { materialByKey } from '../materials';
 import { resolveOpeningFinish } from '../openings';
 import { OpeningMesh } from './OpeningMesh';
@@ -26,8 +32,6 @@ function toGeometry(m: MeshData): BufferGeometry {
   return g;
 }
 
-/** A wall whose outside faces the camera would hide the interior: fade it out (dot < this threshold). */
-const HIDE_THRESHOLD = -0.12;
 const FADE_SPEED = 10; // per second
 
 /**
@@ -74,21 +78,19 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   // One group per wall (wall mesh + its door/window overlays) so they fade together.
   const groups = useRef<(Group | null)[]>([]);
   const alphas = useRef<number[]>([]);
+  const wallVisibility = useRef<boolean[]>(walls.map(() => true));
 
   useFrame((_, delta) => {
     const base = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
     const cam = camera.position;
+    if (cameraMode !== 'ELEVATION' && cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
+      wallVisibility.current = nextWallVisibility(walls, { x: cam.x, z: cam.z }, wallVisibility.current);
+    }
     for (const w of walls) {
       let target = base;
       if (cameraMode === 'ELEVATION') target = w.index === elevationWall ? base : 0;
       else if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
-        const mx = (w.start[0] + w.end[0]) / 2;
-        const mz = (w.start[1] + w.end[1]) / 2;
-        const dx = cam.x - mx;
-        const dz = cam.z - mz;
-        const len = Math.hypot(dx, dz) || 1;
-        const facing = (dx / len) * w.inwardNormal[0] + (dz / len) * w.inwardNormal[1];
-        if (facing < HIDE_THRESHOLD) target = 0;
+        if (!wallVisibility.current[w.index]) target = 0;
       }
       const current = alphas.current[w.index] ?? base;
       const next = MathUtils.damp(current, target, FADE_SPEED, delta);
