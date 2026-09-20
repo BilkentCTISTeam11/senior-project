@@ -8,6 +8,7 @@ import { RoomMeasurements } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
+import { Lights } from './Lights';
 
 function SceneContents() {
   const room = useEditorStore((s) => s.room);
@@ -24,9 +25,6 @@ function SceneContents() {
   if (!room || !scene) return null;
   const preset =
     LIGHTING_PRESETS.find((p) => p.key === scene.lighting.preset) ?? LIGHTING_PRESETS[0]!;
-  const fixture = scene.lighting.fixtureItemId
-    ? scene.items.find((i) => i.id === scene.lighting.fixtureItemId)
-    : null;
   const blocked = new Set(
     validation?.issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => i.itemIds) ?? [],
   );
@@ -34,30 +32,12 @@ function SceneContents() {
     validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
   );
   const editable = mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH';
+  const fixtureOverrides = new Map(scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]));
 
   return (
     <>
       <color attach="background" args={[preset.background]} />
-      <ambientLight intensity={preset.ambient} />
-      {/* Sky/ground fill so walls that face away from the sun still read their colour and texture. */}
-      <hemisphereLight args={[preset.sunColor, '#b8a892', preset.ambient * 0.9]} />
-      <directionalLight
-        position={[6, 9, 4]}
-        intensity={preset.sun}
-        color={preset.sunColor}
-        castShadow
-        shadow-mapSize={[1024, 1024]}
-      />
-      {fixture && (
-        <pointLight
-          position={[fixture.position.x, fixture.position.y + 0.1, fixture.position.z]}
-          intensity={preset.fixtureIntensity}
-          color={preset.fixtureColor}
-          distance={8}
-          decay={2}
-          castShadow
-        />
-      )}
+      <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={room} />
       ) : (
@@ -82,6 +62,7 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
+            emitsLight={product.fixtureType !== 'NONE' && fixtureOverrides.get(item.id)?.on !== false}
           />
         );
       })}

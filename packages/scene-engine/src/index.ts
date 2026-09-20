@@ -8,3 +8,4 @@ export * from './walkway';
 export * from './cost';
 export * from './walkthrough';
 export * from './visibility';
+export * from './lighting';

@@ -19,6 +19,8 @@ interface Props {
   blocked: boolean;
   warned: boolean;
   editable: boolean;
+  /** Emitting fixtures do not cast their own shadow into the room. */
+  emitsLight?: boolean;
 }
 
 /** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
@@ -32,13 +34,20 @@ export function PlacedItemMesh(props: Props) {
   return (
     <Draggable {...props}>
       {url ? (
-        <ModelErrorBoundary fallback={<Proxy product={props.product} tone="placeholder" />}>
-          <Suspense fallback={<Proxy product={props.product} tone="loading" />}>
-            <Model url={url} product={props.product} variantValue={variantColour(props)} />
+        <ModelErrorBoundary
+          fallback={<Proxy product={props.product} tone="placeholder" emitsLight={props.emitsLight} />}
+        >
+          <Suspense fallback={<Proxy product={props.product} tone="loading" emitsLight={props.emitsLight} />}>
+            <Model
+              url={url}
+              product={props.product}
+              variantValue={variantColour(props)}
+              emitsLight={props.emitsLight}
+            />
           </Suspense>
         </ModelErrorBoundary>
       ) : (
-        <Proxy product={props.product} tone="placeholder" />
+        <Proxy product={props.product} tone="placeholder" emitsLight={props.emitsLight} />
       )}
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
@@ -434,10 +443,12 @@ function Model({
   url,
   product,
   variantValue,
+  emitsLight = false,
 }: {
   url: string;
   product: EditorProduct;
   variantValue: string | null;
+  emitsLight?: boolean;
 }) {
   const gltf = useGLTF(url);
   // Clone per instance so the same product placed twice does not share transforms; tint for COLOUR variants (FR-DSN-09).
@@ -451,7 +462,7 @@ function Model({
         receiveShadow?: boolean;
       };
       if (mesh.isMesh) {
-        mesh.castShadow = true;
+        mesh.castShadow = !emitsLight;
         mesh.receiveShadow = true;
         if (variantValue && mesh.material?.clone) {
           const m = mesh.material.clone() as { color?: { set: (c: string) => void } };
@@ -469,7 +480,7 @@ function Model({
     if (actual > 0 && Math.abs(actual - target) / target > 0.05)
       cloned.scale.setScalar(target / actual);
     return cloned;
-  }, [gltf.scene, variantValue, product.width, product.depth, product.height]);
+  }, [gltf.scene, variantValue, product.width, product.depth, product.height, emitsLight]);
   return <primitive object={scene} />;
 }
 
@@ -477,7 +488,15 @@ function Model({
  * Placeholder box. While a GLB loads it is a translucent block; products with no model show their
  * photo (or a generic silhouette + name) on the four sides so the room reads as furnished (FR-DSN-14).
  */
-function Proxy({ product, tone }: { product: EditorProduct; tone: 'loading' | 'placeholder' }) {
+function Proxy({
+  product,
+  tone,
+  emitsLight = false,
+}: {
+  product: EditorProduct;
+  tone: 'loading' | 'placeholder';
+  emitsLight?: boolean;
+}) {
   const [texture, setTexture] = useState<Texture | null>(null);
   const { invalidate } = useThree();
   useEffect(() => {
@@ -497,7 +516,7 @@ function Proxy({ product, tone }: { product: EditorProduct; tone: 'loading' | 'p
 
   if (!texture)
     return (
-      <mesh position={[0, product.height / 2, 0]} castShadow>
+      <mesh position={[0, product.height / 2, 0]} castShadow={!emitsLight}>
         <boxGeometry args={[product.width, product.height, product.depth]} />
         <meshStandardMaterial
           color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
@@ -509,7 +528,7 @@ function Proxy({ product, tone }: { product: EditorProduct; tone: 'loading' | 'p
     );
   // Box face order: +x, -x, +y (top), -y, +z (front), -z.
   return (
-    <mesh position={[0, product.height / 2, 0]} castShadow>
+    <mesh position={[0, product.height / 2, 0]} castShadow={!emitsLight}>
       <boxGeometry args={[product.width, product.height, product.depth]} />
       <meshStandardMaterial attach="material-0" map={texture} roughness={0.85} />
       <meshStandardMaterial attach="material-1" map={texture} roughness={0.85} />

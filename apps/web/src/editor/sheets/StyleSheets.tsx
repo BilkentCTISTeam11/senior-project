@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { wallsOf } from '@keyif/scene-engine';
+import { lightBudget, resolveFixtureLights, type FixtureType, wallsOf } from '@keyif/scene-engine';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
 import { FLOOR_MATERIALS, LIGHTING_PRESETS, type MaterialDef, WALL_MATERIALS } from '../materials';
@@ -170,13 +170,35 @@ function OpeningsTab() {
 function LightingTab() {
   const { t } = useTranslation();
   const scene = useEditorStore((s) => s.scene);
+  const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
   const setLighting = useEditorStore((s) => s.setLighting);
   const setFixture = useEditorStore((s) => s.setFixture);
-  if (!scene) return null;
+  if (!scene || !room) return null;
   const fixtures = scene.items.filter(
     (i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',
   );
+  const preset = LIGHTING_PRESETS.find((candidate) => candidate.key === scene.lighting.preset)!;
+  const resolved = resolveFixtureLights({
+    room,
+    scene,
+    fixtures: new Map(
+      Object.values(products).map((product) => [
+        product.id,
+        {
+          productId: product.id,
+          fixtureType: product.fixtureType as FixtureType,
+          width: product.width,
+          depth: product.depth,
+          height: product.height,
+          anchorType: product.anchorType,
+        },
+      ]),
+    ),
+    preset,
+    budget: lightBudget('desktop'),
+  });
+  const shadowCasters = new Set(resolved.filter((light) => light.castShadow).map((light) => light.itemId));
   const option = (active: boolean) =>
     cn(
       'w-full rounded-xl bg-white px-3 py-2 text-left text-sm ring-1 transition-shadow',
@@ -209,7 +231,7 @@ function LightingTab() {
           </button>
         ))}
       </div>
-      <p className="mb-2 mt-5 text-sm font-semibold">{t('editor.fixture')}</p>
+      <p className="mb-2 mt-5 text-sm font-semibold">{t('editor.priorityShadowSource')}</p>
       {fixtures.length === 0 ? (
         <p className="text-sm text-ink-500">{t('editor.noFixture')}</p>
       ) : (
@@ -228,7 +250,12 @@ function LightingTab() {
               onClick={() => setFixture(f.id)}
               className={option(scene.lighting.fixtureItemId === f.id)}
             >
-              {products[f.productId]!.name}
+              <span>{products[f.productId]!.name}</span>
+              {shadowCasters.has(f.id) && (
+                <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
+                  {t('editor.castsShadow')}
+                </span>
+              )}
             </button>
           ))}
         </div>

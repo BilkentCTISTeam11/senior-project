@@ -1,0 +1,190 @@
+import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
+import { type DirectionalLight, type PointLight } from 'three';
+import {
+  exteriorLight,
+  INTERIOR_SLOTS,
+  lightBudget,
+  resolveFixtureLights,
+  roomBounds,
+  type DeviceTier,
+  type FixtureDims,
+} from '@keyif/scene-engine';
+import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { deviceTier } from '../../lib/device';
+import { type EditorProduct } from '../editor.api';
+import { LIGHTING_PRESETS } from '../materials';
+
+export const AMBIENT_FILL = 1.8;
+
+export function Lights({
+  room,
+  scene,
+  products,
+  tier: forcedTier,
+}: {
+  room: RoomDocument;
+  scene: SceneDocument;
+  products: Record<string, EditorProduct>;
+  /** Test hook; production reads the device once for the session. */
+  tier?: DeviceTier;
+}) {
+  const [sessionTier] = useState(deviceTier);
+  const tier = forcedTier ?? sessionTier;
+  const preset =
+    LIGHTING_PRESETS.find((candidate) => candidate.key === scene.lighting.preset) ??
+    LIGHTING_PRESETS[0]!;
+  const budget = useMemo(() => lightBudget(tier), [tier]);
+  const fixtureProducts = useMemo(
+    () =>
+      new Map(
+        Object.values(products).map((product) => [
+          product.id,
+          {
+            productId: product.id,
+            fixtureType: product.fixtureType as FixtureDims['fixtureType'],
+            width: product.width,
+            depth: product.depth,
+            height: product.height,
+            anchorType: product.anchorType,
+          },
+        ]),
+      ),
+    [products],
+  );
+  const resolved = useMemo(
+    () => resolveFixtureLights({ room, scene, fixtures: fixtureProducts, preset, budget }),
+    [room, scene, fixtureProducts, preset, budget],
+  );
+  return (
+    <>
+      <ExteriorLight room={room} preset={preset} budget={budget} />
+      <hemisphereLight args={[preset.sunColor, '#b8a892', preset.ambient * AMBIENT_FILL]} />
+      <InteriorLights
+        room={room}
+        scene={scene}
+        products={products}
+        tier={tier}
+        budget={budget}
+        resolved={resolved}
+      />
+    </>
+  );
+}
+
+function ExteriorLight({
+  room,
+  preset,
+  budget,
+}: {
+  room: RoomDocument;
+  preset: (typeof LIGHTING_PRESETS)[number];
+  budget: ReturnType<typeof lightBudget>;
+}) {
+  const light = useRef<DirectionalLight | null>(null);
+  const params = useMemo(
+    () =>
+      exteriorLight(
+        room,
+        { direction: preset.sunDirection, intensity: preset.sun, color: preset.sunColor },
+        budget,
+      ),
+    [room, preset, budget],
+  );
+  useEffect(() => {
+    if (!light.current) return;
+    light.current.target.position.set(...params.target);
+    light.current.target.updateMatrixWorld();
+  }, [params]);
+  return (
+    <directionalLight
+      ref={light}
+      position={params.position}
+      intensity={params.intensity}
+      color={params.color}
+      castShadow
+      shadow-mapSize={[params.shadow.mapSize, params.shadow.mapSize]}
+      shadow-camera-left={params.shadow.left}
+      shadow-camera-right={params.shadow.right}
+      shadow-camera-top={params.shadow.top}
+      shadow-camera-bottom={params.shadow.bottom}
+      shadow-camera-near={params.shadow.near}
+      shadow-camera-far={params.shadow.far}
+      shadow-bias={params.shadow.bias}
+      shadow-normalBias={params.shadow.normalBias}
+    />
+  );
+}
+
+function InteriorLights({
+  room,
+  scene,
+  products,
+  tier,
+  budget,
+  resolved,
+}: {
+  room: RoomDocument;
+  scene: SceneDocument;
+  products: Record<string, EditorProduct>;
+  tier: DeviceTier;
+  budget: ReturnType<typeof lightBudget>;
+  resolved: ReturnType<typeof resolveFixtureLights>;
+}) {
+  const pointLights = useRef<(PointLight | null)[]>([]);
+  const parked = roomBounds(room);
+  useEffect(() => {
+    if (tier !== 'touch') return;
+    pointLights.current.forEach((light) => {
+      if (light) light.shadow.needsUpdate = true;
+    });
+  }, [tier, scene.items, scene.lighting, room, products]);
+  return (
+    <>
+      {Array.from({ length: INTERIOR_SLOTS }, (_, slot) => (
+        <FixtureSlot
+          key={slot}
+          lightRef={(light) => {
+            pointLights.current[slot] = light;
+          }}
+          slot={slot}
+          light={resolved[slot]}
+          park={[parked.cx, parked.height / 2, parked.cz]}
+          budget={budget}
+          touch={tier === 'touch'}
+        />
+      ))}
+    </>
+  );
+}
+
+function FixtureSlot({
+  slot,
+  light,
+  park,
+  budget,
+  touch,
+  lightRef,
+}: {
+  slot: number;
+  light: ReturnType<typeof resolveFixtureLights>[number] | undefined;
+  park: [number, number, number];
+  budget: ReturnType<typeof lightBudget>;
+  touch: boolean;
+  lightRef: Ref<PointLight>;
+}) {
+  return (
+    <pointLight
+      ref={lightRef}
+      position={light?.position ?? park}
+      intensity={light?.intensity ?? 0}
+      color={light?.color ?? '#ffffff'}
+      distance={light?.distance ?? 0}
+      decay={light?.decay ?? 2}
+      castShadow={slot < budget.interiorShadows}
+      shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
+      shadow-bias={-0.0008}
+      shadow-normalBias={0.02}
+      shadow-autoUpdate={!touch}
+    />
+  );
+}

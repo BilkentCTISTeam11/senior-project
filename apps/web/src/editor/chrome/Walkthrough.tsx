@@ -2,17 +2,11 @@ import { Footprints, LogOut, MousePointerClick } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from '../editor.store';
+import { isTouchFirst } from '../../lib/device';
 import { Fab, FloatPill } from './Fab';
 
 const HINT_SEEN_KEY = 'keyif.editor.walkthroughHintSeen';
 const HINT_MS = 8000;
-
-/** Pointer lock has no touch story: hide the entry point on touch-first devices (mobile is out of scope). */
-function isTouchFirst(): boolean {
-  return (
-    typeof window !== 'undefined' && window.matchMedia('(hover: none), (pointer: coarse)').matches
-  );
-}
 
 /** Whether the document currently holds the pointer lock (mouse-look active). */
 function usePointerLocked(): boolean {

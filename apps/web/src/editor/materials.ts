@@ -237,6 +237,7 @@ export interface LightingDef {
   ambient: number;
   sun: number;
   sunColor: string;
+  sunDirection: [number, number, number];
   fixtureColor: string;
   fixtureIntensity: number;
   background: string;
@@ -249,6 +250,7 @@ export const LIGHTING_PRESETS: LightingDef[] = [
     ambient: 0.9,
     sun: 1.6,
     sunColor: '#fff6e6',
+    sunDirection: [0.45, 0.82, 0.35],
     fixtureColor: '#fff2d6',
     fixtureIntensity: 6,
     background: '#eef0f2',
@@ -259,6 +261,7 @@ export const LIGHTING_PRESETS: LightingDef[] = [
     ambient: 0.45,
     sun: 0.4,
     sunColor: '#ffd9a8',
+    sunDirection: [0.78, 0.3, 0.55],
     fixtureColor: '#ffbd73',
     fixtureIntensity: 14,
     background: '#d9d2c8',
@@ -269,6 +272,7 @@ export const LIGHTING_PRESETS: LightingDef[] = [
     ambient: 0.8,
     sun: 1.1,
     sunColor: '#e8f0ff',
+    sunDirection: [0.35, 0.88, -0.3],
     fixtureColor: '#e6f0ff',
     fixtureIntensity: 10,
     background: '#eaeef2',
@@ -279,6 +283,7 @@ export const LIGHTING_PRESETS: LightingDef[] = [
     ambient: 0.25,
     sun: 0.15,
     sunColor: '#c9c9d8',
+    sunDirection: [-0.4, 0.55, -0.7],
     fixtureColor: '#ffc27a',
     fixtureIntensity: 18,
     background: '#b8b4ae',
