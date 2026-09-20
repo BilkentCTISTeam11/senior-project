@@ -27,7 +27,7 @@ interface Props {
 /** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
 export function PlacedItemMesh(props: Props) {
   const room = useEditorStore((s) => s.room);
-  const showMeasurements = useEditorStore((s) => s.showMeasurements);
+  const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
   const url =
     props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
     props.product.asset?.glbUrl ??

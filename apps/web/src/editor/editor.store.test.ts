@@ -564,6 +564,20 @@ describe('removing an item that carries others', () => {
   });
 });
 
+describe('measurement choices', () => {
+  it('switches room, product dimensions and product spacing independently', () => {
+    useEditorStore.setState({ measurements: { room: false, dimensions: false, spacing: false } });
+    const store = useEditorStore.getState();
+    store.toggleMeasurement('dimensions');
+    expect(useEditorStore.getState().measurements).toEqual({ room: false, dimensions: true, spacing: false });
+    store.toggleMeasurement('room');
+    store.toggleMeasurement('spacing');
+    expect(useEditorStore.getState().measurements).toEqual({ room: true, dimensions: true, spacing: true });
+    store.toggleMeasurement('dimensions');
+    expect(useEditorStore.getState().measurements).toEqual({ room: true, dimensions: false, spacing: true });
+  });
+});
+
 describe('elevation wall bookkeeping', () => {
   it('starts at the first wall on load and is clamped when the room loses walls', () => {
     useEditorStore.setState({ elevationWall: 3 });

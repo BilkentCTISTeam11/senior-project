@@ -38,3 +38,30 @@ export function spacingLines(clearance: Clearance | undefined, maxNeighbours = 2
   }
   return lines;
 }
+
+/** The three independent measurement overlays behind the "Ölçüleri göster" menu. */
+export type MeasurementKind = 'room' | 'dimensions' | 'spacing';
+export type MeasurementPrefs = Record<MeasurementKind, boolean>;
+
+export const NO_MEASUREMENTS: MeasurementPrefs = { room: false, dimensions: false, spacing: false };
+
+/**
+ * Reads the remembered choice. The first version stored a single on/off flag under the same key
+ * ('true' meant every overlay), so that value keeps meaning "all three on". Anything unreadable is "off".
+ */
+export function parseMeasurementPrefs(raw: string | null): MeasurementPrefs {
+  if (raw === 'true') return { room: true, dimensions: true, spacing: true };
+  if (raw === null || raw === 'false') return { ...NO_MEASUREMENTS };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return { ...NO_MEASUREMENTS };
+    const value = parsed as Partial<Record<MeasurementKind, unknown>>;
+    return {
+      room: value.room === true,
+      dimensions: value.dimensions === true,
+      spacing: value.spacing === true,
+    };
+  } catch {
+    return { ...NO_MEASUREMENTS };
+  }
+}

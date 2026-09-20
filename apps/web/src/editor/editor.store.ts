@@ -16,6 +16,12 @@ import {
   validateScene,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
+import {
+  type MeasurementKind,
+  type MeasurementPrefs,
+  NO_MEASUREMENTS,
+  parseMeasurementPrefs,
+} from './measure';
 import { clampZoom, PLAN_ZOOM, type ZoomAtLimit, zoomLimitsOf } from './three/zoom';
 
 /** What the viewport is asked to do: re-frame, focus the selection, or one zoom step. */
@@ -68,8 +74,8 @@ interface EditorState {
   zoomAtLimit: ZoomAtLimit;
   /** Zoom of the 2D floor plan (an SVG, so it lives here rather than on a camera); 1 = whole room. */
   planZoom: number;
-  /** Show cm labels for room walls, products and spacing (per viewer, remembered in localStorage). */
-  showMeasurements: boolean;
+  /** Which cm overlays are on: room walls, product dimensions, spacing (per viewer, remembered in localStorage). */
+  measurements: MeasurementPrefs;
 
   load: (args: {
     designId: string;
@@ -90,7 +96,7 @@ interface EditorState {
   setToolbarPosition: (position: { x: number; y: number }) => void;
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
-  toggleMeasurements: () => void;
+  toggleMeasurement: (kind: MeasurementKind) => void;
   setDragging: (dragging: boolean) => void;
 
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
@@ -134,18 +140,18 @@ interface EditorState {
 
 const MEASUREMENTS_KEY = 'keyif.editor.measurements';
 
-// A per-viewer convenience: storage can be missing or throw (private mode), the toggle still works.
-function readMeasurementsPref(): boolean {
+// A per-viewer convenience: storage can be missing or throw (private mode), the toggles still work.
+function readMeasurementsPref(): MeasurementPrefs {
   try {
-    return localStorage.getItem(MEASUREMENTS_KEY) === 'true';
+    return parseMeasurementPrefs(localStorage.getItem(MEASUREMENTS_KEY));
   } catch {
-    return false;
+    return { ...NO_MEASUREMENTS };
   }
 }
 
-function writeMeasurementsPref(on: boolean): void {
+function writeMeasurementsPref(prefs: MeasurementPrefs): void {
   try {
-    localStorage.setItem(MEASUREMENTS_KEY, String(on));
+    localStorage.setItem(MEASUREMENTS_KEY, JSON.stringify(prefs));
   } catch {
     /* not remembered this time */
   }
@@ -201,7 +207,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   cameraRequest: null,
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
-  showMeasurements: readMeasurementsPref(),
+  measurements: readMeasurementsPref(),
 
   load: ({ designId, roomId, name, version, room, scene, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
@@ -266,10 +272,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       if (kind === 'reset') return { cameraRequest, ...planZoomState(1) };
       return { cameraRequest };
     }),
-  toggleMeasurements: () => {
-    const next = !get().showMeasurements;
+  toggleMeasurement: (kind) => {
+    const next = { ...get().measurements, [kind]: !get().measurements[kind] };
     writeMeasurementsPref(next);
-    set({ showMeasurements: next });
+    set({ measurements: next });
   },
   setZoomAtLimit: (limit) =>
     set((s) =>

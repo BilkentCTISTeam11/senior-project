@@ -57,9 +57,10 @@ export function RoomMeasurements({ room }: { room: RoomDocument }) {
 }
 
 /**
- * Product measurement badge: size for every item; for the selected one also the spacing to the
- * nearest wall and neighbours (from the validator's clearances). Ceiling lights hang, so their
- * badge sits below them; everything else above.
+ * Product measurement badge. "Product dimensions" shows the size of every item; "Product spacing"
+ * shows, for the selected one, the distance to the nearest wall and neighbours (from the validator's
+ * clearances). Each is its own choice; the badge is absent when neither has anything to say. Ceiling
+ * lights hang, so their badge sits below them; everything else above.
  */
 export function ItemMeasurement({
   item,
@@ -71,10 +72,15 @@ export function ItemMeasurement({
   selected: boolean;
 }) {
   const { t } = useTranslation();
+  const showDimensions = useEditorStore((s) => s.measurements.dimensions);
+  const showSpacing = useEditorStore((s) => s.measurements.spacing);
   const clearance = useEditorStore((s) =>
-    selected ? s.validation?.clearances.find((c) => c.itemId === item.id) : undefined,
+    selected && s.measurements.spacing
+      ? s.validation?.clearances.find((c) => c.itemId === item.id)
+      : undefined,
   );
-  const lines = selected ? spacingLines(clearance) : [];
+  const lines = selected && showSpacing ? spacingLines(clearance) : [];
+  if (!showDimensions && lines.length === 0) return null;
   return (
     <Html
       center
@@ -87,7 +93,7 @@ export function ItemMeasurement({
         data-testid="item-measurement"
         aria-hidden
       >
-        <div>{formatDims(product)}</div>
+        {showDimensions && <div>{formatDims(product)}</div>}
         {lines.map((line, i) => (
           <div key={i} className="text-[9px] font-normal text-ink-200">
             {line.cm} cm{' '}

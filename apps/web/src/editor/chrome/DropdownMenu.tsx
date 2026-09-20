@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { Fab, FLOAT_SHADOW } from './Fab';
@@ -94,7 +94,7 @@ export function DropdownMenu({
       <Fab
         ref={trigger}
         size={size}
-        tone={tone}
+        tone={open ? 'dark' : tone} // a menu that is open reads as pressed, like the view toggles
         label={label}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -138,6 +138,10 @@ interface MenuItemProps {
   toggled?: boolean;
   /** Marks the item whose panel is currently open. */
   active?: boolean;
+  /** Disclosure semantics: the item shows / hides a group right below it (pass the current state). */
+  expanded?: boolean;
+  /** Id of the group an `expanded` item controls. */
+  controls?: string;
   disabled?: boolean;
   children: ReactNode;
 }
@@ -148,6 +152,8 @@ export function MenuItem({
   checked,
   toggled,
   active,
+  expanded,
+  controls,
   disabled,
   children,
 }: MenuItemProps) {
@@ -164,6 +170,8 @@ export function MenuItem({
             : 'menuitem'
       }
       aria-checked={stateful ? on : undefined}
+      aria-expanded={expanded}
+      aria-controls={expanded ? controls : undefined}
       aria-current={active ? 'true' : undefined}
       disabled={disabled}
       tabIndex={-1} // arrow keys move between items; Tab leaves the menu
@@ -173,6 +181,12 @@ export function MenuItem({
       {icon ?? (stateful ? <span className="size-4" aria-hidden /> : null)}
       <span className="flex-1">{children}</span>
       {on && <Check className="size-4 text-emerald-600" aria-hidden />}
+      {expanded !== undefined && (
+        <ChevronDown
+          className={cn('size-4 text-ink-500 transition-transform', expanded && 'rotate-180')}
+          aria-hidden
+        />
+      )}
     </button>
   );
 }

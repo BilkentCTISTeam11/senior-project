@@ -38,8 +38,12 @@ test('walkthrough controls mirror keyboard input and reset safely', async ({ pag
   await expect(right).toBeVisible();
   await expect(run).toBeVisible();
 
-  await page.keyboard.down('q');
-  await expect(left).toHaveAttribute('aria-pressed', 'true');
+  // The on-screen controls render at once, the key listener only when the canvas scene has mounted
+  // (slow under software WebGL): keep pressing until the first press registers.
+  await expect(async () => {
+    await page.keyboard.down('q');
+    await expect(left).toHaveAttribute('aria-pressed', 'true', { timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
   await page.keyboard.up('q');
   await expect(left).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.down('e');

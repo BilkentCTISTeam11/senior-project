@@ -160,9 +160,26 @@ test.describe('3D design editor', () => {
     await expect(zoomOut).toBeDisabled();
     await expect(zoomIn).toBeEnabled();
 
-    // Measurements toggle (Özelleştir menu): plan labels switch to fixed cm; remembered after reload.
+    // "Ölçüleri göster" (Özelleştir menu) opens three separate choices; the menu stays open while
+    // they are switched, plan labels turn into fixed cm, and the choices are remembered after reload.
     await customize.click();
-    await page.getByRole('menuitemcheckbox', { name: 'Ölçüleri göster' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Ana görünüm' })).toHaveCount(0);
+    const measurementsItem = page.getByRole('menuitem', { name: 'Ölçüleri göster' });
+    await expect(measurementsItem).toHaveAttribute('aria-expanded', 'false');
+    await measurementsItem.click();
+    await expect(measurementsItem).toHaveAttribute('aria-expanded', 'true');
+    const roomMeasurements = page.getByRole('menuitemcheckbox', { name: 'Oda ölçüleri' });
+    const productDimensions = page.getByRole('menuitemcheckbox', { name: 'Ürün boyutları' });
+    const productSpacing = page.getByRole('menuitemcheckbox', { name: 'Ürün aralıkları' });
+    for (const option of [roomMeasurements, productDimensions, productSpacing])
+      await expect(option).toHaveAttribute('aria-checked', 'false');
+    await roomMeasurements.click();
+    await expect(roomMeasurements).toHaveAttribute('aria-checked', 'true');
+    await expect(productDimensions).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('menu')).toBeVisible();
+    await productDimensions.click();
+    await productSpacing.click();
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('floor-plan')).toContainText(/\d+ cm/);
     await page.getByRole('button', { name: '3D', exact: true }).first().click();
 
@@ -182,9 +199,9 @@ test.describe('3D design editor', () => {
     // The customization menu follows the ARIA menu pattern: first item focused, arrows move, Esc closes.
     await customize.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('menuitem', { name: 'Ana görünüm' })).toBeFocused();
-    await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('menuitem', { name: 'Zemin', exact: true })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: 'Duvar', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(customize).toBeFocused();
@@ -198,11 +215,10 @@ test.describe('3D design editor', () => {
     await expect(page.getByRole('menu')).toHaveCount(0);
     await customize.click();
     await page.keyboard.press('ArrowUp');
-    await expect(page.getByRole('menuitemcheckbox', { name: 'Ölçüleri göster' })).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: 'Ölçüleri göster' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(customize).toBeFocused();
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter'); // opens with the first item ("Zemin") focused
     await page.keyboard.press('Enter');
     const floorPanel = page.getByRole('dialog', { name: 'Zemin' });
     await expect(floorPanel).toBeFocused();
@@ -241,10 +257,12 @@ test.describe('3D design editor', () => {
 
     // The measurements choice is a per-viewer preference: still on, and 3D shows the product badges.
     await customize.click();
-    await expect(page.getByRole('menuitemcheckbox', { name: 'Ölçüleri göster' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    await page.getByRole('menuitem', { name: 'Ölçüleri göster' }).click();
+    for (const name of ['Oda ölçüleri', 'Ürün boyutları', 'Ürün aralıkları'])
+      await expect(page.getByRole('menuitemcheckbox', { name })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('item-measurement').first()).toBeVisible({ timeout: 20_000 });
     const saved = await page.request.get(`/api/v1/designs/${designId}`, {

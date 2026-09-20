@@ -2,7 +2,6 @@ import {
   BrickWall,
   DoorOpen,
   Flower2,
-  House,
   LayoutGrid,
   Lightbulb,
   type LucideIcon,
@@ -11,8 +10,10 @@ import {
   Ruler,
   SlidersHorizontal,
 } from 'lucide-react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Sheet, useEditorStore } from '../editor.store';
+import { type MeasurementKind } from '../measure';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { ZoomButtons } from './ZoomButtons';
@@ -27,30 +28,64 @@ const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'decor', Icon: Flower2, labelKey: 'editor.decor' },
 ];
 
+const MEASUREMENT_OPTIONS: { kind: MeasurementKind; labelKey: string }[] = [
+  { kind: 'room', labelKey: 'editor.measurementsRoom' },
+  { kind: 'dimensions', labelKey: 'editor.measurementsDimensions' },
+  { kind: 'spacing', labelKey: 'editor.measurementsSpacing' },
+];
+
 /**
- * Right edge of the editor: one "Özelleştir" dropdown that groups the home view and the room /
- * decoration tools, and the always-visible "Ürün ekle" button (the primary action stays one tap
- * away). A tool opens its panel to the left of these controls; choosing it again closes the panel.
+ * "Ölçüleri göster": opens a group of three independent choices right below it (room, product
+ * dimensions, product spacing). Choosing one keeps the menu open so several can be switched in a row;
+ * the group's open state resets with the menu.
+ */
+function MeasurementsMenu() {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const groupId = useId();
+  const measurements = useEditorStore((s) => s.measurements);
+  const toggleMeasurement = useEditorStore((s) => s.toggleMeasurement);
+  return (
+    <>
+      <MenuItem
+        icon={<Ruler className="size-4 text-ink-500" aria-hidden />}
+        expanded={open}
+        controls={groupId}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {t('editor.measurements')}
+      </MenuItem>
+      {open && (
+        <div
+          id={groupId}
+          role="group"
+          aria-label={t('editor.measurements')}
+          className="ml-5 border-l border-ink-200 pl-1"
+        >
+          {MEASUREMENT_OPTIONS.map(({ kind, labelKey }) => (
+            <MenuItem key={kind} toggled={measurements[kind]} onClick={() => toggleMeasurement(kind)}>
+              {t(labelKey)}
+            </MenuItem>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Right edge of the editor: one "Özelleştir" dropdown that groups the room / decoration tools, and
+ * the always-visible "Ürün ekle" button (the primary action stays one tap away). Both buttons are
+ * light and turn dark while pressed / open. A tool opens its panel to the left of these controls;
+ * choosing it again closes the panel.
  */
 export function ToolRail() {
   const { t } = useTranslation();
   const sheet = useEditorStore((s) => s.sheet);
   const mode = useEditorStore((s) => s.cameraMode);
   const openSheet = useEditorStore((s) => s.openSheet);
-  const select = useEditorStore((s) => s.select);
-  const setCameraMode = useEditorStore((s) => s.setCameraMode);
-  const requestCamera = useEditorStore((s) => s.requestCamera);
-  const showMeasurements = useEditorStore((s) => s.showMeasurements);
-  const toggleMeasurements = useEditorStore((s) => s.toggleMeasurements);
   const canPlace = mode !== 'FLOOR_PLAN';
   const catalogOpen = sheet === 'catalog';
-
-  const home = () => {
-    openSheet(null);
-    select(null);
-    setCameraMode('ORBIT');
-    requestCamera('reset');
-  };
 
   return (
     <div
@@ -61,21 +96,10 @@ export function ToolRail() {
       <DropdownMenu
         label={t('editor.customization')}
         icon={<SlidersHorizontal className="size-5" aria-hidden />}
-        tone="dark"
         panelClassName="right-0 top-full mt-2"
       >
         {(close) => (
           <>
-            <MenuItem
-              icon={<House className="size-4 text-ink-500" aria-hidden />}
-              onClick={() => {
-                home();
-                close();
-              }}
-            >
-              {t('editor.home')}
-            </MenuItem>
-            <MenuSeparator />
             {TOOLS.map(({ key, Icon, labelKey }) => (
               <MenuItem
                 key={key}
@@ -101,25 +125,14 @@ export function ToolRail() {
             >
               {t('editor.customizeRoom')}
             </MenuItem>
-            <MenuItem
-              icon={<Ruler className="size-4 text-ink-500" aria-hidden />}
-              toggled={showMeasurements}
-              onClick={() => {
-                toggleMeasurements();
-                close();
-              }}
-            >
-              {t('editor.measurements')}
-            </MenuItem>
+            <MeasurementsMenu />
           </>
         )}
       </DropdownMenu>
       <Fab
-        tone="dark"
         label={t('editor.addProduct')}
         active={catalogOpen}
         disabled={!canPlace}
-        className={catalogOpen ? 'bg-emerald-500 hover:bg-emerald-500' : undefined}
         onClick={() => openSheet(catalogOpen ? null : 'catalog')}
       >
         <Plus className="size-5" aria-hidden />

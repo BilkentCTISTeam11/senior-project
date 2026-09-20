@@ -21,7 +21,7 @@ export function FloorPlanView() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const select = useEditorStore((s) => s.select);
   const validation = useEditorStore((s) => s.validation);
-  const showMeasurements = useEditorStore((s) => s.showMeasurements);
+  const measurements = useEditorStore((s) => s.measurements);
   const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
 
   if (!room || !scene) return null;
@@ -43,8 +43,10 @@ export function FloorPlanView() {
   const selectedProduct = selectedId
     ? products[scene.items.find((i) => i.id === selectedId)?.productId ?? '']
     : undefined;
-  // With measurements on, every length is a fixed-unit cm label instead of metres.
-  const fmt = (n: number) => (showMeasurements ? formatCm(n) : `${n.toFixed(2)} m`);
+  // A measurement group that is switched on shows fixed-unit cm labels instead of metres.
+  const fmtAs = (on: boolean) => (n: number) => (on ? formatCm(n) : `${n.toFixed(2)} m`);
+  const fmt = fmtAs(measurements.room); // wall lengths and ceiling height
+  const fmtSpacing = fmtAs(measurements.spacing); // the selected item's distances
 
   return (
     <div className="relative h-full">
@@ -187,7 +189,7 @@ export function FloorPlanView() {
                 dominantBaseline="middle"
                 fill="#1f1b16"
               >
-                {showMeasurements
+                {measurements.dimensions
                   ? formatDims(p)
                   : `${Math.round(p.width * 100)}×${Math.round(p.depth * 100)}`}
               </text>
@@ -205,9 +207,9 @@ export function FloorPlanView() {
           <p className="mt-1 text-ink-700">
             {t('editor.selected')}: <strong>{selectedProduct.name}</strong>
             {clearance.nearestWall &&
-              ` · ${fmt(clearance.nearestWall.distance)} ${t('editor.toWall', { n: clearance.nearestWall.wallIndex + 1 })}`}
+              ` · ${fmtSpacing(clearance.nearestWall.distance)} ${t('editor.toWall', { n: clearance.nearestWall.wallIndex + 1 })}`}
             {clearance.neighbours[0] &&
-              ` · ${fmt(clearance.neighbours[0].distance)} ${t('editor.toNeighbour')}`}
+              ` · ${fmtSpacing(clearance.neighbours[0].distance)} ${t('editor.toNeighbour')}`}
           </p>
         ) : (
           <p className="mt-1 text-ink-500">{t('editor.tapToInspect')}</p>

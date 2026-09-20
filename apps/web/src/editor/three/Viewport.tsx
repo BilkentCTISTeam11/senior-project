@@ -17,7 +17,7 @@ function SceneContents() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const validation = useEditorStore((s) => s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
-  const showMeasurements = useEditorStore((s) => s.showMeasurements);
+  const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
   const { invalidate } = useThree();
   useEffect(() => invalidate(), [scene, selectedId, validation, mode, invalidate]);
 
@@ -43,7 +43,7 @@ function SceneContents() {
         <CameraRig room={room} mode={mode} />
       )}
       <RoomShell room={room} scene={scene} />
-      {showMeasurements && mode !== 'WALKTHROUGH' && <RoomMeasurements room={room} />}
+      {showRoomMeasurements && mode !== 'WALKTHROUGH' && <RoomMeasurements room={room} />}
       {scene.items.map((item) => {
         const product = products[item.productId];
         if (!product) return null;

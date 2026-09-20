@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cm, formatCm, formatDims, spacingLines } from './measure';
+import { cm, formatCm, formatDims, parseMeasurementPrefs, spacingLines } from './measure';
 
 describe('measurement formatting', () => {
   it('always renders centimetres, rounded to whole numbers', () => {
@@ -40,5 +40,35 @@ describe('spacingLines', () => {
       typeof spacingLines
     >[0];
     expect(spacingLines(noWall).every((l) => l.kind === 'neighbour')).toBe(true);
+  });
+});
+
+describe('parseMeasurementPrefs', () => {
+  it('starts with every overlay off', () => {
+    expect(parseMeasurementPrefs(null)).toEqual({ room: false, dimensions: false, spacing: false });
+    expect(parseMeasurementPrefs('false')).toEqual({ room: false, dimensions: false, spacing: false });
+  });
+
+  it('keeps a remembered single "on" flag meaning all three overlays', () => {
+    expect(parseMeasurementPrefs('true')).toEqual({ room: true, dimensions: true, spacing: true });
+  });
+
+  it('reads each overlay separately and ignores anything that is not exactly true', () => {
+    expect(parseMeasurementPrefs('{"room":true,"dimensions":false,"spacing":true}')).toEqual({
+      room: true,
+      dimensions: false,
+      spacing: true,
+    });
+    expect(parseMeasurementPrefs('{"room":"yes","spacing":1}')).toEqual({
+      room: false,
+      dimensions: false,
+      spacing: false,
+    });
+  });
+
+  it('falls back to off for unreadable values', () => {
+    expect(parseMeasurementPrefs('not json')).toEqual({ room: false, dimensions: false, spacing: false });
+    expect(parseMeasurementPrefs('42')).toEqual({ room: false, dimensions: false, spacing: false });
+    expect(parseMeasurementPrefs('null')).toEqual({ room: false, dimensions: false, spacing: false });
   });
 });

@@ -711,7 +711,6 @@
       "dim": "Dim"
     },
     "menu": "Menu",
-    "home": "Home view",
     "summary": "Summary",
     "customizeRoom": "Customize room",
     "customization": "Customize",
@@ -720,6 +719,9 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "measurements": "Show measurements",
+    "measurementsRoom": "Room measurements",
+    "measurementsDimensions": "Product dimensions",
+    "measurementsSpacing": "Product spacing",
     "catalog": "Catalog",
     "decor": "Decoration",
     "backToRooms": "Back to My Rooms",

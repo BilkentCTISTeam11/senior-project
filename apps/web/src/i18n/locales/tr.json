@@ -711,7 +711,6 @@
       "dim": "Loş"
     },
     "menu": "Menü",
-    "home": "Ana görünüm",
     "summary": "Özet",
     "customizeRoom": "Odayı özelleştir",
     "customization": "Özelleştir",
@@ -720,6 +719,9 @@
     "zoomIn": "Yakınlaştır",
     "zoomOut": "Uzaklaştır",
     "measurements": "Ölçüleri göster",
+    "measurementsRoom": "Oda ölçüleri",
+    "measurementsDimensions": "Ürün boyutları",
+    "measurementsSpacing": "Ürün aralıkları",
     "catalog": "Katalog",
     "decor": "Dekorasyon",
     "backToRooms": "Odalarım'a dön",
