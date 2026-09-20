@@ -56,9 +56,12 @@ export function elevationCamera(
     floorElevationAt(room, positionXZ[0], positionXZ[1]) + eyeHeight,
     room.ceilingHeight - ceilingClearance,
   );
+  // The camera aims at `targetY`, not at mid-height: on a tall ceiling the part above the aim point
+  // is the larger half and is the one that gets cut off.
+  const halfHeight = Math.max(targetY, room.ceilingHeight - targetY);
   const neededAtBaseFov = distanceToFit(
     wall.length / 2,
-    room.ceilingHeight / 2,
+    halfHeight,
     aspect,
     baseFov,
     margin,
@@ -68,7 +71,7 @@ export function elevationCamera(
       ? baseFov
       : Math.min(
           maxFov,
-          fovToFit(wall.length / 2, room.ceilingHeight / 2, aspect, availableDepth, margin),
+          fovToFit(wall.length / 2, halfHeight, aspect, availableDepth, margin),
         );
   const maxDistance = Math.hypot(availableDepth, positionY - targetY);
   return {

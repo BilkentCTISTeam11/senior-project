@@ -117,8 +117,10 @@ export function extrudeRoom(
     const positions = new Float32Array([sx, 0, sz, ex, 0, ez, ex, h, ez, sx, h, sz]);
     const normals = new Float32Array([nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz]);
     const uvs = new Float32Array([0, 0, w.length, 0, w.length, h, 0, h]);
-    // Inward-facing: viewed from inside the room the quad must wind CCW.
-    const indices = new Uint32Array([0, 2, 1, 0, 3, 2]);
+    // Inward-facing: viewed from inside the room the quad must wind CCW. (The outer quad below faces
+    // the other way, hence its opposite order; a wrong one flips the shading normal of the
+    // double-sided wall material, so lamps and the sun would light the wall from behind.)
+    const indices = new Uint32Array([0, 1, 2, 0, 2, 3]);
     const outerStart = outerPolygon[w.index]!;
     const outerEnd = outerPolygon[(w.index + 1) % outerPolygon.length]!;
     const [osx, osz] = outerStart;

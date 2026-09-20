@@ -110,3 +110,29 @@ describe('extrudeRoom wall body', () => {
     );
   });
 });
+
+describe('extrudeRoom face winding', () => {
+  /** Geometric normal of a mesh's first triangle (right-hand rule on its index order). */
+  function windingNormal(mesh: { positions: Float32Array; indices: Uint32Array }): number[] {
+    const point = (k: number) => [0, 1, 2].map((axis) => mesh.positions[mesh.indices[k]! * 3 + axis]!);
+    const [a, b, c] = [point(0), point(1), point(2)] as [number[], number[], number[]];
+    const u = b.map((value, i) => value - a[i]!);
+    const v = c.map((value, i) => value - a[i]!);
+    return [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+  }
+  const facing = (declared: ArrayLike<number>, geometric: number[]) =>
+    declared[0]! * geometric[0]! + declared[1]! * geometric[1]! + declared[2]! * geometric[2]!;
+
+  it.each([[rectangle], [lShape]])(
+    'front faces point the way the declared normals say: the inner face into the room, the outer face and the cap out',
+    (polygon) => {
+      // A double-sided wall material flips its shading normal on back faces, so a backwards inner
+      // quad makes lamps and the sun light the wall from behind.
+      for (const wall of extrudeRoom(room(polygon)).walls) {
+        expect(facing(wall.normals, windingNormal(wall))).toBeGreaterThan(0);
+        expect(facing(wall.outer.normals, windingNormal(wall.outer))).toBeGreaterThan(0);
+        expect(facing(wall.cap.normals, windingNormal(wall.cap))).toBeGreaterThan(0);
+      }
+    },
+  );
+});

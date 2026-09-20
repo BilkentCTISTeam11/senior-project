@@ -55,6 +55,14 @@ describe('elevationCamera', () => {
     expect(tiny.position[2]).toBeCloseTo(1.8);
   });
 
+  it('keeps the top of a tall wall in view: the aim point is below mid-height', () => {
+    const tall = elevationCamera(room(rectangle, 4.2), 0, 16 / 9);
+    const depth = Math.hypot(tall.position[0] - tall.target[0], tall.position[2] - tall.target[2]);
+    const halfFov = (tall.fov * Math.PI) / 360;
+    expect(tall.fov).toBeLessThanOrEqual(70);
+    expect(Math.tan(halfFov)).toBeGreaterThanOrEqual((4.2 - tall.target[1]) / depth);
+  });
+
   it('uses the local raised-floor height and caps it below the ceiling', () => {
     const raised = {
       ...room(rectangle, 2.2),
