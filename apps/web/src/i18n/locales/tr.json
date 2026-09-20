@@ -13,6 +13,12 @@
     "vendorPortal": "Satıcı Paneli",
     "admin": "Yönetim"
   },
+  "location": {
+    "choose": "Konum seç",
+    "detecting": "Konum algılanıyor…",
+    "detect": "Konumumu otomatik algıla",
+    "pickCity": "Ya da şehir seç"
+  },
   "auth": {
     "signIn": "Giriş yap",
     "signOut": "Çıkış yap",
@@ -168,7 +174,16 @@
       "PENDING": "3D bekliyor",
       "VALIDATED": "3D doğrulandı",
       "REJECTED": "3D reddedildi",
-      "placeholder": "3D model yükleme bir sonraki adımda eklenecek"
+      "placeholder": "3D model yükleme bir sonraki adımda eklenecek",
+      "hint": "GLB, glTF (gömülü), OBJ veya FBX yükleyin. Yükleme sonrası model otomatik olarak işlenir ve doğrulanır.",
+      "drop": "3D model dosyasını buraya sürükleyin",
+      "choose": "Dosya seç",
+      "formats": "GLB, GLTF, OBJ veya FBX · en fazla 60 MB",
+      "invalidFile": "Yüklenemedi; dosya GLB, GLTF, OBJ veya FBX olmalı ve en fazla 60 MB olmalı.",
+      "empty": "Henüz bir 3D model yüklenmedi.",
+      "version": "Sürüm {{version}}",
+      "current": "Kullanımda",
+      "makeCurrent": "Kullanıma al"
     },
     "list": {
       "title": "Ürünlerim",
@@ -370,6 +385,7 @@
     "notFound": "Ürün bulunamadı.",
     "noPhoto": "Fotoğraf yok",
     "has3d": "3D model var",
+    "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "anchor": "Yerleşim",
     "anchors": {
       "FLOOR": "zemin",

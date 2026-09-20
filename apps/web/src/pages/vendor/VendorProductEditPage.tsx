@@ -3,8 +3,10 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Box,
   ImagePlus,
   Plus,
+  RotateCcw,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -27,12 +29,16 @@ import {
   type ProductInput,
   type ProductVariantInput,
   type VariantType,
+  type VendorAsset,
   useActivateProduct,
   useCreateProduct,
   useDeleteImage,
+  useMakeAssetCurrent,
   useReorderImages,
   useUpdateProduct,
+  useUploadAsset,
   useUploadProductImage,
+  useVendorAssets,
   useVendorProduct,
 } from '../../vendor/products.api';
 
@@ -71,6 +77,13 @@ const FIXTURES: FixtureType[] = [
 const VARIANT_TYPES: VariantType[] = ['MATERIAL', 'COLOUR', 'FINISH'];
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const ASSET_EXTENSIONS = ['.glb', '.gltf', '.obj', '.fbx'];
+const MAX_ASSET_BYTES = 60 * 1024 * 1024;
+
+function formatFileSize(bytes: number | null): string {
+  if (!bytes) return '';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 const emptyForm = (): ProductFormState => ({
   name: '',
@@ -158,11 +171,16 @@ export function VendorProductEditPage() {
   const upload = useUploadProductImage();
   const reorder = useReorderImages();
   const deleteImage = useDeleteImage();
+  const assets = useVendorAssets(id);
+  const uploadAsset = useUploadAsset();
+  const makeAssetCurrent = useMakeAssetCurrent();
   const [form, setForm] = useState<ProductFormState>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
   const [serverError, setServerError] = useState<unknown>();
   const [saveStatus, setSaveStatus] = useState('');
   const [uploadStates, setUploadStates] = useState<Record<string, UploadState>>({});
+  const [assetUploadState, setAssetUploadState] = useState<UploadState | null>(null);
+  const [assetError, setAssetError] = useState<unknown>();
   const hydratedId = useRef<string | null>(null);
 
   useEffect(() => {
@@ -410,6 +428,36 @@ export function VendorProductEditPage() {
     } catch (error) {
       setServerError(error);
     }
+  };
+
+  const processAssetFile = async (file: File) => {
+    if (!id) return;
+    setAssetError(undefined);
+    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+    if (!ASSET_EXTENSIONS.includes(ext) || file.size > MAX_ASSET_BYTES) {
+      setAssetUploadState('error');
+      return;
+    }
+    setAssetUploadState('uploading');
+    try {
+      await uploadAsset.mutateAsync({ id, file });
+      setAssetUploadState('done');
+    } catch (error) {
+      setAssetUploadState('error');
+      setAssetError(error);
+    }
+  };
+
+  const onAssetFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) void processAssetFile(file);
+  };
+
+  const onAssetDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const file = event.dataTransfer.files?.[0];
+    if (file) void processAssetFile(file);
   };
 
   if (editing && (product.isPending || categories.isPending))
@@ -824,10 +872,63 @@ export function VendorProductEditPage() {
           )}
         </FormSection>
 
-        <FormSection title={t('vendorProducts.form.sections.asset')}>
-          <Card className="border-dashed bg-ink-50 p-5 text-sm text-ink-500">
-            {t('vendorProducts.asset.placeholder')}
-          </Card>
+        <FormSection
+          title={t('vendorProducts.form.sections.asset')}
+          description={editing ? t('vendorProducts.asset.hint') : t('vendorProducts.photos.saveFirst')}
+        >
+          {editing ? (
+            <>
+              <div
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={onAssetDrop}
+                className="rounded-xl border-2 border-dashed border-ink-300 bg-ink-50 p-6 text-center"
+              >
+                <Box className="mx-auto size-7 text-ink-500" aria-hidden />
+                <p className="mt-2 text-sm text-ink-700">{t('vendorProducts.asset.drop')}</p>
+                <label
+                  htmlFor="product-asset-upload"
+                  className="mt-3 inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-ink-300 bg-white px-3 text-sm font-semibold hover:bg-ink-100"
+                >
+                  <Upload className="size-4" aria-hidden />
+                  {t('vendorProducts.asset.choose')}
+                </label>
+                <input
+                  id="product-asset-upload"
+                  className="sr-only"
+                  type="file"
+                  accept=".glb,.gltf,.obj,.fbx"
+                  onChange={onAssetFile}
+                />
+                <p className="mt-2 text-xs text-ink-500">{t('vendorProducts.asset.formats')}</p>
+              </div>
+              {assetUploadState && (
+                <p
+                  className={cn(
+                    'mt-3 text-sm',
+                    assetUploadState === 'error' ? 'text-danger-600' : 'text-ink-500',
+                  )}
+                  aria-live="polite"
+                >
+                  {assetUploadState === 'error'
+                    ? isApiError(assetError)
+                      ? assetError.message
+                      : t('vendorProducts.asset.invalidFile')
+                    : t(`vendorProducts.photos.states.${assetUploadState}`)}
+                </p>
+              )}
+              <AssetList
+                assets={assets.data?.assets ?? []}
+                busy={makeAssetCurrent.isPending}
+                onMakeCurrent={(assetId) =>
+                  id && void makeAssetCurrent.mutateAsync({ id, assetId })
+                }
+              />
+            </>
+          ) : (
+            <Card className="border-dashed bg-ink-50 p-5 text-sm text-ink-500">
+              {t('vendorProducts.photos.saveFirst')}
+            </Card>
+          )}
         </FormSection>
 
         <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-2xl border border-ink-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center">
@@ -967,6 +1068,58 @@ function PhotoGrid({
             </button>
           </div>
         </div>
+      ))}
+    </div>
+  );
+}
+
+function AssetList({
+  assets,
+  busy,
+  onMakeCurrent,
+}: {
+  assets: VendorAsset[];
+  busy: boolean;
+  onMakeCurrent: (assetId: string) => void;
+}) {
+  const { t } = useTranslation();
+  if (assets.length === 0)
+    return <p className="mt-4 text-sm text-ink-500">{t('vendorProducts.asset.empty')}</p>;
+  return (
+    <div className="mt-4 space-y-2">
+      {assets.map((asset) => (
+        <Card key={asset.id} className="flex flex-wrap items-center gap-3 p-3">
+          <Box className="size-8 shrink-0 text-ink-400" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-ink-900">
+              {t('vendorProducts.asset.version', { version: asset.version })}
+              {asset.isCurrent && (
+                <span className="ml-2 rounded-full bg-emerald-600/10 px-2 py-0.5 text-xs font-semibold text-emerald-600">
+                  {t('vendorProducts.asset.current')}
+                </span>
+              )}
+            </p>
+            <p className="text-xs text-ink-500">
+              {asset.sourceFormat} · {formatFileSize(asset.fileSize)} ·{' '}
+              {t(`vendorProducts.asset.${asset.status}`)}
+            </p>
+            {asset.status === 'REJECTED' && asset.rejectionReason && (
+              <p className="mt-1 text-xs text-danger-600">{asset.rejectionReason}</p>
+            )}
+          </div>
+          {asset.status === 'VALIDATED' && !asset.isCurrent && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => onMakeCurrent(asset.id)}
+            >
+              <RotateCcw className="size-4" aria-hidden />
+              {t('vendorProducts.asset.makeCurrent')}
+            </Button>
+          )}
+        </Card>
       ))}
     </div>
   );

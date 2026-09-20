@@ -13,6 +13,12 @@
     "vendorPortal": "Vendor Portal",
     "admin": "Admin"
   },
+  "location": {
+    "choose": "Choose location",
+    "detecting": "Detecting location…",
+    "detect": "Auto-detect my location",
+    "pickCity": "Or pick a city"
+  },
   "auth": {
     "signIn": "Sign in",
     "signOut": "Sign out",
@@ -168,7 +174,16 @@
       "PENDING": "3D pending",
       "VALIDATED": "3D validated",
       "REJECTED": "3D rejected",
-      "placeholder": "3D model upload will be added in the next step"
+      "placeholder": "3D model upload will be added in the next step",
+      "hint": "Upload a GLB, glTF (embedded), OBJ or FBX. The model is processed and validated automatically after upload.",
+      "drop": "Drop your 3D model file here",
+      "choose": "Choose file",
+      "formats": "GLB, GLTF, OBJ or FBX · up to 60 MB",
+      "invalidFile": "Upload failed; the file must be GLB, GLTF, OBJ or FBX and no larger than 60 MB.",
+      "empty": "No 3D model uploaded yet.",
+      "version": "Version {{version}}",
+      "current": "Current",
+      "makeCurrent": "Make current"
     },
     "list": {
       "title": "My products",
@@ -370,6 +385,7 @@
     "notFound": "Product not found.",
     "noPhoto": "No photo",
     "has3d": "3D model available",
+    "modelViewerHint": "Drag to rotate · scroll to zoom",
     "anchor": "Anchor",
     "anchors": {
       "FLOOR": "floor",
