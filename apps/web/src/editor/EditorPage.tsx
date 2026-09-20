@@ -7,6 +7,7 @@ import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
 import { Chip } from '../components/ui/Chip';
 import { cn } from '../lib/cn';
+import { CameraMenu } from './chrome/CameraMenu';
 import { EditorMenu } from './chrome/EditorMenu';
 import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
 import { ToolRail } from './chrome/ToolRail';
@@ -289,6 +290,7 @@ export function EditorPage() {
         <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8">
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
             <ViewToggles />
+            <CameraMenu />
             <WalkthroughButton />
           </div>
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
