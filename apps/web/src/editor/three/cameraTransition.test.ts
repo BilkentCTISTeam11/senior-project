@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOutCubic, interpolatePose, transitionPose, type CameraPose } from './cameraTransition';
+import {
+  type CameraPose,
+  easeInOutCubic,
+  interpolateOrbit,
+  orbitPoseOf,
+  shortestAngle,
+} from './cameraTransition';
 
-const from: CameraPose = { position: [0, 0, 0], target: [0, 0, 0], fov: 50 };
-const to: CameraPose = { position: [6, 3, -9], target: [2, 1, 4], fov: 70 };
+const scratch = (): CameraPose => ({ position: [0, 0, 0], target: [0, 0, 0], fov: 0 });
+const from: CameraPose = { position: [4, 3, 6], target: [1, 1, 0], fov: 50 };
+const to: CameraPose = { position: [-6, 5, 2], target: [2, 1, 4], fov: 70 };
+const horizontalOffset = (pose: CameraPose) =>
+  Math.hypot(pose.position[0] - pose.target[0], pose.position[2] - pose.target[2]);
 
 describe('camera transitions', () => {
   it('eases from zero to one monotonically and symmetrically', () => {
@@ -13,20 +22,48 @@ describe('camera transitions', () => {
     expect(easeInOutCubic(0.25) + easeInOutCubic(0.75)).toBeCloseTo(1);
   });
 
-  it('interpolates positions, targets and fov at the endpoints and midpoint', () => {
-    expect(interpolatePose(from, to, 0)).toEqual(from);
-    expect(interpolatePose(from, to, 1)).toEqual(to);
-    expect(interpolatePose(from, to, 0.5)).toEqual({
-      position: [3, 1.5, -4.5],
-      target: [1, 0.5, 2],
-      fov: 60,
-    });
+  it('round-trips a pose through its orbit form, and lands exactly on both ends', () => {
+    const start = interpolateOrbit(orbitPoseOf(from), orbitPoseOf(to), 0, scratch());
+    const end = interpolateOrbit(orbitPoseOf(from), orbitPoseOf(to), 1, scratch());
+    from.position.forEach((value, i) => expect(start.position[i]).toBeCloseTo(value));
+    from.target.forEach((value, i) => expect(start.target[i]).toBeCloseTo(value));
+    to.position.forEach((value, i) => expect(end.position[i]).toBeCloseTo(value));
+    to.target.forEach((value, i) => expect(end.target[i]).toBeCloseTo(value));
+    expect(start.fov).toBe(50);
+    expect(end.fov).toBe(70);
   });
 
-  it('can restart from an already interpolated pose and supports instant transitions', () => {
-    const halfway = transitionPose(from, to, 300, 600).pose;
-    const next: CameraPose = { position: [-2, 5, 1], target: [0, 1, 0], fov: 50 };
-    expect(transitionPose(halfway, next, 0, 600).pose).toEqual(halfway);
-    expect(transitionPose(halfway, next, 0, 0)).toEqual({ pose: next, complete: true });
+  it('blends the fov linearly and reuses the output object', () => {
+    const out = scratch();
+    const mid = interpolateOrbit(orbitPoseOf(from), orbitPoseOf(to), 0.5, out);
+    expect(mid).toBe(out);
+    expect(mid.fov).toBe(60);
+  });
+
+  it('takes the shorter way round the target', () => {
+    expect(shortestAngle(0.1, -0.1)).toBeCloseTo(-0.2);
+    expect(shortestAngle(3, -3)).toBeCloseTo(2 * Math.PI - 6);
+    expect(Math.abs(shortestAngle(0, Math.PI))).toBeCloseTo(Math.PI);
+  });
+
+  it('never collapses the camera onto its target when two elevation views face each other', () => {
+    // Elevation of wall 0 and of the opposite wall in a 5 m deep room: a straight blend of the two
+    // poses puts both position and target in the middle of the room and the view degenerates.
+    const wall0: CameraPose = { position: [3, 1.6, 4.8], target: [3, 1.35, 0], fov: 50 };
+    const wall2: CameraPose = { position: [3, 1.6, 0.2], target: [3, 1.35, 5], fov: 50 };
+    const a = orbitPoseOf(wall0);
+    const b = orbitPoseOf(wall2);
+    for (let step = 0; step <= 20; step++) {
+      const pose = interpolateOrbit(a, b, step / 20, scratch());
+      expect(horizontalOffset(pose)).toBeGreaterThan(4);
+      expect(Math.hypot(...pose.position.map((v, i) => v - pose.target[i]!))).toBeGreaterThan(4);
+    }
+  });
+
+  it('can restart from an interpolated pose without a jump', () => {
+    const halfway = interpolateOrbit(orbitPoseOf(from), orbitPoseOf(to), 0.5, scratch());
+    const restart = interpolateOrbit(orbitPoseOf(halfway), orbitPoseOf(from), 0, scratch());
+    halfway.position.forEach((value, i) => expect(restart.position[i]).toBeCloseTo(value));
+    halfway.target.forEach((value, i) => expect(restart.target[i]).toBeCloseTo(value));
   });
 });

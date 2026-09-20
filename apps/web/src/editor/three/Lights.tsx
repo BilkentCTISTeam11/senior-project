@@ -13,6 +13,7 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { LIGHTING_PRESETS } from '../materials';
+import { onLampShadowRefresh } from './lampShadows';
 
 export const AMBIENT_FILL = 1.8;
 
@@ -94,6 +95,9 @@ function ExteriorLight({
     if (!light.current) return;
     light.current.target.position.set(...params.target);
     light.current.target.updateMatrixWorld();
+    // three builds the shadow camera's projection once, when the map is created: a room that grew or
+    // shrank since then would keep the old frustum and lose the shadows of the items outside it.
+    light.current.shadow.camera.updateProjectionMatrix();
   }, [params]);
   return (
     <directionalLight
@@ -132,12 +136,28 @@ function InteriorLights({
 }) {
   const pointLights = useRef<(PointLight | null)[]>([]);
   const parked = roomBounds(room);
+  // A slot without a lamp stops re-rendering its shadow map every frame, but the map must exist:
+  // a shadow-casting light whose map was never rendered leaves an unbound depth sampler and the
+  // whole scene stops drawing. Render every map once, on mount.
+  useEffect(() => {
+    pointLights.current.forEach((light) => {
+      if (light) light.shadow.needsUpdate = true;
+    });
+  }, []);
   useEffect(() => {
     if (tier !== 'touch') return;
     pointLights.current.forEach((light) => {
       if (light) light.shadow.needsUpdate = true;
     });
   }, [tier, scene.items, scene.lighting, room, products]);
+  useEffect(() => {
+    if (tier !== 'touch') return;
+    return onLampShadowRefresh(() => {
+      pointLights.current.forEach((light) => {
+        if (light) light.shadow.needsUpdate = true;
+      });
+    });
+  }, [tier]);
   return (
     <>
       {Array.from({ length: INTERIOR_SLOTS }, (_, slot) => (
@@ -184,7 +204,8 @@ function FixtureSlot({
       shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
       shadow-bias={-0.0008}
       shadow-normalBias={0.02}
-      shadow-autoUpdate={!touch}
+      // A parked slot (no lamp) has intensity 0; three would still render its cube shadow every frame.
+      shadow-autoUpdate={!touch && light !== undefined}
     />
   );
 }

@@ -14,7 +14,13 @@ import {
   type ZoomDirection,
   zoomLimitsOf,
 } from './zoom';
-import { easeInOutCubic, type CameraPose } from './cameraTransition';
+import {
+  type CameraPose,
+  easeInOutCubic,
+  interpolateOrbit,
+  type OrbitPose,
+  orbitPoseOf,
+} from './cameraTransition';
 
 const MIN_DISTANCE = 1.2;
 const DEFAULT_FOV = 50;
@@ -56,21 +62,47 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       span: Math.max(maxX - minX, maxZ - minZ, room.ceilingHeight),
     };
   }, [room]);
-  const maxDistance = bounds.span * 3;
+  const aspect = size.width / Math.max(size.height, 1);
+  // The straight-down fit can be farther than the usual maximum on a narrow phone; never clip it.
+  const top3dDistance = useMemo(
+    () => room.ceilingHeight + topViewDistanceToFit(bounds.span, aspect),
+    [room.ceilingHeight, bounds.span, aspect],
+  );
+  const maxDistance =
+    mode === 'TOP_3D' ? Math.max(bounds.span * 3, top3dDistance * 1.25) : bounds.span * 3;
   const elevation = useMemo(
-    () => elevationCamera(room, elevationWall, size.width / Math.max(size.height, 1)),
-    [room, elevationWall, size.width, size.height],
+    // A wall index left over from a bigger room must not take the whole viewport down.
+    () =>
+      elevationCamera(room, Math.min(elevationWall, room.floorPolygon.length - 1), aspect),
+    [room, elevationWall, aspect],
   );
   const distanceLimits =
     mode === 'ELEVATION'
       ? { min: elevation.minDistance, max: elevation.maxDistance }
       : { min: MIN_DISTANCE, max: maxDistance };
-  const transition = useRef<{ from: CameraPose; to: CameraPose; startedAt: number | null } | null>(null);
+  const transition = useRef<{
+    from: OrbitPose;
+    goal: OrbitPose;
+    to: CameraPose; // the exact landing pose, applied at the end rather than the blend's last step
+    startedAt: number | null;
+  } | null>(null);
+  // Written by the frame loop every frame: the pose is never allocated per frame.
+  const flight = useRef<CameraPose>({ position: [0, 0, 0], target: [0, 0, 0], fov: DEFAULT_FOV });
   const initialFrame = useRef(true);
   const [transitioning, setTransitioning] = useState(false);
+  // A mode change relaxes the limits in the very render that carries it, so the outgoing pose is
+  // never clamped to the new mode's bounds for a frame before the flight starts.
+  const [seenMode, setSeenMode] = useState(mode);
+  if (seenMode !== mode) {
+    setSeenMode(mode);
+    setTransitioning(true);
+  }
   // Do not let OrbitControls clamp the outgoing pose while it is travelling to a mode with tighter limits.
   const controlDistanceLimits = transitioning
-    ? { min: 0.6, max: Math.max(maxDistance, elevation.maxDistance) }
+    ? {
+        min: 0.6,
+        max: Math.max(bounds.span * 3, elevation.maxDistance, top3dDistance * 1.25),
+      }
     : distanceLimits;
 
   const setPerspectiveFov = (fov: number) => {
@@ -102,9 +134,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       target.set(bounds.cx, 0.3, bounds.cz);
       // Wall tops are ceilingHeight closer to the camera than the floor and look correspondingly bigger:
       // fit the span at that height, i.e. push the camera back by the wall height.
-      const dist =
-        room.ceilingHeight +
-        topViewDistanceToFit(bounds.span, size.width / Math.max(size.height, 1));
+      const dist = top3dDistance;
       const polar = MathUtils.degToRad(9);
       const azimuth = Math.atan2(0.85, 0.55);
       position.set(
@@ -152,7 +182,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
 
   const frame = (kind: 'reset' | 'focus') => {
     const c = controls.current;
-    if (!c) return;
+    if (!c) {
+      setTransitioning(false);
+      return;
+    }
     const pose = poseForFrame(kind);
     const framed = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
     const instant =
@@ -170,7 +203,12 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       return;
     }
     // Capture the live pose, including an interrupted transition's current frame, before restarting.
-    transition.current = { from: currentPose(), to: pose, startedAt: null };
+    transition.current = {
+      from: orbitPoseOf(currentPose()),
+      goal: orbitPoseOf(pose),
+      to: pose,
+      startedAt: null,
+    };
     c.enabled = false;
     setTransitioning(true);
   };
@@ -209,7 +247,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const zoomBy = (direction: ZoomDirection) => {
     const c = controls.current;
     if (!c) return;
-    transition.current = null; // zoom is deliberately immediate, even if a camera move was underway.
+    // Zoom is deliberately immediate, even if a camera move was underway: land that move first so the
+    // camera is never left at an in-between position or field of view.
+    if (transition.current) applyPose(transition.current.to);
+    transition.current = null;
     setTransitioning(false);
     const cam = mutableCamera.current;
     if ((cam as OrthographicCamera).isOrthographicCamera) {
@@ -257,18 +298,11 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     const c = controls.current;
     const cam = mutableCamera.current as PerspectiveCamera;
     if (!c) return;
-    // Deliberately scalar-only: this hot loop has no temporary vectors or pose allocations.
-    cam.position.set(
-      active.from.position[0] + (active.to.position[0] - active.from.position[0]) * amount,
-      active.from.position[1] + (active.to.position[1] - active.from.position[1]) * amount,
-      active.from.position[2] + (active.to.position[2] - active.from.position[2]) * amount,
-    );
-    c.target.set(
-      active.from.target[0] + (active.to.target[0] - active.from.target[0]) * amount,
-      active.from.target[1] + (active.to.target[1] - active.from.target[1]) * amount,
-      active.from.target[2] + (active.to.target[2] - active.from.target[2]) * amount,
-    );
-    setPerspectiveFov(active.from.fov + (active.to.fov - active.from.fov) * amount);
+    // Blend around the target (see OrbitPose); writes into a reused pose, so nothing is allocated here.
+    const pose = interpolateOrbit(active.from, active.goal, amount, flight.current);
+    cam.position.set(pose.position[0], pose.position[1], pose.position[2]);
+    c.target.set(pose.target[0], pose.target[1], pose.target[2]);
+    setPerspectiveFov(pose.fov);
     c.update();
     if (progress === 1) {
       applyPose(active.to); // exact target, rather than a floating-point approximation.
@@ -284,6 +318,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       : mode === 'TOP_3D'
         ? { minPolar: 0, maxPolar: MathUtils.degToRad(25) }
         : { minPolar: MathUtils.degToRad(10), maxPolar: MathUtils.degToRad(88) };
+  // The flight interpolates through poses the target mode would not allow; OrbitControls clamps
+  // the polar angle on every update, so the limits open up until it lands.
+  const polarLimits = transitioning ? { minPolar: 0, maxPolar: Math.PI } : orbitLimits;
   const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D';
 
   return (
@@ -300,8 +337,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       maxDistance={controlDistanceLimits.max}
       minZoom={ORTHO_ZOOM.min}
       maxZoom={ORTHO_ZOOM.max}
-      minPolarAngle={orbitLimits.minPolar}
-      maxPolarAngle={orbitLimits.maxPolar}
+      minPolarAngle={polarLimits.minPolar}
+      maxPolarAngle={polarLimits.maxPolar}
       // Keep the pan target inside the room so the user can never lose it (FR-DSN-22).
       onChange={() => {
         const c = controls.current;

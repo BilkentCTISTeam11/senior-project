@@ -355,6 +355,23 @@ describe('fixture light controls', () => {
     expect(useEditorStore.getState().scene?.lighting.fixtures).toBeUndefined();
   });
 
+  it('does not record a second, identical edit when the slider is released and then blurred', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { intensity: 1.5 }, { transient: true });
+    store.setFixtureLight('lamp', { intensity: 1.5 }); // pointer up
+    const afterRelease = useEditorStore.getState();
+    store.setFixtureLight('lamp', { intensity: 1.5 }); // blur reports the same value again
+    const afterBlur = useEditorStore.getState();
+    expect(afterBlur.past).toHaveLength(1);
+    expect(afterBlur.scene).toBe(afterRelease.scene);
+    // A no-op patch on a lamp with no entry yet is not an edit either.
+    reset();
+    useEditorStore.getState().setFixtureLight('lamp', { intensity: 1 });
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+
   it('makes toggles undoable and restores removed fixture entries', () => {
     reset();
     const store = useEditorStore.getState();
@@ -514,5 +531,54 @@ describe('plan zoom', () => {
     useEditorStore.getState().requestCamera('zoomIn');
     expect(useEditorStore.getState().planZoom).toBe(1);
     expect(useEditorStore.getState().cameraRequest?.kind).toBe('zoomIn');
+  });
+});
+
+describe('removing an item that carries others', () => {
+  it('prunes the lamp overrides of the children it removes with it', () => {
+    const parent = { ...fixtureScene.items[0]!, id: 'parent' };
+    const child = { ...fixtureScene.items[0]!, id: 'child', parentItemId: 'parent' };
+    useEditorStore.setState({
+      scene: {
+        ...fixtureScene,
+        items: [parent, child],
+        lighting: {
+          ...fixtureScene.lighting,
+          fixtureItemId: 'child',
+          fixtures: [
+            { itemId: 'parent', on: true, intensity: 1 },
+            { itemId: 'child', on: false, intensity: 2 },
+          ],
+        },
+      },
+      room,
+      products: { 'fixture-product': fixtureProduct, 'wall-product': wallProduct },
+      past: [],
+      future: [],
+    });
+    useEditorStore.getState().removeItem('parent');
+    const next = useEditorStore.getState().scene!;
+    expect(next.items).toHaveLength(0);
+    expect(next.lighting.fixtures).toEqual([]);
+    expect(next.lighting.fixtureItemId).toBeNull();
+  });
+});
+
+describe('elevation wall bookkeeping', () => {
+  it('starts at the first wall on load and is clamped when the room loses walls', () => {
+    useEditorStore.setState({ elevationWall: 3 });
+    useEditorStore.getState().load({
+      designId: 'd',
+      roomId: 'r',
+      name: 'n',
+      version: 1,
+      room,
+      scene: fixtureScene,
+      products: [fixtureProduct, wallProduct],
+    });
+    expect(useEditorStore.getState().elevationWall).toBe(0);
+    useEditorStore.getState().setElevationWall(3);
+    useEditorStore.getState().setRoom({ ...room, floorPolygon: [[0, 0], [4, 0], [4, 3]] });
+    expect(useEditorStore.getState().elevationWall).toBe(2);
   });
 });

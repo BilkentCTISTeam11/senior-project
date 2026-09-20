@@ -214,6 +214,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       scene,
       products: map,
       selectedId: null,
+      elevationWall: 0,
       dragging: false,
       dragStartScene: null,
       dirty: false,
@@ -424,17 +425,25 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     }));
   },
   removeItem: (id) => {
-    get().commit((s) => ({
-      ...s,
-      items: s.items.filter((i) => i.id !== id && i.parentItemId !== id),
-      lighting: {
-        ...s.lighting,
-        ...(s.lighting.fixtureItemId === id ? { fixtureItemId: null } : {}),
-        ...(s.lighting.fixtures
-          ? { fixtures: s.lighting.fixtures.filter((fixture) => fixture.itemId !== id) }
-          : {}),
-      },
-    }));
+    get().commit((s) => {
+      const removed = new Set(
+        s.items.filter((i) => i.id === id || i.parentItemId === id).map((i) => i.id),
+      );
+      removed.add(id);
+      return {
+        ...s,
+        items: s.items.filter((i) => !removed.has(i.id)),
+        lighting: {
+          ...s.lighting,
+          ...(s.lighting.fixtureItemId && removed.has(s.lighting.fixtureItemId)
+            ? { fixtureItemId: null }
+            : {}),
+          ...(s.lighting.fixtures
+            ? { fixtures: s.lighting.fixtures.filter((fixture) => !removed.has(fixture.itemId)) }
+            : {}),
+        },
+      };
+    });
     if (get().selectedId === id) set({ selectedId: null });
   },
   setVariant: (id, variantId) =>
@@ -490,6 +499,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       if (patch.colorTemp === null) delete next.colorTemp;
       else if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
         next.colorTemp = Math.round(Math.max(2000, Math.min(6500, patch.colorTemp)));
+      // A slider that is released, then blurred, reports the same value twice: the second is no edit.
+      const unchanged = current
+        ? current.on === next.on &&
+          current.intensity === next.intensity &&
+          current.colorTemp === next.colorTemp
+        : next.on && next.intensity === 1 && next.colorTemp === undefined;
+      if (unchanged) return scene;
       return {
         ...scene,
         lighting: {
@@ -509,7 +525,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     }
     if (get().dragging) {
       const current = get().scene;
-      if (current) set({ scene: mutate(current), dirty: true, lastChangeAt: Date.now() });
+      if (current) {
+        const next = mutate(current);
+        if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      }
       get().setDragging(false);
       return;
     }
@@ -561,6 +580,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       return {
         room,
         scene,
+        // Shrinking the polygon can remove the wall the elevation view was aimed at.
+        elevationWall: Math.min(s.elevationWall, Math.max(0, room.floorPolygon.length - 1)),
         past: s.past.map(relevel),
         future: s.future.map(relevel),
         dirty: true,

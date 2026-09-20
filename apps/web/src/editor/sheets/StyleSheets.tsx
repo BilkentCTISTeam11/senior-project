@@ -274,6 +274,10 @@ function LightingTab() {
                     aria-label={t('editor.brightnessFor', { name: product.name })}
                     onChange={(event) => updateBrightness(event.currentTarget.value, true)}
                     onPointerUp={(event) => updateBrightness(event.currentTarget.value, false)}
+                    onPointerCancel={(event) => updateBrightness(event.currentTarget.value, false)}
+                    onLostPointerCapture={(event) =>
+                      updateBrightness(event.currentTarget.value, false)
+                    }
                     onKeyUp={(event) => updateBrightness(event.currentTarget.value, false)}
                     onBlur={(event) => updateBrightness(event.currentTarget.value, false)}
                     className="mt-2 min-h-11 w-full accent-amber-500"

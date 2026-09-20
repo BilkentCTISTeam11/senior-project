@@ -10,6 +10,7 @@ import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { ItemMeasurement } from './MeasurementOverlay';
+import { requestLampShadowRefresh } from './lampShadows';
 import { loadProxyTexture } from './proxyTexture';
 
 interface Props {
@@ -513,6 +514,10 @@ function Model({
   }, [gltf.scene, product.width, product.depth, product.height, emitsLight]);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
+  // Loaded (or re-cloned) geometry changes what a static lamp shadow map should show.
+  useEffect(() => {
+    requestLampShadowRefresh();
+  }, [model.scene]);
 
   useLayoutEffect(() => {
     const target = model.tints.map(({ original }) => (variantValue ? new Color(variantValue) : original.clone()));

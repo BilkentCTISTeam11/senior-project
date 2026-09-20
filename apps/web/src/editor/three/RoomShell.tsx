@@ -40,11 +40,14 @@ function SurfaceMaterial({
   materialKey,
   wall = false,
   opacity = 1,
+  fading = false,
   materialRef,
 }: {
   materialKey: string;
   wall?: boolean;
   opacity?: number;
+  /** A leaving surface: three compiles an opaque material without alpha, so it must start transparent. */
+  fading?: boolean;
   materialRef?: (material: Material | null) => void;
 }) {
   const material = materialByKey(materialKey);
@@ -60,9 +63,9 @@ function SurfaceMaterial({
       roughness={material.roughness}
       metalness={material.metalness ?? 0}
       side={wall ? DoubleSide : undefined}
-      transparent={wall || opacity < 1}
+      transparent={wall || fading || opacity < 1}
       opacity={opacity}
-      depthWrite={opacity >= 1}
+      depthWrite={opacity >= 1 && !fading}
       userData={wall ? { base: opacity } : undefined}
     />
   );
@@ -98,8 +101,10 @@ function FadingSurfaceMesh({ geometry, materialKey, wall, onFinished }: { geomet
     if (!material.current || done.current) return;
     if (startedAt.current === null) startedAt.current = performance.now();
     const opacity = Math.max(0, 1 - (performance.now() - startedAt.current) / MATERIAL_TRANSITION_MS);
+    // Written directly: the wall fade loop only touches walls whose own alpha is still moving.
+    // (`base` keeps that loop consistent when it does run.)
+    material.current.opacity = opacity;
     if (wall) material.current.userData.base = opacity;
-    else material.current.opacity = opacity;
     if (opacity === 0) {
       done.current = true;
       onFinished();
@@ -110,6 +115,7 @@ function FadingSurfaceMesh({ geometry, materialKey, wall, onFinished }: { geomet
       <SurfaceMaterial
         materialKey={materialKey}
         wall={wall}
+        fading
         materialRef={(node) => {
           material.current = node as (Material & { userData: { base?: number } }) | null;
         }}
@@ -149,10 +155,12 @@ function FadingOpening({ opening, finish, onFinished }: { opening: RoomOpening; 
       if (!mesh.isMesh) return;
       mesh.raycast = () => null;
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const material of materials as (Material & { userData: { base?: number; transitionBase?: number } })[]) {
+      for (const material of materials as (Material & { opacity: number; userData: { base?: number; transitionBase?: number } })[]) {
         const base = material.userData.transitionBase ?? material.userData.base ?? 1;
         material.userData.transitionBase = base;
         material.userData.base = base * opacity;
+        // Applied here as well: the wall fade loop skips a wall whose own alpha has settled.
+        material.opacity = base * opacity;
       }
     });
     if (opacity === 0) {
@@ -177,6 +185,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
   const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
   const raisedRiserGeos = useMemo(() => geometry.raisedRisers.map(toGeometry), [geometry]);
+  // Stable per room: a fresh array on every render would rebuild (and leak) an arc geometry per door.
+  const doorArcs = useMemo(
+    () =>
+      new Map(
+        room.openings
+          .filter((o) => o.type === 'DOOR')
+          .map((o) => [o.id, doorSwingPolygon(room.floorPolygon, o)] as const),
+      ),
+    [room],
+  );
   const wallGeos = useMemo(
     () =>
       geometry.walls.map((w) => ({
@@ -368,7 +386,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   const cx = wall.start[0] + wall.dir[0] * (o.offset + o.width / 2);
                   const cz = wall.start[1] + wall.dir[1] * (o.offset + o.width / 2);
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
-                  const arc = o.type === 'DOOR' ? doorSwingPolygon(room.floorPolygon, o) : null;
+                  const arc = doorArcs.get(o.id) ?? null;
                   return (
                     <group key={o.id}>
                       {/* Local frame: x along the wall, z into the room (see OpeningMesh). */}
@@ -411,6 +429,7 @@ function ArcOverlay({ points }: { points: [number, number][] }) {
     g.computeVertexNormals();
     return g;
   }, [points]);
+  useEffect(() => () => geo.dispose(), [geo]);
   return (
     <mesh geometry={geo}>
       <meshBasicMaterial
