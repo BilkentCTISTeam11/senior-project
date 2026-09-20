@@ -1,5 +1,5 @@
 import { PointerLockControls } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { type Camera, MathUtils, type PerspectiveCamera } from 'three';
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
@@ -9,6 +9,7 @@ import {
   WALK_MARGIN,
   walkthroughSpawn,
 } from '@keyif/scene-engine';
+import { clearWalkInput, resolveWalkInput, setWalkKey, type WalkDir, walkKeys, screenWalkInput } from './walkInput';
 
 /** Eye height above the floor for the first-person walkthrough (metres). */
 export const WALKTHROUGH_EYE_HEIGHT = 1.6;
@@ -22,8 +23,7 @@ const WALK_FOV = 70;
 const DEFAULT_FOV = 50;
 const PITCH_LIMIT = MathUtils.degToRad(75);
 
-type Dir = 'f' | 'b' | 'l' | 'r' | 'tl' | 'tr' | 'run' | 'reset';
-const KEYS: Record<string, Dir> = {
+const KEYS: Record<string, WalkDir | 'reset'> = {
   KeyW: 'f',
   ArrowUp: 'f',
   KeyS: 'b',
@@ -68,10 +68,12 @@ function setFov(camera: Camera, fov: number) {
  * The camera is only touched from the frame loop so React never sees a hook value being mutated.
  */
 export function WalkthroughRig({ room }: { room: RoomDocument }) {
-  const held = useRef(new Set<Dir>());
   const spawned = useRef<RoomDocument | null>(null);
   const cameraRef = useRef<Camera | null>(null);
   const velocity = useRef<Vec2>([0, 0]);
+  const touchLook = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const lastTouchAt = useRef(0);
+  const { gl } = useThree();
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -79,14 +81,14 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
       if (!d || (e.target as HTMLElement)?.tagName === 'INPUT') return;
       if (d === 'reset')
         spawned.current = null; // re-spawn on the next frame
-      else held.current.add(d);
+      else setWalkKey(d, true);
       e.preventDefault(); // arrows must not scroll the page
     };
     const up = (e: KeyboardEvent) => {
       const d = KEYS[e.code];
-      if (d) held.current.delete(d);
+      if (d && d !== 'reset') setWalkKey(d, false);
     };
-    const clear = () => held.current.clear();
+    const clear = () => clearWalkInput();
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', clear);
@@ -99,6 +101,53 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
     };
   }, []);
 
+  useEffect(() => {
+    const element = gl.domElement;
+    const down = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return;
+      lastTouchAt.current = Date.now();
+      touchLook.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+      element.setPointerCapture?.(event.pointerId);
+      event.preventDefault();
+    };
+    const move = (event: PointerEvent) => {
+      const state = touchLook.current;
+      const camera = cameraRef.current;
+      if (!state || state.pointerId !== event.pointerId || !camera) return;
+      const dx = event.clientX - state.x;
+      const dy = event.clientY - state.y;
+      state.x = event.clientX;
+      state.y = event.clientY;
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y -= dx * 0.005;
+      camera.rotation.x = MathUtils.clamp(camera.rotation.x - dy * 0.005, -PITCH_LIMIT, PITCH_LIMIT);
+      event.preventDefault();
+    };
+    const up = (event: PointerEvent) => {
+      if (touchLook.current?.pointerId !== event.pointerId) return;
+      touchLook.current = null;
+      element.releasePointerCapture?.(event.pointerId);
+    };
+    // Capture touch interaction before PointerLockControls' click handler runs on hybrid devices.
+    const click = (event: MouseEvent) => {
+      if (touchLook.current || event.detail === 0) return;
+      // A synthetic click follows touch release; PointerEvent pointerType is not available here.
+      if (Date.now() - lastTouchAt.current < 800) event.stopImmediatePropagation();
+    };
+    element.addEventListener('pointerdown', down, { capture: true, passive: false });
+    element.addEventListener('pointermove', move, { capture: true, passive: false });
+    element.addEventListener('pointerup', up, { capture: true });
+    element.addEventListener('pointercancel', up, { capture: true });
+    element.addEventListener('click', click, { capture: true });
+    return () => {
+      element.removeEventListener('pointerdown', down, true);
+      element.removeEventListener('pointermove', move, true);
+      element.removeEventListener('pointerup', up, true);
+      element.removeEventListener('pointercancel', up, true);
+      element.removeEventListener('click', click, true);
+    };
+  }, [gl]);
+
   useFrame(({ camera }, rawDelta) => {
     cameraRef.current = camera;
     if (spawned.current !== room) {
@@ -107,20 +156,19 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
       velocity.current = [0, 0];
     }
     const delta = Math.min(rawDelta, 0.1);
-    const h = held.current;
+    const input = resolveWalkInput(walkKeys, screenWalkInput);
 
     // Keyboard turn (Q/E) — mouse-look owns the quaternion, so edit the YXZ euler and let it sync.
-    const turn = (h.has('tl') ? 1 : 0) - (h.has('tr') ? 1 : 0);
+    const turn = input.turn;
     if (turn !== 0) camera.rotation.y += turn * TURN_SPEED * delta;
 
     // Desired floor velocity from the held keys, in the camera's heading.
-    const f = (h.has('f') ? 1 : 0) - (h.has('b') ? 1 : 0);
-    const r = (h.has('r') ? 1 : 0) - (h.has('l') ? 1 : 0);
+    const f = input.forward;
+    const r = input.strafe;
     const yaw = camera.rotation.y; // YXZ order → .y is the heading; pitch is ignored for walking
-    const speed = h.has('run') ? RUN_SPEED : WALK_SPEED;
-    const len = Math.hypot(f, r) || 1;
-    const wantX = ((-Math.sin(yaw) * f + Math.cos(yaw) * r) / len) * speed;
-    const wantZ = ((-Math.cos(yaw) * f - Math.sin(yaw) * r) / len) * speed;
+    const speed = input.run ? RUN_SPEED : WALK_SPEED;
+    const wantX = (-Math.sin(yaw) * f + Math.cos(yaw) * r) * speed;
+    const wantZ = (-Math.cos(yaw) * f - Math.sin(yaw) * r) * speed;
 
     const v = velocity.current;
     v[0] = MathUtils.damp(v[0], wantX, ACCEL, delta);

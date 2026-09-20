@@ -166,21 +166,17 @@ test.describe('3D design editor', () => {
     await expect(page.getByTestId('floor-plan')).toContainText(/\d+ cm/);
     await page.getByRole('button', { name: '3D', exact: true }).first().click();
 
-    // Walkthrough is view-only: entering hides the editing UI, Esc leaves it (selection/scene kept).
-    // Pointer lock has no touch story, so touch-first devices never get the entry button.
+    // Walkthrough is view-only on every device: touch users receive the on-screen controls.
     const walk = page.getByRole('button', { name: 'Odada gez' });
-    if (test.info().project.name === 'mobile') {
-      await expect(walk).toHaveCount(0);
-    } else {
-      await walk.click();
-      await expect(page.getByRole('button', { name: 'Turdan çık' })).toBeVisible();
-      await expect(page.getByRole('button', { name: /Ürün ekle/ })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Geri al' })).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('button', { name: 'Turdan çık' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: /Ürün ekle/ })).toBeVisible();
-      await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
-    }
+    await expect(walk).toBeVisible();
+    await walk.click();
+    await expect(page.getByRole('button', { name: 'Turdan çık' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Ürün ekle/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Geri al' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Turdan çık' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Ürün ekle/ })).toBeVisible();
+    await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
 
     // Change floor and wall materials.
     // The customization menu follows the ARIA menu pattern: first item focused, arrows move, Esc closes.

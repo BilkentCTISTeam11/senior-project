@@ -13,6 +13,7 @@ import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
 import { ToolRail } from './chrome/ToolRail';
 import { ViewToggles } from './chrome/ViewToggles';
 import { WalkthroughButton, WalkthroughExit } from './chrome/Walkthrough';
+import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { issueText } from './issues';
@@ -291,9 +292,12 @@ export function EditorPage() {
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
       {walking ? (
-        <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex justify-center md:bottom-8">
-          <WalkthroughExit />
-        </div>
+        <>
+          <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex justify-center md:bottom-8">
+            <WalkthroughExit />
+          </div>
+          <WalkthroughControls />
+        </>
       ) : (
         <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8">
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">

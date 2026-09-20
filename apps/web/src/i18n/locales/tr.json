@@ -633,8 +633,14 @@
       "enter": "Odada gez",
       "exit": "Turdan çık",
       "hintTitle": "Odada gezinti",
-      "hint": "Bakmak için tıkla · WASD/ok tuşları yürü · Shift koş · Q/E dön · R başa dön · Esc çık",
-      "clickToLook": "Bakmak için tıkla"
+      "hint": "Bakmak için tıkla · WASD/ok tuşları yürü · Shift koş · Q/E dön · R başa dön · Esc çık · Ekran kontrolleri de çalışır",
+      "touchHint": "Yürümek için joystick'i kullan, bakmak için odayı sürükle · Dönüş düğmelerini kullan · Esc ile çık",
+      "clickToLook": "Bakmak için tıkla",
+      "joystick": "Hareket joystick'i",
+      "keyboardNote": "WASD ve ok tuşlarıyla da hareket edebilirsin",
+      "turnLeft": "Sola dön",
+      "turnRight": "Sağa dön",
+      "run": "Koş"
     },
 
     "openings": "Kapı & pencere",

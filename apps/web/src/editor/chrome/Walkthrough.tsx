@@ -2,7 +2,6 @@ import { Footprints, LogOut, MousePointerClick } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from '../editor.store';
-import { isTouchFirst } from '../../lib/device';
 import { Fab, FloatPill } from './Fab';
 
 const HINT_SEEN_KEY = 'keyif.editor.walkthroughHintSeen';
@@ -26,8 +25,6 @@ function usePointerLocked(): boolean {
 export function WalkthroughButton() {
   const { t } = useTranslation();
   const enter = useEditorStore((s) => s.enterWalkthrough);
-  const [touch] = useState(isTouchFirst);
-  if (touch) return null;
   return (
     <Fab label={t('editor.walkthrough.enter')} onClick={enter} data-testid="walkthrough-enter">
       <Footprints className="size-5" aria-hidden />
@@ -43,6 +40,9 @@ export function WalkthroughExit() {
   const { t } = useTranslation();
   const exit = useEditorStore((s) => s.exitWalkthrough);
   const locked = usePointerLocked();
+  const [touch] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(hover: none), (pointer: coarse)').matches,
+  );
   const [hint, setHint] = useState(() => {
     try {
       return localStorage.getItem(HINT_SEEN_KEY) !== 'true';
@@ -77,10 +77,12 @@ export function WalkthroughExit() {
           className="pointer-events-none absolute left-1/2 top-1/2 z-10 w-[min(92vw,520px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-ink-950/85 px-6 py-4 text-center text-sm leading-relaxed text-ink-50"
         >
           <p className="font-semibold">{t('editor.walkthrough.hintTitle')}</p>
-          <p className="mt-1 text-ink-200">{t('editor.walkthrough.hint')}</p>
+          <p className="mt-1 text-ink-200">
+            {t(touch ? 'editor.walkthrough.touchHint' : 'editor.walkthrough.hint')}
+          </p>
         </div>
       )}
-      {!hint && !locked && (
+      {!hint && !locked && !touch && (
         <div className="pointer-events-none absolute left-1/2 top-[120px] z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-ink-950/70 px-3 py-1.5 text-xs font-medium text-ink-50 md:top-36">
           <MousePointerClick className="size-3.5" aria-hidden />
           {t('editor.walkthrough.clickToLook')}

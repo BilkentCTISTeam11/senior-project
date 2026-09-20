@@ -633,8 +633,14 @@
       "enter": "Walk through",
       "exit": "Exit tour",
       "hintTitle": "Room walkthrough",
-      "hint": "Click to look around · WASD/arrow keys walk · Shift run · Q/E turn · R restart · Esc exit",
-      "clickToLook": "Click to look around"
+      "hint": "Click to look around · WASD/arrow keys walk · Shift run · Q/E turn · R restart · Esc exit · On-screen controls also work",
+      "touchHint": "Use the joystick to walk and drag the room to look around · Turn buttons rotate · Esc exits",
+      "clickToLook": "Click to look around",
+      "joystick": "Movement joystick",
+      "keyboardNote": "WASD and arrow keys also move you",
+      "turnLeft": "Turn left",
+      "turnRight": "Turn right",
+      "run": "Run"
     },
 
     "openings": "Doors & windows",
