@@ -62,6 +62,8 @@ test.describe('3D design editor', () => {
   }) => {
     test.setTimeout(90_000); // long end-to-end flow (menus, zoom, measurements, save/reload); WebGL is software-rendered under load
     const { designId, auth } = await setup(page);
+    // The transition system must honour the OS accessibility preference while keeping every final state usable.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`/editor/${designId}`);
     await expect(page.getByTestId('editor')).toBeVisible();
     await expect(page.locator('canvas')).toBeVisible();
@@ -75,6 +77,15 @@ test.describe('3D design editor', () => {
     await cards.first().click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByTestId('running-total')).not.toContainText('₺0');
+
+    // Seeded products with a colour option expose this control; choosing one also exercises the instant reduced-motion path.
+    const variantControl = page.getByRole('button', { name: 'Seçenek', exact: true });
+    if (await variantControl.count()) {
+      await variantControl.click();
+      const option = page.getByRole('dialog').locator('.space-y-2 > button').nth(1);
+      await option.click();
+      await page.keyboard.press('Escape');
+    }
 
     // Add a product from a different vendor.
     await page.getByRole('button', { name: /Ürün ekle/ }).click();

@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -9,7 +9,7 @@ import {
   type Material,
   type Mesh,
 } from 'three';
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import {
   doorSwingPolygon,
   extrudeRoom,
@@ -19,7 +19,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import { materialByKey } from '../materials';
-import { resolveOpeningFinish } from '../openings';
+import { resolveOpeningFinish, type ResolvedOpeningFinish } from '../openings';
 import { OpeningMesh } from './OpeningMesh';
 import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
@@ -34,6 +34,138 @@ function toGeometry(m: MeshData): BufferGeometry {
 }
 
 const FADE_SPEED = 10; // per second
+const MATERIAL_TRANSITION_MS = 300;
+
+function SurfaceMaterial({
+  materialKey,
+  wall = false,
+  opacity = 1,
+  materialRef,
+}: {
+  materialKey: string;
+  wall?: boolean;
+  opacity?: number;
+  materialRef?: (material: Material | null) => void;
+}) {
+  const material = materialByKey(materialKey);
+  const maps = surfaceMaps(materialKey);
+  return (
+    <meshStandardMaterial
+      ref={materialRef}
+      map={maps.map}
+      map-repeat={[maps.repeat, maps.repeat]}
+      bumpMap={maps.bumpMap}
+      bumpMap-repeat={[maps.repeat, maps.repeat]}
+      bumpScale={maps.bumpScale}
+      roughness={material.roughness}
+      metalness={material.metalness ?? 0}
+      side={wall ? DoubleSide : undefined}
+      transparent={wall || opacity < 1}
+      opacity={opacity}
+      depthWrite={opacity >= 1}
+      userData={wall ? { base: opacity } : undefined}
+    />
+  );
+}
+
+/** Keeps the previous surface texture alive above the new one until it has faded away. */
+function SurfaceTransitionOverlay({ geometry, materialKey, wall = false }: { geometry: BufferGeometry; materialKey: string; wall?: boolean }) {
+  const previousKey = useRef(materialKey);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const reducedMotion =
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  useLayoutEffect(() => {
+    if (previousKey.current === materialKey) return;
+    setLeaving(reducedMotion ? null : previousKey.current);
+    previousKey.current = materialKey;
+  }, [materialKey, reducedMotion]);
+  return leaving ? (
+    <FadingSurfaceMesh
+      key={leaving}
+      geometry={geometry}
+      materialKey={leaving}
+      wall={wall}
+      onFinished={() => setLeaving(null)}
+    />
+  ) : null;
+}
+
+function FadingSurfaceMesh({ geometry, materialKey, wall, onFinished }: { geometry: BufferGeometry; materialKey: string; wall: boolean; onFinished: () => void }) {
+  const material = useRef<(Material & { userData: { base?: number } }) | null>(null);
+  const startedAt = useRef<number | null>(null);
+  const done = useRef(false);
+  useFrame(() => {
+    if (!material.current || done.current) return;
+    if (startedAt.current === null) startedAt.current = performance.now();
+    const opacity = Math.max(0, 1 - (performance.now() - startedAt.current) / MATERIAL_TRANSITION_MS);
+    if (wall) material.current.userData.base = opacity;
+    else material.current.opacity = opacity;
+    if (opacity === 0) {
+      done.current = true;
+      onFinished();
+    }
+  });
+  return (
+    <mesh geometry={geometry} receiveShadow raycast={() => null} renderOrder={1}>
+      <SurfaceMaterial
+        materialKey={materialKey}
+        wall={wall}
+        materialRef={(node) => {
+          material.current = node as (Material & { userData: { base?: number } }) | null;
+        }}
+      />
+    </mesh>
+  );
+}
+
+function OpeningTransition({ opening, finish }: { opening: RoomOpening; finish: ResolvedOpeningFinish }) {
+  const previousFinish = useRef(finish);
+  const [leaving, setLeaving] = useState<ResolvedOpeningFinish | null>(null);
+  const reducedMotion =
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  useLayoutEffect(() => {
+    if (previousFinish.current.style === finish.style && previousFinish.current.colorKey === finish.colorKey) return;
+    setLeaving(reducedMotion ? null : previousFinish.current);
+    previousFinish.current = finish;
+  }, [finish, reducedMotion]);
+  return (
+    <>
+      <OpeningMesh opening={opening} finish={finish} />
+      {leaving && <FadingOpening key={`${leaving.style}-${leaving.colorKey}`} finish={leaving} opening={opening} onFinished={() => setLeaving(null)} />}
+    </>
+  );
+}
+
+function FadingOpening({ opening, finish, onFinished }: { opening: RoomOpening; finish: ResolvedOpeningFinish; onFinished: () => void }) {
+  const group = useRef<Group>(null);
+  const startedAt = useRef<number | null>(null);
+  const done = useRef(false);
+  useFrame(() => {
+    if (!group.current || done.current) return;
+    if (startedAt.current === null) startedAt.current = performance.now();
+    const opacity = Math.max(0, 1 - (performance.now() - startedAt.current) / MATERIAL_TRANSITION_MS);
+    group.current.traverse((object) => {
+      const mesh = object as Mesh;
+      if (!mesh.isMesh) return;
+      mesh.raycast = () => null;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials as (Material & { userData: { base?: number; transitionBase?: number } })[]) {
+        const base = material.userData.transitionBase ?? material.userData.base ?? 1;
+        material.userData.transitionBase = base;
+        material.userData.base = base * opacity;
+      }
+    });
+    if (opacity === 0) {
+      done.current = true;
+      onFinished();
+    }
+  });
+  return (
+    <group ref={group} renderOrder={1}>
+      <OpeningMesh opening={opening} finish={finish} />
+    </group>
+  );
+}
 
 /**
  * Floor, walls and openings from the frozen room document (FR-DSN-01).
@@ -69,8 +201,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos],
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
-  const floor = materialByKey(scene.floor.key);
-  const floorMaps = useMemo(() => surfaceMaps(scene.floor.key), [scene.floor.key]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const select = useEditorStore((s) => s.select);
   const { camera } = useThree();
@@ -157,38 +287,25 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
         }}
       >
-        <meshStandardMaterial
-          map={floorMaps.map}
-          map-repeat={[floorMaps.repeat, floorMaps.repeat]}
-          bumpMap={floorMaps.bumpMap}
-          bumpMap-repeat={[floorMaps.repeat, floorMaps.repeat]}
-          bumpScale={floorMaps.bumpScale}
-          roughness={floor.roughness}
-          metalness={floor.metalness ?? 0}
-        />
+        <SurfaceMaterial materialKey={scene.floor.key} />
       </mesh>
+      <SurfaceTransitionOverlay geometry={floorGeo} materialKey={scene.floor.key} />
       {raisedTopGeos.map((geo, index) => (
-        <mesh
-          key={`raised-top-${index}`}
-          ref={(mesh) => {
-            raisedTopMeshes.current[index] = mesh;
-          }}
-          geometry={geo}
-          receiveShadow
-          onPointerDown={(e) => {
-            if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
-          }}
-        >
-          <meshStandardMaterial
-            map={floorMaps.map}
-            map-repeat={[floorMaps.repeat, floorMaps.repeat]}
-            bumpMap={floorMaps.bumpMap}
-            bumpMap-repeat={[floorMaps.repeat, floorMaps.repeat]}
-            bumpScale={floorMaps.bumpScale}
-            roughness={floor.roughness}
-            metalness={floor.metalness ?? 0}
-          />
-        </mesh>
+        <group key={`raised-top-${index}`}>
+          <mesh
+            ref={(mesh) => {
+              raisedTopMeshes.current[index] = mesh;
+            }}
+            geometry={geo}
+            receiveShadow
+            onPointerDown={(e) => {
+              if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
+            }}
+          >
+            <SurfaceMaterial materialKey={scene.floor.key} />
+          </mesh>
+          <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
+        </group>
       ))}
       {raisedRiserGeos.map((geo, index) => (
         <mesh
@@ -213,8 +330,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       {wallGeos.map(({ index, inner, outer, cap }) => {
         const key =
           scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
-        const mat = materialByKey(key);
-        const maps = surfaceMaps(key);
         const wall = walls[index];
         return (
           <group
@@ -224,18 +339,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             }}
           >
             <mesh geometry={inner} receiveShadow>
-              <meshStandardMaterial
-                map={maps.map}
-                map-repeat={[maps.repeat, maps.repeat]}
-                bumpMap={maps.bumpMap}
-                bumpMap-repeat={[maps.repeat, maps.repeat]}
-                bumpScale={maps.bumpScale}
-                roughness={mat.roughness}
-                side={DoubleSide}
-                transparent
-                userData={{ base: 1 }}
-              />
+              <SurfaceMaterial materialKey={key} wall />
             </mesh>
+            <SurfaceTransitionOverlay geometry={inner} materialKey={key} wall />
             <mesh geometry={outer} receiveShadow>
               <meshStandardMaterial
                 color="#d9d2c8"
@@ -270,7 +376,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                         position={[cx, o.sillHeight + o.height / 2, cz]}
                         rotation={[0, angle, 0]}
                       >
-                        <OpeningMesh opening={o} finish={resolveOpeningFinish(scene, o)} />
+                        <OpeningTransition opening={o} finish={resolveOpeningFinish(scene, o)} />
                       </group>
                       {arc && <ArcOverlay points={arc} />}
                     </group>

@@ -1,6 +1,6 @@
 import { OrbitControls } from '@react-three/drei';
-import { useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { elevationCamera } from '@keyif/scene-engine';
@@ -14,9 +14,15 @@ import {
   type ZoomDirection,
   zoomLimitsOf,
 } from './zoom';
+import { easeInOutCubic, type CameraPose } from './cameraTransition';
 
 const MIN_DISTANCE = 1.2;
 const DEFAULT_FOV = 50;
+const CAMERA_TRANSITION_MS = 600;
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
 
 /**
  * FR-DSN-20/22/23/25: per-mode camera rules. Orbit is bounded so a first-time user cannot
@@ -59,6 +65,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     mode === 'ELEVATION'
       ? { min: elevation.minDistance, max: elevation.maxDistance }
       : { min: MIN_DISTANCE, max: maxDistance };
+  const transition = useRef<{ from: CameraPose; to: CameraPose; startedAt: number | null } | null>(null);
+  const initialFrame = useRef(true);
+  const [transitioning, setTransitioning] = useState(false);
+  // Do not let OrbitControls clamp the outgoing pose while it is travelling to a mode with tighter limits.
+  const controlDistanceLimits = transitioning
+    ? { min: 0.6, max: Math.max(maxDistance, elevation.maxDistance) }
+    : distanceLimits;
 
   const setPerspectiveFov = (fov: number) => {
     const perspective = mutableCamera.current as PerspectiveCamera;
@@ -67,9 +80,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     perspective.updateProjectionMatrix();
   };
 
-  const frame = (kind: 'reset' | 'focus') => {
-    const c = controls.current;
-    if (!c) return;
+  const poseForFrame = (kind: 'reset' | 'focus'): CameraPose => {
     const target = new Vector3(bounds.cx, room.ceilingHeight * 0.35, bounds.cz);
     const focusing = kind === 'focus' && selectedId && mode !== 'TOP_3D' && mode !== 'ELEVATION';
     if (focusing) {
@@ -77,11 +88,12 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       if (item) target.set(item.position.x, item.position.y + 0.4, item.position.z);
     }
     const dist = focusing ? Math.max(2.5, bounds.span * 0.6) : bounds.span * 1.35;
-    if (mode !== 'ELEVATION') setPerspectiveFov(DEFAULT_FOV);
+    const position = new Vector3();
+    let fov = DEFAULT_FOV;
     if (mode === 'TOP_DOWN') {
-      camera.position.set(target.x, dist * 2, target.z + 0.001);
+      position.set(target.x, dist * 2, target.z + 0.001);
     } else if (mode === 'DOLLHOUSE') {
-      camera.position.set(
+      position.set(
         bounds.maxX + dist * 0.6,
         room.ceilingHeight + dist * 0.55,
         bounds.maxZ + dist * 0.6,
@@ -95,30 +107,72 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         topViewDistanceToFit(bounds.span, size.width / Math.max(size.height, 1));
       const polar = MathUtils.degToRad(9);
       const azimuth = Math.atan2(0.85, 0.55);
-      camera.position.set(
+      position.set(
         target.x + dist * Math.sin(polar) * Math.cos(azimuth),
         target.y + dist * Math.cos(polar),
         target.z + dist * Math.sin(polar) * Math.sin(azimuth),
       );
     } else if (mode === 'ELEVATION') {
       target.fromArray(elevation.target);
-      camera.position.fromArray(elevation.position);
-      setPerspectiveFov(elevation.fov);
+      position.fromArray(elevation.position);
+      fov = elevation.fov;
     } else {
-      camera.position.set(
+      position.set(
         target.x + dist * 0.55,
         room.ceilingHeight * 0.9 + dist * 0.35,
         target.z + dist * 0.85,
       );
     }
-    c.target.copy(target);
-    const framed = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
-    if ((framed as OrthographicCamera).isOrthographicCamera) {
-      framed.zoom = 1; // a re-frame also resets the ortho zoom
-    }
+    return {
+      position: [position.x, position.y, position.z],
+      target: [target.x, target.y, target.z],
+      fov,
+    };
+  };
+
+  const currentPose = (): CameraPose => {
+    const c = controls.current;
+    const cam = mutableCamera.current as PerspectiveCamera;
+    return {
+      position: [cam.position.x, cam.position.y, cam.position.z],
+      target: c ? [c.target.x, c.target.y, c.target.z] : [bounds.cx, 0, bounds.cz],
+      fov: cam.isPerspectiveCamera ? cam.fov : DEFAULT_FOV,
+    };
+  };
+
+  const applyPose = (pose: CameraPose) => {
+    const c = controls.current;
+    if (!c) return;
+    const cam = mutableCamera.current as PerspectiveCamera;
+    cam.position.set(pose.position[0], pose.position[1], pose.position[2]);
+    c.target.set(pose.target[0], pose.target[1], pose.target[2]);
+    setPerspectiveFov(pose.fov);
     c.update();
-    fitOrtho();
-    publishZoomLimits();
+  };
+
+  const frame = (kind: 'reset' | 'focus') => {
+    const c = controls.current;
+    if (!c) return;
+    const pose = poseForFrame(kind);
+    const framed = mutableCamera.current as PerspectiveCamera | OrthographicCamera;
+    const instant =
+      initialFrame.current ||
+      (framed as OrthographicCamera).isOrthographicCamera ||
+      prefersReducedMotion();
+    initialFrame.current = false;
+    if (instant) {
+      transition.current = null;
+      applyPose(pose);
+      setTransitioning(false);
+      if ((framed as OrthographicCamera).isOrthographicCamera) framed.zoom = 1;
+      fitOrtho();
+      publishZoomLimits();
+      return;
+    }
+    // Capture the live pose, including an interrupted transition's current frame, before restarting.
+    transition.current = { from: currentPose(), to: pose, startedAt: null };
+    c.enabled = false;
+    setTransitioning(true);
   };
 
   const fitOrtho = () => {
@@ -155,6 +209,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const zoomBy = (direction: ZoomDirection) => {
     const c = controls.current;
     if (!c) return;
+    transition.current = null; // zoom is deliberately immediate, even if a camera move was underway.
+    setTransitioning(false);
     const cam = mutableCamera.current;
     if ((cam as OrthographicCamera).isOrthographicCamera) {
       const o = cam as OrthographicCamera;
@@ -192,6 +248,36 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   }, [request]);
   useEffect(fitOrtho, [size]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useFrame(() => {
+    const active = transition.current;
+    if (!active) return;
+    if (active.startedAt === null) active.startedAt = performance.now();
+    const progress = Math.min(1, Math.max(0, (performance.now() - active.startedAt) / CAMERA_TRANSITION_MS));
+    const amount = easeInOutCubic(progress);
+    const c = controls.current;
+    const cam = mutableCamera.current as PerspectiveCamera;
+    if (!c) return;
+    // Deliberately scalar-only: this hot loop has no temporary vectors or pose allocations.
+    cam.position.set(
+      active.from.position[0] + (active.to.position[0] - active.from.position[0]) * amount,
+      active.from.position[1] + (active.to.position[1] - active.from.position[1]) * amount,
+      active.from.position[2] + (active.to.position[2] - active.from.position[2]) * amount,
+    );
+    c.target.set(
+      active.from.target[0] + (active.to.target[0] - active.from.target[0]) * amount,
+      active.from.target[1] + (active.to.target[1] - active.from.target[1]) * amount,
+      active.from.target[2] + (active.to.target[2] - active.from.target[2]) * amount,
+    );
+    setPerspectiveFov(active.from.fov + (active.to.fov - active.from.fov) * amount);
+    c.update();
+    if (progress === 1) {
+      applyPose(active.to); // exact target, rather than a floating-point approximation.
+      transition.current = null;
+      setTransitioning(false);
+      publishZoomLimits();
+    }
+  });
+
   const orbitLimits =
     mode === 'DOLLHOUSE'
       ? { minPolar: MathUtils.degToRad(25), maxPolar: MathUtils.degToRad(60) }
@@ -204,14 +290,14 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     <OrbitControls
       ref={controls}
       makeDefault
-      enabled={!dragging}
+      enabled={!dragging && !transitioning}
       enableRotate={rotate}
       enablePan={mode !== 'ELEVATION'}
       enableZoom
       enableDamping
       dampingFactor={0.12}
-      minDistance={distanceLimits.min}
-      maxDistance={distanceLimits.max}
+      minDistance={controlDistanceLimits.min}
+      maxDistance={controlDistanceLimits.max}
       minZoom={ORTHO_ZOOM.min}
       maxZoom={ORTHO_ZOOM.max}
       minPolarAngle={orbitLimits.minPolar}

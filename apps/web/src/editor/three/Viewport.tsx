@@ -1,5 +1,5 @@
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MathUtils } from 'three';
 import { LIGHTING_PRESETS } from '../materials';
 import { useEditorStore } from '../editor.store';
@@ -67,8 +67,30 @@ function SceneContents() {
 export function Viewport() {
   const mode = useEditorStore((s) => s.cameraMode);
   const ortho = mode === 'TOP_DOWN';
+  const previousOrtho = useRef(ortho);
+  const [canvasVisible, setCanvasVisible] = useState(true);
+  const reducedMotion =
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  // TOP_DOWN must remount its orthographic canvas. Fade the new canvas in from the editor backdrop,
+  // with a safety reveal in case WebGL never calls onCreated (for example after a context loss).
+  useLayoutEffect(() => {
+    if (previousOrtho.current === ortho || reducedMotion) {
+      previousOrtho.current = ortho;
+      return;
+    }
+    previousOrtho.current = ortho;
+    setCanvasVisible(false);
+    const safety = window.setTimeout(() => setCanvasVisible(true), 500);
+    return () => window.clearTimeout(safety);
+  }, [ortho, reducedMotion]);
+
+  const revealCanvas = () => {
+    if (reducedMotion) return;
+    requestAnimationFrame(() => setCanvasVisible(true));
+  };
   return (
-    <div className="relative size-full">
+    <div className="relative size-full bg-ink-100">
       <Canvas
         shadows
         dpr={[1, 1.75]}
@@ -79,13 +101,15 @@ export function Viewport() {
             : { fov: 50, position: [5, 4, 6], near: 0.05, far: 200 }
         }
         key={ortho ? 'ortho' : 'persp'}
-        className="touch-none"
+        className="touch-none transition-opacity duration-[180ms]"
+        style={{ opacity: canvasVisible || reducedMotion ? 1 : 0 }}
         // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
         data-walk-lock=""
         onCreated={({ camera }) => {
           if (ortho) camera.up.set(0, 0, -1);
           camera.rotation.order = 'YXZ';
           camera.rotation.x = -MathUtils.degToRad(30);
+          revealCanvas();
         }}
       >
         <SceneContents />

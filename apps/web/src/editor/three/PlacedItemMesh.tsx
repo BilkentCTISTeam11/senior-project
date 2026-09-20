@@ -1,9 +1,9 @@
 import { useGLTF } from '@react-three/drei';
-import { type ThreeEvent, useThree } from '@react-three/fiber';
+import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlipHorizontal2, GripVertical, Lightbulb, LightbulbOff, Palette, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Box3, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Box3, Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { floorElevationAt, isWallItemFlipped, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
 import { availableVariants } from '../variants';
@@ -477,24 +477,28 @@ function Model({
   emitsLight?: boolean;
 }) {
   const gltf = useGLTF(url);
-  // Clone per instance so the same product placed twice does not share transforms; tint for COLOUR variants (FR-DSN-09).
-  const scene = useMemo(() => {
+  // Clone per instance so the same product placed twice never shares mutable tint materials.
+  const model = useMemo(() => {
     const cloned = gltf.scene.clone(true);
+    const tints: { material: { color: Color }; original: Color }[] = [];
     cloned.traverse((o) => {
       const mesh = o as unknown as {
         isMesh?: boolean;
-        material?: { clone?: () => unknown } & Record<string, unknown>;
+        material?: ({ clone?: () => unknown; color?: Color } & Record<string, unknown>) | Array<{ clone?: () => unknown; color?: Color }>;
         castShadow?: boolean;
         receiveShadow?: boolean;
       };
       if (mesh.isMesh) {
         mesh.castShadow = !emitsLight;
         mesh.receiveShadow = true;
-        if (variantValue && mesh.material?.clone) {
-          const m = mesh.material.clone() as { color?: { set: (c: string) => void } };
-          m.color?.set(variantValue);
-          (mesh as unknown as { material: unknown }).material = m;
-        }
+        const source = mesh.material;
+        const clone = (material: { clone?: () => unknown; color?: Color }) => {
+          const next = material.clone?.() as { color?: Color } | undefined;
+          if (next?.color) tints.push({ material: next as { color: Color }, original: next.color.clone() });
+          return next ?? material;
+        };
+        if (Array.isArray(source)) (mesh as unknown as { material: unknown }).material = source.map(clone);
+        else if (source) (mesh as unknown as { material: unknown }).material = clone(source);
       }
     });
     // Guarantee the declared size: scale uniformly if the file is off by more than 5 % (the worker already normalises, this is belt and braces).
@@ -505,9 +509,39 @@ function Model({
     const actual = Math.max(size.x, size.y, size.z);
     if (actual > 0 && Math.abs(actual - target) / target > 0.05)
       cloned.scale.setScalar(target / actual);
-    return cloned;
-  }, [gltf.scene, variantValue, product.width, product.depth, product.height, emitsLight]);
-  return <primitive object={scene} />;
+    return { scene: cloned, tints };
+  }, [gltf.scene, product.width, product.depth, product.height, emitsLight]);
+  const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
+  const initialized = useRef<typeof model.scene | null>(null);
+
+  useLayoutEffect(() => {
+    const target = model.tints.map(({ original }) => (variantValue ? new Color(variantValue) : original.clone()));
+    const immediate =
+      initialized.current !== model.scene ||
+      (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    initialized.current = model.scene;
+    if (immediate) {
+      model.tints.forEach(({ material }, index) => material.color.copy(target[index]!));
+      transition.current = null;
+      return;
+    }
+    transition.current = {
+      from: model.tints.map(({ material }) => material.color.clone()),
+      to: target,
+      startedAt: null,
+    };
+  }, [model, variantValue]);
+
+  useFrame(() => {
+    const active = transition.current;
+    if (!active) return;
+    if (active.startedAt === null) active.startedAt = performance.now();
+    const progress = Math.min(1, (performance.now() - active.startedAt) / 300);
+    for (let index = 0; index < model.tints.length; index++)
+      model.tints[index]!.material.color.copy(active.from[index]!).lerp(active.to[index]!, progress);
+    if (progress === 1) transition.current = null;
+  });
+  return <primitive object={model.scene} />;
 }
 
 /**
