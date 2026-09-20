@@ -15,6 +15,7 @@ import {
   extrudeRoom,
   type MeshData,
   nextWallVisibility,
+  surfaceVisible,
   wallsOf,
 } from '@keyif/scene-engine';
 import { materialByKey } from '../materials';
@@ -79,10 +80,44 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const groups = useRef<(Group | null)[]>([]);
   const alphas = useRef<number[]>([]);
   const wallVisibility = useRef<boolean[]>(walls.map(() => true));
+  const floorMesh = useRef<Mesh | null>(null);
+  const raisedTopMeshes = useRef<(Mesh | null)[]>([]);
+  const raisedRiserMeshes = useRef<(Mesh | null)[]>([]);
+  const ceilingMesh = useRef<Mesh | null>(null);
+  const floorVisibility = useRef(true);
+  const ceilingVisibility = useRef(true);
+  const ceilingAlpha = useRef(1);
 
   useFrame((_, delta) => {
     const base = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
     const cam = camera.position;
+    floorVisibility.current = surfaceVisible(cam.y, 0, 'above', floorVisibility.current);
+    if (floorMesh.current) floorMesh.current.visible = floorVisibility.current;
+    raisedTopMeshes.current.forEach((mesh) => {
+      if (mesh) mesh.visible = floorVisibility.current;
+    });
+    raisedRiserMeshes.current.forEach((mesh) => {
+      if (mesh) mesh.visible = floorVisibility.current;
+    });
+
+    ceilingVisibility.current = surfaceVisible(
+      cam.y,
+      room.ceilingHeight,
+      'below',
+      ceilingVisibility.current,
+    );
+    const ceilingTarget = ceilingVisibility.current ? 1 : 0;
+    const ceilingCurrent = ceilingAlpha.current;
+    const ceilingNext = MathUtils.damp(ceilingCurrent, ceilingTarget, FADE_SPEED, delta);
+    ceilingAlpha.current = Math.abs(ceilingNext - ceilingTarget) < 0.005 ? ceilingTarget : ceilingNext;
+    if (ceilingMesh.current) {
+      const ceilingMaterial = ceilingMesh.current.material as Material & { opacity: number };
+      ceilingMesh.current.visible = ceilingAlpha.current > 0.02;
+      ceilingMaterial.transparent = true;
+      ceilingMaterial.opacity = ceilingAlpha.current;
+      ceilingMaterial.depthWrite = ceilingAlpha.current > 0.5;
+    }
+
     if (cameraMode !== 'ELEVATION' && cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
       wallVisibility.current = nextWallVisibility(walls, { x: cam.x, z: cam.z }, wallVisibility.current);
     }
@@ -117,6 +152,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   return (
     <group>
       <mesh
+        ref={floorMesh}
         geometry={floorGeo}
         receiveShadow
         onPointerDown={(e) => {
@@ -136,6 +172,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       {raisedTopGeos.map((geo, index) => (
         <mesh
           key={`raised-top-${index}`}
+          ref={(mesh) => {
+            raisedTopMeshes.current[index] = mesh;
+          }}
           geometry={geo}
           receiveShadow
           onPointerDown={(e) => {
@@ -154,16 +193,25 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         </mesh>
       ))}
       {raisedRiserGeos.map((geo, index) => (
-        <mesh key={`raised-riser-${index}`} geometry={geo} receiveShadow>
+        <mesh
+          key={`raised-riser-${index}`}
+          ref={(mesh) => {
+            raisedRiserMeshes.current[index] = mesh;
+          }}
+          geometry={geo}
+          receiveShadow
+        >
           <meshStandardMaterial color="#c9bfb2" roughness={0.88} side={DoubleSide} />
         </mesh>
       ))}
-      {/* Ceiling only while walking through: from inside, an open top reads as a missing room. */}
-      {cameraMode === 'WALKTHROUGH' && (
-        <mesh geometry={floorGeo} position={[0, room.ceilingHeight, 0]}>
-          <meshStandardMaterial color="#f2eee7" roughness={0.95} side={DoubleSide} />
-        </mesh>
-      )}
+      <mesh
+        ref={ceilingMesh}
+        geometry={floorGeo}
+        position={[0, room.ceilingHeight, 0]}
+        raycast={() => null}
+      >
+        <meshStandardMaterial color="#f2eee7" roughness={0.95} side={DoubleSide} transparent />
+      </mesh>
       {wallGeos.map(({ index, inner, outer, cap }) => {
         const key =
           scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;

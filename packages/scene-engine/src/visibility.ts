@@ -35,3 +35,19 @@ export function nextWallVisibility(
     return previous[index] ?? true;
   });
 }
+
+/**
+ * Determines whether a horizontal surface is visible from the side containing the room interior.
+ * The margin around the plane retains the previous state to prevent flicker while crossing it.
+ */
+export function surfaceVisible(
+  cameraY: number,
+  surfaceY: number,
+  roomSide: 'above' | 'below',
+  previous: boolean,
+): boolean {
+  const sideDistance = (cameraY - surfaceY) * (roomSide === 'above' ? 1 : -1);
+  if (sideDistance > SHOW_ABOVE) return true;
+  if (sideDistance < -HIDE_BELOW) return false;
+  return previous;
+}

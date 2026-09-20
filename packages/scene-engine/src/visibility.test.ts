@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { type Vec2 } from '@keyif/scene-schema';
 import { wallsOf } from './polygon';
-import { HIDE_BELOW, nextWallVisibility, SHOW_ABOVE, wallSideDistance } from './visibility';
+import {
+  HIDE_BELOW,
+  nextWallVisibility,
+  SHOW_ABOVE,
+  surfaceVisible,
+  wallSideDistance,
+} from './visibility';
 
 const rectangle: Vec2[] = [
   [0, 0],
@@ -70,5 +76,32 @@ describe('wall visibility', () => {
   it('treats missing previous entries as visible inside the hysteresis band', () => {
     const walls = wallsOf(rectangle);
     expect(nextWallVisibility(walls, { x: 3, z: 0 }, [])).toEqual([true, true, true, true]);
+  });
+
+  it.each([
+    ['ceiling', 'below' as const],
+    ['floor', 'above' as const],
+  ])('keeps a %s visible only from its room side', (_, roomSide) => {
+    const surfaceY = 2.7;
+    const insideY = roomSide === 'below' ? surfaceY - 1 : surfaceY + 1;
+    const outsideY = roomSide === 'below' ? surfaceY + 1 : surfaceY - 1;
+    expect(surfaceVisible(insideY, surfaceY, roomSide, false)).toBe(true);
+    expect(surfaceVisible(outsideY, surfaceY, roomSide, true)).toBe(false);
+    for (const offset of [-0.02, 0, 0.02]) {
+      const cameraY = surfaceY + (roomSide === 'below' ? -offset : offset);
+      expect(surfaceVisible(cameraY, surfaceY, roomSide, true)).toBe(true);
+      expect(surfaceVisible(cameraY, surfaceY, roomSide, false)).toBe(false);
+    }
+    const visibleBeyondMargin = surfaceY + (roomSide === 'below' ? -SHOW_ABOVE - 0.001 : SHOW_ABOVE + 0.001);
+    const hiddenBeyondMargin = surfaceY + (roomSide === 'below' ? HIDE_BELOW + 0.001 : -HIDE_BELOW - 0.001);
+    expect(surfaceVisible(visibleBeyondMargin, surfaceY, roomSide, false)).toBe(true);
+    expect(surfaceVisible(hiddenBeyondMargin, surfaceY, roomSide, true)).toBe(false);
+  });
+
+  it('uses the room ceiling plane for walkthrough and orbit visibility', () => {
+    expect(surfaceVisible(1.6, 2.7, 'below', false)).toBe(true);
+    expect(surfaceVisible(3.5, 2.7, 'below', true)).toBe(false);
+    expect(surfaceVisible(2.68, 2.7, 'below', false)).toBe(false);
+    expect(surfaceVisible(2.72, 2.7, 'below', true)).toBe(true);
   });
 });
