@@ -8,10 +8,17 @@
     "discover": "Keşfet",
     "search": "Ara",
     "rooms": "Odalarım",
+    "favorites": "Favorilerim",
     "messages": "Mesajlar",
     "profile": "Profil",
     "vendorPortal": "Satıcı Paneli",
     "admin": "Yönetim"
+  },
+  "location": {
+    "choose": "Konum seç",
+    "detecting": "Konum algılanıyor…",
+    "detect": "Konumumu otomatik algıla",
+    "pickCity": "Ya da şehir seç"
   },
   "auth": {
     "signIn": "Giriş yap",
@@ -79,6 +86,9 @@
     },
     "profile": {
       "title": "Profil için hesap gerekiyor"
+    },
+    "favorites": {
+      "title": "Favorilerim için hesap gerekiyor"
     },
     "body": "Oda oluşturmak, tasarım kaydetmek ve satıcıya mesaj atmak hesabına bağlıdır. Kataloğa göz atmak herkese açık.",
     "keepBrowsing": "Göz atmaya devam et",
@@ -168,7 +178,16 @@
       "PENDING": "3D bekliyor",
       "VALIDATED": "3D doğrulandı",
       "REJECTED": "3D reddedildi",
-      "placeholder": "3D model yükleme bir sonraki adımda eklenecek"
+      "placeholder": "3D model yükleme bir sonraki adımda eklenecek",
+      "hint": "GLB, glTF (gömülü), OBJ veya FBX yükleyin. Yükleme sonrası model otomatik olarak işlenir ve doğrulanır.",
+      "drop": "3D model dosyasını buraya sürükleyin",
+      "choose": "Dosya seç",
+      "formats": "GLB, GLTF, OBJ veya FBX · en fazla 60 MB",
+      "invalidFile": "Yüklenemedi; dosya GLB, GLTF, OBJ veya FBX olmalı ve en fazla 60 MB olmalı.",
+      "empty": "Henüz bir 3D model yüklenmedi.",
+      "version": "Sürüm {{version}}",
+      "current": "Kullanımda",
+      "makeCurrent": "Kullanıma al"
     },
     "list": {
       "title": "Ürünlerim",
@@ -370,6 +389,7 @@
     "notFound": "Ürün bulunamadı.",
     "noPhoto": "Fotoğraf yok",
     "has3d": "3D model var",
+    "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "anchor": "Yerleşim",
     "anchors": {
       "FLOOR": "zemin",
@@ -388,7 +408,16 @@
     "placeInRoom": "Odama yerleştir",
     "askVendor": "Satıcıya sor",
     "openMedia": "Fotoğrafı büyüt",
-    "mediaViewer": "Medya görüntüleyici"
+    "mediaViewer": "Medya görüntüleyici",
+    "addToFavorites": "Favorilere ekle",
+    "removeFromFavorites": "Favorilerden çıkar"
+  },
+  "favorites": {
+    "title": "Favorilerim",
+    "empty": "Henüz favorilere ürün eklemedin.",
+    "browse": "Kataloğa göz at",
+    "added": "Favorilere eklendi",
+    "removed": "Favorilerden çıkarıldı"
   },
   "search": {
     "filter": "Filtre",
