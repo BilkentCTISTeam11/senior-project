@@ -232,6 +232,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const { room, scene, products } = get();
     const id = newId();
     if (!room || !scene) return id;
+    // Only products with a 3D model may be placed; the catalog panel already filters, this is the backstop.
+    if (!product.asset?.glbUrl) return id;
     if (!products[product.id]) get().addProducts([product]);
     // Default drop point: room centre, nudged so repeated adds do not stack exactly.
     const xs = room.floorPolygon.map((p) => p[0]);

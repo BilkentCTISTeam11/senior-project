@@ -62,7 +62,7 @@ const wallProduct: EditorProduct = {
   available: true,
   vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' },
   variants: [],
-  asset: null,
+  asset: { id: 'asset-wall', version: 1, tier: 'TIER_1', glbUrl: 'https://example.test/wall.glb' },
   assetVersions: [],
 };
 
@@ -273,5 +273,28 @@ describe('raised floor levels', () => {
       1.4, 0, 0,
     ]);
     expect(useEditorStore.getState().past).toHaveLength(0);
+  });
+});
+
+describe('adding products', () => {
+  it('places a product that has a 3D model', () => {
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
+    const before = useEditorStore.getState().scene!.items.length;
+    useEditorStore.getState().addItem(wallProduct);
+    expect(useEditorStore.getState().scene!.items).toHaveLength(before + 1);
+  });
+
+  it('refuses a product without a 3D model and leaves the scene untouched', () => {
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
+    const before = useEditorStore.getState().scene!.items.length;
+    useEditorStore.getState().addItem({ ...wallProduct, asset: null });
+    useEditorStore.getState().addItem({
+      ...wallProduct,
+      asset: { id: 'asset-empty', version: 1, tier: 'TIER_1', glbUrl: null },
+    });
+    const state = useEditorStore.getState();
+    expect(state.scene!.items).toHaveLength(before);
+    expect(state.past).toHaveLength(0);
+    expect(state.dirty).toBe(false);
   });
 });

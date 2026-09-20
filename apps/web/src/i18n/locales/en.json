@@ -386,6 +386,7 @@
     "vendorSite": "Visit the vendor's site",
     "otherFromVendor": "More from {{vendor}}",
     "placeInRoom": "Place in my room",
+    "no3dCannotPlace": "This product has no 3D model, so it can't be placed in a room.",
     "askVendor": "Ask the vendor",
     "openMedia": "Open photo",
     "mediaViewer": "Media viewer"
@@ -564,7 +565,7 @@
   },
   "editor": {
     "addProduct": "Add product",
-    "only3d": "3D available only",
+    "no3dModel": "This product has no 3D model, so it can't be added to a room.",
     "placements": "{{count}} items placed",
     "placementsOf": "{{count}} / {{limit}} items",
     "placementLimit": "You've reached your plan limit.",

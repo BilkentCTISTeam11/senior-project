@@ -386,6 +386,7 @@
     "vendorSite": "Satıcının sitesine git",
     "otherFromVendor": "{{vendor}} satıcısından diğer ürünler",
     "placeInRoom": "Odama yerleştir",
+    "no3dCannotPlace": "Bu ürünün 3D modeli yok, odana yerleştirilemez.",
     "askVendor": "Satıcıya sor",
     "openMedia": "Fotoğrafı büyüt",
     "mediaViewer": "Medya görüntüleyici"
@@ -564,7 +565,7 @@
   },
   "editor": {
     "addProduct": "Ürün ekle",
-    "only3d": "Sadece 3D modeli olanlar",
+    "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
     "placements": "{{count}} ürün yerleştirildi",
     "placementsOf": "{{count}} / {{limit}} ürün",
     "placementLimit": "Plan sınırına ulaştın.",
