@@ -66,6 +66,14 @@ const wallProduct: EditorProduct = {
   assetVersions: [],
 };
 
+const floorProduct: EditorProduct = {
+  ...wallProduct,
+  id: 'floor-product',
+  anchorType: 'FLOOR',
+  width: 1,
+  depth: 1,
+};
+
 const fixtureProduct: EditorProduct = {
   ...wallProduct,
   id: 'fixture-product',
@@ -250,6 +258,49 @@ describe('drag history and height bounds', () => {
     expect(useEditorStore.getState().scene?.items[0]?.position.y).toBe(1.6);
     store.setItemHeight(id, 10);
     expect(useEditorStore.getState().scene?.items[0]?.position.y).toBeCloseTo(2.2);
+  });
+});
+
+describe('floor drag snapping', () => {
+  const reset = (items = scene.items) =>
+    useEditorStore.setState({
+      scene: { ...scene, items },
+      room,
+      products: { 'floor-product': floorProduct, 'wall-product': wallProduct },
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+    });
+
+  it('snaps a floor item when requested, retaining the floor elevation', () => {
+    reset();
+    useEditorStore.getState().moveItem('floor', { x: 2, y: 9, z: 0.58 }, undefined, { snap: true });
+    expect(useEditorStore.getState().scene?.items[1]?.position).toMatchObject({
+      x: 2,
+      y: 0,
+      z: 0.5005,
+    });
+  });
+
+  it('keeps default and explicitly disabled moves exact', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.moveItem('floor', { x: 2, y: 0, z: 0.58 });
+    expect(useEditorStore.getState().scene?.items[1]?.position.z).toBe(0.58);
+    store.moveItem('floor', { x: 2, y: 0, z: 0.59 }, undefined, { snap: false });
+    expect(useEditorStore.getState().scene?.items[1]?.position.z).toBe(0.59);
+  });
+
+  it('does not snap wall or surface items', () => {
+    const surface = { ...scene.items[1]!, id: 'surface', anchor: 'SURFACE' as const };
+    reset([scene.items[0]!, surface]);
+    const store = useEditorStore.getState();
+    store.moveItem('wall', { x: 2, y: 1.4, z: 0.58 }, 0, { snap: true });
+    store.moveItem('surface', { x: 2, y: 4, z: 0.58 }, undefined, { snap: true });
+    expect(useEditorStore.getState().scene?.items[0]?.position.z).toBe(0.58);
+    expect(useEditorStore.getState().scene?.items[1]?.position).toMatchObject({ y: 0, z: 0.58 });
   });
 });
 

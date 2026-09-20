@@ -9,3 +9,4 @@ export * from './cost';
 export * from './walkthrough';
 export * from './visibility';
 export * from './lighting';
+export * from './snap';

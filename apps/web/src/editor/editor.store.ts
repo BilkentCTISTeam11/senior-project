@@ -9,6 +9,8 @@ import {
 import {
   floorElevationAt,
   isWallItemFlipped,
+  placedItemRotationY,
+  snapFootprintToWalls,
   type ProductDims,
   type ValidationResult,
   validateScene,
@@ -97,7 +99,12 @@ interface EditorState {
     options?: { transient?: boolean },
   ) => void;
   addItem: (product: EditorProduct, position?: { x: number; z: number }) => string;
-  moveItem: (id: string, position: { x: number; y: number; z: number }, wallIndex?: number) => void;
+  moveItem: (
+    id: string,
+    position: { x: number; y: number; z: number },
+    wallIndex?: number,
+    options?: { snap?: boolean },
+  ) => void;
   setItemHeight: (id: string, y: number) => void;
   rotateItem: (id: string, deltaRadians: number) => void;
   setRotation: (id: string, radians: number) => void;
@@ -339,11 +346,25 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     set({ selectedId: id });
     return id;
   },
-  moveItem: (id, position, wallIndex) =>
+  moveItem: (id, position, wallIndex, options) =>
     get().commit(
       (s) => {
         const item = s.items.find((i) => i.id === id);
         const room = get().room;
+        const product = item && get().products[item.productId];
+        if (item && room && product && item.anchor === 'FLOOR' && options?.snap) {
+          const snapped = snapFootprintToWalls(
+            {
+              cx: position.x,
+              cz: position.z,
+              width: product.width,
+              depth: product.depth,
+              rotationY: placedItemRotationY(item, room.floorPolygon),
+            },
+            room.floorPolygon,
+          );
+          position = { ...position, x: snapped.cx, z: snapped.cz };
+        }
         if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
           position = { ...position, y: floorElevationAt(room, position.x, position.z) };
         }

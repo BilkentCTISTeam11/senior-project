@@ -779,7 +779,9 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
       z = best.start[1] + best.dir[1] * t + best.inwardNormal[1] * (product.depth / 2);
       wallIndex = best.index;
     }
-    moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex);
+    moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex, {
+      snap: item.anchor === 'FLOOR' && !e.altKey,
+    });
   };
 
   const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
