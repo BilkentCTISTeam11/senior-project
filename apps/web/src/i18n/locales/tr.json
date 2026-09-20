@@ -584,6 +584,7 @@
     "addLamp": "Katalogdan bir lamba ekleyin.",
     "lightOnOff": "{{name}} ışığı aç/kapat",
     "toggleLight": "Işığı aç/kapat",
+    "flip": "Çevir",
     "on": "Açık",
     "off": "Kapalı",
     "brightness": "Parlaklık",

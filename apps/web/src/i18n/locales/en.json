@@ -584,6 +584,7 @@
     "addLamp": "Add a lamp from the catalog.",
     "lightOnOff": "{{name}} light on/off",
     "toggleLight": "Light on/off",
+    "flip": "Flip",
     "on": "On",
     "off": "Off",
     "brightness": "Brightness",

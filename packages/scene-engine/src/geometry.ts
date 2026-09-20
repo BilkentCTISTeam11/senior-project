@@ -16,14 +16,23 @@ export interface Footprint {
   rotationY: number;
 }
 
-/** WALL rotationY is unused; the wall's inward normal determines its visible angle. */
+/** A wall item is flipped only by the explicit half-turn value, never by legacy free-rotation data. */
+export function isWallItemFlipped(rotationY: number): boolean {
+  const normalized = ((rotationY % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  return Math.abs(normalized - Math.PI) <= Math.PI / 12;
+}
+
+/** WALL items face inward, with an optional explicit 180° flip. */
 export function placedItemRotationY(
   item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex'>,
   polygon: readonly Vec2[],
 ): number {
   if (item.anchor !== 'WALL') return item.rotationY;
   const wall = item.wallIndex === undefined ? undefined : wallsOf(polygon)[item.wallIndex];
-  return wall ? Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]) : 0;
+  return wall
+    ? Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]) +
+        (isWallItemFlipped(item.rotationY) ? Math.PI : 0)
+    : 0;
 }
 
 /** The four corners of an oriented rectangle, counter-clockwise in (x, z). */

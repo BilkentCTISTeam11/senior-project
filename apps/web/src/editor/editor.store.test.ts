@@ -116,6 +116,23 @@ describe('item rotation', () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().scene?.items[1]?.rotationY).toBeCloseTo((10 * Math.PI) / 180);
   });
+
+  it('flips wall items between exactly zero and pi in one undo step', () => {
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
+    const store = useEditorStore.getState();
+    store.flipWallItem('wall');
+    expect(useEditorStore.getState().scene?.items[0]?.rotationY).toBe(Math.PI);
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    store.undo();
+    expect(useEditorStore.getState().scene?.items[0]?.rotationY).toBe(0);
+    store.flipWallItem('wall');
+    store.flipWallItem('wall');
+    expect(useEditorStore.getState().scene?.items[0]?.rotationY).toBe(0);
+    expect(useEditorStore.getState().past).toHaveLength(2);
+
+    store.flipWallItem('floor');
+    expect(useEditorStore.getState().past).toHaveLength(2);
+  });
 });
 
 describe('selection toolbar position', () => {
