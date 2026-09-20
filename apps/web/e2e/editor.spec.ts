@@ -111,6 +111,14 @@ test.describe('3D design editor', () => {
         await expect(page.locator('canvas')).toBeVisible();
         await page.keyboard.press('Escape');
       }
+      if (name === 'Duvar görünümü') {
+        const firstWall = page.getByRole('button', { name: 'Duvar 1', exact: true });
+        const secondWall = page.getByRole('button', { name: 'Duvar 2', exact: true });
+        await expect(firstWall).toBeVisible();
+        await secondWall.click();
+        await expect(secondWall).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.locator('canvas')).toBeVisible();
+      }
     }
     await page.getByRole('button', { name: '3D', exact: true }).click();
 

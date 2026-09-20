@@ -10,3 +10,4 @@ export * from './walkthrough';
 export * from './visibility';
 export * from './lighting';
 export * from './snap';
+export * from './elevation';

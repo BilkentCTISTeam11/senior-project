@@ -3,7 +3,7 @@ import { useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
-import { wallsOf } from '@keyif/scene-engine';
+import { elevationCamera } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import {
   clampZoom,
@@ -16,6 +16,7 @@ import {
 } from './zoom';
 
 const MIN_DISTANCE = 1.2;
+const DEFAULT_FOV = 50;
 
 /**
  * FR-DSN-20/22/23/25: per-mode camera rules. Orbit is bounded so a first-time user cannot
@@ -50,17 +51,33 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     };
   }, [room]);
   const maxDistance = bounds.span * 3;
+  const elevation = useMemo(
+    () => elevationCamera(room, elevationWall, size.width / Math.max(size.height, 1)),
+    [room, elevationWall, size.width, size.height],
+  );
+  const distanceLimits =
+    mode === 'ELEVATION'
+      ? { min: elevation.minDistance, max: elevation.maxDistance }
+      : { min: MIN_DISTANCE, max: maxDistance };
+
+  const setPerspectiveFov = (fov: number) => {
+    const perspective = mutableCamera.current as PerspectiveCamera;
+    if (!perspective.isPerspectiveCamera || perspective.fov === fov) return;
+    perspective.fov = fov;
+    perspective.updateProjectionMatrix();
+  };
 
   const frame = (kind: 'reset' | 'focus') => {
     const c = controls.current;
     if (!c) return;
     const target = new Vector3(bounds.cx, room.ceilingHeight * 0.35, bounds.cz);
-    const focusing = kind === 'focus' && selectedId && mode !== 'TOP_3D';
+    const focusing = kind === 'focus' && selectedId && mode !== 'TOP_3D' && mode !== 'ELEVATION';
     if (focusing) {
       const item = scene?.items.find((i) => i.id === selectedId);
       if (item) target.set(item.position.x, item.position.y + 0.4, item.position.z);
     }
     const dist = focusing ? Math.max(2.5, bounds.span * 0.6) : bounds.span * 1.35;
+    if (mode !== 'ELEVATION') setPerspectiveFov(DEFAULT_FOV);
     if (mode === 'TOP_DOWN') {
       camera.position.set(target.x, dist * 2, target.z + 0.001);
     } else if (mode === 'DOLLHOUSE') {
@@ -84,17 +101,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         target.z + dist * Math.sin(polar) * Math.sin(azimuth),
       );
     } else if (mode === 'ELEVATION') {
-      const w = wallsOf(room.floorPolygon)[elevationWall];
-      if (w) {
-        const mx = (w.start[0] + w.end[0]) / 2,
-          mz = (w.start[1] + w.end[1]) / 2;
-        target.set(mx, room.ceilingHeight / 2, mz);
-        camera.position.set(
-          mx + w.inwardNormal[0] * dist,
-          room.ceilingHeight / 2,
-          mz + w.inwardNormal[1] * dist,
-        );
-      }
+      target.fromArray(elevation.target);
+      camera.position.fromArray(elevation.position);
+      setPerspectiveFov(elevation.fov);
     } else {
       camera.position.set(
         target.x + dist * 0.55,
@@ -117,8 +126,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     if ((cam as OrthographicCamera).isOrthographicCamera) {
       const o = cam as OrthographicCamera;
       const aspect = size.width / size.height;
-      const half =
-        (mode === 'ELEVATION' ? Math.max(bounds.span, room.ceilingHeight) : bounds.span) * 0.62;
+      const half = bounds.span * 0.62;
       o.left = -half * aspect;
       o.right = half * aspect;
       o.top = half;
@@ -137,8 +145,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     const limit = (cam as OrthographicCamera).isOrthographicCamera
       ? zoomLimitsOf(cam.zoom, ORTHO_ZOOM)
       : dollyLimitsOf(cam.position.distanceTo(c.target), {
-          min: MIN_DISTANCE,
-          max: maxDistance,
+          min: distanceLimits.min,
+          max: distanceLimits.max,
         });
     useEditorStore.getState().setZoomAtLimit(limit);
   };
@@ -155,8 +163,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     } else {
       const offset = cam.position.clone().sub(c.target);
       const next = dollyDistance(offset.length(), direction, {
-        min: MIN_DISTANCE,
-        max: maxDistance,
+        min: distanceLimits.min,
+        max: distanceLimits.max,
       });
       cam.position.copy(c.target).add(offset.setLength(next));
     }
@@ -198,12 +206,12 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       makeDefault
       enabled={!dragging}
       enableRotate={rotate}
-      enablePan
+      enablePan={mode !== 'ELEVATION'}
       enableZoom
       enableDamping
       dampingFactor={0.12}
-      minDistance={MIN_DISTANCE}
-      maxDistance={maxDistance}
+      minDistance={distanceLimits.min}
+      maxDistance={distanceLimits.max}
       minZoom={ORTHO_ZOOM.min}
       maxZoom={ORTHO_ZOOM.max}
       minPolarAngle={orbitLimits.minPolar}

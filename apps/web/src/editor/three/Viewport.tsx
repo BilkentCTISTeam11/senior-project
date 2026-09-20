@@ -17,7 +17,6 @@ function SceneContents() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const validation = useEditorStore((s) => s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
-  const elevationWall = useEditorStore((s) => s.elevationWall);
   const showMeasurements = useEditorStore((s) => s.showMeasurements);
   const { invalidate } = useThree();
   useEffect(() => invalidate(), [scene, selectedId, validation, mode, invalidate]);
@@ -48,11 +47,6 @@ function SceneContents() {
       {scene.items.map((item) => {
         const product = products[item.productId];
         if (!product) return null;
-        // Elevation shows only wall/ceiling items (FR-DSN-25) — floor items are filtered out entirely.
-        if (mode === 'ELEVATION' && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE'))
-          return null;
-        if (mode === 'ELEVATION' && item.anchor === 'WALL' && item.wallIndex !== elevationWall)
-          return null;
         return (
           <PlacedItemMesh
             key={item.id}
@@ -72,7 +66,7 @@ function SceneContents() {
 
 export function Viewport() {
   const mode = useEditorStore((s) => s.cameraMode);
-  const ortho = mode === 'TOP_DOWN' || mode === 'ELEVATION';
+  const ortho = mode === 'TOP_DOWN';
   return (
     <div className="relative size-full">
       <Canvas

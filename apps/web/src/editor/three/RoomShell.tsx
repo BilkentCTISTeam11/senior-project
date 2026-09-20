@@ -72,7 +72,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floor = materialByKey(scene.floor.key);
   const floorMaps = useMemo(() => surfaceMaps(scene.floor.key), [scene.floor.key]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
-  const elevationWall = useEditorStore((s) => s.elevationWall);
   const select = useEditorStore((s) => s.select);
   const { camera } = useThree();
 
@@ -118,13 +117,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ceilingMaterial.depthWrite = ceilingAlpha.current > 0.5;
     }
 
-    if (cameraMode !== 'ELEVATION' && cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
+    if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
       wallVisibility.current = nextWallVisibility(walls, { x: cam.x, z: cam.z }, wallVisibility.current);
     }
     for (const w of walls) {
       let target = base;
-      if (cameraMode === 'ELEVATION') target = w.index === elevationWall ? base : 0;
-      else if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
+      if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
         if (!wallVisibility.current[w.index]) target = 0;
       }
       const current = alphas.current[w.index] ?? base;
