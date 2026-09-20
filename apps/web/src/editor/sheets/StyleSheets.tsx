@@ -5,6 +5,7 @@ import { Chip, ChipRow } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
 import { FLOOR_MATERIALS, LIGHTING_PRESETS, type MaterialDef, WALL_MATERIALS } from '../materials';
 import { selectSelectedItem, useEditorStore } from '../editor.store';
+import { availableVariants } from '../variants';
 import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
 import { DimensionsTab } from './DimensionsTab';
 import { Sheet } from './Sheet';
@@ -263,6 +264,7 @@ export function VariantSheet({ onClose }: { onClose: () => void }) {
   const product = useEditorStore((s) => (item ? s.products[item.productId] : undefined));
   const setVariant = useEditorStore((s) => s.setVariant);
   if (!item || !product) return null;
+  const variants = availableVariants(product);
   const option = (active: boolean) =>
     cn(
       'flex w-full items-center gap-3 rounded-xl bg-white px-3 py-2 text-left text-sm ring-1 transition-shadow',
@@ -271,7 +273,7 @@ export function VariantSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title={t('editor.variant')} onClose={onClose}>
       <p className="mb-3 text-sm text-ink-700">{product.name}</p>
-      {product.variants.length === 0 ? (
+      {variants.length === 0 ? (
         <p className="text-sm text-ink-500">{t('editor.noVariants')}</p>
       ) : (
         <div className="space-y-2">
@@ -282,31 +284,29 @@ export function VariantSheet({ onClose }: { onClose: () => void }) {
           >
             {t('catalog.standard')}
           </button>
-          {product.variants
-            .filter((v) => v.available)
-            .map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setVariant(item.id, v.id)}
-                className={option(item.variantId === v.id)}
-              >
-                {v.type === 'COLOUR' && (
-                  <span
-                    className="size-5 rounded-full border border-ink-300"
-                    style={{ background: v.value }}
-                    aria-hidden
-                  />
-                )}
-                <span className="flex-1">{v.name}</span>
-                {v.priceDelta !== 0 && (
-                  <span className="text-xs text-ink-500">
-                    {v.priceDelta > 0 ? '+' : ''}
-                    {v.priceDelta.toLocaleString('tr-TR')} TL
-                  </span>
-                )}
-              </button>
-            ))}
+          {variants.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => setVariant(item.id, v.id)}
+              className={option(item.variantId === v.id)}
+            >
+              {v.type === 'COLOUR' && (
+                <span
+                  className="size-5 rounded-full border border-ink-300"
+                  style={{ background: v.value }}
+                  aria-hidden
+                />
+              )}
+              <span className="flex-1">{v.name}</span>
+              {v.priceDelta !== 0 && (
+                <span className="text-xs text-ink-500">
+                  {v.priceDelta > 0 ? '+' : ''}
+                  {v.priceDelta.toLocaleString('tr-TR')} TL
+                </span>
+              )}
+            </button>
+          ))}
         </div>
       )}
       <p className="mt-4 text-xs text-ink-500">{t('catalog.variantsNote')}</p>

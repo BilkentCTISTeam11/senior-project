@@ -6,6 +6,7 @@ import { GripVertical, RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react
 import { Box3, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
+import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { loadProxyTexture } from './proxyTexture';
@@ -186,7 +187,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         {(item.anchor === 'WALL' || item.anchor === 'CEILING') && (
           <HeightInput item={item} product={product} />
         )}
-        {product.variants.length > 0 && (
+        {availableVariants(product).length > 0 && (
           <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
             <Palette className="size-4" />
           </ToolbarButton>
