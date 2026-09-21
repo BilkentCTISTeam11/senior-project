@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import {
+  type ExteriorLight,
+  type FixtureLight,
   type OpeningFinish,
   type PlacedItem,
   type RoomDocument,
@@ -7,14 +9,27 @@ import {
 } from '@keyif/scene-schema';
 import {
   floorElevationAt,
+  placedItemRotationY,
+  resolveExterior,
+  snapFootprintToWalls,
   type ProductDims,
   type ValidationResult,
   validateScene,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
+import {
+  type MeasurementKind,
+  type MeasurementPrefs,
+  NO_MEASUREMENTS,
+  parseMeasurementPrefs,
+} from './measure';
+import { clampZoom, PLAN_ZOOM, type ZoomAtLimit, zoomLimitsOf } from './three/zoom';
+
+/** What the viewport is asked to do: re-frame, focus the selection, or one zoom step. */
+export type CameraRequestKind = 'reset' | 'focus' | 'zoomIn' | 'zoomOut';
 
 export type CameraMode =
-  'ORBIT' | 'TOP_DOWN' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
+  'ORBIT' | 'TOP_DOWN' | 'TOP_3D' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
 export type Sheet =
   | null
   | 'catalog'
@@ -55,7 +70,13 @@ interface EditorState {
   past: SceneDocument[];
   future: SceneDocument[];
   /** Incremented to ask the viewport to re-frame the camera (reset view / focus). */
-  cameraRequest: { kind: 'reset' | 'focus'; nonce: number } | null;
+  cameraRequest: { kind: CameraRequestKind; nonce: number } | null;
+  /** Set by the active view (3D camera or 2D plan) so the zoom buttons can disable at the limit. */
+  zoomAtLimit: ZoomAtLimit;
+  /** Zoom of the 2D floor plan (an SVG, so it lives here rather than on a camera); 1 = whole room. */
+  planZoom: number;
+  /** Which cm overlays are on: room walls, product dimensions, spacing (per viewer, remembered in localStorage). */
+  measurements: MeasurementPrefs;
 
   load: (args: {
     designId: string;
@@ -74,7 +95,9 @@ interface EditorState {
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
   setToolbarPosition: (position: { x: number; y: number }) => void;
-  requestCamera: (kind: 'reset' | 'focus') => void;
+  requestCamera: (kind: CameraRequestKind) => void;
+  setZoomAtLimit: (limit: ZoomAtLimit) => void;
+  toggleMeasurement: (kind: MeasurementKind) => void;
   setDragging: (dragging: boolean) => void;
 
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
@@ -83,7 +106,12 @@ interface EditorState {
     options?: { transient?: boolean },
   ) => void;
   addItem: (product: EditorProduct, position?: { x: number; z: number }) => string;
-  moveItem: (id: string, position: { x: number; y: number; z: number }, wallIndex?: number) => void;
+  moveItem: (
+    id: string,
+    position: { x: number; y: number; z: number },
+    wallIndex?: number,
+    options?: { snap?: boolean },
+  ) => void;
   setItemHeight: (id: string, y: number) => void;
   rotateItem: (id: string, deltaRadians: number) => void;
   setRotation: (id: string, radians: number) => void;
@@ -93,14 +121,46 @@ interface EditorState {
   setWall: (key: string, wallIndex?: number) => void;
   /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
-  setLighting: (preset: SceneDocument['lighting']['preset']) => void;
+  setExteriorLight: (patch: Partial<ExteriorLight>, options?: { transient?: boolean }) => void;
+  resetExteriorLight: () => void;
   setFixture: (itemId: string | null) => void;
+  setFixtureLight: (
+    itemId: string,
+    patch: Omit<Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp'>>, 'colorTemp'> & {
+      colorTemp?: number | null;
+    },
+    options?: { transient?: boolean },
+  ) => void;
   undo: () => void;
   redo: () => void;
   markSaved: (version: number) => void;
   setName: (name: string) => void;
   /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
   setRoom: (room: RoomDocument) => void;
+}
+
+const MEASUREMENTS_KEY = 'keyif.editor.measurements';
+
+// A per-viewer convenience: storage can be missing or throw (private mode), the toggles still work.
+function readMeasurementsPref(): MeasurementPrefs {
+  try {
+    return parseMeasurementPrefs(localStorage.getItem(MEASUREMENTS_KEY));
+  } catch {
+    return { ...NO_MEASUREMENTS };
+  }
+}
+
+function writeMeasurementsPref(prefs: MeasurementPrefs): void {
+  try {
+    localStorage.setItem(MEASUREMENTS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* not remembered this time */
+  }
+}
+
+/** Plan zoom plus the matching zoom-button limits. */
+function planZoomState(planZoom: number) {
+  return { planZoom, zoomAtLimit: zoomLimitsOf(planZoom, PLAN_ZOOM) };
 }
 
 function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDims> {
@@ -146,6 +206,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   past: [],
   future: [],
   cameraRequest: null,
+  zoomAtLimit: { in: false, out: false },
+  planZoom: 1,
+  measurements: readMeasurementsPref(),
 
   load: ({ designId, roomId, name, version, room, scene, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
@@ -158,6 +221,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       scene,
       products: map,
       selectedId: null,
+      elevationWall: 0,
       dragging: false,
       dragStartScene: null,
       dirty: false,
@@ -176,7 +240,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       },
     })),
   select: (id) => set({ selectedId: id }),
-  setCameraMode: (mode) => set({ cameraMode: mode }), // FR-DSN-17: selection and scene untouched
+  // FR-DSN-17: selection and scene untouched. Entering the plan starts at its default zoom.
+  setCameraMode: (mode) =>
+    set(mode === 'FLOOR_PLAN' ? { cameraMode: mode, ...planZoomState(1) } : { cameraMode: mode }),
   setElevationWall: (wall) => set({ elevationWall: wall }),
   // FR-DSN-17: entering / leaving the tour never touches the scene or the selection.
   enterWalkthrough: () =>
@@ -186,13 +252,36 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         : { walkthroughReturn: s.cameraMode, cameraMode: 'WALKTHROUGH' },
     ),
   exitWalkthrough: () =>
-    set((s) => (s.cameraMode === 'WALKTHROUGH' ? { cameraMode: s.walkthroughReturn } : s)),
+    set((s) =>
+      s.cameraMode === 'WALKTHROUGH'
+        ? {
+            cameraMode: s.walkthroughReturn,
+            ...(s.walkthroughReturn === 'FLOOR_PLAN' ? planZoomState(s.planZoom) : {}),
+          }
+        : s,
+    ),
   openSheet: (sheet) => set({ sheet }),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
-    set((s) => ({
-      cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 },
-    })),
+    set((s) => {
+      const cameraRequest = { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 };
+      if (s.cameraMode !== 'FLOOR_PLAN') return { cameraRequest }; // the 3D camera handles it
+      if (kind === 'zoomIn')
+        return { cameraRequest, ...planZoomState(clampZoom(s.planZoom, 'in', PLAN_ZOOM)) };
+      if (kind === 'zoomOut')
+        return { cameraRequest, ...planZoomState(clampZoom(s.planZoom, 'out', PLAN_ZOOM)) };
+      if (kind === 'reset') return { cameraRequest, ...planZoomState(1) };
+      return { cameraRequest };
+    }),
+  toggleMeasurement: (kind) => {
+    const next = { ...get().measurements, [kind]: !get().measurements[kind] };
+    writeMeasurementsPref(next);
+    set({ measurements: next });
+  },
+  setZoomAtLimit: (limit) =>
+    set((s) =>
+      s.zoomAtLimit.in === limit.in && s.zoomAtLimit.out === limit.out ? s : { zoomAtLimit: limit },
+    ),
   setDragging: (dragging) => {
     const { scene, dragStartScene, past, room, products } = get();
     if (dragging) {
@@ -232,6 +321,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const { room, scene, products } = get();
     const id = newId();
     if (!room || !scene) return id;
+    // Only products with a 3D model may be placed; the catalog panel already filters, this is the backstop.
+    if (!product.asset?.glbUrl) return id;
     if (!products[product.id]) get().addProducts([product]);
     // Default drop point: room centre, nudged so repeated adds do not stack exactly.
     const xs = room.floorPolygon.map((p) => p[0]);
@@ -263,11 +354,25 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     set({ selectedId: id });
     return id;
   },
-  moveItem: (id, position, wallIndex) =>
+  moveItem: (id, position, wallIndex, options) =>
     get().commit(
       (s) => {
         const item = s.items.find((i) => i.id === id);
         const room = get().room;
+        const product = item && get().products[item.productId];
+        if (item && room && product && item.anchor === 'FLOOR' && options?.snap) {
+          const snapped = snapFootprintToWalls(
+            {
+              cx: position.x,
+              cz: position.z,
+              width: product.width,
+              depth: product.depth,
+              rotationY: placedItemRotationY(item, room.floorPolygon),
+            },
+            room.floorPolygon,
+          );
+          position = { ...position, x: snapped.cx, z: snapped.cz };
+        }
         if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
           position = { ...position, y: floorElevationAt(room, position.x, position.z) };
         }
@@ -316,12 +421,25 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     }));
   },
   removeItem: (id) => {
-    get().commit((s) => ({
-      ...s,
-      items: s.items.filter((i) => i.id !== id && i.parentItemId !== id),
-      lighting:
-        s.lighting.fixtureItemId === id ? { ...s.lighting, fixtureItemId: null } : s.lighting,
-    }));
+    get().commit((s) => {
+      const removed = new Set(
+        s.items.filter((i) => i.id === id || i.parentItemId === id).map((i) => i.id),
+      );
+      removed.add(id);
+      return {
+        ...s,
+        items: s.items.filter((i) => !removed.has(i.id)),
+        lighting: {
+          ...s.lighting,
+          ...(s.lighting.fixtureItemId && removed.has(s.lighting.fixtureItemId)
+            ? { fixtureItemId: null }
+            : {}),
+          ...(s.lighting.fixtures
+            ? { fixtures: s.lighting.fixtures.filter((fixture) => !removed.has(fixture.itemId)) }
+            : {}),
+        },
+      };
+    });
     if (get().selectedId === id) set({ selectedId: null });
   },
   setVariant: (id, variantId) =>
@@ -354,12 +472,133 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         ],
       };
     }),
-  setLighting: (preset) => get().commit((s) => ({ ...s, lighting: { ...s.lighting, preset } })),
+  setExteriorLight: (patch, options) => {
+    const mutate = (scene: SceneDocument): SceneDocument => {
+      const current = scene.lighting.exterior;
+      const legacy = resolveExterior(scene.lighting);
+      const base = current ?? {
+        azimuth: legacy.azimuth,
+        elevation: legacy.elevation,
+        intensity: legacy.intensity,
+      };
+      const next: ExteriorLight = {
+        azimuth:
+          patch.azimuth === undefined || !Number.isFinite(patch.azimuth)
+            ? base.azimuth
+            : Math.max(0, Math.min(360, patch.azimuth)),
+        elevation:
+          patch.elevation === undefined || !Number.isFinite(patch.elevation)
+            ? base.elevation
+            : Math.max(5, Math.min(90, patch.elevation)),
+        intensity:
+          patch.intensity === undefined || !Number.isFinite(patch.intensity)
+            ? base.intensity
+            : Math.max(0, Math.min(3, patch.intensity)),
+        ...(current?.colorTemp === undefined ? {} : { colorTemp: current.colorTemp }),
+      };
+      if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
+        next.colorTemp = Math.round(Math.max(2000, Math.min(6500, patch.colorTemp)));
+      const unchanged =
+        next.azimuth === base.azimuth &&
+        next.elevation === base.elevation &&
+        next.intensity === base.intensity &&
+        next.colorTemp === base.colorTemp;
+      // Omitted exterior settings already mean this implicit default. Leave them omitted so an
+      // untouched legacy document does not become dirty simply by opening the editor.
+      if (unchanged && !current) return scene;
+      if (
+        current &&
+        current.azimuth === next.azimuth &&
+        current.elevation === next.elevation &&
+        current.intensity === next.intensity &&
+        current.colorTemp === next.colorTemp
+      )
+        return scene;
+      return { ...scene, lighting: { ...scene.lighting, exterior: next } };
+    };
+    const transient = options?.transient ?? false;
+    if (transient) {
+      if (!get().dragging) get().setDragging(true);
+      const current = get().scene;
+      if (!current) return;
+      const next = mutate(current);
+      if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      return;
+    }
+    if (get().dragging) {
+      const current = get().scene;
+      if (current) {
+        const next = mutate(current);
+        if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      }
+      get().setDragging(false);
+      return;
+    }
+    get().commit(mutate);
+  },
+  resetExteriorLight: () =>
+    get().commit((scene) => {
+      if (!scene.lighting.exterior) return scene;
+      const { exterior: _exterior, ...lighting } = scene.lighting;
+      return { ...scene, lighting };
+    }),
   setFixture: (itemId) =>
     get().commit((s) => ({
       ...s,
       lighting: { ...s.lighting, fixtureItemId: itemId },
     })),
+  setFixtureLight: (itemId, patch, options) => {
+    const isFixture = () => {
+      const state = get();
+      const item = state.scene?.items.find((candidate) => candidate.id === itemId);
+      return Boolean(item && state.products[item.productId]?.fixtureType !== 'NONE');
+    };
+    if (!isFixture()) return;
+    const mutate = (scene: SceneDocument): SceneDocument => {
+      const fixtures = scene.lighting.fixtures ?? [];
+      const current = fixtures.find((fixture) => fixture.itemId === itemId);
+      const next: FixtureLight = { itemId, on: true, intensity: 1, ...current };
+      if (patch.on !== undefined) next.on = patch.on;
+      if (patch.intensity !== undefined && Number.isFinite(patch.intensity))
+        next.intensity = Math.max(0, Math.min(3, patch.intensity));
+      if (patch.colorTemp === null) delete next.colorTemp;
+      else if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
+        next.colorTemp = Math.round(Math.max(2000, Math.min(6500, patch.colorTemp)));
+      // A slider that is released, then blurred, reports the same value twice: the second is no edit.
+      const unchanged = current
+        ? current.on === next.on &&
+          current.intensity === next.intensity &&
+          current.colorTemp === next.colorTemp
+        : next.on && next.intensity === 1 && next.colorTemp === undefined;
+      if (unchanged) return scene;
+      return {
+        ...scene,
+        lighting: {
+          ...scene.lighting,
+          fixtures: [...fixtures.filter((fixture) => fixture.itemId !== itemId), next],
+        },
+      };
+    };
+    const transient = options?.transient ?? false;
+    if (transient) {
+      if (!get().dragging) get().setDragging(true);
+      const current = get().scene;
+      if (!current) return;
+      const next = mutate(current);
+      set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      return;
+    }
+    if (get().dragging) {
+      const current = get().scene;
+      if (current) {
+        const next = mutate(current);
+        if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      }
+      get().setDragging(false);
+      return;
+    }
+    get().commit(mutate);
+  },
   undo: () => {
     const { past, scene, room, products } = get();
     const prev = past[past.length - 1];
@@ -406,6 +645,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       return {
         room,
         scene,
+        // Shrinking the polygon can remove the wall the elevation view was aimed at.
+        elevationWall: Math.min(s.elevationWall, Math.max(0, room.floorPolygon.length - 1)),
         past: s.past.map(relevel),
         future: s.future.map(relevel),
         dirty: true,

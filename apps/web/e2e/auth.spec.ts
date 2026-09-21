@@ -12,7 +12,8 @@ test.describe('guest first launch and account flows', () => {
 
   test('guest opening My Rooms sees the sign-in gate, not onboarding (FR-ACC-08)', async ({ page }) => {
     await page.goto('/rooms');
-    await expect(page.getByRole('heading', { name: /hesap gerekiyor/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Devam etmek için giriş yap' })).toBeVisible();
+    await expect(page.getByText('Odalarım için hesap gerekiyor')).toBeVisible();
     await page.getByRole('link', { name: 'Göz atmaya devam et' }).click();
     await expect(page).toHaveURL('/');
   });
@@ -91,7 +92,7 @@ test.describe('guest first launch and account flows', () => {
     const card = page.locator('div', { hasText: email }).filter({ has: page.getByRole('button', { name: 'Onayla' }) }).last();
     await card.getByRole('button', { name: 'Onayla' }).click();
     await expect(page.getByText(email)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Onaylandı' }).click();
+    await page.getByRole('button', { name: 'Onaylı' }).click();
     await expect(page.getByText(email)).toBeVisible();
   });
 });

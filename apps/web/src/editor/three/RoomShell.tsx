@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -9,10 +9,17 @@ import {
   type Material,
   type Mesh,
 } from 'three';
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { doorSwingPolygon, extrudeRoom, type MeshData, wallsOf } from '@keyif/scene-engine';
+import { type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
+import {
+  doorSwingPolygon,
+  extrudeRoom,
+  type MeshData,
+  nextWallVisibility,
+  surfaceVisible,
+  wallsOf,
+} from '@keyif/scene-engine';
 import { materialByKey } from '../materials';
-import { resolveOpeningFinish } from '../openings';
+import { resolveOpeningFinish, type ResolvedOpeningFinish } from '../openings';
 import { OpeningMesh } from './OpeningMesh';
 import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
@@ -26,9 +33,161 @@ function toGeometry(m: MeshData): BufferGeometry {
   return g;
 }
 
-/** A wall whose outside faces the camera would hide the interior: fade it out (dot < this threshold). */
-const HIDE_THRESHOLD = -0.12;
 const FADE_SPEED = 10; // per second
+const MATERIAL_TRANSITION_MS = 300;
+
+function SurfaceMaterial({
+  materialKey,
+  wall = false,
+  opacity = 1,
+  fading = false,
+  materialRef,
+}: {
+  materialKey: string;
+  wall?: boolean;
+  opacity?: number;
+  /** A leaving surface: three compiles an opaque material without alpha, so it must start transparent. */
+  fading?: boolean;
+  materialRef?: (material: Material | null) => void;
+}) {
+  const material = materialByKey(materialKey);
+  const maps = surfaceMaps(materialKey);
+  return (
+    <meshStandardMaterial
+      ref={materialRef}
+      map={maps.map}
+      map-repeat={[maps.repeat, maps.repeat]}
+      bumpMap={maps.bumpMap}
+      bumpMap-repeat={[maps.repeat, maps.repeat]}
+      bumpScale={maps.bumpScale}
+      roughness={material.roughness}
+      metalness={material.metalness ?? 0}
+      transparent={wall || fading || opacity < 1}
+      opacity={opacity}
+      depthWrite={opacity >= 1 && !fading}
+      userData={wall ? { base: opacity } : undefined}
+    />
+  );
+}
+
+/** Keeps the previous surface texture alive above the new one until it has faded away. */
+function SurfaceTransitionOverlay({ geometry, materialKey, wall = false }: { geometry: BufferGeometry; materialKey: string; wall?: boolean }) {
+  const previousKey = useRef(materialKey);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const reducedMotion =
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  useLayoutEffect(() => {
+    if (previousKey.current === materialKey) return;
+    setLeaving(reducedMotion ? null : previousKey.current);
+    previousKey.current = materialKey;
+  }, [materialKey, reducedMotion]);
+  return leaving ? (
+    <FadingSurfaceMesh
+      key={leaving}
+      geometry={geometry}
+      materialKey={leaving}
+      wall={wall}
+      onFinished={() => setLeaving(null)}
+    />
+  ) : null;
+}
+
+function FadingSurfaceMesh({ geometry, materialKey, wall, onFinished }: { geometry: BufferGeometry; materialKey: string; wall: boolean; onFinished: () => void }) {
+  const material = useRef<(Material & { userData: { base?: number } }) | null>(null);
+  const startedAt = useRef<number | null>(null);
+  const done = useRef(false);
+  useFrame(() => {
+    if (!material.current || done.current) return;
+    if (startedAt.current === null) startedAt.current = performance.now();
+    const opacity = Math.max(0, 1 - (performance.now() - startedAt.current) / MATERIAL_TRANSITION_MS);
+    // Written directly: the wall fade loop only touches walls whose own alpha is still moving.
+    // (`base` keeps that loop consistent when it does run.)
+    material.current.opacity = opacity;
+    if (wall) material.current.userData.base = opacity;
+    if (opacity === 0) {
+      done.current = true;
+      onFinished();
+    }
+  });
+  return (
+    <mesh geometry={geometry} receiveShadow raycast={() => null} renderOrder={1}>
+      <SurfaceMaterial
+        materialKey={materialKey}
+        wall={wall}
+        fading
+        materialRef={(node) => {
+          material.current = node as (Material & { userData: { base?: number } }) | null;
+        }}
+      />
+    </mesh>
+  );
+}
+
+function OpeningTransition({ opening, finish }: { opening: RoomOpening; finish: ResolvedOpeningFinish }) {
+  const previousFinish = useRef(finish);
+  const [leaving, setLeaving] = useState<ResolvedOpeningFinish | null>(null);
+  const reducedMotion =
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  useLayoutEffect(() => {
+    if (previousFinish.current.style === finish.style && previousFinish.current.colorKey === finish.colorKey) return;
+    setLeaving(reducedMotion ? null : previousFinish.current);
+    previousFinish.current = finish;
+  }, [finish, reducedMotion]);
+  return (
+    <>
+      <OpeningMesh opening={opening} finish={finish} />
+      {leaving && <FadingOpening key={`${leaving.style}-${leaving.colorKey}`} finish={leaving} opening={opening} onFinished={() => setLeaving(null)} />}
+    </>
+  );
+}
+
+function FadingOpening({ opening, finish, onFinished }: { opening: RoomOpening; finish: ResolvedOpeningFinish; onFinished: () => void }) {
+  const group = useRef<Group>(null);
+  const startedAt = useRef<number | null>(null);
+  const done = useRef(false);
+  useFrame(() => {
+    if (!group.current || done.current) return;
+    if (startedAt.current === null) startedAt.current = performance.now();
+    const opacity = Math.max(0, 1 - (performance.now() - startedAt.current) / MATERIAL_TRANSITION_MS);
+    group.current.traverse((object) => {
+      const mesh = object as Mesh;
+      if (!mesh.isMesh) return;
+      mesh.raycast = () => null;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials as (Material & { opacity: number; userData: { base?: number; transitionBase?: number } })[]) {
+        const base = material.userData.transitionBase ?? material.userData.base ?? 1;
+        material.userData.transitionBase = base;
+        material.userData.base = base * opacity;
+        // Applied here as well: the wall fade loop skips a wall whose own alpha has settled.
+        material.opacity = base * opacity;
+      }
+    });
+    if (opacity === 0) {
+      done.current = true;
+      onFinished();
+    }
+  });
+  return (
+    <group ref={group} renderOrder={1}>
+      <OpeningMesh opening={opening} finish={finish} />
+    </group>
+  );
+}
+
+/** Fades a group of wall-body meshes to `alpha` (times each material's own base opacity). */
+function applyAlpha(group: Group, alpha: number): void {
+  group.visible = alpha > 0.02;
+  group.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats as (Material & { opacity: number; userData: { base?: number } })[]) {
+      m.transparent = true;
+      m.opacity = (m.userData.base ?? 1) * alpha;
+      m.depthWrite = alpha > 0.5;
+    }
+  });
+}
 
 /**
  * Floor, walls and openings from the frozen room document (FR-DSN-01).
@@ -40,8 +199,37 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
   const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
   const raisedRiserGeos = useMemo(() => geometry.raisedRisers.map(toGeometry), [geometry]);
+  // Stable per room: a fresh array on every render would rebuild (and leak) an arc geometry per door.
+  const doorArcs = useMemo(
+    () =>
+      new Map(
+        room.openings
+          .filter((o) => o.type === 'DOOR')
+          .map((o) => [o.id, doorSwingPolygon(room.floorPolygon, o)] as const),
+      ),
+    [room],
+  );
   const wallGeos = useMemo(
-    () => geometry.walls.map((w) => ({ index: w.wallIndex, geo: toGeometry(w) })),
+    () =>
+      geometry.walls.map((w) => ({
+        index: w.wallIndex,
+        inner: toGeometry(w),
+        outer: toGeometry(w.outer),
+        cap: toGeometry(w.cap),
+        startCap: toGeometry(w.startCap),
+        endCap: toGeometry(w.endCap),
+      })),
+    [geometry],
+  );
+  const cornerGeos = useMemo(
+    () =>
+      geometry.corners.map((c) => ({
+        vertexIndex: c.vertexIndex,
+        prevWall: c.prevWall,
+        nextWall: c.nextWall,
+        prev: toGeometry(c.prev),
+        next: toGeometry(c.next),
+      })),
     [geometry],
   );
   useEffect(
@@ -49,36 +237,79 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorGeo.dispose();
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
-      wallGeos.forEach(({ geo }) => geo.dispose());
+      wallGeos.forEach(({ inner, outer, cap, startCap, endCap }) => {
+        inner.dispose();
+        outer.dispose();
+        cap.dispose();
+        startCap.dispose();
+        endCap.dispose();
+      });
+      cornerGeos.forEach(({ prev, next }) => {
+        prev.dispose();
+        next.dispose();
+      });
     },
-    [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos],
+    [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos, cornerGeos],
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
-  const floor = materialByKey(scene.floor.key);
-  const floorMaps = useMemo(() => surfaceMaps(scene.floor.key), [scene.floor.key]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
-  const elevationWall = useEditorStore((s) => s.elevationWall);
+  const wallKeyOf = (index: number): string =>
+    scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const select = useEditorStore((s) => s.select);
   const { camera } = useThree();
 
   // One group per wall (wall mesh + its door/window overlays) so they fade together.
   const groups = useRef<(Group | null)[]>([]);
   const alphas = useRef<number[]>([]);
+  // A corner block fades with whichever of its two walls fades, so no stub of a fading wall stays.
+  const cornerGroups = useRef<(Group | null)[]>([]);
+  const cornerAlphas = useRef<number[]>([]);
+  const wallVisibility = useRef<boolean[]>(walls.map(() => true));
+  const floorMesh = useRef<Mesh | null>(null);
+  const raisedTopMeshes = useRef<(Mesh | null)[]>([]);
+  const raisedRiserMeshes = useRef<(Mesh | null)[]>([]);
+  const ceilingMesh = useRef<Mesh | null>(null);
+  const floorVisibility = useRef(true);
+  const ceilingVisibility = useRef(true);
+  const ceilingAlpha = useRef(1);
 
   useFrame((_, delta) => {
     const base = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
     const cam = camera.position;
+    floorVisibility.current = surfaceVisible(cam.y, 0, 'above', floorVisibility.current);
+    if (floorMesh.current) floorMesh.current.visible = floorVisibility.current;
+    raisedTopMeshes.current.forEach((mesh) => {
+      if (mesh) mesh.visible = floorVisibility.current;
+    });
+    raisedRiserMeshes.current.forEach((mesh) => {
+      if (mesh) mesh.visible = floorVisibility.current;
+    });
+
+    ceilingVisibility.current = surfaceVisible(
+      cam.y,
+      room.ceilingHeight,
+      'below',
+      ceilingVisibility.current,
+    );
+    const ceilingTarget = ceilingVisibility.current ? 1 : 0;
+    const ceilingCurrent = ceilingAlpha.current;
+    const ceilingNext = MathUtils.damp(ceilingCurrent, ceilingTarget, FADE_SPEED, delta);
+    ceilingAlpha.current = Math.abs(ceilingNext - ceilingTarget) < 0.005 ? ceilingTarget : ceilingNext;
+    if (ceilingMesh.current) {
+      const ceilingMaterial = ceilingMesh.current.material as Material & { opacity: number };
+      ceilingMesh.current.visible = ceilingAlpha.current > 0.02;
+      ceilingMaterial.transparent = true;
+      ceilingMaterial.opacity = ceilingAlpha.current;
+      ceilingMaterial.depthWrite = ceilingAlpha.current > 0.5;
+    }
+
+    if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
+      wallVisibility.current = nextWallVisibility(walls, { x: cam.x, z: cam.z }, wallVisibility.current);
+    }
     for (const w of walls) {
       let target = base;
-      if (cameraMode === 'ELEVATION') target = w.index === elevationWall ? base : 0;
-      else if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
-        const mx = (w.start[0] + w.end[0]) / 2;
-        const mz = (w.start[1] + w.end[1]) / 2;
-        const dx = cam.x - mx;
-        const dz = cam.z - mz;
-        const len = Math.hypot(dx, dz) || 1;
-        const facing = (dx / len) * w.inwardNormal[0] + (dz / len) * w.inwardNormal[1];
-        if (facing < HIDE_THRESHOLD) target = 0;
+      if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
+        if (!wallVisibility.current[w.index]) target = 0;
       }
       const current = alphas.current[w.index] ?? base;
       const next = MathUtils.damp(current, target, FADE_SPEED, delta);
@@ -88,76 +319,97 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       if (!g) continue;
       const a = alphas.current[w.index]!;
       g.visible = a > 0.02;
-      g.traverse((o) => {
-        const mesh = o as Mesh;
-        if (!mesh.isMesh) return;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats as (Material & { opacity: number; userData: { base?: number } })[]) {
-          const own = m.userData.base ?? 1;
-          m.transparent = true;
-          m.opacity = own * a;
-          m.depthWrite = a > 0.5;
-        }
-      });
+      applyAlpha(g, a);
     }
+    cornerGeos.forEach((corner, k) => {
+      const group = cornerGroups.current[k];
+      if (!group) return;
+      const a = Math.min(alphas.current[corner.prevWall] ?? 1, alphas.current[corner.nextWall] ?? 1);
+      if (cornerAlphas.current[k] === a) return;
+      cornerAlphas.current[k] = a;
+      applyAlpha(group, a);
+    });
   });
 
   return (
     <group>
       <mesh
+        ref={floorMesh}
         geometry={floorGeo}
         receiveShadow
         onPointerDown={(e) => {
           if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
         }}
       >
-        <meshStandardMaterial
-          map={floorMaps.map}
-          map-repeat={[floorMaps.repeat, floorMaps.repeat]}
-          bumpMap={floorMaps.bumpMap}
-          bumpMap-repeat={[floorMaps.repeat, floorMaps.repeat]}
-          bumpScale={floorMaps.bumpScale}
-          roughness={floor.roughness}
-          metalness={floor.metalness ?? 0}
-        />
+        <SurfaceMaterial materialKey={scene.floor.key} />
       </mesh>
+      <SurfaceTransitionOverlay geometry={floorGeo} materialKey={scene.floor.key} />
       {raisedTopGeos.map((geo, index) => (
-        <mesh
-          key={`raised-top-${index}`}
-          geometry={geo}
-          receiveShadow
-          onPointerDown={(e) => {
-            if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
-          }}
-        >
-          <meshStandardMaterial
-            map={floorMaps.map}
-            map-repeat={[floorMaps.repeat, floorMaps.repeat]}
-            bumpMap={floorMaps.bumpMap}
-            bumpMap-repeat={[floorMaps.repeat, floorMaps.repeat]}
-            bumpScale={floorMaps.bumpScale}
-            roughness={floor.roughness}
-            metalness={floor.metalness ?? 0}
-          />
-        </mesh>
+        <group key={`raised-top-${index}`}>
+          <mesh
+            ref={(mesh) => {
+              raisedTopMeshes.current[index] = mesh;
+            }}
+            geometry={geo}
+            receiveShadow
+            onPointerDown={(e) => {
+              if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
+            }}
+          >
+            <SurfaceMaterial materialKey={scene.floor.key} />
+          </mesh>
+          <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
+        </group>
       ))}
       {raisedRiserGeos.map((geo, index) => (
-        <mesh key={`raised-riser-${index}`} geometry={geo} receiveShadow>
+        <mesh
+          key={`raised-riser-${index}`}
+          ref={(mesh) => {
+            raisedRiserMeshes.current[index] = mesh;
+          }}
+          geometry={geo}
+          receiveShadow
+        >
           <meshStandardMaterial color="#c9bfb2" roughness={0.88} side={DoubleSide} />
         </mesh>
       ))}
-      {/* Ceiling only while walking through: from inside, an open top reads as a missing room. */}
-      {cameraMode === 'WALKTHROUGH' && (
-        <mesh geometry={floorGeo} position={[0, room.ceilingHeight, 0]}>
-          <meshStandardMaterial color="#f2eee7" roughness={0.95} side={DoubleSide} />
-        </mesh>
-      )}
-      {wallGeos.map(({ index, geo }) => {
-        const key =
-          scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
-        const mat = materialByKey(key);
-        const maps = surfaceMaps(key);
+      <mesh
+        ref={ceilingMesh}
+        geometry={floorGeo}
+        position={[0, room.ceilingHeight, 0]}
+        raycast={() => null}
+      >
+        <meshStandardMaterial color="#f2eee7" roughness={0.95} side={DoubleSide} transparent />
+      </mesh>
+      {cornerGeos.map(({ vertexIndex, prevWall, nextWall, prev, next }, k) => (
+        <group
+          key={`corner-${vertexIndex}`}
+          ref={(el) => {
+            cornerGroups.current[k] = el;
+          }}
+        >
+          {(
+            [
+              [prev, prevWall],
+              [next, nextWall],
+            ] as const
+          ).map(([geo, wallIndex]) => (
+            <mesh key={wallIndex} geometry={geo} receiveShadow>
+              <meshStandardMaterial
+                color={materialByKey(wallKeyOf(wallIndex)).color}
+                roughness={0.9}
+                transparent
+                userData={{ base: 1 }}
+              />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      {wallGeos.map(({ index, inner, outer, cap, startCap, endCap }) => {
+        const key = wallKeyOf(index);
         const wall = walls[index];
+        // The rest of the wall body — outer face, top, both ends — is one solid colour: the wall's own.
+        const bodyColor = materialByKey(key).color;
         return (
           <group
             key={index}
@@ -165,19 +417,27 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               groups.current[index] = el;
             }}
           >
-            <mesh geometry={geo} receiveShadow>
-              <meshStandardMaterial
-                map={maps.map}
-                map-repeat={[maps.repeat, maps.repeat]}
-                bumpMap={maps.bumpMap}
-                bumpMap-repeat={[maps.repeat, maps.repeat]}
-                bumpScale={maps.bumpScale}
-                roughness={mat.roughness}
-                side={DoubleSide}
-                transparent
-                userData={{ base: 1 }}
-              />
+            <mesh geometry={inner} receiveShadow>
+              <SurfaceMaterial materialKey={key} wall />
             </mesh>
+            <SurfaceTransitionOverlay geometry={inner} materialKey={key} wall />
+            {/*
+              Every wall face is single-sided: a semi-transparent wall then reads as one solid body,
+              never as a hollow box whose inside (the back of the outer face, the underside of the
+              top) shows through. The two end faces sit on the mitre plane shared with the
+              neighbouring wall — hidden inside it — and become the solid end of the wall when the
+              neighbour fades away.
+            */}
+            {[outer, cap, startCap, endCap].map((geo, part) => (
+              <mesh key={part} geometry={geo} receiveShadow>
+                <meshStandardMaterial
+                  color={bodyColor}
+                  roughness={0.9}
+                  transparent
+                  userData={{ base: 1 }}
+                />
+              </mesh>
+            ))}
             {/* Openings drawn as overlays on their wall: door leaf + swing arc on the floor, window as a lighter panel. */}
             {wall &&
               room.openings
@@ -186,7 +446,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   const cx = wall.start[0] + wall.dir[0] * (o.offset + o.width / 2);
                   const cz = wall.start[1] + wall.dir[1] * (o.offset + o.width / 2);
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
-                  const arc = o.type === 'DOOR' ? doorSwingPolygon(room.floorPolygon, o) : null;
+                  const arc = doorArcs.get(o.id) ?? null;
                   return (
                     <group key={o.id}>
                       {/* Local frame: x along the wall, z into the room (see OpeningMesh). */}
@@ -194,7 +454,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                         position={[cx, o.sillHeight + o.height / 2, cz]}
                         rotation={[0, angle, 0]}
                       >
-                        <OpeningMesh opening={o} finish={resolveOpeningFinish(scene, o)} />
+                        <OpeningTransition opening={o} finish={resolveOpeningFinish(scene, o)} />
                       </group>
                       {arc && <ArcOverlay points={arc} />}
                     </group>
@@ -229,6 +489,7 @@ function ArcOverlay({ points }: { points: [number, number][] }) {
     g.computeVertexNormals();
     return g;
   }, [points]);
+  useEffect(() => () => geo.dispose(), [geo]);
   return (
     <mesh geometry={geo}>
       <meshBasicMaterial

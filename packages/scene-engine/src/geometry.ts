@@ -16,7 +16,11 @@ export interface Footprint {
   rotationY: number;
 }
 
-/** WALL rotationY is unused; the wall's inward normal determines its visible angle. */
+/**
+ * A WALL item always faces into the room: its stored `rotationY` is ignored and the wall's inward
+ * normal alone decides the angle, so its front can never be turned toward the wall (a model's front
+ * is +Z, see the asset contract). Other anchors use their own rotation.
+ */
 export function placedItemRotationY(
   item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex'>,
   polygon: readonly Vec2[],

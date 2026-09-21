@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
+import { DEFAULT_EXTERIOR } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 
@@ -62,8 +63,41 @@ const wallProduct: EditorProduct = {
   available: true,
   vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' },
   variants: [],
-  asset: null,
+  asset: { id: 'asset-wall', version: 1, tier: 'TIER_1', glbUrl: 'https://example.test/wall.glb' },
   assetVersions: [],
+};
+
+const floorProduct: EditorProduct = {
+  ...wallProduct,
+  id: 'floor-product',
+  anchorType: 'FLOOR',
+  width: 1,
+  depth: 1,
+};
+
+const fixtureProduct: EditorProduct = {
+  ...wallProduct,
+  id: 'fixture-product',
+  name: 'Chandelier',
+  anchorType: 'CEILING',
+  fixtureType: 'CHANDELIER',
+};
+
+const fixtureScene: SceneDocument = {
+  ...scene,
+  items: [
+    ...scene.items,
+    {
+      id: 'lamp',
+      productId: 'fixture-product',
+      variantId: null,
+      assetVersion: 1,
+      position: { x: 2, y: 2, z: 1.5 },
+      rotationY: 0,
+      anchor: 'CEILING',
+      origin: 'MANUAL',
+    },
+  ],
 };
 
 describe('item rotation', () => {
@@ -91,6 +125,19 @@ describe('item rotation', () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().scene?.items[1]?.rotationY).toBeCloseTo((10 * Math.PI) / 180);
   });
+
+  it('cannot turn a wall item at all: its front always faces the room', () => {
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
+    const store = useEditorStore.getState();
+    store.rotateItem('wall', Math.PI / 12);
+    store.setRotation('wall', Math.PI);
+    expect(useEditorStore.getState().scene?.items[0]?.rotationY).toBe(0);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    // Floor items still turn.
+    store.rotateItem('floor', Math.PI / 12);
+    expect(useEditorStore.getState().past).toHaveLength(1);
+  });
 });
 
 describe('selection toolbar position', () => {
@@ -112,6 +159,17 @@ describe('selection toolbar position', () => {
     expect(useEditorStore.getState().toolbarPosition).toEqual({ x: 260, y: 180 });
     expect(useEditorStore.getState().scene).toBe(scene);
     expect(useEditorStore.getState().dirty).toBe(false);
+  });
+});
+
+describe('camera modes', () => {
+  it('enters the 3D top view without changing selection or scene', () => {
+    useEditorStore.setState({ scene, room, selectedId: 'floor', cameraMode: 'ORBIT' });
+    useEditorStore.getState().setCameraMode('TOP_3D');
+    const state = useEditorStore.getState();
+    expect(state.cameraMode).toBe('TOP_3D');
+    expect(state.selectedId).toBe('floor');
+    expect(state.scene).toBe(scene);
   });
 });
 
@@ -211,6 +269,185 @@ describe('drag history and height bounds', () => {
   });
 });
 
+describe('floor drag snapping', () => {
+  const reset = (items = scene.items) =>
+    useEditorStore.setState({
+      scene: { ...scene, items },
+      room,
+      products: { 'floor-product': floorProduct, 'wall-product': wallProduct },
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+    });
+
+  it('snaps a floor item when requested, retaining the floor elevation', () => {
+    reset();
+    useEditorStore.getState().moveItem('floor', { x: 2, y: 9, z: 0.58 }, undefined, { snap: true });
+    expect(useEditorStore.getState().scene?.items[1]?.position).toMatchObject({
+      x: 2,
+      y: 0,
+      z: 0.5005,
+    });
+  });
+
+  it('keeps default and explicitly disabled moves exact', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.moveItem('floor', { x: 2, y: 0, z: 0.58 });
+    expect(useEditorStore.getState().scene?.items[1]?.position.z).toBe(0.58);
+    store.moveItem('floor', { x: 2, y: 0, z: 0.59 }, undefined, { snap: false });
+    expect(useEditorStore.getState().scene?.items[1]?.position.z).toBe(0.59);
+  });
+
+  it('does not snap wall or surface items', () => {
+    const surface = { ...scene.items[1]!, id: 'surface', anchor: 'SURFACE' as const };
+    reset([scene.items[0]!, surface]);
+    const store = useEditorStore.getState();
+    store.moveItem('wall', { x: 2, y: 1.4, z: 0.58 }, 0, { snap: true });
+    store.moveItem('surface', { x: 2, y: 4, z: 0.58 }, undefined, { snap: true });
+    expect(useEditorStore.getState().scene?.items[0]?.position.z).toBe(0.58);
+    expect(useEditorStore.getState().scene?.items[1]?.position).toMatchObject({ y: 0, z: 0.58 });
+  });
+});
+
+describe('fixture light controls', () => {
+  const reset = (sceneToLoad = fixtureScene) =>
+    useEditorStore.setState({
+      scene: sceneToLoad,
+      room,
+      products: { 'fixture-product': fixtureProduct, 'wall-product': wallProduct },
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+    });
+
+  it('creates, merges and clamps fixture entries while ignoring non-fixtures', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { intensity: 5, colorTemp: 1000 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toEqual([
+      { itemId: 'lamp', on: true, intensity: 3, colorTemp: 2000 },
+    ]);
+    store.setFixtureLight('lamp', { on: false });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toMatchObject({
+      on: false,
+      intensity: 3,
+    });
+    store.setFixtureLight('lamp', { colorTemp: null });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.colorTemp).toBeUndefined();
+    store.setFixtureLight('wall', { on: false });
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toHaveLength(1);
+  });
+
+  it('turns a slider drag into one undo entry from its pre-drag scene', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { intensity: 0.5 }, { transient: true });
+    store.setFixtureLight('lamp', { intensity: 1.5 }, { transient: true });
+    store.setFixtureLight('lamp', { intensity: 1.5 });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.intensity).toBe(1.5);
+    store.undo();
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toBeUndefined();
+  });
+
+  it('does not record a second, identical edit when the slider is released and then blurred', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { intensity: 1.5 }, { transient: true });
+    store.setFixtureLight('lamp', { intensity: 1.5 }); // pointer up
+    const afterRelease = useEditorStore.getState();
+    store.setFixtureLight('lamp', { intensity: 1.5 }); // blur reports the same value again
+    const afterBlur = useEditorStore.getState();
+    expect(afterBlur.past).toHaveLength(1);
+    expect(afterBlur.scene).toBe(afterRelease.scene);
+    // A no-op patch on a lamp with no entry yet is not an edit either.
+    reset();
+    useEditorStore.getState().setFixtureLight('lamp', { intensity: 1 });
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+
+  it('makes toggles undoable and restores removed fixture entries', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { on: false });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    store.undo();
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toBeUndefined();
+
+    store.setFixtureLight('lamp', { on: false });
+    store.removeItem('lamp');
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toEqual([]);
+    store.undo();
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toMatchObject({
+      itemId: 'lamp',
+      on: false,
+    });
+  });
+
+  it('loads legacy scenes without creating a fixtures array or dirty state', () => {
+    reset();
+    useEditorStore.getState().load({
+      designId: 'legacy',
+      roomId: 'room',
+      name: 'Legacy',
+      version: 1,
+      room,
+      scene: fixtureScene,
+      products: [fixtureProduct],
+    });
+    expect(useEditorStore.getState().scene?.lighting.fixtures).toBeUndefined();
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+});
+
+describe('exterior light controls', () => {
+  const reset = (sceneToLoad = scene) =>
+    useEditorStore.setState({
+      scene: sceneToLoad,
+      room,
+      products: {},
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+    });
+
+  it('turns a transient sun drag into one undo entry and clamps values', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setExteriorLight({ azimuth: -10, elevation: 1, intensity: 4 }, { transient: true });
+    store.setExteriorLight({ azimuth: 135, elevation: 35, intensity: 1.5 }, { transient: true });
+    store.setExteriorLight({ azimuth: 135, elevation: 35, intensity: 1.5 });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    expect(useEditorStore.getState().scene?.lighting.exterior).toMatchObject({
+      azimuth: 135,
+      elevation: 35,
+      intensity: 1.5,
+    });
+    store.undo();
+    expect(useEditorStore.getState().scene?.lighting.exterior).toBeUndefined();
+  });
+
+  it('does not dirty an untouched legacy scene and reset removes the exterior key', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setExteriorLight(DEFAULT_EXTERIOR);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    store.setExteriorLight({ azimuth: 120, colorTemp: 2700 });
+    expect(useEditorStore.getState().scene?.lighting.exterior).toBeDefined();
+    store.resetExteriorLight();
+    expect(useEditorStore.getState().scene?.lighting.exterior).toBeUndefined();
+  });
+});
+
 describe('raised floor levels', () => {
   const raisedRoom: RoomDocument = {
     ...room,
@@ -273,5 +510,153 @@ describe('raised floor levels', () => {
       1.4, 0, 0,
     ]);
     expect(useEditorStore.getState().past).toHaveLength(0);
+  });
+});
+
+describe('adding products', () => {
+  it('places a product that has a 3D model', () => {
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
+    const before = useEditorStore.getState().scene!.items.length;
+    useEditorStore.getState().addItem(wallProduct);
+    expect(useEditorStore.getState().scene!.items).toHaveLength(before + 1);
+  });
+
+  it('refuses a product without a 3D model and leaves the scene untouched', () => {
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
+    const before = useEditorStore.getState().scene!.items.length;
+    useEditorStore.getState().addItem({ ...wallProduct, asset: null });
+    useEditorStore.getState().addItem({
+      ...wallProduct,
+      asset: { id: 'asset-empty', version: 1, tier: 'TIER_1', glbUrl: null },
+    });
+    const state = useEditorStore.getState();
+    expect(state.scene!.items).toHaveLength(before);
+    expect(state.past).toHaveLength(0);
+    expect(state.dirty).toBe(false);
+  });
+});
+
+describe('plan zoom', () => {
+  const reset = () =>
+    useEditorStore.setState({
+      cameraMode: 'FLOOR_PLAN',
+      planZoom: 1,
+      zoomAtLimit: { in: false, out: false },
+      cameraRequest: null,
+    });
+
+  it('zooms the plan in and out and stops at the bounds, flagging the limit', () => {
+    reset();
+    const store = () => useEditorStore.getState();
+    for (let i = 0; i < 40; i++) store().requestCamera('zoomIn');
+    expect(store().planZoom).toBe(3);
+    expect(store().zoomAtLimit).toEqual({ in: true, out: false });
+    for (let i = 0; i < 80; i++) store().requestCamera('zoomOut');
+    expect(store().planZoom).toBe(0.5);
+    expect(store().zoomAtLimit).toEqual({ in: false, out: true });
+  });
+
+  it('a reset request and re-entering the plan both return to the default zoom', () => {
+    reset();
+    useEditorStore.getState().requestCamera('zoomIn');
+    expect(useEditorStore.getState().planZoom).toBeGreaterThan(1);
+    useEditorStore.getState().requestCamera('reset');
+    expect(useEditorStore.getState().planZoom).toBe(1);
+
+    useEditorStore.getState().requestCamera('zoomIn');
+    useEditorStore.getState().setCameraMode('ORBIT');
+    useEditorStore.getState().setCameraMode('FLOOR_PLAN');
+    expect(useEditorStore.getState().planZoom).toBe(1);
+    expect(useEditorStore.getState().zoomAtLimit).toEqual({ in: false, out: false });
+  });
+
+  it('leaves the plan zoom alone when a 3D view handles the request', () => {
+    reset();
+    useEditorStore.getState().setCameraMode('ORBIT');
+    useEditorStore.getState().requestCamera('zoomIn');
+    expect(useEditorStore.getState().planZoom).toBe(1);
+    expect(useEditorStore.getState().cameraRequest?.kind).toBe('zoomIn');
+  });
+});
+
+describe('removing an item that carries others', () => {
+  it('prunes the lamp overrides of the children it removes with it', () => {
+    const parent = { ...fixtureScene.items[0]!, id: 'parent' };
+    const child = { ...fixtureScene.items[0]!, id: 'child', parentItemId: 'parent' };
+    useEditorStore.setState({
+      scene: {
+        ...fixtureScene,
+        items: [parent, child],
+        lighting: {
+          ...fixtureScene.lighting,
+          fixtureItemId: 'child',
+          fixtures: [
+            { itemId: 'parent', on: true, intensity: 1 },
+            { itemId: 'child', on: false, intensity: 2 },
+          ],
+        },
+      },
+      room,
+      products: { 'fixture-product': fixtureProduct, 'wall-product': wallProduct },
+      past: [],
+      future: [],
+    });
+    useEditorStore.getState().removeItem('parent');
+    const next = useEditorStore.getState().scene!;
+    expect(next.items).toHaveLength(0);
+    expect(next.lighting.fixtures).toEqual([]);
+    expect(next.lighting.fixtureItemId).toBeNull();
+  });
+});
+
+describe('measurement choices', () => {
+  it('switches room, product dimensions and product spacing independently', () => {
+    useEditorStore.setState({ measurements: { room: false, dimensions: false, spacing: false } });
+    const store = useEditorStore.getState();
+    store.toggleMeasurement('dimensions');
+    expect(useEditorStore.getState().measurements).toEqual({
+      room: false,
+      dimensions: true,
+      spacing: false,
+    });
+    store.toggleMeasurement('room');
+    store.toggleMeasurement('spacing');
+    expect(useEditorStore.getState().measurements).toEqual({
+      room: true,
+      dimensions: true,
+      spacing: true,
+    });
+    store.toggleMeasurement('dimensions');
+    expect(useEditorStore.getState().measurements).toEqual({
+      room: true,
+      dimensions: false,
+      spacing: true,
+    });
+  });
+});
+
+describe('elevation wall bookkeeping', () => {
+  it('starts at the first wall on load and is clamped when the room loses walls', () => {
+    useEditorStore.setState({ elevationWall: 3 });
+    useEditorStore.getState().load({
+      designId: 'd',
+      roomId: 'r',
+      name: 'n',
+      version: 1,
+      room,
+      scene: fixtureScene,
+      products: [fixtureProduct, wallProduct],
+    });
+    expect(useEditorStore.getState().elevationWall).toBe(0);
+    useEditorStore.getState().setElevationWall(3);
+    useEditorStore.getState().setRoom({
+      ...room,
+      floorPolygon: [
+        [0, 0],
+        [4, 0],
+        [4, 3],
+      ],
+    });
+    expect(useEditorStore.getState().elevationWall).toBe(2);
   });
 });

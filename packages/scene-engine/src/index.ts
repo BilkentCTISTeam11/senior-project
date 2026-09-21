@@ -1,4 +1,5 @@
 export * from './polygon';
+export * from './offset';
 export * from './geometry';
 export * from './raisedAreas';
 export * from './extrude';
@@ -6,3 +7,7 @@ export * from './validation';
 export * from './walkway';
 export * from './cost';
 export * from './walkthrough';
+export * from './visibility';
+export * from './lighting';
+export * from './snap';
+export * from './elevation';

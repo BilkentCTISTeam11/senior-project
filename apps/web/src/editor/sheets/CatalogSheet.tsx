@@ -1,4 +1,3 @@
-import { Box } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice, type ProductCard, useProducts } from '../../catalog/catalog.api';
@@ -22,12 +21,11 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
   const { t } = useTranslation();
   const [q, setQ] = useState('');
   const [category, setCategory] = useState<string | undefined>(fixedCategory);
-  const [only3d, setOnly3d] = useState(true);
   const categories = useCategoryTree();
   const products = useProducts({
     q: q || undefined,
     category,
-    has3d: only3d || undefined,
+    has3d: true, // only products with a 3D model can be placed in the editor
     pageSize: 40,
   });
   const addItem = useEditorStore((s) => s.addItem);
@@ -36,13 +34,17 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
   const atLimit = limit !== null && itemCount >= limit;
   const [adding, setAdding] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const add = async (card: ProductCard) => {
     if (atLimit) return;
     setAdding(card.id);
+    setNotice(null);
     try {
       const [full] = await fetchProductsBatch([card.id]);
-      if (full) {
+      if (full && !full.asset?.glbUrl) {
+        setNotice(t('editor.no3dModel'));
+      } else if (full) {
         addItem(full);
         onClose();
       }
@@ -78,9 +80,6 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
             {c.name}
           </Chip>
         ))}
-        <Chip active={only3d} onClick={() => setOnly3d((v) => !v)}>
-          <Box className="mr-1 size-3.5" aria-hidden /> {t('editor.only3d')}
-        </Chip>
       </ChipRow>
       <p className="mb-3 text-xs text-ink-500">
         {limit === null
@@ -88,6 +87,11 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
           : t('editor.placementsOf', { count: itemCount, limit })}
         {atLimit && <span className="ml-1 text-warning-600">{t('editor.placementLimit')}</span>}
       </p>
+      {notice && (
+        <p role="status" className="mb-3 text-xs text-warning-600">
+          {notice}
+        </p>
+      )}
       {products.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {products.data?.items.map((p) => (

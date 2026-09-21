@@ -1,4 +1,4 @@
-import { AlignJustify, ArrowRight, Paintbrush, Redo2, Save, Undo2 } from 'lucide-react';
+import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
@@ -7,11 +7,12 @@ import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
 import { Chip } from '../components/ui/Chip';
 import { cn } from '../lib/cn';
+import { CameraMenu, ResetViewButton } from './chrome/CameraMenu';
 import { EditorMenu } from './chrome/EditorMenu';
 import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
 import { ToolRail } from './chrome/ToolRail';
-import { ViewToggles } from './chrome/ViewToggles';
-import { WalkthroughButton, WalkthroughExit } from './chrome/Walkthrough';
+import { WalkthroughExit } from './chrome/Walkthrough';
+import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { issueText } from './issues';
@@ -28,7 +29,7 @@ const DECOR_CATEGORY = 'dekorasyon';
  * Screens 10–13 — Design editor [FR-DSN-01…04, 10, 11, 15…18, 20, 22, 23, 25, 26 · FR-MOB-05].
  * Full-bleed viewport with floating chrome (Figma "Web Screens", IKEA-Kreativ style):
  * top-left menu + save · top-right running total + summary · right tool rail with panels ·
- * bottom-left view toggles · bottom-centre "Odayı özelleştir" · bottom-right undo/redo.
+ * bottom-left Kamera menu (views and the tour) · reset view · bottom-right undo/redo.
  */
 export function EditorPage() {
   const { t } = useTranslation();
@@ -108,10 +109,20 @@ export function EditorPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useEditorStore.getState();
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      // Typing and menu navigation own their keys: no shortcut (Delete, R, Ctrl+Z…) fires from there.
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.closest('[role="menu"], select, textarea, [contenteditable="true"]')
+      )
+        return;
       if (s.cameraMode === 'WALKTHROUGH') {
         // Read-only tour: only Esc, and only when the pointer is not locked (the browser eats it then).
-        if (e.key === 'Escape' && !document.pointerLockElement) s.exitWalkthrough();
+        // The cost summary is the one panel that can be open over the tour; it takes the first Escape.
+        if (e.key === 'Escape' && !document.pointerLockElement) {
+          if (s.sheet === 'cost') s.openSheet(null);
+          else s.exitWalkthrough();
+        }
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -129,7 +140,9 @@ export function EditorPage() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void doSave();
-      } else if (e.key === 'Escape' && s.sheet) {
+      } else if (e.key === 'Escape' && s.sheet && !document.querySelector('[role="menu"]')) {
+        // An open menu takes the Escape itself; the panel behind it stays.
+
         s.openSheet(null);
       }
     };
@@ -180,7 +193,7 @@ export function EditorPage() {
         </FloatPill>
         <span
           id="editor-save-status"
-          className="hidden text-xs text-ink-500 md:inline"
+          className="hidden text-xs text-ink-700 md:inline"
           aria-live="polite"
         >
           {status}
@@ -201,7 +214,6 @@ export function EditorPage() {
           data-testid="running-total"
           aria-label={t('editor.grandTotal')}
         >
-          <AlignJustify className="size-4 text-ink-500" aria-hidden />
           {cost ? formatPrice(cost.total, cost.currency) : '—'}
         </button>
         <button
@@ -256,7 +268,11 @@ export function EditorPage() {
               <Chip
                 key={i}
                 active={store.elevationWall === i}
-                onClick={() => store.setElevationWall(i)}
+                onClick={() => {
+                  // Choosing the wall the camera is already aimed at brings it back to that view.
+                  if (store.elevationWall === i) store.requestCamera('reset');
+                  else store.setElevationWall(i);
+                }}
               >
                 {t('editor.wallN', { n: i + 1 })}
               </Chip>
@@ -283,24 +299,21 @@ export function EditorPage() {
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
       {walking ? (
-        <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex justify-center md:bottom-8">
-          <WalkthroughExit />
-        </div>
-      ) : (
-        <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8">
-          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-            <ViewToggles />
-            <WalkthroughButton />
+        <>
+          <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex justify-center md:bottom-8">
+            <WalkthroughExit />
           </div>
-          <FloatPill
-            tone="dark"
-            onClick={() => store.openSheet('room')}
-            aria-label={t('editor.customizeRoom')}
-            className="pointer-events-auto h-12 md:h-14 md:pl-[22px] md:pr-6"
-          >
-            <Paintbrush className="size-4" aria-hidden />
-            <span className="hidden sm:inline">{t('editor.customizeRoom')}</span>
-          </FloatPill>
+          <WalkthroughControls />
+        </>
+      ) : (
+        <div
+          data-testid="editor-bottom-row"
+          className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8"
+        >
+          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
+            <CameraMenu />
+            <ResetViewButton />
+          </div>
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
             <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
               <Undo2 className="size-5" aria-hidden />

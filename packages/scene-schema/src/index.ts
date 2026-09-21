@@ -162,6 +162,31 @@ export type WallFinish = z.infer<typeof WallFinishSchema>;
 export const LightingPresetSchema = z.enum(['DAYLIGHT', 'WARM_EVENING', 'COOL_WHITE', 'DIM']);
 export type LightingPreset = z.infer<typeof LightingPresetSchema>;
 
+/** Optional per-fixture overrides. Omission preserves the exact legacy scene payload. */
+export const FixtureLightSchema = z.object({
+  itemId: z.string().min(1),
+  on: z.boolean().default(true),
+  intensity: z.number().finite().min(0).max(3).default(1),
+  colorTemp: z.number().int().min(2000).max(6500).optional(),
+});
+export type FixtureLight = z.infer<typeof FixtureLightSchema>;
+
+/**
+ * User-controlled exterior sun. Plan coordinates are x right / z down.
+ * Azimuth is where the light comes FROM, as a compass angle viewed from above:
+ * 0° = toward −z (top of the plan), 90° = +x (right), 180° = +z, 270° = −x.
+ * Elevation is the angle above the horizon; 90° is straight overhead. Intensity
+ * 1 is the legacy DAYLIGHT sun (1.6 in renderer units). An absent colour
+ * temperature means the daylight white #fff6e6.
+ */
+export const ExteriorLightSchema = z.object({
+  azimuth: z.number().finite().min(0).max(360),
+  elevation: z.number().finite().min(5).max(90),
+  intensity: z.number().finite().min(0).max(3).default(1),
+  colorTemp: z.number().int().min(2000).max(6500).optional(),
+});
+export type ExteriorLight = z.infer<typeof ExteriorLightSchema>;
+
 /** Door leaf shapes and window frame layouts the editor can render (curated, like materials). */
 export const OpeningStyleSchema = z.enum([
   'FLAT',
@@ -198,6 +223,10 @@ export const SceneDocumentSchema = z.object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
       /** Placed item id of the fixture product driving the scene light, if any (FR-DSN-08). */
       fixtureItemId: z.string().min(1).nullable().default(null),
+      /** Optional overrides; absent legacy documents keep every fixture on without a write-back. */
+      fixtures: z.array(FixtureLightSchema).optional(),
+      /** Optional user-controlled sun; absence preserves legacy preset payloads without a write-back. */
+      exterior: ExteriorLightSchema.optional(),
     })
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });

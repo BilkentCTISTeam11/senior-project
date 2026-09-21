@@ -1,74 +1,45 @@
-import { Check, ChevronLeft, Menu, RotateCcw } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { ChevronLeft, Menu } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { cn } from '../../lib/cn';
-import { type CameraMode, useEditorStore } from '../editor.store';
+import { useEditorStore } from '../editor.store';
 import { Fab, FLOAT_SHADOW } from './Fab';
 
 const itemClass =
-  'flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm text-ink-950 hover:bg-ink-100';
-
-function Item({
-  onClick,
-  icon,
-  checked,
-  children,
-}: {
-  onClick: () => void;
-  icon?: ReactNode;
-  checked?: boolean;
-  children: ReactNode;
-}) {
-  const radio = checked !== undefined;
-  return (
-    <button
-      type="button"
-      role={radio ? 'menuitemradio' : 'menuitem'}
-      aria-checked={radio ? checked : undefined}
-      onClick={onClick}
-      className={itemClass}
-    >
-      {icon ?? (radio ? <span className="size-4" aria-hidden /> : null)}
-      <span className="flex-1">{children}</span>
-      {checked && <Check className="size-4 text-emerald-600" aria-hidden />}
-    </button>
-  );
-}
+  'flex h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm text-ink-950 hover:bg-ink-100 md:h-10';
 
 /**
- * Figma editor "TopLeft / IconButton": hamburger with the design name, the way back to My Rooms and
- * the secondary camera views (dollhouse, elevation) that have no dedicated toggle on the bottom-left.
+ * Figma editor "TopLeft / IconButton": hamburger with the design name and the way back to My Rooms.
+ * The camera actions (reset view, dollhouse, elevation) moved to the bottom-left Kamera menu.
+ *
+ * It holds a text field, so it is a disclosure (button + `aria-expanded` + a plain group), not an
+ * ARIA menu: everything in it stays in the Tab order and Escape returns focus to the button.
  */
 export function EditorMenu() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const name = useEditorStore((s) => s.name);
   const setName = useEditorStore((s) => s.setName);
-  const mode = useEditorStore((s) => s.cameraMode);
-  const setCameraMode = useEditorStore((s) => s.setCameraMode);
-  const requestCamera = useEditorStore((s) => s.requestCamera);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      trigger.current?.focus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const pick = (m: CameraMode) => {
-    setCameraMode(m);
-    setOpen(false);
-  };
-
   return (
     <div className="relative">
       <Fab
+        ref={trigger}
         size="sm"
         label={t('editor.menu')}
-        aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
@@ -78,44 +49,25 @@ export function EditorMenu() {
         <>
           <div className="fixed inset-0 z-10" aria-hidden onClick={() => setOpen(false)} />
           <div
-            role="menu"
+            role="group"
             aria-label={t('editor.menu')}
             className={cn(
               'absolute left-0 top-[52px] z-20 w-72 rounded-2xl bg-ink-50 p-2 md:top-14',
               FLOAT_SHADOW,
             )}
           >
-            <label className="block px-3 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-500">
+            <label className="block px-3 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-700">
               {t('editor.designName')}
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="mb-2 mt-1.5 h-10 w-full rounded-lg border border-ink-200 bg-white px-3 text-sm font-medium normal-case tracking-normal text-ink-950 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                className="mb-2 mt-1.5 h-10 w-full rounded-lg border border-ink-500 bg-white px-3 text-sm font-medium normal-case tracking-normal text-ink-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600"
               />
             </label>
-            <Link to="/rooms" role="menuitem" className={itemClass}>
+            <Link to="/rooms" className={itemClass}>
               <ChevronLeft className="size-4 text-ink-500" aria-hidden />
               {t('editor.backToRooms')}
             </Link>
-            <div className="my-1.5 border-t border-ink-200" role="separator" />
-            <p className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-500">
-              {t('editor.viewSection')}
-            </p>
-            <Item
-              icon={<RotateCcw className="size-4 text-ink-500" aria-hidden />}
-              onClick={() => {
-                requestCamera('reset');
-                setOpen(false);
-              }}
-            >
-              {t('editor.resetView')}
-            </Item>
-            <Item checked={mode === 'DOLLHOUSE'} onClick={() => pick('DOLLHOUSE')}>
-              {t('editor.modes.dollhouse')}
-            </Item>
-            <Item checked={mode === 'ELEVATION'} onClick={() => pick('ELEVATION')}>
-              {t('editor.modes.elevation')}
-            </Item>
           </div>
         </>
       )}

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/cn';
 import { FLOAT_SHADOW } from '../chrome/Fab';
@@ -19,11 +19,22 @@ interface Props {
  */
 export function Sheet({ title, onClose, children, tabs }: Props) {
   const { t } = useTranslation();
+  const dialog = useRef<HTMLDivElement>(null);
+  // Focus moves into the panel when it opens and back to whatever opened it when it closes.
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    dialog.current?.focus();
+    return () => {
+      if (opener && opener !== document.body && opener.isConnected) opener.focus();
+    };
+  }, []);
   return (
     <div
+      ref={dialog}
+      tabIndex={-1}
       role="dialog"
       aria-label={title}
-      className="absolute inset-0 z-20 flex items-end md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]"
+      className="absolute inset-0 z-20 flex items-end outline-none md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]"
     >
       <button
         type="button"

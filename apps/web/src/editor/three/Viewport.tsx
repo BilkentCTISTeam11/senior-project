@@ -1,12 +1,15 @@
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { LIGHTING_PRESETS } from '../materials';
+import { SCENE_BACKGROUND } from '@keyif/scene-engine';
 import { useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
+import { RoomMeasurements } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
+import { Lights } from './Lights';
+import { SunHandle } from './SunHandle';
 
 function SceneContents() {
   const room = useEditorStore((s) => s.room);
@@ -15,16 +18,12 @@ function SceneContents() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const validation = useEditorStore((s) => s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
-  const elevationWall = useEditorStore((s) => s.elevationWall);
+  const sheet = useEditorStore((s) => s.sheet);
+  const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
   const { invalidate } = useThree();
   useEffect(() => invalidate(), [scene, selectedId, validation, mode, invalidate]);
 
   if (!room || !scene) return null;
-  const preset =
-    LIGHTING_PRESETS.find((p) => p.key === scene.lighting.preset) ?? LIGHTING_PRESETS[0]!;
-  const fixture = scene.lighting.fixtureItemId
-    ? scene.items.find((i) => i.id === scene.lighting.fixtureItemId)
-    : null;
   const blocked = new Set(
     validation?.issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => i.itemIds) ?? [],
   );
@@ -32,46 +31,28 @@ function SceneContents() {
     validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
   );
   const editable = mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH';
+  const fixtureOverrides = new Map(
+    scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
+  );
 
   return (
     <>
-      <color attach="background" args={[preset.background]} />
-      <ambientLight intensity={preset.ambient} />
-      {/* Sky/ground fill so walls that face away from the sun still read their colour and texture. */}
-      <hemisphereLight args={[preset.sunColor, '#b8a892', preset.ambient * 0.9]} />
-      <directionalLight
-        position={[6, 9, 4]}
-        intensity={preset.sun}
-        color={preset.sunColor}
-        castShadow
-        shadow-mapSize={[1024, 1024]}
-      />
-      {fixture && (
-        <pointLight
-          position={[fixture.position.x, fixture.position.y + 0.1, fixture.position.z]}
-          intensity={preset.fixtureIntensity}
-          color={preset.fixtureColor}
-          distance={8}
-          decay={2}
-          castShadow
-        />
-      )}
+      <color attach="background" args={[SCENE_BACKGROUND]} />
+      <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={room} />
       ) : (
         <CameraRig room={room} mode={mode} />
       )}
       <RoomShell room={room} scene={scene} />
-      {/* Reference grid around the room; sunk 4 cm so it never bleeds through the floor (no z-fighting). */}
-      <gridHelper args={[40, 40, '#b8afa4', '#d9d2c8']} position={[0, -0.04, 0]} />
+      {sheet === 'lighting' &&
+        (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
+          <SunHandle room={room} scene={scene} />
+        )}
+      {showRoomMeasurements && mode !== 'WALKTHROUGH' && <RoomMeasurements room={room} />}
       {scene.items.map((item) => {
         const product = products[item.productId];
         if (!product) return null;
-        // Elevation shows only wall/ceiling items (FR-DSN-25) — floor items are filtered out entirely.
-        if (mode === 'ELEVATION' && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE'))
-          return null;
-        if (mode === 'ELEVATION' && item.anchor === 'WALL' && item.wallIndex !== elevationWall)
-          return null;
         return (
           <PlacedItemMesh
             key={item.id}
@@ -81,6 +62,9 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
+            emitsLight={
+              product.fixtureType !== 'NONE' && fixtureOverrides.get(item.id)?.on !== false
+            }
           />
         );
       })}
@@ -90,9 +74,32 @@ function SceneContents() {
 
 export function Viewport() {
   const mode = useEditorStore((s) => s.cameraMode);
-  const ortho = mode === 'TOP_DOWN' || mode === 'ELEVATION';
+  const ortho = mode === 'TOP_DOWN';
+  const previousOrtho = useRef(ortho);
+  const [canvasVisible, setCanvasVisible] = useState(true);
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  // TOP_DOWN must remount its orthographic canvas. Fade the new canvas in from the editor backdrop,
+  // with a safety reveal in case WebGL never calls onCreated (for example after a context loss).
+  useLayoutEffect(() => {
+    if (previousOrtho.current === ortho || reducedMotion) {
+      previousOrtho.current = ortho;
+      return;
+    }
+    previousOrtho.current = ortho;
+    setCanvasVisible(false);
+    const safety = window.setTimeout(() => setCanvasVisible(true), 500);
+    return () => window.clearTimeout(safety);
+  }, [ortho, reducedMotion]);
+
+  const revealCanvas = () => {
+    if (reducedMotion) return;
+    requestAnimationFrame(() => setCanvasVisible(true));
+  };
   return (
-    <div className="relative size-full">
+    <div className="relative size-full bg-ink-100">
       <Canvas
         shadows
         dpr={[1, 1.75]}
@@ -103,13 +110,15 @@ export function Viewport() {
             : { fov: 50, position: [5, 4, 6], near: 0.05, far: 200 }
         }
         key={ortho ? 'ortho' : 'persp'}
-        className="touch-none"
+        className="touch-none transition-opacity duration-[180ms]"
+        style={{ opacity: canvasVisible || reducedMotion ? 1 : 0 }}
         // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
         data-walk-lock=""
         onCreated={({ camera }) => {
           if (ortho) camera.up.set(0, 0, -1);
           camera.rotation.order = 'YXZ';
           camera.rotation.x = -MathUtils.degToRad(30);
+          revealCanvas();
         }}
       >
         <SceneContents />

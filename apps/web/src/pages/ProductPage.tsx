@@ -164,6 +164,8 @@ export function ProductPage() {
             <Button
               size="sm"
               className="h-10 rounded-lg"
+              disabled={!p.asset}
+              title={p.asset ? undefined : t('catalog.no3dCannotPlace')}
               onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
             >
               {t('catalog.placeInRoom')}
@@ -221,7 +223,12 @@ export function ProductPage() {
       {/* Phones: sticky action bar above the tab bar. */}
       <div className="fixed inset-x-0 bottom-16 z-10 border-t border-ink-200 bg-ink-50/95 p-3 backdrop-blur md:hidden">
         <div className="flex gap-3">
-          <Button block onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}>
+          <Button
+            block
+            disabled={!p.asset}
+            title={p.asset ? undefined : t('catalog.no3dCannotPlace')}
+            onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
+          >
             {t('catalog.placeInRoom')}
           </Button>
           <Button

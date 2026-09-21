@@ -31,7 +31,7 @@ test('§10.1 vertical slice: discover → register → room → design with two 
 
   // 3. My Rooms → onboarding shown once, no capture control on the web (FR-ACC-10, FR-CAP-02).
   await page.goto('/rooms');
-  await expect(page.getByRole('heading', { name: 'Odalarını oluşturmaya başla' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Odanı tasarlamaya başla' })).toBeVisible();
   await expect(page.getByText(/Oda taraması/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Başla' }).click();
 
@@ -62,10 +62,14 @@ test('§10.1 vertical slice: discover → register → room → design with two 
 
   // 6. Move the selected item with the keyboard-free path: rotate via toolbar, check plan + clearances (FR-DSN-03/18/19).
   await page.getByRole('button', { name: 'Sağa döndür' }).click();
-  await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  const pickView = async (name: string) => {
+    await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+  };
+  await pickView('Plan');
   await expect(page.getByText(/Oda alanı/)).toContainText('15.12');
   await expect(page.getByText(/Seçili:/)).toBeVisible();
-  await page.getByRole('button', { name: '3D', exact: true }).first().click();
+  await pickView('3D');
 
   // 7. Running cost summary lists both vendors (FR-DSN-16).
   await page.getByTestId('running-total').click();
@@ -84,12 +88,12 @@ test('§10.1 vertical slice: discover → register → room → design with two 
 
   // 9. Ask the vendors with the design attached (FR-MSG-01/04) — one thread per vendor.
   await page.getByTestId('running-total').click();
-  await page.getByRole('dialog', { name: 'Maliyet özeti' }).getByRole('button', { name: /satıcılara sor/ }).click();
+  await page.getByRole('dialog', { name: 'Maliyet özeti' }).getByRole('button', { name: /satıcılara sor/i }).click();
   await expect(page).toHaveURL(new RegExp(`/messages/new\\?design=${designId}`));
   await page.getByLabel(/mesajın/).fill('Bu tasarımdaki ürünler stokta mı? Teslimat süresi nedir?');
   await page.getByRole('button', { name: 'Gönder' }).click();
   await expect(page).toHaveURL(/\/messages\/[0-9a-f-]+$/);
-  await expect(page.getByText('Genel toplam')).toBeVisible();
+  await expect(page.getByText(/^Toplam/)).toBeVisible();
 
   // 10. The vendor answers from a phone (FR-VND-12). Seeded vendors: <slug>@vendor.keyif.local / vendor12345.
   const token = await page.evaluate(() => JSON.parse(localStorage.getItem('keyif.auth') ?? '{}').state?.accessToken as string);
@@ -105,13 +109,14 @@ test('§10.1 vertical slice: discover → register → room → design with two 
   await expect(vp).toHaveURL('/vendor');
   await vp.goto('/vendor/inbox');
   await vp.getByText('Dilim Test').first().click();
-  await expect(vp.getByText('Genel toplam')).toBeVisible();
+  await expect(vp.getByText(/^Toplam/)).toBeVisible();
   await vp.getByLabel('Mesajını yaz…').fill('Merhaba, hepsi stokta; teslimat 2 hafta.');
   await vp.getByRole('button', { name: 'Gönder', exact: true }).click();
-  await expect(vp.getByText('teslimat 2 hafta')).toBeVisible();
+  // The shared seed vendor's inbox list keeps previews of earlier runs, so take the newest bubble.
+  await expect(vp.getByText('teslimat 2 hafta').last()).toBeVisible();
   await phone.close();
 
   // 11. The user sees the reply.
   await page.goto(`/messages/${first.id}`);
-  await expect(page.getByText('teslimat 2 hafta')).toBeVisible();
+  await expect(page.getByText('teslimat 2 hafta').last()).toBeVisible(); // list preview + bubble on desktop
 });

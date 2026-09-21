@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { parseSceneDocument } from './index';
+
+const legacy = {
+  schemaVersion: 1,
+  roomId: 'room-1',
+  items: [],
+  floor: { key: 'floor/oak-light' },
+  defaultWall: { key: 'wall/paint-white' },
+  walls: [],
+  openings: [],
+  lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
+};
+
+describe('scene lighting fixtures', () => {
+  it('round-trips a v1 scene without adding fixtures', () => {
+    expect(parseSceneDocument(legacy)).toEqual(legacy);
+  });
+
+  it('keeps an omitted exterior light omitted, while parsing a valid optional exterior light', () => {
+    expect(parseSceneDocument(legacy).lighting.exterior).toBeUndefined();
+    expect(
+      parseSceneDocument({
+        ...legacy,
+        lighting: {
+          ...legacy.lighting,
+          exterior: { azimuth: 135, elevation: 35, colorTemp: 2700 },
+        },
+      }).lighting.exterior,
+    ).toEqual({ azimuth: 135, elevation: 35, intensity: 1, colorTemp: 2700 });
+  });
+
+  it('rejects invalid exterior-light ranges', () => {
+    for (const exterior of [
+      { azimuth: -1, elevation: 30 },
+      { azimuth: 361, elevation: 30 },
+      { azimuth: 30, elevation: 4 },
+      { azimuth: 30, elevation: 91 },
+      { azimuth: 30, elevation: 30, intensity: 3.1 },
+      { azimuth: 30, elevation: 30, colorTemp: 7000 },
+    ]) {
+      expect(() =>
+        parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, exterior } }),
+      ).toThrow();
+    }
+  });
+
+  it('defaults fixture fields and preserves fixture overrides', () => {
+    const scene = parseSceneDocument({
+      ...legacy,
+      lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1' }] },
+    });
+    expect(scene.lighting.fixtures).toEqual([{ itemId: 'lamp-1', on: true, intensity: 1 }]);
+    expect(parseSceneDocument(scene)).toEqual(scene);
+  });
+
+  it('rejects out-of-range fixture values', () => {
+    expect(() =>
+      parseSceneDocument({
+        ...legacy,
+        lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1', intensity: 3.01 }] },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseSceneDocument({
+        ...legacy,
+        lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1', colorTemp: 1500 }] },
+      }),
+    ).toThrow();
+  });
+});

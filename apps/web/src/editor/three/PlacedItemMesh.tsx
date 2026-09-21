@@ -1,13 +1,17 @@
 import { useGLTF } from '@react-three/drei';
-import { type ThreeEvent, useThree } from '@react-three/fiber';
+import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GripVertical, RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
-import { Box3, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { GripVertical, Lightbulb, LightbulbOff, Palette, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { Box3, Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
+import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { ItemMeasurement } from './MeasurementOverlay';
+import { requestLampShadowRefresh } from './lampShadows';
+import { wallUnderRay } from './wallDrag';
 import { loadProxyTexture } from './proxyTexture';
 
 interface Props {
@@ -17,11 +21,14 @@ interface Props {
   blocked: boolean;
   warned: boolean;
   editable: boolean;
+  /** Emitting fixtures do not cast their own shadow into the room. */
+  emitsLight?: boolean;
 }
 
 /** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
 export function PlacedItemMesh(props: Props) {
   const room = useEditorStore((s) => s.room);
+  const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
   const url =
     props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
     props.product.asset?.glbUrl ??
@@ -29,16 +36,26 @@ export function PlacedItemMesh(props: Props) {
   return (
     <Draggable {...props}>
       {url ? (
-        <ModelErrorBoundary fallback={<Proxy product={props.product} tone="placeholder" />}>
-          <Suspense fallback={<Proxy product={props.product} tone="loading" />}>
-            <Model url={url} product={props.product} variantValue={variantColour(props)} />
+        <ModelErrorBoundary
+          fallback={<Proxy product={props.product} tone="placeholder" emitsLight={props.emitsLight} />}
+        >
+          <Suspense fallback={<Proxy product={props.product} tone="loading" emitsLight={props.emitsLight} />}>
+            <Model
+              url={url}
+              product={props.product}
+              variantValue={variantColour(props)}
+              emitsLight={props.emitsLight}
+            />
           </Suspense>
         </ModelErrorBoundary>
       ) : (
-        <Proxy product={props.product} tone="placeholder" />
+        <Proxy product={props.product} tone="placeholder" emitsLight={props.emitsLight} />
       )}
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
+      )}
+      {showMeasurements && props.editable && (
+        <ItemMeasurement item={props.item} product={props.product} selected={props.selected} />
       )}
       {props.item.anchor === 'CEILING' && room && (
         <SuspensionRod
@@ -75,6 +92,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const rotateItem = useEditorStore((s) => s.rotateItem);
   const openSheet = useEditorStore((s) => s.openSheet);
   const removeItem = useEditorStore((s) => s.removeItem);
+  const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
+  const scene = useEditorStore((s) => s.scene);
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
   const viewport = useRef<HTMLDivElement>(null);
@@ -108,6 +127,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   );
 
   const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
+  const isFixture = product.fixtureType !== 'NONE';
+  const lightOn = scene?.lighting.fixtures?.find((fixture) => fixture.itemId === item.id)?.on ?? true;
 
   return (
     <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
@@ -186,9 +207,18 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         {(item.anchor === 'WALL' || item.anchor === 'CEILING') && (
           <HeightInput item={item} product={product} />
         )}
-        {product.variants.length > 0 && (
+        {availableVariants(product).length > 0 && (
           <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
             <Palette className="size-4" />
+          </ToolbarButton>
+        )}
+        {isFixture && (
+          <ToolbarButton
+            label={t('editor.toggleLight')}
+            pressed={lightOn}
+            onClick={() => setFixtureLight(item.id, { on: !lightOn })}
+          >
+            {lightOn ? <Lightbulb className="size-4" /> : <LightbulbOff className="size-4" />}
           </ToolbarButton>
         )}
         <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
@@ -376,16 +406,19 @@ function ToolbarButton({
   onClick,
   children,
   danger,
+  pressed,
 }: {
   label: string;
   onClick: () => void;
   children: React.ReactNode;
   danger?: boolean;
+  pressed?: boolean;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
+      aria-pressed={pressed}
       title={label}
       onClick={onClick}
       className={
@@ -428,30 +461,36 @@ function Model({
   url,
   product,
   variantValue,
+  emitsLight = false,
 }: {
   url: string;
   product: EditorProduct;
   variantValue: string | null;
+  emitsLight?: boolean;
 }) {
   const gltf = useGLTF(url);
-  // Clone per instance so the same product placed twice does not share transforms; tint for COLOUR variants (FR-DSN-09).
-  const scene = useMemo(() => {
+  // Clone per instance so the same product placed twice never shares mutable tint materials.
+  const model = useMemo(() => {
     const cloned = gltf.scene.clone(true);
+    const tints: { material: { color: Color }; original: Color }[] = [];
     cloned.traverse((o) => {
       const mesh = o as unknown as {
         isMesh?: boolean;
-        material?: { clone?: () => unknown } & Record<string, unknown>;
+        material?: ({ clone?: () => unknown; color?: Color } & Record<string, unknown>) | Array<{ clone?: () => unknown; color?: Color }>;
         castShadow?: boolean;
         receiveShadow?: boolean;
       };
       if (mesh.isMesh) {
-        mesh.castShadow = true;
+        mesh.castShadow = !emitsLight;
         mesh.receiveShadow = true;
-        if (variantValue && mesh.material?.clone) {
-          const m = mesh.material.clone() as { color?: { set: (c: string) => void } };
-          m.color?.set(variantValue);
-          (mesh as unknown as { material: unknown }).material = m;
-        }
+        const source = mesh.material;
+        const clone = (material: { clone?: () => unknown; color?: Color }) => {
+          const next = material.clone?.() as { color?: Color } | undefined;
+          if (next?.color) tints.push({ material: next as { color: Color }, original: next.color.clone() });
+          return next ?? material;
+        };
+        if (Array.isArray(source)) (mesh as unknown as { material: unknown }).material = source.map(clone);
+        else if (source) (mesh as unknown as { material: unknown }).material = clone(source);
       }
     });
     // Guarantee the declared size: scale uniformly if the file is off by more than 5 % (the worker already normalises, this is belt and braces).
@@ -462,16 +501,58 @@ function Model({
     const actual = Math.max(size.x, size.y, size.z);
     if (actual > 0 && Math.abs(actual - target) / target > 0.05)
       cloned.scale.setScalar(target / actual);
-    return cloned;
-  }, [gltf.scene, variantValue, product.width, product.depth, product.height]);
-  return <primitive object={scene} />;
+    return { scene: cloned, tints };
+  }, [gltf.scene, product.width, product.depth, product.height, emitsLight]);
+  const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
+  const initialized = useRef<typeof model.scene | null>(null);
+  // Loaded (or re-cloned) geometry changes what a static lamp shadow map should show.
+  useEffect(() => {
+    requestLampShadowRefresh();
+  }, [model.scene]);
+
+  useLayoutEffect(() => {
+    const target = model.tints.map(({ original }) => (variantValue ? new Color(variantValue) : original.clone()));
+    const immediate =
+      initialized.current !== model.scene ||
+      (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    initialized.current = model.scene;
+    if (immediate) {
+      model.tints.forEach(({ material }, index) => material.color.copy(target[index]!));
+      transition.current = null;
+      return;
+    }
+    transition.current = {
+      from: model.tints.map(({ material }) => material.color.clone()),
+      to: target,
+      startedAt: null,
+    };
+  }, [model, variantValue]);
+
+  useFrame(() => {
+    const active = transition.current;
+    if (!active) return;
+    if (active.startedAt === null) active.startedAt = performance.now();
+    const progress = Math.min(1, (performance.now() - active.startedAt) / 300);
+    for (let index = 0; index < model.tints.length; index++)
+      model.tints[index]!.material.color.copy(active.from[index]!).lerp(active.to[index]!, progress);
+    if (progress === 1) transition.current = null;
+  });
+  return <primitive object={model.scene} />;
 }
 
 /**
  * Placeholder box. While a GLB loads it is a translucent block; products with no model show their
  * photo (or a generic silhouette + name) on the four sides so the room reads as furnished (FR-DSN-14).
  */
-function Proxy({ product, tone }: { product: EditorProduct; tone: 'loading' | 'placeholder' }) {
+function Proxy({
+  product,
+  tone,
+  emitsLight = false,
+}: {
+  product: EditorProduct;
+  tone: 'loading' | 'placeholder';
+  emitsLight?: boolean;
+}) {
   const [texture, setTexture] = useState<Texture | null>(null);
   const { invalidate } = useThree();
   useEffect(() => {
@@ -491,7 +572,7 @@ function Proxy({ product, tone }: { product: EditorProduct; tone: 'loading' | 'p
 
   if (!texture)
     return (
-      <mesh position={[0, product.height / 2, 0]} castShadow>
+      <mesh position={[0, product.height / 2, 0]} castShadow={!emitsLight}>
         <boxGeometry args={[product.width, product.height, product.depth]} />
         <meshStandardMaterial
           color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
@@ -503,7 +584,7 @@ function Proxy({ product, tone }: { product: EditorProduct; tone: 'loading' | 'p
     );
   // Box face order: +x, -x, +y (top), -y, +z (front), -z.
   return (
-    <mesh position={[0, product.height / 2, 0]} castShadow>
+    <mesh position={[0, product.height / 2, 0]} castShadow={!emitsLight}>
       <boxGeometry args={[product.width, product.height, product.depth]} />
       <meshStandardMaterial attach="material-0" map={texture} roughness={0.85} />
       <meshStandardMaterial attach="material-1" map={texture} roughness={0.85} />
@@ -653,7 +734,13 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
   const moveItem = useEditorStore((s) => s.moveItem);
   const setDragging = useEditorStore((s) => s.setDragging);
   const room = useEditorStore((s) => s.room);
-  const dragState = useRef<{ plane: Plane; offset: Vector3; wallIndex?: number } | null>(null);
+  const dragState = useRef<{
+    plane: Plane;
+    offset: Vector3;
+    /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
+    wallIndex?: number;
+    alongOffset: number;
+  } | null>(null);
   const raycaster = useMemo(() => new Raycaster(), []);
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
@@ -665,9 +752,25 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
     e.ray.intersectPlane(plane, hit);
+    // A wall item is followed on its wall's plane (see wallUnderRay); remember where along the wall it
+    // was grabbed, so the grabbed point stays under the cursor.
+    let alongOffset = 0;
+    if (item.anchor === 'WALL' && room) {
+      const walls = wallsOf(room.floorPolygon);
+      const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
+      const grab = wallUnderRay(e.ray, walls, room.ceilingHeight, product.depth);
+      if (current && grab && grab.wall.index === current.index) {
+        const centre =
+          (item.position.x - current.start[0]) * current.dir[0] +
+          (item.position.z - current.start[1]) * current.dir[1];
+        alongOffset = centre - grab.along;
+      }
+    }
     dragState.current = {
       plane,
       offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
+      wallIndex: item.wallIndex,
+      alongOffset,
     };
     (e.target as Element).setPointerCapture?.(e.pointerId);
     setDragging(true);
@@ -684,6 +787,38 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
     };
     raycaster.setFromCamera(ndc as never, camera);
     const hit = new Vector3();
+    if (item.anchor === 'WALL') {
+      // 1:1 with the cursor: follow the pointer on the wall face under it. Over the floor (or straight
+      // down in a top view) no wall face is under the pointer and the floor-plane fallback below runs.
+      const onWall = wallUnderRay(
+        raycaster.ray,
+        wallsOf(room.floorPolygon),
+        room.ceilingHeight,
+        product.depth,
+      );
+      if (onWall) {
+        const wall = onWall.wall;
+        if (wall.index !== d.wallIndex) {
+          d.wallIndex = wall.index;
+          d.alongOffset = 0; // a new wall: the item centres on the cursor
+        }
+        const t = Math.max(
+          product.width / 2,
+          Math.min(wall.length - product.width / 2, onWall.along + d.alongOffset),
+        );
+        moveItem(
+          item.id,
+          {
+            x: round(wall.start[0] + wall.dir[0] * t + wall.inwardNormal[0] * (product.depth / 2)),
+            y: item.position.y,
+            z: round(wall.start[1] + wall.dir[1] * t + wall.inwardNormal[1] * (product.depth / 2)),
+          },
+          wall.index,
+          { snap: false },
+        );
+        return;
+      }
+    }
     if (item.anchor === 'FLOOR' || item.anchor === 'SURFACE') {
       // Test the raised plane first: if its projected centre lies on the platform, it is
       // the surface under the pointer. Otherwise use the base plane. Both use the same drag offset.
@@ -728,7 +863,9 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
       z = best.start[1] + best.dir[1] * t + best.inwardNormal[1] * (product.depth / 2);
       wallIndex = best.index;
     }
-    moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex);
+    moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex, {
+      snap: item.anchor === 'FLOOR' && !e.altKey,
+    });
   };
 
   const onPointerUp = (e: ThreeEvent<PointerEvent>) => {

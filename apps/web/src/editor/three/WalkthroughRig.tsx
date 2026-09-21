@@ -1,5 +1,5 @@
 import { PointerLockControls } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { type Camera, MathUtils, type PerspectiveCamera } from 'three';
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
@@ -9,6 +9,18 @@ import {
   WALK_MARGIN,
   walkthroughSpawn,
 } from '@keyif/scene-engine';
+import {
+  clearWalkInput,
+  LOOK_TURN_HOLD_MS,
+  lookTurnDirection,
+  resolveWalkInput,
+  screenWalkInput,
+  setLookTurn,
+  setWalkKey,
+  type WalkDir,
+  walkKeys,
+  yawDelta,
+} from './walkInput';
 
 /** Eye height above the floor for the first-person walkthrough (metres). */
 export const WALKTHROUGH_EYE_HEIGHT = 1.6;
@@ -22,8 +34,10 @@ const WALK_FOV = 70;
 const DEFAULT_FOV = 50;
 const PITCH_LIMIT = MathUtils.degToRad(75);
 
-type Dir = 'f' | 'b' | 'l' | 'r' | 'tl' | 'tr' | 'run' | 'reset';
-const KEYS: Record<string, Dir> = {
+/** Elements whose own keyboard handling wins over walking (mirrors the editor's shortcut guard). */
+const KEY_OWNERS = 'input, select, textarea, [contenteditable="true"], [role="menu"]';
+
+const KEYS: Record<string, WalkDir | 'reset'> = {
   KeyW: 'f',
   ArrowUp: 'f',
   KeyS: 'b',
@@ -68,36 +82,104 @@ function setFov(camera: Camera, fov: number) {
  * The camera is only touched from the frame loop so React never sees a hook value being mutated.
  */
 export function WalkthroughRig({ room }: { room: RoomDocument }) {
-  const held = useRef(new Set<Dir>());
   const spawned = useRef<RoomDocument | null>(null);
   const cameraRef = useRef<Camera | null>(null);
   const velocity = useRef<Vec2>([0, 0]);
+  const touchLook = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const lastTouchAt = useRef(0);
+  /** Heading at the end of the previous frame: what changed since is the mouse or a finger turning. */
+  const lastYaw = useRef(0);
+  const lookHold = useRef<{ dir: -1 | 1; until: number } | null>(null);
+  const { gl } = useThree();
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const d = KEYS[e.code];
-      if (!d || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+      // Browser shortcuts (Ctrl+R, Cmd+D…), widgets that own their keys (a menu, a field) and an
+      // open panel over the tour (focus may still be on the button that opened it) are not walking.
+      if (!d || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as HTMLElement | null)?.closest(KEY_OWNERS)) return;
+      if (document.querySelector('[role="dialog"]')) return;
       if (d === 'reset')
         spawned.current = null; // re-spawn on the next frame
-      else held.current.add(d);
+      else setWalkKey(d, true);
       e.preventDefault(); // arrows must not scroll the page
     };
     const up = (e: KeyboardEvent) => {
       const d = KEYS[e.code];
-      if (d) held.current.delete(d);
+      if (d && d !== 'reset') setWalkKey(d, false);
     };
-    const clear = () => held.current.clear();
+    const clear = () => clearWalkInput();
+    const clearWhenHidden = () => {
+      if (document.hidden) clearWalkInput();
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', clear);
+    document.addEventListener('visibilitychange', clearWhenHidden);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', clear);
+      document.removeEventListener('visibilitychange', clearWhenHidden);
+      // The input lives in module singletons: a key or joystick held while the tour ends (Esc, the
+      // exit pill) must not start the next tour already walking.
+      clearWalkInput();
       if (cameraRef.current) setFov(cameraRef.current, DEFAULT_FOV);
       if (document.pointerLockElement) document.exitPointerLock();
     };
   }, []);
+
+  useEffect(() => {
+    const element = gl.domElement;
+    const down = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return;
+      lastTouchAt.current = Date.now();
+      touchLook.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+      try {
+        element.setPointerCapture?.(event.pointerId);
+      } catch {
+        /* the pointer is already gone: the up / cancel event will not follow */
+      }
+      event.preventDefault();
+    };
+    const move = (event: PointerEvent) => {
+      const state = touchLook.current;
+      const camera = cameraRef.current;
+      if (!state || state.pointerId !== event.pointerId || !camera) return;
+      const dx = event.clientX - state.x;
+      const dy = event.clientY - state.y;
+      state.x = event.clientX;
+      state.y = event.clientY;
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y -= dx * 0.005;
+      camera.rotation.x = MathUtils.clamp(camera.rotation.x - dy * 0.005, -PITCH_LIMIT, PITCH_LIMIT);
+      event.preventDefault();
+    };
+    const up = (event: PointerEvent) => {
+      if (touchLook.current?.pointerId !== event.pointerId) return;
+      touchLook.current = null;
+      element.releasePointerCapture?.(event.pointerId);
+    };
+    // Capture touch interaction before PointerLockControls' click handler runs on hybrid devices.
+    const click = (event: MouseEvent) => {
+      if (touchLook.current || event.detail === 0) return;
+      // A synthetic click follows touch release; PointerEvent pointerType is not available here.
+      if (Date.now() - lastTouchAt.current < 800) event.stopImmediatePropagation();
+    };
+    element.addEventListener('pointerdown', down, { capture: true, passive: false });
+    element.addEventListener('pointermove', move, { capture: true, passive: false });
+    element.addEventListener('pointerup', up, { capture: true });
+    element.addEventListener('pointercancel', up, { capture: true });
+    element.addEventListener('click', click, { capture: true });
+    return () => {
+      element.removeEventListener('pointerdown', down, true);
+      element.removeEventListener('pointermove', move, true);
+      element.removeEventListener('pointerup', up, true);
+      element.removeEventListener('pointercancel', up, true);
+      element.removeEventListener('click', click, true);
+    };
+  }, [gl]);
 
   useFrame(({ camera }, rawDelta) => {
     cameraRef.current = camera;
@@ -105,22 +187,29 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
       spawnCamera(camera, room);
       spawned.current = room;
       velocity.current = [0, 0];
+      lastYaw.current = camera.rotation.y;
     }
     const delta = Math.min(rawDelta, 0.1);
-    const h = held.current;
+
+    // Show the on-screen turn button pressed while the mouse (pointer lock) or a finger turns the
+    // view. Measured before the keyboard / button turn below, so only look input is counted.
+    const looked = lookTurnDirection(yawDelta(lastYaw.current, camera.rotation.y));
+    const now = performance.now();
+    if (looked !== 0) lookHold.current = { dir: looked, until: now + LOOK_TURN_HOLD_MS };
+    setLookTurn(lookHold.current && now < lookHold.current.until ? lookHold.current.dir : 0);
+    const input = resolveWalkInput(walkKeys, screenWalkInput);
 
     // Keyboard turn (Q/E) — mouse-look owns the quaternion, so edit the YXZ euler and let it sync.
-    const turn = (h.has('tl') ? 1 : 0) - (h.has('tr') ? 1 : 0);
+    const turn = input.turn;
     if (turn !== 0) camera.rotation.y += turn * TURN_SPEED * delta;
 
     // Desired floor velocity from the held keys, in the camera's heading.
-    const f = (h.has('f') ? 1 : 0) - (h.has('b') ? 1 : 0);
-    const r = (h.has('r') ? 1 : 0) - (h.has('l') ? 1 : 0);
+    const f = input.forward;
+    const r = input.strafe;
     const yaw = camera.rotation.y; // YXZ order → .y is the heading; pitch is ignored for walking
-    const speed = h.has('run') ? RUN_SPEED : WALK_SPEED;
-    const len = Math.hypot(f, r) || 1;
-    const wantX = ((-Math.sin(yaw) * f + Math.cos(yaw) * r) / len) * speed;
-    const wantZ = ((-Math.cos(yaw) * f - Math.sin(yaw) * r) / len) * speed;
+    const speed = input.run ? RUN_SPEED : WALK_SPEED;
+    const wantX = (-Math.sin(yaw) * f + Math.cos(yaw) * r) * speed;
+    const wantZ = (-Math.cos(yaw) * f - Math.sin(yaw) * r) * speed;
 
     const v = velocity.current;
     v[0] = MathUtils.damp(v[0], wantX, ACCEL, delta);
@@ -138,6 +227,7 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
       room.ceilingHeight - 0.3,
     );
     camera.position.y = MathUtils.damp(camera.position.y, eye, 15, delta);
+    lastYaw.current = camera.rotation.y;
   });
 
   return (
