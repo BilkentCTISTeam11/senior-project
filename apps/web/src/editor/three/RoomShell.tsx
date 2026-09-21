@@ -174,6 +174,21 @@ function FadingOpening({ opening, finish, onFinished }: { opening: RoomOpening; 
   );
 }
 
+/** Fades a group of wall-body meshes to `alpha` (times each material's own base opacity). */
+function applyAlpha(group: Group, alpha: number): void {
+  group.visible = alpha > 0.02;
+  group.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats as (Material & { opacity: number; userData: { base?: number } })[]) {
+      m.transparent = true;
+      m.opacity = (m.userData.base ?? 1) * alpha;
+      m.depthWrite = alpha > 0.5;
+    }
+  });
+}
+
 /**
  * Floor, walls and openings from the frozen room document (FR-DSN-01).
  * Walls are hidden by camera *direction*, re-evaluated every frame while orbiting: whichever wall
@@ -206,6 +221,17 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       })),
     [geometry],
   );
+  const cornerGeos = useMemo(
+    () =>
+      geometry.corners.map((c) => ({
+        vertexIndex: c.vertexIndex,
+        prevWall: c.prevWall,
+        nextWall: c.nextWall,
+        prev: toGeometry(c.prev),
+        next: toGeometry(c.next),
+      })),
+    [geometry],
+  );
   useEffect(
     () => () => {
       floorGeo.dispose();
@@ -218,17 +244,26 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         startCap.dispose();
         endCap.dispose();
       });
+      cornerGeos.forEach(({ prev, next }) => {
+        prev.dispose();
+        next.dispose();
+      });
     },
-    [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos],
+    [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos, cornerGeos],
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
+  const wallKeyOf = (index: number): string =>
+    scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const select = useEditorStore((s) => s.select);
   const { camera } = useThree();
 
   // One group per wall (wall mesh + its door/window overlays) so they fade together.
   const groups = useRef<(Group | null)[]>([]);
   const alphas = useRef<number[]>([]);
+  // A corner block fades with whichever of its two walls fades, so no stub of a fading wall stays.
+  const cornerGroups = useRef<(Group | null)[]>([]);
+  const cornerAlphas = useRef<number[]>([]);
   const wallVisibility = useRef<boolean[]>(walls.map(() => true));
   const floorMesh = useRef<Mesh | null>(null);
   const raisedTopMeshes = useRef<(Mesh | null)[]>([]);
@@ -284,18 +319,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       if (!g) continue;
       const a = alphas.current[w.index]!;
       g.visible = a > 0.02;
-      g.traverse((o) => {
-        const mesh = o as Mesh;
-        if (!mesh.isMesh) return;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats as (Material & { opacity: number; userData: { base?: number } })[]) {
-          const own = m.userData.base ?? 1;
-          m.transparent = true;
-          m.opacity = own * a;
-          m.depthWrite = a > 0.5;
-        }
-      });
+      applyAlpha(g, a);
     }
+    cornerGeos.forEach((corner, k) => {
+      const group = cornerGroups.current[k];
+      if (!group) return;
+      const a = Math.min(alphas.current[corner.prevWall] ?? 1, alphas.current[corner.nextWall] ?? 1);
+      if (cornerAlphas.current[k] === a) return;
+      cornerAlphas.current[k] = a;
+      applyAlpha(group, a);
+    });
   });
 
   return (
@@ -348,9 +381,32 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       >
         <meshStandardMaterial color="#f2eee7" roughness={0.95} side={DoubleSide} transparent />
       </mesh>
+      {cornerGeos.map(({ vertexIndex, prevWall, nextWall, prev, next }, k) => (
+        <group
+          key={`corner-${vertexIndex}`}
+          ref={(el) => {
+            cornerGroups.current[k] = el;
+          }}
+        >
+          {(
+            [
+              [prev, prevWall],
+              [next, nextWall],
+            ] as const
+          ).map(([geo, wallIndex]) => (
+            <mesh key={wallIndex} geometry={geo} receiveShadow>
+              <meshStandardMaterial
+                color={materialByKey(wallKeyOf(wallIndex)).color}
+                roughness={0.9}
+                transparent
+                userData={{ base: 1 }}
+              />
+            </mesh>
+          ))}
+        </group>
+      ))}
       {wallGeos.map(({ index, inner, outer, cap, startCap, endCap }) => {
-        const key =
-          scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
+        const key = wallKeyOf(index);
         const wall = walls[index];
         // The rest of the wall body — outer face, top, both ends — is one solid colour: the wall's own.
         const bodyColor = materialByKey(key).color;

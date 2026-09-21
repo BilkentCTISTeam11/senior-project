@@ -5,7 +5,7 @@
  */
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import { offsetPolygon } from './offset';
-import { ensureCounterClockwise, wallsOf } from './polygon';
+import { ensureCounterClockwise, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
 
 /** Fixed wall body thickness in metres. It grows outwards from the authored room polygon. */
@@ -34,10 +34,29 @@ export interface WallMesh extends MeshData {
   endCap: MeshData;
 }
 
+/**
+ * The block of wall body at a convex corner of the room, outside the two inner faces. It is kept apart
+ * from the walls so it can go with whichever neighbour fades: if it stayed attached to one wall, that
+ * wall would keep a diagonal stub sticking out past the fading wall's inner plane. Split along the
+ * mitre plane in two halves so each half keeps its own wall's colour.
+ */
+export interface CornerMesh {
+  /** Polygon vertex the block sits on (the start of `nextWall`). */
+  vertexIndex: number;
+  prevWall: number;
+  nextWall: number;
+  /** Half that continues the previous wall (its outer plane, its colour). */
+  prev: MeshData;
+  /** Half that continues the next wall. */
+  next: MeshData;
+}
+
 export interface RoomGeometry {
   floor: MeshData;
   ceiling: MeshData;
   walls: WallMesh[];
+  /** One block per convex corner; concave corners stay mitred inside the two walls. */
+  corners: CornerMesh[];
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
   /** Metres. */
@@ -117,7 +136,25 @@ export function extrudeRoom(
   const poly = ensureCounterClockwise(room.floorPolygon);
   const h = room.ceilingHeight;
   const outerPolygon = offsetPolygon(poly, wallThickness);
-  const walls: WallMesh[] = wallsOf(poly).map((w) => {
+  const wallList = wallsOf(poly);
+  const count = wallList.length;
+  const orientation = signedArea(poly) >= 0 ? 1 : -1;
+  // A vertex is convex when the boundary turns the same way as the polygon winds.
+  const convex = wallList.map((after, v) => {
+    const before = wallList[(v - 1 + count) % count]!;
+    return (before.dir[0] * after.dir[1] - before.dir[1] * after.dir[0]) * orientation > 1e-9;
+  });
+  const outwardOf = (w: { inwardNormal: Vec2 }): Vec2 => [-w.inwardNormal[0], -w.inwardNormal[1]];
+  /**
+   * Where a wall's outer face ends at a vertex. At a convex corner the wall stops square, on the line
+   * through its inner corner (the corner block covers the rest); at a concave corner the two walls
+   * still meet on the mitre plane, which lies behind the neighbour's inner face.
+   */
+  const outerEndAt = (vertex: number, inner: Vec2, outward: Vec2): Vec2 =>
+    convex[vertex]
+      ? [inner[0] + outward[0] * wallThickness, inner[1] + outward[1] * wallThickness]
+      : outerPolygon[vertex]!;
+  const walls: WallMesh[] = wallList.map((w) => {
     const [sx, sz] = w.start;
     const [ex, ez] = w.end;
     const [nx, nz] = w.inwardNormal;
@@ -128,8 +165,9 @@ export function extrudeRoom(
     // the other way, hence its opposite order; a wrong one flips the shading normal of the
     // double-sided wall material, so lamps and the sun would light the wall from behind.)
     const indices = new Uint32Array([0, 1, 2, 0, 2, 3]);
-    const outerStart = outerPolygon[w.index]!;
-    const outerEnd = outerPolygon[(w.index + 1) % outerPolygon.length]!;
+    const outerStart = outerEndAt(w.index, w.start, outwardOf(w));
+    const outerEnd = outerEndAt((w.index + 1) % count, w.end, outwardOf(w));
+    const outerLength = Math.hypot(outerEnd[0] - outerStart[0], outerEnd[1] - outerStart[1]);
     const [osx, osz] = outerStart;
     const [oex, oez] = outerEnd;
     const outerNormal: Vec2 = [-nx, -nz];
@@ -149,7 +187,7 @@ export function extrudeRoom(
         0,
         outerNormal[1],
       ]),
-      uvs: new Float32Array([0, 0, w.length, 0, w.length, h, 0, h]),
+      uvs: new Float32Array([0, 0, outerLength, 0, outerLength, h, 0, h]),
       indices: new Uint32Array([0, 2, 1, 0, 3, 2]),
     };
     const cap: MeshData = {
@@ -172,6 +210,30 @@ export function extrudeRoom(
       startCap,
       endCap,
     };
+  });
+  const corners: CornerMesh[] = [];
+  wallList.forEach((next, v) => {
+    if (!convex[v]) return;
+    const prev = wallList[(v - 1 + count) % count]!;
+    const corner = poly[v]!;
+    const prevOut = outwardOf(prev);
+    const nextOut = outwardOf(next);
+    const prevEdge: Vec2 = [
+      corner[0] + prevOut[0] * wallThickness,
+      corner[1] + prevOut[1] * wallThickness,
+    ];
+    const nextEdge: Vec2 = [
+      corner[0] + nextOut[0] * wallThickness,
+      corner[1] + nextOut[1] * wallThickness,
+    ];
+    const tip = outerPolygon[v]!;
+    corners.push({
+      vertexIndex: v,
+      prevWall: prev.index,
+      nextWall: next.index,
+      prev: wedge(corner, prevEdge, tip, h, prevOut),
+      next: wedge(corner, tip, nextEdge, h, nextOut),
+    });
   });
   const area =
     Math.abs(
@@ -221,6 +283,7 @@ export function extrudeRoom(
     floor: planeMesh(poly, 0, true),
     ceiling: planeMesh(poly, h, false),
     walls,
+    corners,
     raisedTops,
     raisedRisers,
     area,
@@ -251,6 +314,43 @@ function crossSection(inner: Vec2, outer: Vec2, height: number, outward: Vec2): 
     normals: new Float32Array([nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz]),
     uvs: new Float32Array([0, 0, 0, height, length, height, length, 0]),
     indices: new Uint32Array(facing ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]),
+  };
+}
+
+/**
+ * One half of a corner block: the triangle a → b → c on top (a is the inner corner) and the
+ * vertical outer face over the edge b → c, which lies in the plane of the wall it continues and faces
+ * `outward`. Both are wound to face the way their normals say.
+ */
+function wedge(a: Vec2, b: Vec2, c: Vec2, height: number, outward: Vec2): MeshData {
+  const topUp = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0;
+  const dx = c[0] - b[0];
+  const dz = c[1] - b[1];
+  const sideOut = -dz * outward[0] + dx * outward[1] >= 0;
+  const length = Math.hypot(dx, dz);
+  return {
+    positions: new Float32Array([
+      a[0], height, a[1],
+      b[0], height, b[1],
+      c[0], height, c[1],
+      b[0], 0, b[1],
+      c[0], 0, c[1],
+      c[0], height, c[1],
+      b[0], height, b[1],
+    ]),
+    normals: new Float32Array([
+      0, 1, 0, 0, 1, 0, 0, 1, 0,
+      outward[0], 0, outward[1], outward[0], 0, outward[1],
+      outward[0], 0, outward[1], outward[0], 0, outward[1],
+    ]),
+    uvs: new Float32Array([
+      a[0], a[1], b[0], b[1], c[0], c[1],
+      0, 0, length, 0, length, height, 0, height,
+    ]),
+    indices: new Uint32Array([
+      ...(topUp ? [0, 1, 2] : [0, 2, 1]),
+      ...(sideOut ? [3, 4, 5, 3, 5, 6] : [3, 5, 4, 3, 6, 5]),
+    ]),
   };
 }
 
