@@ -120,4 +120,32 @@ describe('raised floor areas', () => {
     ).toBeGreaterThan(0);
     expect(extrudeRoom({ ...room, raisedAreas: [] }).raisedRisers).toEqual([]);
   });
+
+  it('maps every riser to (metres along its edge, metres of height), so floor textures keep their scale', () => {
+    const partlyFlush: RoomDocument = {
+      ...room,
+      floorPolygon: [
+        [10, 20],
+        [11, 20],
+        [11, 19],
+        [14, 19],
+        [14, 23],
+        [10, 23],
+      ],
+      raisedAreas: [{ ...room.raisedAreas[0]!, x: 10, z: 20, width: 2 }],
+    };
+    for (const scene of [room, partlyFlush]) {
+      const risers = extrudeRoom(scene).raisedRisers;
+      expect(risers.length).toBeGreaterThan(0);
+      for (const riser of risers) {
+        const u = [...riser.uvs].filter((_, i) => i % 2 === 0);
+        const v = [...riser.uvs].filter((_, i) => i % 2 === 1);
+        const [x0, , z0, x1, , z1] = riser.positions;
+        expect(Math.min(...u)).toBeGreaterThanOrEqual(0);
+        expect(Math.max(...u) - Math.min(...u)).toBeCloseTo(Math.hypot(x1! - x0!, z1! - z0!));
+        expect(Math.min(...v)).toBe(0);
+        expect(Math.max(...v)).toBeCloseTo(scene.raisedAreas[0]!.elevation);
+      }
+    }
+  });
 });

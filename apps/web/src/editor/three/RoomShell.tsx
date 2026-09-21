@@ -370,16 +370,18 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         </group>
       ))}
       {raisedRiserGeos.map((geo, index) => (
-        <mesh
-          key={`raised-riser-${index}`}
-          ref={(mesh) => {
-            raisedRiserMeshes.current[index] = mesh;
-          }}
-          geometry={geo}
-          receiveShadow
-        >
-          <meshStandardMaterial color="#c9bfb2" roughness={0.88} side={DoubleSide} />
-        </mesh>
+        <group key={`raised-riser-${index}`}>
+          <mesh
+            ref={(mesh) => {
+              raisedRiserMeshes.current[index] = mesh;
+            }}
+            geometry={geo}
+            receiveShadow
+          >
+            <SurfaceMaterial materialKey={scene.floor.key} doubleSided />
+          </mesh>
+          <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
+        </group>
       ))}
       <mesh
         ref={ceilingMesh}
