@@ -102,12 +102,12 @@ const fixtures = new Map([
 ]);
 
 describe('lighting helpers', () => {
-  it('uses a fixed number of slots while reducing touch shadow maps', () => {
+  it('uses a fixed number of slots and 512 shadow maps while reducing touch shadow casters', () => {
     expect(lightBudget('desktop')).toMatchObject({
       interiorSlots: INTERIOR_SLOTS,
       interiorShadows: 2,
       exteriorShadows: 1,
-      shadowMapSize: 1024,
+      shadowMapSize: 512,
     });
     expect(lightBudget('touch')).toMatchObject({
       interiorSlots: INTERIOR_SLOTS,
@@ -190,7 +190,7 @@ describe('lighting helpers', () => {
     );
     expect(exterior.position[1]).toBeGreaterThan(exterior.target[1]);
     expect(exterior.shadow).toMatchObject({
-      mapSize: 1024,
+      mapSize: 512,
       near: 0.5,
       bias: -0.0005,
       normalBias: 0.03,

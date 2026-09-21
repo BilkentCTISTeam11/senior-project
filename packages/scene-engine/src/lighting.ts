@@ -175,7 +175,9 @@ export function lightBudget(tier: DeviceTier): LightBudget {
     interiorSlots: INTERIOR_SLOTS,
     interiorShadows: tier === 'desktop' ? 2 : 1,
     exteriorShadows: 1,
-    shadowMapSize: tier === 'desktop' ? 1024 : 512,
+    // 512 on every tier: each lamp's cube map is redrawn every frame on desktop (six passes), and at
+    // 1024 two lamps held an integrated GPU at about 60 fps, dropping frames while a panel scrolled.
+    shadowMapSize: 512,
   };
 }
 
