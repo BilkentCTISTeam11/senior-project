@@ -317,8 +317,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   // The flight interpolates through poses the target mode would not allow; OrbitControls clamps
   // the polar angle on every update, so the limits open up until it lands.
   const polarLimits = transitioning ? { minPolar: 0, maxPolar: Math.PI } : orbitLimits;
-  // TOP_3D does not orbit: with the tilt locked, dragging pans the overhead view like the 2D top view.
-  const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE';
+  // TOP_3D is a 3D view like the others: dragging turns it around the vertical axis (its tilt stays
+  // locked at 0°, so there is no side view); the right button and two fingers pan.
+  const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D';
 
   return (
     <OrbitControls
