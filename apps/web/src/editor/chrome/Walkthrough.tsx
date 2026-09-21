@@ -26,7 +26,12 @@ export function WalkthroughButton() {
   const { t } = useTranslation();
   const enter = useEditorStore((s) => s.enterWalkthrough);
   return (
-    <Fab label={t('editor.walkthrough.enter')} onClick={enter} data-testid="walkthrough-enter">
+    <Fab
+      size="compact"
+      label={t('editor.walkthrough.enter')}
+      onClick={enter}
+      data-testid="walkthrough-enter"
+    >
       <Footprints className="size-5" aria-hidden />
     </Fab>
   );

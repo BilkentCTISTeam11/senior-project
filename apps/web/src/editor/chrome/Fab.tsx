@@ -4,11 +4,16 @@ import { cn } from '../../lib/cn';
 /** Drop shadow shared by every floating editor control (Figma editor screens 10–13). */
 export const FLOAT_SHADOW = 'shadow-[0_6px_18px_rgba(26,23,20,0.16)]';
 
+export type FabSize = 'sm' | 'md' | 'compact';
+
 interface FabProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   label: string;
   tone?: 'light' | 'dark';
-  /** `sm` = 48 px (top-left), `md` = 56 px (rail, view toggles, undo/redo). Phones get one step smaller. */
-  size?: 'sm' | 'md';
+  /**
+   * `sm` = 48 px (top-left), `md` = 56 px (rail). Phones get one step smaller. `compact` is `md` on
+   * desktop but 44 px on phones, for the bottom row that has to fit seven buttons in 390 px.
+   */
+  size?: FabSize;
   active?: boolean;
 }
 
@@ -28,7 +33,11 @@ export const Fab = forwardRef<HTMLButtonElement, FabProps>(function Fab(
       className={cn(
         'flex shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
         FLOAT_SHADOW,
-        size === 'sm' ? 'size-11 md:size-12' : 'size-12 md:size-14',
+        size === 'sm'
+          ? 'size-11 md:size-12'
+          : size === 'compact'
+            ? 'size-11 md:size-14'
+            : 'size-12 md:size-14',
         dark ? 'bg-ink-950 text-ink-50 hover:bg-ink-900' : 'bg-ink-50 text-ink-950 hover:bg-white',
         className,
       )}

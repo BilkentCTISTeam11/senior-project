@@ -13,12 +13,18 @@ export function ViewToggles() {
     <div
       role="group"
       aria-label={t('editor.viewSection')}
-      className="flex items-center gap-2 md:gap-3"
+      className="flex items-center gap-1.5 md:gap-3"
     >
-      <Fab label={t('editor.modes.orbit')} active={is3d} onClick={() => setCameraMode('ORBIT')}>
+      <Fab
+        size="compact"
+        label={t('editor.modes.orbit')}
+        active={is3d}
+        onClick={() => setCameraMode('ORBIT')}
+      >
         <Box className="size-5" aria-hidden />
       </Fab>
       <Fab
+        size="compact"
         label={t('editor.modes.topDown')}
         active={mode === 'TOP_DOWN'}
         onClick={() => setCameraMode('TOP_DOWN')}
@@ -26,6 +32,7 @@ export function ViewToggles() {
         <Grid2x2 className="size-5" aria-hidden />
       </Fab>
       <Fab
+        size="compact"
         label={t('editor.plan')}
         active={mode === 'FLOOR_PLAN'}
         onClick={() => setCameraMode('FLOOR_PLAN')}

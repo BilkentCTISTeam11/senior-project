@@ -1,7 +1,7 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
-import { Fab, FLOAT_SHADOW } from './Fab';
+import { Fab, type FabSize, FLOAT_SHADOW } from './Fab';
 
 const ITEM_SELECTOR = '[role^="menuitem"]:not([disabled])';
 
@@ -10,7 +10,7 @@ interface DropdownMenuProps {
   label: string;
   icon: ReactNode;
   tone?: 'light' | 'dark';
-  size?: 'sm' | 'md';
+  size?: FabSize;
   /** Positions the trigger's wrapper (`relative` is always applied). */
   className?: string;
   /** Positions the panel relative to the trigger, e.g. `right-0 top-full mt-2`. */

@@ -30,7 +30,7 @@ const DECOR_CATEGORY = 'dekorasyon';
  * Screens 10–13 — Design editor [FR-DSN-01…04, 10, 11, 15…18, 20, 22, 23, 25, 26 · FR-MOB-05].
  * Full-bleed viewport with floating chrome (Figma "Web Screens", IKEA-Kreativ style):
  * top-left menu + save · top-right running total + summary · right tool rail with panels ·
- * bottom-left view toggles · bottom-centre "Odayı özelleştir" · bottom-right undo/redo.
+ * bottom-left view toggles · Kamera menu · tour · bottom-right undo/redo.
  */
 export function EditorPage() {
   const { t } = useTranslation();
@@ -303,17 +303,32 @@ export function EditorPage() {
           <WalkthroughControls />
         </>
       ) : (
-        <div className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8">
-          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
+        // Seven buttons: 344 px on a phone (44 px each), so 390 and 375 px fit on one row; a narrower
+        // screen wraps undo / redo onto a second row instead of pushing them off the edge.
+        <div
+          data-testid="editor-bottom-row"
+          className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center justify-between gap-x-1.5 gap-y-2 md:inset-x-8 md:bottom-8 md:gap-x-2"
+        >
+          <div className="pointer-events-auto flex items-center gap-1.5 md:gap-3">
             <ViewToggles />
             <CameraMenu />
             <WalkthroughButton />
           </div>
-          <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-            <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
+          <div className="pointer-events-auto ml-auto flex items-center gap-1.5 md:gap-3">
+            <Fab
+              size="compact"
+              label={t('editor.undo')}
+              onClick={store.undo}
+              disabled={store.past.length === 0}
+            >
               <Undo2 className="size-5" aria-hidden />
             </Fab>
-            <Fab label={t('editor.redo')} onClick={store.redo} disabled={store.future.length === 0}>
+            <Fab
+              size="compact"
+              label={t('editor.redo')}
+              onClick={store.redo}
+              disabled={store.future.length === 0}
+            >
               <Redo2 className="size-5" aria-hidden />
             </Fab>
           </div>

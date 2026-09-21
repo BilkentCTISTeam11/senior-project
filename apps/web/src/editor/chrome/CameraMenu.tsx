@@ -24,7 +24,8 @@ export function CameraMenu() {
     <DropdownMenu
       label={t('editor.camera')}
       icon={<Camera className="size-5" aria-hidden />}
-      panelClassName="bottom-full right-0 mb-2 w-52"
+      size="compact"
+      panelClassName="bottom-full right-0 mb-2 w-48"
     >
       {(close) => (
         <>
