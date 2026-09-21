@@ -11,6 +11,7 @@ import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
+import { wallUnderRay } from './wallDrag';
 import { loadProxyTexture } from './proxyTexture';
 
 interface Props {
@@ -733,7 +734,13 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
   const moveItem = useEditorStore((s) => s.moveItem);
   const setDragging = useEditorStore((s) => s.setDragging);
   const room = useEditorStore((s) => s.room);
-  const dragState = useRef<{ plane: Plane; offset: Vector3; wallIndex?: number } | null>(null);
+  const dragState = useRef<{
+    plane: Plane;
+    offset: Vector3;
+    /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
+    wallIndex?: number;
+    alongOffset: number;
+  } | null>(null);
   const raycaster = useMemo(() => new Raycaster(), []);
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
@@ -745,9 +752,25 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
     e.ray.intersectPlane(plane, hit);
+    // A wall item is followed on its wall's plane (see wallUnderRay); remember where along the wall it
+    // was grabbed, so the grabbed point stays under the cursor.
+    let alongOffset = 0;
+    if (item.anchor === 'WALL' && room) {
+      const walls = wallsOf(room.floorPolygon);
+      const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
+      const grab = wallUnderRay(e.ray, walls, room.ceilingHeight, product.depth);
+      if (current && grab && grab.wall.index === current.index) {
+        const centre =
+          (item.position.x - current.start[0]) * current.dir[0] +
+          (item.position.z - current.start[1]) * current.dir[1];
+        alongOffset = centre - grab.along;
+      }
+    }
     dragState.current = {
       plane,
       offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
+      wallIndex: item.wallIndex,
+      alongOffset,
     };
     (e.target as Element).setPointerCapture?.(e.pointerId);
     setDragging(true);
@@ -764,6 +787,38 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
     };
     raycaster.setFromCamera(ndc as never, camera);
     const hit = new Vector3();
+    if (item.anchor === 'WALL') {
+      // 1:1 with the cursor: follow the pointer on the wall face under it. Over the floor (or straight
+      // down in a top view) no wall face is under the pointer and the floor-plane fallback below runs.
+      const onWall = wallUnderRay(
+        raycaster.ray,
+        wallsOf(room.floorPolygon),
+        room.ceilingHeight,
+        product.depth,
+      );
+      if (onWall) {
+        const wall = onWall.wall;
+        if (wall.index !== d.wallIndex) {
+          d.wallIndex = wall.index;
+          d.alongOffset = 0; // a new wall: the item centres on the cursor
+        }
+        const t = Math.max(
+          product.width / 2,
+          Math.min(wall.length - product.width / 2, onWall.along + d.alongOffset),
+        );
+        moveItem(
+          item.id,
+          {
+            x: round(wall.start[0] + wall.dir[0] * t + wall.inwardNormal[0] * (product.depth / 2)),
+            y: item.position.y,
+            z: round(wall.start[1] + wall.dir[1] * t + wall.inwardNormal[1] * (product.depth / 2)),
+          },
+          wall.index,
+          { snap: false },
+        );
+        return;
+      }
+    }
     if (item.anchor === 'FLOOR' || item.anchor === 'SURFACE') {
       // Test the raised plane first: if its projected centre lies on the platform, it is
       // the surface under the pointer. Otherwise use the base plane. Both use the same drag offset.
