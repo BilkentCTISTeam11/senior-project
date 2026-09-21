@@ -28,6 +28,9 @@ export interface SurfaceSpec {
   cell?: number;
 }
 
+/** Wall library category, used by the wall panel's filter chips (floor materials leave it unset). */
+export type MaterialGroup = 'paint' | 'brick' | 'wallpaper';
+
 export interface MaterialDef {
   key: string;
   /** i18n key under editor.materials.* */
@@ -37,6 +40,7 @@ export interface MaterialDef {
   metalness?: number;
   /** Simple stripe pattern for the floor-plan view. */
   pattern?: 'planks' | 'tiles' | 'none';
+  group?: MaterialGroup;
   surface: SurfaceSpec;
 }
 
@@ -127,6 +131,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/paint-white',
     nameKey: 'paintWhite',
+    group: 'paint',
     color: '#f3f0ea',
     roughness: 0.95,
     pattern: 'none',
@@ -135,6 +140,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/paint-cream',
     nameKey: 'paintCream',
+    group: 'paint',
     color: '#efe3cf',
     roughness: 0.95,
     pattern: 'none',
@@ -143,6 +149,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/paint-sage',
     nameKey: 'paintSage',
+    group: 'paint',
     color: '#b9c4b1',
     roughness: 0.95,
     pattern: 'none',
@@ -151,6 +158,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/paint-terracotta',
     nameKey: 'paintTerracotta',
+    group: 'paint',
     color: '#c9856a',
     roughness: 0.95,
     pattern: 'none',
@@ -159,6 +167,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/paint-navy',
     nameKey: 'paintNavy',
+    group: 'paint',
     color: '#3b4a63',
     roughness: 0.95,
     pattern: 'none',
@@ -167,6 +176,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/paint-charcoal',
     nameKey: 'paintCharcoal',
+    group: 'paint',
     color: '#4d4a47',
     roughness: 0.95,
     pattern: 'none',
@@ -175,6 +185,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/brick-white',
     nameKey: 'brickWhite',
+    group: 'brick',
     color: '#e4dcd2',
     roughness: 0.9,
     pattern: 'tiles',
@@ -183,6 +194,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/brick-terracotta',
     nameKey: 'brickTerracotta',
+    group: 'brick',
     color: '#b86f52',
     roughness: 0.9,
     pattern: 'tiles',
@@ -191,6 +203,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/wallpaper-stripe-sage',
     nameKey: 'wallpaperStripeSage',
+    group: 'wallpaper',
     color: '#e3e8de',
     roughness: 0.9,
     pattern: 'none',
@@ -199,6 +212,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/wallpaper-damask-cream',
     nameKey: 'wallpaperDamaskCream',
+    group: 'wallpaper',
     color: '#efe6d6',
     roughness: 0.9,
     pattern: 'none',
@@ -207,6 +221,7 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/wallpaper-geo-navy',
     nameKey: 'wallpaperGeoNavy',
+    group: 'wallpaper',
     color: '#34425a',
     roughness: 0.9,
     pattern: 'none',
@@ -215,12 +230,218 @@ export const WALL_MATERIALS: MaterialDef[] = [
   {
     key: 'wall/wallpaper-floral-blush',
     nameKey: 'wallpaperFloralBlush',
+    group: 'wallpaper',
     color: '#f1e3df',
     roughness: 0.9,
     pattern: 'none',
     surface: { kind: 'floral', tile: 0.8, accent: '#c9856a' },
   },
+  // Appended after the original 12 on purpose: saved scenes reference keys, never positions,
+  // but the panel's "All" view keeps the historical order.
+  {
+    key: 'wall/paint-beige',
+    nameKey: 'paintBeige',
+    group: 'paint',
+    color: '#d9c9b0',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-greige',
+    nameKey: 'paintGreige',
+    group: 'paint',
+    color: '#b5ada2',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-light-grey',
+    nameKey: 'paintLightGrey',
+    group: 'paint',
+    color: '#d0d1d2',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-dark-grey',
+    nameKey: 'paintDarkGrey',
+    group: 'paint',
+    color: '#6f7378',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-sand',
+    nameKey: 'paintSand',
+    group: 'paint',
+    color: '#dcbf8c',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-mustard',
+    nameKey: 'paintMustard',
+    group: 'paint',
+    color: '#c9a227',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-brick-red',
+    nameKey: 'paintBrickRed',
+    group: 'paint',
+    color: '#a4503b',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-coffee',
+    nameKey: 'paintCoffee',
+    group: 'paint',
+    color: '#6b4a37',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-olive',
+    nameKey: 'paintOlive',
+    group: 'paint',
+    color: '#8b8b4e',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-forest',
+    nameKey: 'paintForest',
+    group: 'paint',
+    color: '#2f4a3a',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-sky',
+    nameKey: 'paintSky',
+    group: 'paint',
+    color: '#b7cde0',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-petrol',
+    nameKey: 'paintPetrol',
+    group: 'paint',
+    color: '#2a5f6b',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-blush',
+    nameKey: 'paintBlush',
+    group: 'paint',
+    color: '#e8cfc8',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-rose',
+    nameKey: 'paintRose',
+    group: 'paint',
+    color: '#c48b91',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-burgundy',
+    nameKey: 'paintBurgundy',
+    group: 'paint',
+    color: '#6d2b3a',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/paint-lavender',
+    nameKey: 'paintLavender',
+    group: 'paint',
+    color: '#bfb5d3',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'wall/brick-grey',
+    nameKey: 'brickGrey',
+    group: 'brick',
+    color: '#a19e9a',
+    roughness: 0.9,
+    pattern: 'tiles',
+    surface: { kind: 'brick', tile: 1, cell: 0.25, accent: '#7d7a76' },
+  },
+  {
+    key: 'wall/brick-brown',
+    nameKey: 'brickBrown',
+    group: 'brick',
+    color: '#7a5240',
+    roughness: 0.9,
+    pattern: 'tiles',
+    surface: { kind: 'brick', tile: 1, cell: 0.25, accent: '#c9b9a3' },
+  },
+  {
+    key: 'wall/wallpaper-stripe-blue',
+    nameKey: 'wallpaperStripeBlue',
+    group: 'wallpaper',
+    color: '#dfe6ee',
+    roughness: 0.9,
+    pattern: 'none',
+    surface: { kind: 'stripes', tile: 0.6, accent: '#7f9bb8' },
+  },
+  {
+    key: 'wall/wallpaper-damask-grey',
+    nameKey: 'wallpaperDamaskGrey',
+    group: 'wallpaper',
+    color: '#cfcdc9',
+    roughness: 0.9,
+    pattern: 'none',
+    surface: { kind: 'damask', tile: 0.6, accent: '#9f9c96' },
+  },
+  {
+    key: 'wall/wallpaper-floral-butter',
+    nameKey: 'wallpaperFloralButter',
+    group: 'wallpaper',
+    color: '#f0e4bd',
+    roughness: 0.9,
+    pattern: 'none',
+    surface: { kind: 'floral', tile: 0.8, accent: '#c9a227' },
+  },
+  {
+    key: 'wall/wallpaper-geo-forest',
+    nameKey: 'wallpaperGeoForest',
+    group: 'wallpaper',
+    color: '#2f5443',
+    roughness: 0.9,
+    pattern: 'none',
+    surface: { kind: 'geometric', tile: 0.5, accent: '#c8a45c' },
+  },
 ];
+
+/** Wall materials for one filter chip; `undefined` is "All" and keeps the library order. */
+export function wallMaterialsInGroup(group?: MaterialGroup): MaterialDef[] {
+  return group ? WALL_MATERIALS.filter((m) => m.group === group) : WALL_MATERIALS;
+}
 
 export function materialByKey(key: string): MaterialDef {
   return (

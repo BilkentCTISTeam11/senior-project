@@ -9,7 +9,12 @@ import {
 } from '@keyif/scene-engine';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
-import { FLOOR_MATERIALS, type MaterialDef, WALL_MATERIALS } from '../materials';
+import {
+  FLOOR_MATERIALS,
+  type MaterialDef,
+  type MaterialGroup,
+  wallMaterialsInGroup,
+} from '../materials';
 import { selectSelectedItem, useEditorStore } from '../editor.store';
 import { availableVariants } from '../variants';
 import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
@@ -70,6 +75,8 @@ function FloorTab() {
   return <Swatches items={FLOOR_MATERIALS} current={key} onPick={setFloor} />;
 }
 
+const WALL_GROUPS: MaterialGroup[] = ['paint', 'brick', 'wallpaper'];
+
 /** FR-DSN-07: wall colour per wall or for all walls. */
 function WallTab() {
   const { t } = useTranslation();
@@ -77,6 +84,7 @@ function WallTab() {
   const room = useEditorStore((s) => s.room);
   const setWall = useEditorStore((s) => s.setWall);
   const [target, setTarget] = useState<number | 'all'>('all');
+  const [group, setGroup] = useState<MaterialGroup | undefined>(undefined);
   if (!scene || !room) return null;
   const walls = wallsOf(room.floorPolygon);
   const current =
@@ -95,8 +103,18 @@ function WallTab() {
           </Chip>
         ))}
       </ChipRow>
+      <ChipRow className="-mx-5 mb-3 px-5">
+        <Chip active={group === undefined} onClick={() => setGroup(undefined)}>
+          {t('editor.wallGroups.all')}
+        </Chip>
+        {WALL_GROUPS.map((g) => (
+          <Chip key={g} active={group === g} onClick={() => setGroup(g)}>
+            {t(`editor.wallGroups.${g}`)}
+          </Chip>
+        ))}
+      </ChipRow>
       <Swatches
-        items={WALL_MATERIALS}
+        items={wallMaterialsInGroup(group)}
         current={current}
         onPick={(k) => setWall(k, target === 'all' ? undefined : target)}
       />
