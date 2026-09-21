@@ -1,7 +1,7 @@
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { LIGHTING_PRESETS } from '../materials';
+import { SCENE_BACKGROUND } from '@keyif/scene-engine';
 import { useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { RoomMeasurements } from './MeasurementOverlay';
@@ -9,6 +9,7 @@ import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
 import { Lights } from './Lights';
+import { SunHandle } from './SunHandle';
 
 function SceneContents() {
   const room = useEditorStore((s) => s.room);
@@ -17,13 +18,12 @@ function SceneContents() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const validation = useEditorStore((s) => s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
+  const sheet = useEditorStore((s) => s.sheet);
   const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
   const { invalidate } = useThree();
   useEffect(() => invalidate(), [scene, selectedId, validation, mode, invalidate]);
 
   if (!room || !scene) return null;
-  const preset =
-    LIGHTING_PRESETS.find((p) => p.key === scene.lighting.preset) ?? LIGHTING_PRESETS[0]!;
   const blocked = new Set(
     validation?.issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => i.itemIds) ?? [],
   );
@@ -31,11 +31,13 @@ function SceneContents() {
     validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
   );
   const editable = mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH';
-  const fixtureOverrides = new Map(scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]));
+  const fixtureOverrides = new Map(
+    scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
+  );
 
   return (
     <>
-      <color attach="background" args={[preset.background]} />
+      <color attach="background" args={[SCENE_BACKGROUND]} />
       <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={room} />
@@ -43,6 +45,10 @@ function SceneContents() {
         <CameraRig room={room} mode={mode} />
       )}
       <RoomShell room={room} scene={scene} />
+      {sheet === 'lighting' &&
+        (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
+          <SunHandle room={room} scene={scene} />
+        )}
       {showRoomMeasurements && mode !== 'WALKTHROUGH' && <RoomMeasurements room={room} />}
       {scene.items.map((item) => {
         const product = products[item.productId];
@@ -56,7 +62,9 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
-            emitsLight={product.fixtureType !== 'NONE' && fixtureOverrides.get(item.id)?.on !== false}
+            emitsLight={
+              product.fixtureType !== 'NONE' && fixtureOverrides.get(item.id)?.on !== false
+            }
           />
         );
       })}
@@ -70,7 +78,8 @@ export function Viewport() {
   const previousOrtho = useRef(ortho);
   const [canvasVisible, setCanvasVisible] = useState(true);
   const reducedMotion =
-    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   // TOP_DOWN must remount its orthographic canvas. Fade the new canvas in from the editor backdrop,
   // with a safety reveal in case WebGL never calls onCreated (for example after a context loss).

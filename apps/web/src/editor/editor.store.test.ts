@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
+import { DEFAULT_EXTERIOR } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 
@@ -332,7 +333,10 @@ describe('fixture light controls', () => {
       { itemId: 'lamp', on: true, intensity: 3, colorTemp: 2000 },
     ]);
     store.setFixtureLight('lamp', { on: false });
-    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toMatchObject({ on: false, intensity: 3 });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toMatchObject({
+      on: false,
+      intensity: 3,
+    });
     store.setFixtureLight('lamp', { colorTemp: null });
     expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.colorTemp).toBeUndefined();
     store.setFixtureLight('wall', { on: false });
@@ -380,7 +384,10 @@ describe('fixture light controls', () => {
     store.removeItem('lamp');
     expect(useEditorStore.getState().scene?.lighting.fixtures).toEqual([]);
     store.undo();
-    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toMatchObject({ itemId: 'lamp', on: false });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]).toMatchObject({
+      itemId: 'lamp',
+      on: false,
+    });
   });
 
   it('loads legacy scenes without creating a fixtures array or dirty state', () => {
@@ -396,6 +403,48 @@ describe('fixture light controls', () => {
     });
     expect(useEditorStore.getState().scene?.lighting.fixtures).toBeUndefined();
     expect(useEditorStore.getState().dirty).toBe(false);
+  });
+});
+
+describe('exterior light controls', () => {
+  const reset = (sceneToLoad = scene) =>
+    useEditorStore.setState({
+      scene: sceneToLoad,
+      room,
+      products: {},
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+    });
+
+  it('turns a transient sun drag into one undo entry and clamps values', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setExteriorLight({ azimuth: -10, elevation: 1, intensity: 4 }, { transient: true });
+    store.setExteriorLight({ azimuth: 135, elevation: 35, intensity: 1.5 }, { transient: true });
+    store.setExteriorLight({ azimuth: 135, elevation: 35, intensity: 1.5 });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    expect(useEditorStore.getState().scene?.lighting.exterior).toMatchObject({
+      azimuth: 135,
+      elevation: 35,
+      intensity: 1.5,
+    });
+    store.undo();
+    expect(useEditorStore.getState().scene?.lighting.exterior).toBeUndefined();
+  });
+
+  it('does not dirty an untouched legacy scene and reset removes the exterior key', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setExteriorLight(DEFAULT_EXTERIOR);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    store.setExteriorLight({ azimuth: 120, colorTemp: 2700 });
+    expect(useEditorStore.getState().scene?.lighting.exterior).toBeDefined();
+    store.resetExteriorLight();
+    expect(useEditorStore.getState().scene?.lighting.exterior).toBeUndefined();
   });
 });
 
@@ -565,12 +614,24 @@ describe('measurement choices', () => {
     useEditorStore.setState({ measurements: { room: false, dimensions: false, spacing: false } });
     const store = useEditorStore.getState();
     store.toggleMeasurement('dimensions');
-    expect(useEditorStore.getState().measurements).toEqual({ room: false, dimensions: true, spacing: false });
+    expect(useEditorStore.getState().measurements).toEqual({
+      room: false,
+      dimensions: true,
+      spacing: false,
+    });
     store.toggleMeasurement('room');
     store.toggleMeasurement('spacing');
-    expect(useEditorStore.getState().measurements).toEqual({ room: true, dimensions: true, spacing: true });
+    expect(useEditorStore.getState().measurements).toEqual({
+      room: true,
+      dimensions: true,
+      spacing: true,
+    });
     store.toggleMeasurement('dimensions');
-    expect(useEditorStore.getState().measurements).toEqual({ room: true, dimensions: false, spacing: true });
+    expect(useEditorStore.getState().measurements).toEqual({
+      room: true,
+      dimensions: false,
+      spacing: true,
+    });
   });
 });
 
@@ -588,7 +649,14 @@ describe('elevation wall bookkeeping', () => {
     });
     expect(useEditorStore.getState().elevationWall).toBe(0);
     useEditorStore.getState().setElevationWall(3);
-    useEditorStore.getState().setRoom({ ...room, floorPolygon: [[0, 0], [4, 0], [4, 3]] });
+    useEditorStore.getState().setRoom({
+      ...room,
+      floorPolygon: [
+        [0, 0],
+        [4, 0],
+        [4, 3],
+      ],
+    });
     expect(useEditorStore.getState().elevationWall).toBe(2);
   });
 });

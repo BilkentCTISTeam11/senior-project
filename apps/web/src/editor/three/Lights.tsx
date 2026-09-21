@@ -1,9 +1,13 @@
 import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import { type DirectionalLight, type PointLight } from 'three';
 import {
+  DAYLIGHT_WHITE,
+  DEFAULT_FIXTURE_COLOR,
+  DEFAULT_FIXTURE_INTENSITY,
   exteriorLight,
   INTERIOR_SLOTS,
   lightBudget,
+  resolveExterior,
   resolveFixtureLights,
   roomBounds,
   type DeviceTier,
@@ -12,10 +16,10 @@ import {
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
-import { LIGHTING_PRESETS } from '../materials';
 import { onLampShadowRefresh } from './lampShadows';
 
 export const AMBIENT_FILL = 1.8;
+const HEMISPHERE_INTENSITY = 0.9 * AMBIENT_FILL;
 
 export function Lights({
   room,
@@ -31,9 +35,7 @@ export function Lights({
 }) {
   const [sessionTier] = useState(deviceTier);
   const tier = forcedTier ?? sessionTier;
-  const preset =
-    LIGHTING_PRESETS.find((candidate) => candidate.key === scene.lighting.preset) ??
-    LIGHTING_PRESETS[0]!;
+  const exterior = useMemo(() => resolveExterior(scene.lighting), [scene.lighting]);
   const budget = useMemo(() => lightBudget(tier), [tier]);
   const fixtureProducts = useMemo(
     () =>
@@ -53,13 +55,20 @@ export function Lights({
     [products],
   );
   const resolved = useMemo(
-    () => resolveFixtureLights({ room, scene, fixtures: fixtureProducts, preset, budget }),
-    [room, scene, fixtureProducts, preset, budget],
+    () =>
+      resolveFixtureLights({
+        room,
+        scene,
+        fixtures: fixtureProducts,
+        defaults: { color: DEFAULT_FIXTURE_COLOR, intensity: DEFAULT_FIXTURE_INTENSITY },
+        budget,
+      }),
+    [room, scene, fixtureProducts, budget],
   );
   return (
     <>
-      <ExteriorLight room={room} preset={preset} budget={budget} />
-      <hemisphereLight args={[preset.sunColor, '#b8a892', preset.ambient * AMBIENT_FILL]} />
+      <ExteriorLight room={room} exterior={exterior} budget={budget} />
+      <hemisphereLight args={[DAYLIGHT_WHITE, '#b8a892', HEMISPHERE_INTENSITY]} />
       <InteriorLights
         room={room}
         scene={scene}
@@ -74,11 +83,11 @@ export function Lights({
 
 function ExteriorLight({
   room,
-  preset,
+  exterior,
   budget,
 }: {
   room: RoomDocument;
-  preset: (typeof LIGHTING_PRESETS)[number];
+  exterior: ReturnType<typeof resolveExterior>;
   budget: ReturnType<typeof lightBudget>;
 }) {
   const light = useRef<DirectionalLight | null>(null);
@@ -86,10 +95,10 @@ function ExteriorLight({
     () =>
       exteriorLight(
         room,
-        { direction: preset.sunDirection, intensity: preset.sun, color: preset.sunColor },
+        { direction: exterior.direction, intensity: exterior.sunIntensity, color: exterior.color },
         budget,
       ),
-    [room, preset, budget],
+    [room, exterior, budget],
   );
   useEffect(() => {
     if (!light.current) return;

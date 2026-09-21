@@ -1,9 +1,15 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { lightBudget, resolveFixtureLights, type FixtureType, wallsOf } from '@keyif/scene-engine';
+import {
+  lightBudget,
+  resolveExterior,
+  resolveFixtureLights,
+  type FixtureType,
+  wallsOf,
+} from '@keyif/scene-engine';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
-import { FLOOR_MATERIALS, LIGHTING_PRESETS, type MaterialDef, WALL_MATERIALS } from '../materials';
+import { FLOOR_MATERIALS, type MaterialDef, WALL_MATERIALS } from '../materials';
 import { selectSelectedItem, useEditorStore } from '../editor.store';
 import { availableVariants } from '../variants';
 import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
@@ -166,20 +172,124 @@ function OpeningsTab() {
   );
 }
 
-/** FR-DSN-08: lighting preset + which placed fixture drives the scene light (no photometric simulation). */
+function compassDirection(azimuth: number, t: (key: string) => string) {
+  const directions = [
+    'north',
+    'northEast',
+    'east',
+    'southEast',
+    'south',
+    'southWest',
+    'west',
+    'northWest',
+  ];
+  return t(`editor.compass.${directions[Math.round((((azimuth % 360) + 360) % 360) / 45) % 8]}`);
+}
+
+function CompassDial({
+  azimuth,
+  onChange,
+}: {
+  azimuth: number;
+  onChange: (azimuth: number, transient: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const pointer = useRef<number | null>(null);
+  const keyboard = useRef(false);
+  const last = useRef(azimuth);
+  const fromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const degrees =
+      (Math.atan2(
+        event.clientX - (rect.left + rect.width / 2),
+        -(event.clientY - (rect.top + rect.height / 2)),
+      ) *
+        180) /
+      Math.PI;
+    return (degrees + 360) % 360;
+  };
+  const change = (value: number, transient: boolean) => {
+    const next = Math.max(0, Math.min(360, value));
+    last.current = next;
+    onChange(next, transient);
+  };
+  const finishPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (pointer.current !== event.pointerId) return;
+    event.preventDefault();
+    change(fromPointer(event), false);
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    pointer.current = null;
+  };
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label={t('editor.azimuth')}
+      aria-valuemin={0}
+      aria-valuemax={360}
+      aria-valuenow={Math.round(azimuth)}
+      aria-valuetext={t('editor.azimuthValue', {
+        degrees: Math.round(azimuth),
+        direction: compassDirection(azimuth, t),
+      })}
+      className="relative mx-auto mt-2 size-40 touch-none rounded-full border-2 border-amber-400 bg-amber-50 outline-none ring-offset-2 focus-visible:ring-2 focus-visible:ring-emerald-500"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        pointer.current = event.pointerId;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        change(fromPointer(event), true);
+      }}
+      onPointerMove={(event) => {
+        if (pointer.current === event.pointerId) change(fromPointer(event), true);
+      }}
+      onPointerUp={finishPointer}
+      onPointerCancel={finishPointer}
+      onLostPointerCapture={finishPointer}
+      onKeyDown={(event) => {
+        let next: number | null = null;
+        const step = event.shiftKey ? 15 : 5;
+        if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = azimuth + step;
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = azimuth - step;
+        if (event.key === 'Home') next = 0;
+        if (event.key === 'End') next = 360;
+        if (next === null) return;
+        event.preventDefault();
+        keyboard.current = true;
+        change(next, true);
+      }}
+      onKeyUp={() => {
+        if (!keyboard.current) return;
+        keyboard.current = false;
+        onChange(last.current, false);
+      }}
+    >
+      <span className="absolute left-1/2 top-1 -translate-x-1/2 text-xs font-bold text-ink-700">
+        N
+      </span>
+      <span className="absolute inset-0" style={{ transform: `rotate(${azimuth}deg)` }}>
+        <span className="absolute left-1/2 top-1/2 h-[42%] w-0.5 origin-top bg-amber-600" />
+        <span className="absolute left-1/2 top-2 size-11 -translate-x-1/2 rounded-full border-2 border-white bg-amber-500 shadow" />
+      </span>
+    </div>
+  );
+}
+
+/** Exterior sun controls plus the existing per-fixture controls. */
 function LightingTab() {
   const { t } = useTranslation();
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
-  const setLighting = useEditorStore((s) => s.setLighting);
+  const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
+  const resetExteriorLight = useEditorStore((s) => s.resetExteriorLight);
   const setFixture = useEditorStore((s) => s.setFixture);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   if (!scene || !room) return null;
   const fixtures = scene.items.filter(
     (i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',
   );
-  const preset = LIGHTING_PRESETS.find((candidate) => candidate.key === scene.lighting.preset)!;
+  const exterior = resolveExterior(scene.lighting);
   const resolved = resolveFixtureLights({
     room,
     scene,
@@ -196,10 +306,11 @@ function LightingTab() {
         },
       ]),
     ),
-    preset,
     budget: lightBudget('desktop'),
   });
-  const shadowCasters = new Set(resolved.filter((light) => light.castShadow).map((light) => light.itemId));
+  const shadowCasters = new Set(
+    resolved.filter((light) => light.castShadow).map((light) => light.itemId),
+  );
   const option = (active: boolean) =>
     cn(
       'w-full rounded-xl bg-white px-3 py-2 text-left text-sm ring-1 transition-shadow',
@@ -207,31 +318,121 @@ function LightingTab() {
     );
   return (
     <>
-      <p className="mb-2 text-sm font-semibold">{t('editor.preset')}</p>
-      <div className="grid grid-cols-2 gap-3">
-        {LIGHTING_PRESETS.map((p) => (
+      <section className="rounded-xl border border-ink-200 bg-ink-50 p-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold">{t('editor.exteriorLight')}</p>
           <button
-            key={p.key}
             type="button"
-            onClick={() => setLighting(p.key)}
-            aria-pressed={scene.lighting.preset === p.key}
-            className={cn(
-              'rounded-xl bg-white p-3 text-left ring-2 transition-shadow',
-              scene.lighting.preset === p.key
-                ? 'ring-emerald-500'
-                : 'ring-ink-200 hover:ring-ink-300',
-            )}
+            onClick={resetExteriorLight}
+            disabled={!scene.lighting.exterior}
+            className="min-h-11 rounded-full px-3 text-xs font-medium ring-1 ring-ink-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <div
-              className="mb-2 h-10 rounded-lg"
-              style={{
-                background: `linear-gradient(135deg, ${p.sunColor}, ${p.background})`,
-              }}
-            />
-            <p className="text-sm font-medium">{t(`editor.lightingPresets.${p.nameKey}`)}</p>
+            {t('editor.resetExterior')}
           </button>
-        ))}
-      </div>
+        </div>
+        <p className="mt-3 text-xs font-medium text-ink-700">
+          {t('editor.azimuth')} · {Math.round(exterior.azimuth)}°
+        </p>
+        <CompassDial
+          azimuth={exterior.azimuth}
+          onChange={(azimuth, transient) => setExteriorLight({ azimuth }, { transient })}
+        />
+        <label className="mt-3 block text-xs font-medium text-ink-700">
+          {t('editor.exteriorElevation')} · {Math.round(exterior.elevation)}°
+          <input
+            type="range"
+            min={5}
+            max={90}
+            value={exterior.elevation}
+            aria-label={t('editor.exteriorElevation')}
+            onChange={(event) =>
+              setExteriorLight(
+                { elevation: Number(event.currentTarget.value) },
+                { transient: true },
+              )
+            }
+            onPointerUp={(event) =>
+              setExteriorLight({ elevation: Number(event.currentTarget.value) })
+            }
+            onPointerCancel={(event) =>
+              setExteriorLight({ elevation: Number(event.currentTarget.value) })
+            }
+            onLostPointerCapture={(event) =>
+              setExteriorLight({ elevation: Number(event.currentTarget.value) })
+            }
+            onKeyUp={(event) => setExteriorLight({ elevation: Number(event.currentTarget.value) })}
+            onBlur={(event) => setExteriorLight({ elevation: Number(event.currentTarget.value) })}
+            className="mt-2 min-h-11 w-full accent-amber-500"
+          />
+        </label>
+        <label className="mt-3 block text-xs font-medium text-ink-700">
+          {t('editor.exteriorIntensity')} · {Math.round(exterior.intensity * 100)}%
+          <input
+            type="range"
+            min={0}
+            max={200}
+            step={5}
+            value={Math.round(exterior.intensity * 100)}
+            aria-label={t('editor.exteriorIntensity')}
+            onChange={(event) =>
+              setExteriorLight(
+                { intensity: Number(event.currentTarget.value) / 100 },
+                { transient: true },
+              )
+            }
+            onPointerUp={(event) =>
+              setExteriorLight({ intensity: Number(event.currentTarget.value) / 100 })
+            }
+            onPointerCancel={(event) =>
+              setExteriorLight({ intensity: Number(event.currentTarget.value) / 100 })
+            }
+            onLostPointerCapture={(event) =>
+              setExteriorLight({ intensity: Number(event.currentTarget.value) / 100 })
+            }
+            onKeyUp={(event) =>
+              setExteriorLight({ intensity: Number(event.currentTarget.value) / 100 })
+            }
+            onBlur={(event) =>
+              setExteriorLight({ intensity: Number(event.currentTarget.value) / 100 })
+            }
+            className="mt-2 min-h-11 w-full accent-amber-500"
+          />
+        </label>
+        <label className="mt-3 block text-xs font-medium text-ink-700">
+          {t('editor.colorTemperature')} · {scene.lighting.exterior?.colorTemp ?? 6500} K
+          <input
+            type="range"
+            min={2000}
+            max={6500}
+            step={100}
+            value={scene.lighting.exterior?.colorTemp ?? 6500}
+            aria-label={t('editor.colorTemperature')}
+            onChange={(event) =>
+              setExteriorLight(
+                { colorTemp: Number(event.currentTarget.value) },
+                { transient: true },
+              )
+            }
+            onPointerUp={(event) =>
+              setExteriorLight({ colorTemp: Number(event.currentTarget.value) })
+            }
+            onPointerCancel={(event) =>
+              setExteriorLight({ colorTemp: Number(event.currentTarget.value) })
+            }
+            onLostPointerCapture={(event) =>
+              setExteriorLight({ colorTemp: Number(event.currentTarget.value) })
+            }
+            onKeyUp={(event) => setExteriorLight({ colorTemp: Number(event.currentTarget.value) })}
+            onBlur={(event) => setExteriorLight({ colorTemp: Number(event.currentTarget.value) })}
+            className="mt-2 min-h-11 w-full accent-amber-500"
+          />
+          <span className="mt-1 flex justify-between text-[11px] font-normal text-ink-500">
+            <span>{t('editor.warmEnd')}</span>
+            <span>{t('editor.coolEnd')}</span>
+          </span>
+        </label>
+        <p className="mt-3 text-xs text-ink-500">{t('editor.sunHint')}</p>
+      </section>
       <p className="mb-2 mt-5 text-sm font-semibold">{t('editor.lamps')}</p>
       {fixtures.length === 0 ? (
         <p className="text-sm text-ink-500">{t('editor.addLamp')}</p>
@@ -283,7 +484,11 @@ function LightingTab() {
                     className="mt-2 min-h-11 w-full accent-amber-500"
                   />
                 </label>
-                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('editor.colorTemperature')}>
+                <div
+                  className="mt-2 flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label={t('editor.colorTemperature')}
+                >
                   {[
                     { label: t('editor.presetColor'), value: null },
                     { label: t('editor.warm'), value: 2700 },

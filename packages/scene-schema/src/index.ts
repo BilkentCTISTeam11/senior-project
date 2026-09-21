@@ -171,6 +171,22 @@ export const FixtureLightSchema = z.object({
 });
 export type FixtureLight = z.infer<typeof FixtureLightSchema>;
 
+/**
+ * User-controlled exterior sun. Plan coordinates are x right / z down.
+ * Azimuth is where the light comes FROM, as a compass angle viewed from above:
+ * 0° = toward −z (top of the plan), 90° = +x (right), 180° = +z, 270° = −x.
+ * Elevation is the angle above the horizon; 90° is straight overhead. Intensity
+ * 1 is the legacy DAYLIGHT sun (1.6 in renderer units). An absent colour
+ * temperature means the daylight white #fff6e6.
+ */
+export const ExteriorLightSchema = z.object({
+  azimuth: z.number().finite().min(0).max(360),
+  elevation: z.number().finite().min(5).max(90),
+  intensity: z.number().finite().min(0).max(3).default(1),
+  colorTemp: z.number().int().min(2000).max(6500).optional(),
+});
+export type ExteriorLight = z.infer<typeof ExteriorLightSchema>;
+
 /** Door leaf shapes and window frame layouts the editor can render (curated, like materials). */
 export const OpeningStyleSchema = z.enum([
   'FLAT',
@@ -209,6 +225,8 @@ export const SceneDocumentSchema = z.object({
       fixtureItemId: z.string().min(1).nullable().default(null),
       /** Optional overrides; absent legacy documents keep every fixture on without a write-back. */
       fixtures: z.array(FixtureLightSchema).optional(),
+      /** Optional user-controlled sun; absence preserves legacy preset payloads without a write-back. */
+      exterior: ExteriorLightSchema.optional(),
     })
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });

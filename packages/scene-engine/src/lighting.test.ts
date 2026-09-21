@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
+  DEFAULT_EXTERIOR,
   exteriorLight,
   INTERIOR_SLOTS,
   kelvinToHex,
   lightBudget,
   POINT_DECAY,
+  resolveExterior,
   resolveFixtureLights,
   roomBounds,
+  sunAngles,
+  sunVector,
 } from './lighting';
 
 const room: RoomDocument = {
@@ -28,7 +32,10 @@ const room: RoomDocument = {
   raisedAreas: [],
 };
 
-const scene = (items: SceneDocument['items'], lighting: SceneDocument['lighting']): SceneDocument => ({
+const scene = (
+  items: SceneDocument['items'],
+  lighting: SceneDocument['lighting'],
+): SceneDocument => ({
   schemaVersion: 1,
   roomId: 'room',
   items,
@@ -59,21 +66,67 @@ const fixture = (
 });
 
 const fixtures = new Map([
-  ['chandelier', { productId: 'chandelier', fixtureType: 'CHANDELIER' as const, width: 1, depth: 1, height: 0.65, anchorType: 'CEILING' as const }],
-  ['floor', { productId: 'floor', fixtureType: 'FLOOR_LAMP' as const, width: 0.4, depth: 0.4, height: 1.72, anchorType: 'FLOOR' as const }],
-  ['sconce', { productId: 'sconce', fixtureType: 'SCONCE' as const, width: 0.2, depth: 0.1, height: 0.42, anchorType: 'WALL' as const }],
+  [
+    'chandelier',
+    {
+      productId: 'chandelier',
+      fixtureType: 'CHANDELIER' as const,
+      width: 1,
+      depth: 1,
+      height: 0.65,
+      anchorType: 'CEILING' as const,
+    },
+  ],
+  [
+    'floor',
+    {
+      productId: 'floor',
+      fixtureType: 'FLOOR_LAMP' as const,
+      width: 0.4,
+      depth: 0.4,
+      height: 1.72,
+      anchorType: 'FLOOR' as const,
+    },
+  ],
+  [
+    'sconce',
+    {
+      productId: 'sconce',
+      fixtureType: 'SCONCE' as const,
+      width: 0.2,
+      depth: 0.1,
+      height: 0.42,
+      anchorType: 'WALL' as const,
+    },
+  ],
 ]);
-
-const preset = { fixtureColor: '#fff2d6', fixtureIntensity: 10 };
 
 describe('lighting helpers', () => {
   it('uses a fixed number of slots while reducing touch shadow maps', () => {
-    expect(lightBudget('desktop')).toMatchObject({ interiorSlots: INTERIOR_SLOTS, interiorShadows: 2, exteriorShadows: 1, shadowMapSize: 1024 });
-    expect(lightBudget('touch')).toMatchObject({ interiorSlots: INTERIOR_SLOTS, interiorShadows: 1, exteriorShadows: 1, shadowMapSize: 512 });
+    expect(lightBudget('desktop')).toMatchObject({
+      interiorSlots: INTERIOR_SLOTS,
+      interiorShadows: 2,
+      exteriorShadows: 1,
+      shadowMapSize: 1024,
+    });
+    expect(lightBudget('touch')).toMatchObject({
+      interiorSlots: INTERIOR_SLOTS,
+      interiorShadows: 1,
+      exteriorShadows: 1,
+      shadowMapSize: 512,
+    });
   });
 
   it('finds AABB room bounds for concave rooms', () => {
-    expect(roomBounds(room)).toMatchObject({ minX: 0, maxX: 6, minZ: 0, maxZ: 5, cx: 3, cz: 2.5, height: 2.7 });
+    expect(roomBounds(room)).toMatchObject({
+      minX: 0,
+      maxX: 6,
+      minZ: 0,
+      maxZ: 5,
+      cx: 3,
+      cz: 2.5,
+      height: 2.7,
+    });
     expect(roomBounds(room).radius).toBeCloseTo(Math.hypot(6, 5) / 2);
   });
 
@@ -81,11 +134,15 @@ describe('lighting helpers', () => {
     const lights = resolveFixtureLights({
       room,
       scene: scene(
-        [fixture('floor', 'floor', 1, 0, 1), fixture('chandelier', 'chandelier', 3, 2.05, 2.5), fixture('sconce', 'sconce', 0, 1, 2, 5)],
+        [
+          fixture('floor', 'floor', 1, 0, 1),
+          fixture('chandelier', 'chandelier', 3, 2.05, 2.5),
+          fixture('sconce', 'sconce', 0, 1, 2, 5),
+        ],
         { preset: 'DAYLIGHT', fixtureItemId: 'floor' },
       ),
       fixtures,
-      preset,
+      defaults: { color: '#fff2d6', intensity: 10 },
       budget: lightBudget('desktop'),
     });
     expect(lights.map((light) => light.itemId)).toEqual(['floor', 'chandelier', 'sconce']);
@@ -99,11 +156,22 @@ describe('lighting helpers', () => {
     const lights = resolveFixtureLights({
       room,
       scene: scene(
-        [fixture('a', 'chandelier', 1, 2, 1), fixture('b', 'floor', 2, 0, 1), fixture('off', 'sconce', 0, 1, 1, 5)],
-        { preset: 'DAYLIGHT', fixtureItemId: null, fixtures: [{ itemId: 'a', intensity: 2, colorTemp: 2700 }, { itemId: 'off', on: false, intensity: 1 }] },
+        [
+          fixture('a', 'chandelier', 1, 2, 1),
+          fixture('b', 'floor', 2, 0, 1),
+          fixture('off', 'sconce', 0, 1, 1, 5),
+        ],
+        {
+          preset: 'DAYLIGHT',
+          fixtureItemId: null,
+          fixtures: [
+            { itemId: 'a', intensity: 2, colorTemp: 2700 },
+            { itemId: 'off', on: false, intensity: 1 },
+          ],
+        },
       ),
       fixtures,
-      preset,
+      defaults: { color: '#fff2d6', intensity: 10 },
       budget: lightBudget('touch'),
     });
     expect(lights).toHaveLength(2);
@@ -115,8 +183,67 @@ describe('lighting helpers', () => {
     expect(kelvinToHex(1000)).toBe(kelvinToHex(2000));
     expect(kelvinToHex(8000)).toBe(kelvinToHex(6500));
     expect(kelvinToHex(2700)).not.toBe(kelvinToHex(6500));
-    const exterior = exteriorLight(room, { direction: [0.45, 0.82, 0.35], intensity: 1.6, color: '#fff6e6' }, lightBudget('desktop'));
+    const exterior = exteriorLight(
+      room,
+      { direction: [0.45, 0.82, 0.35], intensity: 1.6, color: '#fff6e6' },
+      lightBudget('desktop'),
+    );
     expect(exterior.position[1]).toBeGreaterThan(exterior.target[1]);
-    expect(exterior.shadow).toMatchObject({ mapSize: 1024, near: 0.5, bias: -0.0005, normalBias: 0.03 });
+    expect(exterior.shadow).toMatchObject({
+      mapSize: 1024,
+      near: 0.5,
+      bias: -0.0005,
+      normalBias: 0.03,
+    });
+  });
+
+  it('round-trips sun angles through every compass quadrant and elevation boundary', () => {
+    for (const azimuth of [0, 45, 90, 135, 180, 225, 270, 315, 360]) {
+      for (const elevation of [5, 42, 90]) {
+        const angles = sunAngles(sunVector(azimuth, elevation));
+        expect(angles.azimuth).toBeCloseTo(azimuth === 360 ? 0 : azimuth, 8);
+        expect(angles.elevation).toBeCloseTo(elevation, 8);
+      }
+    }
+  });
+
+  it('uses the derived daylight default and preserves every legacy preset appearance', () => {
+    expect(DEFAULT_EXTERIOR.intensity).toBe(1);
+    expect(resolveExterior({ preset: 'DAYLIGHT', fixtureItemId: null })).toMatchObject({
+      intensity: 1,
+      color: '#fff6e6',
+      direction: [0.45, 0.82, 0.35],
+      sunIntensity: 1.6,
+    });
+    expect(resolveExterior({ preset: 'WARM_EVENING', fixtureItemId: null })).toMatchObject({
+      color: '#ffd9a8',
+      direction: [0.78, 0.3, 0.55],
+      sunIntensity: 0.4,
+    });
+    expect(resolveExterior({ preset: 'COOL_WHITE', fixtureItemId: null })).toMatchObject({
+      color: '#e8f0ff',
+      direction: [0.35, 0.88, -0.3],
+      sunIntensity: 1.1,
+    });
+    expect(resolveExterior({ preset: 'DIM', fixtureItemId: null })).toMatchObject({
+      color: '#c9c9d8',
+      direction: [-0.4, 0.55, -0.7],
+      sunIntensity: 0.15,
+    });
+  });
+
+  it('resolves exterior colour and clamps editable values defensively', () => {
+    const exterior = resolveExterior({
+      preset: 'DAYLIGHT',
+      fixtureItemId: null,
+      exterior: { azimuth: 370, elevation: 1, intensity: 4, colorTemp: 2700 },
+    } as SceneDocument['lighting']);
+    expect(exterior).toMatchObject({
+      azimuth: 360,
+      elevation: 5,
+      intensity: 3,
+      color: kelvinToHex(2700),
+    });
+    expect(exterior.sunIntensity).toBeCloseTo(4.8);
   });
 });

@@ -17,6 +17,34 @@ describe('scene lighting fixtures', () => {
     expect(parseSceneDocument(legacy)).toEqual(legacy);
   });
 
+  it('keeps an omitted exterior light omitted, while parsing a valid optional exterior light', () => {
+    expect(parseSceneDocument(legacy).lighting.exterior).toBeUndefined();
+    expect(
+      parseSceneDocument({
+        ...legacy,
+        lighting: {
+          ...legacy.lighting,
+          exterior: { azimuth: 135, elevation: 35, colorTemp: 2700 },
+        },
+      }).lighting.exterior,
+    ).toEqual({ azimuth: 135, elevation: 35, intensity: 1, colorTemp: 2700 });
+  });
+
+  it('rejects invalid exterior-light ranges', () => {
+    for (const exterior of [
+      { azimuth: -1, elevation: 30 },
+      { azimuth: 361, elevation: 30 },
+      { azimuth: 30, elevation: 4 },
+      { azimuth: 30, elevation: 91 },
+      { azimuth: 30, elevation: 30, intensity: 3.1 },
+      { azimuth: 30, elevation: 30, colorTemp: 7000 },
+    ]) {
+      expect(() =>
+        parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, exterior } }),
+      ).toThrow();
+    }
+  });
+
   it('defaults fixture fields and preserves fixture overrides', () => {
     const scene = parseSceneDocument({
       ...legacy,

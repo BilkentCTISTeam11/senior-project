@@ -2,14 +2,7 @@ import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/s
 import { wallsOf } from './polygon';
 
 export type FixtureType =
-  | 'NONE'
-  | 'CHANDELIER'
-  | 'PENDANT'
-  | 'SPOT'
-  | 'LED_STRIP'
-  | 'FLOOR_LAMP'
-  | 'TABLE_LAMP'
-  | 'SCONCE';
+  'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
 export type DeviceTier = 'desktop' | 'touch';
 
 export interface FixtureDims {
@@ -32,17 +25,143 @@ export interface FixtureProfile {
 
 export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
   NONE: { heightFactor: 0, offsetY: 0, offsetOut: 0, gain: 0, distance: 0, shadowRank: Infinity },
-  CHANDELIER: { heightFactor: 0, offsetY: -0.06, offsetOut: 0, gain: 1, distance: 10, shadowRank: 0 },
+  CHANDELIER: {
+    heightFactor: 0,
+    offsetY: -0.06,
+    offsetOut: 0,
+    gain: 1,
+    distance: 10,
+    shadowRank: 0,
+  },
   PENDANT: { heightFactor: 0, offsetY: -0.05, offsetOut: 0, gain: 0.8, distance: 8, shadowRank: 1 },
   SPOT: { heightFactor: 0, offsetY: -0.02, offsetOut: 0, gain: 0.5, distance: 6, shadowRank: 2 },
-  LED_STRIP: { heightFactor: 0.5, offsetY: 0, offsetOut: 0, gain: 0.25, distance: 3, shadowRank: 6 },
-  FLOOR_LAMP: { heightFactor: 1, offsetY: -0.12, offsetOut: 0, gain: 0.55, distance: 6, shadowRank: 3 },
-  TABLE_LAMP: { heightFactor: 1, offsetY: -0.08, offsetOut: 0, gain: 0.35, distance: 4, shadowRank: 4 },
+  LED_STRIP: {
+    heightFactor: 0.5,
+    offsetY: 0,
+    offsetOut: 0,
+    gain: 0.25,
+    distance: 3,
+    shadowRank: 6,
+  },
+  FLOOR_LAMP: {
+    heightFactor: 1,
+    offsetY: -0.12,
+    offsetOut: 0,
+    gain: 0.55,
+    distance: 6,
+    shadowRank: 3,
+  },
+  TABLE_LAMP: {
+    heightFactor: 1,
+    offsetY: -0.08,
+    offsetOut: 0,
+    gain: 0.35,
+    distance: 4,
+    shadowRank: 4,
+  },
   SCONCE: { heightFactor: 0.6, offsetY: 0, offsetOut: 0.12, gain: 0.3, distance: 4, shadowRank: 5 },
 };
 
 export const INTERIOR_SLOTS = 4;
 export const POINT_DECAY = 2;
+export const EXTERIOR_DAYLIGHT_INTENSITY = 1.6;
+export const DAYLIGHT_WHITE = '#fff6e6';
+export const DEFAULT_FIXTURE_COLOR = '#fff2d6';
+export const DEFAULT_FIXTURE_INTENSITY = 6;
+export const SCENE_BACKGROUND = '#eef0f2';
+
+const LEGACY_PRESETS = {
+  DAYLIGHT: {
+    sun: EXTERIOR_DAYLIGHT_INTENSITY,
+    sunColor: DAYLIGHT_WHITE,
+    sunDirection: [0.45, 0.82, 0.35] as [number, number, number],
+  },
+  WARM_EVENING: {
+    sun: 0.4,
+    sunColor: '#ffd9a8',
+    sunDirection: [0.78, 0.3, 0.55] as [number, number, number],
+  },
+  COOL_WHITE: {
+    sun: 1.1,
+    sunColor: '#e8f0ff',
+    sunDirection: [0.35, 0.88, -0.3] as [number, number, number],
+  },
+  DIM: {
+    sun: 0.15,
+    sunColor: '#c9c9d8',
+    sunDirection: [-0.4, 0.55, -0.7] as [number, number, number],
+  },
+} as const;
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const degrees = (radians: number) => (radians * 180) / Math.PI;
+const radians = (degreesValue: number) => (degreesValue * Math.PI) / 180;
+
+/** Unit vector from the room centre toward the sun. See ExteriorLightSchema for axis conventions. */
+export function sunVector(azimuth: number, elevation: number): [number, number, number] {
+  const az = radians(azimuth);
+  const el = radians(elevation);
+  return [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
+}
+
+/** Compass angles for a room-to-sun vector. Azimuth wraps to 0…360 and elevation stays draggable. */
+export function sunAngles(vector: readonly [number, number, number]): {
+  azimuth: number;
+  elevation: number;
+} {
+  const length = Math.hypot(...vector) || 1;
+  const x = vector[0] / length;
+  const y = vector[1] / length;
+  const z = vector[2] / length;
+  const azimuth = ((degrees(Math.atan2(x, -z)) % 360) + 360) % 360;
+  return { azimuth, elevation: clamp(degrees(Math.asin(clamp(y, -1, 1))), 5, 90) };
+}
+
+/** The legacy DAYLIGHT direction expressed in the editable exterior-light coordinate system. */
+export const DEFAULT_EXTERIOR = {
+  ...sunAngles(LEGACY_PRESETS.DAYLIGHT.sunDirection),
+  intensity: 1,
+} as const;
+
+export interface ResolvedExterior {
+  azimuth: number;
+  elevation: number;
+  /** User scale where 1 is the original DAYLIGHT directional-light intensity. */
+  intensity: number;
+  color: string;
+  direction: [number, number, number];
+  sunIntensity: number;
+}
+
+/**
+ * Resolves editable exterior settings, while retaining the exact directional-light appearance of
+ * documents that still only carry one of the retired lighting presets.
+ */
+export function resolveExterior(lighting: SceneDocument['lighting']): ResolvedExterior {
+  const exterior = lighting.exterior;
+  if (exterior) {
+    const azimuth = clamp(exterior.azimuth, 0, 360);
+    const elevation = clamp(exterior.elevation, 5, 90);
+    const intensity = clamp(exterior.intensity, 0, 3);
+    return {
+      azimuth,
+      elevation,
+      intensity,
+      color: exterior.colorTemp === undefined ? DAYLIGHT_WHITE : kelvinToHex(exterior.colorTemp),
+      direction: sunVector(azimuth, elevation),
+      sunIntensity: intensity * EXTERIOR_DAYLIGHT_INTENSITY,
+    };
+  }
+  const legacy = LEGACY_PRESETS[lighting.preset];
+  const angles = sunAngles(legacy.sunDirection);
+  return {
+    ...angles,
+    intensity: legacy.sun / EXTERIOR_DAYLIGHT_INTENSITY,
+    color: legacy.sunColor,
+    direction: legacy.sunDirection,
+    sunIntensity: legacy.sun,
+  };
+}
 
 export interface LightBudget {
   interiorSlots: number;
@@ -108,18 +227,21 @@ export function resolveFixtureLights(input: {
   room: RoomDocument;
   scene: SceneDocument;
   fixtures: ReadonlyMap<string, FixtureDims>;
-  preset: { fixtureColor: string; fixtureIntensity: number };
+  defaults?: { color?: string; intensity?: number };
   budget: LightBudget;
 }): ResolvedFixtureLight[] {
   const bounds = roomBounds(input.room);
-  const fixtureOverrides = new Map(input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]));
+  const fixtureOverrides = new Map(
+    input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
+  );
   const candidates = input.scene.items.flatMap((item) => {
     const dims = input.fixtures.get(item.productId);
     if (!dims || !isFixtureType(dims.fixtureType) || dims.fixtureType === 'NONE') return [];
     const override = fixtureOverrides.get(item.id);
     if (override?.on === false) return [];
     const profile = FIXTURE_PROFILES[dims.fixtureType];
-    const wall = item.wallIndex === undefined ? undefined : wallsOf(input.room.floorPolygon)[item.wallIndex];
+    const wall =
+      item.wallIndex === undefined ? undefined : wallsOf(input.room.floorPolygon)[item.wallIndex];
     const position: [number, number, number] = [
       item.position.x + (wall?.inwardNormal[0] ?? 0) * profile.offsetOut,
       item.position.y + dims.height * profile.heightFactor + profile.offsetY,
@@ -144,9 +266,12 @@ export function resolveFixtureLights(input: {
     position: candidate.position,
     color:
       candidate.override?.colorTemp === undefined
-        ? input.preset.fixtureColor
+        ? (input.defaults?.color ?? DEFAULT_FIXTURE_COLOR)
         : kelvinToHex(candidate.override.colorTemp),
-    intensity: input.preset.fixtureIntensity * candidate.profile.gain * (candidate.override?.intensity ?? 1),
+    intensity:
+      (input.defaults?.intensity ?? DEFAULT_FIXTURE_INTENSITY) *
+      candidate.profile.gain *
+      (candidate.override?.intensity ?? 1),
     distance: candidate.profile.distance,
     decay: POINT_DECAY,
     castShadow: slot < input.budget.interiorShadows,
@@ -212,6 +337,9 @@ export function kelvinToHex(kelvin: number): string {
     green = 288.1221695283 * (temperature - 60) ** -0.0755148492;
     blue = 255;
   }
-  const channel = (value: number) => Math.round(Math.max(0, Math.min(255, value))).toString(16).padStart(2, '0');
+  const channel = (value: number) =>
+    Math.round(Math.max(0, Math.min(255, value)))
+      .toString(16)
+      .padStart(2, '0');
   return `#${channel(red)}${channel(green)}${channel(blue)}`;
 }

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  type ExteriorLight,
   type FixtureLight,
   type OpeningFinish,
   type PlacedItem,
@@ -9,6 +10,7 @@ import {
 import {
   floorElevationAt,
   placedItemRotationY,
+  resolveExterior,
   snapFootprintToWalls,
   type ProductDims,
   type ValidationResult,
@@ -119,7 +121,8 @@ interface EditorState {
   setWall: (key: string, wallIndex?: number) => void;
   /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
-  setLighting: (preset: SceneDocument['lighting']['preset']) => void;
+  setExteriorLight: (patch: Partial<ExteriorLight>, options?: { transient?: boolean }) => void;
+  resetExteriorLight: () => void;
   setFixture: (itemId: string | null) => void;
   setFixtureLight: (
     itemId: string,
@@ -469,7 +472,76 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         ],
       };
     }),
-  setLighting: (preset) => get().commit((s) => ({ ...s, lighting: { ...s.lighting, preset } })),
+  setExteriorLight: (patch, options) => {
+    const mutate = (scene: SceneDocument): SceneDocument => {
+      const current = scene.lighting.exterior;
+      const legacy = resolveExterior(scene.lighting);
+      const base = current ?? {
+        azimuth: legacy.azimuth,
+        elevation: legacy.elevation,
+        intensity: legacy.intensity,
+      };
+      const next: ExteriorLight = {
+        azimuth:
+          patch.azimuth === undefined || !Number.isFinite(patch.azimuth)
+            ? base.azimuth
+            : Math.max(0, Math.min(360, patch.azimuth)),
+        elevation:
+          patch.elevation === undefined || !Number.isFinite(patch.elevation)
+            ? base.elevation
+            : Math.max(5, Math.min(90, patch.elevation)),
+        intensity:
+          patch.intensity === undefined || !Number.isFinite(patch.intensity)
+            ? base.intensity
+            : Math.max(0, Math.min(3, patch.intensity)),
+        ...(current?.colorTemp === undefined ? {} : { colorTemp: current.colorTemp }),
+      };
+      if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
+        next.colorTemp = Math.round(Math.max(2000, Math.min(6500, patch.colorTemp)));
+      const unchanged =
+        next.azimuth === base.azimuth &&
+        next.elevation === base.elevation &&
+        next.intensity === base.intensity &&
+        next.colorTemp === base.colorTemp;
+      // Omitted exterior settings already mean this implicit default. Leave them omitted so an
+      // untouched legacy document does not become dirty simply by opening the editor.
+      if (unchanged && !current) return scene;
+      if (
+        current &&
+        current.azimuth === next.azimuth &&
+        current.elevation === next.elevation &&
+        current.intensity === next.intensity &&
+        current.colorTemp === next.colorTemp
+      )
+        return scene;
+      return { ...scene, lighting: { ...scene.lighting, exterior: next } };
+    };
+    const transient = options?.transient ?? false;
+    if (transient) {
+      if (!get().dragging) get().setDragging(true);
+      const current = get().scene;
+      if (!current) return;
+      const next = mutate(current);
+      if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      return;
+    }
+    if (get().dragging) {
+      const current = get().scene;
+      if (current) {
+        const next = mutate(current);
+        if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      }
+      get().setDragging(false);
+      return;
+    }
+    get().commit(mutate);
+  },
+  resetExteriorLight: () =>
+    get().commit((scene) => {
+      if (!scene.lighting.exterior) return scene;
+      const { exterior: _exterior, ...lighting } = scene.lighting;
+      return { ...scene, lighting };
+    }),
   setFixture: (itemId) =>
     get().commit((s) => ({
       ...s,

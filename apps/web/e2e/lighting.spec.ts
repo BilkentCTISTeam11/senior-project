@@ -29,7 +29,10 @@ async function setup(page: Page) {
   await page.goto('/');
   await page.evaluate(
     (token) =>
-      localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })),
+      localStorage.setItem(
+        'keyif.auth',
+        JSON.stringify({ state: { accessToken: token }, version: 0 }),
+      ),
     accessToken,
   );
   return { designId, headers };
@@ -67,7 +70,11 @@ test('fixture controls persist a chandelier setting', async ({ page }) => {
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();
   const design = (await saved.json()) as {
-    scene: { lighting: { fixtures?: { itemId: string; on: boolean; intensity: number; colorTemp?: number }[] } };
+    scene: {
+      lighting: {
+        fixtures?: { itemId: string; on: boolean; intensity: number; colorTemp?: number }[];
+      };
+    };
   };
   expect(design.scene.lighting.fixtures).toEqual([
     expect.objectContaining({ on: true, intensity: 0.05, colorTemp: 2700 }),
@@ -76,6 +83,57 @@ test('fixture controls persist a chandelier setting', async ({ page }) => {
   await page.reload();
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
-  await expect(panel.getByRole('switch', { name: /Kubbe Üçlü Avize/ })).toHaveAttribute('aria-checked', 'true');
-  await expect(panel.getByRole('button', { name: 'Sıcak 2700 K' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByRole('switch', { name: /Kubbe Üçlü Avize/ })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(panel.getByRole('button', { name: 'Sıcak 2700 K' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+test('exterior-light controls replace presets and persist their settings', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { designId, headers } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Aydınlatma' });
+  await expect(panel.getByText('Dış ışık', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Gün ışığı' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Sıcak akşam' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Soğuk beyaz' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Loş' })).toHaveCount(0);
+
+  const dial = panel.getByRole('slider', { name: 'Yön (azimut)' });
+  await dial.focus();
+  await dial.press('Home');
+  await expect(dial).toHaveAttribute('aria-valuenow', '0');
+  await dial.press('ArrowRight');
+  const azimuth = Number(await dial.getAttribute('aria-valuenow'));
+  expect(azimuth).toBe(5);
+  const elevation = panel.getByRole('slider', { name: 'Yükseklik' });
+  await elevation.focus();
+  await elevation.press('Home');
+  await expect(elevation).toHaveValue('5');
+
+  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await page.getByRole('button', { name: 'Kaydet' }).click();
+  const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
+  expect(saved.ok()).toBeTruthy();
+  const design = (await saved.json()) as {
+    scene: { lighting: { exterior?: { azimuth: number; elevation: number; intensity: number } } };
+  };
+  expect(design.scene.lighting.exterior).toMatchObject({ azimuth, elevation: 5, intensity: 1 });
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
+  await expect(panel.getByRole('slider', { name: 'Yön (azimut)' })).toHaveAttribute(
+    'aria-valuenow',
+    String(azimuth),
+  );
 });
