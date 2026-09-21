@@ -33,8 +33,10 @@ function prefersReducedMotion(): boolean {
 
 /**
  * FR-DSN-20/22/23/25: per-mode camera rules. Orbit is bounded so a first-time user cannot
- * lose the room off-screen; top-down locks rotation; dollhouse is a fixed corner preset with
- * tighter angle bounds; elevation is a straight-on view of one wall.
+ * lose the room off-screen; the 2D top view locks rotation; dollhouse is a corner preset with
+ * tighter angle bounds. The 3D top-down and wall views are ordinary 3D cameras that merely start at
+ * a fixed position (straight above the room / eye level facing a wall): from there they orbit,
+ * pan and zoom like "3D", including stepping back out of the room.
  */
 export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
@@ -77,10 +79,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       elevationCamera(room, Math.min(elevationWall, room.floorPolygon.length - 1), aspect),
     [room, elevationWall, aspect],
   );
-  const distanceLimits =
-    mode === 'ELEVATION'
-      ? { min: elevation.minDistance, max: elevation.maxDistance }
-      : { min: MIN_DISTANCE, max: maxDistance };
+  // The wall view may come closer to its wall than the others (detail), and goes as far back as they do.
+  const distanceLimits = { min: mode === 'ELEVATION' ? elevation.minDistance : MIN_DISTANCE, max: maxDistance };
   const transition = useRef<{
     from: OrbitPose;
     goal: OrbitPose;
@@ -102,7 +102,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const controlDistanceLimits = transitioning
     ? {
         min: 0.6,
-        max: Math.max(bounds.span * 3, elevation.maxDistance, top3dDistance * 1.25),
+        max: Math.max(bounds.span * 3, top3dDistance * 1.25),
       }
     : distanceLimits;
 
@@ -308,19 +308,20 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     }
   });
 
-  // 3D top-down is the ordinary 3D camera; only its starting position differs (straight overhead,
-  // 0°), so its minimum polar angle is 0 instead of 10° and every 3D control works from there.
+  // 3D top-down and the wall view are the ordinary 3D camera with a different starting position: the
+  // overhead one needs a minimum polar angle of 0 (not 10°) to be reachable, the eye-level one a maximum
+  // of 90° (not 88°), and every 3D control works from there.
   const orbitLimits =
     mode === 'DOLLHOUSE'
       ? { minPolar: MathUtils.degToRad(25), maxPolar: MathUtils.degToRad(60) }
       : {
           minPolar: mode === 'TOP_3D' ? 0 : MathUtils.degToRad(10),
-          maxPolar: MathUtils.degToRad(88),
+          maxPolar: MathUtils.degToRad(mode === 'ELEVATION' ? 90 : 88),
         };
   // The flight interpolates through poses the target mode would not allow; OrbitControls clamps
   // the polar angle on every update, so the limits open up until it lands.
   const polarLimits = transitioning ? { minPolar: 0, maxPolar: Math.PI } : orbitLimits;
-  const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D';
+  const rotate = mode !== 'TOP_DOWN'; // every 3D view; only the orthographic 2D top view is flat
 
   return (
     <OrbitControls
@@ -328,7 +329,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       makeDefault
       enabled={!dragging && !transitioning}
       enableRotate={rotate}
-      enablePan={mode !== 'ELEVATION'}
+      enablePan
       enableZoom
       enableDamping
       dampingFactor={0.12}

@@ -268,7 +268,11 @@ export function EditorPage() {
               <Chip
                 key={i}
                 active={store.elevationWall === i}
-                onClick={() => store.setElevationWall(i)}
+                onClick={() => {
+                  // Choosing the wall the camera is already aimed at brings it back to that view.
+                  if (store.elevationWall === i) store.requestCamera('reset');
+                  else store.setElevationWall(i);
+                }}
               >
                 {t('editor.wallN', { n: i + 1 })}
               </Chip>

@@ -1,6 +1,6 @@
 # 23 — Elevation ("Duvar görünümü"): a static eye-level 3D view of one wall from the opposite side
 
-Status: done — committed as "feat(scene-engine,web): eye-level 3D elevation view (task 23)". ClickUp: "Editör: elevation wall görünümü (karşı duvardan sabit bakış)"
+Status: REVISED after manual testing — the wall view is no longer a locked camera: choosing a wall parks the ordinary 3D camera at the eye-level position facing it (farther back: the wall fills ~3/4 of the view, and the camera may step up to 3 m behind the far wall, shifting sideways when that would put it against an interior wall); orbit, pan and zoom (including back out of the room) all work from there, and choosing the current wall again returns to that position. Original status: done — committed as "feat(scene-engine,web): eye-level 3D elevation view (task 23)". ClickUp: "Editör: elevation wall görünümü (karşı duvardan sabit bakış)"
 (`z8tj1h8wze`): "Elevation wall gösterimleri, oda içerisinden o duvara doğru bakmayı gösteren bir gösterim
 olacaktır. Walkthrough gibi ama hareketsiz; karşı duvardan göz hizasında bakış şeklinde olacaktır. Şu anki
 gösterimdeki gibi 2d değil, 3d olarak görünecektir."
