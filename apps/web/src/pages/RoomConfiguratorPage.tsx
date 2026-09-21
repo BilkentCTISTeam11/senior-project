@@ -51,6 +51,7 @@ function roomDocument(
     ceilingHeight,
     openings,
     capturedObjects: [],
+    raisedAreas: [],
   };
 }
 

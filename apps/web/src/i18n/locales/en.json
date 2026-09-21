@@ -633,11 +633,52 @@
     "rotateLeft": "Rotate left",
     "rotateRight": "Rotate right",
     "rotationAngle": "Rotation angle (degrees)",
+    "heightFromFloor": "Bottom height above floor (cm)",
+    "dragHeight": "Drag item height",
+    "dragToolbar": "Drag toolbar",
     "delete": "Remove",
     "resetView": "Reset view",
     "undo": "Undo",
     "redo": "Redo",
     "plan": "Plan",
+    "walkthrough": {
+      "enter": "Walk through",
+      "exit": "Exit tour",
+      "hintTitle": "Room walkthrough",
+      "hint": "Click to look around · WASD/arrow keys walk · Shift run · Q/E turn · R restart · Esc exit",
+      "clickToLook": "Click to look around"
+    },
+
+    "openings": "Doors & windows",
+    "noOpenings": "This room has no doors or windows.",
+    "shape": "Shape",
+    "color": "Colour",
+    "openingTypes": {
+      "DOOR": "Door",
+      "WINDOW": "Window",
+      "OPENING": "Opening"
+    },
+    "doorStyles": {
+      "FLAT": "Flat",
+      "PANEL": "Panelled",
+      "GLAZED": "Glazed",
+      "DOUBLE": "Double leaf"
+    },
+    "windowStyles": {
+      "SINGLE": "Single",
+      "DOUBLE": "Double",
+      "GRID": "Grid",
+      "TRANSOM": "Transom"
+    },
+    "openingColors": {
+      "white": "White",
+      "cream": "Cream",
+      "oak": "Oak",
+      "walnut": "Walnut",
+      "anthracite": "Anthracite",
+      "sage": "Sage",
+      "navy": "Navy"
+    },
     "modes": {
       "orbit": "3D",
       "topDown": "Top-down",
@@ -690,8 +731,29 @@
     "wallLengthN": "Wall {{n}} (cm)",
     "polygonNote": "Free-form room: adjust each wall length separately.",
     "roomNameLabel": "Room name",
+    "raisedArea": {
+      "title": "Raised floor area",
+      "add": "Add area",
+      "remove": "Remove area",
+      "x": "X offset (from left, cm)",
+      "z": "Z offset (from top, cm)",
+      "width": "Width (cm)",
+      "depth": "Depth (cm)",
+      "elevation": "Elevation (cm)",
+      "planLabel": "+{{height}} cm",
+      "invalidNumbers": "Position and dimensions must be valid numbers; width, depth and elevation must be positive.",
+      "errors": {
+        "TOO_MANY_RAISED_AREAS": "Only one raised floor area is supported.",
+        "RAISED_AREA_OUTSIDE": "The raised area must lie completely inside the room.",
+        "RAISED_ELEVATION_RANGE": "Elevation must be between 2 and 100 cm.",
+        "RAISED_HEADROOM": "At least 180 cm of headroom is required above the raised area.",
+        "RAISED_AREA_SCHEMA": "The raised area dimensions are invalid."
+      }
+    },
     "issues": {
       "ROOM_BOUNDARY": "Part of this item is outside the room.",
+      "VERTICAL_BOUNDARY": "Part of this item is below the floor or above the ceiling.",
+      "STEP_STRADDLE": "This item spans both floor levels.",
       "ANCHOR_SURFACE": "This item must sit on a suitable surface.",
       "DOOR_SWING": "This item blocks a door from opening.",
       "DOOR_CLEARANCE": "This item is closer than {{width}} m to a door; keep the doorway clear.",
@@ -700,6 +762,7 @@
       "CHAIR_UNDER_TABLE": "The chair is pushed too far under the table.",
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
       "WALL_PENETRATION": "This item goes through the wall.",
+      "WALL_OPENING_OVERLAP": "This wall item overlaps a door or window opening.",
       "UNKNOWN_PRODUCT": "This product is no longer available."
     }
   },

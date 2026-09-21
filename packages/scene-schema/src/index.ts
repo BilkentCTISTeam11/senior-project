@@ -96,6 +96,17 @@ export const CapturedObjectSchema = z.object({
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
 
+/** One axis-aligned raised floor rectangle. x/z are its minimum corner in room coordinates. */
+export const RaisedAreaSchema = z.object({
+  id: z.string().min(1),
+  x: z.number().finite(),
+  z: z.number().finite(),
+  width: z.number().finite().positive(),
+  depth: z.number().finite().positive(),
+  elevation: z.number().finite().positive(),
+});
+export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -106,6 +117,7 @@ export const RoomDocumentSchema = z.object({
   ceilingHeight: z.number().positive().max(10),
   openings: z.array(RoomOpeningSchema).default([]),
   capturedObjects: z.array(CapturedObjectSchema).default([]),
+  raisedAreas: z.array(RaisedAreaSchema).default([]),
 });
 export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 
@@ -150,6 +162,27 @@ export type WallFinish = z.infer<typeof WallFinishSchema>;
 export const LightingPresetSchema = z.enum(['DAYLIGHT', 'WARM_EVENING', 'COOL_WHITE', 'DIM']);
 export type LightingPreset = z.infer<typeof LightingPresetSchema>;
 
+/** Door leaf shapes and window frame layouts the editor can render (curated, like materials). */
+export const OpeningStyleSchema = z.enum([
+  'FLAT',
+  'PANEL',
+  'GLAZED',
+  'DOUBLE',
+  'SINGLE',
+  'GRID',
+  'TRANSOM',
+]);
+export type OpeningStyle = z.infer<typeof OpeningStyleSchema>;
+
+/** Per-opening finish chosen in the design (the opening itself lives in the room document). */
+export const OpeningFinishSchema = z.object({
+  openingId: z.string().min(1),
+  style: OpeningStyleSchema.optional(),
+  /** Key into the editor's opening colour palette (e.g. 'white', 'oak'). */
+  color: z.string().min(1).optional(),
+});
+export type OpeningFinish = z.infer<typeof OpeningFinishSchema>;
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
@@ -158,6 +191,8 @@ export const SceneDocumentSchema = z.object({
   /** Applies to every wall without an explicit entry in `walls`. */
   defaultWall: MaterialRefSchema.default({ key: 'wall/paint-white' }),
   walls: z.array(WallFinishSchema).default([]),
+  /** Door / window shape + colour overrides; missing entries use the editor defaults. */
+  openings: z.array(OpeningFinishSchema).default([]),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),

@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -12,6 +12,8 @@ import {
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { doorSwingPolygon, extrudeRoom, type MeshData, wallsOf } from '@keyif/scene-engine';
 import { materialByKey } from '../materials';
+import { resolveOpeningFinish } from '../openings';
+import { OpeningMesh } from './OpeningMesh';
 import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
 
@@ -36,9 +38,20 @@ const FADE_SPEED = 10; // per second
 export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const geometry = useMemo(() => extrudeRoom(room), [room]);
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
+  const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
+  const raisedRiserGeos = useMemo(() => geometry.raisedRisers.map(toGeometry), [geometry]);
   const wallGeos = useMemo(
     () => geometry.walls.map((w) => ({ index: w.wallIndex, geo: toGeometry(w) })),
     [geometry],
+  );
+  useEffect(
+    () => () => {
+      floorGeo.dispose();
+      raisedTopGeos.forEach((geo) => geo.dispose());
+      raisedRiserGeos.forEach((geo) => geo.dispose());
+      wallGeos.forEach(({ geo }) => geo.dispose());
+    },
+    [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos],
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const floor = materialByKey(scene.floor.key);
@@ -58,7 +71,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     for (const w of walls) {
       let target = base;
       if (cameraMode === 'ELEVATION') target = w.index === elevationWall ? base : 0;
-      else if (cameraMode !== 'TOP_DOWN') {
+      else if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
         const mx = (w.start[0] + w.end[0]) / 2;
         const mz = (w.start[1] + w.end[1]) / 2;
         const dx = cam.x - mx;
@@ -95,7 +108,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         geometry={floorGeo}
         receiveShadow
         onPointerDown={(e) => {
-          if (e.button === 0 && !e.altKey) select(null);
+          if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
         }}
       >
         <meshStandardMaterial
@@ -108,6 +121,37 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           metalness={floor.metalness ?? 0}
         />
       </mesh>
+      {raisedTopGeos.map((geo, index) => (
+        <mesh
+          key={`raised-top-${index}`}
+          geometry={geo}
+          receiveShadow
+          onPointerDown={(e) => {
+            if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
+          }}
+        >
+          <meshStandardMaterial
+            map={floorMaps.map}
+            map-repeat={[floorMaps.repeat, floorMaps.repeat]}
+            bumpMap={floorMaps.bumpMap}
+            bumpMap-repeat={[floorMaps.repeat, floorMaps.repeat]}
+            bumpScale={floorMaps.bumpScale}
+            roughness={floor.roughness}
+            metalness={floor.metalness ?? 0}
+          />
+        </mesh>
+      ))}
+      {raisedRiserGeos.map((geo, index) => (
+        <mesh key={`raised-riser-${index}`} geometry={geo} receiveShadow>
+          <meshStandardMaterial color="#c9bfb2" roughness={0.88} side={DoubleSide} />
+        </mesh>
+      ))}
+      {/* Ceiling only while walking through: from inside, an open top reads as a missing room. */}
+      {cameraMode === 'WALKTHROUGH' && (
+        <mesh geometry={floorGeo} position={[0, room.ceilingHeight, 0]}>
+          <meshStandardMaterial color="#f2eee7" roughness={0.95} side={DoubleSide} />
+        </mesh>
+      )}
       {wallGeos.map(({ index, geo }) => {
         const key =
           scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
@@ -139,33 +183,19 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               room.openings
                 .filter((o) => o.wallIndex === index)
                 .map((o) => {
-                  const cx =
-                    wall.start[0] +
-                    wall.dir[0] * (o.offset + o.width / 2) +
-                    wall.inwardNormal[0] * 0.012;
-                  const cz =
-                    wall.start[1] +
-                    wall.dir[1] * (o.offset + o.width / 2) +
-                    wall.inwardNormal[1] * 0.012;
+                  const cx = wall.start[0] + wall.dir[0] * (o.offset + o.width / 2);
+                  const cz = wall.start[1] + wall.dir[1] * (o.offset + o.width / 2);
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
                   const arc = o.type === 'DOOR' ? doorSwingPolygon(room.floorPolygon, o) : null;
-                  const base = o.type === 'WINDOW' ? 0.8 : 1;
                   return (
                     <group key={o.id}>
-                      <mesh
+                      {/* Local frame: x along the wall, z into the room (see OpeningMesh). */}
+                      <group
                         position={[cx, o.sillHeight + o.height / 2, cz]}
                         rotation={[0, angle, 0]}
                       >
-                        <planeGeometry args={[o.width, o.height]} />
-                        <meshStandardMaterial
-                          color={o.type === 'WINDOW' ? '#cfe3f5' : '#c9b79c'}
-                          roughness={0.5}
-                          side={DoubleSide}
-                          transparent
-                          opacity={base}
-                          userData={{ base }}
-                        />
-                      </mesh>
+                        <OpeningMesh opening={o} finish={resolveOpeningFinish(scene, o)} />
+                      </group>
                       {arc && <ArcOverlay points={arc} />}
                     </group>
                   );

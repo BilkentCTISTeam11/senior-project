@@ -1,11 +1,31 @@
 import { create } from 'zustand';
-import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { type ProductDims, type ValidationResult, validateScene } from '@keyif/scene-engine';
+import {
+  type OpeningFinish,
+  type PlacedItem,
+  type RoomDocument,
+  type SceneDocument,
+} from '@keyif/scene-schema';
+import {
+  floorElevationAt,
+  type ProductDims,
+  type ValidationResult,
+  validateScene,
+} from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 
-export type CameraMode = 'ORBIT' | 'TOP_DOWN' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN';
+export type CameraMode =
+  'ORBIT' | 'TOP_DOWN' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
 export type Sheet =
-  null | 'catalog' | 'decor' | 'room' | 'floor' | 'wall' | 'lighting' | 'variant' | 'cost';
+  | null
+  | 'catalog'
+  | 'decor'
+  | 'room'
+  | 'floor'
+  | 'wall'
+  | 'openings'
+  | 'lighting'
+  | 'variant'
+  | 'cost';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
 
@@ -20,9 +40,15 @@ interface EditorState {
   selectedId: string | null;
   cameraMode: CameraMode;
   elevationWall: number;
+  /** Camera mode restored when the first-person walkthrough ends. */
+  walkthroughReturn: CameraMode;
   sheet: Sheet;
+  /** Center of the selection toolbar in viewport pixels; null uses the bottom-center default. */
+  toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
   dragging: boolean;
+  /** Scene before a pointer drag, committed to undo history once on release. */
+  dragStartScene: SceneDocument | null;
   validation: ValidationResult | null;
   lastSavedAt: number | null;
   lastChangeAt: number | null;
@@ -44,7 +70,10 @@ interface EditorState {
   select: (id: string | null) => void;
   setCameraMode: (mode: CameraMode) => void;
   setElevationWall: (wall: number) => void;
+  enterWalkthrough: () => void;
+  exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
+  setToolbarPosition: (position: { x: number; y: number }) => void;
   requestCamera: (kind: 'reset' | 'focus') => void;
   setDragging: (dragging: boolean) => void;
 
@@ -55,12 +84,15 @@ interface EditorState {
   ) => void;
   addItem: (product: EditorProduct, position?: { x: number; z: number }) => string;
   moveItem: (id: string, position: { x: number; y: number; z: number }, wallIndex?: number) => void;
+  setItemHeight: (id: string, y: number) => void;
   rotateItem: (id: string, deltaRadians: number) => void;
   setRotation: (id: string, radians: number) => void;
   removeItem: (id: string) => void;
   setVariant: (id: string, variantId: string | null) => void;
   setFloor: (key: string) => void;
   setWall: (key: string, wallIndex?: number) => void;
+  /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
+  setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
   setLighting: (preset: SceneDocument['lighting']['preset']) => void;
   setFixture: (itemId: string | null) => void;
   undo: () => void;
@@ -102,9 +134,12 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   selectedId: null,
   cameraMode: 'ORBIT',
   elevationWall: 0,
+  walkthroughReturn: 'ORBIT',
   sheet: null,
+  toolbarPosition: null,
   dirty: false,
   dragging: false,
+  dragStartScene: null,
   validation: null,
   lastSavedAt: null,
   lastChangeAt: null,
@@ -123,6 +158,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       scene,
       products: map,
       selectedId: null,
+      dragging: false,
+      dragStartScene: null,
       dirty: false,
       past: [],
       future: [],
@@ -141,18 +178,35 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   select: (id) => set({ selectedId: id }),
   setCameraMode: (mode) => set({ cameraMode: mode }), // FR-DSN-17: selection and scene untouched
   setElevationWall: (wall) => set({ elevationWall: wall }),
+  // FR-DSN-17: entering / leaving the tour never touches the scene or the selection.
+  enterWalkthrough: () =>
+    set((s) =>
+      s.cameraMode === 'WALKTHROUGH'
+        ? s
+        : { walkthroughReturn: s.cameraMode, cameraMode: 'WALKTHROUGH' },
+    ),
+  exitWalkthrough: () =>
+    set((s) => (s.cameraMode === 'WALKTHROUGH' ? { cameraMode: s.walkthroughReturn } : s)),
   openSheet: (sheet) => set({ sheet }),
+  setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
     set((s) => ({
       cameraRequest: { kind, nonce: (s.cameraRequest?.nonce ?? 0) + 1 },
     })),
   setDragging: (dragging) => {
-    set({ dragging });
-    // Full validation (incl. walkway) once the drag ends.
-    if (!dragging) {
-      const { room, scene, products } = get();
-      if (room && scene) set({ validation: validateScene(room, scene, dimsOf(products)) });
+    const { scene, dragStartScene, past, room, products } = get();
+    if (dragging) {
+      if (!get().dragging) set({ dragging: true, dragStartScene: scene });
+      return;
     }
+    const changed = Boolean(dragStartScene && scene && dragStartScene !== scene);
+    set({
+      dragging: false,
+      dragStartScene: null,
+      ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
+      // Full validation (including walkway) runs on the settled scene.
+      validation: room && scene ? validateScene(room, scene, dimsOf(products)) : get().validation,
+    });
   },
 
   commit: (mutate, options) => {
@@ -187,8 +241,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const cz =
       position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
     const anchor = product.anchorType;
+    const maxY = Math.max(0, room.ceilingHeight - product.height);
     const y =
-      anchor === 'CEILING' ? room.ceilingHeight - product.height : anchor === 'WALL' ? 1.4 : 0;
+      anchor === 'CEILING'
+        ? maxY
+        : anchor === 'WALL'
+          ? Math.min(1.4, maxY)
+          : floorElevationAt(room, cx, cz);
     const item: PlacedItem = {
       id,
       productId: product.id,
@@ -206,20 +265,39 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   moveItem: (id, position, wallIndex) =>
     get().commit(
-      (s) => ({
-        ...s,
-        items: s.items.map((i) =>
-          i.id === id
-            ? {
-                ...i,
-                position,
-                ...(wallIndex !== undefined ? { wallIndex } : {}),
-              }
-            : i,
-        ),
-      }),
+      (s) => {
+        const item = s.items.find((i) => i.id === id);
+        const room = get().room;
+        if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
+          position = { ...position, y: floorElevationAt(room, position.x, position.z) };
+        }
+        if (
+          !item ||
+          (item.position.x === position.x &&
+            item.position.y === position.y &&
+            item.position.z === position.z &&
+            (wallIndex === undefined || item.wallIndex === wallIndex))
+        )
+          return s;
+        return {
+          ...s,
+          items: s.items.map((i) =>
+            i.id === id ? { ...i, position, ...(wallIndex !== undefined ? { wallIndex } : {}) } : i,
+          ),
+        };
+      },
       { transient: get().dragging },
     ),
+  setItemHeight: (id, y) => {
+    const { room, products } = get();
+    const item = get().scene?.items.find((i) => i.id === id);
+    const product = item && products[item.productId];
+    if (!room || !item || !product || (item.anchor !== 'WALL' && item.anchor !== 'CEILING')) return;
+    const maxY = Math.max(0, room.ceilingHeight - product.height);
+    const height = Math.min(maxY, Math.round(Math.max(0, Math.min(maxY, y)) * 1000) / 1000);
+    if (!Number.isFinite(height) || Math.abs(item.position.y - height) < 1e-6) return;
+    get().moveItem(id, { ...item.position, y: height }, item.wallIndex);
+  },
   // WALL items face their wall; rotationY is ignored and must not create undo entries.
   rotateItem: (id, delta) => {
     if (get().scene?.items.find((i) => i.id === id)?.anchor === 'WALL') return;
@@ -264,6 +342,18 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
             ],
           },
     ),
+  setOpeningFinish: (openingId, patch) =>
+    get().commit((s) => {
+      const existing = s.openings ?? []; // pre-field scenes arrive without it
+      const current = existing.find((o) => o.openingId === openingId);
+      return {
+        ...s,
+        openings: [
+          ...existing.filter((o) => o.openingId !== openingId),
+          { ...current, openingId, ...patch },
+        ],
+      };
+    }),
   setLighting: (preset) => get().commit((s) => ({ ...s, lighting: { ...s.lighting, preset } })),
   setFixture: (itemId) =>
     get().commit((s) => ({
@@ -297,10 +387,32 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   markSaved: (version) => set({ version, dirty: false, lastSavedAt: Date.now() }),
   setName: (name) => set({ name, dirty: true }),
   setRoom: (room) =>
-    set((s) => ({
-      room,
-      validation: s.scene ? validateScene(room, s.scene, dimsOf(s.products)) : s.validation,
-    })),
+    set((s) => {
+      const relevel = (scene: SceneDocument): SceneDocument => ({
+        ...scene,
+        items: scene.items.map((item) =>
+          item.anchor === 'FLOOR' || item.anchor === 'SURFACE'
+            ? {
+                ...item,
+                position: {
+                  ...item.position,
+                  y: floorElevationAt(room, item.position.x, item.position.z),
+                },
+              }
+            : item,
+        ),
+      });
+      const scene = s.scene ? relevel(s.scene) : null;
+      return {
+        room,
+        scene,
+        past: s.past.map(relevel),
+        future: s.future.map(relevel),
+        dirty: true,
+        lastChangeAt: Date.now(),
+        validation: scene ? validateScene(room, scene, dimsOf(s.products)) : s.validation,
+      };
+    }),
 }));
 
 function normalizeAngle(a: number): number {

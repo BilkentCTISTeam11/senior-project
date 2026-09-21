@@ -1,11 +1,11 @@
-import { Html, useGLTF } from '@react-three/drei';
+import { useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
-import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
+import { GripVertical, RotateCcw, RotateCw, Trash2, Palette } from 'lucide-react';
 import { Box3, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
-import { placedItemRotationY, wallsOf } from '@keyif/scene-engine';
+import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { loadProxyTexture } from './proxyTexture';
@@ -21,6 +21,7 @@ interface Props {
 
 /** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
 export function PlacedItemMesh(props: Props) {
+  const room = useEditorStore((s) => s.room);
   const url =
     props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
     props.product.asset?.glbUrl ??
@@ -39,32 +40,132 @@ export function PlacedItemMesh(props: Props) {
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
       )}
-      {props.selected && props.editable && (
-        <SelectionToolbar item={props.item} product={props.product} />
+      {props.item.anchor === 'CEILING' && room && (
+        <SuspensionRod
+          item={props.item}
+          product={props.product}
+          ceilingHeight={room.ceilingHeight}
+        />
       )}
+      {props.selected &&
+        props.editable &&
+        room &&
+        (props.item.anchor === 'WALL' || props.item.anchor === 'CEILING') && (
+          <VerticalHeightHandle item={props.item} product={props.product} />
+        )}
     </Draggable>
   );
 }
 
+export function SelectedItemToolbar() {
+  const selectedId = useEditorStore((s) => s.selectedId);
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
+  const mode = useEditorStore((s) => s.cameraMode);
+  const sheet = useEditorStore((s) => s.sheet);
+  const item = scene?.items.find((candidate) => candidate.id === selectedId);
+  const product = item && products[item.productId];
+  return item && product && !sheet && mode !== 'WALKTHROUGH' ? (
+    <SelectionToolbar key={item.id} item={item} product={product} />
+  ) : null;
+}
+
 function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const { t } = useTranslation();
-  const sheet = useEditorStore((s) => s.sheet);
   const rotateItem = useEditorStore((s) => s.rotateItem);
   const openSheet = useEditorStore((s) => s.openSheet);
   const removeItem = useEditorStore((s) => s.removeItem);
+  const storedPosition = useEditorStore((s) => s.toolbarPosition);
+  const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
+  const viewport = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
+  const [toolbarSize, setToolbarSize] = useState({ width: 200, height: 42 });
+  const dragStart = useRef<{ x: number; y: number; toolbarX: number; toolbarY: number } | null>(
+    null,
+  );
 
-  if (sheet) return null;
+  useLayoutEffect(() => {
+    const viewportElement = viewport.current;
+    const toolbarElement = toolbar.current;
+    if (!viewportElement || !toolbarElement) return;
+    const observer = new ResizeObserver(() => {
+      setViewportSize({ width: viewportElement.clientWidth, height: viewportElement.clientHeight });
+      setToolbarSize({ width: toolbarElement.offsetWidth, height: toolbarElement.offsetHeight });
+    });
+    observer.observe(viewportElement);
+    observer.observe(toolbarElement);
+    return () => observer.disconnect();
+  }, []);
+
+  const position = clampToolbarPosition(
+    storedPosition ?? {
+      x: viewportSize.width / 2,
+      y: viewportSize.height - toolbarSize.height / 2 - 104,
+    },
+    viewportSize,
+    toolbarSize,
+  );
 
   const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
 
   return (
-    <Html position={[0, product.height + 0.12, 0]} center>
+    <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
       <div
-        className="flex items-center gap-1 rounded-full border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
+        ref={toolbar}
+        className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-full border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
+        style={{
+          left: position.x,
+          top: position.y,
+          maxWidth: Math.max(0, viewportSize.width - 16),
+        }}
         onPointerDown={stopCanvasEvent}
         onPointerMove={stopCanvasEvent}
         onPointerUp={stopCanvasEvent}
+        onPointerCancel={stopCanvasEvent}
       >
+        <button
+          type="button"
+          aria-label={t('editor.dragToolbar')}
+          title={t('editor.dragToolbar')}
+          className="flex size-8 touch-none cursor-grab items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 active:cursor-grabbing"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            dragStart.current = {
+              x: event.clientX,
+              y: event.clientY,
+              toolbarX: position.x,
+              toolbarY: position.y,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            event.stopPropagation();
+            if (!dragStart.current) return;
+            setToolbarPosition(
+              clampToolbarPosition(
+                {
+                  x: dragStart.current.toolbarX + event.clientX - dragStart.current.x,
+                  y: dragStart.current.toolbarY + event.clientY - dragStart.current.y,
+                },
+                viewportSize,
+                toolbarSize,
+              ),
+            );
+          }}
+          onPointerUp={(event) => {
+            event.stopPropagation();
+            dragStart.current = null;
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }}
+          onPointerCancel={(event) => {
+            event.stopPropagation();
+            dragStart.current = null;
+          }}
+        >
+          <GripVertical className="size-4" />
+        </button>
         {item.anchor !== 'WALL' && (
           <>
             <ToolbarButton
@@ -82,6 +183,9 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             <RotationAngleInput item={item} />
           </>
         )}
+        {(item.anchor === 'WALL' || item.anchor === 'CEILING') && (
+          <HeightInput item={item} product={product} />
+        )}
         {product.variants.length > 0 && (
           <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
             <Palette className="size-4" />
@@ -91,8 +195,32 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           <Trash2 className="size-4" />
         </ToolbarButton>
       </div>
-    </Html>
+    </div>
   );
+}
+
+function clampToolbarPosition(
+  position: { x: number; y: number },
+  viewport: { width: number; height: number },
+  toolbar: { width: number; height: number },
+) {
+  const margin = 8;
+  const xLimit = viewport.width / 2 - toolbar.width / 2 - margin;
+  const yLimit = viewport.height / 2 - toolbar.height / 2 - margin;
+  return {
+    x:
+      viewport.width / 2 +
+      Math.max(
+        -Math.max(0, xLimit),
+        Math.min(Math.max(0, xLimit), position.x - viewport.width / 2),
+      ),
+    y:
+      viewport.height / 2 +
+      Math.max(
+        -Math.max(0, yLimit),
+        Math.min(Math.max(0, yLimit), position.y - viewport.height / 2),
+      ),
+  };
 }
 
 function RotationAngleInput({ item }: { item: PlacedItem }) {
@@ -165,6 +293,77 @@ function RotationAngleInput({ item }: { item: PlacedItem }) {
       </span>
     </div>
   );
+}
+
+function HeightInput({ item, product }: { item: PlacedItem; product: EditorProduct }) {
+  const { t } = useTranslation();
+  const room = useEditorStore((s) => s.room);
+  const setItemHeight = useEditorStore((s) => s.setItemHeight);
+  const [draft, setDraft] = useState(() => displayCentimetres(item.position.y));
+  const input = useRef<HTMLInputElement>(null);
+  const edited = useRef(false);
+
+  useEffect(() => {
+    if (document.activeElement !== input.current) setDraft(displayCentimetres(item.position.y));
+  }, [item.position.y]);
+
+  const commit = () => {
+    const current = useEditorStore.getState().scene?.items.find((i) => i.id === item.id);
+    if (!current) return;
+    if (edited.current) {
+      edited.current = false;
+      const raw = draft.trim();
+      const centimetres = raw ? Number(raw.replace(',', '.')) : NaN;
+      if (Number.isFinite(centimetres)) setItemHeight(item.id, centimetres / 100);
+    }
+    const settled = useEditorStore.getState().scene?.items.find((i) => i.id === item.id);
+    setDraft(displayCentimetres(settled?.position.y ?? current.position.y));
+  };
+
+  return (
+    <div className="flex h-8 items-center rounded-full border border-ink-200 px-2 text-ink-700">
+      <input
+        ref={input}
+        type="number"
+        inputMode="decimal"
+        step="any"
+        min={0}
+        max={Math.max(0, (room?.ceilingHeight ?? product.height) - product.height) * 100}
+        aria-label={t('editor.heightFromFloor')}
+        title={t('editor.heightFromFloor')}
+        value={draft}
+        onChange={(event) => {
+          edited.current = true;
+          setDraft(event.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === 'Escape') {
+            edited.current = false;
+            setDraft(
+              displayCentimetres(
+                useEditorStore.getState().scene?.items.find((i) => i.id === item.id)?.position.y ??
+                  item.position.y,
+              ),
+            );
+            event.currentTarget.blur();
+          }
+        }}
+        className="w-12 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      />
+      <span aria-hidden="true" className="text-xs">
+        cm
+      </span>
+    </div>
+  );
+}
+
+function displayCentimetres(metres: number): string {
+  return String(Math.round(metres * 10000) / 100);
 }
 
 function displayDegrees(radians: number): string {
@@ -339,6 +538,110 @@ function SelectionRing({
   );
 }
 
+function SuspensionRod({
+  item,
+  product,
+  ceilingHeight,
+}: {
+  item: PlacedItem;
+  product: EditorProduct;
+  ceilingHeight: number;
+}) {
+  const gap = ceilingHeight - item.position.y - product.height;
+  if (gap <= 0.005) return null;
+  return (
+    <mesh position={[0, product.height + gap / 2, 0]} raycast={() => null}>
+      <cylinderGeometry args={[0.008, 0.008, gap, 8]} />
+      <meshStandardMaterial color="#52525b" roughness={0.7} />
+    </mesh>
+  );
+}
+
+function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>) {
+  const { camera, gl } = useThree();
+  const room = useEditorStore((s) => s.room);
+  const setItemHeight = useEditorStore((s) => s.setItemHeight);
+  const setDragging = useEditorStore((s) => s.setDragging);
+  const raycaster = useMemo(() => new Raycaster(), []);
+  const drag = useRef<{
+    plane: Plane;
+    offsetY: number;
+    startY: number;
+    startClientY: number;
+    screenFallback: boolean;
+  } | null>(null);
+
+  const finish = (e: ThreeEvent<PointerEvent>) => {
+    if (!drag.current) return;
+    e.stopPropagation();
+    drag.current = null;
+    (e.target as Element).releasePointerCapture?.(e.pointerId);
+    setDragging(false);
+  };
+
+  return (
+    <mesh
+      position={[0, product.height + 0.1, 0]}
+      renderOrder={10}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (e.button !== 0 || !room) return;
+        const wall =
+          item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+        const normal =
+          item.anchor === 'WALL' && wall
+            ? new Vector3(wall.inwardNormal[0], 0, wall.inwardNormal[1])
+            : new Vector3(
+                camera.position.x - item.position.x,
+                0,
+                camera.position.z - item.position.z,
+              ).normalize();
+        if (normal.lengthSq() < 1e-8) normal.set(0, 0, 1);
+        const plane = new Plane().setFromNormalAndCoplanarPoint(
+          normal,
+          new Vector3(item.position.x, item.position.y + product.height + 0.1, item.position.z),
+        );
+        const hit = new Vector3();
+        const screenFallback =
+          Math.abs(e.ray.direction.dot(normal)) < 0.02 || !e.ray.intersectPlane(plane, hit);
+        drag.current = {
+          plane,
+          offsetY: screenFallback ? 0 : item.position.y - hit.y,
+          startY: item.position.y,
+          startClientY: e.clientY,
+          screenFallback,
+        };
+        (e.target as Element).setPointerCapture?.(e.pointerId);
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        const state = drag.current;
+        if (!state || !room) return;
+        e.stopPropagation();
+        const rect = gl.domElement.getBoundingClientRect();
+        const ndc = {
+          x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
+        };
+        raycaster.setFromCamera(ndc as never, camera);
+        const hit = new Vector3();
+        const y =
+          !state.screenFallback && raycaster.ray.intersectPlane(state.plane, hit)
+            ? hit.y + state.offsetY
+            : state.startY +
+              ((state.startClientY - e.clientY) * room.ceilingHeight) / Math.max(1, rect.height);
+        setItemHeight(item.id, y);
+      }}
+      onPointerUp={finish}
+      onPointerCancel={finish}
+    >
+      <cylinderGeometry args={[0.065, 0.065, 0.16, 12]} />
+      {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
+      <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} />
+    </mesh>
+  );
+}
+
 /**
  * Pointer drag on the floor plane (FLOOR/SURFACE), along the wall line (WALL) or the
  * ceiling plane (CEILING). Rotation is done from the toolbar / handle, not by dragging.
@@ -355,10 +658,10 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
+    if (!editable) return; // read-only modes (walkthrough) never change the selection
     select(item.id);
-    if (!editable || e.button !== 0) return;
-    const y =
-      item.anchor === 'CEILING' ? item.position.y : item.anchor === 'WALL' ? item.position.y : 0;
+    if (e.button !== 0) return;
+    const y = item.position.y;
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
     e.ray.intersectPlane(plane, hit);
@@ -381,7 +684,18 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
     };
     raycaster.setFromCamera(ndc as never, camera);
     const hit = new Vector3();
-    if (!raycaster.ray.intersectPlane(d.plane, hit)) return;
+    if (item.anchor === 'FLOOR' || item.anchor === 'SURFACE') {
+      // Test the raised plane first: if its projected centre lies on the platform, it is
+      // the surface under the pointer. Otherwise use the base plane. Both use the same drag offset.
+      const elevation = room.raisedAreas[0]?.elevation ?? 0;
+      const raisedHit = new Vector3();
+      const onRaised =
+        elevation > 0 &&
+        raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -elevation), raisedHit) &&
+        floorElevationAt(room, raisedHit.x + d.offset.x, raisedHit.z + d.offset.z) === elevation;
+      const level = onRaised ? elevation : 0;
+      if (!raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -level), hit)) return;
+    } else if (!raycaster.ray.intersectPlane(d.plane, hit)) return;
     let x = hit.x + d.offset.x;
     let z = hit.z + d.offset.z;
     let wallIndex = item.wallIndex;
@@ -423,8 +737,6 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
     dragState.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
     setDragging(false);
-    // Final (non-transient) commit so the drop is one undo entry.
-    moveItem(item.id, item.position, item.wallIndex);
   };
 
   const rotation: [number, number, number] = [
@@ -441,6 +753,7 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
     >
       {children}
     </group>

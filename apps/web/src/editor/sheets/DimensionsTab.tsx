@@ -1,8 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ensureCounterClockwise, polygonArea, wallsOf } from '@keyif/scene-engine';
-import { type Vec2 } from '@keyif/scene-schema';
+import {
+  ensureCounterClockwise,
+  polygonArea,
+  validateRaisedAreas,
+  wallsOf,
+  type RaisedAreaIssue,
+} from '@keyif/scene-engine';
+import { type RaisedArea, type Vec2 } from '@keyif/scene-schema';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -12,6 +18,43 @@ import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 
 const cm = (m: number) => String(Math.round(m * 100));
+type AreaDraft = {
+  id: string;
+  x: string;
+  z: string;
+  width: string;
+  depth: string;
+  elevation: string;
+};
+const toDraft = (area: RaisedArea): AreaDraft => ({
+  id: area.id,
+  x: cm(area.x),
+  z: cm(area.z),
+  width: cm(area.width),
+  depth: cm(area.depth),
+  elevation: cm(area.elevation),
+});
+const areaKeys = ['x', 'z', 'width', 'depth', 'elevation'] as const;
+
+function parseArea(draft: AreaDraft): RaisedArea | null {
+  const values = areaKeys.map((key) => Number(draft[key]) / 100);
+  if (
+    areaKeys.some((key) => draft[key].trim() === '') ||
+    values.some((value) => !Number.isFinite(value)) ||
+    values[2]! <= 0 ||
+    values[3]! <= 0 ||
+    values[4]! <= 0
+  )
+    return null;
+  return {
+    id: draft.id,
+    x: values[0]!,
+    z: values[1]!,
+    width: values[2]!,
+    depth: values[3]!,
+    elevation: values[4]!,
+  };
+}
 
 function isAxisAlignedRect(polygon: Vec2[]): boolean {
   if (polygon.length !== 4) return false;
@@ -54,6 +97,10 @@ export function DimensionsTab() {
   const [polygon, setPolygon] = useState<Vec2[]>(initial);
   const [wallCm, setWallCm] = useState<string[]>(() => wallsOf(initial).map((w) => cm(w.length)));
   const [fieldError, setFieldError] = useState('');
+  const [areaDraft, setAreaDraft] = useState<AreaDraft | null>(() =>
+    room?.raisedAreas[0] ? toDraft(room.raisedAreas[0]) : null,
+  );
+  const [serverAreaIssues, setServerAreaIssues] = useState<{ code: string; message: string }[]>([]);
   const [saved, setSaved] = useState(false);
 
   if (!room || !roomId) return null;
@@ -87,12 +134,21 @@ export function DimensionsTab() {
   const save = async () => {
     setSaved(false);
     setFieldError('');
+    setServerAreaIssues([]);
     const ceiling = Number(ceilingCm) / 100;
     const floorPolygon = nextPolygon();
     if (!floorPolygon || !Number.isFinite(ceiling) || ceiling < 2 || ceiling > 6) {
       setFieldError(t('rooms.validation.dimensions'));
       return;
     }
+    const raised = areaDraft ? parseArea(areaDraft) : null;
+    if (areaDraft && !raised) {
+      setFieldError(t('editor.raisedArea.invalidNumbers'));
+      return;
+    }
+    const raisedAreas = raised ? [raised] : [];
+    const areaIssues = validateRaisedAreas({ floorPolygon, ceilingHeight: ceiling, raisedAreas });
+    if (areaIssues.length > 0) return;
     try {
       const result = await update.mutateAsync({
         id: roomId,
@@ -100,19 +156,40 @@ export function DimensionsTab() {
           name: name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
           ceilingHeight: ceiling,
           floorPolygon,
+          raisedAreas,
         },
       });
       qc.setQueryData(['room', roomId], result);
       setRoom(result.document);
       setPolygon(result.document.floorPolygon);
       setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
+      setAreaDraft(result.document.raisedAreas[0] ? toDraft(result.document.raisedAreas[0]) : null);
       setSaved(true);
     } catch (error) {
-      setFieldError(isApiError(error) ? error.message : t('common.error'));
+      if (
+        isApiError(error) &&
+        error.code === 'RAISED_AREA_INVALID' &&
+        Array.isArray(error.details)
+      ) {
+        setServerAreaIssues(error.details as RaisedAreaIssue[]);
+      } else {
+        setFieldError(isApiError(error) ? error.message : t('common.error'));
+      }
     }
   };
 
   const area = polygonArea(nextPolygon() ?? room.floorPolygon);
+  const parsedArea = areaDraft ? parseArea(areaDraft) : null;
+  const draftCeiling = Number(ceilingCm) / 100;
+  const raisedIssues =
+    parsedArea && Number.isFinite(draftCeiling)
+      ? validateRaisedAreas({
+          floorPolygon: nextPolygon() ?? room.floorPolygon,
+          ceilingHeight: draftCeiling,
+          raisedAreas: [parsedArea],
+        })
+      : [];
+  const displayAreaIssues = [...raisedIssues, ...serverAreaIssues];
 
   return (
     <div className="space-y-4">
@@ -176,6 +253,64 @@ export function DimensionsTab() {
         value={ceilingCm}
         onChange={(e) => setCeilingCm(e.target.value)}
       />
+      <section
+        className="min-w-0 space-y-3 border-t border-ink-200 pt-4"
+        aria-label={t('editor.raisedArea.title')}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-ink-900">{t('editor.raisedArea.title')}</h3>
+          <Button
+            size="sm"
+            onClick={() => {
+              setServerAreaIssues([]);
+              setAreaDraft(
+                areaDraft
+                  ? null
+                  : {
+                      id: crypto.randomUUID(),
+                      x: '0',
+                      z: '0',
+                      width: cm(Math.min(1, (Math.max(...xs) - Math.min(...xs)) / 2)),
+                      depth: cm(Math.min(1, (Math.max(...zs) - Math.min(...zs)) / 2)),
+                      elevation: '15',
+                    },
+              );
+            }}
+          >
+            {t(areaDraft ? 'editor.raisedArea.remove' : 'editor.raisedArea.add')}
+          </Button>
+        </div>
+        {areaDraft && (
+          <div className="grid min-w-0 grid-cols-2 gap-3">
+            {areaKeys.map((key) => (
+              <Field
+                key={key}
+                className="min-w-0"
+                label={t(`editor.raisedArea.${key}`)}
+                type="number"
+                inputMode="decimal"
+                step="1"
+                min={key === 'elevation' ? '2' : key === 'width' || key === 'depth' ? '1' : '0'}
+                value={areaDraft[key]}
+                onChange={(e) => {
+                  setServerAreaIssues([]);
+                  setAreaDraft((current) =>
+                    current ? { ...current, [key]: e.target.value } : current,
+                  );
+                }}
+              />
+            ))}
+          </div>
+        )}
+        {areaDraft && !parsedArea && (
+          <Alert tone="danger">{t('editor.raisedArea.invalidNumbers')}</Alert>
+        )}
+        {displayAreaIssues.map((issue, index) => (
+          <Alert key={`${issue.code}-${index}`} tone="danger">
+            {t(`editor.raisedArea.errors.${issue.code}`, { defaultValue: issue.message })}
+          </Alert>
+        ))}
+      </section>
       <p className="text-sm text-ink-700">
         {t('editor.roomArea')} <strong>{area.toFixed(2)} m²</strong>
       </p>
@@ -186,6 +321,7 @@ export function DimensionsTab() {
         size="sm"
         className="h-10 rounded-lg"
         loading={update.isPending}
+        disabled={Boolean(areaDraft && (!parsedArea || raisedIssues.length > 0))}
         onClick={() => void save()}
       >
         {t('editor.applyDimensions')}

@@ -54,6 +54,30 @@ export function FloorPlanView() {
           stroke="#1f1b16"
           strokeWidth={0.06}
         />
+        {room.raisedAreas.map((raised) => (
+          <g key={raised.id} data-testid="raised-area-plan">
+            <rect
+              x={raised.x}
+              y={raised.z}
+              width={raised.width}
+              height={raised.depth}
+              fill="#e8d5b5"
+              fillOpacity={0.7}
+              stroke="#986b37"
+              strokeWidth={0.045}
+            />
+            <text
+              x={raised.x + raised.width / 2}
+              y={raised.z + raised.depth / 2}
+              fontSize={0.2}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fill="#60431e"
+            >
+              {t('editor.raisedArea.planLabel', { height: Math.round(raised.elevation * 100) })}
+            </text>
+          </g>
+        ))}
         {/* Wall lengths (FR-DSN-18) */}
         {walls.map((w) => {
           const mx = (w.start[0] + w.end[0]) / 2 - w.inwardNormal[0] * 0.3;

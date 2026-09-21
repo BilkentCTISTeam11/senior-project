@@ -20,6 +20,7 @@ import {
   type Footprint,
 } from './geometry';
 import { ensureCounterClockwise, pointInPolygon, wallsOf } from './polygon';
+import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { walkwayClearance } from './walkway';
 
 /** What the engine needs to know about a product; comes from the catalog, never from the client scene. */
@@ -61,6 +62,8 @@ export type Severity = 'BLOCK' | 'WARNING';
 
 export type IssueCode =
   | 'ROOM_BOUNDARY'
+  | 'VERTICAL_BOUNDARY'
+  | 'STEP_STRADDLE'
   | 'ANCHOR_SURFACE'
   | 'DOOR_SWING'
   | 'DOOR_CLEARANCE'
@@ -68,6 +71,7 @@ export type IssueCode =
   | 'ITEM_OVERLAP'
   | 'CAPTURED_OVERLAP'
   | 'WALL_PENETRATION'
+  | 'WALL_OPENING_OVERLAP'
   | 'UNKNOWN_PRODUCT';
 
 export interface PlacementIssue {
@@ -230,6 +234,32 @@ export function validateScene(
       });
     }
 
+    // Floor/surface items cannot penetrate their local floor; the ceiling stays flat.
+    const localFloor =
+      p.anchor === 'FLOOR' || p.anchor === 'SURFACE' ? floorElevationAt(room, p.fp.cx, p.fp.cz) : 0;
+    if (
+      p.item.position.y < localFloor - 1e-6 ||
+      Math.max(p.item.position.y, localFloor) + p.dims.height > room.ceilingHeight + 1e-6
+    ) {
+      issues.push({
+        code: 'VERTICAL_BOUNDARY',
+        severity: 'BLOCK',
+        itemIds: [p.id],
+        message: 'Part of this item is below the floor or above the ceiling.',
+      });
+    }
+    if (
+      (p.anchor === 'FLOOR' || p.anchor === 'SURFACE') &&
+      footprintTouchesBothLevels(room, p.fp)
+    ) {
+      issues.push({
+        code: 'STEP_STRADDLE',
+        severity: 'BLOCK',
+        itemIds: [p.id],
+        message: 'This item spans both floor levels.',
+      });
+    }
+
     // Wall penetration: floor items must not sink into walls beyond the tolerance; wall items may touch.
     if (p.anchor === 'FLOOR' || p.anchor === 'SURFACE') {
       const wallDist = clearanceToWalls(p.corners, polygon);
@@ -256,6 +286,26 @@ export function validateScene(
             itemIds: [p.id],
             message: 'This item goes through the wall.',
           });
+        }
+        const alongWall =
+          (p.fp.cx - wall.start[0]) * wall.dir[0] + (p.fp.cz - wall.start[1]) * wall.dir[1];
+        for (const opening of room.openings) {
+          if (opening.wallIndex !== p.item.wallIndex) continue;
+          const horizontalOverlap =
+            alongWall + p.dims.width / 2 > opening.offset + 1e-6 &&
+            opening.offset + opening.width > alongWall - p.dims.width / 2 + 1e-6;
+          const verticalOverlap =
+            p.item.position.y + p.dims.height > opening.sillHeight + 1e-6 &&
+            opening.sillHeight + opening.height > p.item.position.y + 1e-6;
+          if (horizontalOverlap && verticalOverlap) {
+            issues.push({
+              code: 'WALL_OPENING_OVERLAP',
+              severity: 'WARNING',
+              itemIds: [p.id],
+              message: 'This wall item overlaps a door or window opening.',
+            });
+            break;
+          }
         }
       }
     }
@@ -364,6 +414,7 @@ export function validateScene(
     clearances.push({ itemId: p.id, walls: wallsD, nearestWall: nearest, neighbours });
   }
 
+  // The step is traversable, so raised areas are not walkway obstacles in this 2D search.
   // Walkway (WARNING): a continuous path ≥ walkwayWidth from the entrance door to every other opening.
   if (!opt.skipWalkway) {
     const obstacles = [

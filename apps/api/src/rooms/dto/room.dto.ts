@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  Allow,
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
@@ -21,15 +22,33 @@ export class OpeningInputDto {
   @ApiProperty({ enum: OpeningType }) @IsEnum(OpeningType) type!: OpeningType;
   @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) width!: number;
   @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) height!: number;
-  @ApiPropertyOptional({ default: 0 }) @IsOptional() @IsNumber() @Min(0) @Max(3) sillHeight?: number;
-  @ApiProperty({ description: 'distance from the wall start, metres' }) @IsNumber() @Min(0) offset!: number;
-  @ApiPropertyOptional({ enum: SwingDirection, default: SwingDirection.NONE }) @IsOptional() @IsEnum(SwingDirection) swing?: SwingDirection;
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(3)
+  sillHeight?: number;
+  @ApiProperty({ description: 'distance from the wall start, metres' })
+  @IsNumber()
+  @Min(0)
+  offset!: number;
+  @ApiPropertyOptional({ enum: SwingDirection, default: SwingDirection.NONE })
+  @IsOptional()
+  @IsEnum(SwingDirection)
+  swing?: SwingDirection;
 }
 
 class RoomBaseDto {
   @ApiProperty({ example: 'Yatak odam' }) @IsString() @Length(1, 80) name!: string;
-  @ApiProperty({ description: 'metres', example: 2.7 }) @IsNumber() @Min(2) @Max(6) ceilingHeight!: number;
-  @ApiPropertyOptional({ enum: CapabilityClass, default: CapabilityClass.C }) @IsOptional() @IsEnum(CapabilityClass) originClass?: CapabilityClass;
+  @ApiProperty({ description: 'metres', example: 2.7 })
+  @IsNumber()
+  @Min(2)
+  @Max(6)
+  ceilingHeight!: number;
+  @ApiPropertyOptional({ enum: CapabilityClass, default: CapabilityClass.C })
+  @IsOptional()
+  @IsEnum(CapabilityClass)
+  originClass?: CapabilityClass;
   @ApiPropertyOptional({ type: [OpeningInputDto] })
   @IsOptional()
   @IsArray()
@@ -37,6 +56,24 @@ class RoomBaseDto {
   @ValidateNested({ each: true })
   @Type(() => OpeningInputDto)
   openings?: OpeningInputDto[];
+  @ApiPropertyOptional({
+    description: 'At most one axis-aligned raised floor rectangle, in metres',
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+      properties: {
+        id: { type: 'string' },
+        x: { type: 'number' },
+        z: { type: 'number' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        elevation: { type: 'number' },
+      },
+    },
+  })
+  @Allow()
+  raisedAreas?: unknown;
 }
 
 /** FR-ROOM-01: quick rectangular mode. */
@@ -47,7 +84,16 @@ export class CreateRectRoomDto extends RoomBaseDto {
 
 /** FR-ROOM-02: freeform floor polygon. */
 export class CreatePolygonRoomDto extends RoomBaseDto {
-  @ApiProperty({ type: 'array', items: { type: 'array', items: { type: 'number' } }, example: [[0, 0], [4, 0], [4, 3], [0, 3]] })
+  @ApiProperty({
+    type: 'array',
+    items: { type: 'array', items: { type: 'number' } },
+    example: [
+      [0, 0],
+      [4, 0],
+      [4, 3],
+      [0, 3],
+    ],
+  })
   @IsArray()
   @ArrayMinSize(3)
   @ArrayMaxSize(40)
@@ -62,7 +108,12 @@ export class CreateFromTemplateDto {
 
 export class UpdateRoomDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) name?: string;
-  @ApiPropertyOptional({ description: 'metres' }) @IsOptional() @IsNumber() @Min(2) @Max(6) ceilingHeight?: number;
+  @ApiPropertyOptional({ description: 'metres' })
+  @IsOptional()
+  @IsNumber()
+  @Min(2)
+  @Max(6)
+  ceilingHeight?: number;
   @ApiPropertyOptional({ type: 'array', items: { type: 'array', items: { type: 'number' } } })
   @IsOptional()
   @IsArray()
@@ -76,4 +127,22 @@ export class UpdateRoomDto {
   @ValidateNested({ each: true })
   @Type(() => OpeningInputDto)
   openings?: OpeningInputDto[];
+  @ApiPropertyOptional({
+    description: 'Replaces the raised floor rectangle (empty array removes it)',
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+      properties: {
+        id: { type: 'string' },
+        x: { type: 'number' },
+        z: { type: 'number' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        elevation: { type: 'number' },
+      },
+    },
+  })
+  @Allow()
+  raisedAreas?: unknown;
 }

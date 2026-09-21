@@ -19,7 +19,7 @@ describe('seed room templates', () => {
 
     for (const file of files) {
       const document: unknown = JSON.parse(await readFile(path.join(roomsDirectory, file), 'utf8'));
-      expect(() => RoomDocumentSchema.parse(document), file).not.toThrow();
+      expect(RoomDocumentSchema.parse(document).raisedAreas, file).toEqual([]);
     }
   });
 });

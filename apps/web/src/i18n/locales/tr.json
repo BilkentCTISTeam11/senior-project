@@ -633,11 +633,52 @@
     "rotateLeft": "Sola döndür",
     "rotateRight": "Sağa döndür",
     "rotationAngle": "Dönüş açısı (derece)",
+    "heightFromFloor": "Zeminden alt kenar yüksekliği (cm)",
+    "dragHeight": "Eşya yüksekliğini sürükle",
+    "dragToolbar": "Araç çubuğunu sürükle",
     "delete": "Kaldır",
     "resetView": "Görünümü sıfırla",
     "undo": "Geri al",
     "redo": "Yinele",
     "plan": "Plan",
+    "walkthrough": {
+      "enter": "Odada gez",
+      "exit": "Turdan çık",
+      "hintTitle": "Odada gezinti",
+      "hint": "Bakmak için tıkla · WASD/ok tuşları yürü · Shift koş · Q/E dön · R başa dön · Esc çık",
+      "clickToLook": "Bakmak için tıkla"
+    },
+
+    "openings": "Kapı & pencere",
+    "noOpenings": "Bu odada kapı veya pencere tanımlı değil.",
+    "shape": "Şekil",
+    "color": "Renk",
+    "openingTypes": {
+      "DOOR": "Kapı",
+      "WINDOW": "Pencere",
+      "OPENING": "Açıklık"
+    },
+    "doorStyles": {
+      "FLAT": "Düz",
+      "PANEL": "Panelli",
+      "GLAZED": "Camlı",
+      "DOUBLE": "Çift kanat"
+    },
+    "windowStyles": {
+      "SINGLE": "Tek kanat",
+      "DOUBLE": "Çift kanat",
+      "GRID": "Izgaralı",
+      "TRANSOM": "Vasistaslı"
+    },
+    "openingColors": {
+      "white": "Beyaz",
+      "cream": "Krem",
+      "oak": "Meşe",
+      "walnut": "Ceviz",
+      "anthracite": "Antrasit",
+      "sage": "Adaçayı",
+      "navy": "Lacivert"
+    },
     "modes": {
       "orbit": "3D",
       "topDown": "Üstten",
@@ -690,8 +731,29 @@
     "wallLengthN": "{{n}}. duvar (cm)",
     "polygonNote": "Serbest çizilen oda: her duvarın uzunluğunu ayrı ayrı değiştirebilirsin.",
     "roomNameLabel": "Oda adı",
+    "raisedArea": {
+      "title": "Yükseltilmiş alan",
+      "add": "Alan ekle",
+      "remove": "Alanı kaldır",
+      "x": "X konumu (soldan, cm)",
+      "z": "Z konumu (üstten, cm)",
+      "width": "Genişlik (cm)",
+      "depth": "Derinlik (cm)",
+      "elevation": "Yükseklik (cm)",
+      "planLabel": "+{{height}} cm",
+      "invalidNumbers": "Konum ve ölçüler geçerli sayılar olmalı; genişlik, derinlik ve yükseklik sıfırdan büyük olmalı.",
+      "errors": {
+        "TOO_MANY_RAISED_AREAS": "En fazla bir yükseltilmiş alan eklenebilir.",
+        "RAISED_AREA_OUTSIDE": "Yükseltilmiş alan tamamen odanın içinde olmalı.",
+        "RAISED_ELEVATION_RANGE": "Yükseklik 2 ile 100 cm arasında olmalı.",
+        "RAISED_HEADROOM": "Yükseltilmiş alanın üzerinde en az 180 cm tavan boşluğu kalmalı.",
+        "RAISED_AREA_SCHEMA": "Yükseltilmiş alanın ölçüleri geçersiz."
+      }
+    },
     "issues": {
       "ROOM_BOUNDARY": "Bu eşyanın bir kısmı odanın dışında.",
+      "VERTICAL_BOUNDARY": "Bu eşyanın bir kısmı zeminin altında veya tavanın üstünde.",
+      "STEP_STRADDLE": "Bu eşya iki zemin seviyesinin üzerine taşıyor.",
       "ANCHOR_SURFACE": "Bu eşya uygun bir yüzeye yerleştirilmeli.",
       "DOOR_SWING": "Bu eşya kapının açılmasını engelliyor.",
       "DOOR_CLEARANCE": "Bu eşya kapıya {{width}} m'den yakın; kapı önünü boş bırak.",
@@ -700,6 +762,7 @@
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
+      "WALL_OPENING_OVERLAP": "Duvar eşyası kapı veya pencere açıklığıyla çakışıyor.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
     }
   },

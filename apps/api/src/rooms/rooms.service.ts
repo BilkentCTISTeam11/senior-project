@@ -1,11 +1,29 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { type RoomDocument, RoomDocumentSchema, SCHEMA_VERSION, rectangularRoomPolygon, type Vec2 } from '@keyif/scene-schema';
-import { ensureCounterClockwise, validatePolygon, wallsOf } from '@keyif/scene-engine';
+import {
+  type RoomDocument,
+  RoomDocumentSchema,
+  RaisedAreaSchema,
+  SCHEMA_VERSION,
+  rectangularRoomPolygon,
+  type Vec2,
+} from '@keyif/scene-schema';
+import {
+  ensureCounterClockwise,
+  validatePolygon,
+  validateRaisedAreas,
+  wallsOf,
+} from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { type CreateFromTemplateDto, type CreatePolygonRoomDto, type CreateRectRoomDto, type OpeningInputDto, type UpdateRoomDto } from './dto/room.dto';
+import {
+  type CreateFromTemplateDto,
+  type CreatePolygonRoomDto,
+  type CreateRectRoomDto,
+  type OpeningInputDto,
+  type UpdateRoomDto,
+} from './dto/room.dto';
 
 export interface RoomView {
   id: string;
@@ -43,7 +61,10 @@ export class RoomsService {
   }
 
   async listTemplates(): Promise<RoomView[]> {
-    const rooms = await this.prisma.room.findMany({ where: { isTemplate: true, deletedAt: null }, orderBy: { name: 'asc' } });
+    const rooms = await this.prisma.room.findMany({
+      where: { isTemplate: true, deletedAt: null },
+      orderBy: { name: 'asc' },
+    });
     return rooms.map((r) => this.view(r, 0));
   }
 
@@ -58,16 +79,37 @@ export class RoomsService {
 
   async createRect(userId: string, dto: CreateRectRoomDto): Promise<RoomView> {
     const polygon = rectangularRoomPolygon(dto.width, dto.depth);
-    return this.create(userId, dto.name, RoomSource.CONFIGURATOR_RECT, dto.originClass ?? CapabilityClass.C, polygon, dto.ceilingHeight, dto.openings ?? []);
+    return this.create(
+      userId,
+      dto.name,
+      RoomSource.CONFIGURATOR_RECT,
+      dto.originClass ?? CapabilityClass.C,
+      polygon,
+      dto.ceilingHeight,
+      dto.openings ?? [],
+      dto.raisedAreas === undefined ? [] : dto.raisedAreas,
+    );
   }
 
   async createPolygon(userId: string, dto: CreatePolygonRoomDto): Promise<RoomView> {
-    return this.create(userId, dto.name, RoomSource.CONFIGURATOR_POLYGON, dto.originClass ?? CapabilityClass.C, dto.floorPolygon, dto.ceilingHeight, dto.openings ?? []);
+    return this.create(
+      userId,
+      dto.name,
+      RoomSource.CONFIGURATOR_POLYGON,
+      dto.originClass ?? CapabilityClass.C,
+      dto.floorPolygon,
+      dto.ceilingHeight,
+      dto.openings ?? [],
+      dto.raisedAreas === undefined ? [] : dto.raisedAreas,
+    );
   }
 
   async createFromTemplate(userId: string, dto: CreateFromTemplateDto): Promise<RoomView> {
-    const template = await this.prisma.room.findFirst({ where: { templateKey: dto.templateKey, isTemplate: true } });
-    if (!template) throw new NotFoundException({ code: 'TEMPLATE_UNKNOWN', message: 'Template not found.' });
+    const template = await this.prisma.room.findFirst({
+      where: { templateKey: dto.templateKey, isTemplate: true },
+    });
+    if (!template)
+      throw new NotFoundException({ code: 'TEMPLATE_UNKNOWN', message: 'Template not found.' });
     const doc = RoomDocumentSchema.parse(template.document);
     return this.create(
       userId,
@@ -77,6 +119,7 @@ export class RoomsService {
       doc.floorPolygon,
       doc.ceilingHeight,
       doc.openings.map(({ id: _id, ...o }) => o),
+      doc.raisedAreas,
     );
   }
 
@@ -87,15 +130,42 @@ export class RoomsService {
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
     const openings = dto.openings ? this.buildOpenings(polygon, dto.openings) : current.openings;
-    const document = this.buildDocument(existing.source, existing.originClass, polygon, ceilingHeight, openings, current.capturedObjects);
+    // Existing areas are already origin-relative; move them into a new polygon input's frame
+    // before buildDocument applies that input's origin shift.
+    const raisedAreasInput =
+      dto.raisedAreas !== undefined
+        ? dto.raisedAreas
+        : dto.floorPolygon
+          ? current.raisedAreas.map((area) => ({
+              ...area,
+              x: area.x + Math.min(...polygon.map(([x]) => x)),
+              z: area.z + Math.min(...polygon.map(([, z]) => z)),
+            }))
+          : current.raisedAreas;
+    const document = this.buildDocument(
+      existing.source,
+      existing.originClass,
+      polygon,
+      ceilingHeight,
+      openings,
+      current.capturedObjects,
+      raisedAreasInput,
+    );
     const room = await this.prisma.$transaction(async (tx) => {
       if (dto.openings) {
         await tx.roomOpening.deleteMany({ where: { roomId: id } });
-        await tx.roomOpening.createMany({ data: document.openings.map((o) => ({ id: o.id, roomId: id, ...openingRow(o) })) });
+        await tx.roomOpening.createMany({
+          data: document.openings.map((o) => ({ id: o.id, roomId: id, ...openingRow(o) })),
+        });
       }
       return tx.room.update({
         where: { id },
-        data: { name: dto.name ?? existing.name, floorPolygon: document.floorPolygon, ceilingHeight, document: document as unknown as Prisma.InputJsonValue },
+        data: {
+          name: dto.name ?? existing.name,
+          floorPolygon: document.floorPolygon,
+          ceilingHeight,
+          document: document as unknown as Prisma.InputJsonValue,
+        },
         include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
       });
     });
@@ -107,7 +177,10 @@ export class RoomsService {
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     const now = new Date();
     await this.prisma.$transaction([
-      this.prisma.design.updateMany({ where: { roomId: id, deletedAt: null }, data: { deletedAt: now } }),
+      this.prisma.design.updateMany({
+        where: { roomId: id, deletedAt: null },
+        data: { deletedAt: now },
+      }),
       this.prisma.room.update({ where: { id }, data: { deletedAt: now } }),
     ]);
   }
@@ -122,10 +195,19 @@ export class RoomsService {
     polygon: Vec2[],
     ceilingHeight: number,
     openingsInput: OpeningInputDto[],
+    raisedAreasInput: unknown,
   ): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
     const openings = this.buildOpenings(polygon, openingsInput);
-    const document = this.buildDocument(source, originClass, polygon, ceilingHeight, openings, []);
+    const document = this.buildDocument(
+      source,
+      originClass,
+      polygon,
+      ceilingHeight,
+      openings,
+      [],
+      raisedAreasInput,
+    );
     const room = await this.prisma.room.create({
       data: {
         userId,
@@ -150,11 +232,18 @@ export class RoomsService {
     ceilingHeight: number,
     openings: RoomDocument['openings'],
     capturedObjects: RoomDocument['capturedObjects'],
+    raisedAreasInput: unknown,
   ): RoomDocument {
-    const polygon = ensureCounterClockwise(polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2));
+    const polygon = ensureCounterClockwise(
+      polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
+    );
     const issues = validatePolygon(polygon);
     if (issues.length > 0) {
-      throw new BadRequestException({ code: 'POLYGON_INVALID', message: issues[0]!.message, details: issues });
+      throw new BadRequestException({
+        code: 'POLYGON_INVALID',
+        message: issues[0]!.message,
+        details: issues,
+      });
     }
     // Re-anchor at the origin so every room starts at (0,0): keeps templates and configurator rooms comparable.
     const minX = Math.min(...polygon.map((p) => p[0]));
@@ -163,16 +252,65 @@ export class RoomsService {
     const walls = wallsOf(shifted);
     for (const o of openings) {
       const wall = walls[o.wallIndex];
-      if (!wall) throw new BadRequestException({ code: 'OPENING_WALL', message: `Opening refers to wall ${o.wallIndex} which does not exist.` });
+      if (!wall)
+        throw new BadRequestException({
+          code: 'OPENING_WALL',
+          message: `Opening refers to wall ${o.wallIndex} which does not exist.`,
+        });
       if (o.offset + o.width > wall.length + 1e-6) {
-        throw new BadRequestException({ code: 'OPENING_TOO_WIDE', message: `An opening on wall ${o.wallIndex + 1} does not fit on that wall (${wall.length.toFixed(2)} m).` });
+        throw new BadRequestException({
+          code: 'OPENING_TOO_WIDE',
+          message: `An opening on wall ${o.wallIndex + 1} does not fit on that wall (${wall.length.toFixed(2)} m).`,
+        });
       }
     }
-    const shiftedCaptured = capturedObjects.map((c) => ({ ...c, position: { ...c.position, x: c.position.x - minX, z: c.position.z - minZ } }));
-    return RoomDocumentSchema.parse({ schemaVersion: SCHEMA_VERSION, source, originClass, floorPolygon: shifted, ceilingHeight, openings, capturedObjects: shiftedCaptured });
+    const shiftedCaptured = capturedObjects.map((c) => ({
+      ...c,
+      position: { ...c.position, x: c.position.x - minX, z: c.position.z - minZ },
+    }));
+    const parsedAreas = RaisedAreaSchema.array().safeParse(raisedAreasInput);
+    if (!parsedAreas.success) {
+      const details = parsedAreas.error.issues.map((issue) => ({
+        code: 'RAISED_AREA_SCHEMA',
+        path: issue.path.join('.'),
+        message: issue.message,
+      }));
+      throw new BadRequestException({
+        code: 'RAISED_AREA_INVALID',
+        message: details[0]!.message,
+        details,
+      });
+    }
+    const raisedAreas = parsedAreas.data.map((area) => ({
+      ...area,
+      x: round(area.x - minX),
+      z: round(area.z - minZ),
+    }));
+    const document = RoomDocumentSchema.parse({
+      schemaVersion: SCHEMA_VERSION,
+      source,
+      originClass,
+      floorPolygon: shifted,
+      ceilingHeight,
+      openings,
+      capturedObjects: shiftedCaptured,
+      raisedAreas,
+    });
+    const raisedIssues = validateRaisedAreas(document);
+    if (raisedIssues.length > 0) {
+      throw new BadRequestException({
+        code: 'RAISED_AREA_INVALID',
+        message: raisedIssues[0]!.message,
+        details: raisedIssues,
+      });
+    }
+    return document;
   }
 
-  private buildOpenings(_polygon: readonly Vec2[], input: OpeningInputDto[]): RoomDocument['openings'] {
+  private buildOpenings(
+    _polygon: readonly Vec2[],
+    input: OpeningInputDto[],
+  ): RoomDocument['openings'] {
     return input.map((o) => ({
       id: randomUUID(),
       wallIndex: o.wallIndex,
@@ -188,10 +326,13 @@ export class RoomsService {
   private view(room: Room, designCount: number): RoomView {
     const document = RoomDocumentSchema.parse(room.document);
     const poly = document.floorPolygon;
-    const area = Math.abs(poly.reduce((s, [x1, z1], i) => {
-      const [x2, z2] = poly[(i + 1) % poly.length]!;
-      return s + x1 * z2 - x2 * z1;
-    }, 0)) / 2;
+    const area =
+      Math.abs(
+        poly.reduce((s, [x1, z1], i) => {
+          const [x2, z2] = poly[(i + 1) % poly.length]!;
+          return s + x1 * z2 - x2 * z1;
+        }, 0),
+      ) / 2;
     return {
       id: room.id,
       name: room.name,
@@ -210,7 +351,15 @@ export class RoomsService {
 }
 
 function openingRow(o: RoomDocument['openings'][number]) {
-  return { wallIndex: o.wallIndex, type: o.type, width: o.width, height: o.height, sillHeight: o.sillHeight, offset: o.offset, swing: o.swing };
+  return {
+    wallIndex: o.wallIndex,
+    type: o.type,
+    width: o.width,
+    height: o.height,
+    sillHeight: o.sillHeight,
+    offset: o.offset,
+    swing: o.swing,
+  };
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
