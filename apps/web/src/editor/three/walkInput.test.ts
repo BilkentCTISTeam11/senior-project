@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   clearWalkInput,
+  LOOK_TURN_THRESHOLD,
+  lookTurn,
+  lookTurnDirection,
   resolveWalkInput,
   screenWalkInput,
   setScreenTurn,
+  setLookTurn,
   setScreenWalkInput,
   setWalkKey,
+  subscribeWalkInput,
   type ScreenInput,
   type WalkDir,
   walkKeys,
+  yawDelta,
 } from './walkInput';
 
 const screen = (patch: Partial<ScreenInput> = {}): ScreenInput => ({ move: [0, 0], turn: 0, run: false, ...patch });
@@ -65,5 +71,41 @@ describe('shared walk input', () => {
     setScreenTurn('right', true);
     expect(screenWalkInput.turn).toBe(-1);
     clearWalkInput();
+  });
+});
+
+describe('look turn (mouse or finger), shown on the turn buttons', () => {
+  it('yawDelta is the short way round, also across the ±π wrap of the heading', () => {
+    expect(yawDelta(0.5, 0.7)).toBeCloseTo(0.2);
+    expect(yawDelta(0.7, 0.5)).toBeCloseTo(-0.2);
+    // Turning left past +π lands at the far negative end: a small turn, not a full circle back.
+    expect(yawDelta(Math.PI - 0.05, -Math.PI + 0.05)).toBeCloseTo(0.1);
+    expect(yawDelta(-Math.PI + 0.05, Math.PI - 0.05)).toBeCloseTo(-0.1);
+    expect(yawDelta(1, 1)).toBe(0);
+  });
+
+  it('lookTurnDirection: left is positive, right negative, jitter is nothing', () => {
+    expect(lookTurnDirection(0.3)).toBe(1);
+    expect(lookTurnDirection(-0.3)).toBe(-1);
+    expect(lookTurnDirection(0)).toBe(0);
+    expect(lookTurnDirection(LOOK_TURN_THRESHOLD / 2)).toBe(0);
+    expect(lookTurnDirection(-LOOK_TURN_THRESHOLD / 2)).toBe(0);
+  });
+
+  it('notifies only when the direction changes, never drives the camera, and is cleared with the input', () => {
+    clearWalkInput();
+    let notified = 0;
+    const unsubscribe = subscribeWalkInput(() => notified++);
+    setLookTurn(1);
+    setLookTurn(1);
+    expect(notified).toBe(1);
+    expect(lookTurn.dir).toBe(1);
+    // Display only: the resolved input (what moves the camera) is untouched.
+    expect(resolveWalkInput(walkKeys, screenWalkInput).turn).toBe(0);
+    setLookTurn(-1);
+    expect(notified).toBe(2);
+    clearWalkInput();
+    expect(lookTurn.dir).toBe(0);
+    unsubscribe();
   });
 });

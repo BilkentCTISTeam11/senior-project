@@ -127,3 +127,36 @@ test('a tour ended mid-press does not restart walking, and the cost summary owns
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Kamera', exact: true })).toBeVisible();
 });
+
+test('turning the view by dragging shows the matching turn button pressed', async ({ page }) => {
+  test.setTimeout(60_000);
+  const designId = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await enterTour(page);
+
+  const left = page.getByRole('button', { name: 'Sola dön' });
+  const right = page.getByRole('button', { name: 'Sağa dön' });
+  const canvas = page.locator('canvas').first();
+  await expect(left).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  const y = box!.y + box!.height / 2;
+  let x = box!.x + box!.width / 2;
+
+  // A finger dragging the canvas turns the view the way the mouse does under pointer lock. Keep
+  // dragging while asserting: the button is held only briefly after each turning frame.
+  const drag = async (step: number, pressed: typeof left, other: typeof left) => {
+    await canvas.dispatchEvent('pointerdown', { pointerId: 9, pointerType: 'touch', clientX: x, clientY: y });
+    await expect(async () => {
+      x += step;
+      await canvas.dispatchEvent('pointermove', { pointerId: 9, pointerType: 'touch', clientX: x, clientY: y });
+      await expect(pressed).toHaveAttribute('aria-pressed', 'true', { timeout: 400 });
+    }).toPass({ timeout: 30_000 });
+    await expect(other).toHaveAttribute('aria-pressed', 'false');
+    await canvas.dispatchEvent('pointerup', { pointerId: 9, pointerType: 'touch', clientX: x, clientY: y });
+    // Standing still lets go again.
+    await expect(pressed).toHaveAttribute('aria-pressed', 'false');
+  };
+  await drag(6, right, left); // finger right: the view turns right
+  await drag(-6, left, right); // finger left: the view turns left
+});

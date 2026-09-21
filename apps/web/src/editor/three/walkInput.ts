@@ -20,6 +20,37 @@ export const walkKeys = new Set<WalkDir>();
 const listeners = new Set<() => void>();
 const turnHeld = { left: false, right: false };
 
+/**
+ * Display only: which way the view is being turned by the mouse or a finger dragging the canvas
+ * (left positive, like Q). The on-screen turn buttons show it pressed; it never drives the camera.
+ */
+export const lookTurn = { dir: 0 as -1 | 0 | 1 };
+/** Yaw change per frame (radians) that counts as turning, so a resting mouse's jitter does not. */
+export const LOOK_TURN_THRESHOLD = 0.001;
+/** How long the button stays pressed after the last turning frame; mouse events arrive in bursts. */
+export const LOOK_TURN_HOLD_MS = 140;
+
+/** Yaw is an Euler angle that wraps at ±π: the signed change from `previous` to `next`, in (−π, π]. */
+export function yawDelta(previous: number, next: number): number {
+  const delta = (next - previous) % (2 * Math.PI);
+  if (delta > Math.PI) return delta - 2 * Math.PI;
+  if (delta <= -Math.PI) return delta + 2 * Math.PI;
+  return delta;
+}
+
+/** Turning left raises the yaw, turning right lowers it. */
+export function lookTurnDirection(delta: number): -1 | 0 | 1 {
+  if (delta > LOOK_TURN_THRESHOLD) return 1;
+  if (delta < -LOOK_TURN_THRESHOLD) return -1;
+  return 0;
+}
+
+export function setLookTurn(dir: -1 | 0 | 1): void {
+  if (lookTurn.dir === dir) return;
+  lookTurn.dir = dir;
+  notifyWalkInput();
+}
+
 export function resolveWalkInput(keys: ReadonlySet<WalkDir>, screen: ScreenInput): ResolvedWalkInput {
   const forward = (keys.has('f') ? 1 : 0) - (keys.has('b') ? 1 : 0) + screen.move[1];
   const strafe = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0) + screen.move[0];
@@ -58,6 +89,7 @@ export function clearWalkInput(): void {
   screenWalkInput.move = [0, 0];
   screenWalkInput.turn = 0;
   screenWalkInput.run = false;
+  lookTurn.dir = 0;
   notifyWalkInput();
 }
 

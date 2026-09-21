@@ -9,7 +9,18 @@ import {
   WALK_MARGIN,
   walkthroughSpawn,
 } from '@keyif/scene-engine';
-import { clearWalkInput, resolveWalkInput, setWalkKey, type WalkDir, walkKeys, screenWalkInput } from './walkInput';
+import {
+  clearWalkInput,
+  LOOK_TURN_HOLD_MS,
+  lookTurnDirection,
+  resolveWalkInput,
+  screenWalkInput,
+  setLookTurn,
+  setWalkKey,
+  type WalkDir,
+  walkKeys,
+  yawDelta,
+} from './walkInput';
 
 /** Eye height above the floor for the first-person walkthrough (metres). */
 export const WALKTHROUGH_EYE_HEIGHT = 1.6;
@@ -76,6 +87,9 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
   const velocity = useRef<Vec2>([0, 0]);
   const touchLook = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const lastTouchAt = useRef(0);
+  /** Heading at the end of the previous frame: what changed since is the mouse or a finger turning. */
+  const lastYaw = useRef(0);
+  const lookHold = useRef<{ dir: -1 | 1; until: number } | null>(null);
   const { gl } = useThree();
 
   useEffect(() => {
@@ -122,7 +136,11 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
       if (event.pointerType !== 'touch') return;
       lastTouchAt.current = Date.now();
       touchLook.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
-      element.setPointerCapture?.(event.pointerId);
+      try {
+        element.setPointerCapture?.(event.pointerId);
+      } catch {
+        /* the pointer is already gone: the up / cancel event will not follow */
+      }
       event.preventDefault();
     };
     const move = (event: PointerEvent) => {
@@ -169,8 +187,16 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
       spawnCamera(camera, room);
       spawned.current = room;
       velocity.current = [0, 0];
+      lastYaw.current = camera.rotation.y;
     }
     const delta = Math.min(rawDelta, 0.1);
+
+    // Show the on-screen turn button pressed while the mouse (pointer lock) or a finger turns the
+    // view. Measured before the keyboard / button turn below, so only look input is counted.
+    const looked = lookTurnDirection(yawDelta(lastYaw.current, camera.rotation.y));
+    const now = performance.now();
+    if (looked !== 0) lookHold.current = { dir: looked, until: now + LOOK_TURN_HOLD_MS };
+    setLookTurn(lookHold.current && now < lookHold.current.until ? lookHold.current.dir : 0);
     const input = resolveWalkInput(walkKeys, screenWalkInput);
 
     // Keyboard turn (Q/E) — mouse-look owns the quaternion, so edit the YXZ euler and let it sync.
@@ -201,6 +227,7 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
       room.ceilingHeight - 0.3,
     );
     camera.position.y = MathUtils.damp(camera.position.y, eye, 15, delta);
+    lastYaw.current = camera.rotation.y;
   });
 
   return (

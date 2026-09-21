@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   clearWalkInput,
+  lookTurn,
   screenWalkInput,
   setScreenTurn,
   setScreenWalkInput,
@@ -34,7 +35,7 @@ function releaseCapture(element: Element, pointerId: number): void {
   }
 }
 
-/** Touch and mouse controls for the read-only walkthrough, mirrored from its keyboard input. */
+/** Touch and mouse controls for the read-only walkthrough, mirrored from its keyboard and mouse-look input. */
 export function WalkthroughControls() {
   const { t } = useTranslation();
   const joystick = useRef<HTMLDivElement>(null);
@@ -59,11 +60,11 @@ export function WalkthroughControls() {
       if (joystick.current) joystick.current.dataset.dir = directionName(shownX, shownZ);
       turnLeft.current?.setAttribute(
         'aria-pressed',
-        String(walkKeys.has('tl') || screenWalkInput.turn > 0),
+        String(walkKeys.has('tl') || screenWalkInput.turn > 0 || lookTurn.dir > 0),
       );
       turnRight.current?.setAttribute(
         'aria-pressed',
-        String(walkKeys.has('tr') || screenWalkInput.turn < 0),
+        String(walkKeys.has('tr') || screenWalkInput.turn < 0 || lookTurn.dir < 0),
       );
       run.current?.setAttribute('aria-pressed', String(walkKeys.has('run') || screenWalkInput.run));
     };
