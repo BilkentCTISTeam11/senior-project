@@ -39,8 +39,8 @@ test('the bottom row is a single row inside the screen and the Kamera menu stays
         return { name: button.getAttribute('aria-label'), left, right, top, bottom };
       }),
     );
-    // Kamera · Görünümü sıfırla · Odada gez · Geri al · Yinele
-    expect(boxes.length, `buttons at ${width} px`).toBe(5);
+    // Kamera · Görünümü sıfırla · Geri al · Yinele
+    expect(boxes.length, `buttons at ${width} px`).toBe(4);
     expect(new Set(boxes.map((box) => Math.round(box.top))).size, `rows at ${width} px`).toBe(1);
     for (const box of boxes) {
       // Everything keeps the 12 px screen margin: nothing is pushed off the edge (was: undo, 6 px out at 390).

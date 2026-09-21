@@ -23,11 +23,17 @@ async function setup(page: Page) {
   return designId;
 }
 
+/** The tour starts from the first entry of the Kamera menu. */
+async function enterTour(page: Page) {
+  await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Odada gez' }).click();
+}
+
 test('walkthrough controls mirror keyboard input and reset safely', async ({ page }) => {
   test.setTimeout(60_000);
   const designId = await setup(page);
   await page.goto(`/editor/${designId}`);
-  await page.getByRole('button', { name: 'Odada gez' }).click();
+  await enterTour(page);
 
   const joystick = page.getByRole('group', { name: 'Hareket joystick\'i' });
   const left = page.getByRole('button', { name: 'Sola dön' });
@@ -68,14 +74,14 @@ test('walkthrough controls mirror keyboard input and reset safely', async ({ pag
   await expect(joystick).toHaveAttribute('data-dir', 'idle');
 
   await page.getByRole('button', { name: 'Turdan çık' }).click();
-  await expect(page.getByRole('button', { name: 'Odada gez' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kamera', exact: true })).toBeVisible();
 });
 
 test('a tour ended mid-press does not restart walking, and the cost summary owns Escape and the keys', async ({ page }) => {
   test.setTimeout(60_000);
   const designId = await setup(page);
   await page.goto(`/editor/${designId}`);
-  await page.getByRole('button', { name: 'Odada gez' }).click();
+  await enterTour(page);
 
   const joystick = page.getByRole('group', { name: 'Hareket joystick\'i' });
   const left = page.getByRole('button', { name: 'Sola dön' });
@@ -106,7 +112,7 @@ test('a tour ended mid-press does not restart walking, and the cost summary owns
   await expect(joystick).toHaveAttribute('data-dir', 'forward');
   await page.getByRole('button', { name: 'Turdan çık' }).click();
   await page.keyboard.up('w');
-  await page.getByRole('button', { name: 'Odada gez' }).click();
+  await enterTour(page);
   await expect(joystick).toHaveAttribute('data-dir', 'idle');
 
   // The cost summary over the tour: W does not walk behind it, the first Escape closes it, the second leaves.
@@ -119,5 +125,5 @@ test('a tour ended mid-press does not restart walking, and the cost summary owns
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(joystick).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Odada gez' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kamera', exact: true })).toBeVisible();
 });

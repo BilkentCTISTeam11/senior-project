@@ -11,7 +11,7 @@ import { CameraMenu, ResetViewButton } from './chrome/CameraMenu';
 import { EditorMenu } from './chrome/EditorMenu';
 import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
 import { ToolRail } from './chrome/ToolRail';
-import { WalkthroughButton, WalkthroughExit } from './chrome/Walkthrough';
+import { WalkthroughExit } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
@@ -29,7 +29,7 @@ const DECOR_CATEGORY = 'dekorasyon';
  * Screens 10–13 — Design editor [FR-DSN-01…04, 10, 11, 15…18, 20, 22, 23, 25, 26 · FR-MOB-05].
  * Full-bleed viewport with floating chrome (Figma "Web Screens", IKEA-Kreativ style):
  * top-left menu + save · top-right running total + summary · right tool rail with panels ·
- * bottom-left Kamera menu · reset view · tour · bottom-right undo/redo.
+ * bottom-left Kamera menu (views and the tour) · reset view · bottom-right undo/redo.
  */
 export function EditorPage() {
   const { t } = useTranslation();
@@ -309,7 +309,6 @@ export function EditorPage() {
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
             <CameraMenu />
             <ResetViewButton />
-            <WalkthroughButton />
           </div>
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
             <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>

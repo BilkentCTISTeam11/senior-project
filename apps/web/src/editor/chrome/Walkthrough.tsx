@@ -1,8 +1,8 @@
-import { Footprints, LogOut, MousePointerClick } from 'lucide-react';
+import { LogOut, MousePointerClick } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from '../editor.store';
-import { Fab, FloatPill } from './Fab';
+import { FloatPill } from './Fab';
 
 const HINT_SEEN_KEY = 'keyif.editor.walkthroughHintSeen';
 const HINT_MS = 8000;
@@ -16,20 +16,6 @@ function usePointerLocked(): boolean {
     return () => document.removeEventListener('pointerlockchange', sync);
   }, []);
   return locked;
-}
-
-/**
- * Entry button for the first-person walkthrough. Temporary home next to the view toggles;
- * moves to another surface later.
- */
-export function WalkthroughButton() {
-  const { t } = useTranslation();
-  const enter = useEditorStore((s) => s.enterWalkthrough);
-  return (
-    <Fab label={t('editor.walkthrough.enter')} onClick={enter} data-testid="walkthrough-enter">
-      <Footprints className="size-5" aria-hidden />
-    </Fab>
-  );
 }
 
 /**

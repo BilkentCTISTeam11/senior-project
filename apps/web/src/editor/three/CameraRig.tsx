@@ -308,17 +308,18 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     }
   });
 
+  // 3D top-down is the ordinary 3D camera; only its starting position differs (straight overhead,
+  // 0°), so its minimum polar angle is 0 instead of 10° and every 3D control works from there.
   const orbitLimits =
     mode === 'DOLLHOUSE'
       ? { minPolar: MathUtils.degToRad(25), maxPolar: MathUtils.degToRad(60) }
-      : mode === 'TOP_3D'
-        ? { minPolar: 0, maxPolar: 0 } // locked overhead: no tilt into a side view
-        : { minPolar: MathUtils.degToRad(10), maxPolar: MathUtils.degToRad(88) };
+      : {
+          minPolar: mode === 'TOP_3D' ? 0 : MathUtils.degToRad(10),
+          maxPolar: MathUtils.degToRad(88),
+        };
   // The flight interpolates through poses the target mode would not allow; OrbitControls clamps
   // the polar angle on every update, so the limits open up until it lands.
   const polarLimits = transitioning ? { minPolar: 0, maxPolar: Math.PI } : orbitLimits;
-  // TOP_3D is a 3D view like the others: dragging turns it around the vertical axis (its tilt stays
-  // locked at 0°, so there is no side view); the right button and two fingers pan.
   const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D';
 
   return (

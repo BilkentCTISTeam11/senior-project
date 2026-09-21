@@ -114,6 +114,7 @@ test.describe('3D design editor', () => {
     const cameraButton = page.getByRole('button', { name: 'Kamera', exact: true });
     await cameraButton.click();
     await expect(page.getByRole('menuitemradio')).toHaveText([
+      'Odada gez',
       '3D',
       '3D üstten',
       'Bebek evi',
@@ -203,9 +204,8 @@ test.describe('3D design editor', () => {
     await pickView('3D');
 
     // Walkthrough is view-only on every device: touch users receive the on-screen controls.
-    const walk = page.getByRole('button', { name: 'Odada gez' });
-    await expect(walk).toBeVisible();
-    await walk.click();
+    await expect(page.getByRole('button', { name: 'Odada gez' })).toHaveCount(0); // it lives in the Kamera menu
+    await pickView('Odada gez');
     await expect(page.getByRole('button', { name: 'Turdan çık' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Ürün ekle/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Geri al' })).toHaveCount(0);

@@ -19,9 +19,10 @@ export interface OrbitPose {
 }
 
 /**
- * The 3D top-down camera: straight above `center` (x, z), `distance` over the target at floor level,
- * looking down — 0° from the vertical, no side view. The 1 mm shift toward +z only fixes the screen
- * orientation, the same as the 2D top view (the first wall, at -z, at the top).
+ * Where the 3D top-down view puts the 3D camera: straight above `center` (x, z), `distance` over the
+ * target at floor level, looking down — 0° from the vertical. It is only a position: from there the
+ * camera orbits, tilts, pans and zooms like any 3D view. The 1 mm shift toward +z only fixes the
+ * screen orientation, the same as the 2D top view (the first wall, at -z, at the top).
  */
 export function overheadPose(
   center: [x: number, z: number],

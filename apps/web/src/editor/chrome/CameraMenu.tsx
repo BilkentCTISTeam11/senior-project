@@ -15,14 +15,19 @@ const VIEWS: { mode: CameraMode; labelKey: string }[] = [
 ];
 
 /**
- * "Kamera" dropdown, the first button of the bottom-left row: the one place to choose a view — 3D,
- * 3D top-down, dollhouse, elevation, 2D top-down, plan — with the current one checked. Opens upwards
- * from the button's left edge. Resetting the view is its own button ({@link ResetViewButton}).
+ * "Kamera" dropdown, the first button of the bottom-left row: the one place to choose a view — the
+ * walkthrough first, then 3D, 3D top-down, dollhouse, elevation, 2D top-down and plan — with the
+ * current one checked. Choosing the view that is already current pulls the camera back to that
+ * view's starting position (so "3D üstten" always returns to the spot above the room's middle).
+ * Opens upwards from the button's left edge. Resetting the view is its own button
+ * ({@link ResetViewButton}).
  */
 export function CameraMenu() {
   const { t } = useTranslation();
   const mode = useEditorStore((s) => s.cameraMode);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
+  const requestCamera = useEditorStore((s) => s.requestCamera);
+  const enterWalkthrough = useEditorStore((s) => s.enterWalkthrough);
 
   return (
     <DropdownMenu
@@ -32,12 +37,22 @@ export function CameraMenu() {
     >
       {(close) => (
         <>
+          <MenuItem
+            checked={mode === 'WALKTHROUGH'}
+            onClick={() => {
+              enterWalkthrough();
+              close();
+            }}
+          >
+            {t('editor.walkthrough.enter')}
+          </MenuItem>
           {VIEWS.map(({ mode: view, labelKey }) => (
             <MenuItem
               key={view}
               checked={mode === view}
               onClick={() => {
-                setCameraMode(view);
+                if (mode === view) requestCamera('reset');
+                else setCameraMode(view);
                 close();
               }}
             >
