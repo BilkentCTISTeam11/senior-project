@@ -62,7 +62,6 @@ function SurfaceMaterial({
       bumpScale={maps.bumpScale}
       roughness={material.roughness}
       metalness={material.metalness ?? 0}
-      side={wall ? DoubleSide : undefined}
       transparent={wall || fading || opacity < 1}
       opacity={opacity}
       depthWrite={opacity >= 1 && !fading}
@@ -202,6 +201,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         inner: toGeometry(w),
         outer: toGeometry(w.outer),
         cap: toGeometry(w.cap),
+        startCap: toGeometry(w.startCap),
+        endCap: toGeometry(w.endCap),
       })),
     [geometry],
   );
@@ -210,10 +211,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorGeo.dispose();
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
-      wallGeos.forEach(({ inner, outer, cap }) => {
+      wallGeos.forEach(({ inner, outer, cap, startCap, endCap }) => {
         inner.dispose();
         outer.dispose();
         cap.dispose();
+        startCap.dispose();
+        endCap.dispose();
       });
     },
     [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos],
@@ -345,10 +348,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       >
         <meshStandardMaterial color="#f2eee7" roughness={0.95} side={DoubleSide} transparent />
       </mesh>
-      {wallGeos.map(({ index, inner, outer, cap }) => {
+      {wallGeos.map(({ index, inner, outer, cap, startCap, endCap }) => {
         const key =
           scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
         const wall = walls[index];
+        // The rest of the wall body — outer face, top, both ends — is one solid colour: the wall's own.
+        const bodyColor = materialByKey(key).color;
         return (
           <group
             key={index}
@@ -360,24 +365,23 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               <SurfaceMaterial materialKey={key} wall />
             </mesh>
             <SurfaceTransitionOverlay geometry={inner} materialKey={key} wall />
-            <mesh geometry={outer} receiveShadow>
-              <meshStandardMaterial
-                color="#d9d2c8"
-                roughness={0.9}
-                side={DoubleSide}
-                transparent
-                userData={{ base: 1 }}
-              />
-            </mesh>
-            <mesh geometry={cap} receiveShadow>
-              <meshStandardMaterial
-                color="#d9d2c8"
-                roughness={0.9}
-                side={DoubleSide}
-                transparent
-                userData={{ base: 1 }}
-              />
-            </mesh>
+            {/*
+              Every wall face is single-sided: a semi-transparent wall then reads as one solid body,
+              never as a hollow box whose inside (the back of the outer face, the underside of the
+              top) shows through. The two end faces sit on the mitre plane shared with the
+              neighbouring wall — hidden inside it — and become the solid end of the wall when the
+              neighbour fades away.
+            */}
+            {[outer, cap, startCap, endCap].map((geo, part) => (
+              <mesh key={part} geometry={geo} receiveShadow>
+                <meshStandardMaterial
+                  color={bodyColor}
+                  roughness={0.9}
+                  transparent
+                  userData={{ base: 1 }}
+                />
+              </mesh>
+            ))}
             {/* Openings drawn as overlays on their wall: door leaf + swing arc on the floor, window as a lighter panel. */}
             {wall &&
               room.openings

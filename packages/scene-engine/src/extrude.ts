@@ -25,6 +25,13 @@ export interface WallMesh extends MeshData {
   outer: MeshData;
   /** Horizontal top face joining the inner and outer wall faces. */
   cap: MeshData;
+  /**
+   * The wall body's cross-section at its start and end, on the mitre plane it shares with its
+   * neighbour. Faces outward along the wall (away from the body), so it is hidden inside a
+   * neighbouring wall and becomes the solid end of the wall once that neighbour fades away.
+   */
+  startCap: MeshData;
+  endCap: MeshData;
 }
 
 export interface RoomGeometry {
@@ -151,7 +158,20 @@ export function extrudeRoom(
       uvs: new Float32Array([0, 0, w.length, 0, w.length, wallThickness, 0, wallThickness]),
       indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
     };
-    return { wallIndex: w.index, length: w.length, positions, normals, uvs, indices, outer, cap };
+    const startCap = crossSection([sx, sz], outerStart, h, [-w.dir[0], -w.dir[1]]);
+    const endCap = crossSection([ex, ez], outerEnd, h, w.dir);
+    return {
+      wallIndex: w.index,
+      length: w.length,
+      positions,
+      normals,
+      uvs,
+      indices,
+      outer,
+      cap,
+      startCap,
+      endCap,
+    };
   });
   const area =
     Math.abs(
@@ -205,6 +225,32 @@ export function extrudeRoom(
     raisedRisers,
     area,
     perimeter: walls.reduce((s, w) => s + w.length, 0),
+  };
+}
+
+/**
+ * The vertical quad from an inner wall corner to its outer (mitre) corner, wound so that its front
+ * face looks along `outward` (a direction in the floor plane pointing away from the wall body).
+ */
+function crossSection(inner: Vec2, outer: Vec2, height: number, outward: Vec2): MeshData {
+  const positions = new Float32Array([
+    inner[0], 0, inner[1],
+    inner[0], height, inner[1],
+    outer[0], height, outer[1],
+    outer[0], 0, outer[1],
+  ]);
+  // Normal of triangle (0, 1, 2): (0, h, 0) × (dx, h, dz) = (h·dz, 0, -h·dx), horizontal.
+  const dx = outer[0] - inner[0];
+  const dz = outer[1] - inner[1];
+  const facing = dz * outward[0] - dx * outward[1] >= 0;
+  const length = Math.hypot(dx, dz) || 1;
+  const nx = ((facing ? 1 : -1) * dz) / length;
+  const nz = ((facing ? 1 : -1) * -dx) / length;
+  return {
+    positions,
+    normals: new Float32Array([nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz]),
+    uvs: new Float32Array([0, 0, 0, height, length, height, length, 0]),
+    indices: new Uint32Array(facing ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]),
   };
 }
 

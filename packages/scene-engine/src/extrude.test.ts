@@ -132,7 +132,43 @@ describe('extrudeRoom face winding', () => {
         expect(facing(wall.normals, windingNormal(wall))).toBeGreaterThan(0);
         expect(facing(wall.outer.normals, windingNormal(wall.outer))).toBeGreaterThan(0);
         expect(facing(wall.cap.normals, windingNormal(wall.cap))).toBeGreaterThan(0);
+        expect(facing(wall.startCap.normals, windingNormal(wall.startCap))).toBeGreaterThan(0);
+        expect(facing(wall.endCap.normals, windingNormal(wall.endCap))).toBeGreaterThan(0);
       }
+    },
+  );
+});
+
+describe('extrudeRoom wall ends', () => {
+  const directionOf = (mesh: { normals: Float32Array }) => [mesh.normals[0]!, mesh.normals[2]!];
+
+  it.each([[rectangle], [lShape]])(
+    'closes each wall with a cross-section that faces away from the body, along the wall',
+    (polygon) => {
+      const walls = wallsOf(polygon);
+      for (const wall of extrudeRoom(room(polygon)).walls) {
+        const dir = walls[wall.wallIndex]!.dir;
+        const [ex, ez] = directionOf(wall.endCap);
+        const [sx, sz] = directionOf(wall.startCap);
+        // Mitre planes are not square to the wall, so "along" is a positive component, not parallel.
+        expect(ex! * dir[0] + ez! * dir[1]).toBeGreaterThan(0.3);
+        expect(sx! * dir[0] + sz! * dir[1]).toBeLessThan(-0.3);
+      }
+    },
+  );
+
+  it.each([[rectangle], [lShape]])(
+    'shares each end plane with the next wall, so a corner closes with no gap',
+    (polygon) => {
+      const { walls } = extrudeRoom(room(polygon));
+      const corners = (mesh: { positions: Float32Array }) =>
+        Array.from({ length: 4 }, (_, i) =>
+          [0, 1, 2].map((axis) => Math.round(mesh.positions[i * 3 + axis]! * 1e5)).join(','),
+        ).sort();
+      walls.forEach((wall, i) => {
+        const next = walls[(i + 1) % walls.length]!;
+        expect(corners(wall.endCap)).toEqual(corners(next.startCap));
+      });
     },
   );
 });
