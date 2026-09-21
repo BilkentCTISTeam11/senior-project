@@ -1,6 +1,6 @@
 # 20 — Wall items: a 180° "flip" for models that arrive facing the wall
 
-Status: done — committed as "feat(scene-engine,web): 180° flip for wall items (task 20)". ClickUp: "Editör: ayna duvara ters yapışıyor, döndürme seçeneği yok"
+Status: SUPERSEDED — after manual testing the flip was removed again (feedback: no turn / flip on wall items; a wall item's front must always face the room, and it is never possible to turn it toward the wall). `isWallItemFlipped`, `flipWallItem`, the toolbar "Çevir" button and the `editor.flip` labels are gone; a wall item's stored `rotationY` is ignored, so designs saved with the old flip render facing the room. Models must follow the +Z front contract. Original status: done — committed as "feat(scene-engine,web): 180° flip for wall items (task 20)". ClickUp: "Editör: ayna duvara ters yapışıyor, döndürme seçeneği yok"
 (`z8tj1h8x0a`). Part 1 (committed, do not redo): the seed `mirror.glb` had its front on −Z, so the mirror
 faced the wall; I rotated the asset itself (root node rotation 180° about Y) and re-seeded. Part 2 (this
 task): vendor-supplied models can arrive reversed too, so a wall item needs a user-facing **flip**.

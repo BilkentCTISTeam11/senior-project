@@ -8,7 +8,6 @@ import {
 } from '@keyif/scene-schema';
 import {
   floorElevationAt,
-  isWallItemFlipped,
   placedItemRotationY,
   snapFootprintToWalls,
   type ProductDims,
@@ -114,7 +113,6 @@ interface EditorState {
   setItemHeight: (id: string, y: number) => void;
   rotateItem: (id: string, deltaRadians: number) => void;
   setRotation: (id: string, radians: number) => void;
-  flipWallItem: (id: string) => void;
   removeItem: (id: string) => void;
   setVariant: (id: string, variantId: string | null) => void;
   setFloor: (key: string) => void;
@@ -417,17 +415,6 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     get().commit((s) => ({
       ...s,
       items: s.items.map((i) => (i.id === id ? { ...i, rotationY: normalizeAngle(radians) } : i)),
-    }));
-  },
-  flipWallItem: (id) => {
-    const item = get().scene?.items.find((candidate) => candidate.id === id);
-    if (!item || item.anchor !== 'WALL') return;
-    const flipped = isWallItemFlipped(item.rotationY);
-    get().commit((s) => ({
-      ...s,
-      items: s.items.map((candidate) =>
-        candidate.id === id ? { ...candidate, rotationY: flipped ? 0 : Math.PI } : candidate,
-      ),
     }));
   },
   removeItem: (id) => {

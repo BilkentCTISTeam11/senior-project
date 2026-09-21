@@ -16,23 +16,18 @@ export interface Footprint {
   rotationY: number;
 }
 
-/** A wall item is flipped only by the explicit half-turn value, never by legacy free-rotation data. */
-export function isWallItemFlipped(rotationY: number): boolean {
-  const normalized = ((rotationY % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-  return Math.abs(normalized - Math.PI) <= Math.PI / 12;
-}
-
-/** WALL items face inward, with an optional explicit 180° flip. */
+/**
+ * A WALL item always faces into the room: its stored `rotationY` is ignored and the wall's inward
+ * normal alone decides the angle, so its front can never be turned toward the wall (a model's front
+ * is +Z, see the asset contract). Other anchors use their own rotation.
+ */
 export function placedItemRotationY(
   item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex'>,
   polygon: readonly Vec2[],
 ): number {
   if (item.anchor !== 'WALL') return item.rotationY;
   const wall = item.wallIndex === undefined ? undefined : wallsOf(polygon)[item.wallIndex];
-  return wall
-    ? Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]) +
-        (isWallItemFlipped(item.rotationY) ? Math.PI : 0)
-    : 0;
+  return wall ? Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]) : 0;
 }
 
 /** The four corners of an oriented rectangle, counter-clockwise in (x, z). */

@@ -2,10 +2,10 @@ import { useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlipHorizontal2, GripVertical, Lightbulb, LightbulbOff, Palette, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { GripVertical, Lightbulb, LightbulbOff, Palette, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Box3, Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
-import { floorElevationAt, isWallItemFlipped, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
+import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
 import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
@@ -92,7 +92,6 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const openSheet = useEditorStore((s) => s.openSheet);
   const removeItem = useEditorStore((s) => s.removeItem);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
-  const flipWallItem = useEditorStore((s) => s.flipWallItem);
   const scene = useEditorStore((s) => s.scene);
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
@@ -203,15 +202,6 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             </ToolbarButton>
             <RotationAngleInput item={item} />
           </>
-        )}
-        {item.anchor === 'WALL' && (
-          <ToolbarButton
-            label={t('editor.flip')}
-            pressed={isWallItemFlipped(item.rotationY)}
-            onClick={() => flipWallItem(item.id)}
-          >
-            <FlipHorizontal2 className="size-4" />
-          </ToolbarButton>
         )}
         {(item.anchor === 'WALL' || item.anchor === 'CEILING') && (
           <HeightInput item={item} product={product} />

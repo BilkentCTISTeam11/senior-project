@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWallItemFlipped, placedItemRotationY } from './geometry';
+import { placedItemRotationY } from './geometry';
 
 const polygon: [number, number][] = [
   [0, 0],
@@ -8,16 +8,25 @@ const polygon: [number, number][] = [
   [0, 3],
 ];
 
-describe('wall item flip', () => {
-  it('adds exactly one half turn only for explicit wall flips', () => {
-    const wall = (rotationY: number) => ({ anchor: 'WALL' as const, wallIndex: 0, rotationY });
-    expect(placedItemRotationY(wall(0), polygon)).toBeCloseTo(0);
-    expect(placedItemRotationY(wall(Math.PI), polygon)).toBeCloseTo(Math.PI);
-    expect(placedItemRotationY(wall(Math.PI + 0.05), polygon)).toBeCloseTo(Math.PI);
-    for (const legacy of [0.26, Math.PI * 2 - 0.05, 1.9]) {
-      expect(isWallItemFlipped(legacy)).toBe(false);
-      expect(placedItemRotationY(wall(legacy), polygon)).toBeCloseTo(0);
-    }
+describe('wall item orientation', () => {
+  const wall = (wallIndex: number, rotationY: number) => ({ anchor: 'WALL' as const, wallIndex, rotationY });
+  // -π and π are the same direction.
+  const expectAngle = (actual: number, expected: number) => {
+    const turn = (((actual - expected) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    expect(Math.min(turn, Math.PI * 2 - turn)).toBeCloseTo(0);
+  };
+
+  it('always faces into the room, whatever rotationY was stored', () => {
+    // Wall 0 (z = 0): inward is +z, the model's front (+Z) points into the room.
+    for (const stored of [0, Math.PI, Math.PI + 0.05, 0.26, 1.9, -1, Math.PI * 2 - 0.05])
+      expectAngle(placedItemRotationY(wall(0, stored), polygon), 0);
+    // Wall 2 (z = 3): inward is -z.
+    expectAngle(placedItemRotationY(wall(2, 0), polygon), Math.PI);
+    expectAngle(placedItemRotationY(wall(2, Math.PI), polygon), Math.PI);
+  });
+
+  it('gives a wall item with no wall an angle of zero', () => {
+    expect(placedItemRotationY({ anchor: 'WALL', rotationY: 2 }, polygon)).toBe(0);
   });
 
   it('leaves non-wall rotation unchanged', () => {

@@ -125,21 +125,17 @@ describe('item rotation', () => {
     expect(useEditorStore.getState().scene?.items[1]?.rotationY).toBeCloseTo((10 * Math.PI) / 180);
   });
 
-  it('flips wall items between exactly zero and pi in one undo step', () => {
+  it('cannot turn a wall item at all: its front always faces the room', () => {
     useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
     const store = useEditorStore.getState();
-    store.flipWallItem('wall');
-    expect(useEditorStore.getState().scene?.items[0]?.rotationY).toBe(Math.PI);
+    store.rotateItem('wall', Math.PI / 12);
+    store.setRotation('wall', Math.PI);
+    expect(useEditorStore.getState().scene?.items[0]?.rotationY).toBe(0);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    // Floor items still turn.
+    store.rotateItem('floor', Math.PI / 12);
     expect(useEditorStore.getState().past).toHaveLength(1);
-    store.undo();
-    expect(useEditorStore.getState().scene?.items[0]?.rotationY).toBe(0);
-    store.flipWallItem('wall');
-    store.flipWallItem('wall');
-    expect(useEditorStore.getState().scene?.items[0]?.rotationY).toBe(0);
-    expect(useEditorStore.getState().past).toHaveLength(2);
-
-    store.flipWallItem('floor');
-    expect(useEditorStore.getState().past).toHaveLength(2);
   });
 });
 
