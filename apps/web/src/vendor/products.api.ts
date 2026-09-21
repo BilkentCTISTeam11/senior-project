@@ -76,6 +76,36 @@ export interface VendorProductListItem {
   updatedAt: string;
 }
 
+export type AssetTier = 'TIER1_MISSING' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';
+export type AssetSourceFormat = 'GLB' | 'GLTF' | 'OBJ' | 'FBX' | 'GENERATED';
+
+export interface VendorAsset {
+  id: string;
+  productId: string;
+  tier: AssetTier;
+  sourceFormat: AssetSourceFormat;
+  glbUrl: string | null;
+  thumbnailUrl: string | null;
+  triangleCount: number | null;
+  fileSize: number | null;
+  version: number;
+  status: AssetStatus;
+  rejectionReason: string | null;
+  isCurrent: boolean;
+  createdAt: string;
+}
+
+export interface AssetBudget {
+  maxTriangles: number;
+  maxFileBytes: number;
+  maxTexturePx: number;
+}
+
+export interface VendorAssetsResponse {
+  budget: AssetBudget;
+  assets: VendorAsset[];
+}
+
 export interface VendorEntitlements {
   activeListings: { used: number; limit: number | null };
   plan: { id: string; code: string; name: string };
@@ -184,4 +214,42 @@ export function useDeleteImage() {
   return useProductMutation(({ id, imageId }: { id: string; imageId: string }) =>
     api<void>(`/vendor/products/${id}/images/${imageId}`, { method: 'DELETE' }),
   );
+}
+
+const assetsKey = (productId: string) => [...productKey(productId), 'assets'] as const;
+
+export function useVendorAssets(productId: string | undefined) {
+  return useQuery({
+    queryKey: assetsKey(productId ?? ''),
+    queryFn: () => api<VendorAssetsResponse>(`/vendor/products/${productId}/assets`),
+    enabled: Boolean(productId),
+    refetchInterval: (query) =>
+      query.state.data?.assets.some((asset) => asset.status === 'PENDING') ? 2500 : false,
+  });
+}
+
+export function useUploadAsset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      return apiUpload<VendorAsset>(`/vendor/products/${id}/assets/upload`, formData);
+    },
+    onSuccess: (_data, { id }) =>
+      void queryClient.invalidateQueries({ queryKey: assetsKey(id) }),
+  });
+}
+
+export function useMakeAssetCurrent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, assetId }: { id: string; assetId: string }) =>
+      api<VendorAsset>(`/vendor/products/${id}/assets/${assetId}/make-current`, {
+        method: 'POST',
+        body: {},
+      }),
+    onSuccess: (_data, { id }) =>
+      void queryClient.invalidateQueries({ queryKey: assetsKey(id) }),
+  });
 }

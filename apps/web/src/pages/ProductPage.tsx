@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, useProduct } from '../catalog/catalog.api';
+import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { MediaViewer } from '../components/catalog/MediaViewer';
+import { ModelViewer } from '../components/catalog/ModelViewer';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
@@ -22,6 +24,7 @@ export function ProductPage() {
   const [imageIndex, setImageIndex] = useState(0);
   const [variantId, setVariantId] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
+  const [modelOpen, setModelOpen] = useState(false);
 
   if (product.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (product.isError || !product.data)
@@ -36,25 +39,31 @@ export function ProductPage() {
     <article className="pb-28 md:pb-8">
       <div className="grid gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-8">
         <div>
-          <button
-            type="button"
-            onClick={() => image && setViewerOpen(true)}
-            aria-label={t('catalog.openMedia')}
-            className="relative block aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]"
-          >
-            {image ? (
-              <img src={image.url} alt={p.name} className="size-full object-cover" />
-            ) : (
-              <div className="flex size-full items-center justify-center text-ink-500">
-                {t('catalog.noPhoto')}
-              </div>
-            )}
-            {p.asset && (
-              <span className="absolute right-3 top-3 flex items-center gap-1 rounded-md bg-ink-950/80 px-2 py-1 text-xs font-semibold text-ink-50">
+          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]">
+            <button
+              type="button"
+              onClick={() => image && setViewerOpen(true)}
+              aria-label={t('catalog.openMedia')}
+              className="block size-full"
+            >
+              {image ? (
+                <img src={image.url} alt={p.name} className="size-full object-cover" />
+              ) : (
+                <div className="flex size-full items-center justify-center text-ink-500">
+                  {t('catalog.noPhoto')}
+                </div>
+              )}
+            </button>
+            {p.asset?.glbUrl && (
+              <button
+                type="button"
+                onClick={() => setModelOpen(true)}
+                className="absolute right-3 top-3 flex items-center gap-1 rounded-md bg-ink-950/80 px-2 py-1 text-xs font-semibold text-ink-50 hover:bg-ink-900"
+              >
                 <Box className="size-3.5" aria-hidden /> {t('catalog.has3d')}
-              </span>
+              </button>
             )}
-          </button>
+          </div>
           {p.images.length > 1 && (
             <div className="mt-3 flex gap-2 overflow-x-auto">
               {p.images.map((img, i) => (
@@ -78,7 +87,10 @@ export function ProductPage() {
 
         <div className="space-y-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
+            <div className="flex items-start justify-between gap-3">
+              <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
+              <FavoriteToggleButton productId={p.id} />
+            </div>
             <p className="mt-2 text-lg font-semibold">{formatPrice(price, p.currency)}</p>
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
@@ -237,6 +249,9 @@ export function ProductPage() {
           onIndex={setImageIndex}
           onClose={() => setViewerOpen(false)}
         />
+      )}
+      {modelOpen && p.asset?.glbUrl && (
+        <ModelViewer url={p.asset.glbUrl} alt={p.name} onClose={() => setModelOpen(false)} />
       )}
     </article>
   );

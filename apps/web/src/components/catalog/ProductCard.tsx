@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { formatPrice, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
+import { FavoriteIconButton } from './FavoriteButton';
 
 /**
  * Figma "ProductCard" (Web Screens 03/04): flat card — rounded image, name, vendor, price, [3D] badge.
@@ -39,6 +40,7 @@ export function ProductCardView({
             <Box className="size-3" aria-hidden /> 3D
           </span>
         )}
+        <FavoriteIconButton productId={product.id} className="absolute left-2 top-2" />
         {product.images.length > 1 && (
           <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1" aria-hidden>
             {product.images.slice(0, 5).map((_, i) => (

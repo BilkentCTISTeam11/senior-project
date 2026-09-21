@@ -22,6 +22,7 @@ import {
   ResetPasswordPage,
 } from './pages/auth/ForgotPasswordPages';
 import { DiscoverPage } from './pages/DiscoverPage';
+import { FavoritesPage } from './pages/FavoritesPage';
 import { MapPage } from './pages/MapPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ProductPage } from './pages/ProductPage';
@@ -85,6 +86,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth feature="rooms">
             <RoomTemplatesPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'favorites',
+        element: (
+          <RequireAuth feature="favorites">
+            <FavoritesPage />
           </RequireAuth>
         ),
       },
