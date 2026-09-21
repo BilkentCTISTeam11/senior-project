@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   lightBudget,
@@ -10,9 +10,11 @@ import {
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
 import {
+  CEILING_MATERIALS,
   FLOOR_MATERIALS,
   type MaterialDef,
   type MaterialGroup,
+  resolveCeilingKey,
   wallMaterialsInGroup,
 } from '../materials';
 import { selectSelectedItem, useEditorStore } from '../editor.store';
@@ -20,17 +22,60 @@ import { availableVariants } from '../variants';
 import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
 import { DimensionsTab } from './DimensionsTab';
 import { Sheet } from './Sheet';
-import { surfacePreviewUrl } from '../three/surfaceTextures';
+import { cachedSurfacePreview, surfacePreviewUrl } from '../three/surfaceTextures';
 
-export type RoomTab = 'room' | 'floor' | 'wall' | 'openings' | 'lighting';
+export type RoomTab = 'room' | 'floor' | 'wall' | 'ceiling' | 'openings' | 'lighting';
 /** Panel title per tool: the rail already names the tool, so the panel repeats just that name. */
 const ROOM_TAB_LABEL: Record<RoomTab, string> = {
   room: 'editor.dimensions',
   floor: 'editor.floor',
   wall: 'editor.wall',
+  ceiling: 'editor.ceiling',
   openings: 'editor.openings',
   lighting: 'editor.lighting',
 };
+
+/**
+ * Swatch previews by material key. Painting one costs tens of milliseconds, so the ones not made
+ * yet are painted one per timer tick after the panel is up (a long list must not freeze it while
+ * it opens); previews made earlier are taken at once.
+ */
+function useSwatchPreviews(items: MaterialDef[]): Record<string, string> {
+  const [urls, setUrls] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      items.flatMap((m) => {
+        const url = cachedSurfacePreview(m.key);
+        return url ? [[m.key, url] as const] : [];
+      }),
+    ),
+  );
+  // A string, so the effect restarts only when the set of materials really changes.
+  const keyList = items.map((m) => m.key).join('|');
+  useEffect(() => {
+    const keys = keyList.split('|');
+    let cancelled = false;
+    let timer: number | undefined;
+    let index = 0;
+    const next = () => {
+      if (cancelled) return;
+      const ready: Record<string, string> = {};
+      while (index < keys.length) {
+        const key = keys[index++]!;
+        const cached = cachedSurfacePreview(key);
+        ready[key] = cached ?? surfacePreviewUrl(key);
+        if (!cached) break; // painted a new one: yield to the browser before the next
+      }
+      setUrls((current) => ({ ...current, ...ready }));
+      if (index < keys.length) timer = window.setTimeout(next, 0);
+    };
+    timer = window.setTimeout(next, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [keyList]);
+  return urls;
+}
 
 function Swatches({
   items,
@@ -42,6 +87,7 @@ function Swatches({
   onPick: (key: string) => void;
 }) {
   const { t } = useTranslation();
+  const previews = useSwatchPreviews(items);
   return (
     <div className="grid grid-cols-3 gap-3 md:grid-cols-4">
       {items.map((m) => (
@@ -55,12 +101,21 @@ function Swatches({
             current === m.key ? 'ring-emerald-500' : 'ring-ink-200 hover:ring-ink-300',
           )}
         >
-          <img
-            src={surfacePreviewUrl(m.key)}
-            alt=""
-            className="aspect-square w-full object-cover"
-            draggable={false}
-          />
+          {previews[m.key] ? (
+            <img
+              src={previews[m.key]}
+              alt=""
+              decoding="async"
+              className="aspect-square w-full object-cover"
+              draggable={false}
+            />
+          ) : (
+            <div
+              aria-hidden
+              className="aspect-square w-full"
+              style={{ backgroundColor: m.color }}
+            />
+          )}
           <p className="px-2 py-1.5 text-xs font-medium">{t(`editor.materials.${m.nameKey}`)}</p>
         </button>
       ))}
@@ -120,6 +175,13 @@ function WallTab() {
       />
     </>
   );
+}
+
+/** Ceiling material from its own short library; a scene without one shows the default. */
+function CeilingTab() {
+  const key = useEditorStore((s) => resolveCeilingKey(s.scene?.ceiling?.key));
+  const setCeiling = useEditorStore((s) => s.setCeiling);
+  return <Swatches items={CEILING_MATERIALS} current={key} onPick={setCeiling} />;
 }
 
 /** Door / window shape + colour per opening: a curated set, like materials (no free-form geometry). */
@@ -578,6 +640,7 @@ export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void 
         {tab === 'room' && <DimensionsTab />}
         {tab === 'floor' && <FloorTab />}
         {tab === 'wall' && <WallTab />}
+        {tab === 'ceiling' && <CeilingTab />}
         {tab === 'openings' && <OpeningsTab />}
         {tab === 'lighting' && <LightingTab />}
       </div>

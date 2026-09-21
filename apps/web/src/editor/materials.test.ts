@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
 import {
+  CEILING_MATERIALS,
+  DEFAULT_CEILING_KEY,
   FLOOR_MATERIALS,
   type MaterialGroup,
   materialByKey,
+  resolveCeilingKey,
   WALL_MATERIALS,
   wallMaterialsInGroup,
 } from './materials';
@@ -103,5 +106,61 @@ describe('wallMaterialsInGroup', () => {
 
   it('leaves floor materials ungrouped', () => {
     expect(FLOOR_MATERIALS.every((m) => m.group === undefined)).toBe(true);
+  });
+});
+
+describe('ceiling material library', () => {
+  it('offers 8 to 12 ceiling materials with unique keys that do not collide with floor or wall', () => {
+    expect(CEILING_MATERIALS.length).toBeGreaterThanOrEqual(8);
+    expect(CEILING_MATERIALS.length).toBeLessThanOrEqual(12);
+    const others = new Set([...FLOOR_MATERIALS, ...WALL_MATERIALS].map((m) => m.key));
+    const keys = CEILING_MATERIALS.map((m) => m.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.every((k) => k.startsWith('ceiling/') && !others.has(k))).toBe(true);
+  });
+
+  it('makes the default the warm white every ceiling had before it was selectable', () => {
+    expect(DEFAULT_CEILING_KEY).toBe('ceiling/paint-warm-white');
+    expect(materialByKey(DEFAULT_CEILING_KEY).color).toBe('#f2eee7');
+    expect(materialByKey(DEFAULT_CEILING_KEY).roughness).toBe(0.95);
+    expect(CEILING_MATERIALS[0]?.key).toBe(DEFAULT_CEILING_KEY);
+  });
+
+  it('is found by materialByKey, so its surface texture resolves like any other material', () => {
+    for (const m of CEILING_MATERIALS) expect(materialByKey(m.key)).toBe(m);
+  });
+
+  it('has a translated name in tr and en for every ceiling material', () => {
+    for (const m of CEILING_MATERIALS) {
+      expect(tr.editor.materials, m.nameKey).toHaveProperty(m.nameKey);
+      expect(en.editor.materials, m.nameKey).toHaveProperty(m.nameKey);
+    }
+  });
+
+  it('keeps the plain paint colours distinguishable (CIELAB distance)', () => {
+    const paints = CEILING_MATERIALS.filter((m) => m.surface.kind === 'paint');
+    for (let i = 0; i < paints.length; i++)
+      for (let j = i + 1; j < paints.length; j++) {
+        const a = lab(paints[i]!.color);
+        const b = lab(paints[j]!.color);
+        const distance = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        expect(distance, `${paints[i]!.key} vs ${paints[j]!.key}`).toBeGreaterThan(6);
+      }
+  });
+});
+
+describe('resolveCeilingKey', () => {
+  it('falls back to the default when the scene has no ceiling', () => {
+    expect(resolveCeilingKey(undefined)).toBe(DEFAULT_CEILING_KEY);
+  });
+
+  it('keeps a key the library knows', () => {
+    expect(resolveCeilingKey('ceiling/wood-veneer')).toBe('ceiling/wood-veneer');
+  });
+
+  it('falls back to the default for an unknown key or a floor / wall key, never to the floor material', () => {
+    expect(resolveCeilingKey('ceiling/does-not-exist')).toBe(DEFAULT_CEILING_KEY);
+    expect(resolveCeilingKey('floor/oak-light')).toBe(DEFAULT_CEILING_KEY);
+    expect(resolveCeilingKey('wall/paint-white')).toBe(DEFAULT_CEILING_KEY);
   });
 });

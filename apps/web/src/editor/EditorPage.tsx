@@ -292,6 +292,7 @@ export function EditorPage() {
         (store.sheet === 'room' ||
           store.sheet === 'floor' ||
           store.sheet === 'wall' ||
+          store.sheet === 'ceiling' ||
           store.sheet === 'openings' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}

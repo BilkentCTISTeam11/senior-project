@@ -37,6 +37,7 @@ export type Sheet =
   | 'room'
   | 'floor'
   | 'wall'
+  | 'ceiling'
   | 'openings'
   | 'lighting'
   | 'variant'
@@ -119,6 +120,7 @@ interface EditorState {
   setVariant: (id: string, variantId: string | null) => void;
   setFloor: (key: string) => void;
   setWall: (key: string, wallIndex?: number) => void;
+  setCeiling: (key: string) => void;
   /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
   setExteriorLight: (patch: Partial<ExteriorLight>, options?: { transient?: boolean }) => void;
@@ -460,6 +462,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
             ],
           },
     ),
+  setCeiling: (key) => get().commit((s) => ({ ...s, ceiling: { key } })),
   setOpeningFinish: (openingId, patch) =>
     get().commit((s) => {
       const existing = s.openings ?? []; // pre-field scenes arrive without it

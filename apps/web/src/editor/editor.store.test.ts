@@ -660,3 +660,30 @@ describe('elevation wall bookkeeping', () => {
     expect(useEditorStore.getState().elevationWall).toBe(2);
   });
 });
+
+describe('ceiling material', () => {
+  it('sets the ceiling as one undo step, and undo / redo restore it', () => {
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
+    expect(useEditorStore.getState().scene?.ceiling).toBeUndefined();
+
+    useEditorStore.getState().setCeiling('ceiling/paint-sage');
+    expect(useEditorStore.getState().scene?.ceiling).toEqual({ key: 'ceiling/paint-sage' });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    expect(useEditorStore.getState().dirty).toBe(true);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene?.ceiling).toBeUndefined();
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().scene?.ceiling).toEqual({ key: 'ceiling/paint-sage' });
+  });
+
+  it('leaves floor, walls and everything else untouched', () => {
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
+    useEditorStore.getState().setCeiling('ceiling/wood-veneer');
+    const next = useEditorStore.getState().scene!;
+    expect(next.floor).toEqual(scene.floor);
+    expect(next.defaultWall).toEqual(scene.defaultWall);
+    expect(next.walls).toEqual(scene.walls);
+    expect(next.items).toEqual(scene.items);
+  });
+});

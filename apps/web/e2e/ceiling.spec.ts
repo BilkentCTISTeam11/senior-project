@@ -1,0 +1,112 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+async function setup(page: Page) {
+  const registration = await page.request.post('/api/v1/auth/register', {
+    data: {
+      name: 'Ceiling Test',
+      email: `ceiling-${stamp()}@test.local`,
+      password: 'password123',
+      privacyConsent: true,
+    },
+  });
+  expect(registration.ok()).toBeTruthy();
+  const { accessToken } = (await registration.json()) as { accessToken: string };
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const roomResponse = await page.request.post('/api/v1/rooms/rect', {
+    headers,
+    data: { name: 'Ceiling room', ceilingHeight: 2.7, width: 4.2, depth: 3.6, openings: [] },
+  });
+  expect(roomResponse.ok()).toBeTruthy();
+  const { id: roomId } = (await roomResponse.json()) as { id: string };
+  const designResponse = await page.request.post('/api/v1/designs', {
+    headers,
+    data: { roomId, name: 'Ceiling design' },
+  });
+  expect(designResponse.ok()).toBeTruthy();
+  const { id: designId } = (await designResponse.json()) as { id: string };
+  await page.goto('/');
+  await page.evaluate(
+    (token) =>
+      localStorage.setItem(
+        'keyif.auth',
+        JSON.stringify({ state: { accessToken: token }, version: 0 }),
+      ),
+    accessToken,
+  );
+  return { designId, headers };
+}
+
+async function openCeilingPanel(page: Page) {
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Tavan', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Tavan' });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+// On a phone the panel is a full-screen sheet that covers undo / redo, so close it first.
+const closePanel = (page: Page) =>
+  page
+    .getByRole('dialog', { name: 'Tavan' })
+    .getByRole('button', { name: 'Vazgeç' })
+    .last()
+    .click();
+
+test('the ceiling material is chosen from its own panel, undoes, and survives save and reload', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { designId, headers } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+
+  // A design without a ceiling shows the default, and nothing is written for it.
+  let panel = await openCeilingPanel(page);
+  await expect(panel.getByRole('button', { name: 'Sıcak beyaz' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+
+  await panel.getByRole('button', { name: 'Ahşap kaplama' }).click();
+  await expect(panel.getByRole('button', { name: 'Ahşap kaplama' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
+
+  // One undo step: back to the default, then forward again.
+  await closePanel(page);
+  await page.getByRole('button', { name: 'Geri al' }).click();
+  panel = await openCeilingPanel(page);
+  await expect(panel.getByRole('button', { name: 'Sıcak beyaz' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await closePanel(page);
+  await page.getByRole('button', { name: 'Yinele' }).click();
+  panel = await openCeilingPanel(page);
+  await expect(panel.getByRole('button', { name: 'Ahşap kaplama' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await closePanel(page);
+
+  await page.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+  const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
+  expect(saved.ok()).toBeTruthy();
+  const design = (await saved.json()) as { scene: { ceiling?: { key: string } } };
+  expect(design.scene.ceiling).toEqual({ key: 'ceiling/wood-veneer' });
+
+  // The choice is still there after a reload.
+  await page.reload();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  panel = await openCeilingPanel(page);
+  await expect(panel.getByRole('button', { name: 'Ahşap kaplama' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});

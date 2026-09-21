@@ -18,7 +18,7 @@ import {
   surfaceVisible,
   wallsOf,
 } from '@keyif/scene-engine';
-import { materialByKey } from '../materials';
+import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
 import { resolveOpeningFinish, type ResolvedOpeningFinish } from '../openings';
 import { OpeningMesh } from './OpeningMesh';
 import { surfaceMaps } from './surfaceTextures';
@@ -41,6 +41,8 @@ function SurfaceMaterial({
   wall = false,
   opacity = 1,
   fading = false,
+  transparent = false,
+  doubleSided = false,
   materialRef,
 }: {
   materialKey: string;
@@ -48,6 +50,10 @@ function SurfaceMaterial({
   opacity?: number;
   /** A leaving surface: three compiles an opaque material without alpha, so it must start transparent. */
   fading?: boolean;
+  /** A surface whose opacity is driven per frame from outside (the ceiling), so it must start transparent. */
+  transparent?: boolean;
+  /** A surface seen from its back face (the ceiling reuses the upward-facing floor geometry). */
+  doubleSided?: boolean;
   materialRef?: (material: Material | null) => void;
 }) {
   const material = materialByKey(materialKey);
@@ -62,7 +68,8 @@ function SurfaceMaterial({
       bumpScale={maps.bumpScale}
       roughness={material.roughness}
       metalness={material.metalness ?? 0}
-      transparent={wall || fading || opacity < 1}
+      transparent={transparent || wall || fading || opacity < 1}
+      {...(doubleSided ? { side: DoubleSide } : {})}
       opacity={opacity}
       depthWrite={opacity >= 1 && !fading}
       userData={wall ? { base: opacity } : undefined}
@@ -255,6 +262,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const wallKeyOf = (index: number): string =>
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
+  const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
   const select = useEditorStore((s) => s.select);
   const { camera } = useThree();
 
@@ -379,7 +387,18 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         position={[0, room.ceilingHeight, 0]}
         raycast={() => null}
       >
-        <meshStandardMaterial color="#f2eee7" roughness={0.95} side={DoubleSide} transparent />
+        {ceilingKey === DEFAULT_CEILING_KEY ? (
+          // Drawn flat, as before this was selectable: the paint texture would add roller noise and
+          // change how every saved room without an explicit ceiling looks.
+          <meshStandardMaterial
+            color={materialByKey(DEFAULT_CEILING_KEY).color}
+            roughness={materialByKey(DEFAULT_CEILING_KEY).roughness}
+            side={DoubleSide}
+            transparent
+          />
+        ) : (
+          <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+        )}
       </mesh>
       {cornerGeos.map(({ vertexIndex, prevWall, nextWall, prev, next }, k) => (
         <group

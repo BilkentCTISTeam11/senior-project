@@ -216,6 +216,8 @@ export const SceneDocumentSchema = z.object({
   /** Applies to every wall without an explicit entry in `walls`. */
   defaultWall: MaterialRefSchema.default({ key: 'wall/paint-white' }),
   walls: z.array(WallFinishSchema).default([]),
+  /** Optional: absent means the editor's default ceiling, so older documents parse unchanged. */
+  ceiling: MaterialRefSchema.optional(),
   /** Door / window shape + colour overrides; missing entries use the editor defaults. */
   openings: z.array(OpeningFinishSchema).default([]),
   lighting: z

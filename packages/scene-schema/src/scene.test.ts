@@ -12,6 +12,24 @@ const legacy = {
   lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
 };
 
+describe('scene ceiling', () => {
+  it('parses a scene without a ceiling and leaves it absent', () => {
+    const scene = parseSceneDocument(legacy);
+    expect(scene.ceiling).toBeUndefined();
+    expect('ceiling' in scene).toBe(false);
+  });
+
+  it('keeps a ceiling material that is present', () => {
+    const withCeiling = { ...legacy, ceiling: { key: 'ceiling/paint-sage' } };
+    expect(parseSceneDocument(withCeiling).ceiling).toEqual({ key: 'ceiling/paint-sage' });
+    expect(parseSceneDocument(parseSceneDocument(withCeiling))).toEqual(withCeiling);
+  });
+
+  it('rejects an empty ceiling key', () => {
+    expect(() => parseSceneDocument({ ...legacy, ceiling: { key: '' } })).toThrow();
+  });
+});
+
 describe('scene lighting fixtures', () => {
   it('round-trips a v1 scene without adding fixtures', () => {
     expect(parseSceneDocument(legacy)).toEqual(legacy);

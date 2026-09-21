@@ -443,10 +443,110 @@ export function wallMaterialsInGroup(group?: MaterialGroup): MaterialDef[] {
   return group ? WALL_MATERIALS.filter((m) => m.group === group) : WALL_MATERIALS;
 }
 
+/** What a scene without an explicit `ceiling` shows: the warm white every ceiling had before. */
+export const DEFAULT_CEILING_KEY = 'ceiling/paint-warm-white';
+
+export const CEILING_MATERIALS: MaterialDef[] = [
+  {
+    key: DEFAULT_CEILING_KEY,
+    nameKey: 'ceilingWarmWhite',
+    color: '#f2eee7',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'ceiling/paint-cool-white',
+    nameKey: 'ceilingCoolWhite',
+    color: '#fafbfc',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'ceiling/paint-cream',
+    nameKey: 'ceilingCream',
+    color: '#ecdfc6',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'ceiling/paint-light-grey',
+    nameKey: 'ceilingLightGrey',
+    color: '#d4d5d6',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'ceiling/paint-sage',
+    nameKey: 'ceilingSage',
+    color: '#cdd8c8',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'ceiling/paint-blush',
+    nameKey: 'ceilingBlush',
+    color: '#ecd6d0',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'ceiling/paint-sky',
+    nameKey: 'ceilingSky',
+    color: '#c6d9ea',
+    roughness: 0.95,
+    pattern: 'none',
+    surface: { kind: 'paint', tile: 2 },
+  },
+  {
+    key: 'ceiling/acoustic-anthracite',
+    nameKey: 'ceilingAcoustic',
+    color: '#3d3d3f',
+    roughness: 1,
+    pattern: 'none',
+    surface: { kind: 'carpet', tile: 1 },
+  },
+  {
+    key: 'ceiling/wood-veneer',
+    nameKey: 'ceilingWoodVeneer',
+    color: '#b98b5e',
+    roughness: 0.7,
+    pattern: 'none',
+    surface: { kind: 'planks', tile: 1.2, cell: 0.12 },
+  },
+  {
+    key: 'ceiling/pattern-damask',
+    nameKey: 'ceilingDamask',
+    color: '#efe6d6',
+    roughness: 0.9,
+    pattern: 'none',
+    surface: { kind: 'damask', tile: 0.6, accent: '#d6c7a8' },
+  },
+  {
+    key: 'ceiling/pattern-geometric',
+    nameKey: 'ceilingGeometric',
+    color: '#ebe7df',
+    roughness: 0.9,
+    pattern: 'none',
+    surface: { kind: 'geometric', tile: 0.5, accent: '#c8a45c' },
+  },
+];
+
+/** The ceiling key to draw: the scene's own when the library knows it, otherwise the default. */
+export function resolveCeilingKey(key?: string): string {
+  return CEILING_MATERIALS.some((m) => m.key === key) ? key! : DEFAULT_CEILING_KEY;
+}
+
 export function materialByKey(key: string): MaterialDef {
   return (
     FLOOR_MATERIALS.find((m) => m.key === key) ??
     WALL_MATERIALS.find((m) => m.key === key) ??
+    CEILING_MATERIALS.find((m) => m.key === key) ??
     FLOOR_MATERIALS[0]!
   );
 }
