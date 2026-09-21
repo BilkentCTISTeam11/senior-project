@@ -75,9 +75,13 @@ test('raised area and placed item level survive save and reload', async ({ page 
   await expect(sheet.getByText('Oda ölçüleri güncellendi.')).toBeVisible();
   await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
 
-  await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  const pickView = async (name: string) => {
+    await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+  };
+  await pickView('Plan');
   await expect(page.getByTestId('raised-area-plan')).toContainText('+15 cm');
-  await page.getByRole('button', { name: '3D', exact: true }).first().click();
+  await pickView('3D');
 
   await page.getByRole('button', { name: /Ürün ekle/ }).click();
   const catalogSheet = page.getByRole('dialog', { name: 'Katalog' });
@@ -88,7 +92,7 @@ test('raised area and placed item level survive save and reload', async ({ page 
   await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
   await page.reload();
   await expect(page.getByTestId('editor')).toBeVisible();
-  await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  await pickView('Plan');
   await expect(page.getByTestId('raised-area-plan')).toContainText('+15 cm');
 
   const roomResponse = await page.request.get(`/api/v1/rooms/${roomId}`, { headers });

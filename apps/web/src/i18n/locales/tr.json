@@ -675,7 +675,7 @@
     },
     "modes": {
       "orbit": "3D",
-      "topDown": "Üstten",
+      "topDown": "2D üstten",
       "dollhouse": "Bebek evi",
       "top3d": "3D üstten",
       "elevation": "Duvar görünümü"
@@ -725,7 +725,6 @@
     "catalog": "Katalog",
     "decor": "Dekorasyon",
     "backToRooms": "Odalarım'a dön",
-    "viewSection": "Görünüm",
     "tools": "Araçlar",
     "dimensions": "Ölçüler",
     "dimensionsHint": "Ölçüleri değiştirmek odayı günceller; kapı ve pencereler korunur, dışarıda kalan eşyalar uyarı alır.",

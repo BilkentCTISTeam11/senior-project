@@ -62,10 +62,14 @@ test('§10.1 vertical slice: discover → register → room → design with two 
 
   // 6. Move the selected item with the keyboard-free path: rotate via toolbar, check plan + clearances (FR-DSN-03/18/19).
   await page.getByRole('button', { name: 'Sağa döndür' }).click();
-  await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  const pickView = async (name: string) => {
+    await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+  };
+  await pickView('Plan');
   await expect(page.getByText(/Oda alanı/)).toContainText('15.12');
   await expect(page.getByText(/Seçili:/)).toBeVisible();
-  await page.getByRole('button', { name: '3D', exact: true }).first().click();
+  await pickView('3D');
 
   // 7. Running cost summary lists both vendors (FR-DSN-16).
   await page.getByTestId('running-total').click();

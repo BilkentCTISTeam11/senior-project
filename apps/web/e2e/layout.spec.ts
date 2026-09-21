@@ -23,7 +23,7 @@ async function setup(page: Page) {
   return designId;
 }
 
-test('the bottom row and the Kamera menu stay on screen on every phone width', async ({ page }, testInfo) => {
+test('the bottom row is a single row inside the screen and the Kamera menu stays on screen at every phone width', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'sets its own viewports');
   test.setTimeout(60_000);
   const designId = await setup(page);
@@ -39,7 +39,9 @@ test('the bottom row and the Kamera menu stay on screen on every phone width', a
         return { name: button.getAttribute('aria-label'), left, right, top, bottom };
       }),
     );
-    expect(boxes.length, `buttons at ${width} px`).toBe(7);
+    // Kamera · Görünümü sıfırla · Odada gez · Geri al · Yinele
+    expect(boxes.length, `buttons at ${width} px`).toBe(5);
+    expect(new Set(boxes.map((box) => Math.round(box.top))).size, `rows at ${width} px`).toBe(1);
     for (const box of boxes) {
       // Everything keeps the 12 px screen margin: nothing is pushed off the edge (was: undo, 6 px out at 390).
       expect(box.left, `${box.name} at ${width} px`).toBeGreaterThanOrEqual(11.5);
@@ -52,12 +54,11 @@ test('the bottom row and the Kamera menu stay on screen on every phone width', a
           `${a.name} overlaps ${b.name} at ${width} px`,
         ).toBe(false);
 
-    if (width === 360 || width === 390) {
-      await page.getByRole('button', { name: 'Kamera', exact: true }).click();
-      const menu = await page.getByRole('menu').boundingBox();
-      expect(menu!.x, `camera menu at ${width} px`).toBeGreaterThanOrEqual(0);
-      expect(menu!.x + menu!.width, `camera menu at ${width} px`).toBeLessThanOrEqual(width);
-      await page.keyboard.press('Escape');
-    }
+    await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+    const menu = await page.getByRole('menu').boundingBox();
+    expect(menu!.x, `camera menu at ${width} px`).toBeGreaterThanOrEqual(0);
+    expect(menu!.x + menu!.width, `camera menu at ${width} px`).toBeLessThanOrEqual(width);
+    expect(menu!.y, `camera menu at ${width} px`).toBeGreaterThanOrEqual(0);
+    await page.keyboard.press('Escape');
   }
 });

@@ -20,6 +20,7 @@ import {
   interpolateOrbit,
   type OrbitPose,
   orbitPoseOf,
+  overheadPose,
 } from './cameraTransition';
 
 const MIN_DISTANCE = 1.2;
@@ -131,17 +132,12 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
         bounds.maxZ + dist * 0.6,
       );
     } else if (mode === 'TOP_3D') {
-      target.set(bounds.cx, 0.3, bounds.cz);
-      // Wall tops are ceilingHeight closer to the camera than the floor and look correspondingly bigger:
-      // fit the span at that height, i.e. push the camera back by the wall height.
-      const dist = top3dDistance;
-      const polar = MathUtils.degToRad(9);
-      const azimuth = Math.atan2(0.85, 0.55);
-      position.set(
-        target.x + dist * Math.sin(polar) * Math.cos(azimuth),
-        target.y + dist * Math.cos(polar),
-        target.z + dist * Math.sin(polar) * Math.sin(azimuth),
-      );
+      // Straight down (0°) from the middle of the room, no side view. Wall tops are ceilingHeight
+      // closer to the camera than the floor and look correspondingly bigger: the distance fits the
+      // span at that height.
+      const overhead = overheadPose([bounds.cx, bounds.cz], top3dDistance, DEFAULT_FOV);
+      target.fromArray(overhead.target);
+      position.fromArray(overhead.position);
     } else if (mode === 'ELEVATION') {
       target.fromArray(elevation.target);
       position.fromArray(elevation.position);
@@ -316,12 +312,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     mode === 'DOLLHOUSE'
       ? { minPolar: MathUtils.degToRad(25), maxPolar: MathUtils.degToRad(60) }
       : mode === 'TOP_3D'
-        ? { minPolar: 0, maxPolar: MathUtils.degToRad(25) }
+        ? { minPolar: 0, maxPolar: 0 } // locked overhead: no tilt into a side view
         : { minPolar: MathUtils.degToRad(10), maxPolar: MathUtils.degToRad(88) };
   // The flight interpolates through poses the target mode would not allow; OrbitControls clamps
   // the polar angle on every update, so the limits open up until it lands.
   const polarLimits = transitioning ? { minPolar: 0, maxPolar: Math.PI } : orbitLimits;
-  const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D';
+  // TOP_3D does not orbit: with the tilt locked, dragging pans the overhead view like the 2D top view.
+  const rotate = mode === 'ORBIT' || mode === 'DOLLHOUSE';
 
   return (
     <OrbitControls

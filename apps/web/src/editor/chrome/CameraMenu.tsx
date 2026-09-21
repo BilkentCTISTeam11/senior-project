@@ -1,45 +1,38 @@
 import { Camera, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { type CameraMode, useEditorStore } from '../editor.store';
-import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
+import { DropdownMenu, MenuItem } from './DropdownMenu';
+import { Fab } from './Fab';
 
-const EXTRA_VIEWS: { mode: CameraMode; labelKey: string }[] = [
-  { mode: 'DOLLHOUSE', labelKey: 'editor.modes.dollhouse' },
+/** Every camera view, in the order the menu lists them. */
+const VIEWS: { mode: CameraMode; labelKey: string }[] = [
+  { mode: 'ORBIT', labelKey: 'editor.modes.orbit' },
   { mode: 'TOP_3D', labelKey: 'editor.modes.top3d' },
+  { mode: 'DOLLHOUSE', labelKey: 'editor.modes.dollhouse' },
   { mode: 'ELEVATION', labelKey: 'editor.modes.elevation' },
+  { mode: 'TOP_DOWN', labelKey: 'editor.modes.topDown' },
+  { mode: 'FLOOR_PLAN', labelKey: 'editor.plan' },
 ];
 
 /**
- * "Kamera" dropdown next to the bottom-left view toggles (3D · 2D · Plan): the camera actions that
- * used to live in the hamburger menu — reset view and the secondary views (dollhouse, elevation).
- * Opens upwards; right-aligned and narrow so it stays on screen on a 390 px phone.
+ * "Kamera" dropdown, the first button of the bottom-left row: the one place to choose a view — 3D,
+ * 3D top-down, dollhouse, elevation, 2D top-down, plan — with the current one checked. Opens upwards
+ * from the button's left edge. Resetting the view is its own button ({@link ResetViewButton}).
  */
 export function CameraMenu() {
   const { t } = useTranslation();
   const mode = useEditorStore((s) => s.cameraMode);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
-  const requestCamera = useEditorStore((s) => s.requestCamera);
 
   return (
     <DropdownMenu
       label={t('editor.camera')}
       icon={<Camera className="size-5" aria-hidden />}
-      size="compact"
-      panelClassName="bottom-full right-0 mb-2 w-48"
+      panelClassName="bottom-full left-0 mb-2 w-56"
     >
       {(close) => (
         <>
-          <MenuItem
-            icon={<RotateCcw className="size-4 text-ink-500" aria-hidden />}
-            onClick={() => {
-              requestCamera('reset');
-              close();
-            }}
-          >
-            {t('editor.resetView')}
-          </MenuItem>
-          <MenuSeparator />
-          {EXTRA_VIEWS.map(({ mode: view, labelKey }) => (
+          {VIEWS.map(({ mode: view, labelKey }) => (
             <MenuItem
               key={view}
               checked={mode === view}
@@ -54,5 +47,16 @@ export function CameraMenu() {
         </>
       )}
     </DropdownMenu>
+  );
+}
+
+/** Puts the camera (or the plan zoom) of the current view back to its starting framing. */
+export function ResetViewButton() {
+  const { t } = useTranslation();
+  const requestCamera = useEditorStore((s) => s.requestCamera);
+  return (
+    <Fab label={t('editor.resetView')} onClick={() => requestCamera('reset')}>
+      <RotateCcw className="size-5" aria-hidden />
+    </Fab>
   );
 }

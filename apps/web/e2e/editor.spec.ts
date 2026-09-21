@@ -110,15 +110,34 @@ test.describe('3D design editor', () => {
     await page.getByRole('button', { name: 'Yinele' }).click();
     await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
 
+    // Every view lives in the Kamera menu, in this order; resetting the view is a button of its own.
+    const cameraButton = page.getByRole('button', { name: 'Kamera', exact: true });
+    await cameraButton.click();
+    await expect(page.getByRole('menuitemradio')).toHaveText([
+      '3D',
+      '3D üstten',
+      'Bebek evi',
+      'Duvar görünümü',
+      '2D üstten',
+      'Plan',
+    ]);
+    await expect(page.getByRole('menuitemradio', { name: '3D', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('menuitem', { name: 'Görünümü sıfırla' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Görünümü sıfırla' }).click();
+    await expect(page.locator('canvas')).toBeVisible();
+
     // Camera modes keep selection and scene (FR-DSN-17): switch through them.
-    await page.getByRole('button', { name: 'Üstten', exact: true }).click();
+    const pickView = async (name: string) => {
+      await cameraButton.click();
+      await page.getByRole('menuitemradio', { name, exact: true }).click();
+    };
+    await pickView('2D üstten');
     for (const name of ['Bebek evi', '3D üstten', 'Duvar görünümü']) {
-      await page.getByRole('button', { name: 'Kamera', exact: true }).click();
-      const view = page.getByRole('menuitemradio', { name });
-      await view.click();
+      await pickView(name);
       if (name === '3D üstten') {
-        await page.getByRole('button', { name: 'Kamera', exact: true }).click();
-        await expect(view).toHaveAttribute('aria-checked', 'true');
+        await cameraButton.click();
+        await expect(page.getByRole('menuitemradio', { name, exact: true })).toHaveAttribute('aria-checked', 'true');
         await expect(page.locator('canvas')).toBeVisible();
         await page.keyboard.press('Escape');
       }
@@ -131,7 +150,7 @@ test.describe('3D design editor', () => {
         await expect(page.locator('canvas')).toBeVisible();
       }
     }
-    await page.getByRole('button', { name: '3D', exact: true }).click();
+    await pickView('3D');
 
     // Zoom buttons (3D): each press moves the camera; at the limit the button disables and the
     // opposite direction stays available. The camera mounts asynchronously, so keep pressing.
@@ -144,7 +163,7 @@ test.describe('3D design editor', () => {
       await expect(zoomIn).toBeDisabled({ timeout: 500 });
     }).toPass({ timeout: 30_000 });
     await expect(zoomOut).toBeEnabled();
-    await page.getByRole('button', { name: 'Plan', exact: true }).click();
+    await pickView('Plan');
     await expect(page.getByText(/Oda alanı/)).toContainText('15.12');
 
     // Zoom buttons (2D plan): the SVG viewBox shrinks, bounded at both ends, reset on re-entry.
@@ -181,7 +200,7 @@ test.describe('3D design editor', () => {
     await productSpacing.click();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('floor-plan')).toContainText(/\d+ cm/);
-    await page.getByRole('button', { name: '3D', exact: true }).first().click();
+    await pickView('3D');
 
     // Walkthrough is view-only on every device: touch users receive the on-screen controls.
     const walk = page.getByRole('button', { name: 'Odada gez' });

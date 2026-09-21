@@ -4,6 +4,7 @@ import {
   easeInOutCubic,
   interpolateOrbit,
   orbitPoseOf,
+  overheadPose,
   shortestAngle,
 } from './cameraTransition';
 
@@ -65,5 +66,29 @@ describe('camera transitions', () => {
     const restart = interpolateOrbit(orbitPoseOf(halfway), orbitPoseOf(from), 0, scratch());
     halfway.position.forEach((value, i) => expect(restart.position[i]).toBeCloseTo(value));
     halfway.target.forEach((value, i) => expect(restart.target[i]).toBeCloseTo(value));
+  });
+});
+
+describe('overheadPose', () => {
+  it('is straight above the middle of the room, 0 degrees from the vertical, at any distance', () => {
+    for (const distance of [2.5, 8, 30]) {
+      const pose = overheadPose([3.25, 2.1], distance, 50);
+      const dx = pose.position[0] - pose.target[0];
+      const dy = pose.position[1] - pose.target[1];
+      const dz = pose.position[2] - pose.target[2];
+      expect(pose.target[0]).toBe(3.25);
+      expect(pose.target[2]).toBe(2.1);
+      expect(dy).toBeCloseTo(distance);
+      // Not a side view: the tilt from the vertical is a few hundredths of a degree at most (the
+      // 1 mm orientation shift, worst at the shortest distance).
+      expect((Math.atan2(Math.hypot(dx, dz), dy) * 180) / Math.PI).toBeLessThan(0.05);
+    }
+  });
+
+  it('keeps the screen orientation of the 2D top view: the camera leans toward +z', () => {
+    const pose = overheadPose([0, 0], 10, 50);
+    expect(pose.position[0]).toBe(0);
+    expect(pose.position[2]).toBeGreaterThan(pose.target[2]);
+    expect(orbitPoseOf(pose).yaw).toBeCloseTo(0);
   });
 });

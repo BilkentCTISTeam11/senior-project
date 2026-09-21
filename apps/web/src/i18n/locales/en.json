@@ -675,9 +675,9 @@
     },
     "modes": {
       "orbit": "3D",
-      "topDown": "Top-down",
+      "topDown": "2D top-down",
       "dollhouse": "Dollhouse",
-      "top3d": "3D top view",
+      "top3d": "3D top-down",
       "elevation": "Elevation"
     },
     "materials": {
@@ -725,7 +725,6 @@
     "catalog": "Catalog",
     "decor": "Decoration",
     "backToRooms": "Back to My Rooms",
-    "viewSection": "View",
     "tools": "Tools",
     "dimensions": "Dimensions",
     "dimensionsHint": "Changing dimensions updates the room; doors and windows are kept, items left outside get a warning.",

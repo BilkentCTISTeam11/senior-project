@@ -18,6 +18,24 @@ export interface OrbitPose {
   fov: number;
 }
 
+/**
+ * The 3D top-down camera: straight above `center` (x, z), `distance` over the target at floor level,
+ * looking down — 0° from the vertical, no side view. The 1 mm shift toward +z only fixes the screen
+ * orientation, the same as the 2D top view (the first wall, at -z, at the top).
+ */
+export function overheadPose(
+  center: [x: number, z: number],
+  distance: number,
+  fov: number,
+  targetY = 0.3,
+): CameraPose {
+  return {
+    position: [center[0], targetY + distance, center[1] + 0.001],
+    target: [center[0], targetY, center[1]],
+    fov,
+  };
+}
+
 /** Smooth, symmetric acceleration and deceleration for the editor camera. */
 export function easeInOutCubic(t: number): number {
   const clamped = Math.max(0, Math.min(1, t));
