@@ -18,7 +18,8 @@
     "choose": "Choose location",
     "detecting": "Detecting location…",
     "detect": "Auto-detect my location",
-    "pickCity": "Or pick a city"
+    "pickCity": "Or pick a city",
+    "detectFailed": "Couldn't detect your location — pick a city from the list."
   },
   "auth": {
     "signIn": "Sign in",

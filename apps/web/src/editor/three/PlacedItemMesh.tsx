@@ -493,14 +493,22 @@ function Model({
         else if (source) (mesh as unknown as { material: unknown }).material = clone(source);
       }
     });
-    // Guarantee the declared size: scale uniformly if the file is off by more than 5 % (the worker already normalises, this is belt and braces).
+    // Guarantee the declared size per axis (the worker already normalises, this is belt and braces).
+    // Matching the largest mesh axis to the largest declared dimension isn't enough: they can be
+    // different axes (e.g. a model whose deepest side is accidentally its tallest), which passes
+    // that check while width/height/depth are still wrong. Compare x/y/z against width/height/depth
+    // directly so the rendered model always matches the declared bounding box used for the selection
+    // ring, collision checks and measurement overlay.
     const box = new Box3().setFromObject(cloned);
     const size = new Vector3();
     box.getSize(size);
-    const target = Math.max(product.width, product.depth, product.height);
-    const actual = Math.max(size.x, size.y, size.z);
-    if (actual > 0 && Math.abs(actual - target) / target > 0.05)
-      cloned.scale.setScalar(target / actual);
+    const axisScale = (actual: number, target: number) =>
+      actual > 0 && Math.abs(actual - target) / target > 0.05 ? target / actual : 1;
+    cloned.scale.set(
+      axisScale(size.x, product.width),
+      axisScale(size.y, product.height),
+      axisScale(size.z, product.depth),
+    );
     return { scene: cloned, tints };
   }, [gltf.scene, product.width, product.depth, product.height, emitsLight]);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);

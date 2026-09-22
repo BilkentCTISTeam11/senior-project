@@ -102,7 +102,9 @@ export function SteppedNumberField({
   const holdInterval = useRef<ReturnType<typeof setInterval> | null>(null);
   const keyHoldStart = useRef<number | null>(null);
   const latestValue = useRef(value);
-  latestValue.current = value;
+  useEffect(() => {
+    latestValue.current = value;
+  }, [value]);
 
   const clamp = (next: number) => {
     let result = next;

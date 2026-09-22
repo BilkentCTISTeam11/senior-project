@@ -18,7 +18,8 @@
     "choose": "Konum seç",
     "detecting": "Konum algılanıyor…",
     "detect": "Konumumu otomatik algıla",
-    "pickCity": "Ya da şehir seç"
+    "pickCity": "Ya da şehir seç",
+    "detectFailed": "Konumun algılanamadı, listeden bir şehir seçebilirsin."
   },
   "auth": {
     "signIn": "Giriş yap",

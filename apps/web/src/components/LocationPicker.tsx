@@ -22,6 +22,7 @@ export function LocationPicker({ className }: { className?: string }) {
   const { city, district, source, autoAttempted, setLocation, markAutoAttempted } = useLocationStore();
   const [open, setOpen] = useState(false);
   const [detecting, setDetecting] = useState(false);
+  const [detectFailed, setDetectFailed] = useState(false);
   const cities = useAvailableCities();
   const root = useRef<HTMLDivElement>(null);
 
@@ -31,12 +32,15 @@ export function LocationPicker({ className }: { className?: string }) {
       return;
     }
     setDetecting(true);
+    setDetectFailed(false);
     try {
       const position = await detectLocation();
       const result = await reverseGeocode(position.coords.latitude, position.coords.longitude);
       if (result.city) setLocation(result.city, result.district, 'auto');
+      else setDetectFailed(true);
     } catch {
       // Denied or unavailable — leave it to manual selection.
+      setDetectFailed(true);
     } finally {
       markAutoAttempted();
       setDetecting(false);
@@ -85,16 +89,15 @@ export function LocationPicker({ className }: { className?: string }) {
           {!!navigator.geolocation && (
             <button
               type="button"
-              onClick={() => {
-                setOpen(false);
-                void detect();
-              }}
-              className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-emerald-600 hover:bg-ink-100"
+              onClick={() => void detect()}
+              disabled={detecting}
+              className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-emerald-600 hover:bg-ink-100 disabled:opacity-60"
             >
               <LocateFixed className="size-4" aria-hidden />
-              {t('location.detect')}
+              {detecting ? t('location.detecting') : t('location.detect')}
             </button>
           )}
+          {detectFailed && <p className="px-2.5 text-xs text-red-600">{t('location.detectFailed')}</p>}
           <p className="mt-1 px-2.5 text-xs text-ink-500">{t('location.pickCity')}</p>
           <ul className="mt-1 max-h-64 overflow-y-auto">
             {cities.data?.map((c) => (
@@ -103,6 +106,7 @@ export function LocationPicker({ className }: { className?: string }) {
                   type="button"
                   onClick={() => {
                     setLocation(c, null, 'manual');
+                    setDetectFailed(false);
                     setOpen(false);
                   }}
                   className={cn(
