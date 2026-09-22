@@ -1,4 +1,4 @@
-import { useGLTF } from '@react-three/drei';
+import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +29,8 @@ interface Props {
 export function PlacedItemMesh(props: Props) {
   const room = useEditorStore((s) => s.room);
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
+  // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
+  const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
   const url =
     props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
     props.product.asset?.glbUrl ??
@@ -54,8 +56,16 @@ export function PlacedItemMesh(props: Props) {
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
       )}
+      {(props.selected || hovered) && props.editable && (
+        <ItemOutline product={props.product} selected={props.selected} />
+      )}
       {showMeasurements && props.editable && (
-        <ItemMeasurement item={props.item} product={props.product} selected={props.selected} />
+        <ItemMeasurement
+          item={props.item}
+          product={props.product}
+          selected={props.selected}
+          hovered={hovered}
+        />
       )}
       {props.item.anchor === 'CEILING' && room && (
         <SuspensionRod
@@ -622,6 +632,28 @@ function SelectionRing({
   );
 }
 
+/** Selected = red, hovered-only = yellow (no matching design token; a plain, high-contrast hex).
+ * Independent of the SelectionRing floor fill: a blocked/warned item keeps its red/amber decal and,
+ * once selected, this same red outline — the two layers never fight over one colour. */
+const SELECTED_OUTLINE_COLOR = '#b3261e';
+const HOVERED_OUTLINE_COLOR = '#eab308';
+
+function ItemOutline({ product, selected }: { product: EditorProduct; selected: boolean }) {
+  return (
+    <mesh position={[0, product.height / 2, 0]} raycast={() => null}>
+      <boxGeometry args={[product.width, product.height, product.depth]} />
+      <meshBasicMaterial visible={false} />
+      <Edges
+        color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
+        lineWidth={selected ? 2 : 1.5}
+        renderOrder={20}
+        depthTest={false}
+        depthWrite={false}
+      />
+    </mesh>
+  );
+}
+
 function SuspensionRod({
   item,
   product,
@@ -646,6 +678,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
   const room = useEditorStore((s) => s.room);
   const setItemHeight = useEditorStore((s) => s.setItemHeight);
   const setDragging = useEditorStore((s) => s.setDragging);
+  const setHoveredHandle = useEditorStore((s) => s.setHoveredHandle);
   const raycaster = useMemo(() => new Raycaster(), []);
   const drag = useRef<{
     plane: Plane;
@@ -661,6 +694,8 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
     drag.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
     setDragging(false);
+    // Pointer capture can suppress the native "out" this element would otherwise get on release.
+    if (useEditorStore.getState().hoveredHandle === 'height') setHoveredHandle(null);
   };
 
   return (
@@ -718,6 +753,14 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
       }}
       onPointerUp={finish}
       onPointerCancel={finish}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setHoveredHandle('height');
+      }}
+      onPointerOut={(e) => {
+        e.stopPropagation();
+        if (useEditorStore.getState().hoveredHandle === 'height') setHoveredHandle(null);
+      }}
     >
       <cylinderGeometry args={[0.065, 0.065, 0.16, 12]} />
       {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
@@ -736,7 +779,22 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
   const select = useEditorStore((s) => s.select);
   const moveItem = useEditorStore((s) => s.moveItem);
   const setDragging = useEditorStore((s) => s.setDragging);
+  const setHoveredItem = useEditorStore((s) => s.setHoveredItem);
   const room = useEditorStore((s) => s.room);
+
+  // Frozen mid-drag (of this item, another item, or a handle) so the overlay does not jump around
+  // while the pointer is busy elsewhere; only the frontmost item under the pointer gets it, via the
+  // usual stopPropagation (a handle mounted over this same item stops its own event first).
+  const onPointerOver = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    if (!editable || useEditorStore.getState().dragging) return;
+    setHoveredItem(item.id);
+  };
+  const onPointerOut = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    if (!editable || useEditorStore.getState().dragging) return;
+    if (useEditorStore.getState().hoveredItemId === item.id) setHoveredItem(null);
+  };
   const dragState = useRef<{
     plane: Plane;
     offset: Vector3;
@@ -894,6 +952,8 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onPointerOver={onPointerOver}
+      onPointerOut={onPointerOut}
     >
       {children}
     </group>

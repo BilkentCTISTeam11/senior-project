@@ -12,6 +12,7 @@ import { useEditorStore } from '../editor.store';
 export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
   const setDragging = useEditorStore((s) => s.setDragging);
+  const setHoveredHandle = useEditorStore((s) => s.setHoveredHandle);
   const bounds = useMemo(() => roomBounds(room), [room]);
   const exterior = useMemo(() => resolveExterior(scene.lighting), [scene.lighting]);
   const [hovered, setHovered] = useState(false);
@@ -65,7 +66,11 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
     (event.target as Element).releasePointerCapture?.(event.pointerId);
     drag.current = null;
     setHandleDragging(false);
+    // Pre-existing gap: this never balanced the setDragging(true) below, so the camera stayed
+    // unable to orbit (and the cursor stuck at "grabbing") until an unrelated item drag reset it.
+    setDragging(false);
     setHovered(false);
+    setHoveredHandle(null);
   };
 
   return (
@@ -126,8 +131,13 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
           onPointerOver={(event) => {
             event.stopPropagation();
             setHovered(true);
+            setHoveredHandle('sun');
           }}
-          onPointerOut={() => !drag.current && setHovered(false)}
+          onPointerOut={() => {
+            if (drag.current) return;
+            setHovered(false);
+            if (useEditorStore.getState().hoveredHandle === 'sun') setHoveredHandle(null);
+          }}
         >
           <sphereGeometry args={[hovered || dragging ? size * 1.3 : size, 20, 16]} />
           <meshBasicMaterial color="#fbbf24" depthTest={false} />

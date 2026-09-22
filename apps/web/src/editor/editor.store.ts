@@ -54,6 +54,13 @@ interface EditorState {
   scene: SceneDocument | null;
   products: Record<string, EditorProduct>;
   selectedId: string | null;
+  /** Product the pointer is currently over (editable 3D modes only); drives the hover outline and
+   * spacing badge, and the "move" cursor. */
+  hoveredItemId: string | null;
+  /** Non-item interactive handle the pointer is over, for its own idle cursor. */
+  hoveredHandle: 'height' | 'sun' | null;
+  /** OrbitControls is actively being dragged (mouse down + moving), not merely enabled. */
+  orbiting: boolean;
   cameraMode: CameraMode;
   elevationWall: number;
   /** Camera mode restored when the first-person walkthrough ends. */
@@ -90,6 +97,9 @@ interface EditorState {
   }) => void;
   addProducts: (products: EditorProduct[]) => void;
   select: (id: string | null) => void;
+  setHoveredItem: (id: string | null) => void;
+  setHoveredHandle: (handle: 'height' | 'sun' | null) => void;
+  setOrbiting: (orbiting: boolean) => void;
   setCameraMode: (mode: CameraMode) => void;
   setElevationWall: (wall: number) => void;
   enterWalkthrough: () => void;
@@ -194,6 +204,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   scene: null,
   products: {},
   selectedId: null,
+  hoveredItemId: null,
+  hoveredHandle: null,
+  orbiting: false,
   cameraMode: 'ORBIT',
   elevationWall: 0,
   walkthroughReturn: 'ORBIT',
@@ -223,6 +236,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       scene,
       products: map,
       selectedId: null,
+      hoveredItemId: null,
+      hoveredHandle: null,
+      orbiting: false,
       elevationWall: 0,
       dragging: false,
       dragStartScene: null,
@@ -242,6 +258,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       },
     })),
   select: (id) => set({ selectedId: id }),
+  setHoveredItem: (id) => set({ hoveredItemId: id }),
+  setHoveredHandle: (handle) => set({ hoveredHandle: handle }),
+  setOrbiting: (orbiting) => set({ orbiting }),
   // FR-DSN-17: selection and scene untouched. Entering the plan starts at its default zoom.
   setCameraMode: (mode) =>
     set(mode === 'FLOOR_PLAN' ? { cameraMode: mode, ...planZoomState(1) } : { cameraMode: mode }),
@@ -443,6 +462,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       };
     });
     if (get().selectedId === id) set({ selectedId: null });
+    if (get().hoveredItemId === id) set({ hoveredItemId: null });
   },
   setVariant: (id, variantId) =>
     get().commit((s) => ({

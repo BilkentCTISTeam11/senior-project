@@ -274,7 +274,7 @@ test.describe('3D design editor', () => {
     await expect(page.getByTestId('running-total')).toHaveText(totalBefore!);
     await expect(saveButton).toBeDisabled();
 
-    // The measurements choice is a per-viewer preference: still on, and 3D shows the product badges.
+    // The measurements choice is a per-viewer preference: still on after the reload.
     await customize.click();
     await page.getByRole('menuitem', { name: 'Ölçüleri göster' }).click();
     for (const name of ['Oda ölçüleri', 'Ürün boyutları', 'Ürün aralıkları'])
@@ -283,6 +283,12 @@ test.describe('3D design editor', () => {
         'true',
       );
     await page.keyboard.press('Escape');
+
+    // "Ürün boyutları" only draws a badge for the selected item, and the reload left nothing
+    // selected — add one more product (auto-selected) to bring the badge back and check it shows.
+    await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    await page.getByRole('dialog').locator('button').filter({ hasText: /cm/ }).first().click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByTestId('item-measurement').first()).toBeVisible({ timeout: 20_000 });
     const saved = await page.request.get(`/api/v1/designs/${designId}`, {
       headers: auth,

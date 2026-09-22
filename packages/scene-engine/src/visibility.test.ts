@@ -4,6 +4,7 @@ import { wallsOf } from './polygon';
 import {
   HIDE_BELOW,
   nextWallVisibility,
+  roomMeasureAlpha,
   SHOW_ABOVE,
   surfaceVisible,
   wallSideDistance,
@@ -103,5 +104,47 @@ describe('wall visibility', () => {
     expect(surfaceVisible(3.5, 2.7, 'below', true)).toBe(false);
     expect(surfaceVisible(2.68, 2.7, 'below', false)).toBe(false);
     expect(surfaceVisible(2.72, 2.7, 'below', true)).toBe(true);
+  });
+});
+
+describe('roomMeasureAlpha', () => {
+  const room = { floorPolygon: rectangle, ceilingHeight: 2.7 };
+  const outside: [number, number] = [-1, 2]; // clear of the 0..6 × 0..4 rectangle
+  const inside: [number, number] = [3, 2];
+
+  it('fades the wall-length badges in linearly between 40% and 90% of ceiling height', () => {
+    expect(roomMeasureAlpha({ x: 3, y: 0.27, z: 2 }, room, false).wallLabels).toBe(0); // 10%
+    expect(roomMeasureAlpha({ x: 3, y: 1.08, z: 2 }, room, false).wallLabels).toBe(0); // 40%
+    expect(roomMeasureAlpha({ x: 3, y: 1.755, z: 2 }, room, false).wallLabels).toBeCloseTo(0.5); // 65%
+    expect(roomMeasureAlpha({ x: 3, y: 2.43, z: 2 }, room, false).wallLabels).toBe(1); // 90%
+    expect(roomMeasureAlpha({ x: 3, y: 4.05, z: 2 }, room, false).wallLabels).toBe(1); // 150%
+  });
+
+  it('offers the ceiling-height badge only from roughly eye level, outside the room', () => {
+    const eyeLevelY = 1.215; // 45% of 2.7 m
+    expect(
+      roomMeasureAlpha({ x: outside[0], y: eyeLevelY, z: outside[1] }, room, false).ceilingLabel,
+    ).toBe(true);
+    expect(
+      roomMeasureAlpha({ x: inside[0], y: eyeLevelY, z: inside[1] }, room, false).ceilingLabel,
+    ).toBe(false); // same height, still inside the room
+    expect(
+      roomMeasureAlpha({ x: outside[0], y: 0.135, z: outside[1] }, room, false).ceilingLabel,
+    ).toBe(false); // 5%: peeking up from near the floor
+    expect(
+      roomMeasureAlpha({ x: outside[0], y: 2.295, z: outside[1] }, room, false).ceilingLabel,
+    ).toBe(false); // 85%: nearly top-down
+  });
+
+  it('retains the previous ceiling-label state inside the hysteresis band around each threshold', () => {
+    const lowerBoundaryY = 0.405; // 15% of 2.7 m, the eye-level band's lower edge
+    expect(
+      roomMeasureAlpha({ x: outside[0], y: lowerBoundaryY, z: outside[1] }, room, true)
+        .ceilingLabel,
+    ).toBe(true);
+    expect(
+      roomMeasureAlpha({ x: outside[0], y: lowerBoundaryY, z: outside[1] }, room, false)
+        .ceilingLabel,
+    ).toBe(false);
   });
 });

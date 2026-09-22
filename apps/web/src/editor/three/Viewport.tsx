@@ -2,8 +2,9 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MathUtils } from 'three';
 import { SCENE_BACKGROUND } from '@keyif/scene-engine';
-import { useEditorStore } from '../editor.store';
+import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
+import { cursorFor } from './cursors';
 import { RoomMeasurements } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
@@ -38,6 +39,7 @@ function SceneContents() {
   return (
     <>
       <color attach="background" args={[SCENE_BACKGROUND]} />
+      <CursorController editable={editable} mode={mode} />
       <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={room} />
@@ -49,7 +51,9 @@ function SceneContents() {
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
         )}
-      {showRoomMeasurements && mode !== 'WALKTHROUGH' && <RoomMeasurements room={room} />}
+      {showRoomMeasurements && mode !== 'WALKTHROUGH' && (
+        <RoomMeasurements room={room} mode={mode} />
+      )}
       {scene.items.map((item) => {
         const product = products[item.productId];
         if (!product) return null;
@@ -70,6 +74,36 @@ function SceneContents() {
       })}
     </>
   );
+}
+
+/**
+ * The one thing that touches the canvas's CSS cursor (see cursorFor's own docs for the priority
+ * order). Runs as a plain effect, not per frame: none of its inputs change more than a few times a
+ * second, so there is nothing to gain from checking on every render.
+ */
+function CursorController({ editable, mode }: { editable: boolean; mode: CameraMode }) {
+  const { gl } = useThree();
+  // The renderer is a hook return value the linter treats as read-only; go through a ref to reach
+  // its DOM element (same trick CameraRig uses for the camera).
+  const mutableGl = useRef(gl);
+  useEffect(() => {
+    mutableGl.current = gl;
+  }, [gl]);
+  const dragging = useEditorStore((s) => s.dragging);
+  const orbiting = useEditorStore((s) => s.orbiting);
+  const hoveredItem = useEditorStore((s) => s.hoveredItemId !== null);
+  const hoveredHandle = useEditorStore((s) => s.hoveredHandle);
+  useEffect(() => {
+    mutableGl.current.domElement.style.cursor = cursorFor({
+      editable,
+      dragging,
+      orbiting,
+      hoveredItem,
+      hoveredHandle,
+      mode,
+    });
+  }, [editable, dragging, orbiting, hoveredItem, hoveredHandle, mode]);
+  return null;
 }
 
 export function Viewport() {

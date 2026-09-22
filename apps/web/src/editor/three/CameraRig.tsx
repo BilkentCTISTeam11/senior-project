@@ -47,6 +47,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const scene = useEditorStore((s) => s.scene);
   const elevationWall = useEditorStore((s) => s.elevationWall);
   const dragging = useEditorStore((s) => s.dragging);
+  const setOrbiting = useEditorStore((s) => s.setOrbiting);
 
   const bounds = useMemo(() => {
     const xs = room.floorPolygon.map((p) => p[0]);
@@ -339,6 +340,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       maxZoom={ORTHO_ZOOM.max}
       minPolarAngle={polarLimits.minPolar}
       maxPolarAngle={polarLimits.maxPolar}
+      // The cursor: a hold-drag on the view (rotate or pan) reads as "grabbing" while it lasts.
+      onStart={() => setOrbiting(true)}
+      onEnd={() => setOrbiting(false)}
       // Keep the pan target inside the room so the user can never lose it (FR-DSN-22).
       onChange={() => {
         const c = controls.current;

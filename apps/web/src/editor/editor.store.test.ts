@@ -687,3 +687,37 @@ describe('ceiling material', () => {
     expect(next.items).toEqual(scene.items);
   });
 });
+
+describe('hover state', () => {
+  it('sets and clears the hovered item independently of selection', () => {
+    useEditorStore.setState({ scene, room, products: {}, selectedId: null, hoveredItemId: null });
+    useEditorStore.getState().setHoveredItem('floor');
+    expect(useEditorStore.getState().hoveredItemId).toBe('floor');
+    expect(useEditorStore.getState().selectedId).toBeNull();
+    useEditorStore.getState().setHoveredItem(null);
+    expect(useEditorStore.getState().hoveredItemId).toBeNull();
+  });
+
+  it('clears the hovered item once it is removed from the scene', () => {
+    useEditorStore.setState({
+      scene,
+      room,
+      products: { 'floor-product': floorProduct, 'wall-product': wallProduct },
+      selectedId: null,
+      hoveredItemId: 'floor',
+      past: [],
+      future: [],
+    });
+    useEditorStore.getState().removeItem('floor');
+    expect(useEditorStore.getState().hoveredItemId).toBeNull();
+  });
+
+  it('tracks the hovered non-item handle and camera-orbit state independently', () => {
+    useEditorStore.setState({ hoveredHandle: null, orbiting: false });
+    useEditorStore.getState().setHoveredHandle('height');
+    expect(useEditorStore.getState().hoveredHandle).toBe('height');
+    useEditorStore.getState().setOrbiting(true);
+    expect(useEditorStore.getState().orbiting).toBe(true);
+    expect(useEditorStore.getState().hoveredHandle).toBe('height'); // unrelated to orbiting
+  });
+});
