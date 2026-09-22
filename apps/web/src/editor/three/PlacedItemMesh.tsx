@@ -134,7 +134,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
     <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
       <div
         ref={toolbar}
-        className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-full border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
+        className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
         style={{
           left: position.x,
           top: position.y,
@@ -149,7 +149,10 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           type="button"
           aria-label={t('editor.dragToolbar')}
           title={t('editor.dragToolbar')}
-          className="flex size-8 touch-none cursor-grab items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 active:cursor-grabbing"
+          // Not styled as a button (Figma/TradingView toolbar): no rounded hover fill, just the grab
+          // cursor and a subtle colour shift; the touch target stays 32×32 (size-8), the visible glyph
+          // is smaller. The right border doubles as the separator from the first real button.
+          className="flex size-8 shrink-0 touch-none cursor-grab items-center justify-center border-r border-ink-200 text-ink-500 hover:text-ink-700 active:cursor-grabbing"
           onPointerDown={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -185,7 +188,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             dragStart.current = null;
           }}
         >
-          <GripVertical className="size-4" />
+          <GripVertical className="size-3.5" />
         </button>
         {item.anchor !== 'WALL' && (
           <>
@@ -286,7 +289,7 @@ function RotationAngleInput({ item }: { item: PlacedItem }) {
   };
 
   return (
-    <div className="flex h-8 items-center rounded-full border border-ink-200 px-2 text-ink-700">
+    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
       <input
         ref={input}
         type="number"
@@ -351,7 +354,7 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
   };
 
   return (
-    <div className="flex h-8 items-center rounded-full border border-ink-200 px-2 text-ink-700">
+    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
       <input
         ref={input}
         type="number"
@@ -423,8 +426,8 @@ function ToolbarButton({
       onClick={onClick}
       className={
         danger
-          ? 'flex size-8 items-center justify-center rounded-full text-danger-600 hover:bg-danger-50'
-          : 'flex size-8 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100'
+          ? 'flex size-8 items-center justify-center rounded-md text-danger-600 hover:bg-danger-50'
+          : 'flex size-8 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100'
       }
     >
       {children}
