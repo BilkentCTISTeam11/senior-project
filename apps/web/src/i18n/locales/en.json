@@ -843,7 +843,7 @@
       "CHAIR_UNDER_TABLE": "The chair is pushed too far under the table.",
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
       "WALL_PENETRATION": "This item goes through the wall.",
-      "WALL_OPENING_OVERLAP": "This wall item overlaps a door or window opening.",
+      "OPENING_FRAME_COLLISION": "This item collides with a door or window frame.",
       "UNKNOWN_PRODUCT": "This product is no longer available."
     }
   },

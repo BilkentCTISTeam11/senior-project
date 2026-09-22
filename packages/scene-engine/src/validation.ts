@@ -12,14 +12,17 @@ import {
 import {
   clearanceToWalls,
   convexPolygonsOverlap,
+  distancePointToSegment,
   doorSwingPolygon,
   footprintCorners,
   footprintInsidePolygon,
+  openingFrameFootprint,
   polygonDistance,
   placedItemRotationY,
+  OPENING_FRAME_DEPTH,
   type Footprint,
 } from './geometry';
-import { ensureCounterClockwise, pointInPolygon, wallsOf } from './polygon';
+import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { walkwayClearance } from './walkway';
 
@@ -71,7 +74,7 @@ export type IssueCode =
   | 'ITEM_OVERLAP'
   | 'CAPTURED_OVERLAP'
   | 'WALL_PENETRATION'
-  | 'WALL_OPENING_OVERLAP'
+  | 'OPENING_FRAME_COLLISION'
   | 'UNKNOWN_PRODUCT';
 
 export interface PlacementIssue {
@@ -113,6 +116,11 @@ const DEFAULTS: Required<ValidationOptions> = {
   wallTolerance: 0.05,
   skipWalkway: false,
 };
+
+/** How close (beyond the frame's own depth) an item must be to an opening's wall to even be
+ *  tested against its frame footprint — a cheap pre-filter, not the collision test itself. Wide
+ *  enough to catch a corner item that is anchored to the *next* wall but physically spills over. */
+const OPENING_PROXIMITY_MARGIN = 0.15;
 
 function footprintOf(
   item: SceneDocument['items'][number],
@@ -193,6 +201,20 @@ export function validateScene(
     .filter((o) => o.type === 'DOOR')
     .map((o) => ({ id: o.id, poly: doorFrontPolygon(polygon, o, opt.walkwayWidth) }))
     .filter((d): d is { id: string; poly: Vec2[] } => d.poly !== null);
+
+  // Every door/window frame's world-space footprint, for OPENING_FRAME_COLLISION below — any
+  // anchor type (floor, wall, surface or ceiling) can physically collide with the frame's 6 cm
+  // protrusion into the room, not just wall-mounted items.
+  interface OpeningFrame {
+    wall: WallSegment;
+    frame: ReturnType<typeof openingFrameFootprint>;
+  }
+  const openingFrames = room.openings
+    .map((o): OpeningFrame | null => {
+      const wall = walls[o.wallIndex];
+      return wall ? { wall, frame: openingFrameFootprint(wall, o) } : null;
+    })
+    .filter((f): f is OpeningFrame => f !== null);
 
   for (const p of placed) {
     // Anchor surface (FR-DSN-04): the stored anchor must match the product's anchor type; SURFACE needs a host.
@@ -287,27 +309,29 @@ export function validateScene(
             message: 'This item goes through the wall.',
           });
         }
-        const alongWall =
-          (p.fp.cx - wall.start[0]) * wall.dir[0] + (p.fp.cz - wall.start[1]) * wall.dir[1];
-        for (const opening of room.openings) {
-          if (opening.wallIndex !== p.item.wallIndex) continue;
-          const horizontalOverlap =
-            alongWall + p.dims.width / 2 > opening.offset + 1e-6 &&
-            opening.offset + opening.width > alongWall - p.dims.width / 2 + 1e-6;
-          const verticalOverlap =
-            p.item.position.y + p.dims.height > opening.sillHeight + 1e-6 &&
-            opening.sillHeight + opening.height > p.item.position.y + 1e-6;
-          if (horizontalOverlap && verticalOverlap) {
-            issues.push({
-              code: 'WALL_OPENING_OVERLAP',
-              severity: 'WARNING',
-              itemIds: [p.id],
-              message: 'This wall item overlaps a door or window opening.',
-            });
-            break;
-          }
-        }
       }
+    }
+
+    // Opening frame collision (BLOCK) — any anchor type: a door/window frame protrudes
+    // OPENING_FRAME_DEPTH into the room, and nothing may occupy that space, floor-standing
+    // furniture included. The proximity filter skips items nowhere near the wall before paying
+    // for the (still cheap) polygon overlap test.
+    for (const oframe of openingFrames) {
+      const distToWall = Math.min(
+        ...p.corners.map((c) => distancePointToSegment(c, oframe.wall.start, oframe.wall.end)),
+      );
+      if (distToWall > OPENING_FRAME_DEPTH + OPENING_PROXIMITY_MARGIN) continue;
+      const itemVMin = p.item.position.y;
+      const itemVMax = p.item.position.y + p.dims.height;
+      if (itemVMax <= oframe.frame.vMin + 1e-6 || oframe.frame.vMax <= itemVMin + 1e-6) continue;
+      if (!convexPolygonsOverlap(p.corners, oframe.frame.corners)) continue;
+      issues.push({
+        code: 'OPENING_FRAME_COLLISION',
+        severity: 'BLOCK',
+        itemIds: [p.id],
+        message: 'This item collides with a door or window frame.',
+      });
+      break;
     }
 
     // Door swing (BLOCK) — solid floor items only; a rug under the arc and wall/ceiling items above it are fine.

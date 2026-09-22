@@ -2,8 +2,8 @@
  * Floor-plane geometry helpers. Everything is in metres on the XZ plane (CON-07);
  * `y` is height. Footprints are oriented rectangles (OBB) — good enough for furniture.
  */
-import { type PlacedItem, type Vec2 } from '@keyif/scene-schema';
-import { pointInPolygon, segmentsIntersect, wallsOf } from './polygon';
+import { type PlacedItem, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import { pointInPolygon, segmentsIntersect, wallsOf, type WallSegment } from './polygon';
 
 export interface Footprint {
   /** Centre on the floor plane. */
@@ -199,6 +199,41 @@ export function doorSwingPolygon(
     pts.push([hinge[0] + dx * opening.width, hinge[1] + dz * opening.width]);
   }
   return pts;
+}
+
+/** Protrusion of a door/window frame into the room from the wall plane (metres); mirrors
+ *  `OpeningMesh`'s frame depth constant `D` in the 3D scene. */
+export const OPENING_FRAME_DEPTH = 0.06;
+
+/**
+ * World-space footprint of a door/window frame: the opening's full width along the wall,
+ * protruding `frameDepth` into the room from the wall plane. v1 simplification — the whole
+ * frame (glass included) as one rectangle, not just the jamb strip; see the opening-frame-
+ * collision task for the rationale.
+ */
+export function openingFrameFootprint(
+  wall: WallSegment,
+  opening: Pick<RoomOpening, 'offset' | 'width' | 'sillHeight' | 'height'>,
+  frameDepth = OPENING_FRAME_DEPTH,
+): { corners: Vec2[]; vMin: number; vMax: number } {
+  const p1: Vec2 = [
+    wall.start[0] + wall.dir[0] * opening.offset,
+    wall.start[1] + wall.dir[1] * opening.offset,
+  ];
+  const p2: Vec2 = [p1[0] + wall.dir[0] * opening.width, p1[1] + wall.dir[1] * opening.width];
+  const p3: Vec2 = [
+    p2[0] + wall.inwardNormal[0] * frameDepth,
+    p2[1] + wall.inwardNormal[1] * frameDepth,
+  ];
+  const p4: Vec2 = [
+    p1[0] + wall.inwardNormal[0] * frameDepth,
+    p1[1] + wall.inwardNormal[1] * frameDepth,
+  ];
+  return {
+    corners: [p1, p2, p3, p4],
+    vMin: opening.sillHeight,
+    vMax: opening.sillHeight + opening.height,
+  };
 }
 
 /** Convenience: does any polygon edge intersect the segment? */

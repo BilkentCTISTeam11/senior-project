@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { summarizeCost } from './cost';
 import { extrudeRoom, triangulate } from './extrude';
-import { doorSwingPolygon, footprintCorners } from './geometry';
+import {
+  doorSwingPolygon,
+  footprintCorners,
+  openingFrameFootprint,
+  OPENING_FRAME_DEPTH,
+} from './geometry';
+import { wallsOf } from './polygon';
 import { type ProductDims, validateScene } from './validation';
 
 const room: RoomDocument = {
@@ -124,6 +130,30 @@ describe('geometry', () => {
       expect(p[1]).toBeGreaterThanOrEqual(-1e-9);
       expect(Math.hypot(p[0] - 0.5, p[1])).toBeCloseTo(0.9, 6);
     }
+  });
+
+  it('builds an opening frame footprint that protrudes inward, on any wall angle', () => {
+    const walls = wallsOf(room.floorPolygon);
+    // Window on wall 2 (z = 3, running toward −x): protrudes toward −z.
+    const win = openingFrameFootprint(walls[2]!, room.openings[1]!);
+    const xs = win.corners.map((c) => c[0]);
+    const zs = win.corners.map((c) => c[1]);
+    expect(Math.min(...xs)).toBeCloseTo(2.6);
+    expect(Math.max(...xs)).toBeCloseTo(3.8);
+    expect(Math.min(...zs)).toBeCloseTo(3 - OPENING_FRAME_DEPTH);
+    expect(Math.max(...zs)).toBeCloseTo(3);
+    expect(win.vMin).toBe(0.9);
+    expect(win.vMax).toBeCloseTo(2.1);
+
+    // A perpendicular wall (wall 1, x = 4, running +z): protrudes toward −x instead.
+    const door = { offset: 0.5, width: 0.9, sillHeight: 0, height: 2.1 };
+    const onWall1 = openingFrameFootprint(walls[1]!, door);
+    const zs1 = onWall1.corners.map((c) => c[1]);
+    const xs1 = onWall1.corners.map((c) => c[0]);
+    expect(Math.min(...zs1)).toBeCloseTo(0.5);
+    expect(Math.max(...zs1)).toBeCloseTo(1.4);
+    expect(Math.min(...xs1)).toBeCloseTo(4 - OPENING_FRAME_DEPTH);
+    expect(Math.max(...xs1)).toBeCloseTo(4);
   });
 
   it('triangulates a concave L-shape without dropping area', () => {
@@ -347,8 +377,8 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(onBounds.issues.map((issue) => issue.code)).not.toContain('VERTICAL_BOUNDARY');
   });
 
-  it('warns only when a wall item overlaps an opening in both width and height', () => {
-    // Wall 2 runs from x=4 toward x=0; the window spans x=3.8..2.6 and y=0.9..2.1.
+  it('blocks a wall item only when it overlaps the opening frame in both width and height', () => {
+    // Wall 2 runs from x=4 toward x=0; the window frame spans x=3.8..2.6, z=2.94..3, y=0.9..2.1.
     const wallItem = item('wall', 'sconce', 3.2, 2.95, {
       wallIndex: 2,
       position: { x: 3.2, y: 1.2, z: 2.95 },
@@ -356,16 +386,67 @@ describe('placement validation (FR-DSN-26)', () => {
     const validate = (placed: typeof wallItem) =>
       validateScene(room, scene([placed]), products, { skipWalkway: true });
     expect(validate(wallItem).issues).toContainEqual(
-      expect.objectContaining({ code: 'WALL_OPENING_OVERLAP', severity: 'WARNING' }),
+      expect.objectContaining({ code: 'OPENING_FRAME_COLLISION', severity: 'BLOCK' }),
     );
+    // Above the frame (y 2.2..2.5): no vertical overlap.
     expect(
       validate({ ...wallItem, position: { ...wallItem.position, y: 2.2 } }).issues.map(
         (i) => i.code,
       ),
-    ).not.toContain('WALL_OPENING_OVERLAP');
+    ).not.toContain('OPENING_FRAME_COLLISION');
+    // Same wall, far along it (x 1.9..2.1): no horizontal overlap.
     expect(
       validate({ ...wallItem, position: { ...wallItem.position, x: 2 } }).issues.map((i) => i.code),
-    ).not.toContain('WALL_OPENING_OVERLAP');
+    ).not.toContain('OPENING_FRAME_COLLISION');
+  });
+
+  describe('OPENING_FRAME_COLLISION (any anchor type)', () => {
+    const collisionProducts = new Map(products);
+    collisionProducts.set('shelf', {
+      productId: 'shelf',
+      width: 0.8,
+      depth: 0.35,
+      height: 1.8,
+      anchorType: 'FLOOR',
+    });
+    collisionProducts.set('lowbox', {
+      productId: 'lowbox',
+      width: 0.6,
+      depth: 0.3,
+      height: 0.5,
+      anchorType: 'FLOOR',
+    });
+    const validate = (placed: SceneDocument['items'][number]) =>
+      validateScene(room, scene([placed]), collisionProducts, { skipWalkway: true });
+
+    it('blocks a tall floor item pushed in front of the window', () => {
+      const r = validate(item('shelf', 'shelf', 3.2, 2.8));
+      expect(r.issues).toContainEqual(
+        expect.objectContaining({
+          code: 'OPENING_FRAME_COLLISION',
+          severity: 'BLOCK',
+          itemIds: ['shelf'],
+        }),
+      );
+      expect(r.ok).toBe(false);
+    });
+
+    it('does not flag a low item passing under the window sill (0.9 m)', () => {
+      const r = validate(item('lowbox', 'lowbox', 3.2, 2.8));
+      expect(r.issues.map((i) => i.code)).not.toContain('OPENING_FRAME_COLLISION');
+    });
+
+    it('does not flag an item on the same wall but far from the opening', () => {
+      const r = validate(item('shelf', 'shelf', 0.5, 2.8));
+      expect(r.issues.map((i) => i.code)).not.toContain('OPENING_FRAME_COLLISION');
+    });
+
+    it('blocks a floor item pushed against the door frame', () => {
+      const r = validate(item('chair', 'chair', 0.9, 0.3));
+      expect(r.issues).toContainEqual(
+        expect.objectContaining({ code: 'OPENING_FRAME_COLLISION', severity: 'BLOCK' }),
+      );
+    });
   });
 
   it('blocks an item crossing the step and checks headroom using the local floor level', () => {

@@ -843,7 +843,7 @@
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
-      "WALL_OPENING_OVERLAP": "Duvar eşyası kapı veya pencere açıklığıyla çakışıyor.",
+      "OPENING_FRAME_COLLISION": "Bu eşya bir kapı veya pencere çerçevesiyle çakışıyor.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
     }
   },
