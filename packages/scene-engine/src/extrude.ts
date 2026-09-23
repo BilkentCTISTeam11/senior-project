@@ -3,7 +3,7 @@
  * Output is renderer-agnostic (positions/normals/uvs/indices) so three.js, RealityKit or a
  * server-side check can consume it (NFR-MNT-01).
  */
-import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
+import { type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
@@ -32,6 +32,11 @@ export interface WallMesh extends MeshData {
    */
   startCap: MeshData;
   endCap: MeshData;
+  /**
+   * The jamb faces inside each of this wall's openings (the wall's own cut edge, from the inner
+   * face to the outer one) — empty when the wall has no openings.
+   */
+  reveals: MeshData;
 }
 
 /**
@@ -105,6 +110,71 @@ export function triangulate(poly: readonly Vec2[]): number[] {
   return out;
 }
 
+type V3 = [number, number, number];
+const subV3 = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const crossV3 = (a: V3, b: V3): V3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const dotV3 = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/**
+ * A planar quad a→b→c→d, wound so triangle (a,b,c) faces `normal` — the same "pick the winding
+ * that matches the declared normal" trick as `crossSection`/`wedge` below, generalised to any quad
+ * so wall faces can be built as several partial quads (around door/window cut-outs) instead of one.
+ */
+function facingQuad(
+  corners: readonly [V3, V3, V3, V3],
+  normal: V3,
+  uvs: readonly [Vec2, Vec2, Vec2, Vec2],
+): MeshData {
+  const positions = new Float32Array(12);
+  corners.forEach((c, i) => positions.set(c, i * 3));
+  const normals = new Float32Array(12);
+  for (let i = 0; i < 4; i++) normals.set(normal, i * 3);
+  const uvArray = new Float32Array(8);
+  uvs.forEach((uv, i) => uvArray.set(uv, i * 2));
+  const geometricNormal = crossV3(subV3(corners[1], corners[0]), subV3(corners[2], corners[0]));
+  const forward = dotV3(geometricNormal, normal) >= 0;
+  return {
+    positions,
+    normals,
+    uvs: uvArray,
+    indices: new Uint32Array(forward ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]),
+  };
+}
+
+/** Concatenates same-shaped mesh parts into one, offsetting each part's indices past the last. */
+function mergeMeshData(parts: readonly MeshData[]): MeshData {
+  const vertexCount = parts.reduce((sum, p) => sum + p.positions.length / 3, 0);
+  const indexCount = parts.reduce((sum, p) => sum + p.indices.length, 0);
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const uvs = new Float32Array(vertexCount * 2);
+  const indices = new Uint32Array(indexCount);
+  let vertexOffset = 0;
+  let indexOffset = 0;
+  for (const part of parts) {
+    positions.set(part.positions, vertexOffset * 3);
+    normals.set(part.normals, vertexOffset * 3);
+    uvs.set(part.uvs, vertexOffset * 2);
+    for (let i = 0; i < part.indices.length; i++) {
+      indices[indexOffset + i] = part.indices[i]! + vertexOffset;
+    }
+    vertexOffset += part.positions.length / 3;
+    indexOffset += part.indices.length;
+  }
+  return { positions, normals, uvs, indices };
+}
+
+const EMPTY_MESH: MeshData = {
+  positions: new Float32Array(0),
+  normals: new Float32Array(0),
+  uvs: new Float32Array(0),
+  indices: new Uint32Array(0),
+};
+
 function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
   const tris = triangulate(poly);
   const positions = new Float32Array(poly.length * 3);
@@ -125,12 +195,13 @@ function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
 }
 
 /**
- * Extrudes the room. The authored polygon is the inner face of a fixed-thickness wall body;
- * openings are not cut (they are drawn as overlays in the editor) which keeps the shell watertight.
+ * Extrudes the room. The authored polygon is the inner face of a fixed-thickness wall body, and
+ * each wall's inner/outer faces are cut open at its doors and windows (`room.openings`) — a real
+ * opening is a hole through the wall, not a solid panel with a door/window drawn in front of it.
  */
 export function extrudeRoom(
   room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight'> &
-    Partial<Pick<RoomDocument, 'raisedAreas'>>,
+    Partial<Pick<RoomDocument, 'raisedAreas' | 'openings'>>,
   wallThickness = WALL_THICKNESS,
 ): RoomGeometry {
   const poly = ensureCounterClockwise(room.floorPolygon);
@@ -154,42 +225,117 @@ export function extrudeRoom(
     convex[vertex]
       ? [inner[0] + outward[0] * wallThickness, inner[1] + outward[1] * wallThickness]
       : outerPolygon[vertex]!;
+  const openings: readonly RoomOpening[] = room.openings ?? [];
   const walls: WallMesh[] = wallList.map((w) => {
     const [sx, sz] = w.start;
     const [ex, ez] = w.end;
     const [nx, nz] = w.inwardNormal;
-    const positions = new Float32Array([sx, 0, sz, ex, 0, ez, ex, h, ez, sx, h, sz]);
-    const normals = new Float32Array([nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz]);
-    const uvs = new Float32Array([0, 0, w.length, 0, w.length, h, 0, h]);
-    // Inward-facing: viewed from inside the room the quad must wind CCW. (The outer quad below faces
-    // the other way, hence its opposite order; a wrong one flips the shading normal of the
-    // double-sided wall material, so lamps and the sun would light the wall from behind.)
-    const indices = new Uint32Array([0, 1, 2, 0, 2, 3]);
     const outerStart = outerEndAt(w.index, w.start, outwardOf(w));
     const outerEnd = outerEndAt((w.index + 1) % count, w.end, outwardOf(w));
     const outerLength = Math.hypot(outerEnd[0] - outerStart[0], outerEnd[1] - outerStart[1]);
     const [osx, osz] = outerStart;
     const [oex, oez] = outerEnd;
-    const outerNormal: Vec2 = [-nx, -nz];
-    const outer: MeshData = {
-      positions: new Float32Array([osx, 0, osz, oex, 0, oez, oex, h, oez, osx, h, osz]),
-      normals: new Float32Array([
-        outerNormal[0],
-        0,
-        outerNormal[1],
-        outerNormal[0],
-        0,
-        outerNormal[1],
-        outerNormal[0],
-        0,
-        outerNormal[1],
-        outerNormal[0],
-        0,
-        outerNormal[1],
-      ]),
-      uvs: new Float32Array([0, 0, outerLength, 0, outerLength, h, 0, h]),
-      indices: new Uint32Array([0, 2, 1, 0, 3, 2]),
+    const inwardNormal: V3 = [nx, 0, nz];
+    const outwardNormal: V3 = [-nx, 0, -nz];
+    const dir = w.dir;
+
+    // u runs along the wall from its start vertex, matching how an opening's own `offset` is
+    // measured; y is height. Both faces are parametrised the same way so a hole lines up between
+    // them, even though the outer face's own length can differ slightly at a mitred corner.
+    const pIn = (u: number, y: number): V3 => [sx + dir[0] * u, y, sz + dir[1] * u];
+    const pOut = (u: number, y: number): V3 => {
+      const t = w.length > 0 ? u / w.length : 0;
+      return [osx + (oex - osx) * t, y, osz + (oez - osz) * t];
     };
+    const innerQuad = (u0: number, u1: number, y0: number, y1: number): MeshData =>
+      facingQuad([pIn(u0, y0), pIn(u1, y0), pIn(u1, y1), pIn(u0, y1)], inwardNormal, [
+        [u0, y0],
+        [u1, y0],
+        [u1, y1],
+        [u0, y1],
+      ]);
+    const outerScale = w.length > 0 ? outerLength / w.length : 0;
+    const outerQuad = (u0: number, u1: number, y0: number, y1: number): MeshData =>
+      facingQuad([pOut(u0, y0), pOut(u1, y0), pOut(u1, y1), pOut(u0, y1)], outwardNormal, [
+        [u0 * outerScale, y0],
+        [u1 * outerScale, y0],
+        [u1 * outerScale, y1],
+        [u0 * outerScale, y1],
+      ]);
+    // Jamb faces inside an opening, from the inner edge to the outer one, in the wall's own
+    // material: a real opening has the thickness of the wall, it is not a paper cut-out.
+    const sideReveal = (u: number, y0: number, y1: number, normal: V3): MeshData =>
+      facingQuad([pIn(u, y0), pOut(u, y0), pOut(u, y1), pIn(u, y1)], normal, [
+        [0, y0],
+        [wallThickness, y0],
+        [wallThickness, y1],
+        [0, y1],
+      ]);
+    const levelReveal = (u0: number, u1: number, y: number, normal: V3): MeshData =>
+      facingQuad([pIn(u0, y), pIn(u1, y), pOut(u1, y), pOut(u0, y)], normal, [
+        [u0, 0],
+        [u1, 0],
+        [u1, wallThickness],
+        [u0, wallThickness],
+      ]);
+
+    const wallOpenings = openings
+      .filter((o) => o.wallIndex === w.index)
+      .slice()
+      .sort((a, b) => a.offset - b.offset);
+    const innerParts: MeshData[] = [];
+    const outerParts: MeshData[] = [];
+    const revealParts: MeshData[] = [];
+    let cursor = 0;
+    for (const o of wallOpenings) {
+      const u0 = Math.max(cursor, Math.min(w.length, o.offset));
+      const u1 = Math.max(u0, Math.min(w.length, o.offset + o.width));
+      if (u1 <= u0) continue; // degenerate/out-of-range; the app validates fit before it gets here
+      const y0 = Math.max(0, Math.min(h, o.sillHeight));
+      const y1 = Math.max(y0, Math.min(h, o.sillHeight + o.height));
+      if (u0 > cursor + 1e-6) {
+        innerParts.push(innerQuad(cursor, u0, 0, h));
+        outerParts.push(outerQuad(cursor, u0, 0, h));
+      }
+      if (y1 > y0) {
+        if (y0 > 1e-6) {
+          innerParts.push(innerQuad(u0, u1, 0, y0));
+          outerParts.push(outerQuad(u0, u1, 0, y0));
+          revealParts.push(levelReveal(u0, u1, y0, [0, 1, 0]));
+        }
+        if (y1 < h - 1e-6) {
+          innerParts.push(innerQuad(u0, u1, y1, h));
+          outerParts.push(outerQuad(u0, u1, y1, h));
+          revealParts.push(levelReveal(u0, u1, y1, [0, -1, 0]));
+        }
+        revealParts.push(
+          sideReveal(u0, y0, y1, [dir[0], 0, dir[1]]),
+          sideReveal(u1, y0, y1, [-dir[0], 0, -dir[1]]),
+        );
+      } else {
+        // Zero-height opening (sillHeight === offset+height, an invalid/degenerate document):
+        // leave the wall solid there rather than cut nothing-into-nothing.
+        innerParts.push(innerQuad(u0, u1, 0, h));
+        outerParts.push(outerQuad(u0, u1, 0, h));
+      }
+      cursor = u1;
+    }
+    if (cursor < w.length - 1e-6) {
+      innerParts.push(innerQuad(cursor, w.length, 0, h));
+      outerParts.push(outerQuad(cursor, w.length, 0, h));
+    }
+    const noOpenings = wallOpenings.length === 0;
+    const { positions, normals, uvs, indices } = noOpenings
+      ? innerQuad(0, w.length, 0, h)
+      : innerParts.length
+        ? mergeMeshData(innerParts)
+        : EMPTY_MESH;
+    const outer = noOpenings
+      ? outerQuad(0, w.length, 0, h)
+      : outerParts.length
+        ? mergeMeshData(outerParts)
+        : EMPTY_MESH;
+    const reveals = revealParts.length ? mergeMeshData(revealParts) : EMPTY_MESH;
     const cap: MeshData = {
       positions: new Float32Array([sx, h, sz, ex, h, ez, oex, h, oez, osx, h, osz]),
       normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
@@ -209,6 +355,7 @@ export function extrudeRoom(
       cap,
       startCap,
       endCap,
+      reveals,
     };
   });
   const corners: CornerMesh[] = [];

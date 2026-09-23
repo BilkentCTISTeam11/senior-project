@@ -226,6 +226,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         cap: toGeometry(w.cap),
         startCap: toGeometry(w.startCap),
         endCap: toGeometry(w.endCap),
+        reveals: toGeometry(w.reveals),
       })),
     [geometry],
   );
@@ -245,12 +246,13 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorGeo.dispose();
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
-      wallGeos.forEach(({ inner, outer, cap, startCap, endCap }) => {
+      wallGeos.forEach(({ inner, outer, cap, startCap, endCap, reveals }) => {
         inner.dispose();
         outer.dispose();
         cap.dispose();
         startCap.dispose();
         endCap.dispose();
+        reveals.dispose();
       });
       cornerGeos.forEach(({ prev, next }) => {
         prev.dispose();
@@ -428,10 +430,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           ))}
         </group>
       ))}
-      {wallGeos.map(({ index, inner, outer, cap, startCap, endCap }) => {
+      {wallGeos.map(({ index, inner, outer, cap, startCap, endCap, reveals }) => {
         const key = wallKeyOf(index);
         const wall = walls[index];
-        // The rest of the wall body — outer face, top, both ends — is one solid colour: the wall's own.
+        // The rest of the wall body — outer face, top, both ends, opening reveals — is one solid
+        // colour: the wall's own.
         const bodyColor = materialByKey(key).color;
         return (
           <group
@@ -449,9 +452,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               never as a hollow box whose inside (the back of the outer face, the underside of the
               top) shows through. The two end faces sit on the mitre plane shared with the
               neighbouring wall — hidden inside it — and become the solid end of the wall when the
-              neighbour fades away.
+              neighbour fades away. Door/window openings are cut through both faces (extrudeRoom),
+              so what shows through them is whatever is really behind the wall, not more wall; the
+              reveals are the wall's own cut edge inside each opening.
             */}
-            {[outer, cap, startCap, endCap].map((geo, part) => (
+            {[outer, cap, startCap, endCap, reveals].map((geo, part) => (
               <mesh key={part} geometry={geo} receiveShadow>
                 <meshStandardMaterial
                   color={bodyColor}

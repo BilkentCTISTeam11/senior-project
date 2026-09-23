@@ -1,8 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
+import { type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import { extrudeRoom, WALL_THICKNESS } from './extrude';
 import { offsetPolygon } from './offset';
 import { polygonArea, wallsOf } from './polygon';
+
+/** Sum of a mesh's triangle areas in 3D — used to check a wall face's cut-out size, not just its winding. */
+function meshArea(mesh: { positions: Float32Array; indices: Uint32Array }): number {
+  const p = (i: number): [number, number, number] => [
+    mesh.positions[i * 3]!,
+    mesh.positions[i * 3 + 1]!,
+    mesh.positions[i * 3 + 2]!,
+  ];
+  let area = 0;
+  for (let t = 0; t < mesh.indices.length; t += 3) {
+    const [ax, ay, az] = p(mesh.indices[t]!);
+    const [bx, by, bz] = p(mesh.indices[t + 1]!);
+    const [cx, cy, cz] = p(mesh.indices[t + 2]!);
+    const ux = bx - ax,
+      uy = by - ay,
+      uz = bz - az;
+    const vx = cx - ax,
+      vy = cy - ay,
+      vz = cz - az;
+    const crossX = uy * vz - uz * vy;
+    const crossY = uz * vx - ux * vz;
+    const crossZ = ux * vy - uy * vx;
+    area += Math.hypot(crossX, crossY, crossZ) / 2;
+  }
+  return area;
+}
 
 const rectangle: Vec2[] = [
   [0, 0],
@@ -259,5 +285,107 @@ describe('extrudeRoom corner blocks', () => {
         }
       }
     }
+  });
+});
+
+describe('extrudeRoom door/window cut-outs', () => {
+  function roomWith(
+    openings: RoomOpening[],
+  ): Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'openings'> {
+    return { floorPolygon: rectangle, ceilingHeight: 2.7, openings };
+  }
+  const door: RoomOpening = {
+    id: 'door-1',
+    wallIndex: 0,
+    type: 'DOOR',
+    width: 0.9,
+    height: 2.1,
+    sillHeight: 0,
+    offset: 1,
+    swing: 'NONE',
+  };
+  const windowOpening: RoomOpening = {
+    id: 'window-1',
+    wallIndex: 0,
+    type: 'WINDOW',
+    width: 1.2,
+    height: 1.2,
+    sillHeight: 0.9,
+    offset: 2.5,
+    swing: 'NONE',
+  };
+
+  it('cuts the opening area out of both the inner and outer face, leaving the rest solid', () => {
+    const wall0 = extrudeRoom(roomWith([door])).walls[0]!;
+    const fullFaceArea = wall0.length * 2.7;
+    expect(meshArea(wall0)).toBeCloseTo(fullFaceArea - door.width * door.height, 5);
+    expect(meshArea(wall0.outer)).toBeCloseTo(fullFaceArea - door.width * door.height, 5);
+  });
+
+  it('leaves walls without an opening exactly as solid as before (no `openings` at all, or an empty array)', () => {
+    const noField = extrudeRoom(room(rectangle)).walls[0]!;
+    const emptyField = extrudeRoom(roomWith([])).walls[0]!;
+    for (const wall of [noField, emptyField]) {
+      expect(meshArea(wall)).toBeCloseTo(wall.length * 2.7, 5);
+      expect(wall.reveals.indices.length).toBe(0);
+    }
+  });
+
+  it("does not touch a different wall's face", () => {
+    const wall2 = extrudeRoom(roomWith([door])).walls[2]!;
+    expect(meshArea(wall2)).toBeCloseTo(wall2.length * 2.7, 5);
+    expect(wall2.reveals.indices.length).toBe(0);
+  });
+
+  it('cuts a door (sill at the floor) with three reveal faces: two jambs and a head, no sill', () => {
+    const wall0 = extrudeRoom(roomWith([door])).walls[0]!;
+    const expected = 2 * (door.height * WALL_THICKNESS) + door.width * WALL_THICKNESS;
+    expect(meshArea(wall0.reveals)).toBeCloseTo(expected, 5);
+  });
+
+  it('cuts a window (raised sill) with four reveal faces: two jambs, a head, and a sill', () => {
+    const wall0 = extrudeRoom(roomWith([windowOpening])).walls[0]!;
+    const expected =
+      2 * (windowOpening.height * WALL_THICKNESS) + 2 * (windowOpening.width * WALL_THICKNESS);
+    expect(meshArea(wall0.reveals)).toBeCloseTo(expected, 5);
+  });
+
+  it('cuts two non-overlapping openings on the same wall independently', () => {
+    const wall0 = extrudeRoom(roomWith([door, windowOpening])).walls[0]!;
+    const fullFaceArea = wall0.length * 2.7;
+    const cutArea = door.width * door.height + windowOpening.width * windowOpening.height;
+    expect(meshArea(wall0)).toBeCloseTo(fullFaceArea - cutArea, 5);
+    expect(meshArea(wall0.outer)).toBeCloseTo(fullFaceArea - cutArea, 5);
+  });
+
+  it('every partial inner/outer/reveal triangle still winds toward its declared normal', () => {
+    for (const wall of extrudeRoom(roomWith([door, windowOpening])).walls) {
+      for (const mesh of [wall, wall.outer, wall.reveals]) {
+        for (let t = 0; t < mesh.indices.length; t += 3) {
+          const point = (k: number) =>
+            [0, 1, 2].map((axis) => mesh.positions[mesh.indices[t + k]! * 3 + axis]!);
+          const [a, b, c] = [point(0), point(1), point(2)] as [number[], number[], number[]];
+          const u = b.map((value, i) => value - a[i]!);
+          const v = c.map((value, i) => value - a[i]!);
+          const geometric = [
+            u[1]! * v[2]! - u[2]! * v[1]!,
+            u[2]! * v[0]! - u[0]! * v[2]!,
+            u[0]! * v[1]! - u[1]! * v[0]!,
+          ];
+          const i0 = mesh.indices[t]! * 3;
+          const declared = [mesh.normals[i0]!, mesh.normals[i0 + 1]!, mesh.normals[i0 + 2]!];
+          expect(
+            declared[0]! * geometric[0]! + declared[1]! * geometric[1]! + declared[2]! * geometric[2]!,
+          ).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('a door spanning a wall end to end leaves nothing solid on that wall (or its reveals unbalanced)', () => {
+    const wide: RoomOpening = { ...door, width: 4, offset: 0, height: 2.7, sillHeight: 0 };
+    const wall0 = extrudeRoom(roomWith([wide])).walls[0]!;
+    expect(meshArea(wall0)).toBeCloseTo(0, 5);
+    expect(meshArea(wall0.outer)).toBeCloseTo(0, 5);
   });
 });
