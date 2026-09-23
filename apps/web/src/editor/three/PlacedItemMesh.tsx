@@ -649,6 +649,11 @@ function ItemOutline({ product, selected }: { product: EditorProduct; selected: 
         renderOrder={20}
         depthTest={false}
         depthWrite={false}
+        // drei's Line material defaults to opaque, which three.js draws in the opaque pass —
+        // *before* the fading walls' transparent pass, so a wall drawn afterwards paints right
+        // over this outline regardless of depthTest/renderOrder. Marking it transparent moves it
+        // into the same (later) pass, where renderOrder actually keeps it on top.
+        transparent
       />
     </mesh>
   );
