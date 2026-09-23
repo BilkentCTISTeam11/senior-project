@@ -312,6 +312,145 @@ describe('floor drag snapping', () => {
   });
 });
 
+describe('room boundary clamp', () => {
+  const reset = (items = scene.items) =>
+    useEditorStore.setState({
+      scene: { ...scene, items },
+      room,
+      products: {
+        'floor-product': floorProduct,
+        'wall-product': wallProduct,
+        'fixture-product': fixtureProduct,
+      },
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+    });
+
+  it('never lets a floor item cross a wall, even without snap', () => {
+    reset();
+    // Room is 4 x 3; the 1 x 1 floor item dragged 1 m past the right wall (x = 4) lands
+    // with its edge on the wall instead, not outside it.
+    useEditorStore.getState().moveItem('floor', { x: 4.5, y: 0, z: 1 }, undefined, { snap: false });
+    expect(useEditorStore.getState().scene?.items[1]?.position).toMatchObject({ x: 3.5, z: 1 });
+  });
+
+  it('clamps a surface item the same way, since it has no anchor-specific escape hatch', () => {
+    const surface = { ...scene.items[1]!, id: 'surface', anchor: 'SURFACE' as const };
+    reset([scene.items[0]!, surface]);
+    useEditorStore.getState().moveItem('surface', { x: 2, y: 0, z: -2 }, undefined);
+    expect(useEditorStore.getState().scene?.items[1]?.position.z).toBeCloseTo(0.5);
+  });
+
+  it('clamps a ceiling fixture the same way', () => {
+    reset([fixtureScene.items[2]!]);
+    useEditorStore.getState().moveItem('lamp', { x: 2, y: 2, z: 4 }, undefined);
+    expect(useEditorStore.getState().scene?.items[0]?.position.z).toBeCloseTo(2.9);
+  });
+
+  it('leaves a wall item alone: it is already confined to its own wall', () => {
+    reset();
+    useEditorStore.getState().moveItem('wall', { x: 10, y: 1.4, z: 0.1 }, 0);
+    // Clamped by the wall-length logic in the drag handler, not this store-level polygon clamp —
+    // here we only assert the store didn't push it toward the room polygon's z bound (z stays 0.1).
+    expect(useEditorStore.getState().scene?.items[0]?.position.z).toBe(0.1);
+  });
+});
+
+describe('opening drafts', () => {
+  const reset = (openings: RoomDocument['openings'] = []) =>
+    useEditorStore.setState({
+      scene: { ...scene },
+      room: { ...room, openings },
+      products: { 'floor-product': floorProduct, 'wall-product': wallProduct },
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+      draftOpeningId: null,
+    });
+
+  it('adds a door centred on an empty wall, and marks it the draft', () => {
+    reset();
+    const id = useEditorStore.getState().addOpeningDraft(0, 'DOOR');
+    expect(id).not.toBeNull();
+    expect(useEditorStore.getState().draftOpeningId).toBe(id);
+    const added = useEditorStore.getState().room?.openings.find((o) => o.id === id);
+    // Wall 0 is 4 m long; a 0.9 m door centres at (4 - 0.9) / 2 = 1.55.
+    expect(added).toMatchObject({ wallIndex: 0, type: 'DOOR', width: 0.9, offset: 1.55 });
+  });
+
+  it('drags the draft along its wall without touching other openings', () => {
+    reset();
+    const id = useEditorStore.getState().addOpeningDraft(0, 'DOOR')!;
+    useEditorStore.getState().moveOpeningDraft(0.2);
+    expect(useEditorStore.getState().room?.openings.find((o) => o.id === id)?.offset).toBe(0.2);
+  });
+
+  it('cancelling a draft removes it and clears the flag', () => {
+    reset();
+    const id = useEditorStore.getState().addOpeningDraft(0, 'DOOR')!;
+    useEditorStore.getState().cancelOpeningDraft();
+    expect(useEditorStore.getState().draftOpeningId).toBeNull();
+    expect(useEditorStore.getState().room?.openings.some((o) => o.id === id)).toBe(false);
+  });
+
+  it('confirming (clearDraftOpening) keeps the opening but drops the draft flag', () => {
+    reset();
+    const id = useEditorStore.getState().addOpeningDraft(0, 'WINDOW')!;
+    useEditorStore.getState().clearDraftOpening();
+    expect(useEditorStore.getState().draftOpeningId).toBeNull();
+    expect(useEditorStore.getState().room?.openings.some((o) => o.id === id)).toBe(true);
+  });
+
+  it('places a second opening clear of the first, on the same wall', () => {
+    reset();
+    const doorId = useEditorStore.getState().addOpeningDraft(0, 'DOOR')!;
+    useEditorStore.getState().clearDraftOpening();
+    const windowId = useEditorStore.getState().addOpeningDraft(0, 'WINDOW');
+    expect(windowId).not.toBeNull();
+    const openings = useEditorStore.getState().room?.openings ?? [];
+    const door = openings.find((o) => o.id === doorId)!;
+    const win = openings.find((o) => o.id === windowId)!;
+    expect(door.offset + door.width <= win.offset || win.offset + win.width <= door.offset).toBe(
+      true,
+    );
+  });
+
+  it('refuses to add an opening when the wall has no room left for it', () => {
+    // Wall 3 (x = 0) is 3 m long; two 1.4 m doors leave only a 0.2 m sliver.
+    reset([
+      {
+        id: 'a',
+        wallIndex: 3,
+        type: 'DOOR',
+        width: 1.4,
+        height: 2.1,
+        sillHeight: 0,
+        offset: 0,
+        swing: 'NONE',
+      },
+      {
+        id: 'b',
+        wallIndex: 3,
+        type: 'DOOR',
+        width: 1.4,
+        height: 2.1,
+        sillHeight: 0,
+        offset: 1.6,
+        swing: 'NONE',
+      },
+    ]);
+    const id = useEditorStore.getState().addOpeningDraft(3, 'WINDOW');
+    expect(id).toBeNull();
+    expect(useEditorStore.getState().draftOpeningId).toBeNull();
+    expect(useEditorStore.getState().room?.openings).toHaveLength(2);
+  });
+});
+
 describe('fixture light controls', () => {
   const reset = (sceneToLoad = fixtureScene) =>
     useEditorStore.setState({

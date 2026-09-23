@@ -697,6 +697,15 @@
 
     "openings": "Kapı & pencere",
     "noOpenings": "Bu odada kapı veya pencere tanımlı değil.",
+    "addOpening": "+ Ekle",
+    "addOpeningPickWall": "Hangi duvara eklensin?",
+    "addOpeningConfirm": "Ekle",
+    "addOpeningCancel": "Vazgeç",
+    "addOpeningNoRoom": "Bu duvarda yer yok.",
+    "openingDraftHint": "Duvarda sürükleyerek konumlandırın, sonra onaylayın.",
+    "openingDraftConfirm": "Onayla",
+    "openingDraftCancel": "İptal",
+    "removeOpening": "Kaldır",
     "shape": "Şekil",
     "color": "Renk",
     "openingTypes": {

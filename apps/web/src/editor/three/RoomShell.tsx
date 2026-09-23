@@ -20,6 +20,7 @@ import {
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
 import { resolveOpeningFinish, type ResolvedOpeningFinish } from '../openings';
+import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
 import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
@@ -264,6 +265,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
   const select = useEditorStore((s) => s.select);
+  const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
   const { camera } = useThree();
 
   // One group per wall (wall mesh + its door/window overlays) so they fade together.
@@ -475,7 +477,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                         position={[cx, o.sillHeight + o.height / 2, cz]}
                         rotation={[0, angle, 0]}
                       >
-                        <OpeningTransition opening={o} finish={resolveOpeningFinish(scene, o)} />
+                        {o.id === draftOpeningId ? (
+                          <DraggableOpening
+                            opening={o}
+                            wall={wall}
+                            finish={resolveOpeningFinish(scene, o)}
+                            ceilingHeight={room.ceilingHeight}
+                          />
+                        ) : (
+                          <OpeningTransition opening={o} finish={resolveOpeningFinish(scene, o)} />
+                        )}
                       </group>
                       {arc && <ArcOverlay points={arc} />}
                     </group>

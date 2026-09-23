@@ -3,20 +3,26 @@ import {
   type ExteriorLight,
   type FixtureLight,
   type OpeningFinish,
+  type OpeningType,
   type PlacedItem,
   type RoomDocument,
+  type RoomOpening,
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
+  clampFootprintToPolygon,
+  findFreeOffsetOnWall,
   floorElevationAt,
   placedItemRotationY,
   resolveExterior,
   snapFootprintToWalls,
+  wallsOf,
   type ProductDims,
   type ValidationResult,
   validateScene,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
+import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
 import {
   type MeasurementKind,
   type MeasurementPrefs,
@@ -66,6 +72,9 @@ interface EditorState {
   /** Camera mode restored when the first-person walkthrough ends. */
   walkthroughReturn: CameraMode;
   sheet: Sheet;
+  /** A newly added, not-yet-saved opening: present in `room.openings` (so it renders and is
+   * draggable), but only PATCHed to the room once the user confirms its position. */
+  draftOpeningId: string | null;
   /** Center of the selection toolbar in viewport pixels; null uses the bottom-center default. */
   toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
@@ -149,6 +158,19 @@ interface EditorState {
   setName: (name: string) => void;
   /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
   setRoom: (room: RoomDocument) => void;
+  /** Adds a not-yet-saved door/window to `room.openings` at a free spot on that wall, and marks it
+   * the draft so it renders as draggable. Returns its id, or null if nothing fits on that wall. */
+  addOpeningDraft: (
+    wallIndex: number,
+    type: Extract<OpeningType, 'DOOR' | 'WINDOW'>,
+  ) => string | null;
+  /** Repositions the current draft opening along its wall (clamped to the wall's own length; the
+   * caller — the drag handler — is responsible for keeping it clear of other openings). */
+  moveOpeningDraft: (offset: number) => void;
+  /** Discards the draft opening (removes it from `room.openings` again). */
+  cancelOpeningDraft: () => void;
+  /** The draft was PATCHed and `room` already replaced with the server's copy: just drop the flag. */
+  clearDraftOpening: () => void;
 }
 
 const MEASUREMENTS_KEY = 'keyif.editor.measurements';
@@ -224,6 +246,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
   measurements: readMeasurementsPref(),
+  draftOpeningId: null,
 
   load: ({ designId, roomId, name, version, room, scene, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
@@ -248,6 +271,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       validation: validateScene(room, scene, dimsOf(map)),
       lastSavedAt: Date.now(),
       lastChangeAt: null,
+      draftOpeningId: null,
     });
   },
   addProducts: (products) =>
@@ -396,6 +420,21 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         }
         if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
           position = { ...position, y: floorElevationAt(room, position.x, position.z) };
+        }
+        // Never let a floor/surface/ceiling item leave the room — wall items are already
+        // confined to their wall's own length in Draggable, and to a wall's plane by construction.
+        if (item && room && product && item.anchor !== 'WALL') {
+          const clamped = clampFootprintToPolygon(
+            {
+              cx: position.x,
+              cz: position.z,
+              width: product.width,
+              depth: product.depth,
+              rotationY: placedItemRotationY(item, room.floorPolygon),
+            },
+            room.floorPolygon,
+          );
+          position = { ...position, x: clamped.cx, z: clamped.cz };
         }
         if (
           !item ||
@@ -677,6 +716,53 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         validation: scene ? validateScene(room, scene, dimsOf(s.products)) : s.validation,
       };
     }),
+  addOpeningDraft: (wallIndex, type) => {
+    const room = get().room;
+    if (!room) return null;
+    const wall = wallsOf(room.floorPolygon)[wallIndex];
+    if (!wall || wall.length < 0.3) return null;
+    const size = type === 'DOOR' ? DEFAULT_DOOR_SIZE : DEFAULT_WINDOW_SIZE;
+    const width = Math.min(size.width, Math.max(0.3, wall.length - 0.1));
+    const onSameWall = room.openings.filter((o) => o.wallIndex === wallIndex);
+    const offset = findFreeOffsetOnWall(onSameWall, wall.length, width);
+    if (offset === null) return null;
+    const opening: RoomOpening = {
+      id: newId(),
+      wallIndex,
+      type,
+      width,
+      height: size.height,
+      sillHeight: size.sillHeight,
+      offset,
+      swing: 'NONE',
+    };
+    set({ room: { ...room, openings: [...room.openings, opening] }, draftOpeningId: opening.id });
+    return opening.id;
+  },
+  moveOpeningDraft: (offset) => {
+    const room = get().room;
+    const draftId = get().draftOpeningId;
+    if (!room || !draftId) return;
+    set({
+      room: {
+        ...room,
+        openings: room.openings.map((o) => (o.id === draftId ? { ...o, offset } : o)),
+      },
+    });
+  },
+  cancelOpeningDraft: () => {
+    const room = get().room;
+    const draftId = get().draftOpeningId;
+    if (!room || !draftId) {
+      set({ draftOpeningId: null });
+      return;
+    }
+    set({
+      room: { ...room, openings: room.openings.filter((o) => o.id !== draftId) },
+      draftOpeningId: null,
+    });
+  },
+  clearDraftOpening: () => set({ draftOpeningId: null }),
 }));
 
 function normalizeAngle(a: number): number {

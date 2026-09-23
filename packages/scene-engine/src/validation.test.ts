@@ -3,8 +3,10 @@ import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@
 import { summarizeCost } from './cost';
 import { extrudeRoom, triangulate } from './extrude';
 import {
+  clampFootprintToPolygon,
   doorSwingPolygon,
   footprintCorners,
+  footprintInsidePolygon,
   openingFrameFootprint,
   OPENING_FRAME_DEPTH,
 } from './geometry';
@@ -120,6 +122,40 @@ describe('geometry', () => {
       zs = c.map((p) => p[1]);
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(1);
     expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(2);
+  });
+
+  it('clamps a dragged footprint back inside the room, on any side or corner', () => {
+    // Already inside: untouched.
+    expect(
+      clampFootprintToPolygon(
+        { cx: 2, cz: 1.5, width: 1, depth: 0.5, rotationY: 0 },
+        room.floorPolygon,
+      ),
+    ).toEqual({ cx: 2, cz: 1.5 });
+
+    // Dragged 1 m past the right wall (x = 4): pulled back so its edge lands on the wall.
+    const pastRight = clampFootprintToPolygon(
+      { cx: 4.5, cz: 1.5, width: 1, depth: 0.5, rotationY: 0 },
+      room.floorPolygon,
+    );
+    expect(pastRight.cx).toBeCloseTo(3.5);
+    expect(pastRight.cz).toBeCloseTo(1.5);
+
+    // Dragged past a corner (right wall and far wall at once): pulled back on both axes.
+    const pastCorner = clampFootprintToPolygon(
+      { cx: 4.5, cz: 3.5, width: 1, depth: 0.5, rotationY: 0 },
+      room.floorPolygon,
+    );
+    expect(pastCorner.cx).toBeCloseTo(3.5);
+    expect(pastCorner.cz).toBeCloseTo(2.75);
+
+    // Rotation doesn't defeat the clamp: the corrected footprint's own corners stay inside.
+    const rotated = clampFootprintToPolygon(
+      { cx: 4.5, cz: 1.5, width: 1, depth: 0.5, rotationY: Math.PI / 4 },
+      room.floorPolygon,
+    );
+    const corners = footprintCorners({ ...rotated, width: 1, depth: 0.5, rotationY: Math.PI / 4 });
+    expect(footprintInsidePolygon(corners, room.floorPolygon)).toBe(true);
   });
 
   it('builds an inward door arc anchored at the hinge', () => {

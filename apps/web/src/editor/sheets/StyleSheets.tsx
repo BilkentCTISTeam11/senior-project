@@ -1,5 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Trash2 } from 'lucide-react';
 import {
   lightBudget,
   resolveExterior,
@@ -7,8 +9,13 @@ import {
   type FixtureType,
   wallsOf,
 } from '@keyif/scene-engine';
+import { type RoomOpening } from '@keyif/scene-schema';
+import { isApiError } from '../../api/client';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
+import { type OpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
 import {
   CEILING_MATERIALS,
   FLOOR_MATERIALS,
@@ -184,70 +191,232 @@ function CeilingTab() {
   return <Swatches items={CEILING_MATERIALS} current={key} onPick={setCeiling} />;
 }
 
-/** Door / window shape + colour per opening: a curated set, like materials (no free-form geometry). */
+const NEW_OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
+
+function toOpeningInput(o: RoomOpening): OpeningInput {
+  return {
+    id: o.id,
+    wallIndex: o.wallIndex,
+    type: o.type,
+    width: o.width,
+    height: o.height,
+    sillHeight: o.sillHeight,
+    offset: o.offset,
+    swing: o.swing,
+  };
+}
+
+/**
+ * Door / window shape + colour per opening (a curated set, like materials), plus adding and
+ * removing openings themselves — a room-level change, PATCHed through `PATCH /rooms/:id`
+ * immediately (not part of the scene's own dirty/undo/"Kaydet" cycle). A newly added opening is
+ * placed at a free spot on its wall and left as the "draft": draggable in the 3D view like a WALL
+ * item, confirmed or discarded from its card here.
+ */
 function OpeningsTab() {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
+  const roomId = useEditorStore((s) => s.roomId);
   const setOpeningFinish = useEditorStore((s) => s.setOpeningFinish);
-  if (!scene || !room) return null;
-  if (room.openings.length === 0)
-    return <p className="text-sm text-ink-500">{t('editor.noOpenings')}</p>;
+  const setRoom = useEditorStore((s) => s.setRoom);
+  const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
+  const addOpeningDraft = useEditorStore((s) => s.addOpeningDraft);
+  const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
+  const clearDraftOpening = useEditorStore((s) => s.clearDraftOpening);
+  const update = useUpdateRoom();
+  const [adding, setAdding] = useState(false);
+  const [wallIndex, setWallIndex] = useState(0);
+  const [newType, setNewType] = useState<(typeof NEW_OPENING_TYPES)[number]>('DOOR');
+  const [error, setError] = useState('');
+
+  if (!scene || !room || !roomId) return null;
+  const walls = wallsOf(room.floorPolygon);
+
+  const persist = async (openings: RoomOpening[]) => {
+    setError('');
+    try {
+      const result = await update.mutateAsync({
+        id: roomId,
+        input: { openings: openings.map(toOpeningInput) },
+      });
+      qc.setQueryData(['room', roomId], result);
+      setRoom(result.document);
+      clearDraftOpening();
+    } catch (e) {
+      setError(isApiError(e) ? e.message : t('common.error'));
+    }
+  };
+
+  const startAdd = () => {
+    setError('');
+    setAdding(true);
+  };
+  const confirmAdd = () => {
+    const id = addOpeningDraft(wallIndex, newType);
+    if (!id) {
+      setError(t('editor.addOpeningNoRoom'));
+      return;
+    }
+    setAdding(false);
+    setError('');
+  };
+
   const counters: Record<string, number> = {};
   return (
     <div className="space-y-5">
-      {room.openings.map((o) => {
-        counters[o.type] = (counters[o.type] ?? 0) + 1;
-        const finish = resolveOpeningFinish(scene, o);
-        const styles = o.type === 'DOOR' ? DOOR_STYLES : WINDOW_STYLES;
-        const styleNs = o.type === 'DOOR' ? 'editor.doorStyles' : 'editor.windowStyles';
-        return (
-          <section key={o.id} className="rounded-xl border border-ink-200 bg-ink-50 p-3">
-            <p className="text-[13px] font-semibold">
-              {t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
-              <span className="font-normal text-ink-500">
-                {' '}
-                · {t('editor.wallN', { n: o.wallIndex + 1 })} · {o.width.toFixed(2)} ×{' '}
-                {o.height.toFixed(2)} m
-              </span>
-            </p>
-            {o.type !== 'OPENING' && (
-              <>
-                <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
-                <ChipRow className="mt-1">
-                  {styles.map((s) => (
-                    <Chip
-                      key={s}
-                      active={finish.style === s}
-                      onClick={() => setOpeningFinish(o.id, { style: s })}
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{t('editor.openings')}</p>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={adding || draftOpeningId !== null}
+          onClick={startAdd}
+        >
+          {t('editor.addOpening')}
+        </Button>
+      </div>
+
+      {adding && (
+        <section className="space-y-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3">
+          <p className="text-xs text-ink-500">{t('editor.addOpeningPickWall')}</p>
+          <ChipRow className="mt-1">
+            {walls.map((w) => (
+              <Chip
+                key={w.index}
+                active={wallIndex === w.index}
+                disabled={w.length < 0.3}
+                onClick={() => setWallIndex(w.index)}
+              >
+                {t('editor.wallN', { n: w.index + 1 })} · {w.length.toFixed(1)} m
+              </Chip>
+            ))}
+          </ChipRow>
+          <ChipRow className="mt-1">
+            {NEW_OPENING_TYPES.map((ty) => (
+              <Chip key={ty} active={newType === ty} onClick={() => setNewType(ty)}>
+                {t(`editor.openingTypes.${ty}`)}
+              </Chip>
+            ))}
+          </ChipRow>
+          <div className="flex gap-2 pt-1">
+            <Button size="sm" onClick={confirmAdd}>
+              {t('editor.addOpeningConfirm')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
+              {t('editor.addOpeningCancel')}
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      {room.openings.length === 0 ? (
+        !adding && <p className="text-sm text-ink-500">{t('editor.noOpenings')}</p>
+      ) : (
+        <>
+          {room.openings.map((o) => {
+            counters[o.type] = (counters[o.type] ?? 0) + 1;
+            const finish = resolveOpeningFinish(scene, o);
+            const styles = o.type === 'DOOR' ? DOOR_STYLES : WINDOW_STYLES;
+            const styleNs = o.type === 'DOOR' ? 'editor.doorStyles' : 'editor.windowStyles';
+            const isDraft = o.id === draftOpeningId;
+            return (
+              <section
+                key={o.id}
+                className={cn(
+                  'rounded-xl border p-3',
+                  isDraft ? 'border-emerald-400 bg-emerald-50' : 'border-ink-200 bg-ink-50',
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-[13px] font-semibold">
+                    {t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
+                    <span className="font-normal text-ink-500">
+                      {' '}
+                      · {t('editor.wallN', { n: o.wallIndex + 1 })} · {o.width.toFixed(2)} ×{' '}
+                      {o.height.toFixed(2)} m
+                    </span>
+                  </p>
+                  {!isDraft && (
+                    <button
+                      type="button"
+                      aria-label={t('editor.removeOpening')}
+                      title={t('editor.removeOpening')}
+                      disabled={update.isPending}
+                      onClick={() => void persist(room.openings.filter((x) => x.id !== o.id))}
+                      className="shrink-0 rounded-full p-1.5 text-ink-500 hover:bg-danger-600/10 hover:text-danger-600 disabled:opacity-50"
                     >
-                      {t(`${styleNs}.${s}`)}
-                    </Chip>
-                  ))}
-                </ChipRow>
-              </>
-            )}
-            <p className="mt-2 text-xs text-ink-500">{t('editor.color')}</p>
-            <div className="mt-1 flex flex-wrap gap-2">
-              {OPENING_COLORS.map((c) => (
-                <button
-                  key={c.key}
-                  type="button"
-                  title={t(`editor.openingColors.${c.key}`)}
-                  aria-label={t(`editor.openingColors.${c.key}`)}
-                  aria-pressed={finish.colorKey === c.key}
-                  onClick={() => setOpeningFinish(o.id, { color: c.key })}
-                  className={cn(
-                    'size-8 rounded-full border border-ink-950/10 ring-2 ring-offset-2 ring-offset-ink-50 transition-shadow',
-                    finish.colorKey === c.key ? 'ring-emerald-500' : 'ring-transparent',
+                      <Trash2 className="size-4" />
+                    </button>
                   )}
-                  style={{ backgroundColor: c.hex }}
-                />
-              ))}
-            </div>
-          </section>
-        );
-      })}
+                </div>
+                {isDraft && (
+                  <p className="mt-1 text-xs text-emerald-700">{t('editor.openingDraftHint')}</p>
+                )}
+                {o.type !== 'OPENING' && (
+                  <>
+                    <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
+                    <ChipRow className="mt-1">
+                      {styles.map((s) => (
+                        <Chip
+                          key={s}
+                          active={finish.style === s}
+                          onClick={() => setOpeningFinish(o.id, { style: s })}
+                        >
+                          {t(`${styleNs}.${s}`)}
+                        </Chip>
+                      ))}
+                    </ChipRow>
+                  </>
+                )}
+                <p className="mt-2 text-xs text-ink-500">{t('editor.color')}</p>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {OPENING_COLORS.map((c) => (
+                    <button
+                      key={c.key}
+                      type="button"
+                      title={t(`editor.openingColors.${c.key}`)}
+                      aria-label={t(`editor.openingColors.${c.key}`)}
+                      aria-pressed={finish.colorKey === c.key}
+                      onClick={() => setOpeningFinish(o.id, { color: c.key })}
+                      className={cn(
+                        'size-8 rounded-full border border-ink-950/10 ring-2 ring-offset-2 ring-offset-ink-50 transition-shadow',
+                        finish.colorKey === c.key ? 'ring-emerald-500' : 'ring-transparent',
+                      )}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
+                {isDraft && (
+                  <div className="mt-3 flex gap-2">
+                    <Button
+                      size="sm"
+                      loading={update.isPending}
+                      onClick={() => void persist(room.openings)}
+                    >
+                      {t('editor.openingDraftConfirm')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={update.isPending}
+                      onClick={() => {
+                        cancelOpeningDraft();
+                        setError('');
+                      }}
+                    >
+                      {t('editor.openingDraftCancel')}
+                    </Button>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </>
+      )}
     </div>
   );
 }

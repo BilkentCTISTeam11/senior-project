@@ -697,6 +697,15 @@
 
     "openings": "Doors & windows",
     "noOpenings": "This room has no doors or windows.",
+    "addOpening": "+ Add",
+    "addOpeningPickWall": "Which wall should it go on?",
+    "addOpeningConfirm": "Add",
+    "addOpeningCancel": "Cancel",
+    "addOpeningNoRoom": "There's no room for it on that wall.",
+    "openingDraftHint": "Drag it into position on the wall, then confirm.",
+    "openingDraftConfirm": "Confirm",
+    "openingDraftCancel": "Cancel",
+    "removeOpening": "Remove",
     "shape": "Shape",
     "color": "Colour",
     "openingTypes": {

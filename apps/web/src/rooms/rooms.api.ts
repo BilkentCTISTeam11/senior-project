@@ -37,7 +37,9 @@ export interface DesignView {
   updatedAt: string;
 }
 
-export type OpeningInput = Omit<RoomOpening, 'id'>;
+/** `id` is optional: send an existing opening's id back unchanged to keep its style/colour
+ *  override; omit it for a brand-new opening (the server assigns one). */
+export type OpeningInput = Omit<RoomOpening, 'id'> & { id?: string };
 
 export interface RectRoomInput {
   name: string;

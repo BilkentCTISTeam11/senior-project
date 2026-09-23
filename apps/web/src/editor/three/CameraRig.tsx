@@ -65,7 +65,11 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       cz: (minZ + maxZ) / 2,
       span: Math.max(maxX - minX, maxZ - minZ, room.ceilingHeight),
     };
-  }, [room]);
+    // Keyed on the shape fields alone, not `room` itself: an openings-only update (adding, moving,
+    // or confirming a door/window) spreads a new `room` object but keeps the same `floorPolygon`
+    // reference, so this must not recompute for that — recomputing re-triggers the reset-camera
+    // effect below (bounds is one of its deps) and snaps the camera away mid-drag.
+  }, [room.floorPolygon, room.ceilingHeight]);
   const aspect = size.width / Math.max(size.height, 1);
   // The straight-down fit can be farther than the usual maximum on a narrow phone; never clip it.
   const top3dDistance = useMemo(

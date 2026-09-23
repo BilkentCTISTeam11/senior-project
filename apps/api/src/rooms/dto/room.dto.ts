@@ -18,6 +18,14 @@ import {
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
 
 export class OpeningInputDto {
+  @ApiPropertyOptional({
+    description:
+      "Keep an existing opening's id when re-sending it unchanged, so its scene-level style/colour " +
+      'overrides (keyed by this id) survive the update; a new id is generated when omitted.',
+  })
+  @IsOptional()
+  @IsString()
+  id?: string;
   @ApiProperty() @IsInt() @Min(0) wallIndex!: number;
   @ApiProperty({ enum: OpeningType }) @IsEnum(OpeningType) type!: OpeningType;
   @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) width!: number;

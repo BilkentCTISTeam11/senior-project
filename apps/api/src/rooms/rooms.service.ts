@@ -9,6 +9,7 @@ import {
 } from '@keyif/scene-schema';
 import {
   ensureCounterClockwise,
+  openingsOverlap,
   validatePolygon,
   validateRaisedAreas,
   wallsOf,
@@ -264,6 +265,19 @@ export class RoomsService {
         });
       }
     }
+    // Two doors/windows on the same wall may not overlap each other (touching edge-to-edge is fine).
+    for (let i = 0; i < openings.length; i++) {
+      for (let j = i + 1; j < openings.length; j++) {
+        const a = openings[i]!,
+          b = openings[j]!;
+        if (a.wallIndex === b.wallIndex && openingsOverlap(a, b)) {
+          throw new BadRequestException({
+            code: 'OPENING_OVERLAP',
+            message: `Two openings on wall ${a.wallIndex + 1} overlap each other.`,
+          });
+        }
+      }
+    }
     const shiftedCaptured = capturedObjects.map((c) => ({
       ...c,
       position: { ...c.position, x: c.position.x - minX, z: c.position.z - minZ },
@@ -312,7 +326,10 @@ export class RoomsService {
     input: OpeningInputDto[],
   ): RoomDocument['openings'] {
     return input.map((o) => ({
-      id: randomUUID(),
+      // Preserving a client-supplied id (an unchanged opening re-sent as part of a full replace)
+      // keeps its scene-level style/colour override (SceneDocument.openings, keyed by this id)
+      // attached; a brand-new opening has none yet, so a fresh id is fine.
+      id: o.id ?? randomUUID(),
       wallIndex: o.wallIndex,
       type: o.type,
       width: o.width,

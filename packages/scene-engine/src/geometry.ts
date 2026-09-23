@@ -236,6 +236,41 @@ export function openingFrameFootprint(
   };
 }
 
+/**
+ * Push a footprint's centre inward just enough that every corner stays inside (or on) the room
+ * polygon — the live-drag counterpart to `footprintInsidePolygon`'s boolean check. Rotation and
+ * size are preserved; only `cx`/`cz` move. For each wall, if any corner has crossed to its
+ * outside, the whole footprint is pushed back along that wall's inward normal by the crossing
+ * distance. Two passes so a footprint pushed clear of one wall by the first pass still settles
+ * against a second wall it was also crossing (e.g. a corner). Exact for axis-aligned rectangular
+ * rooms (the only shape the room configurator produces today); a reasonable approximation for
+ * other convex polygons, since a wall's inward normal is not always independent of its neighbours'
+ * there.
+ */
+export function clampFootprintToPolygon(
+  footprint: Footprint,
+  polygon: readonly Vec2[],
+): { cx: number; cz: number } {
+  let cx = footprint.cx;
+  let cz = footprint.cz;
+  const walls = wallsOf(polygon);
+  for (let pass = 0; pass < 2; pass++) {
+    const corners = footprintCorners({ ...footprint, cx, cz });
+    for (const w of walls) {
+      let minDist = Infinity;
+      for (const c of corners) {
+        const d = (c[0] - w.start[0]) * w.inwardNormal[0] + (c[1] - w.start[1]) * w.inwardNormal[1];
+        if (d < minDist) minDist = d;
+      }
+      if (minDist < 0) {
+        cx -= w.inwardNormal[0] * minDist;
+        cz -= w.inwardNormal[1] * minDist;
+      }
+    }
+  }
+  return { cx, cz };
+}
+
 /** Convenience: does any polygon edge intersect the segment? */
 export function segmentCrossesPolygon(a: Vec2, b: Vec2, polygon: readonly Vec2[]): boolean {
   const n = polygon.length;
