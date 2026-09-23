@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 
 export interface ProductCard {
@@ -166,6 +166,21 @@ export const useProducts = (query: ProductQuery) =>
   useQuery({
     queryKey: ['products', query],
     queryFn: () => api<ProductPage>(`/products?${toSearchParams(query)}`),
+    placeholderData: keepPreviousData,
+  });
+
+/** The page after `last`, or `undefined` once its items cover the full result count. */
+export const nextProductPage = (last: ProductPage): number | undefined =>
+  last.page * last.pageSize < last.total ? last.page + 1 : undefined;
+
+/** Same listing, loaded a page at a time (the in-editor catalog panel's "Daha fazla göster"). */
+export const useInfiniteProducts = (query: Omit<ProductQuery, 'page'>) =>
+  useInfiniteQuery({
+    queryKey: ['products', 'infinite', query],
+    queryFn: ({ pageParam }) =>
+      api<ProductPage>(`/products?${toSearchParams({ ...query, page: pageParam })}`),
+    initialPageParam: 1,
+    getNextPageParam: nextProductPage,
     placeholderData: keepPreviousData,
   });
 

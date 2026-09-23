@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatPrice, type ProductCard, useProducts } from '../../catalog/catalog.api';
-import { useCategoryTree } from '../../catalog/categories.api';
+import { ChevronLeft } from 'lucide-react';
+import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
+import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
 import { fetchProductsBatch } from '../editor.api';
@@ -20,14 +21,24 @@ interface Props {
 export function CatalogSheet({ onClose, title, category: fixedCategory }: Props) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
-  const [category, setCategory] = useState<string | undefined>(fixedCategory);
+  // Nodes picked below the panel's root (the tree root, or `fixedCategory`'s own node when the
+  // panel is locked to it) — one entry per level descended, so chips can reach a leaf category.
+  const [path, setPath] = useState<CategoryNode[]>([]);
   const categories = useCategoryTree();
-  const products = useProducts({
+  const lockedRoot = fixedCategory
+    ? categories.data?.find((c) => c.slug === fixedCategory)
+    : undefined;
+  const chipNodes = path.length
+    ? path[path.length - 1]!.children
+    : (lockedRoot?.children ?? categories.data ?? []);
+  const category = path.length ? path[path.length - 1]!.slug : fixedCategory;
+  const products = useInfiniteProducts({
     q: q || undefined,
     category,
     has3d: true, // only products with a 3D model can be placed in the editor
     pageSize: 40,
   });
+  const items = products.data?.pages.flatMap((page) => page.items) ?? [];
   const addItem = useEditorStore((s) => s.addItem);
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
@@ -53,11 +64,6 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
     }
   };
 
-  // Chips: with a fixed category show its children; otherwise the top level.
-  const chipNodes = fixedCategory
-    ? (categories.data?.find((c) => c.slug === fixedCategory)?.children ?? [])
-    : (categories.data ?? []);
-
   return (
     <Sheet title={title ?? t('editor.catalog')} onClose={onClose}>
       <input
@@ -68,15 +74,21 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
         aria-label={t('nav.search')}
         className="mb-3 h-10 w-full rounded-lg border border-ink-200 bg-white px-3 text-sm placeholder:text-ink-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
       />
+      {path.length > 0 && (
+        <p className="mb-2 truncate text-xs text-ink-500">{path.map((n) => n.name).join(' › ')}</p>
+      )}
       <ChipRow className="mb-3 -mx-5 px-5">
-        <Chip
-          active={!category || category === fixedCategory}
-          onClick={() => setCategory(fixedCategory)}
-        >
+        <Chip active={path.length === 0} onClick={() => setPath([])}>
           {t('catalog.all')}
         </Chip>
+        {path.length > 0 && (
+          <Chip onClick={() => setPath(path.slice(0, -1))}>
+            <ChevronLeft className="-ml-1 size-4" aria-hidden />
+            {t('catalog.back')}
+          </Chip>
+        )}
         {chipNodes.map((c) => (
-          <Chip key={c.id} active={category === c.slug} onClick={() => setCategory(c.slug)}>
+          <Chip key={c.id} onClick={() => setPath([...path, c])}>
             {c.name}
           </Chip>
         ))}
@@ -94,7 +106,7 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
       )}
       {products.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        {products.data?.items.map((p) => (
+        {items.map((p) => (
           <button
             key={p.id}
             type="button"
@@ -129,8 +141,18 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
           </button>
         ))}
       </div>
-      {products.data && products.data.items.length === 0 && (
-        <p className="text-ink-500">{t('catalog.empty')}</p>
+      {products.data && items.length === 0 && (
+        <p className="text-ink-500">{t('catalog.emptyNo3d')}</p>
+      )}
+      {products.hasNextPage && (
+        <button
+          type="button"
+          onClick={() => void products.fetchNextPage()}
+          disabled={products.isFetchingNextPage}
+          className="mt-3 h-10 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-50 disabled:opacity-50"
+        >
+          {products.isFetchingNextPage ? t('common.loading') : t('catalog.showMore')}
+        </button>
       )}
     </Sheet>
   );
