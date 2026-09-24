@@ -676,6 +676,7 @@
     "rotateLeft": "Sola döndür",
     "rotateRight": "Sağa döndür",
     "rotationAngle": "Dönüş açısı (derece)",
+    "spotAngle": "Spot koni açısı (derece)",
     "heightFromFloor": "Zeminden alt kenar yüksekliği (cm)",
     "dragHeight": "Eşya yüksekliğini sürükle",
     "dragToolbar": "Araç çubuğunu sürükle",

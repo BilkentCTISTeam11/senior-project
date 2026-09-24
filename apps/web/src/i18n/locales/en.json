@@ -676,6 +676,7 @@
     "rotateLeft": "Rotate left",
     "rotateRight": "Rotate right",
     "rotationAngle": "Rotation angle (degrees)",
+    "spotAngle": "Spot cone angle (degrees)",
     "heightFromFloor": "Bottom height above floor (cm)",
     "dragHeight": "Drag item height",
     "dragToolbar": "Drag toolbar",

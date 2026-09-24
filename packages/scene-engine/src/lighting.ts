@@ -62,7 +62,14 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
   SCONCE: { heightFactor: 0.6, offsetY: 0, offsetOut: 0.12, gain: 0.3, distance: 4, shadowRank: 5 },
 };
 
-export const INTERIOR_SLOTS = 4;
+// Raised from 4 to 6 (task 11, decision: (b)) — most rooms carry more than 4 spots at once. Each
+// non-shadow-casting slot is still a real, cheap point/spot light; `LightBudget.interiorShadows`
+// (unchanged) is what actually bounds the expensive part (shadow maps).
+export const INTERIOR_SLOTS = 6;
+/** SPOT fixtures only: default cone half-angle when no per-item override is set. */
+export const SPOT_DEFAULT_ANGLE_DEG = 40;
+/** SPOT fixtures only: fixed soft-edge fraction (not user-editable, task 11 decision). */
+export const SPOT_PENUMBRA = 0.4;
 export const POINT_DECAY = 2;
 export const EXTERIOR_DAYLIGHT_INTENSITY = 1.6;
 export const DAYLIGHT_WHITE = '#fff6e6';
@@ -223,6 +230,10 @@ export interface ResolvedFixtureLight {
   distance: number;
   decay: number;
   castShadow: boolean;
+  /** SPOT only: cone half-angle in radians (three.js SpotLight.angle). */
+  angle?: number;
+  /** SPOT only: a point on the floor straight below the fixture, for the cone to aim at. */
+  target?: [number, number, number];
 }
 
 export function resolveFixtureLights(input: {
@@ -277,6 +288,12 @@ export function resolveFixtureLights(input: {
     distance: candidate.profile.distance,
     decay: POINT_DECAY,
     castShadow: slot < input.budget.interiorShadows,
+    ...(candidate.dims.fixtureType === 'SPOT'
+      ? {
+          angle: radians(clamp(candidate.override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
+          target: [candidate.position[0], 0, candidate.position[2]] as [number, number, number],
+        }
+      : {}),
   }));
 }
 

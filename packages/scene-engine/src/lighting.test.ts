@@ -10,6 +10,7 @@ import {
   resolveExterior,
   resolveFixtureLights,
   roomBounds,
+  SPOT_DEFAULT_ANGLE_DEG,
   sunAngles,
   sunVector,
 } from './lighting';
@@ -99,6 +100,17 @@ const fixtures = new Map([
       anchorType: 'WALL' as const,
     },
   ],
+  [
+    'spot',
+    {
+      productId: 'spot',
+      fixtureType: 'SPOT' as const,
+      width: 0.09,
+      depth: 0.09,
+      height: 0.06,
+      anchorType: 'CEILING' as const,
+    },
+  ],
 ]);
 
 describe('lighting helpers', () => {
@@ -177,6 +189,65 @@ describe('lighting helpers', () => {
     expect(lights).toHaveLength(2);
     expect(lights.filter((light) => light.castShadow)).toHaveLength(1);
     expect(lights[0]).toMatchObject({ itemId: 'a', intensity: 20, color: kelvinToHex(2700) });
+  });
+
+  it('keeps the interior budget at 6 slots, preferring by shadow rank then distance to centre (§11)', () => {
+    const spotItems = Array.from({ length: 7 }, (_, i) =>
+      fixture(`spot-${i}`, 'spot', 3 + i * 0.3, 2.68, 2.5),
+    );
+    const lights = resolveFixtureLights({
+      room,
+      scene: scene([fixture('chandelier', 'chandelier', 3, 2.05, 2.5), ...spotItems], {
+        preset: 'DAYLIGHT',
+        fixtureItemId: null,
+      }),
+      fixtures,
+      defaults: { color: '#fff2d6', intensity: 10 },
+      budget: lightBudget('desktop'),
+    });
+    expect(lights).toHaveLength(INTERIOR_SLOTS);
+    expect(lights.map((l) => l.itemId)).toEqual([
+      'chandelier',
+      'spot-0',
+      'spot-1',
+      'spot-2',
+      'spot-3',
+      'spot-4',
+    ]);
+    expect(lights.filter((l) => l.castShadow)).toHaveLength(2); // desktop budget, unchanged by slot count
+  });
+
+  it('gives SPOT fixtures a downward-aimed cone with a default or overridden angle, unlike other fixtures (§11)', () => {
+    const lights = resolveFixtureLights({
+      room,
+      scene: scene([fixture('s1', 'spot', 2, 2.68, 2), fixture('s2', 'spot', 4, 2.68, 3)], {
+        preset: 'DAYLIGHT',
+        fixtureItemId: null,
+        fixtures: [{ itemId: 's2', angle: 60 }],
+      }),
+      fixtures,
+      defaults: { color: '#fff2d6', intensity: 10 },
+      budget: lightBudget('desktop'),
+    });
+    const s1 = lights.find((l) => l.itemId === 's1')!;
+    const s2 = lights.find((l) => l.itemId === 's2')!;
+    expect(s1.angle).toBeCloseTo((SPOT_DEFAULT_ANGLE_DEG * Math.PI) / 180);
+    expect(s2.angle).toBeCloseTo((60 * Math.PI) / 180);
+    expect(s1.target).toEqual([2, 0, 2]);
+    expect(s2.target).toEqual([4, 0, 3]);
+
+    const [chandelier] = resolveFixtureLights({
+      room,
+      scene: scene([fixture('c', 'chandelier', 3, 2.05, 2.5)], {
+        preset: 'DAYLIGHT',
+        fixtureItemId: null,
+      }),
+      fixtures,
+      defaults: { color: '#fff2d6', intensity: 10 },
+      budget: lightBudget('desktop'),
+    });
+    expect(chandelier!.angle).toBeUndefined();
+    expect(chandelier!.target).toBeUndefined();
   });
 
   it('clamps colour temperature and fits an exterior source around the room', () => {

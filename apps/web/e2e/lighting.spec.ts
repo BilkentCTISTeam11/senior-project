@@ -93,6 +93,60 @@ test('fixture controls persist a chandelier setting', async ({ page }) => {
   );
 });
 
+test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists (§11)', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { designId, headers } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+
+  await page.getByRole('button', { name: /Ürün ekle/ }).click();
+  const catalog = page.getByRole('dialog', { name: 'Katalog' });
+  await catalog.getByRole('searchbox', { name: 'Ara' }).fill('Gömme LED Spot');
+  await catalog.locator('button').filter({ hasText: 'Gömme LED Spot' }).first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // Placing a SPOT auto-selects it: its toolbar carries a cone-angle field no other fixture has.
+  const angle = page.getByRole('spinbutton', { name: 'Spot koni açısı (derece)' });
+  await expect(angle).toHaveValue('40'); // SPOT_DEFAULT_ANGLE_DEG
+  await angle.fill('25');
+  await angle.blur();
+  await expect(angle).toHaveValue('25');
+
+  // Toggling it off/on goes through the same "Aydınlatma" panel switch every fixture type uses.
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Aydınlatma' });
+  const toggle = panel.getByRole('switch', { name: /Gömme LED Spot/ });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+
+  await page.getByRole('button', { name: 'Kaydet' }).click();
+  const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
+  expect(saved.ok()).toBeTruthy();
+  const design = (await saved.json()) as {
+    scene: {
+      lighting: { fixtures?: { itemId: string; on: boolean; angle?: number }[] };
+    };
+  };
+  expect(design.scene.lighting.fixtures).toEqual([
+    expect.objectContaining({ on: false, angle: 25 }),
+  ]);
+
+  await page.reload();
+  const reselect = page.getByRole('spinbutton', { name: 'Spot koni açısı (derece)' });
+  await expect(reselect).toHaveCount(0); // reload clears selection, like every other item
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
+  await expect(panel.getByRole('switch', { name: /Gömme LED Spot/ })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+});
+
 test('exterior-light controls replace presets and persist their settings', async ({ page }) => {
   test.setTimeout(90_000);
   const { designId, headers } = await setup(page);

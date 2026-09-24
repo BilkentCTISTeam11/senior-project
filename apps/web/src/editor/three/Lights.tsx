@@ -1,5 +1,5 @@
-import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
-import { type DirectionalLight, type PointLight } from 'three';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { type DirectionalLight, type Object3D, type PointLight, type SpotLight } from 'three';
 import {
   DAYLIGHT_WHITE,
   DEFAULT_FIXTURE_COLOR,
@@ -10,6 +10,7 @@ import {
   resolveExterior,
   resolveFixtureLights,
   roomBounds,
+  SPOT_PENUMBRA,
   type DeviceTier,
   type FixtureDims,
 } from '@keyif/scene-engine';
@@ -143,26 +144,28 @@ function InteriorLights({
   budget: ReturnType<typeof lightBudget>;
   resolved: ReturnType<typeof resolveFixtureLights>;
 }) {
-  const pointLights = useRef<(PointLight | null)[]>([]);
+  const shadowLights = useRef<(PointLight | SpotLight | null)[]>([]);
   const parked = roomBounds(room);
   // A slot without a lamp stops re-rendering its shadow map every frame, but the map must exist:
   // a shadow-casting light whose map was never rendered leaves an unbound depth sampler and the
-  // whole scene stops drawing. Render every map once, on mount.
+  // whole scene stops drawing. Render every map once, on mount. This is also why a slot's
+  // pointLight/spotLight pair, once mounted, must never unmount again just because a fixture's
+  // `on` toggle or fixtureType changes — see the comment on FixtureSlot below.
   useEffect(() => {
-    pointLights.current.forEach((light) => {
+    shadowLights.current.forEach((light) => {
       if (light) light.shadow.needsUpdate = true;
     });
   }, []);
   useEffect(() => {
     if (tier !== 'touch') return;
-    pointLights.current.forEach((light) => {
+    shadowLights.current.forEach((light) => {
       if (light) light.shadow.needsUpdate = true;
     });
   }, [tier, scene.items, scene.lighting, room, products]);
   useEffect(() => {
     if (tier !== 'touch') return;
     return onLampShadowRefresh(() => {
-      pointLights.current.forEach((light) => {
+      shadowLights.current.forEach((light) => {
         if (light) light.shadow.needsUpdate = true;
       });
     });
@@ -172,8 +175,11 @@ function InteriorLights({
       {Array.from({ length: INTERIOR_SLOTS }, (_, slot) => (
         <FixtureSlot
           key={slot}
-          lightRef={(light) => {
-            pointLights.current[slot] = light;
+          pointRef={(light) => {
+            shadowLights.current[slot * 2] = light;
+          }}
+          spotRef={(light) => {
+            shadowLights.current[slot * 2 + 1] = light;
           }}
           slot={slot}
           light={resolved[slot]}
@@ -186,35 +192,80 @@ function InteriorLights({
   );
 }
 
+type PointLightRef = (instance: PointLight | null) => void;
+type SpotLightRef = (instance: SpotLight | null) => void;
+
+/**
+ * One slot always mounts BOTH a pointLight and a spotLight — never just one, and never
+ * conditionally swapped for the other — with only the fixture's actual light type left non-zero.
+ * A slot that instead swapped element type (pointLight ↔ spotLight) whenever a SPOT fixture's `on`
+ * toggle changed which candidate list it belonged to would mount a brand-new shadow-casting light
+ * whose map had never been rendered once, which — per the mount-effect comment above — blanks the
+ * entire viewport, not just that light. Keeping both permanently mounted avoids that entirely.
+ */
 function FixtureSlot({
   slot,
   light,
   park,
   budget,
   touch,
-  lightRef,
+  pointRef,
+  spotRef,
 }: {
   slot: number;
   light: ReturnType<typeof resolveFixtureLights>[number] | undefined;
   park: [number, number, number];
   budget: ReturnType<typeof lightBudget>;
   touch: boolean;
-  lightRef: Ref<PointLight>;
+  pointRef: PointLightRef;
+  spotRef: SpotLightRef;
 }) {
+  const isSpot = light?.fixtureType === 'SPOT';
+  const spot = useRef<SpotLight | null>(null);
+  const target = useRef<Object3D | null>(null);
+  const targetPosition = isSpot ? (light!.target ?? light!.position) : park;
+  const [targetX, targetY, targetZ] = targetPosition;
+  useEffect(() => {
+    if (!spot.current || !target.current) return;
+    spot.current.target = target.current;
+    target.current.updateMatrixWorld();
+  }, [targetX, targetY, targetZ]);
   return (
-    <pointLight
-      ref={lightRef}
-      position={light?.position ?? park}
-      intensity={light?.intensity ?? 0}
-      color={light?.color ?? '#ffffff'}
-      distance={light?.distance ?? 0}
-      decay={light?.decay ?? 2}
-      castShadow={slot < budget.interiorShadows}
-      shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
-      shadow-bias={-0.0008}
-      shadow-normalBias={0.02}
-      // A parked slot (no lamp) has intensity 0; three would still render its cube shadow every frame.
-      shadow-autoUpdate={!touch && light !== undefined}
-    />
+    <>
+      <pointLight
+        ref={pointRef}
+        position={!isSpot ? (light?.position ?? park) : park}
+        intensity={!isSpot ? (light?.intensity ?? 0) : 0}
+        color={light?.color ?? '#ffffff'}
+        distance={!isSpot ? (light?.distance ?? 0) : 0}
+        decay={light?.decay ?? 2}
+        castShadow={!isSpot && slot < budget.interiorShadows}
+        shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
+        shadow-bias={-0.0008}
+        shadow-normalBias={0.02}
+        // A parked slot (no lamp, or the other light type is active) has intensity 0; three would
+        // still render its cube shadow every frame without this.
+        shadow-autoUpdate={!touch && !isSpot && light !== undefined}
+      />
+      <spotLight
+        ref={(instance) => {
+          spot.current = instance;
+          spotRef(instance);
+        }}
+        position={isSpot ? light!.position : park}
+        intensity={isSpot ? light!.intensity : 0}
+        color={light?.color ?? '#ffffff'}
+        distance={isSpot ? light!.distance : 0}
+        decay={light?.decay ?? 2}
+        angle={isSpot ? (light!.angle ?? Math.PI / 4) : Math.PI / 4}
+        penumbra={SPOT_PENUMBRA}
+        castShadow={isSpot && slot < budget.interiorShadows}
+        shadow-mapSize={[budget.shadowMapSize, budget.shadowMapSize]}
+        shadow-bias={-0.0008}
+        shadow-normalBias={0.02}
+        shadow-autoUpdate={!touch && isSpot}
+      />
+      <object3D ref={target} position={targetPosition} />
+    </>
   );
 }

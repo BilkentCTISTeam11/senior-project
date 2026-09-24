@@ -155,8 +155,13 @@ interface EditorState {
   setFixture: (itemId: string | null) => void;
   setFixtureLight: (
     itemId: string,
-    patch: Omit<Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp'>>, 'colorTemp'> & {
+    patch: Omit<
+      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle'>>,
+      'colorTemp' | 'angle'
+    > & {
       colorTemp?: number | null;
+      /** SPOT only; `null` clears the override back to the profile default. */
+      angle?: number | null;
     },
     options?: { transient?: boolean },
   ) => void;
@@ -673,12 +678,16 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       if (patch.colorTemp === null) delete next.colorTemp;
       else if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
         next.colorTemp = Math.round(Math.max(2000, Math.min(6500, patch.colorTemp)));
+      if (patch.angle === null) delete next.angle;
+      else if (patch.angle !== undefined && Number.isFinite(patch.angle))
+        next.angle = Math.max(10, Math.min(90, patch.angle));
       // A slider that is released, then blurred, reports the same value twice: the second is no edit.
       const unchanged = current
         ? current.on === next.on &&
           current.intensity === next.intensity &&
-          current.colorTemp === next.colorTemp
-        : next.on && next.intensity === 1 && next.colorTemp === undefined;
+          current.colorTemp === next.colorTemp &&
+          current.angle === next.angle
+        : next.on && next.intensity === 1 && next.colorTemp === undefined && next.angle === undefined;
       if (unchanged) return scene;
       return {
         ...scene,

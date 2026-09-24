@@ -168,6 +168,8 @@ export const FixtureLightSchema = z.object({
   on: z.boolean().default(true),
   intensity: z.number().finite().min(0).max(3).default(1),
   colorTemp: z.number().int().min(2000).max(6500).optional(),
+  /** SPOT fixtures only: cone half-angle in degrees. Ignored by every other fixture type. */
+  angle: z.number().min(10).max(90).optional(),
 });
 export type FixtureLight = z.infer<typeof FixtureLightSchema>;
 

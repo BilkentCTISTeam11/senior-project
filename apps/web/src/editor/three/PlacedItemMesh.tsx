@@ -4,8 +4,13 @@ import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useSt
 import { useTranslation } from 'react-i18next';
 import { GripVertical, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Box3, Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
-import { type PlacedItem } from '@keyif/scene-schema';
-import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
+import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import {
+  floorElevationAt,
+  placedItemRotationY,
+  SPOT_DEFAULT_ANGLE_DEG,
+  wallsOf,
+} from '@keyif/scene-engine';
 import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
@@ -235,6 +240,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             {lightOn ? <Lightbulb className="size-4" /> : <LightbulbOff className="size-4" />}
           </ToolbarButton>
         )}
+        {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
         <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
           <Repeat2 className="size-4" />
         </ToolbarButton>
@@ -409,6 +415,68 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
   );
 }
 
+function SpotAngleInput({ item, scene }: { item: PlacedItem; scene: SceneDocument | null }) {
+  const { t } = useTranslation();
+  const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
+  const storedAngle =
+    scene?.lighting.fixtures?.find((f) => f.itemId === item.id)?.angle ?? SPOT_DEFAULT_ANGLE_DEG;
+  const [draft, setDraft] = useState(() => String(storedAngle));
+  const input = useRef<HTMLInputElement>(null);
+  const edited = useRef(false);
+
+  useEffect(() => {
+    if (document.activeElement !== input.current) setDraft(String(storedAngle));
+  }, [storedAngle]);
+
+  const commit = () => {
+    if (!edited.current) {
+      setDraft(String(storedAngle));
+      return;
+    }
+    edited.current = false;
+    const raw = draft.trim();
+    const degrees = raw ? Number(raw.replace(',', '.')) : NaN;
+    if (Number.isFinite(degrees)) setFixtureLight(item.id, { angle: degrees });
+    setDraft(String(storedAngle));
+  };
+
+  return (
+    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
+      <input
+        ref={input}
+        type="number"
+        inputMode="decimal"
+        step="any"
+        min={10}
+        max={90}
+        aria-label={t('editor.spotAngle')}
+        title={t('editor.spotAngle')}
+        value={draft}
+        onChange={(event) => {
+          edited.current = true;
+          setDraft(event.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === 'Escape') {
+            edited.current = false;
+            setDraft(String(storedAngle));
+            event.currentTarget.blur();
+          }
+        }}
+        className="w-11 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      />
+      <span aria-hidden="true" className="text-xs">
+        °
+      </span>
+    </div>
+  );
+}
+
 function displayCentimetres(metres: number): string {
   return String(Math.round(metres * 10000) / 100);
 }
@@ -493,6 +561,7 @@ function Model({
     cloned.traverse((o) => {
       const mesh = o as unknown as {
         isMesh?: boolean;
+        name?: string;
         material?: ({ clone?: () => unknown; color?: Color } & Record<string, unknown>) | Array<{ clone?: () => unknown; color?: Color }>;
         castShadow?: boolean;
         receiveShadow?: boolean;
@@ -500,10 +569,20 @@ function Model({
       if (mesh.isMesh) {
         mesh.castShadow = !emitsLight;
         mesh.receiveShadow = true;
+        // A mesh literally named "Glow" (SPOT/LED_STRIP GLBs generated for task 11) is this
+        // fixture's own light-emitting part: dim it to dark when the fixture is switched off,
+        // instead of treating it like an ordinary tintable surface.
+        const isGlow = mesh.name === 'Glow';
         const source = mesh.material;
         const clone = (material: { clone?: () => unknown; color?: Color }) => {
-          const next = material.clone?.() as { color?: Color } | undefined;
-          if (next?.color) tints.push({ material: next as { color: Color }, original: next.color.clone() });
+          const next = material.clone?.() as
+            | ({ color?: Color } & Record<string, unknown>)
+            | undefined;
+          if (isGlow) {
+            if (next && 'emissiveIntensity' in next) next.emissiveIntensity = emitsLight ? 1 : 0;
+          } else if (next?.color) {
+            tints.push({ material: next as { color: Color }, original: next.color.clone() });
+          }
           return next ?? material;
         };
         if (Array.isArray(source)) (mesh as unknown as { material: unknown }).material = source.map(clone);

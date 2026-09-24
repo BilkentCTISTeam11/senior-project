@@ -20,3 +20,18 @@ All models below are derived from Kenney's [Furniture Kit](https://kenney.nl/ass
 | `table-lamp.glb` | `lampRoundTable.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.184163, 0.146380, 0.159490)` |
 | `wall-sconce.glb` | `lampSquareCeiling.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.150000, 0.182609, 0.200000)` |
 | `wardrobe.glb` | `bookcaseClosedWide.obj` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(0.275000, 0.275949, 0.248000)` |
+
+## Procedurally generated models (task 11)
+
+The four models below are not derived from any third-party source: they are plain geometric primitives
+(cylinders/boxes) built directly in code by `apps/api/prisma/seed/generateFixtureModels.ts` (uses only
+`@gltf-transform/core`, already a project dependency) and released CC0 — same terms as the rest of this
+register, but with no upstream attribution because there is no upstream. Regenerate with
+`pnpm --filter @keyif/api generate:fixture-models`.
+
+| Seed file | Description | Licence |
+| --- | --- | --- |
+| `spot-recessed.glb` | Recessed ceiling spot: a small cylindrical housing with a downward-facing "Glow" disk | CC0 1.0 (generated) |
+| `spot-track.glb` | Track spot: a taller cylindrical housing with a downward-facing "Glow" disk | CC0 1.0 (generated) |
+| `led-strip-ceiling.glb` | Ceiling coving LED strip: a slim housing box with an underside "Glow" strip | CC0 1.0 (generated) |
+| `led-strip-wall.glb` | Wall-mounted LED strip (e.g. behind a TV): same shape, shorter | CC0 1.0 (generated) |

@@ -86,4 +86,24 @@ describe('scene lighting fixtures', () => {
       }),
     ).toThrow();
   });
+
+  it('accepts an optional spot angle override and rejects it out of range (§11)', () => {
+    const scene = parseSceneDocument({
+      ...legacy,
+      lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1', angle: 35 }] },
+    });
+    expect(scene.lighting.fixtures).toEqual([
+      { itemId: 'lamp-1', on: true, intensity: 1, angle: 35 },
+    ]);
+    // Absent angle stays absent — old scenes (and non-SPOT fixtures) round-trip unchanged.
+    expect(parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1' }] } }).lighting.fixtures).toEqual([{ itemId: 'lamp-1', on: true, intensity: 1 }]);
+    for (const angle of [9, 91]) {
+      expect(() =>
+        parseSceneDocument({
+          ...legacy,
+          lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1', angle }] },
+        }),
+      ).toThrow();
+    }
+  });
 });

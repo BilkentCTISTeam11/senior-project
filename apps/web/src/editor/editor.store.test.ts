@@ -482,6 +482,20 @@ describe('fixture light controls', () => {
     expect(useEditorStore.getState().scene?.lighting.fixtures).toHaveLength(1);
   });
 
+  it('sets, clamps and clears a spot angle override, ignoring it as a no-op when unset (§11)', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setFixtureLight('lamp', { angle: 5 }); // below the 10° floor
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.angle).toBe(10);
+    store.setFixtureLight('lamp', { angle: 120 }); // above the 90° ceiling
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.angle).toBe(90);
+    store.setFixtureLight('lamp', { angle: null });
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.angle).toBeUndefined();
+    const before = useEditorStore.getState().past.length;
+    store.setFixtureLight('lamp', { angle: null }); // clearing an already-absent angle is not an edit
+    expect(useEditorStore.getState().past).toHaveLength(before);
+  });
+
   it('turns a slider drag into one undo entry from its pre-drag scene', () => {
     reset();
     const store = useEditorStore.getState();

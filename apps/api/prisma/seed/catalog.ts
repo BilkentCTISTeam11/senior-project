@@ -250,8 +250,8 @@ function validateCatalog(catalog: CatalogSeed): void {
   if (productSlugs.size !== catalog.products.length)
     throw new Error('Product slugs must be unique');
   if (catalog.vendors.length !== 3) throw new Error('Catalog must contain exactly three vendors');
-  if (catalog.products.length < 24 || catalog.products.length > 30) {
-    throw new Error('Catalog must contain 24–30 products');
+  if (catalog.products.length < 24 || catalog.products.length > 35) {
+    throw new Error('Catalog must contain 24–35 products');
   }
 
   for (const category of catalog.categories) {
