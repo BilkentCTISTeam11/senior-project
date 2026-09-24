@@ -709,6 +709,13 @@
     "openingDraftConfirm": "Onayla",
     "openingDraftCancel": "İptal",
     "removeOpening": "Kaldır",
+    "openingWidth": "Genişlik (cm)",
+    "openingHeight": "Yükseklik (cm)",
+    "openingSillHeight": "Yerden yükseklik (cm)",
+    "openingSizeInvalid": "Geçerli bir ölçü girin.",
+    "openingSizeTooWide": "Bu genişlik duvara sığmıyor.",
+    "openingSizeTooTall": "Bu yükseklik ve yerden yükseklik toplamı tavana sığmıyor.",
+    "openingSizeOverlap": "Bu ölçü aynı duvardaki başka bir açıklıkla çakışıyor.",
     "shape": "Şekil",
     "color": "Renk",
     "openingTypes": {

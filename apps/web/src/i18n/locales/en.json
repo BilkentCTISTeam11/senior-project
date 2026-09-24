@@ -709,6 +709,13 @@
     "openingDraftConfirm": "Confirm",
     "openingDraftCancel": "Cancel",
     "removeOpening": "Remove",
+    "openingWidth": "Width (cm)",
+    "openingHeight": "Height (cm)",
+    "openingSillHeight": "Sill height (cm)",
+    "openingSizeInvalid": "Enter a valid size.",
+    "openingSizeTooWide": "That width doesn't fit the wall.",
+    "openingSizeTooTall": "That height plus sill height doesn't fit under the ceiling.",
+    "openingSizeOverlap": "That size overlaps another opening on the same wall.",
     "shape": "Shape",
     "color": "Colour",
     "openingTypes": {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findFreeOffsetOnWall, openingsOverlap } from './openings';
+import { findFreeOffsetOnWall, openingsOverlap, validateOpeningResize } from './openings';
 
 describe('openingsOverlap', () => {
   it('detects a real overlap but lets openings touch edge-to-edge', () => {
@@ -43,5 +43,48 @@ describe('findFreeOffsetOnWall', () => {
 
   it('refuses an opening wider than the wall itself', () => {
     expect(findFreeOffsetOnWall([], 1, 1.5)).toBeNull();
+  });
+});
+
+describe('validateOpeningResize', () => {
+  const base = {
+    offset: 1,
+    width: 1.2,
+    height: 1.2,
+    sillHeight: 0.9,
+    wallLength: 4,
+    ceilingHeight: 2.7,
+    siblings: [],
+  };
+
+  it('accepts a size that fits the wall, the ceiling, and clears its siblings', () => {
+    expect(validateOpeningResize(base)).toBeNull();
+  });
+
+  it('rejects a width/height/sillHeight outside the API bounds (0.3-6 m / 0-3 m)', () => {
+    expect(validateOpeningResize({ ...base, width: 0.2 })).toBe('RANGE');
+    expect(validateOpeningResize({ ...base, width: 6.1 })).toBe('RANGE');
+    expect(validateOpeningResize({ ...base, height: 0.2 })).toBe('RANGE');
+    expect(validateOpeningResize({ ...base, sillHeight: 3.1 })).toBe('RANGE');
+    expect(validateOpeningResize({ ...base, width: Number.NaN })).toBe('RANGE');
+  });
+
+  it("rejects a width that no longer fits the opening's own wall", () => {
+    expect(validateOpeningResize({ ...base, offset: 3, width: 1.5 })).toBe('TOO_WIDE');
+    // Touching the far end exactly is fine.
+    expect(validateOpeningResize({ ...base, offset: 2.8, width: 1.2 })).toBeNull();
+  });
+
+  it('rejects a height + sillHeight that no longer fits under the ceiling', () => {
+    expect(validateOpeningResize({ ...base, sillHeight: 1, height: 2 })).toBe('TOO_TALL');
+    // Reaching the ceiling exactly is fine.
+    expect(validateOpeningResize({ ...base, sillHeight: 0.7, height: 2 })).toBeNull();
+  });
+
+  it('rejects a size that now overlaps another opening on the same wall', () => {
+    const siblings = [{ offset: 2, width: 1 }];
+    expect(validateOpeningResize({ ...base, offset: 1, width: 1.5, siblings })).toBe('OVERLAP');
+    // Growing just short of the sibling is fine.
+    expect(validateOpeningResize({ ...base, offset: 1, width: 1, siblings })).toBeNull();
   });
 });

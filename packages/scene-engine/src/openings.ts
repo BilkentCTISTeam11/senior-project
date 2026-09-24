@@ -47,3 +47,32 @@ export function findFreeOffsetOnWall(
   }
   return null;
 }
+
+export type OpeningResizeError = 'RANGE' | 'TOO_WIDE' | 'TOO_TALL' | 'OVERLAP';
+
+/**
+ * Whether resizing an opening (offset unchanged, only width/height/sillHeight) is safe to send to
+ * the server — the same fit/overlap rules the API enforces, checked client-side first so a bad
+ * value gets an inline message instead of a round trip. `null` means the size is fine.
+ */
+export function validateOpeningResize(params: {
+  offset: number;
+  width: number;
+  height: number;
+  sillHeight: number;
+  wallLength: number;
+  ceilingHeight: number;
+  /** Other openings already on the same wall (not this one). */
+  siblings: readonly WallSpan[];
+}): OpeningResizeError | null {
+  const { offset, width, height, sillHeight, wallLength, ceilingHeight, siblings } = params;
+  const inRange = (v: number, min: number, max: number) =>
+    Number.isFinite(v) && v >= min && v <= max;
+  if (!inRange(width, 0.3, 6) || !inRange(height, 0.3, 6) || !inRange(sillHeight, 0, 3)) {
+    return 'RANGE';
+  }
+  if (offset + width > wallLength + 1e-6) return 'TOO_WIDE';
+  if (sillHeight + height > ceilingHeight + 1e-6) return 'TOO_TALL';
+  if (siblings.some((s) => openingsOverlap({ offset, width }, s))) return 'OVERLAP';
+  return null;
+}

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -165,4 +165,92 @@ test('two openings on the same wall may not overlap', async ({ request }) => {
     },
   });
   expect(touching.ok()).toBeTruthy();
+});
+
+/**
+ * Width/height/sillHeight editing is a plain number input + blur, unlike add/drag — so unlike the
+ * API-level tests above, this drives the real "Kapı & pencere" panel in the browser.
+ */
+async function setupEditor(page: Page) {
+  const email = `room-opening-size-${stamp()}@test.local`;
+  const registration = await page.request.post('/api/v1/auth/register', {
+    data: { name: 'Opening Size Test', email, password: 'password123', privacyConsent: true },
+  });
+  expect(registration.ok()).toBeTruthy();
+  const { accessToken } = (await registration.json()) as { accessToken: string };
+  const headers = { Authorization: `Bearer ${accessToken}` };
+
+  // 4.2 x 3.6 m room, one window on wall 0 (4.2 m long) with room to grow.
+  const roomResponse = await page.request.post('/api/v1/rooms/rect', {
+    headers,
+    data: {
+      name: 'Opening Size room',
+      ceilingHeight: 2.7,
+      width: 4.2,
+      depth: 3.6,
+      openings: [
+        { wallIndex: 0, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 0.5 },
+      ],
+    },
+  });
+  expect(roomResponse.ok()).toBeTruthy();
+  const roomId = ((await roomResponse.json()) as { id: string }).id;
+  const design = await page.request.post('/api/v1/designs', {
+    headers,
+    data: { roomId, name: 'Opening Size design' },
+  });
+  expect(design.ok()).toBeTruthy();
+  const designId = ((await design.json()) as { id: string }).id;
+
+  await page.goto('/');
+  await page.evaluate(
+    (token) =>
+      localStorage.setItem(
+        'keyif.auth',
+        JSON.stringify({ state: { accessToken: token }, version: 0 }),
+      ),
+    accessToken,
+  );
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
+  return { roomId, page };
+}
+
+test("a window's width is editable and the new size survives a reload (§09)", async ({ page }) => {
+  await setupEditor(page);
+  const width = page.getByLabel('Genişlik (cm)');
+  await expect(width).toHaveValue('120');
+  await width.fill('150');
+  await width.blur();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // The field settles back to the server's own value once the PATCH lands.
+  await expect(width).toHaveValue('150');
+
+  await page.reload();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
+  await expect(page.getByLabel('Genişlik (cm)')).toHaveValue('150');
+});
+
+test('a width that no longer fits the wall is rejected with a readable message (§09)', async ({
+  page,
+}) => {
+  await setupEditor(page);
+  const width = page.getByLabel('Genişlik (cm)');
+  // Wall is 4.2 m; offset 0.5 m + 5 m is well past the far end.
+  await width.fill('500');
+  await width.blur();
+  await expect(page.getByText('Bu genişlik duvara sığmıyor.')).toBeVisible();
+  // Rejected client-side, before any request: the typed value stays so the user can fix it.
+  await expect(width).toHaveValue('500');
+
+  // Reloading confirms nothing was actually sent to the server.
+  await page.reload();
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
+  await expect(page.getByLabel('Genişlik (cm)')).toHaveValue('120');
 });

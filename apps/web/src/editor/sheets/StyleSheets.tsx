@@ -6,6 +6,7 @@ import {
   lightBudget,
   resolveExterior,
   resolveFixtureLights,
+  validateOpeningResize,
   type FixtureType,
   wallsOf,
 } from '@keyif/scene-engine';
@@ -14,6 +15,7 @@ import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
+import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { type OpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
 import {
@@ -193,6 +195,20 @@ function CeilingTab() {
 
 const NEW_OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
 
+const cm = (m: number) => String(Math.round(m * 100));
+const fromCm = (s: string) => Number(s) / 100;
+
+interface SizeDraft {
+  width: string;
+  height: string;
+  sillHeight: string;
+}
+const sizeDraftOf = (o: RoomOpening): SizeDraft => ({
+  width: cm(o.width),
+  height: cm(o.height),
+  sillHeight: cm(o.sillHeight),
+});
+
 function toOpeningInput(o: RoomOpening): OpeningInput {
   return {
     id: o.id,
@@ -230,11 +246,12 @@ function OpeningsTab() {
   const [wallIndex, setWallIndex] = useState(0);
   const [newType, setNewType] = useState<(typeof NEW_OPENING_TYPES)[number]>('DOOR');
   const [error, setError] = useState('');
+  const [sizeDrafts, setSizeDrafts] = useState<Record<string, SizeDraft>>({});
 
   if (!scene || !room || !roomId) return null;
   const walls = wallsOf(room.floorPolygon);
 
-  const persist = async (openings: RoomOpening[]) => {
+  const persist = async (openings: RoomOpening[]): Promise<boolean> => {
     setError('');
     try {
       const result = await update.mutateAsync({
@@ -244,8 +261,56 @@ function OpeningsTab() {
       qc.setQueryData(['room', roomId], result);
       setRoom(result.document);
       clearDraftOpening();
+      return true;
     } catch (e) {
       setError(isApiError(e) ? e.message : t('common.error'));
+      return false;
+    }
+  };
+
+  // Width/height/sillHeight edit as a draft per opening (cm strings), committed on blur — not on
+  // every keystroke. Cleared once the PATCH lands, so the field then shows the server's own value.
+  const draftFor = (o: RoomOpening): SizeDraft => sizeDrafts[o.id] ?? sizeDraftOf(o);
+  const setDraftField = (o: RoomOpening, field: keyof SizeDraft, value: string) => {
+    setSizeDrafts((prev) => ({
+      ...prev,
+      [o.id]: { ...(prev[o.id] ?? sizeDraftOf(o)), [field]: value },
+    }));
+  };
+  const SIZE_ERROR_KEY = {
+    RANGE: 'editor.openingSizeInvalid',
+    TOO_WIDE: 'editor.openingSizeTooWide',
+    TOO_TALL: 'editor.openingSizeTooTall',
+    OVERLAP: 'editor.openingSizeOverlap',
+  } as const;
+  const commitSize = async (o: RoomOpening) => {
+    const draft = sizeDrafts[o.id];
+    if (!draft) return; // blurred without typing: nothing to send
+    const width = fromCm(draft.width);
+    const height = fromCm(draft.height);
+    const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : 0;
+    const wall = walls[o.wallIndex];
+    const problem = validateOpeningResize({
+      offset: o.offset,
+      width,
+      height,
+      sillHeight,
+      wallLength: wall?.length ?? 0,
+      ceilingHeight: room.ceilingHeight,
+      siblings: room.openings.filter((x) => x.id !== o.id && x.wallIndex === o.wallIndex),
+    });
+    if (problem) {
+      setError(t(SIZE_ERROR_KEY[problem]));
+      return;
+    }
+    const updated: RoomOpening = { ...o, width, height, sillHeight };
+    const ok = await persist(room.openings.map((x) => (x.id === o.id ? updated : x)));
+    if (ok) {
+      setSizeDrafts((prev) => {
+        const next = { ...prev };
+        delete next[o.id];
+        return next;
+      });
     }
   };
 
@@ -336,8 +401,7 @@ function OpeningsTab() {
                     {t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
                     <span className="font-normal text-ink-500">
                       {' '}
-                      · {t('editor.wallN', { n: o.wallIndex + 1 })} · {o.width.toFixed(2)} ×{' '}
-                      {o.height.toFixed(2)} m
+                      · {t('editor.wallN', { n: o.wallIndex + 1 })}
                     </span>
                   </p>
                   {!isDraft && (
@@ -355,6 +419,45 @@ function OpeningsTab() {
                 </div>
                 {isDraft && (
                   <p className="mt-1 text-xs text-emerald-700">{t('editor.openingDraftHint')}</p>
+                )}
+                {!isDraft && (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <Field
+                      className="min-w-0"
+                      label={t('editor.openingWidth')}
+                      type="number"
+                      inputMode="decimal"
+                      min="30"
+                      max="600"
+                      value={draftFor(o).width}
+                      onChange={(e) => setDraftField(o, 'width', e.target.value)}
+                      onBlur={() => void commitSize(o)}
+                    />
+                    <Field
+                      className="min-w-0"
+                      label={t('editor.openingHeight')}
+                      type="number"
+                      inputMode="decimal"
+                      min="30"
+                      max="600"
+                      value={draftFor(o).height}
+                      onChange={(e) => setDraftField(o, 'height', e.target.value)}
+                      onBlur={() => void commitSize(o)}
+                    />
+                    {o.type === 'WINDOW' && (
+                      <Field
+                        className="min-w-0"
+                        label={t('editor.openingSillHeight')}
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        max="300"
+                        value={draftFor(o).sillHeight}
+                        onChange={(e) => setDraftField(o, 'sillHeight', e.target.value)}
+                        onBlur={() => void commitSize(o)}
+                      />
+                    )}
+                  </div>
                 )}
                 {o.type !== 'OPENING' && (
                   <>
