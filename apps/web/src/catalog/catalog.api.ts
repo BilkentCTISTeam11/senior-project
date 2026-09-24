@@ -39,6 +39,7 @@ export interface ProductQuery {
   vendor?: string;
   city?: string;
   has3d?: boolean;
+  anchorType?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   sort?: 'relevance' | 'price_asc' | 'price_desc' | 'newest';
   page?: number;
   pageSize?: number;
@@ -157,6 +158,7 @@ export function fromSearchParams(p: URLSearchParams): ProductQuery {
     vendor: p.get('vendor') ?? undefined,
     city: p.get('city') ?? undefined,
     has3d: p.get('has3d') === 'true' ? true : undefined,
+    anchorType: (p.get('anchorType') as ProductQuery['anchorType']) ?? undefined,
     sort: (p.get('sort') as ProductQuery['sort']) ?? undefined,
     page: num('page'),
   };

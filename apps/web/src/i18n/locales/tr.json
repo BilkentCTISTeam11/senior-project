@@ -679,6 +679,8 @@
     "heightFromFloor": "Zeminden alt kenar yüksekliği (cm)",
     "dragHeight": "Eşya yüksekliğini sürükle",
     "dragToolbar": "Araç çubuğunu sürükle",
+    "replace": "Değiştir",
+    "replaceProduct": "Ürünü değiştir",
     "delete": "Kaldır",
     "resetView": "Görünümü sıfırla",
     "undo": "Geri al",

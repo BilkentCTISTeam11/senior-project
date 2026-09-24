@@ -72,6 +72,9 @@ interface EditorState {
   /** Camera mode restored when the first-person walkthrough ends. */
   walkthroughReturn: CameraMode;
   sheet: Sheet;
+  /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
+   * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
+  replaceItemId: string | null;
   /** A newly added, not-yet-saved opening: present in `room.openings` (so it renders and is
    * draggable), but only PATCHed to the room once the user confirms its position. */
   draftOpeningId: string | null;
@@ -114,6 +117,8 @@ interface EditorState {
   enterWalkthrough: () => void;
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
+  /** Opens the catalog panel in replace mode for this item (see `replaceItemId`). */
+  startReplace: (itemId: string) => void;
   setToolbarPosition: (position: { x: number; y: number }) => void;
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
@@ -126,6 +131,9 @@ interface EditorState {
     options?: { transient?: boolean },
   ) => void;
   addItem: (product: EditorProduct, position?: { x: number; z: number }) => string;
+  /** Swaps a placed item's product in place: same id (light/parent links intact), position
+   * re-levelled for the new dimensions. Only same-anchorType products are meant to be passed in. */
+  replaceItem: (itemId: string, product: EditorProduct) => void;
   moveItem: (
     id: string,
     position: { x: number; y: number; z: number },
@@ -233,6 +241,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   elevationWall: 0,
   walkthroughReturn: 'ORBIT',
   sheet: null,
+  replaceItemId: null,
   toolbarPosition: null,
   dirty: false,
   dragging: false,
@@ -272,6 +281,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       lastSavedAt: Date.now(),
       lastChangeAt: null,
       draftOpeningId: null,
+      replaceItemId: null,
     });
   },
   addProducts: (products) =>
@@ -305,7 +315,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           }
         : s,
     ),
-  openSheet: (sheet) => set({ sheet }),
+  openSheet: (sheet) => set({ sheet, replaceItemId: null }),
+  startReplace: (itemId) => set({ sheet: 'catalog', replaceItemId: itemId }),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
     set((s) => {
@@ -398,6 +409,42 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     get().commit((s) => ({ ...s, items: [...s.items, item] }));
     set({ selectedId: id });
     return id;
+  },
+  replaceItem: (itemId, product) => {
+    const { room, scene, products } = get();
+    if (!room || !scene) return;
+    const item = scene.items.find((i) => i.id === itemId);
+    if (!item) return;
+    if (!products[product.id]) get().addProducts([product]);
+    const maxY = Math.max(0, room.ceilingHeight - product.height);
+    const y =
+      item.anchor === 'CEILING'
+        ? maxY
+        : item.anchor === 'WALL'
+          ? Math.min(item.position.y, maxY)
+          : floorElevationAt(room, item.position.x, item.position.z);
+    const isFixture = product.fixtureType !== 'NONE';
+    get().commit((s) => ({
+      ...s,
+      items: s.items.map((i) =>
+        i.id === itemId
+          ? {
+              ...i,
+              productId: product.id,
+              assetVersion: product.asset?.version ?? 1,
+              variantId: null,
+              position: { ...i.position, y },
+            }
+          : i,
+      ),
+      lighting: {
+        ...s.lighting,
+        ...(!isFixture && s.lighting.fixtureItemId === itemId ? { fixtureItemId: null } : {}),
+        ...(!isFixture && s.lighting.fixtures
+          ? { fixtures: s.lighting.fixtures.filter((fixture) => fixture.itemId !== itemId) }
+          : {}),
+      },
+    }));
   },
   moveItem: (id, position, wallIndex, options) =>
     get().commit(

@@ -652,6 +652,109 @@ describe('raised floor levels', () => {
   });
 });
 
+describe('replacing a placed item', () => {
+  const raisedRoom: RoomDocument = {
+    ...room,
+    raisedAreas: [{ id: 'platform', x: 1, z: 1, width: 2, depth: 1.5, elevation: 0.15 }],
+  };
+  const tallerFloorProduct: EditorProduct = { ...floorProduct, id: 'floor-product-2', height: 0.9 };
+  const tallWallProduct: EditorProduct = { ...wallProduct, id: 'wall-product-tall', height: 2 };
+  const shortWallProduct: EditorProduct = { ...wallProduct, id: 'wall-product-short', height: 1 };
+  const lowCeilingProduct: EditorProduct = {
+    ...fixtureProduct,
+    id: 'ceiling-product-2',
+    height: 0.5,
+  };
+  const plainCeilingProduct: EditorProduct = {
+    ...fixtureProduct,
+    id: 'ceiling-plain',
+    fixtureType: 'NONE',
+  };
+
+  const reset = (
+    sceneToLoad: SceneDocument = scene,
+    roomToLoad: RoomDocument = room,
+    productsToLoad: Record<string, EditorProduct> = {
+      'floor-product': floorProduct,
+      'wall-product': wallProduct,
+      'fixture-product': fixtureProduct,
+    },
+  ) =>
+    useEditorStore.setState({
+      scene: sceneToLoad,
+      room: roomToLoad,
+      products: productsToLoad,
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+    });
+
+  it('keeps the item id, resets the variant, and recomputes a stale floor elevation from the room', () => {
+    // The item's stored y (0) is stale for its (2, 2) position on this raised room — replace must
+    // recompute it, not merely carry the old value forward.
+    const items = [{ ...scene.items[1]!, position: { x: 2, y: 0, z: 1.5 }, variantId: 'v1' }];
+    reset({ ...scene, items }, raisedRoom);
+    useEditorStore.getState().replaceItem('floor', tallerFloorProduct);
+    const state = useEditorStore.getState();
+    const item = state.scene!.items[0]!;
+    expect(item.id).toBe('floor');
+    expect(item.productId).toBe('floor-product-2');
+    expect(item.variantId).toBeNull();
+    expect(item.position).toMatchObject({ x: 2, y: 0.15, z: 1.5 });
+  });
+
+  it('clamps a wall item to the new, taller product\'s ceiling limit', () => {
+    reset(); // 'wall' item sits at y = 1.4 in a 2.7 m room
+    useEditorStore.getState().replaceItem('wall', tallWallProduct);
+    expect(useEditorStore.getState().scene?.items[0]?.position.y).toBeCloseTo(0.7); // 2.7 - 2
+  });
+
+  it('leaves a wall item alone when the new, shorter product still fits at its current height', () => {
+    reset(); // 'wall' item sits at y = 1.4; maxY for a 1 m product is 2.7 - 1 = 1.7
+    useEditorStore.getState().replaceItem('wall', shortWallProduct);
+    expect(useEditorStore.getState().scene?.items[0]?.position.y).toBe(1.4);
+  });
+
+  it('puts a ceiling item flush again for the new product, like a fresh add', () => {
+    reset(fixtureScene, room, { 'fixture-product': fixtureProduct, 'wall-product': wallProduct });
+    useEditorStore.getState().replaceItem('lamp', lowCeilingProduct);
+    expect(useEditorStore.getState().scene?.items[2]?.position.y).toBeCloseTo(2.2); // 2.7 - 0.5
+  });
+
+  it('clears the fixture light override when the new product is not a fixture', () => {
+    reset(
+      {
+        ...fixtureScene,
+        lighting: { ...fixtureScene.lighting, fixtureItemId: 'lamp', fixtures: [{ itemId: 'lamp', on: false, intensity: 2 }] },
+      },
+      room,
+      { 'fixture-product': fixtureProduct, 'wall-product': wallProduct },
+    );
+    useEditorStore.getState().replaceItem('lamp', plainCeilingProduct);
+    const state = useEditorStore.getState();
+    expect(state.scene?.lighting.fixtureItemId).toBeNull();
+    expect(state.scene?.lighting.fixtures).toEqual([]);
+  });
+
+  it('is a single undo step that restores the previous product', () => {
+    reset();
+    useEditorStore.getState().replaceItem('floor', tallerFloorProduct);
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    expect(useEditorStore.getState().scene?.items[1]?.productId).toBe('floor-product-2');
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene?.items[1]?.productId).toBe('floor-product');
+  });
+
+  it('is a no-op for an item id that does not exist', () => {
+    reset();
+    useEditorStore.getState().replaceItem('missing', tallerFloorProduct);
+    expect(useEditorStore.getState().scene).toBe(scene);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+  });
+});
+
 describe('adding products', () => {
   it('places a product that has a 3D model', () => {
     useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });

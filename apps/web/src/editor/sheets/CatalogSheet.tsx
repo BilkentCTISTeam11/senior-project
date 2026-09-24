@@ -15,10 +15,23 @@ interface Props {
   title?: string;
   /** Lock the panel to one top-level category (the rail's "Dekorasyon" tool). */
   category?: string;
+  /** 'replace' swaps `replaceItemId`'s product in place instead of adding a new item. */
+  mode?: 'add' | 'replace';
+  replaceItemId?: string;
+  /** Replace mode only: restrict results to this anchorType so the swap stays placeable. */
+  anchorType?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 }
 
-/** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown inline. */
-export function CatalogSheet({ onClose, title, category: fixedCategory }: Props) {
+/** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown
+ * inline; in replace mode (task 10) the quota is not enforced, since the item count doesn't change. */
+export function CatalogSheet({
+  onClose,
+  title,
+  category: fixedCategory,
+  mode = 'add',
+  replaceItemId,
+  anchorType,
+}: Props) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
   // Nodes picked below the panel's root (the tree root, or `fixedCategory`'s own node when the
@@ -36,14 +49,23 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
     q: q || undefined,
     category,
     has3d: true, // only products with a 3D model can be placed in the editor
+    anchorType: mode === 'replace' ? anchorType : undefined,
     pageSize: 40,
   });
-  const items = products.data?.pages.flatMap((page) => page.items) ?? [];
   const addItem = useEditorStore((s) => s.addItem);
+  const replaceItem = useEditorStore((s) => s.replaceItem);
+  const currentProductId = useEditorStore((s) =>
+    mode === 'replace' && replaceItemId
+      ? s.scene?.items.find((i) => i.id === replaceItemId)?.productId
+      : undefined,
+  );
+  const allItems = products.data?.pages.flatMap((page) => page.items) ?? [];
+  const items = allItems.filter((p) => p.id !== currentProductId);
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
-  const atLimit = limit !== null && itemCount >= limit;
+  // Replacing doesn't change the item count, so the quota never blocks it.
+  const atLimit = mode === 'add' && limit !== null && itemCount >= limit;
   const [adding, setAdding] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -55,6 +77,9 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
       const [full] = await fetchProductsBatch([card.id]);
       if (full && !full.asset?.glbUrl) {
         setNotice(t('editor.no3dModel'));
+      } else if (full && mode === 'replace' && replaceItemId) {
+        replaceItem(replaceItemId, full);
+        onClose();
       } else if (full) {
         addItem(full);
         onClose();
@@ -65,7 +90,7 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
   };
 
   return (
-    <Sheet title={title ?? t('editor.catalog')} onClose={onClose}>
+    <Sheet title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))} onClose={onClose}>
       <input
         type="search"
         value={q}

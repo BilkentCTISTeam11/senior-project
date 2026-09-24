@@ -284,7 +284,18 @@ export function EditorPage() {
       {/* Right edge: tool rail; its panels open to the left (Figma "ToolRail" + "CatalogPanel"). */}
       {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
       {!walking && <ToolRail />}
-      {!walking && store.sheet === 'catalog' && <CatalogSheet onClose={closeSheet} />}
+      {!walking && store.sheet === 'catalog' && (
+        <CatalogSheet
+          onClose={closeSheet}
+          mode={store.replaceItemId ? 'replace' : 'add'}
+          replaceItemId={store.replaceItemId ?? undefined}
+          anchorType={
+            store.replaceItemId
+              ? store.scene?.items.find((i) => i.id === store.replaceItemId)?.anchor
+              : undefined
+          }
+        />
+      )}
       {!walking && store.sheet === 'decor' && (
         <CatalogSheet onClose={closeSheet} title={t('editor.decor')} category={DECOR_CATEGORY} />
       )}

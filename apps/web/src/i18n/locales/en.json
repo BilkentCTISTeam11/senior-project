@@ -679,6 +679,8 @@
     "heightFromFloor": "Bottom height above floor (cm)",
     "dragHeight": "Drag item height",
     "dragToolbar": "Drag toolbar",
+    "replace": "Replace",
+    "replaceProduct": "Replace product",
     "delete": "Remove",
     "resetView": "Reset view",
     "undo": "Undo",

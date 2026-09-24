@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextProductPage, type ProductPage } from './catalog.api';
+import { fromSearchParams, nextProductPage, toSearchParams, type ProductPage } from './catalog.api';
 
 const page = (over: Partial<ProductPage>): ProductPage => ({
   items: [],
@@ -26,5 +26,18 @@ describe('nextProductPage', () => {
 
   it('stops on an empty result set', () => {
     expect(nextProductPage(page({ page: 1, pageSize: 40, total: 0 }))).toBeUndefined();
+  });
+});
+
+describe('anchorType query param (§10)', () => {
+  it('round-trips through the URL like the other scalar filters', () => {
+    const params = toSearchParams({ anchorType: 'WALL', has3d: true });
+    expect(params.get('anchorType')).toBe('WALL');
+    expect(fromSearchParams(params).anchorType).toBe('WALL');
+  });
+
+  it('is omitted from the URL when unset', () => {
+    expect(toSearchParams({ q: 'lamba' }).has('anchorType')).toBe(false);
+    expect(fromSearchParams(new URLSearchParams('q=lamba')).anchorType).toBeUndefined();
   });
 });

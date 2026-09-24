@@ -118,6 +118,12 @@ describe('catalog: vendor listings and public discovery', () => {
     const has3d = await t.http().get(`/api/v1/products?category=${rootSlug}&has3d=true`).expect(200);
     expect(has3d.body.total).toBe(0);
 
+    // §10: the editor's replace flow filters by anchorType so a swap stays placeable.
+    const sameAnchor = await t.http().get(`/api/v1/products?category=${rootSlug}&anchorType=FLOOR`).expect(200);
+    expect(sameAnchor.body.total).toBe(1);
+    const otherAnchor = await t.http().get(`/api/v1/products?category=${rootSlug}&anchorType=WALL`).expect(200);
+    expect(otherAnchor.body.total).toBe(0);
+
     const tree = await t.http().get('/api/v1/categories').expect(200);
     const root = tree.body.find((c: { slug: string }) => c.slug === rootSlug);
     expect(root.productCount).toBe(1);

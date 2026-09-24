@@ -69,6 +69,7 @@ export class ProductsService {
         Prisma.sql`EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED')`,
       );
     }
+    if (q.anchorType) conditions.push(Prisma.sql`p.anchor_type = ${q.anchorType}::"AnchorType"`);
 
     const where = Prisma.join(conditions, ' AND ');
     const sort = q.sort ?? ProductSort.RELEVANCE;

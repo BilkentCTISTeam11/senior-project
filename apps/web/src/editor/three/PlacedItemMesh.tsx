@@ -2,7 +2,7 @@ import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GripVertical, Lightbulb, LightbulbOff, Palette, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { GripVertical, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Box3, Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-engine';
@@ -101,6 +101,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const { t } = useTranslation();
   const rotateItem = useEditorStore((s) => s.rotateItem);
   const openSheet = useEditorStore((s) => s.openSheet);
+  const startReplace = useEditorStore((s) => s.startReplace);
   const removeItem = useEditorStore((s) => s.removeItem);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const scene = useEditorStore((s) => s.scene);
@@ -234,6 +235,9 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             {lightOn ? <Lightbulb className="size-4" /> : <LightbulbOff className="size-4" />}
           </ToolbarButton>
         )}
+        <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
+          <Repeat2 className="size-4" />
+        </ToolbarButton>
         <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
           <Trash2 className="size-4" />
         </ToolbarButton>
