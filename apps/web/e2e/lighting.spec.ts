@@ -147,6 +147,89 @@ test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists
   );
 });
 
+/**
+ * Reads the canvas's actual on-screen pixels via Playwright's own (CDP) screenshot — like
+ * `render.spec.ts`, not `gl.readPixels`/`drawImage` on the live WebGL element, whose backbuffer
+ * Chromium is free to clear right after compositing when `preserveDrawingBuffer` is off (it is,
+ * here) and did return all-zero pixels in practice. The PNG bytes are handed back into the page as
+ * a data URL and decoded through a plain `<img>` + 2D canvas, which has no such caveat.
+ */
+async function averageBrightness(page: Page, canvas: ReturnType<Page['locator']>): Promise<number> {
+  const buffer = await canvas.screenshot();
+  return page.evaluate(async (base64) => {
+    const img = new Image();
+    const loaded = new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('averageBrightness: image failed to load'));
+    });
+    img.src = `data:image/png;base64,${base64}`;
+    await loaded;
+    const snapshot = document.createElement('canvas');
+    snapshot.width = img.naturalWidth;
+    snapshot.height = img.naturalHeight;
+    const ctx = snapshot.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, snapshot.width, snapshot.height);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += data[i]! + data[i + 1]! + data[i + 2]!;
+    return sum / ((data.length / 4) * 3);
+  }, buffer.toString('base64'));
+}
+
+test('switching to Gece visibly darkens the room, and Gündüz restores it (§12)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { designId, headers } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  const canvas = page.locator('canvas').first();
+  await expect(canvas).toBeVisible();
+
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Aydınlatma' });
+  const day = panel.getByRole('radio', { name: 'Gündüz' });
+  const night = panel.getByRole('radio', { name: 'Gece' });
+  await expect(day).toHaveAttribute('aria-checked', 'true');
+  await expect(night).toHaveAttribute('aria-checked', 'false');
+
+  let dayBrightness = 0;
+  await expect
+    .poll(async () => (dayBrightness = await averageBrightness(page, canvas)), { timeout: 20_000 })
+    .toBeGreaterThan(0);
+
+  await night.click();
+  await expect(night).toHaveAttribute('aria-checked', 'true');
+  // Tone mapping compresses the gap between a 10x-dimmer sun + a ~3.6x-dimmer ambient fill down to
+  // a modest average-pixel-brightness drop in practice — measured ~11% on desktop, ~3% on mobile
+  // (different camera framing/viewport). 2% keeps margin below both while still catching an actually
+  // broken mode switch, where the drop would be ~0%.
+  await expect
+    .poll(async () => averageBrightness(page, canvas), { timeout: 20_000 })
+    .toBeLessThan(dayBrightness * 0.98);
+
+  await day.click();
+  await expect(day).toHaveAttribute('aria-checked', 'true');
+  await expect
+    .poll(async () => averageBrightness(page, canvas), { timeout: 20_000 })
+    .toBeGreaterThan(dayBrightness * 0.85); // back to roughly the daylight level
+
+  // Leave it on Gece, then save and reload to check the choice persists.
+  await night.click();
+  await expect(night).toHaveAttribute('aria-checked', 'true');
+  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await page.getByRole('button', { name: 'Kaydet' }).click();
+
+  const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
+  expect(saved.ok()).toBeTruthy();
+  const design = (await saved.json()) as { scene: { lighting: { exterior?: { mode?: string } } } };
+  expect(design.scene.lighting.exterior?.mode).toBe('MOON');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
+  await expect(panel.getByRole('radio', { name: 'Gece' })).toHaveAttribute('aria-checked', 'true');
+});
+
 test('exterior-light controls replace presets and persist their settings', async ({ page }) => {
   test.setTimeout(90_000);
   const { designId, headers } = await setup(page);

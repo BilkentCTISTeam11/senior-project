@@ -128,7 +128,14 @@ export function sunAngles(vector: readonly [number, number, number]): {
 export const DEFAULT_EXTERIOR = {
   ...sunAngles(LEGACY_PRESETS.DAYLIGHT.sunDirection),
   intensity: 1,
+  mode: 'SUN',
 } as const;
+
+/** Gündüz/Gece preset values the "mode" segmented control writes (task 12). */
+export const DAY_PRESET = { intensity: DEFAULT_EXTERIOR.intensity, colorTemp: null } as const;
+export const NIGHT_PRESET = { intensity: 0.1, colorTemp: 6500 } as const;
+
+export type ExteriorMode = 'SUN' | 'MOON';
 
 export interface ResolvedExterior {
   azimuth: number;
@@ -138,6 +145,8 @@ export interface ResolvedExterior {
   color: string;
   direction: [number, number, number];
   sunIntensity: number;
+  /** Which preset the sun handle's look (and the fill-light level) should follow. */
+  mode: ExteriorMode;
 }
 
 /**
@@ -157,6 +166,7 @@ export function resolveExterior(lighting: SceneDocument['lighting']): ResolvedEx
       color: exterior.colorTemp === undefined ? DAYLIGHT_WHITE : kelvinToHex(exterior.colorTemp),
       direction: sunVector(azimuth, elevation),
       sunIntensity: intensity * EXTERIOR_DAYLIGHT_INTENSITY,
+      mode: exterior.mode ?? 'SUN',
     };
   }
   const legacy = LEGACY_PRESETS[lighting.preset];
@@ -167,6 +177,7 @@ export function resolveExterior(lighting: SceneDocument['lighting']): ResolvedEx
     color: legacy.sunColor,
     direction: legacy.sunDirection,
     sunIntensity: legacy.sun,
+    mode: 'SUN',
   };
 }
 

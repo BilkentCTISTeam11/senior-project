@@ -1,9 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Trash2 } from 'lucide-react';
+import { Moon, Sun, Trash2 } from 'lucide-react';
 import {
+  DAY_PRESET,
   lightBudget,
+  NIGHT_PRESET,
   resolveExterior,
   resolveFixtureLights,
   validateOpeningResize,
@@ -680,6 +682,48 @@ function LightingTab() {
             className="min-h-11 rounded-full px-3 text-xs font-medium ring-1 ring-ink-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('editor.resetExterior')}
+          </button>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label={t('editor.exteriorMode')}
+          className="mt-3 grid grid-cols-2 gap-2"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={exterior.mode !== 'MOON'}
+            onClick={() =>
+              exterior.mode === 'MOON' &&
+              setExteriorLight({ mode: 'SUN', ...DAY_PRESET }, { transient: false })
+            }
+            className={cn(
+              'flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 transition-shadow',
+              exterior.mode !== 'MOON'
+                ? 'bg-white ring-2 ring-emerald-500'
+                : 'bg-white ring-ink-200 hover:ring-ink-300',
+            )}
+          >
+            <Sun className="size-4" aria-hidden />
+            {t('editor.exteriorModeSun')}
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={exterior.mode === 'MOON'}
+            onClick={() =>
+              exterior.mode !== 'MOON' &&
+              setExteriorLight({ mode: 'MOON', ...NIGHT_PRESET }, { transient: false })
+            }
+            className={cn(
+              'flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 transition-shadow',
+              exterior.mode === 'MOON'
+                ? 'bg-white ring-2 ring-emerald-500'
+                : 'bg-white ring-ink-200 hover:ring-ink-300',
+            )}
+          >
+            <Moon className="size-4" aria-hidden />
+            {t('editor.exteriorModeMoon')}
           </button>
         </div>
         <p className="mt-3 text-xs font-medium text-ink-700">

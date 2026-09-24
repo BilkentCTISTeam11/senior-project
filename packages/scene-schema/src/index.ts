@@ -186,6 +186,8 @@ export const ExteriorLightSchema = z.object({
   elevation: z.number().finite().min(5).max(90),
   intensity: z.number().finite().min(0).max(3).default(1),
   colorTemp: z.number().int().min(2000).max(6500).optional(),
+  /** Day/night preset the sun handle's look follows; absence means 'SUN' (pre-task-12 documents). */
+  mode: z.enum(['SUN', 'MOON']).optional(),
 });
 export type ExteriorLight = z.infer<typeof ExteriorLightSchema>;
 

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
+  DAY_PRESET,
   DEFAULT_EXTERIOR,
   exteriorLight,
   INTERIOR_SLOTS,
   kelvinToHex,
   lightBudget,
+  NIGHT_PRESET,
   POINT_DECAY,
   resolveExterior,
   resolveFixtureLights,
@@ -280,26 +282,31 @@ describe('lighting helpers', () => {
 
   it('uses the derived daylight default and preserves every legacy preset appearance', () => {
     expect(DEFAULT_EXTERIOR.intensity).toBe(1);
+    expect(DEFAULT_EXTERIOR.mode).toBe('SUN');
     expect(resolveExterior({ preset: 'DAYLIGHT', fixtureItemId: null })).toMatchObject({
       intensity: 1,
       color: '#fff6e6',
       direction: [0.45, 0.82, 0.35],
       sunIntensity: 1.6,
+      mode: 'SUN', // task 12: a legacy scene with no `exterior` at all is never a moon
     });
     expect(resolveExterior({ preset: 'WARM_EVENING', fixtureItemId: null })).toMatchObject({
       color: '#ffd9a8',
       direction: [0.78, 0.3, 0.55],
       sunIntensity: 0.4,
+      mode: 'SUN',
     });
     expect(resolveExterior({ preset: 'COOL_WHITE', fixtureItemId: null })).toMatchObject({
       color: '#e8f0ff',
       direction: [0.35, 0.88, -0.3],
       sunIntensity: 1.1,
+      mode: 'SUN',
     });
     expect(resolveExterior({ preset: 'DIM', fixtureItemId: null })).toMatchObject({
       color: '#c9c9d8',
       direction: [-0.4, 0.55, -0.7],
       sunIntensity: 0.15,
+      mode: 'SUN',
     });
   });
 
@@ -314,7 +321,28 @@ describe('lighting helpers', () => {
       elevation: 5,
       intensity: 3,
       color: kelvinToHex(2700),
+      mode: 'SUN', // an exterior block without its own `mode` still defaults to SUN
     });
     expect(exterior.sunIntensity).toBeCloseTo(4.8);
+  });
+
+  it('carries an explicit MOON mode through, independent of azimuth/elevation/colour (§12)', () => {
+    const moon = resolveExterior({
+      preset: 'DAYLIGHT',
+      fixtureItemId: null,
+      exterior: { azimuth: 120, elevation: 30, intensity: NIGHT_PRESET.intensity, colorTemp: NIGHT_PRESET.colorTemp, mode: 'MOON' },
+    } as SceneDocument['lighting']);
+    expect(moon.mode).toBe('MOON');
+    expect(moon.intensity).toBeCloseTo(NIGHT_PRESET.intensity);
+    expect(moon.color).toBe(kelvinToHex(NIGHT_PRESET.colorTemp));
+
+    // Switching back to SUN (mode alone, azimuth/elevation untouched) reports SUN again.
+    const sun = resolveExterior({
+      preset: 'DAYLIGHT',
+      fixtureItemId: null,
+      exterior: { azimuth: 120, elevation: 30, intensity: DAY_PRESET.intensity, mode: 'SUN' },
+    } as SceneDocument['lighting']);
+    expect(sun.mode).toBe('SUN');
+    expect(sun.azimuth).toBe(120); // the sun's own position is never reset by a mode switch
   });
 });

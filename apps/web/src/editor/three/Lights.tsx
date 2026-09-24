@@ -20,7 +20,10 @@ import { type EditorProduct } from '../editor.api';
 import { onLampShadowRefresh } from './lampShadows';
 
 export const AMBIENT_FILL = 1.8;
-const HEMISPHERE_INTENSITY = 0.9 * AMBIENT_FILL;
+// Moonlit skylight is far dimmer than daylight skylight in real life, so night mode's fill drops
+// with it (task 12) — not to black, so the room stays readable and interior lamps still stand out.
+export const AMBIENT_FILL_NIGHT = 0.5;
+const hemisphereIntensity = (isMoon: boolean) => 0.9 * (isMoon ? AMBIENT_FILL_NIGHT : AMBIENT_FILL);
 
 export function Lights({
   room,
@@ -69,7 +72,9 @@ export function Lights({
   return (
     <>
       <ExteriorLight room={room} exterior={exterior} budget={budget} />
-      <hemisphereLight args={[DAYLIGHT_WHITE, '#b8a892', HEMISPHERE_INTENSITY]} />
+      <hemisphereLight
+        args={[DAYLIGHT_WHITE, '#b8a892', hemisphereIntensity(exterior.mode === 'MOON')]}
+      />
       <InteriorLights
         room={room}
         scene={scene}

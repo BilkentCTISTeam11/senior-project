@@ -15,6 +15,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const setHoveredHandle = useEditorStore((s) => s.setHoveredHandle);
   const bounds = useMemo(() => roomBounds(room), [room]);
   const exterior = useMemo(() => resolveExterior(scene.lighting), [scene.lighting]);
+  const isMoon = exterior.mode === 'MOON';
   const [hovered, setHovered] = useState(false);
   const [dragging, setHandleDragging] = useState(false);
   const drag = useRef<{ pointerId: number; last: { azimuth: number; elevation: number } } | null>(
@@ -82,30 +83,37 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
         renderOrder={20}
       >
         <cylinderGeometry args={[0.01, 0.01, radius, 8]} />
-        <meshBasicMaterial color="#d97706" transparent opacity={0.8} depthTest={false} />
+        <meshBasicMaterial
+          color={isMoon ? '#94a3b8' : '#d97706'}
+          transparent
+          opacity={0.8}
+          depthTest={false}
+        />
       </mesh>
       <group position={handlePosition.toArray()}>
-        {[0, 1, 2, 3].map((ray) => (
-          <mesh
-            key={ray}
-            position={[
-              ray === 1 ? size * 2.25 : ray === 3 ? -size * 2.25 : 0,
-              ray === 0 ? size * 2.25 : ray === 2 ? -size * 2.25 : 0,
-              0,
-            ]}
-            raycast={() => null}
-            renderOrder={21}
-          >
-            <boxGeometry
-              args={[
-                ray % 2 ? size * 0.9 : size * 0.22,
-                ray % 2 ? size * 0.22 : size * 0.9,
-                size * 0.12,
+        {/* A moon has no visible ray beams — only the sun's own light rays this far away. */}
+        {!isMoon &&
+          [0, 1, 2, 3].map((ray) => (
+            <mesh
+              key={ray}
+              position={[
+                ray === 1 ? size * 2.25 : ray === 3 ? -size * 2.25 : 0,
+                ray === 0 ? size * 2.25 : ray === 2 ? -size * 2.25 : 0,
+                0,
               ]}
-            />
-            <meshBasicMaterial color="#b45309" depthTest={false} />
-          </mesh>
-        ))}
+              raycast={() => null}
+              renderOrder={21}
+            >
+              <boxGeometry
+                args={[
+                  ray % 2 ? size * 0.9 : size * 0.22,
+                  ray % 2 ? size * 0.22 : size * 0.9,
+                  size * 0.12,
+                ]}
+              />
+              <meshBasicMaterial color="#b45309" depthTest={false} />
+            </mesh>
+          ))}
         <mesh
           castShadow={false}
           receiveShadow={false}
@@ -140,7 +148,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
           }}
         >
           <sphereGeometry args={[hovered || dragging ? size * 1.3 : size, 20, 16]} />
-          <meshBasicMaterial color="#fbbf24" depthTest={false} />
+          <meshBasicMaterial color={isMoon ? '#cbd5e1' : '#fbbf24'} depthTest={false} />
         </mesh>
       </group>
     </group>

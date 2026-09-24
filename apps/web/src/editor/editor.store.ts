@@ -150,7 +150,13 @@ interface EditorState {
   setCeiling: (key: string) => void;
   /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
-  setExteriorLight: (patch: Partial<ExteriorLight>, options?: { transient?: boolean }) => void;
+  setExteriorLight: (
+    patch: Omit<Partial<ExteriorLight>, 'colorTemp'> & {
+      /** `null` clears back to the mode's implicit default (daylight white). */
+      colorTemp?: number | null;
+    },
+    options?: { transient?: boolean },
+  ) => void;
   resetExteriorLight: () => void;
   setFixture: (itemId: string | null) => void;
   setFixtureLight: (
@@ -594,6 +600,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         azimuth: legacy.azimuth,
         elevation: legacy.elevation,
         intensity: legacy.intensity,
+        mode: legacy.mode,
       };
       const next: ExteriorLight = {
         azimuth:
@@ -609,14 +616,18 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
             ? base.intensity
             : Math.max(0, Math.min(3, patch.intensity)),
         ...(current?.colorTemp === undefined ? {} : { colorTemp: current.colorTemp }),
+        ...(current?.mode === undefined ? {} : { mode: current.mode }),
       };
-      if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
+      if (patch.colorTemp === null) delete next.colorTemp;
+      else if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
         next.colorTemp = Math.round(Math.max(2000, Math.min(6500, patch.colorTemp)));
+      if (patch.mode !== undefined) next.mode = patch.mode;
       const unchanged =
         next.azimuth === base.azimuth &&
         next.elevation === base.elevation &&
         next.intensity === base.intensity &&
-        next.colorTemp === base.colorTemp;
+        next.colorTemp === base.colorTemp &&
+        (next.mode ?? 'SUN') === (base.mode ?? 'SUN');
       // Omitted exterior settings already mean this implicit default. Leave them omitted so an
       // untouched legacy document does not become dirty simply by opening the editor.
       if (unchanged && !current) return scene;
@@ -625,7 +636,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         current.azimuth === next.azimuth &&
         current.elevation === next.elevation &&
         current.intensity === next.intensity &&
-        current.colorTemp === next.colorTemp
+        current.colorTemp === next.colorTemp &&
+        current.mode === next.mode
       )
         return scene;
       return { ...scene, lighting: { ...scene.lighting, exterior: next } };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
-import { DEFAULT_EXTERIOR } from '@keyif/scene-engine';
+import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 
@@ -598,6 +598,37 @@ describe('exterior light controls', () => {
     expect(useEditorStore.getState().scene?.lighting.exterior).toBeDefined();
     store.resetExteriorLight();
     expect(useEditorStore.getState().scene?.lighting.exterior).toBeUndefined();
+  });
+
+  it('switches day/night mode as one undo step, clearing colour back to daylight on return (§12)', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setExteriorLight({ azimuth: 200, elevation: 40 });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+
+    store.setExteriorLight({ mode: 'MOON', ...NIGHT_PRESET });
+    expect(useEditorStore.getState().past).toHaveLength(2);
+    expect(useEditorStore.getState().scene?.lighting.exterior).toMatchObject({
+      mode: 'MOON',
+      intensity: NIGHT_PRESET.intensity,
+      colorTemp: NIGHT_PRESET.colorTemp,
+      azimuth: 200, // the sun/moon's own position survives the mode switch
+      elevation: 40,
+    });
+
+    store.setExteriorLight({ mode: 'SUN', ...DAY_PRESET });
+    expect(useEditorStore.getState().past).toHaveLength(3);
+    const exterior = useEditorStore.getState().scene?.lighting.exterior;
+    expect(exterior?.mode).toBe('SUN');
+    expect(exterior?.intensity).toBe(DAY_PRESET.intensity);
+    expect(exterior?.colorTemp).toBeUndefined(); // cleared, not left at the moon's 6500 K
+
+    // Re-selecting the mode it is already in is not an edit.
+    store.setExteriorLight({ mode: 'SUN', ...DAY_PRESET });
+    expect(useEditorStore.getState().past).toHaveLength(3);
+
+    store.undo();
+    expect(useEditorStore.getState().scene?.lighting.exterior?.mode).toBe('MOON');
   });
 });
 
