@@ -975,6 +975,75 @@ describe('ceiling material', () => {
   });
 });
 
+describe('baseboard (§13)', () => {
+  const reset = () =>
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false });
+
+  it('is absent until turned on, then defaults to 10 cm, as one undo step', () => {
+    reset();
+    expect(useEditorStore.getState().scene?.baseboard).toBeUndefined();
+    useEditorStore.getState().setBaseboardMaterial('wall/paint-white');
+    expect(useEditorStore.getState().scene?.baseboard).toEqual({
+      key: 'wall/paint-white',
+      height: 0.1,
+    });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene?.baseboard).toBeUndefined();
+  });
+
+  it('changing the colour while on keeps the current height', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setBaseboardMaterial('wall/paint-white');
+    store.setBaseboardHeight(0.15);
+    store.setBaseboardMaterial('wall/paint-sage');
+    expect(useEditorStore.getState().scene?.baseboard).toEqual({
+      key: 'wall/paint-sage',
+      height: 0.15,
+    });
+  });
+
+  it('turning it back off removes the field entirely, not just an "off" flag', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setBaseboardMaterial('wall/paint-white');
+    store.setBaseboardMaterial(null);
+    expect(useEditorStore.getState().scene?.baseboard).toBeUndefined();
+    expect('baseboard' in useEditorStore.getState().scene!).toBe(false);
+  });
+
+  it('clamps the height to the realistic skirting-board range', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setBaseboardMaterial('wall/paint-white');
+    store.setBaseboardHeight(0.5);
+    expect(useEditorStore.getState().scene?.baseboard?.height).toBeCloseTo(0.2);
+    store.setBaseboardHeight(0.01);
+    expect(useEditorStore.getState().scene?.baseboard?.height).toBeCloseTo(0.04);
+  });
+
+  it('is a no-op while off (no field to update, no undo entry)', () => {
+    reset();
+    useEditorStore.getState().setBaseboardHeight(0.15);
+    expect(useEditorStore.getState().scene?.baseboard).toBeUndefined();
+    expect(useEditorStore.getState().past).toHaveLength(0);
+  });
+
+  it('turns a height drag into one undo entry from its pre-drag value', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setBaseboardMaterial('wall/paint-white'); // 1 undo entry so far
+    store.setBaseboardHeight(0.12, { transient: true });
+    store.setBaseboardHeight(0.18, { transient: true });
+    store.setBaseboardHeight(0.18);
+    expect(useEditorStore.getState().past).toHaveLength(2);
+    expect(useEditorStore.getState().scene?.baseboard?.height).toBeCloseTo(0.18);
+    store.undo();
+    expect(useEditorStore.getState().scene?.baseboard?.height).toBeCloseTo(0.1);
+  });
+});
+
 describe('hover state', () => {
   it('sets and clears the hovered item independently of selection', () => {
     useEditorStore.setState({ scene, room, products: {}, selectedId: null, hoveredItemId: null });

@@ -159,6 +159,18 @@ export const WallFinishSchema = z.object({
 });
 export type WallFinish = z.infer<typeof WallFinishSchema>;
 
+/**
+ * A thin strip along the base of every wall (task 13), cut at floor-level openings (doors) and
+ * left solid under windows. Absent means off — existing designs render unchanged. Height is
+ * user-adjustable within a realistic skirting-board range; colour reuses the plain-paint wall
+ * materials rather than a library of its own.
+ */
+export const BaseboardSchema = z.object({
+  key: z.string().min(1),
+  height: z.number().finite().min(0.04).max(0.2),
+});
+export type Baseboard = z.infer<typeof BaseboardSchema>;
+
 export const LightingPresetSchema = z.enum(['DAYLIGHT', 'WARM_EVENING', 'COOL_WHITE', 'DIM']);
 export type LightingPreset = z.infer<typeof LightingPresetSchema>;
 
@@ -222,6 +234,8 @@ export const SceneDocumentSchema = z.object({
   walls: z.array(WallFinishSchema).default([]),
   /** Optional: absent means the editor's default ceiling, so older documents parse unchanged. */
   ceiling: MaterialRefSchema.optional(),
+  /** Optional: absent means no baseboard (task 13), so older documents render unchanged. */
+  baseboard: BaseboardSchema.optional(),
   /** Door / window shape + colour overrides; missing entries use the editor defaults. */
   openings: z.array(OpeningFinishSchema).default([]),
   lighting: z

@@ -501,6 +501,92 @@ function wedge(a: Vec2, b: Vec2, c: Vec2, height: number, outward: Vec2): MeshDa
   };
 }
 
+/** How far a baseboard strip's front face sits proud of the wall's inner face, into the room. */
+const BASEBOARD_THICKNESS = 0.015;
+
+export interface BaseboardStrip {
+  wallIndex: number;
+  mesh: MeshData;
+}
+
+/**
+ * Thin strips along the base of every wall's inner face (task 13) — a scene-level choice
+ * (`scene.baseboard`), not room geometry, so unlike `raisedTops`/`raisedRisers` this is not part of
+ * `extrudeRoom`'s own output; the caller runs it only when a baseboard is actually on. Cut wherever
+ * an opening reaches the floor (`sillHeight` ≈ 0 — doors, and true wall openings with no leaf), left
+ * solid under windows (`sillHeight` > 0), using the same cursor-over-sorted-spans technique as the
+ * per-wall opening cut above and the raised-area risers below.
+ */
+export function baseboardStrips(
+  room: Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'openings'>>,
+  height: number,
+  thickness = BASEBOARD_THICKNESS,
+): BaseboardStrip[] {
+  const poly = ensureCounterClockwise(room.floorPolygon);
+  const wallList = wallsOf(poly);
+  const openings = room.openings ?? [];
+  const strips: BaseboardStrip[] = [];
+  for (const w of wallList) {
+    const floorCuts = openings
+      .filter((o) => o.wallIndex === w.index && o.sillHeight <= 1e-6)
+      .map((o) => ({
+        from: Math.max(0, Math.min(w.length, o.offset)),
+        to: Math.max(0, Math.min(w.length, o.offset + o.width)),
+      }))
+      .filter((span) => span.to > span.from + 1e-6)
+      .sort((a, b) => a.from - b.from);
+    const segments: MeshData[] = [];
+    let cursor = 0;
+    for (const cut of floorCuts) {
+      if (cut.from > cursor + 1e-6) segments.push(baseboardSegment(w, cursor, cut.from, height, thickness));
+      cursor = Math.max(cursor, cut.to);
+    }
+    if (w.length > cursor + 1e-6) segments.push(baseboardSegment(w, cursor, w.length, height, thickness));
+    if (segments.length) strips.push({ wallIndex: w.index, mesh: mergeMeshData(segments) });
+  }
+  return strips;
+}
+
+/** One straight run of baseboard: a front face (into the room) and a top edge, in the wall's own
+ * parametrisation (`u` along the wall from its start, matching `extrudeRoom`'s inner/outer quads). */
+function baseboardSegment(
+  wall: { start: Vec2; dir: Vec2; inwardNormal: Vec2 },
+  from: number,
+  to: number,
+  height: number,
+  thickness: number,
+): MeshData {
+  const [sx, sz] = wall.start;
+  const [dx, dz] = wall.dir;
+  const [nx, nz] = wall.inwardNormal;
+  const p = (u: number, y: number, depth: number): V3 => [
+    sx + dx * u + nx * depth,
+    y,
+    sz + dz * u + nz * depth,
+  ];
+  const front = facingQuad(
+    [p(from, 0, thickness), p(to, 0, thickness), p(to, height, thickness), p(from, height, thickness)],
+    [nx, 0, nz],
+    [
+      [from, 0],
+      [to, 0],
+      [to, height],
+      [from, height],
+    ],
+  );
+  const top = facingQuad(
+    [p(from, height, 0), p(to, height, 0), p(to, height, thickness), p(from, height, thickness)],
+    [0, 1, 0],
+    [
+      [from, 0],
+      [to, 0],
+      [to, thickness],
+      [from, thickness],
+    ],
+  );
+  return mergeMeshData([front, top]);
+}
+
 function riserMesh(start: Vec2, dir: Vec2, from: number, to: number, height: number): MeshData {
   const x0 = start[0] + dir[0] * from;
   const z0 = start[1] + dir[1] * from;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
-import { extrudeRoom, WALL_THICKNESS } from './extrude';
+import { baseboardStrips, extrudeRoom, WALL_THICKNESS } from './extrude';
 import { offsetPolygon } from './offset';
 import { polygonArea, wallsOf } from './polygon';
 
@@ -387,5 +387,93 @@ describe('extrudeRoom door/window cut-outs', () => {
     const wall0 = extrudeRoom(roomWith([wide])).walls[0]!;
     expect(meshArea(wall0)).toBeCloseTo(0, 5);
     expect(meshArea(wall0.outer)).toBeCloseTo(0, 5);
+  });
+});
+
+describe('baseboardStrips (§13)', () => {
+  const height = 0.1;
+  const thickness = 0.015; // must match extrude.ts's own BASEBOARD_THICKNESS
+  // front face area = length × height, top edge area = length × thickness, per straight run.
+  const runArea = (length: number) => length * height + length * thickness;
+  function roomWith(
+    openings: RoomOpening[],
+  ): Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'openings'> {
+    return { floorPolygon: rectangle, ceilingHeight: 2.7, openings };
+  }
+  const door: RoomOpening = {
+    id: 'door-1',
+    wallIndex: 0,
+    type: 'DOOR',
+    width: 0.9,
+    height: 2.1,
+    sillHeight: 0,
+    offset: 1,
+    swing: 'NONE',
+  };
+  const windowOpening: RoomOpening = {
+    id: 'window-1',
+    wallIndex: 0,
+    type: 'WINDOW',
+    width: 1.2,
+    height: 1.2,
+    sillHeight: 0.9,
+    offset: 2.5,
+    swing: 'NONE',
+  };
+
+  it('covers a plain rectangular room, one strip per wall, exactly full length end to end', () => {
+    const strips = baseboardStrips(room(rectangle), height);
+    const walls = wallsOf(rectangle);
+    expect(strips).toHaveLength(walls.length);
+    for (const wall of walls) {
+      const strip = strips.find((s) => s.wallIndex === wall.index)!;
+      expect(strip).toBeDefined();
+      expect(meshArea(strip.mesh)).toBeCloseTo(runArea(wall.length), 5);
+    }
+  });
+
+  it('covers an L-shaped room the same way, wall by wall', () => {
+    const strips = baseboardStrips(room(lShape), height);
+    const walls = wallsOf(lShape);
+    expect(strips).toHaveLength(walls.length);
+    const totalExpected = walls.reduce((sum, w) => sum + runArea(w.length), 0);
+    const totalActual = strips.reduce((sum, s) => sum + meshArea(s.mesh), 0);
+    expect(totalActual).toBeCloseTo(totalExpected, 5);
+  });
+
+  it('cuts a gap at a door (sillHeight 0), leaving the rest of the wall exactly covered', () => {
+    const strips = baseboardStrips(roomWith([door]), height);
+    const wall0 = wallsOf(rectangle)[0]!;
+    const strip0 = strips.find((s) => s.wallIndex === 0)!;
+    const expected = runArea(wall0.length - door.width);
+    expect(meshArea(strip0.mesh)).toBeCloseTo(expected, 5);
+  });
+
+  it('does not cut anything under a window (sillHeight > 0)', () => {
+    const strips = baseboardStrips(roomWith([windowOpening]), height);
+    const wall0 = wallsOf(rectangle)[0]!;
+    const strip0 = strips.find((s) => s.wallIndex === 0)!;
+    expect(meshArea(strip0.mesh)).toBeCloseTo(runArea(wall0.length), 5);
+  });
+
+  it('splits into two runs around a door in the middle of the wall, covering the rest exactly', () => {
+    const midDoor: RoomOpening = { ...door, offset: 1.5, width: 0.9 };
+    const strips = baseboardStrips(roomWith([midDoor]), height);
+    const wall0 = wallsOf(rectangle)[0]!;
+    const strip0 = strips.find((s) => s.wallIndex === 0)!;
+    expect(meshArea(strip0.mesh)).toBeCloseTo(runArea(wall0.length - midDoor.width), 5);
+  });
+
+  it("leaves a different wall's coverage untouched by another wall's door", () => {
+    const strips = baseboardStrips(roomWith([door]), height);
+    const wall2 = wallsOf(rectangle)[2]!;
+    const strip2 = strips.find((s) => s.wallIndex === 2)!;
+    expect(meshArea(strip2.mesh)).toBeCloseTo(runArea(wall2.length), 5);
+  });
+
+  it('omits a wall entirely covered by a floor-to-ceiling opening rather than emitting an empty strip', () => {
+    const wide: RoomOpening = { ...door, width: 4, offset: 0, height: 2.7, sillHeight: 0 };
+    const strips = baseboardStrips(roomWith([wide]), height);
+    expect(strips.some((s) => s.wallIndex === 0)).toBe(false);
   });
 });

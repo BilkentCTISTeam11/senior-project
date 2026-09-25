@@ -30,6 +30,37 @@ describe('scene ceiling', () => {
   });
 });
 
+describe('scene baseboard (§13)', () => {
+  it('parses a scene without a baseboard and leaves it absent', () => {
+    const scene = parseSceneDocument(legacy);
+    expect(scene.baseboard).toBeUndefined();
+    expect('baseboard' in scene).toBe(false);
+  });
+
+  it('keeps a baseboard that is present', () => {
+    const withBaseboard = { ...legacy, baseboard: { key: 'wall/paint-white', height: 0.1 } };
+    expect(parseSceneDocument(withBaseboard).baseboard).toEqual({
+      key: 'wall/paint-white',
+      height: 0.1,
+    });
+  });
+
+  it('rejects a height outside the realistic skirting-board range', () => {
+    expect(() =>
+      parseSceneDocument({ ...legacy, baseboard: { key: 'wall/paint-white', height: 0.03 } }),
+    ).toThrow();
+    expect(() =>
+      parseSceneDocument({ ...legacy, baseboard: { key: 'wall/paint-white', height: 0.21 } }),
+    ).toThrow();
+  });
+
+  it('rejects an empty baseboard key', () => {
+    expect(() =>
+      parseSceneDocument({ ...legacy, baseboard: { key: '', height: 0.1 } }),
+    ).toThrow();
+  });
+});
+
 describe('scene lighting fixtures', () => {
   it('round-trips a v1 scene without adding fixtures', () => {
     expect(parseSceneDocument(legacy)).toEqual(legacy);

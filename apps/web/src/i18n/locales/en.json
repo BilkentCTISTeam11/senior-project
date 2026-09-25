@@ -611,6 +611,9 @@
       "brick": "Brick",
       "wallpaper": "Wallpaper"
     },
+    "baseboard": "Baseboard",
+    "baseboardOnOff": "Toggle baseboard",
+    "baseboardHeight": "Baseboard height",
     "lighting": "Lighting",
     "exteriorLight": "Exterior light",
     "exteriorMode": "Day / Night",

@@ -28,7 +28,12 @@ import {
   resolveCeilingKey,
   wallMaterialsInGroup,
 } from '../materials';
-import { selectSelectedItem, useEditorStore } from '../editor.store';
+import {
+  BASEBOARD_HEIGHT_MAX,
+  BASEBOARD_HEIGHT_MIN,
+  selectSelectedItem,
+  useEditorStore,
+} from '../editor.store';
 import { availableVariants } from '../variants';
 import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
 import { DimensionsTab } from './DimensionsTab';
@@ -184,7 +189,70 @@ function WallTab() {
         current={current}
         onPick={(k) => setWall(k, target === 'all' ? undefined : target)}
       />
+      <BaseboardSection />
     </>
+  );
+}
+
+/** Task 13: an automatic strip along every wall's base, off by default so existing designs render
+ * unchanged. Colour is limited to the plain-paint wall materials, not a library of its own. */
+function BaseboardSection() {
+  const { t } = useTranslation();
+  const baseboard = useEditorStore((s) => s.scene?.baseboard);
+  const setBaseboardMaterial = useEditorStore((s) => s.setBaseboardMaterial);
+  const setBaseboardHeight = useEditorStore((s) => s.setBaseboardHeight);
+  const on = Boolean(baseboard);
+  const paints = wallMaterialsInGroup('paint');
+  // A range input always holds a valid number, so (unlike the text fields elsewhere in this file)
+  // it can stay fully store-controlled — no local draft state needed to survive an external update
+  // mid-edit.
+  const heightCm = cm(baseboard?.height ?? 0.1);
+  const commitHeight = (raw: string, transient: boolean) => {
+    const centimetres = Number(raw);
+    if (Number.isFinite(centimetres)) setBaseboardHeight(fromCm(raw), { transient });
+  };
+  return (
+    <section className="mt-5 rounded-xl border border-ink-200 bg-ink-50 p-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold">{t('editor.baseboard')}</p>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={t('editor.baseboardOnOff')}
+          onClick={() => setBaseboardMaterial(on ? null : (paints[0]?.key ?? null))}
+          className={cn(
+            'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+            on ? 'bg-emerald-500 text-white' : 'bg-ink-200 text-ink-600',
+          )}
+        >
+          {on ? t('editor.on') : t('editor.off')}
+        </button>
+      </div>
+      {on && (
+        <>
+          <label className="mt-3 block text-xs font-medium text-ink-700">
+            {t('editor.baseboardHeight')} · {heightCm} cm
+            <input
+              type="range"
+              min={Math.round(BASEBOARD_HEIGHT_MIN * 100)}
+              max={Math.round(BASEBOARD_HEIGHT_MAX * 100)}
+              value={heightCm}
+              aria-label={t('editor.baseboardHeight')}
+              onChange={(event) => commitHeight(event.currentTarget.value, true)}
+              onPointerUp={(event) => commitHeight(event.currentTarget.value, false)}
+              onPointerCancel={(event) => commitHeight(event.currentTarget.value, false)}
+              onLostPointerCapture={(event) => commitHeight(event.currentTarget.value, false)}
+              onKeyUp={(event) => commitHeight(event.currentTarget.value, false)}
+              className="mt-2 min-h-11 w-full accent-emerald-500"
+            />
+          </label>
+          <div className="mt-3">
+            <Swatches items={paints} current={baseboard!.key} onPick={setBaseboardMaterial} />
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 

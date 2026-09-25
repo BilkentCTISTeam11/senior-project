@@ -11,6 +11,7 @@ import {
 } from 'three';
 import { type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import {
+  baseboardStrips,
   doorSwingPolygon,
   extrudeRoom,
   type MeshData,
@@ -241,6 +242,17 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       })),
     [geometry],
   );
+  // Off by default (task 13): a scene without `baseboard` renders no strips at all, unchanged.
+  const baseboardGeos = useMemo(
+    () =>
+      scene.baseboard
+        ? baseboardStrips(room, scene.baseboard.height).map((s) => ({
+            wallIndex: s.wallIndex,
+            geo: toGeometry(s.mesh),
+          }))
+        : [],
+    [room, scene.baseboard],
+  );
   useEffect(
     () => () => {
       floorGeo.dispose();
@@ -258,8 +270,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         prev.dispose();
         next.dispose();
       });
+      baseboardGeos.forEach(({ geo }) => geo.dispose());
     },
-    [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos, cornerGeos],
+    [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos, cornerGeos, baseboardGeos],
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
@@ -466,6 +479,19 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 />
               </mesh>
             ))}
+            {scene.baseboard &&
+              baseboardGeos
+                .filter((b) => b.wallIndex === index)
+                .map((b) => (
+                  <mesh key={`baseboard-${index}`} geometry={b.geo} receiveShadow>
+                    <meshStandardMaterial
+                      color={materialByKey(scene.baseboard!.key).color}
+                      roughness={0.7}
+                      transparent
+                      userData={{ base: 1 }}
+                    />
+                  </mesh>
+                ))}
             {/* Openings drawn as overlays on their wall: door leaf + swing arc on the floor, window as a lighter panel. */}
             {wall &&
               room.openings

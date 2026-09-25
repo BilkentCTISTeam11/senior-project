@@ -611,6 +611,9 @@
       "brick": "Tuğla",
       "wallpaper": "Duvar kağıdı"
     },
+    "baseboard": "Süpürgelik",
+    "baseboardOnOff": "Süpürgeliği aç/kapat",
+    "baseboardHeight": "Süpürgelik yüksekliği",
     "lighting": "Aydınlatma",
     "exteriorLight": "Dış ışık",
     "exteriorMode": "Gündüz / Gece",

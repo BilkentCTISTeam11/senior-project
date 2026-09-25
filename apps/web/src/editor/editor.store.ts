@@ -50,6 +50,10 @@ export type Sheet =
   | 'cost';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
+/** Metres. Applied the first time a baseboard is turned on; the height slider then owns it. */
+export const DEFAULT_BASEBOARD_HEIGHT = 0.1;
+export const BASEBOARD_HEIGHT_MIN = 0.04;
+export const BASEBOARD_HEIGHT_MAX = 0.2;
 
 interface EditorState {
   designId: string | null;
@@ -148,6 +152,10 @@ interface EditorState {
   setFloor: (key: string) => void;
   setWall: (key: string, wallIndex?: number) => void;
   setCeiling: (key: string) => void;
+  /** `null` turns the baseboard off; a key turns it on (or changes its colour), keeping the
+   * current height if it was already on, else the default. */
+  setBaseboardMaterial: (key: string | null) => void;
+  setBaseboardHeight: (height: number, options?: { transient?: boolean }) => void;
   /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
   setExteriorLight: (
@@ -580,6 +588,44 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           },
     ),
   setCeiling: (key) => get().commit((s) => ({ ...s, ceiling: { key } })),
+  setBaseboardMaterial: (key) =>
+    get().commit((s) => {
+      if (key === null) {
+        if (!s.baseboard) return s;
+        const { baseboard: _removed, ...rest } = s;
+        return rest;
+      }
+      if (s.baseboard?.key === key) return s;
+      return { ...s, baseboard: { key, height: s.baseboard?.height ?? DEFAULT_BASEBOARD_HEIGHT } };
+    }),
+  setBaseboardHeight: (height, options) => {
+    const mutate = (scene: SceneDocument): SceneDocument => {
+      if (!scene.baseboard) return scene;
+      const clamped = Math.max(BASEBOARD_HEIGHT_MIN, Math.min(BASEBOARD_HEIGHT_MAX, height));
+      if (!Number.isFinite(clamped) || Math.abs(scene.baseboard.height - clamped) < 1e-6)
+        return scene;
+      return { ...scene, baseboard: { ...scene.baseboard, height: clamped } };
+    };
+    const transient = options?.transient ?? false;
+    if (transient) {
+      if (!get().dragging) get().setDragging(true);
+      const current = get().scene;
+      if (!current) return;
+      const next = mutate(current);
+      if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      return;
+    }
+    if (get().dragging) {
+      const current = get().scene;
+      if (current) {
+        const next = mutate(current);
+        if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      }
+      get().setDragging(false);
+      return;
+    }
+    get().commit(mutate);
+  },
   setOpeningFinish: (openingId, patch) =>
     get().commit((s) => {
       const existing = s.openings ?? []; // pre-field scenes arrive without it
