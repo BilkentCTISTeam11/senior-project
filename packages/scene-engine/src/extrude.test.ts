@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
-import { baseboardStrips, extrudeRoom, WALL_THICKNESS } from './extrude';
+import { baseboardStrips, CEILING_EDGE_THICKNESS, extrudeRoom, WALL_THICKNESS } from './extrude';
 import { offsetPolygon } from './offset';
 import { polygonArea, wallsOf } from './polygon';
 
@@ -475,5 +475,108 @@ describe('baseboardStrips (§13)', () => {
     const wide: RoomOpening = { ...door, width: 4, offset: 0, height: 2.7, sillHeight: 0 };
     const strips = baseboardStrips(roomWith([wide]), height);
     expect(strips.some((s) => s.wallIndex === 0)).toBe(false);
+  });
+});
+
+describe('extrudeRoom floor/ceiling slab (§14)', () => {
+  it('leaves floor and ceiling exactly as before — unchanged vertex count and height', () => {
+    const geometry = extrudeRoom(room(rectangle));
+    expect(geometry.floor.positions.length / 3).toBe(rectangle.length);
+    for (let i = 0; i < rectangle.length; i++) expect(geometry.floor.positions[i * 3 + 1]).toBe(0);
+    expect(geometry.ceiling.positions.length / 3).toBe(rectangle.length);
+    for (let i = 0; i < rectangle.length; i++) {
+      expect(geometry.ceiling.positions[i * 3 + 1]).toBeCloseTo(2.7, 5);
+    }
+  });
+
+  it.each([[rectangle], [lShape]])(
+    'gives floorBottom the same footprint area as floor, one WALL_THICKNESS below it, for %#',
+    (poly) => {
+      const geometry = extrudeRoom(room(poly));
+      expect(meshArea(geometry.floorBottom)).toBeCloseTo(polygonArea(poly), 5);
+      expect(geometry.floorBottom.positions[1]).toBeCloseTo(-WALL_THICKNESS, 6);
+    },
+  );
+
+  it.each([[rectangle], [lShape]])(
+    'gives floorEdge a total area of perimeter × WALL_THICKNESS for %#',
+    (poly) => {
+      const geometry = extrudeRoom(room(poly));
+      const perimeter = wallsOf(poly).reduce((s, w) => s + w.length, 0);
+      expect(meshArea(geometry.floorEdge)).toBeCloseTo(perimeter * WALL_THICKNESS, 5);
+    },
+  );
+
+  it.each([[rectangle], [lShape]])(
+    "has no gap or overlap between adjacent walls' floor-edge strips — corners meet exactly for %#",
+    (poly) => {
+      const geometry = extrudeRoom(room(poly));
+      const walls = wallsOf(poly);
+      for (let i = 0; i < walls.length; i++) {
+        const next = (i + 1) % walls.length;
+        // Each wall contributes one quad (4 vertices) to the merged mesh, in order.
+        const endOfThis = vertex(geometry.floorEdge.positions, i * 4 + 1);
+        const startOfNext = vertex(geometry.floorEdge.positions, next * 4 + 0);
+        expect(endOfThis[0]).toBeCloseTo(startOfNext[0], 6);
+        expect(endOfThis[1]).toBeCloseTo(startOfNext[1], 6);
+      }
+    },
+  );
+
+  // ceilingTop/ceilingEdge follow the wall body's *outer* line (flush with the wall's own outer
+  // face and `cap`), not `ceiling`'s own footprint — a smaller, WALL_THICKNESS-wider area than the
+  // floor's, and a thinner CEILING_EDGE_THICKNESS slab (user feedback: full WALL_THICKNESS read as
+  // an oversized cap, and aligning to the inner `floorPolygon` left a visible ledge at the wall top).
+  it.each([[rectangle], [lShape]])(
+    'gives ceilingTop the wall body\'s outer footprint area, CEILING_EDGE_THICKNESS above ceiling, for %#',
+    (poly) => {
+      const geometry = extrudeRoom(room(poly));
+      const outer = offsetPolygon(poly, WALL_THICKNESS);
+      expect(meshArea(geometry.ceilingTop)).toBeCloseTo(polygonArea(outer), 5);
+      expect(geometry.ceilingTop.positions[1]).toBeCloseTo(2.7 + CEILING_EDGE_THICKNESS, 6);
+    },
+  );
+
+  it.each([[rectangle], [lShape]])(
+    'gives ceilingEdge one strip per wall, total area = outer perimeter × CEILING_EDGE_THICKNESS, for %#',
+    (poly) => {
+      const geometry = extrudeRoom(room(poly));
+      const outerWalls = wallsOf(offsetPolygon(poly, WALL_THICKNESS));
+      expect(geometry.ceilingEdge).toHaveLength(outerWalls.length);
+      const outerPerimeter = outerWalls.reduce((s, w) => s + w.length, 0);
+      const totalArea = geometry.ceilingEdge.reduce((s, strip) => s + meshArea(strip.mesh), 0);
+      expect(totalArea).toBeCloseTo(outerPerimeter * CEILING_EDGE_THICKNESS, 5);
+    },
+  );
+
+  it.each([[rectangle], [lShape]])(
+    "has no gap or overlap between adjacent walls' ceiling-edge strips — corners meet exactly for %#",
+    (poly) => {
+      const geometry = extrudeRoom(room(poly));
+      const outerWalls = wallsOf(offsetPolygon(poly, WALL_THICKNESS));
+      for (let i = 0; i < outerWalls.length; i++) {
+        const next = (i + 1) % outerWalls.length;
+        const thisStrip = geometry.ceilingEdge.find((s) => s.wallIndex === i)!;
+        const nextStrip = geometry.ceilingEdge.find((s) => s.wallIndex === next)!;
+        const endOfThis = vertex(thisStrip.mesh.positions, 1);
+        const startOfNext = vertex(nextStrip.mesh.positions, 0);
+        expect(endOfThis[0]).toBeCloseTo(startOfNext[0], 6);
+        expect(endOfThis[1]).toBeCloseTo(startOfNext[1], 6);
+      }
+    },
+  );
+
+  it("sits flush with the wall body's own outer face — no ledge at the wall top (rectangle)", () => {
+    const geometry = extrudeRoom(room(rectangle));
+    // Each strip's bottom rim (y = ceilingHeight) lands exactly on that wall body's own outer
+    // line — the same line the wall's `cap` already ends on — not on the room's authored
+    // `floorPolygon`, which would sit WALL_THICKNESS inward and read as a recessed ledge.
+    const outerWalls = wallsOf(offsetPolygon(rectangle, WALL_THICKNESS));
+    for (let i = 0; i < outerWalls.length; i++) {
+      const strip = geometry.ceilingEdge.find((s) => s.wallIndex === i)!;
+      const rimStart = vertex(strip.mesh.positions, 0);
+      expect(rimStart[0]).toBeCloseTo(outerWalls[i]!.start[0], 6);
+      expect(rimStart[1]).toBeCloseTo(outerWalls[i]!.start[1], 6);
+    }
   });
 });

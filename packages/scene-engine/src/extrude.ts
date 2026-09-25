@@ -11,6 +11,12 @@ import { raisedAreaCorners } from './raisedAreas';
 /** Fixed wall body thickness in metres. It grows outwards from the authored room polygon. */
 export const WALL_THICKNESS = 0.1;
 
+/**
+ * Roof slab thickness in metres (task 14) — thinner than `WALL_THICKNESS` because at full wall
+ * thickness the roof read as an oversized cap rather than a slab edge.
+ */
+export const CEILING_EDGE_THICKNESS = 0.04;
+
 export interface MeshData {
   positions: Float32Array; // xyz triples
   normals: Float32Array;
@@ -45,6 +51,12 @@ export interface WallMesh extends MeshData {
  * wall would keep a diagonal stub sticking out past the fading wall's inner plane. Split along the
  * mitre plane in two halves so each half keeps its own wall's colour.
  */
+/** One wall's own piece of the ceiling slab's perimeter edge (task 14) — see `RoomGeometry.ceilingEdge`. */
+export interface CeilingEdgeStrip {
+  wallIndex: number;
+  mesh: MeshData;
+}
+
 export interface CornerMesh {
   /** Polygon vertex the block sits on (the start of `nextWall`). */
   vertexIndex: number;
@@ -58,7 +70,28 @@ export interface CornerMesh {
 
 export interface RoomGeometry {
   floor: MeshData;
+  /**
+   * Underside of the floor slab (task 14), `wallThickness` below `floor`, same footprint. Visible
+   * only in dollhouse view.
+   */
+  floorBottom: MeshData;
+  /** Vertical strip around the floor slab's perimeter, from `floor` down to `floorBottom`. */
+  floorEdge: MeshData;
   ceiling: MeshData;
+  /**
+   * Topside of the ceiling slab (task 14), `CEILING_EDGE_THICKNESS` above `ceiling`. Unlike
+   * `floorBottom`, its footprint is the wall body's *outer* line (`outerPolygon`, the same one the
+   * wall's own `cap` ends on), not `ceiling`'s own — flush with the wall's outer face, so no ledge
+   * shows where the roof edge meets the wall top. Visible only in dollhouse view.
+   */
+  ceilingTop: MeshData;
+  /**
+   * Vertical strip around the ceiling slab's perimeter, from `ceiling` up to `ceilingTop`, one
+   * piece per wall (rather than a single merged mesh, like `floorEdge`) so each piece can be
+   * rendered inside that wall's own fade group and disappear with it — a roof edge floating over a
+   * wall that has faded away to reveal the interior reads as a bug, not a feature.
+   */
+  ceilingEdge: CeilingEdgeStrip[];
   walls: WallMesh[];
   /** One block per convex corner; concave corners stay mitred inside the two walls. */
   corners: CornerMesh[];
@@ -428,7 +461,14 @@ export function extrudeRoom(
   }
   return {
     floor: planeMesh(poly, 0, true),
+    floorBottom: planeMesh(poly, -wallThickness, false),
+    floorEdge: mergeMeshData(wallList.map((w) => edgeStrip(w, -wallThickness, 0))),
     ceiling: planeMesh(poly, h, false),
+    ceilingTop: planeMesh(outerPolygon, h + CEILING_EDGE_THICKNESS, true),
+    ceilingEdge: wallsOf(outerPolygon).map((w) => ({
+      wallIndex: w.index,
+      mesh: edgeStrip(w, h, h + CEILING_EDGE_THICKNESS),
+    })),
     walls,
     corners,
     raisedTops,
@@ -499,6 +539,34 @@ function wedge(a: Vec2, b: Vec2, c: Vec2, height: number, outward: Vec2): MeshDa
       ...(sideOut ? [3, 4, 5, 3, 5, 6] : [3, 5, 4, 3, 6, 5]),
     ]),
   };
+}
+
+/**
+ * Vertical quad along a wall segment's own line, between two heights, facing away from the room
+ * interior. Used for the floor/ceiling slab edge (task 14) — the floor edge on the room's authored
+ * `floorPolygon` (`wallsOf(poly)`, same line as `floor`'s own footprint), the ceiling edge on
+ * `outerPolygon` (`wallsOf(outerPolygon)`, flush with the wall's outer face and `cap` instead, so it
+ * doesn't sit recessed under the wall top and read as a ledge). Either way, the two side-by-side
+ * quads from neighbouring walls share that polygon's own vertex between them, so consecutive strips
+ * meet exactly with no corner wedge needed (unlike the wall body's own outer face, which is a
+ * *different*, mitred offset at convex corners and does need one).
+ */
+function edgeStrip(
+  wall: { start: Vec2; dir: Vec2; length: number; inwardNormal: Vec2 },
+  y0: number,
+  y1: number,
+): MeshData {
+  const [sx, sz] = wall.start;
+  const [dx, dz] = wall.dir;
+  const [nx, nz] = wall.inwardNormal;
+  const outward: V3 = [-nx, 0, -nz];
+  const p = (u: number, y: number): V3 => [sx + dx * u, y, sz + dz * u];
+  return facingQuad([p(0, y0), p(wall.length, y0), p(wall.length, y1), p(0, y1)], outward, [
+    [0, y0],
+    [wall.length, y0],
+    [wall.length, y1],
+    [0, y1],
+  ]);
 }
 
 /** How far a baseboard strip's front face sits proud of the wall's inner face, into the room. */

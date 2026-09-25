@@ -44,3 +44,25 @@ test('a room with no lamps actually draws', async ({ page }) => {
     .toBeGreaterThan(MIN_BYTES_PER_PIXEL);
   console.log(`[render] ${test.info().project.name}: ${density.toFixed(3)} bytes per pixel`);
 });
+
+/**
+ * Task 14: the floor/ceiling slab now has real thickness (its own underside/topside/edge), only
+ * visible from outside the slab — dollhouse view is the one everyday way to see it. This doesn't
+ * check the slab's shape (covered by `extrudeRoom` unit tests), only that switching to dollhouse
+ * still draws a real scene rather than a blank or broken one (same signal as the test above).
+ */
+test('dollhouse view still draws a real scene with the floor/ceiling slab visible', async ({ page }) => {
+  test.setTimeout(60_000);
+  const designId = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  const canvas = page.locator('canvas').first();
+  await expect(canvas).toBeVisible();
+  await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Bebek evi', exact: true }).click();
+  const pixels = await canvas.evaluate((el) => (el as HTMLCanvasElement).width * (el as HTMLCanvasElement).height);
+  let density = 0;
+  await expect
+    .poll(async () => (density = (await canvas.screenshot()).length / pixels), { timeout: 40_000 })
+    .toBeGreaterThan(MIN_BYTES_PER_PIXEL);
+  console.log(`[render] ${test.info().project.name} dollhouse: ${density.toFixed(3)} bytes per pixel`);
+});

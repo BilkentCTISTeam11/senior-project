@@ -206,6 +206,17 @@ function applyAlpha(group: Group, alpha: number): void {
 export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const geometry = useMemo(() => extrudeRoom(room), [room]);
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
+  // Task 14: the floor/ceiling slab's own thickness — underside, topside, and perimeter edge.
+  // Paper-thin outside this (dollhouse/exterior view) before this task; interior look is unchanged.
+  const floorBottomGeo = useMemo(() => toGeometry(geometry.floorBottom), [geometry]);
+  const floorEdgeGeo = useMemo(() => toGeometry(geometry.floorEdge), [geometry]);
+  const ceilingTopGeo = useMemo(() => toGeometry(geometry.ceilingTop), [geometry]);
+  // One geometry per wall, rendered inside that wall's own fade group (see wallGeos below) — a roof
+  // edge over a wall that has faded away to reveal the interior would otherwise float there alone.
+  const ceilingEdgeGeos = useMemo(
+    () => geometry.ceilingEdge.map((s) => ({ wallIndex: s.wallIndex, geo: toGeometry(s.mesh) })),
+    [geometry],
+  );
   const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
   const raisedRiserGeos = useMemo(() => geometry.raisedRisers.map(toGeometry), [geometry]);
   // Stable per room: a fresh array on every render would rebuild (and leak) an arc geometry per door.
@@ -256,6 +267,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   useEffect(
     () => () => {
       floorGeo.dispose();
+      floorBottomGeo.dispose();
+      floorEdgeGeo.dispose();
+      ceilingTopGeo.dispose();
+      ceilingEdgeGeos.forEach(({ geo }) => geo.dispose());
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
       wallGeos.forEach(({ inner, outer, cap, startCap, endCap, reveals }) => {
@@ -272,7 +287,18 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       });
       baseboardGeos.forEach(({ geo }) => geo.dispose());
     },
-    [floorGeo, raisedTopGeos, raisedRiserGeos, wallGeos, cornerGeos, baseboardGeos],
+    [
+      floorGeo,
+      floorBottomGeo,
+      floorEdgeGeo,
+      ceilingTopGeo,
+      ceilingEdgeGeos,
+      raisedTopGeos,
+      raisedRiserGeos,
+      wallGeos,
+      cornerGeos,
+      baseboardGeos,
+    ],
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
@@ -297,6 +323,13 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorVisibility = useRef(true);
   const ceilingVisibility = useRef(true);
   const ceilingAlpha = useRef(1);
+  // Task 14: the slab's outward-facing parts (underside/topside/edge) — dollhouse view only, never
+  // during ordinary interior use, so this never touches the wall-fade or click behaviour above.
+  const floorBottomMesh = useRef<Mesh | null>(null);
+  const floorEdgeMesh = useRef<Mesh | null>(null);
+  const ceilingTopMesh = useRef<Mesh | null>(null);
+  const ceilingTopMaterial = useRef<(Material & { opacity: number }) | null>(null);
+  const roofAlpha = useRef(0);
 
   useFrame((_, delta) => {
     const base = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
@@ -309,6 +342,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     raisedRiserMeshes.current.forEach((mesh) => {
       if (mesh) mesh.visible = floorVisibility.current;
     });
+
+    // Task 14: the floor slab's underside/edge only ever show in dollhouse view.
+    const floorExteriorVisible = cameraMode === 'DOLLHOUSE';
+    if (floorBottomMesh.current) floorBottomMesh.current.visible = floorExteriorVisible;
+    if (floorEdgeMesh.current) floorEdgeMesh.current.visible = floorExteriorVisible;
 
     ceilingVisibility.current = surfaceVisible(
       cam.y,
@@ -346,6 +384,19 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       g.visible = a > 0.02;
       applyAlpha(g, a);
     }
+    // Task 14: the roof panel (ceilingTop) is dollhouse-only and fades in/out with the mode like
+    // the ceiling below it, at the same resting alpha as the walls. Its perimeter edge is a
+    // separate piece per wall, rendered inside that wall's own group above — it fades with that
+    // wall directly, so an edge never floats over a wall that has faded away to reveal the interior.
+    const roofTarget = cameraMode === 'DOLLHOUSE' ? base : 0;
+    const roofNext = MathUtils.damp(roofAlpha.current, roofTarget, FADE_SPEED, delta);
+    roofAlpha.current = Math.abs(roofNext - roofTarget) < 0.005 ? roofTarget : roofNext;
+    if (ceilingTopMesh.current) ceilingTopMesh.current.visible = roofAlpha.current > 0.02;
+    if (ceilingTopMaterial.current) {
+      ceilingTopMaterial.current.transparent = true;
+      ceilingTopMaterial.current.opacity = roofAlpha.current;
+      ceilingTopMaterial.current.depthWrite = roofAlpha.current > 0.5;
+    }
     cornerGeos.forEach((corner, k) => {
       const group = cornerGroups.current[k];
       if (!group) return;
@@ -369,6 +420,17 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         <SurfaceMaterial materialKey={scene.floor.key} />
       </mesh>
       <SurfaceTransitionOverlay geometry={floorGeo} materialKey={scene.floor.key} />
+      {/*
+        Task 14: the floor slab's underside and perimeter edge — a flat, textureless colour (no
+        SurfaceMaterial/texture map), matching how the wall body's own outer/cap faces are drawn.
+        Hidden in ordinary interior use; only shown from outside the slab or in dollhouse view.
+      */}
+      <mesh ref={floorBottomMesh} geometry={floorBottomGeo} receiveShadow raycast={() => null}>
+        <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
+      </mesh>
+      <mesh ref={floorEdgeMesh} geometry={floorEdgeGeo} receiveShadow raycast={() => null}>
+        <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
+      </mesh>
       {raisedTopGeos.map((geo, index) => (
         <group key={`raised-top-${index}`}>
           <mesh
@@ -418,6 +480,17 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         ) : (
           <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
         )}
+      </mesh>
+      {/* Task 14: the ceiling slab's flat topside — same flat-colour convention as the floor slab's
+          underside/edge above. Its perimeter edge is rendered per wall, further down, inside each
+          wall's own fade group. */}
+      <mesh ref={ceilingTopMesh} geometry={ceilingTopGeo} receiveShadow raycast={() => null}>
+        <meshStandardMaterial
+          ref={ceilingTopMaterial}
+          color={materialByKey(ceilingKey).color}
+          roughness={0.9}
+          transparent
+        />
       </mesh>
       {cornerGeos.map(({ vertexIndex, prevWall, nextWall, prev, next }, k) => (
         <group
@@ -479,6 +552,22 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 />
               </mesh>
             ))}
+            {/* Task 14: this wall's own piece of the roof's perimeter edge — dollhouse-only (`base:
+                0` elsewhere zeroes it out regardless of the wall's own alpha) and fading with this
+                wall via the same `applyAlpha` traversal as the wall body above, so the edge never
+                outlives the wall it sits on. */}
+            {ceilingEdgeGeos
+              .filter((c) => c.wallIndex === index)
+              .map((c) => (
+                <mesh key={`ceiling-edge-${index}`} geometry={c.geo} receiveShadow raycast={() => null}>
+                  <meshStandardMaterial
+                    color={materialByKey(ceilingKey).color}
+                    roughness={0.9}
+                    transparent
+                    userData={{ base: cameraMode === 'DOLLHOUSE' ? 1 : 0 }}
+                  />
+                </mesh>
+              ))}
             {scene.baseboard &&
               baseboardGeos
                 .filter((b) => b.wallIndex === index)
