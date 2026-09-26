@@ -859,6 +859,41 @@
         "RAISED_AREA_SCHEMA": "The raised area dimensions are invalid."
       }
     },
+    "ceilingArea": {
+      "title": "Dropped ceiling area",
+      "add": "Add area",
+      "remove": "Remove area",
+      "x": "X offset (from left, cm)",
+      "z": "Z offset (from top, cm)",
+      "width": "Width (cm)",
+      "depth": "Depth (cm)",
+      "elevation": "Drop (cm)",
+      "planLabel": "-{{height}} cm",
+      "invalidNumbers": "Position and dimensions must be valid numbers; width, depth and drop must be positive.",
+      "mode": "Ceiling style",
+      "modeArea": "Custom area",
+      "modeFrame": "Whole room (frame)",
+      "errors": {
+        "TOO_MANY_CEILING_AREAS": "Only one dropped ceiling area is supported.",
+        "CEILING_AREA_OUTSIDE": "The dropped ceiling area must lie completely inside the room.",
+        "CEILING_ELEVATION_RANGE": "The drop must be between 2 and 100 cm.",
+        "CEILING_HEADROOM": "At least 180 cm of headroom is required under the dropped ceiling.",
+        "CEILING_FLOOR_HEADROOM_CONFLICT": "The raised floor and the dropped ceiling need at least 180 cm of headroom where they overlap.",
+        "CEILING_AREA_SCHEMA": "The dropped ceiling area dimensions are invalid."
+      }
+    },
+    "ceilingFrame": {
+      "width": "Border width (cm)",
+      "elevation": "Drop (cm)",
+      "planLabel": "-{{height}} cm",
+      "invalidNumbers": "Border width and drop must be positive, valid numbers.",
+      "errors": {
+        "CEILING_FRAME_ELEVATION_RANGE": "The drop must be between 2 and 100 cm.",
+        "CEILING_FRAME_HEADROOM": "At least 180 cm of headroom is required under the frame.",
+        "CEILING_FRAME_TOO_WIDE": "The border width must leave an open centre in the room.",
+        "CEILING_FRAME_SCHEMA": "The ceiling frame dimensions are invalid."
+      }
+    },
     "issues": {
       "ROOM_BOUNDARY": "Part of this item is outside the room.",
       "VERTICAL_BOUNDARY": "Part of this item is below the floor or above the ceiling.",

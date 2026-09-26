@@ -33,6 +33,7 @@ const room: RoomDocument = {
   openings: [],
   capturedObjects: [],
   raisedAreas: [],
+  ceilingAreas: [],
 };
 
 const scene = (

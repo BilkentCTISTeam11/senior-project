@@ -22,6 +22,7 @@ import {
   OPENING_FRAME_DEPTH,
   type Footprint,
 } from './geometry';
+import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { walkwayClearance } from './walkway';
@@ -256,12 +257,14 @@ export function validateScene(
       });
     }
 
-    // Floor/surface items cannot penetrate their local floor; the ceiling stays flat.
+    // Floor/surface items cannot penetrate their local floor, and no item may stick through the
+    // local ceiling — flat everywhere except under a dropped ceiling area (task 15).
     const localFloor =
       p.anchor === 'FLOOR' || p.anchor === 'SURFACE' ? floorElevationAt(room, p.fp.cx, p.fp.cz) : 0;
+    const localCeiling = ceilingElevationAt(room, p.fp.cx, p.fp.cz);
     if (
       p.item.position.y < localFloor - 1e-6 ||
-      Math.max(p.item.position.y, localFloor) + p.dims.height > room.ceilingHeight + 1e-6
+      Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + 1e-6
     ) {
       issues.push({
         code: 'VERTICAL_BOUNDARY',

@@ -73,6 +73,10 @@ export function DraggableOpening({
       }}
       onPointerMove={(e: ThreeEvent<PointerEvent>) => {
         if (!dragging.current) return;
+        if (!useEditorStore.getState().dragging) {
+          dragging.current = false;
+          return;
+        }
         e.stopPropagation();
         applyRay(e.clientX, e.clientY);
       }}

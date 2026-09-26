@@ -10,6 +10,7 @@ import {
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
+  ceilingElevationAt,
   clampFootprintToPolygon,
   findFreeOffsetOnWall,
   floorElevationAt,
@@ -407,7 +408,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const cz =
       position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
     const anchor = product.anchorType;
-    const maxY = Math.max(0, room.ceilingHeight - product.height);
+    const maxY = Math.max(0, ceilingElevationAt(room, cx, cz) - product.height);
     const y =
       anchor === 'CEILING'
         ? maxY
@@ -435,7 +436,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const item = scene.items.find((i) => i.id === itemId);
     if (!item) return;
     if (!products[product.id]) get().addProducts([product]);
-    const maxY = Math.max(0, room.ceilingHeight - product.height);
+    const maxY = Math.max(
+      0,
+      ceilingElevationAt(room, item.position.x, item.position.z) - product.height,
+    );
     const y =
       item.anchor === 'CEILING'
         ? maxY
@@ -524,7 +528,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const item = get().scene?.items.find((i) => i.id === id);
     const product = item && products[item.productId];
     if (!room || !item || !product || (item.anchor !== 'WALL' && item.anchor !== 'CEILING')) return;
-    const maxY = Math.max(0, room.ceilingHeight - product.height);
+    const maxY = Math.max(
+      0,
+      ceilingElevationAt(room, item.position.x, item.position.z) - product.height,
+    );
     const height = Math.min(maxY, Math.round(Math.max(0, Math.min(maxY, y)) * 1000) / 1000);
     if (!Number.isFinite(height) || Math.abs(item.position.y - height) < 1e-6) return;
     get().moveItem(id, { ...item.position, y: height }, item.wallIndex);

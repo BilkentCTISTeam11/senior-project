@@ -82,6 +82,37 @@ class RoomBaseDto {
   })
   @Allow()
   raisedAreas?: unknown;
+  @ApiPropertyOptional({
+    description:
+      'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+      properties: {
+        id: { type: 'string' },
+        x: { type: 'number' },
+        z: { type: 'number' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        elevation: { type: 'number' },
+      },
+    },
+  })
+  @Allow()
+  ceilingAreas?: unknown;
+  @ApiPropertyOptional({
+    description:
+      "Whole-room tray-ceiling border (\"asma tavan\"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape",
+    type: 'object',
+    required: ['width', 'elevation'],
+    properties: {
+      width: { type: 'number' },
+      elevation: { type: 'number' },
+    },
+  })
+  @Allow()
+  ceilingFrame?: unknown;
 }
 
 /** FR-ROOM-01: quick rectangular mode. */
@@ -153,4 +184,33 @@ export class UpdateRoomDto {
   })
   @Allow()
   raisedAreas?: unknown;
+  @ApiPropertyOptional({
+    description: 'Replaces the dropped ceiling rectangle (empty array removes it)',
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+      properties: {
+        id: { type: 'string' },
+        x: { type: 'number' },
+        z: { type: 'number' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        elevation: { type: 'number' },
+      },
+    },
+  })
+  @Allow()
+  ceilingAreas?: unknown;
+  @ApiPropertyOptional({
+    description: 'Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it)',
+    type: 'object',
+    required: ['width', 'elevation'],
+    properties: {
+      width: { type: 'number' },
+      elevation: { type: 'number' },
+    },
+  })
+  @Allow()
+  ceilingFrame?: unknown;
 }

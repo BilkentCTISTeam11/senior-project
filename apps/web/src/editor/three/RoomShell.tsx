@@ -219,6 +219,19 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   );
   const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
   const raisedRiserGeos = useMemo(() => geometry.raisedRisers.map(toGeometry), [geometry]);
+  const droppedCeilingTopGeos = useMemo(
+    () => geometry.droppedCeilingTops.map(toGeometry),
+    [geometry],
+  );
+  const droppedCeilingRiserGeos = useMemo(
+    () => geometry.droppedCeilingRisers.map(toGeometry),
+    [geometry],
+  );
+  const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map(toGeometry), [geometry]);
+  const ceilingFrameRiserGeos = useMemo(
+    () => geometry.ceilingFrameRisers.map(toGeometry),
+    [geometry],
+  );
   // Stable per room: a fresh array on every render would rebuild (and leak) an arc geometry per door.
   const doorArcs = useMemo(
     () =>
@@ -273,6 +286,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ceilingEdgeGeos.forEach(({ geo }) => geo.dispose());
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
+      droppedCeilingTopGeos.forEach((geo) => geo.dispose());
+      droppedCeilingRiserGeos.forEach((geo) => geo.dispose());
+      ceilingFrameTopGeos.forEach((geo) => geo.dispose());
+      ceilingFrameRiserGeos.forEach((geo) => geo.dispose());
       wallGeos.forEach(({ inner, outer, cap, startCap, endCap, reveals }) => {
         inner.dispose();
         outer.dispose();
@@ -295,6 +312,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ceilingEdgeGeos,
       raisedTopGeos,
       raisedRiserGeos,
+      droppedCeilingTopGeos,
+      droppedCeilingRiserGeos,
+      ceilingFrameTopGeos,
+      ceilingFrameRiserGeos,
       wallGeos,
       cornerGeos,
       baseboardGeos,
@@ -319,6 +340,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorMesh = useRef<Mesh | null>(null);
   const raisedTopMeshes = useRef<(Mesh | null)[]>([]);
   const raisedRiserMeshes = useRef<(Mesh | null)[]>([]);
+  const droppedCeilingTopMeshes = useRef<(Mesh | null)[]>([]);
+  const droppedCeilingRiserMeshes = useRef<(Mesh | null)[]>([]);
+  const ceilingFrameTopMeshes = useRef<(Mesh | null)[]>([]);
+  const ceilingFrameRiserMeshes = useRef<(Mesh | null)[]>([]);
   const ceilingMesh = useRef<Mesh | null>(null);
   const floorVisibility = useRef(true);
   const ceilingVisibility = useRef(true);
@@ -365,6 +390,41 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ceilingMaterial.opacity = ceilingAlpha.current;
       ceilingMaterial.depthWrite = ceilingAlpha.current > 0.5;
     }
+    // Task 15: the dropped-ceiling area is part of the interior ceiling surface, so it fades with
+    // the same camera-height threshold as the flat ceiling above (both hidden from TOP_DOWN/TOP_3D).
+    droppedCeilingTopMeshes.current.forEach((mesh) => {
+      if (!mesh) return;
+      const material = mesh.material as Material & { opacity: number };
+      mesh.visible = ceilingAlpha.current > 0.02;
+      material.transparent = true;
+      material.opacity = ceilingAlpha.current;
+      material.depthWrite = ceilingAlpha.current > 0.5;
+    });
+    droppedCeilingRiserMeshes.current.forEach((mesh) => {
+      if (!mesh) return;
+      const material = mesh.material as Material & { opacity: number };
+      mesh.visible = ceilingAlpha.current > 0.02;
+      material.transparent = true;
+      material.opacity = ceilingAlpha.current;
+      material.depthWrite = ceilingAlpha.current > 0.5;
+    });
+    // Task 15 follow-up: the whole-room ceiling frame fades the same way as the dropped-ceiling area.
+    ceilingFrameTopMeshes.current.forEach((mesh) => {
+      if (!mesh) return;
+      const material = mesh.material as Material & { opacity: number };
+      mesh.visible = ceilingAlpha.current > 0.02;
+      material.transparent = true;
+      material.opacity = ceilingAlpha.current;
+      material.depthWrite = ceilingAlpha.current > 0.5;
+    });
+    ceilingFrameRiserMeshes.current.forEach((mesh) => {
+      if (!mesh) return;
+      const material = mesh.material as Material & { opacity: number };
+      mesh.visible = ceilingAlpha.current > 0.02;
+      material.transparent = true;
+      material.opacity = ceilingAlpha.current;
+      material.depthWrite = ceilingAlpha.current > 0.5;
+    });
 
     if (cameraMode !== 'TOP_DOWN' && cameraMode !== 'WALKTHROUGH') {
       wallVisibility.current = nextWallVisibility(walls, { x: cam.x, z: cam.z }, wallVisibility.current);
@@ -460,6 +520,70 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             <SurfaceMaterial materialKey={scene.floor.key} doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
+        </group>
+      ))}
+      {/* Task 15: the dropped-ceiling area's own lowered underside and vertical drop — same pattern
+          as the raised-floor top/riser above, painted with the ceiling material instead. */}
+      {droppedCeilingTopGeos.map((geo, index) => (
+        <group key={`dropped-ceiling-top-${index}`}>
+          <mesh
+            ref={(mesh) => {
+              droppedCeilingTopMeshes.current[index] = mesh;
+            }}
+            geometry={geo}
+            receiveShadow
+            raycast={() => null}
+          >
+            <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+          </mesh>
+          <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
+        </group>
+      ))}
+      {droppedCeilingRiserGeos.map((geo, index) => (
+        <group key={`dropped-ceiling-riser-${index}`}>
+          <mesh
+            ref={(mesh) => {
+              droppedCeilingRiserMeshes.current[index] = mesh;
+            }}
+            geometry={geo}
+            receiveShadow
+            raycast={() => null}
+          >
+            <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+          </mesh>
+          <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
+        </group>
+      ))}
+      {/* Task 15 follow-up: the whole-room ceiling frame's border ring and its open-centre drop —
+          same pattern as the positioned dropped-ceiling area above. */}
+      {ceilingFrameTopGeos.map((geo, index) => (
+        <group key={`ceiling-frame-top-${index}`}>
+          <mesh
+            ref={(mesh) => {
+              ceilingFrameTopMeshes.current[index] = mesh;
+            }}
+            geometry={geo}
+            receiveShadow
+            raycast={() => null}
+          >
+            <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+          </mesh>
+          <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
+        </group>
+      ))}
+      {ceilingFrameRiserGeos.map((geo, index) => (
+        <group key={`ceiling-frame-riser-${index}`}>
+          <mesh
+            ref={(mesh) => {
+              ceilingFrameRiserMeshes.current[index] = mesh;
+            }}
+            geometry={geo}
+            receiveShadow
+            raycast={() => null}
+          >
+            <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+          </mesh>
+          <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
       ))}
       <mesh

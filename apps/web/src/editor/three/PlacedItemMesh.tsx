@@ -6,6 +6,7 @@ import { GripVertical, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, Rot
 import { Box3, Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
+  ceilingElevationAt,
   floorElevationAt,
   placedItemRotationY,
   SPOT_DEFAULT_ANGLE_DEG,
@@ -76,7 +77,7 @@ export function PlacedItemMesh(props: Props) {
         <SuspensionRod
           item={props.item}
           product={props.product}
-          ceilingHeight={room.ceilingHeight}
+          ceilingHeight={ceilingElevationAt(room, props.item.position.x, props.item.position.z)}
         />
       )}
       {props.selected &&
@@ -381,7 +382,13 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
         inputMode="decimal"
         step="any"
         min={0}
-        max={Math.max(0, (room?.ceilingHeight ?? product.height) - product.height) * 100}
+        max={
+          Math.max(
+            0,
+            (room ? ceilingElevationAt(room, item.position.x, item.position.z) : product.height) -
+              product.height,
+          ) * 100
+        }
         aria-label={t('editor.heightFromFloor')}
         title={t('editor.heightFromFloor')}
         value={draft}
@@ -824,6 +831,10 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
       onPointerMove={(e) => {
         const state = drag.current;
         if (!state || !room) return;
+        if (!useEditorStore.getState().dragging) {
+          drag.current = null;
+          return;
+        }
         e.stopPropagation();
         const rect = gl.domElement.getBoundingClientRect();
         const ndc = {
@@ -928,6 +939,12 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
   const onPointerMove = (e: ThreeEvent<PointerEvent>) => {
     const d = dragState.current;
     if (!d || !room) return;
+    // The safety-net effect (Viewport.tsx) can clear the global flag out from under a stale
+    // local ref if this drag's own pointerup/cancel was missed; treat that as "drag over" too.
+    if (!useEditorStore.getState().dragging) {
+      dragState.current = null;
+      return;
+    }
     e.stopPropagation();
     const rect = gl.domElement.getBoundingClientRect();
     const ndc = {

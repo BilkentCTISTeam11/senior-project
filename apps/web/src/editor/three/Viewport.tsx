@@ -12,6 +12,32 @@ import { WalkthroughRig } from './WalkthroughRig';
 import { Lights } from './Lights';
 import { SunHandle } from './SunHandle';
 
+/**
+ * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
+ * native event, or a re-render that swaps out the object R3F thinks holds pointer capture),
+ * the canvas can keep routing every future pointer event to that stale target — nothing else
+ * becomes selectable and the selection is stuck until reload. A real button release always
+ * reaches window regardless of capture, so use it to force the capture and the `dragging` flag
+ * to clear even when the app's own handlers missed it.
+ */
+function PointerCaptureSafetyNet() {
+  const { gl } = useThree();
+  useEffect(() => {
+    const releaseStuckCapture = (e: PointerEvent) => {
+      const canvas = gl.domElement;
+      if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      if (useEditorStore.getState().dragging) useEditorStore.getState().setDragging(false);
+    };
+    window.addEventListener('pointerup', releaseStuckCapture);
+    window.addEventListener('pointercancel', releaseStuckCapture);
+    return () => {
+      window.removeEventListener('pointerup', releaseStuckCapture);
+      window.removeEventListener('pointercancel', releaseStuckCapture);
+    };
+  }, [gl]);
+  return null;
+}
+
 function SceneContents() {
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
@@ -40,6 +66,7 @@ function SceneContents() {
     <>
       <color attach="background" args={[SCENE_BACKGROUND]} />
       <CursorController editable={editable} mode={mode} />
+      <PointerCaptureSafetyNet />
       <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={room} />

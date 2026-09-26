@@ -2,6 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import {
   type RoomDocument,
   RoomDocumentSchema,
+  CeilingAreaSchema,
+  CeilingFrameSchema,
   RaisedAreaSchema,
   SCHEMA_VERSION,
   rectangularRoomPolygon,
@@ -10,6 +12,7 @@ import {
 import {
   ensureCounterClockwise,
   openingsOverlap,
+  validateCeilingAreas,
   validatePolygon,
   validateRaisedAreas,
   wallsOf,
@@ -89,6 +92,8 @@ export class RoomsService {
       dto.ceilingHeight,
       dto.openings ?? [],
       dto.raisedAreas === undefined ? [] : dto.raisedAreas,
+      dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
+      dto.ceilingFrame,
     );
   }
 
@@ -102,6 +107,8 @@ export class RoomsService {
       dto.ceilingHeight,
       dto.openings ?? [],
       dto.raisedAreas === undefined ? [] : dto.raisedAreas,
+      dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
+      dto.ceilingFrame,
     );
   }
 
@@ -121,6 +128,8 @@ export class RoomsService {
       doc.ceilingHeight,
       doc.openings.map(({ id: _id, ...o }) => o),
       doc.raisedAreas,
+      doc.ceilingAreas,
+      doc.ceilingFrame,
     );
   }
 
@@ -133,16 +142,27 @@ export class RoomsService {
     const openings = dto.openings ? this.buildOpenings(polygon, dto.openings) : current.openings;
     // Existing areas are already origin-relative; move them into a new polygon input's frame
     // before buildDocument applies that input's origin shift.
+    const shiftIntoNewFrame = <T extends { x: number; z: number }>(areas: T[]): T[] =>
+      areas.map((area) => ({
+        ...area,
+        x: area.x + Math.min(...polygon.map(([x]) => x)),
+        z: area.z + Math.min(...polygon.map(([, z]) => z)),
+      }));
     const raisedAreasInput =
       dto.raisedAreas !== undefined
         ? dto.raisedAreas
         : dto.floorPolygon
-          ? current.raisedAreas.map((area) => ({
-              ...area,
-              x: area.x + Math.min(...polygon.map(([x]) => x)),
-              z: area.z + Math.min(...polygon.map(([, z]) => z)),
-            }))
+          ? shiftIntoNewFrame(current.raisedAreas)
           : current.raisedAreas;
+    const ceilingAreasInput =
+      dto.ceilingAreas !== undefined
+        ? dto.ceilingAreas
+        : dto.floorPolygon
+          ? shiftIntoNewFrame(current.ceilingAreas)
+          : current.ceilingAreas;
+    // No x/z of its own (it spans the whole room), so unlike raisedAreas/ceilingAreas it needs no
+    // shift into a new polygon's frame when only the floor polygon changes.
+    const ceilingFrameInput = dto.ceilingFrame !== undefined ? dto.ceilingFrame : current.ceilingFrame;
     const document = this.buildDocument(
       existing.source,
       existing.originClass,
@@ -151,6 +171,8 @@ export class RoomsService {
       openings,
       current.capturedObjects,
       raisedAreasInput,
+      ceilingAreasInput,
+      ceilingFrameInput,
     );
     const room = await this.prisma.$transaction(async (tx) => {
       if (dto.openings) {
@@ -197,6 +219,8 @@ export class RoomsService {
     ceilingHeight: number,
     openingsInput: OpeningInputDto[],
     raisedAreasInput: unknown,
+    ceilingAreasInput: unknown,
+    ceilingFrameInput: unknown,
   ): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
     const openings = this.buildOpenings(polygon, openingsInput);
@@ -208,6 +232,8 @@ export class RoomsService {
       openings,
       [],
       raisedAreasInput,
+      ceilingAreasInput,
+      ceilingFrameInput,
     );
     const room = await this.prisma.room.create({
       data: {
@@ -234,6 +260,8 @@ export class RoomsService {
     openings: RoomDocument['openings'],
     capturedObjects: RoomDocument['capturedObjects'],
     raisedAreasInput: unknown,
+    ceilingAreasInput: unknown,
+    ceilingFrameInput: unknown,
   ): RoomDocument {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
@@ -300,6 +328,40 @@ export class RoomsService {
       x: round(area.x - minX),
       z: round(area.z - minZ),
     }));
+    const parsedCeilingAreas = CeilingAreaSchema.array().safeParse(ceilingAreasInput);
+    if (!parsedCeilingAreas.success) {
+      const details = parsedCeilingAreas.error.issues.map((issue) => ({
+        code: 'CEILING_AREA_SCHEMA',
+        path: issue.path.join('.'),
+        message: issue.message,
+      }));
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message: details[0]!.message,
+        details,
+      });
+    }
+    const ceilingAreas = parsedCeilingAreas.data.map((area) => ({
+      ...area,
+      x: round(area.x - minX),
+      z: round(area.z - minZ),
+    }));
+    // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
+    const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
+      ceilingFrameInput === null ? undefined : ceilingFrameInput,
+    );
+    if (!parsedCeilingFrame.success) {
+      const details = parsedCeilingFrame.error.issues.map((issue) => ({
+        code: 'CEILING_FRAME_SCHEMA',
+        path: issue.path.join('.'),
+        message: issue.message,
+      }));
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message: details[0]!.message,
+        details,
+      });
+    }
     const document = RoomDocumentSchema.parse({
       schemaVersion: SCHEMA_VERSION,
       source,
@@ -309,6 +371,8 @@ export class RoomsService {
       openings,
       capturedObjects: shiftedCaptured,
       raisedAreas,
+      ceilingAreas,
+      ceilingFrame: parsedCeilingFrame.data,
     });
     const raisedIssues = validateRaisedAreas(document);
     if (raisedIssues.length > 0) {
@@ -316,6 +380,14 @@ export class RoomsService {
         code: 'RAISED_AREA_INVALID',
         message: raisedIssues[0]!.message,
         details: raisedIssues,
+      });
+    }
+    const ceilingIssues = validateCeilingAreas(document);
+    if (ceilingIssues.length > 0) {
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message: ceilingIssues[0]!.message,
+        details: ceilingIssues,
       });
     }
     return document;

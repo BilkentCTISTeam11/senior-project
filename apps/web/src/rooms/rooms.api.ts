@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  type CeilingArea,
+  type CeilingFrame,
   type RoomDocument,
   type RaisedArea,
   type RoomOpening,
@@ -129,6 +131,8 @@ export const useUpdateRoom = () =>
         floorPolygon?: Vec2[];
         openings?: OpeningInput[];
         raisedAreas?: RaisedArea[];
+        ceilingAreas?: CeilingArea[];
+        ceilingFrame?: CeilingFrame | null;
       };
     }) => api<RoomView>(`/rooms/${id}`, { method: 'PATCH', body: input }),
   );

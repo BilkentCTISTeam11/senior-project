@@ -859,6 +859,41 @@
         "RAISED_AREA_SCHEMA": "Yükseltilmiş alanın ölçüleri geçersiz."
       }
     },
+    "ceilingArea": {
+      "title": "Alçak tavan alanı",
+      "add": "Alan ekle",
+      "remove": "Alanı kaldır",
+      "x": "X konumu (soldan, cm)",
+      "z": "Z konumu (üstten, cm)",
+      "width": "Genişlik (cm)",
+      "depth": "Derinlik (cm)",
+      "elevation": "İniş miktarı (cm)",
+      "planLabel": "-{{height}} cm",
+      "invalidNumbers": "Konum ve ölçüler geçerli sayılar olmalı; genişlik, derinlik ve iniş miktarı sıfırdan büyük olmalı.",
+      "mode": "Tavan biçimi",
+      "modeArea": "Özel alan",
+      "modeFrame": "Tüm oda (çerçeve)",
+      "errors": {
+        "TOO_MANY_CEILING_AREAS": "En fazla bir alçak tavan alanı eklenebilir.",
+        "CEILING_AREA_OUTSIDE": "Alçak tavan alanı tamamen odanın içinde olmalı.",
+        "CEILING_ELEVATION_RANGE": "İniş miktarı 2 ile 100 cm arasında olmalı.",
+        "CEILING_HEADROOM": "Alçak tavanın altında en az 180 cm boşluk kalmalı.",
+        "CEILING_FLOOR_HEADROOM_CONFLICT": "Yükseltilmiş zemin ile alçak tavan çakıştığı yerde en az 180 cm boşluk kalmalı.",
+        "CEILING_AREA_SCHEMA": "Alçak tavan alanının ölçüleri geçersiz."
+      }
+    },
+    "ceilingFrame": {
+      "width": "Kenar genişliği (cm)",
+      "elevation": "İniş miktarı (cm)",
+      "planLabel": "-{{height}} cm",
+      "invalidNumbers": "Kenar genişliği ve iniş miktarı sıfırdan büyük geçerli sayılar olmalı.",
+      "errors": {
+        "CEILING_FRAME_ELEVATION_RANGE": "İniş miktarı 2 ile 100 cm arasında olmalı.",
+        "CEILING_FRAME_HEADROOM": "Çerçevenin altında en az 180 cm boşluk kalmalı.",
+        "CEILING_FRAME_TOO_WIDE": "Kenar genişliği odanın ortasında açık bir alan bırakmalı.",
+        "CEILING_FRAME_SCHEMA": "Tavan çerçevesinin ölçüleri geçersiz."
+      }
+    },
     "issues": {
       "ROOM_BOUNDARY": "Bu eşyanın bir kısmı odanın dışında.",
       "VERTICAL_BOUNDARY": "Bu eşyanın bir kısmı zeminin altında veya tavanın üstünde.",

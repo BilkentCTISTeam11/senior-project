@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import {
+  ceilingFrameOpenPolygon,
   doorSwingPolygon,
   footprintCorners,
   placedItemRotationY,
@@ -88,6 +89,61 @@ export function FloorPlanView() {
             </text>
           </g>
         ))}
+        {room.ceilingAreas.map((dropped) => (
+          <g key={dropped.id} data-testid="ceiling-area-plan">
+            <rect
+              x={dropped.x}
+              y={dropped.z}
+              width={dropped.width}
+              height={dropped.depth}
+              fill="#c9d8e8"
+              fillOpacity={0.7}
+              stroke="#3a5f86"
+              strokeWidth={0.045}
+              strokeDasharray="0.15 0.1"
+            />
+            <text
+              x={dropped.x + dropped.width / 2}
+              y={dropped.z + dropped.depth / 2}
+              fontSize={0.2}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fill="#1e3a56"
+            >
+              {t('editor.ceilingArea.planLabel', { height: Math.round(dropped.elevation * 100) })}
+            </text>
+          </g>
+        ))}
+        {room.ceilingFrame &&
+          (() => {
+            const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);
+            if (!open) return null;
+            const cx = open.reduce((sum, [x]) => sum + x, 0) / open.length;
+            const cz = open.reduce((sum, [, z]) => sum + z, 0) / open.length;
+            return (
+              <g data-testid="ceiling-frame-plan">
+                <polygon
+                  points={open.map((p) => p.join(',')).join(' ')}
+                  fill="none"
+                  stroke="#3a5f86"
+                  strokeWidth={0.045}
+                  strokeDasharray="0.15 0.1"
+                />
+                <text
+                  x={cx}
+                  y={cz}
+                  fontSize={0.2}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill="#1e3a56"
+                >
+                  {t('editor.ceilingFrame.planLabel', {
+                    height: Math.round(room.ceilingFrame.elevation * 100),
+                  })}
+                </text>
+              </g>
+            );
+          })()}
         {/* Wall lengths (FR-DSN-18) */}
         {walls.map((w) => {
           const mx = (w.start[0] + w.end[0]) / 2 - w.inwardNormal[0] * 0.3;

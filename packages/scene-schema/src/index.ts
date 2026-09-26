@@ -107,6 +107,23 @@ export const RaisedAreaSchema = z.object({
 });
 export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
 
+/** Same rectangle shape as `RaisedAreaSchema`, for a positioned dropped-ceiling area (task 15). */
+export const CeilingAreaSchema = RaisedAreaSchema;
+export type CeilingArea = RaisedArea;
+
+/**
+ * Whole-room "asma tavan"/tray-ceiling border (task 15 follow-up): a band of `width` metres drops
+ * by `elevation` around the room's own walls, following the room's actual `floorPolygon` shape
+ * (including non-rectangular rooms) rather than a positioned rectangle. The open centre — the
+ * `floorPolygon` inset inward by `width` — stays at the full ceiling height, e.g. for a chandelier.
+ * Absent means no frame, unchanged from the original flat-ceiling behaviour.
+ */
+export const CeilingFrameSchema = z.object({
+  width: z.number().finite().positive(),
+  elevation: z.number().finite().positive(),
+});
+export type CeilingFrame = z.infer<typeof CeilingFrameSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -118,6 +135,14 @@ export const RoomDocumentSchema = z.object({
   openings: z.array(RoomOpeningSchema).default([]),
   capturedObjects: z.array(CapturedObjectSchema).default([]),
   raisedAreas: z.array(RaisedAreaSchema).default([]),
+  /**
+   * Optional: absent/empty means a flat ceiling (task 15), so older documents render unchanged.
+   * Same rectangle shape as `raisedAreas`; `elevation` here is how far the ceiling drops, so the
+   * local ceiling height under one of these is `ceilingHeight - elevation`.
+   */
+  ceilingAreas: z.array(CeilingAreaSchema).default([]),
+  /** Optional: absent means no tray-ceiling border around the room (task 15 follow-up). */
+  ceilingFrame: CeilingFrameSchema.optional(),
 });
 export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 

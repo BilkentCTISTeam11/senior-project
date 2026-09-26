@@ -45,6 +45,7 @@ const room: RoomDocument = {
   ],
   capturedObjects: [],
   raisedAreas: [],
+  ceilingAreas: [],
 };
 
 const products = new Map<string, ProductDims>([
@@ -533,6 +534,34 @@ describe('placement validation (FR-DSN-26)', () => {
     );
     const sunk = check(item('sunk', 'stool', 2, 1.5));
     expect(sunk.issues.map((issue) => issue.code)).toContain('VERTICAL_BOUNDARY');
+  });
+
+  it('blocks an item under a dropped ceiling area using the local ceiling height (§15)', () => {
+    const droppedRoom: RoomDocument = {
+      ...room,
+      ceilingAreas: [{ id: 'soffit', x: 1.5, z: 1, width: 1, depth: 1, elevation: 0.5 }],
+    };
+    const droppedProducts = new Map(products);
+    droppedProducts.set('tallish', {
+      productId: 'tallish',
+      width: 0.4,
+      depth: 0.4,
+      height: 2.3, // fits the flat 2.7 m ceiling, not the 2.2 m local one under the soffit
+      anchorType: 'FLOOR',
+    });
+    const check = (placed: SceneDocument['items'][number]) =>
+      validateScene(droppedRoom, scene([placed]), droppedProducts, { skipWalkway: true });
+    const underSoffit = check(item('under', 'tallish', 2, 1.5));
+    expect(underSoffit.issues).toContainEqual(
+      expect.objectContaining({ code: 'VERTICAL_BOUNDARY', severity: 'BLOCK' }),
+    );
+    const elsewhere = check(item('clear', 'tallish', 0.5, 1.5));
+    expect(elsewhere.ok).toBe(true);
+    // The same item, in a room with no dropped ceiling area at all, is fine at that same spot.
+    const flatCeilingCheck = validateScene(room, scene([item('flat', 'tallish', 2, 1.5)]), droppedProducts, {
+      skipWalkway: true,
+    });
+    expect(flatCeilingCheck.ok).toBe(true);
   });
 
   it('keeps the raised step traversable in the existing 2D walkway and clearance checks', () => {

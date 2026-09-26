@@ -4,6 +4,7 @@
  * server-side check can consume it (NFR-MNT-01).
  */
 import { type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
@@ -16,6 +17,15 @@ export const WALL_THICKNESS = 0.1;
  * thickness the roof read as an oversized cap rather than a slab edge.
  */
 export const CEILING_EDGE_THICKNESS = 0.04;
+
+/**
+ * How far the ceiling frame's outer "lip" riser sits inset from the room's own wall line (task 15
+ * follow-up, second redesign): the wall's own inner face already spans this exact height range, so
+ * a riser drawn directly on the wall line would be coincident with it — invisible at best, z-fighting
+ * flicker at worst. A hair's-width inset gives the border its own clearly solid, boxed edge (matching
+ * how a positioned dropped-ceiling area's riser reads) without duplicating the wall's own surface.
+ */
+export const CEILING_FRAME_LIP_INSET = 0.02;
 
 export interface MeshData {
   positions: Float32Array; // xyz triples
@@ -97,6 +107,22 @@ export interface RoomGeometry {
   corners: CornerMesh[];
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
+  /**
+   * Dropped-ceiling area (task 15) — symmetric to `raisedTops`: the lowered flat underside of the
+   * dropped area (drawn with the ceiling material, faces down like `ceiling`).
+   */
+  droppedCeilingTops: MeshData[];
+  /** Symmetric to `raisedRisers`: the dropped area's vertical sides, omitted where they meet a wall. */
+  droppedCeilingRisers: MeshData[];
+  /**
+   * Whole-room ceiling frame (task 15 follow-up, "asma tavan"): the border ring's top surface, tiled
+   * as one quad per wall between the room's own `floorPolygon` and its inward-offset open centre —
+   * unlike `droppedCeilingTops` this always spans every wall, so it needs no per-wall touching-omission.
+   */
+  ceilingFrameTops: MeshData[];
+  /** The frame's open-centre edge, facing inward — its outer edge needs no riser, since it always
+   * coincides with a room wall, which already provides that vertical surface up to the full height. */
+  ceilingFrameRisers: MeshData[];
   /** Metres. */
   area: number;
   perimeter: number;
@@ -234,7 +260,7 @@ function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
  */
 export function extrudeRoom(
   room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight'> &
-    Partial<Pick<RoomDocument, 'raisedAreas' | 'openings'>>,
+    Partial<Pick<RoomDocument, 'raisedAreas' | 'ceilingAreas' | 'ceilingFrame' | 'openings'>>,
   wallThickness = WALL_THICKNESS,
 ): RoomGeometry {
   const poly = ensureCounterClockwise(room.floorPolygon);
@@ -459,6 +485,88 @@ export function extrudeRoom(
       }
     }
   }
+  const droppedCeilingTops: MeshData[] = [];
+  const droppedCeilingRisers: MeshData[] = [];
+  for (const dropped of room.ceilingAreas ?? []) {
+    const corners = raisedAreaCorners(dropped);
+    const droppedY = h - dropped.elevation;
+    droppedCeilingTops.push(planeMesh(corners, droppedY, false));
+    for (let i = 0; i < corners.length; i++) {
+      const start = corners[i]!;
+      const end = corners[(i + 1) % corners.length]!;
+      const dx = end[0] - start[0];
+      const dz = end[1] - start[1];
+      const length = Math.hypot(dx, dz);
+      const dir: Vec2 = [dx / length, dz / length];
+      // Omit only the portions of this edge that coincide with a room wall (same as raisedRisers).
+      const covered = wallsOf(poly)
+        .flatMap((wall): { from: number; to: number }[] => {
+          const crossStart = dx * (wall.start[1] - start[1]) - dz * (wall.start[0] - start[0]);
+          const crossEnd = dx * (wall.end[1] - start[1]) - dz * (wall.end[0] - start[0]);
+          if (Math.abs(crossStart) > 1e-6 || Math.abs(crossEnd) > 1e-6) return [];
+          const t0 = (wall.start[0] - start[0]) * dir[0] + (wall.start[1] - start[1]) * dir[1];
+          const t1 = (wall.end[0] - start[0]) * dir[0] + (wall.end[1] - start[1]) * dir[1];
+          const from = Math.max(0, Math.min(t0, t1));
+          const to = Math.min(length, Math.max(t0, t1));
+          return to - from > 1e-6 ? [{ from, to }] : [];
+        })
+        .sort((a, b) => a.from - b.from);
+      let cursor = 0;
+      for (const interval of covered) {
+        if (interval.from > cursor + 1e-6) {
+          droppedCeilingRisers.push(riserMesh(start, dir, cursor, interval.from, h, droppedY));
+        }
+        cursor = Math.max(cursor, interval.to);
+      }
+      if (length > cursor + 1e-6) {
+        droppedCeilingRisers.push(riserMesh(start, dir, cursor, length, h, droppedY));
+      }
+    }
+  }
+  const ceilingFrameTops: MeshData[] = [];
+  const ceilingFrameRisers: MeshData[] = [];
+  if (room.ceilingFrame) {
+    const open = ceilingFrameOpenPolygon(poly, room.ceilingFrame);
+    if (open) {
+      const frameY = h - room.ceilingFrame.elevation;
+      // The ring's top: one quad per wall, between the room's own polygon and its inward-offset
+      // open centre — `open[i]` is the offset counterpart of `poly[i]` by construction
+      // (`offsetPolygon`), so consecutive quads share an edge exactly, with no gap or overlap.
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i]!;
+        const b = poly[(i + 1) % poly.length]!;
+        const c = open[(i + 1) % open.length]!;
+        const d = open[i]!;
+        ceilingFrameTops.push(planeMesh([a, b, c, d], frameY, false));
+      }
+      // The open centre's own edge, wound the opposite way so `riserMesh`'s "outward" normal faces
+      // inward, toward the centre, where it is actually seen from (same trick as a dropped area's
+      // own frame border used to, before task 15's whole-room redesign).
+      const innerReversed = [...open].reverse();
+      for (let i = 0; i < innerReversed.length; i++) {
+        const start = innerReversed[i]!;
+        const end = innerReversed[(i + 1) % innerReversed.length]!;
+        const dx = end[0] - start[0];
+        const dz = end[1] - start[1];
+        const length = Math.hypot(dx, dz);
+        const dir: Vec2 = [dx / length, dz / length];
+        ceilingFrameRisers.push(riserMesh(start, dir, 0, length, h, frameY));
+      }
+      // The border's own outer edge, as a thin decorative "lip" just inside the wall line — same
+      // reversed-winding trick as the inner riser above, so it also faces into the room.
+      const lip = offsetPolygon(poly, -CEILING_FRAME_LIP_INSET);
+      const lipReversed = [...lip].reverse();
+      for (let i = 0; i < lipReversed.length; i++) {
+        const start = lipReversed[i]!;
+        const end = lipReversed[(i + 1) % lipReversed.length]!;
+        const dx = end[0] - start[0];
+        const dz = end[1] - start[1];
+        const length = Math.hypot(dx, dz);
+        const dir: Vec2 = [dx / length, dz / length];
+        ceilingFrameRisers.push(riserMesh(start, dir, 0, length, h, frameY));
+      }
+    }
+  }
   return {
     floor: planeMesh(poly, 0, true),
     floorBottom: planeMesh(poly, -wallThickness, false),
@@ -473,6 +581,10 @@ export function extrudeRoom(
     corners,
     raisedTops,
     raisedRisers,
+    droppedCeilingTops,
+    droppedCeilingRisers,
+    ceilingFrameTops,
+    ceilingFrameRisers,
     area,
     perimeter: walls.reduce((s, w) => s + w.length, 0),
   };
@@ -655,14 +767,28 @@ function baseboardSegment(
   return mergeMeshData([front, top]);
 }
 
-function riserMesh(start: Vec2, dir: Vec2, from: number, to: number, height: number): MeshData {
+/**
+ * A vertical strip from `y0` up to `y1` along a rectangle edge, facing outward. `y0` defaults to 0
+ * for a raised floor's own riser (ground up to the platform); a dropped ceiling's riser (task 15)
+ * passes `y0` explicitly, since it hangs from the full ceiling height down to the dropped one rather
+ * than starting at the floor.
+ */
+function riserMesh(
+  start: Vec2,
+  dir: Vec2,
+  from: number,
+  to: number,
+  y1: number,
+  y0 = 0,
+): MeshData {
   const x0 = start[0] + dir[0] * from;
   const z0 = start[1] + dir[1] * from;
   const x1 = start[0] + dir[0] * to;
   const z1 = start[1] + dir[1] * to;
-  const normal: Vec2 = [dir[1], -dir[0]]; // outward from the raised rectangle
+  const normal: Vec2 = [dir[1], -dir[0]]; // outward from the raised/dropped rectangle
+  const stripHeight = y1 - y0;
   return {
-    positions: new Float32Array([x0, 0, z0, x1, 0, z1, x1, height, z1, x0, height, z0]),
+    positions: new Float32Array([x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0]),
     normals: new Float32Array([
       normal[0],
       0,
@@ -677,7 +803,7 @@ function riserMesh(start: Vec2, dir: Vec2, from: number, to: number, height: num
       0,
       normal[1],
     ]),
-    uvs: new Float32Array([from, 0, to, 0, to, height, from, height]),
+    uvs: new Float32Array([from, 0, to, 0, to, stripHeight, from, stripHeight]),
     indices: new Uint32Array([0, 2, 1, 0, 3, 2]),
   };
 }

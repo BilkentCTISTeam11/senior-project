@@ -17,6 +17,7 @@ const room: RoomDocument = {
   openings: [],
   capturedObjects: [],
   raisedAreas: [{ id: 'step', x: 11, z: 21, width: 1, depth: 1, elevation: 0.4 }],
+  ceilingAreas: [],
 };
 
 describe('raised floor areas', () => {
