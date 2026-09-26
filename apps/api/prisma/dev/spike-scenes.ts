@@ -43,7 +43,11 @@ const SPIKE_EMAIL = 'spike@keyif.local';
 const SPIKE_PASSWORD = process.env.SPIKE_PASSWORD ?? 'spike12345';
 const TEMPLATE_KEY = 'living-room';
 const ROOM_NAME = 'Spike room';
-const HEAVY_SLUG = 'spike-heavy-model';
+/** SPIKE_LABEL gives each heavy model its own product and design (e.g. sofa-2048, sofa-1024). */
+const LABEL = process.env.SPIKE_LABEL?.trim() || null;
+const HEAVY_SLUG = LABEL ? `spike-${LABEL}-model` : 'spike-heavy-model';
+const HEAVY_NAME = LABEL ? `Spike ${LABEL} model` : 'Spike heavy model';
+const BUDGET_DESIGN = LABEL ? `Spike — ${LABEL}` : 'Spike — budget';
 const PREMIUM_PLAN = 'user_premium_monthly';
 const ITEMS = 12;
 const COLS = 4;
@@ -278,7 +282,7 @@ async function ensureHeavyProduct(glbPath: string, cell: Cell): Promise<{ id: st
   const data = {
     vendorId: vendor.id,
     categoryId: category.id,
-    name: 'Spike heavy model',
+    name: HEAVY_NAME,
     description,
     price: 1,
     ...dims,
@@ -372,12 +376,12 @@ async function main(): Promise<void> {
   const heavy = await ensureHeavyProduct(path.resolve(glbPath), cells[0]!);
 
   const typical = await ensureDesign(token, room.id, 'Spike — typical', sceneItems(cells, seedProducts));
-  const budget = await ensureDesign(token, room.id, 'Spike — budget', sceneItems(cells, [heavy]));
+  const budget = await ensureDesign(token, room.id, BUDGET_DESIGN, sceneItems(cells, [heavy]));
 
   console.log(`\nseed products used (${seedProducts.length} distinct, cycled to ${ITEMS}): ${seedProducts.map((p) => p.slug).join(', ')}`);
   console.log(`sign in as ${SPIKE_EMAIL} / ${SPIKE_PASSWORD === 'spike12345' ? 'spike12345' : '$SPIKE_PASSWORD'}`);
   console.log(`Spike — typical: ${typical}`);
-  console.log(`Spike — budget:  ${budget}`);
+  console.log(`${BUDGET_DESIGN}: ${budget}`);
 }
 
 main()
