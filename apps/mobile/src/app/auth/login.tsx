@@ -39,8 +39,8 @@ export default function LoginScreen() {
 
   return <Screen scroll padded={false}><AppBar title={t('login.title')} back safeArea={false} /><View style={{ gap: spacing[5], paddingHorizontal: spacing.gutter }}>
     <Text style={{ color: colors.ink[700], fontSize: typography.sizes[15] }}>{t('login.subtitle')}</Text>
-    <Field label={t('fields.email')} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardType="email-address" autoComplete="email" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
-    <Field inputRef={passwordRef} label={t('fields.password')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={() => { void submit(); }} />
+    <Field testID="login-email" label={t('fields.email')} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardType="email-address" autoComplete="email" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
+    <Field testID="login-password" inputRef={passwordRef} label={t('fields.password')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={() => { void submit(); }} />
     {!!error && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: typography.sizes[14] }}>{error}</Text>}
     <Button block loading={loading} disabled={!email.trim() || !password} onPress={() => { void submit(); }}>{t('auth.signIn')}</Button>
   </View></Screen>;

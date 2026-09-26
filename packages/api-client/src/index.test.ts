@@ -221,3 +221,47 @@ describe('unwrap', () => {
     expect(new ApiError(400, 'BAD_REQUEST', 'Bad').name).toBe('ApiError');
   });
 });
+
+describe('React Native fetch responses', () => {
+  // RN's fetch returns its own Response class; openapi-fetch rejects middleware results that are not
+  // instances of the global Response ("must return new Response() when modifying the response").
+  class ForeignResponse {
+    constructor(private readonly inner: Response) {}
+    get ok() { return this.inner.ok; }
+    get status() { return this.inner.status; }
+    get statusText() { return this.inner.statusText; }
+    get headers() { return this.inner.headers; }
+    get body() { return this.inner.body; }
+    clone() { return new ForeignResponse(this.inner.clone()); }
+    json() { return this.inner.json(); }
+    text() { return this.inner.text(); }
+    blob() { return this.inner.blob(); }
+  }
+  const foreign = (response: Response) => new ForeignResponse(response) as unknown as Response;
+
+  it('reads a non-global response without the middleware touching it', async () => {
+    const client = createKeyifClient({
+      baseUrl: 'http://api.test',
+      fetch: vi.fn(async () => foreign(ok())),
+      getAccessToken: () => 'token',
+      refreshAccessToken: vi.fn(),
+      onUnauthorized: vi.fn(),
+    });
+    await expect(unwrap(client.GET('/api/v1/health'))).resolves.toMatchObject({ status: 'ok' });
+  });
+
+  it('converts a non-global retry response after a refresh', async () => {
+    const fetch = vi.fn(async (request: Request) =>
+      foreign(request.headers.get('Authorization') === 'Bearer fresh' ? ok() : unauthorized()),
+    );
+    const client = createKeyifClient({
+      baseUrl: 'http://api.test',
+      fetch,
+      getAccessToken: () => 'stale',
+      refreshAccessToken: async () => 'fresh',
+      onUnauthorized: vi.fn(),
+    });
+    await expect(unwrap(client.GET('/api/v1/health'))).resolves.toMatchObject({ status: 'ok' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});

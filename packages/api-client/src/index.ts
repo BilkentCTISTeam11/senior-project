@@ -30,6 +30,18 @@ export interface KeyifClientOptions {
 // `cache` is standard Fetch but missing from the Node RequestInit typings used to build this package.
 const NO_STORE = { cache: 'no-store' } as unknown as RequestInit;
 
+function bearerOf(request: Request): string | null {
+  const value = request.headers.get('Authorization');
+  return value?.startsWith('Bearer ') ? value.slice(7) : null;
+}
+
+/** openapi-fetch only accepts global Response instances from middleware; React Native fetch returns its own class. */
+async function toGlobalResponse(response: Response): Promise<Response> {
+  if ((response as unknown) instanceof Response) return response;
+  const body = response.status === 204 || response.status === 304 ? null : await response.text();
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
 export function createKeyifClient(options: KeyifClientOptions) {
   const client = createClient<paths>({
     baseUrl: options.baseUrl,
@@ -50,25 +62,28 @@ export function createKeyifClient(options: KeyifClientOptions) {
       return authorized;
     },
     async onResponse({ id, response }) {
+      // Return undefined when the response is unchanged: openapi-fetch requires a returned response to be an
+      // instance of the global Response, and React Native's fetch responses are not (seen on iOS).
       const replay = replayRequests.get(id);
       replayRequests.delete(id);
-      if (response.status !== 401 || !replay?.headers.has('Authorization')) return response;
+      if (response.status !== 401 || !replay) return undefined;
+      const sentToken = bearerOf(replay);
+      if (!sentToken) return undefined;
+      const current = await options.getAccessToken();
       let token: string | null | undefined;
-      try {
-        const current = await options.getAccessToken();
-        if (current && replay.headers.get('Authorization') !== `Bearer ${current}`) {
-          // Another request already rotated the token while this response was in flight.
-          token = current;
-        } else {
+      if (current && current !== sentToken) {
+        token = current;
+      } else {
+        try {
           token = await options.refreshAccessToken();
+        } catch {
+          await options.onUnauthorized();
+          return undefined;
         }
-      } catch {
-        await options.onUnauthorized();
-        return response;
       }
       if (!token) {
         await options.onUnauthorized();
-        return response;
+        return undefined;
       }
       const headers = new Headers(replay.headers);
       headers.set('Authorization', `Bearer ${token}`);
@@ -76,7 +91,7 @@ export function createKeyifClient(options: KeyifClientOptions) {
         new Request(replay, { headers, credentials: 'omit', ...NO_STORE }),
       );
       if (retry.status === 401) await options.onUnauthorized();
-      return retry;
+      return toGlobalResponse(retry);
     },
     onError({ id }) {
       replayRequests.delete(id);
