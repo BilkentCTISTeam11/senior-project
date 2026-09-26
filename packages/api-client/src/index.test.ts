@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, createKeyifClient, unwrap } from './index';
+import { ApiError, createKeyifClient, unwrap, type Me } from './index';
 
 const ok = () =>
   new Response(JSON.stringify({ status: 'ok', time: '2026-09-26T00:00:00.000Z' }), {
@@ -17,6 +17,7 @@ describe('client authorization middleware', () => {
     const fetch = vi.fn(async (request: Request) => {
       expect(request.headers.get('Authorization')).toBe('Bearer original');
       expect(request.credentials).toBe('omit');
+      expect(request.cache).toBe('no-store');
       return ok();
     });
     const client = createKeyifClient({
@@ -49,7 +50,58 @@ describe('client authorization middleware', () => {
     expect((fetch.mock.calls[1] as [Request])[0].headers.get('Authorization')).toBe(
       'Bearer new-token',
     );
+    expect((fetch.mock.calls[1] as [Request])[0].cache).toBe('no-store');
     expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('keeps repeated /users/me responses out of browser HTTP cache', async () => {
+    const fetch = vi.fn(async (request: Request) => request.cache === 'no-store'
+      ? new Response(JSON.stringify({ name: 'Admin' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      : new Response(null, { status: 304 }));
+    const client = createKeyifClient({
+      baseUrl: 'http://localhost:3000',
+      getAccessToken: () => 'access',
+      refreshAccessToken: vi.fn(),
+      onUnauthorized: vi.fn(),
+      fetch: fetch as typeof globalThis.fetch,
+    });
+    expect((await unwrap<Me>(client.GET('/api/v1/users/me'))).name).toBe('Admin');
+    expect((await unwrap<Me>(client.GET('/api/v1/users/me'))).name).toBe('Admin');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls.every(([request]) => request.cache === 'no-store')).toBe(true);
+  });
+
+  it('retries with a token rotated by another request without refreshing again', async () => {
+    let current = 'original';
+    let releaseFirst: ((response: Response) => void) | undefined;
+    let signalFirst: (() => void) | undefined;
+    const firstStarted = new Promise<void>((resolve) => { signalFirst = resolve; });
+    const fetch = vi.fn(async (request: Request) => {
+      if (request.headers.get('Authorization') === 'Bearer original') {
+        signalFirst?.();
+        return new Promise<Response>((resolve) => { releaseFirst = resolve; });
+      }
+      expect(request.headers.get('Authorization')).toBe('Bearer rotated');
+      return ok();
+    });
+    const refreshAccessToken = vi.fn();
+    const client = createKeyifClient({
+      baseUrl: 'http://localhost:3000',
+      getAccessToken: () => current,
+      refreshAccessToken,
+      onUnauthorized: vi.fn(),
+      fetch: fetch as typeof globalThis.fetch,
+    });
+    const request = unwrap(client.GET('/api/v1/health'));
+    await firstStarted;
+    current = 'rotated';
+    releaseFirst?.(unauthorized());
+    await request;
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(refreshAccessToken).not.toHaveBeenCalled();
   });
 
   it('replays a POST body after the first request consumes it', async () => {

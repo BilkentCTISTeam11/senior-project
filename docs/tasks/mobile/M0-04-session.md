@@ -1,6 +1,6 @@
 # M0-04 — Mobile session: secure refresh token, single-flight refresh, login screen, `useMe`
 
-Status: open
+Status: done (M0-04 commit)
 
 Goal: the app knows whether it is a guest or signed in, keeps the user signed in across launches, and never
 breaks the server's refresh-token rotation. Minimal sign-in screen so later milestones can be tested.

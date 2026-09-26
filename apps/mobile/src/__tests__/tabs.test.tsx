@@ -5,6 +5,8 @@ import MessagesScreen from '../app/(tabs)/messages';
 import ProfileScreen from '../app/(tabs)/profile';
 import i18n from '../i18n';
 
+jest.mock('../api/client', () => ({ useMe: () => ({ data: undefined, isError: false }) }));
+
 it.each([
   ['nav.discover', DiscoverScreen],
   ['nav.rooms', RoomsScreen],

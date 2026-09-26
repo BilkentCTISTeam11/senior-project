@@ -1,19 +1,34 @@
 import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useEffect } from 'react';
-import { ToastViewport } from '../ui';
+import { ToastViewport, toast } from '../ui';
 import { restoreLanguage } from '../i18n';
+import i18n from '../i18n';
 import { colors } from '../theme';
+import { queryClient } from '../api/queryClient';
+import { onSessionExpired, useSession } from '../auth/session';
+
+void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   useEffect(() => { void restoreLanguage(); }, []);
+  const status = useSession((state) => state.status);
+  useEffect(() => {
+    void useSession.getState().bootstrap().catch(() => {});
+    return onSessionExpired(() => toast.show(i18n.t('login.sessionExpired')));
+  }, []);
+  useEffect(() => { if (status !== 'booting') void SplashScreen.hideAsync(); }, [status]);
   return (
+    <QueryClientProvider client={queryClient}>
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ink[50] } }}>
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="auth/login" />
           <Stack.Protected guard={__DEV__}>
             <Stack.Screen name="dev/ui" options={{ presentation: 'card' }} />
           </Stack.Protected>
@@ -22,5 +37,6 @@ export default function RootLayout() {
         <StatusBar style="dark" />
       </SafeAreaProvider>
     </GestureHandlerRootView>
+    </QueryClientProvider>
   );
 }

@@ -27,11 +27,17 @@ export interface KeyifClientOptions {
   fetch?: typeof globalThis.fetch;
 }
 
+// `cache` is standard Fetch but missing from the Node RequestInit typings used to build this package.
+const NO_STORE = { cache: 'no-store' } as unknown as RequestInit;
+
 export function createKeyifClient(options: KeyifClientOptions) {
   const client = createClient<paths>({
     baseUrl: options.baseUrl,
     fetch: options.fetch,
     credentials: 'omit',
+    // Server state is cached by the app (TanStack Query). Browser HTTP caching would turn repeat GETs into
+    // conditional requests whose 304 responses openapi-fetch reports as errors (seen on Expo web).
+    ...NO_STORE,
   });
   const replayRequests = new Map<string, Request>();
   client.use({
@@ -39,7 +45,7 @@ export function createKeyifClient(options: KeyifClientOptions) {
       const token = await options.getAccessToken();
       const headers = new Headers(request.headers);
       if (token) headers.set('Authorization', `Bearer ${token}`);
-      const authorized = new Request(request, { headers, credentials: 'omit' });
+      const authorized = new Request(request, { headers, credentials: 'omit', ...NO_STORE });
       replayRequests.set(id, authorized.clone());
       return authorized;
     },
@@ -49,7 +55,13 @@ export function createKeyifClient(options: KeyifClientOptions) {
       if (response.status !== 401 || !replay?.headers.has('Authorization')) return response;
       let token: string | null | undefined;
       try {
-        token = await options.refreshAccessToken();
+        const current = await options.getAccessToken();
+        if (current && replay.headers.get('Authorization') !== `Bearer ${current}`) {
+          // Another request already rotated the token while this response was in flight.
+          token = current;
+        } else {
+          token = await options.refreshAccessToken();
+        }
       } catch {
         await options.onUnauthorized();
         return response;
@@ -61,7 +73,7 @@ export function createKeyifClient(options: KeyifClientOptions) {
       const headers = new Headers(replay.headers);
       headers.set('Authorization', `Bearer ${token}`);
       const retry = await (options.fetch ?? globalThis.fetch)(
-        new Request(replay, { headers, credentials: 'omit' }),
+        new Request(replay, { headers, credentials: 'omit', ...NO_STORE }),
       );
       if (retry.status === 401) await options.onUnauthorized();
       return retry;

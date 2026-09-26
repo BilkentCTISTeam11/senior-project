@@ -23,7 +23,9 @@
   "login": {
     "title": "Welcome back",
     "subtitle": "Log in to manage your rooms, designs and messages.",
-    "forgot": "Forgot password?"
+    "forgot": "Forgot password?",
+    "invalidCredentials": "The e-mail or password is incorrect.",
+    "sessionExpired": "Your session expired. Please sign in again."
   },
   "register": {
     "choose": "How would you like to join?",
@@ -97,6 +99,8 @@
   },
   "profile": {
     "account": "Account",
+    "signOutError": "Sign-out had a problem. You are signed out in this app.",
+    "roles": { "END_USER": "Customer", "VENDOR_USER": "Vendor", "ADMIN": "Administrator" },
     "myContent": "My content",
     "vendorSection": "Vendor — shown only on a vendor account",
     "support": "Support",

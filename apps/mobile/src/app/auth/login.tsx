@@ -1,0 +1,47 @@
+import { useRef, useState } from 'react';
+import { ApiError } from '@keyif/api-client';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Text, View, type TextInput } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { useSession } from '../../auth/session';
+import { safeReturnTo } from '../../auth/returnTo';
+import { colors, spacing, typography } from '../../theme';
+import { AppBar, Button, Field, Screen } from '../../ui';
+
+export default function LoginScreen() {
+  const { t } = useTranslation();
+  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const passwordRef = useRef<TextInput>(null);
+  const submittingRef = useRef(false);
+  const login = useSession((state) => state.login);
+
+  async function submit() {
+    if (submittingRef.current || !email.trim() || !password) return;
+    submittingRef.current = true;
+    setLoading(true);
+    setError('');
+    try {
+      await login(email.trim(), password);
+      if (router.canGoBack()) router.back();
+      else router.replace(safeReturnTo(returnTo) as '/');
+    } catch (reason) {
+      setError(reason instanceof ApiError && reason.code === 'INVALID_CREDENTIALS'
+        ? t('login.invalidCredentials') : t('common.error'));
+    } finally {
+      submittingRef.current = false;
+      setLoading(false);
+    }
+  }
+
+  return <Screen scroll padded={false}><AppBar title={t('login.title')} back safeArea={false} /><View style={{ gap: spacing[5], paddingHorizontal: spacing.gutter }}>
+    <Text style={{ color: colors.ink[700], fontSize: typography.sizes[15] }}>{t('login.subtitle')}</Text>
+    <Field label={t('fields.email')} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} spellCheck={false} keyboardType="email-address" autoComplete="email" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
+    <Field inputRef={passwordRef} label={t('fields.password')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={() => { void submit(); }} />
+    {!!error && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: typography.sizes[14] }}>{error}</Text>}
+    <Button block loading={loading} disabled={!email.trim() || !password} onPress={() => { void submit(); }}>{t('auth.signIn')}</Button>
+  </View></Screen>;
+}

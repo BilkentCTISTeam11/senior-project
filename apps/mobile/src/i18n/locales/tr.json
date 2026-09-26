@@ -23,7 +23,9 @@
   "login": {
     "title": "Tekrar hoş geldin",
     "subtitle": "Odalarını, tasarımlarını ve mesajlarını yönetmek için giriş yap.",
-    "forgot": "Şifreni mi unuttun?"
+    "forgot": "Şifreni mi unuttun?",
+    "invalidCredentials": "E-posta veya şifre yanlış.",
+    "sessionExpired": "Oturumunuz sona erdi. Lütfen tekrar giriş yapın."
   },
   "register": {
     "choose": "Nasıl katılmak istersin?",
@@ -97,6 +99,8 @@
   },
   "profile": {
     "account": "Hesap",
+    "signOutError": "Çıkış sırasında bir sorun oluştu. Bu uygulamada çıkış yaptın.",
+    "roles": { "END_USER": "Müşteri", "VENDOR_USER": "Satıcı", "ADMIN": "Yönetici" },
     "myContent": "İçeriğim",
     "vendorSection": "Satıcı — yalnızca satıcı hesaplarında görünür",
     "support": "Destek",
