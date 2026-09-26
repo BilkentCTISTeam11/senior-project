@@ -1,17 +1,20 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type Request, type Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { ApiErrorDto } from '../common/dto/api-error.response';
 import { Public } from '../common/decorators/public.decorator';
 import { AppConfigService } from '../config/app-config.service';
 import { AuthService } from './auth.service';
 import { type AuthUser, type TokenPair } from './auth.types';
 import { LoginDto, RefreshDto, RegisterUserDto, RegisterVendorDto, VerifyEmailDto } from './dto/auth.dto';
+import { SessionResponse, TokenPairResponse } from './dto/auth.response';
 
 const REFRESH_COOKIE = 'keyif_rt';
 
 @ApiTags('auth')
+@ApiDefaultResponse({ type: ApiErrorDto })
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -24,6 +27,7 @@ export class AuthController {
   @Post('register')
   @ApiOperation({ summary: 'Register as an End User (FR-ACC-01)' })
   @ApiResponse({ status: 201, description: 'Account created and active; tokens returned' })
+  @ApiCreatedResponse({ type: TokenPairResponse })
   @ApiResponse({ status: 409, description: 'E-mail already registered' })
   async register(
     @Body() dto: RegisterUserDto,
@@ -39,6 +43,7 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('register-vendor')
   @ApiOperation({ summary: 'Apply for a Vendor account (FR-ACC-02) — stays pending until admin approval' })
+  @ApiCreatedResponse({ type: TokenPairResponse })
   async registerVendor(
     @Body() dto: RegisterVendorDto,
     @Req() req: Request,
@@ -54,6 +59,7 @@ export class AuthController {
   @HttpCode(200)
   @Post('login')
   @ApiOperation({ summary: 'Sign in (FR-ACC-03)' })
+  @ApiOkResponse({ type: TokenPairResponse })
   async login(
     @Body() dto: LoginDto,
     @Req() req: Request,
@@ -69,6 +75,7 @@ export class AuthController {
   @HttpCode(200)
   @Post('refresh')
   @ApiOperation({ summary: 'Rotate the refresh token and get a new access token' })
+  @ApiOkResponse({ type: TokenPairResponse })
   async refresh(
     @Body() dto: RefreshDto,
     @Req() req: Request,
@@ -84,6 +91,7 @@ export class AuthController {
   @HttpCode(204)
   @Post('logout')
   @ApiOperation({ summary: 'Revoke the current session' })
+  @ApiNoContentResponse()
   async logout(
     @Body() dto: RefreshDto,
     @Req() req: Request,
@@ -98,6 +106,7 @@ export class AuthController {
   @HttpCode(204)
   @Post('verify-email')
   @ApiOperation({ summary: 'Confirm the e-mail address from the link sent at registration' })
+  @ApiNoContentResponse()
   async verifyEmail(@Body() dto: VerifyEmailDto): Promise<void> {
     await this.auth.verifyEmail(dto.token);
   }
@@ -107,6 +116,7 @@ export class AuthController {
   @HttpCode(204)
   @Post('resend-verification')
   @ApiOperation({ summary: 'Send the verification e-mail again' })
+  @ApiNoContentResponse()
   async resend(@CurrentUser() user: AuthUser): Promise<void> {
     await this.auth.resendVerification(user.id);
   }
@@ -114,6 +124,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Get('session')
   @ApiOperation({ summary: 'Principal embedded in the current access token' })
+  @ApiOkResponse({ type: SessionResponse })
   session(@CurrentUser() user: AuthUser): AuthUser {
     return user;
   }

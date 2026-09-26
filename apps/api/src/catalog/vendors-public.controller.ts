@@ -1,11 +1,14 @@
 import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/decorators/public.decorator';
+import { ApiErrorDto } from '../common/dto/api-error.response';
+import { MapLocationResponse, VendorProfileResponse } from './dto/vendor.response';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProductsService } from './products.service';
 
 /** Public vendor profile (FR-CAT-08) and the map data source (FR-MAP-01/02/03). */
 @ApiTags('catalog')
+@ApiDefaultResponse({ type: ApiErrorDto })
 @Controller()
 export class VendorsPublicController {
   constructor(
@@ -16,6 +19,7 @@ export class VendorsPublicController {
   @Public()
   @Get('vendors/:slug')
   @ApiOperation({ summary: 'Vendor profile with locations and listings' })
+  @ApiOkResponse({ type: VendorProfileResponse })
   async profile(@Param('slug') slug: string) {
     const v = await this.prisma.vendorProfile.findFirst({
       where: { slug, status: 'APPROVED' },
@@ -49,6 +53,7 @@ export class VendorsPublicController {
   @ApiQuery({ name: 'city', required: false })
   @ApiQuery({ name: 'category', required: false, description: 'Category slug; vendors with ≥1 active product beneath it' })
   @ApiQuery({ name: 'vendor', required: false, description: 'Vendor slug (FR-MAP-03)' })
+  @ApiOkResponse({ type: MapLocationResponse, isArray: true })
   async locations(@Query('city') city?: string, @Query('category') category?: string, @Query('vendor') vendor?: string) {
     const rows = await this.prisma.storeLocation.findMany({
       where: {

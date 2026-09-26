@@ -27,6 +27,7 @@ apps/
   worker/     BullMQ consumer: 3D asset conversion (obj2gltf, Blender), validation, placeholders
   web/        React 19 + Vite: end-user app, vendor portal (/vendor), admin (/admin), 3D editor (/editor/:id)
 packages/
+  api-client/    Generated OpenAPI contract and typed REST client for mobile and web
   scene-schema/  Room & Scene JSON contract v1 (zod) — frozen, client-independent (OI-02)
   scene-engine/  Pure-TS geometry, extrusion, placement validation, walkway search, cost summary
   jobs/          Queue names and job payload contracts shared by API and worker

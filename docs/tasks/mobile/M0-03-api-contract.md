@@ -1,6 +1,6 @@
 # M0-03 — API contract: offline OpenAPI export, response schemas, `packages/api-client`
 
-Status: open
+Status: done (M0-03 commit)
 
 Goal: one generated, typed client for the existing REST API (Figma stack: "OpenAPI 3.1 → one generated TS
 client shared by web + mobile"). The mobile app will consume it; the web app is NOT migrated now.
