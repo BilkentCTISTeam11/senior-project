@@ -1,0 +1,436 @@
+{
+  "app": {
+    "name": "Keyif",
+    "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
+    "notASeller": "Keyif ürün satmaz. Fiyatlar satıcı tarafından sağlanır ve yol göstericidir."
+  },
+  "nav": {
+    "discover": "Keşfet",
+    "search": "Ara",
+    "rooms": "Odalarım",
+    "favorites": "Favorilerim",
+    "messages": "Mesajlar",
+    "profile": "Profil",
+    "vendorPortal": "Satıcı Paneli",
+    "admin": "Yönetim"
+  },
+  "auth": {
+    "signIn": "Giriş yap",
+    "signOut": "Çıkış yap",
+    "register": "Hesap oluştur",
+    "signInHint": "Oda oluşturmak, tasarım kaydetmek ve satıcılara yazmak için giriş yapın."
+  },
+  "login": {
+    "title": "Tekrar hoş geldin",
+    "subtitle": "Odalarını, tasarımlarını ve mesajlarını yönetmek için giriş yap.",
+    "forgot": "Şifreni mi unuttun?"
+  },
+  "register": {
+    "choose": "Nasıl katılmak istersin?",
+    "user": {
+      "title": "Kullanıcı",
+      "body": "Ürünlere göz at, odalarını kaydet, satıcılara yaz",
+      "note": "Hesabın hemen aktif olur; e-posta adresini doğrulaman için bir bağlantı gönderdik."
+    },
+    "vendor": {
+      "title": "Satıcı",
+      "body": "Ürünlerini listele, yerel alıcılara ulaş",
+      "intro": "Başvurun ekibimiz tarafından incelenir. Onaylanana kadar ürün ekleyemezsin ama panele girip durumunu görebilirsin.",
+      "company": "Firma",
+      "contact": "İletişim ve giriş",
+      "location": "Mağaza konumu",
+      "submit": "Başvuruyu gönder",
+      "submittedTitle": "Başvurun alındı",
+      "submittedBody": "Firma bilgilerini inceleyip sonucu e-posta ile bildireceğiz. Bu arada paneline girip mağaza konumlarını düzenleyebilirsin.",
+      "heading": "Satıcı olarak katıl",
+      "subtitle": "Ürünlerini listele, doğrudan müşterilerle iletişim kur.",
+      "optional": "İsteğe bağlı bilgiler",
+      "goToPortal": "Satıcı Paneline git"
+    },
+    "privacyPrefix": "KVKK aydınlatma metnini okudum ve kabul ediyorum:",
+    "privacyLink": "Gizlilik bildirimi",
+    "marketing": "Kampanya ve yenilik e-postaları almak istiyorum (isteğe bağlı).",
+    "chooseTitle": "Hesap türünü seç",
+    "haveAccount": "Zaten hesabın var mı?",
+    "changeType": "Hesap türünü değiştir"
+  },
+  "fields": {
+    "name": "Ad Soyad",
+    "email": "E-posta",
+    "password": "Şifre",
+    "passwordHint": "En az 8 karakter.",
+    "companyName": "Firma adı",
+    "taxId": "Vergi / sicil numarası",
+    "taxIdHint": "10 ya da 11 haneli.",
+    "website": "Web sitesi",
+    "description": "Firma açıklaması",
+    "contactName": "Yetkili kişi",
+    "phone": "Telefon",
+    "locationName": "Mağaza adı",
+    "address": "Adres",
+    "city": "Şehir",
+    "district": "İlçe"
+  },
+  "gate": {
+    "rooms": {
+      "title": "Odalarım için hesap gerekiyor"
+    },
+    "messages": {
+      "title": "Mesajlar için hesap gerekiyor"
+    },
+    "profile": {
+      "title": "Profil için hesap gerekiyor"
+    },
+    "favorites": {
+      "title": "Favorilerim için hesap gerekiyor"
+    },
+    "body": "Oda oluşturmak, tasarım kaydetmek ve satıcıya mesaj atmak hesabına bağlıdır. Kataloğa göz atmak herkese açık.",
+    "keepBrowsing": "Göz atmaya devam et",
+    "title": "Devam etmek için giriş yap"
+  },
+  "verify": {
+    "title": "E-posta doğrulama",
+    "success": "E-posta adresin doğrulandı. Teşekkürler!",
+    "invalid": "Bu bağlantı geçersiz ya da süresi dolmuş.",
+    "verifying": "E-posta doğrulanıyor",
+    "back": "Keşfet'e dön"
+  },
+  "profile": {
+    "account": "Hesap",
+    "myContent": "İçeriğim",
+    "vendorSection": "Satıcı — yalnızca satıcı hesaplarında görünür",
+    "support": "Destek",
+    "help": "Yardım",
+    "plan": "Plan ve kota",
+    "settings": "Ayarlar",
+    "settingsMeta": "hesap, dil",
+    "privacy": "Gizlilik ve izinler",
+    "notifications": "Bildirimler",
+    "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
+    "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
+    "planShort": "Plan",
+    "privacyShort": "Gizlilik"
+  },
+  "plans": {
+    "title": "Planını seç",
+    "limitTitle": "Ücretsiz planın sınırına ulaştın",
+    "chooseTitle": "Sana uygun planı seç",
+    "noPayment": "Ödeme adımı yok — plan seçimi yetkilerini doğrudan değiştirir.",
+    "free": "0 TL",
+    "perMonth": " / ay",
+    "perYear": " / yıl",
+    "unlimited": "Sınırsız",
+    "current": "Mevcut planın",
+    "choose": "{{name}} seç",
+    "stayFree": "Ücretsiz kal",
+    "switched": "Planın güncellendi.",
+    "capabilityNote": "Oda tarama yalnızca LiDAR'lı iOS cihazlarda kullanılabilir; bu ekran bunu açıklar, akışı engellemez.",
+    "f": {
+      "rooms": "{{rooms}} oda · {{designs}} tasarım",
+      "configurator": "Oda düzenleyici ve şablonlar",
+      "capture": "LiDAR ile oda tarama (A sınıfı cihazlar)",
+      "ai": "Yapay zekâ tasarım asistanı",
+      "placements": "Tasarım başına {{n}} ürün"
+    },
+    "select": "Seç"
+  },
+  "common": {
+    "loading": "Yükleniyor…",
+    "error": "Bir şeyler ters gitti.",
+    "retry": "Tekrar dene",
+    "back": "Geri",
+    "save": "Kaydet",
+    "cancel": "Vazgeç",
+    "comingSoon": "Yakında",
+    "close": "Kapat",
+    "previous": "Önceki",
+    "nextItem": "Sonraki"
+  },
+  "discover": {
+    "signInTitle": "Odalarını kaydet, satıcılara yaz",
+    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar."
+  },
+  "catalog": {
+    "searchPlaceholder": "Ürün, satıcı ya da malzeme ara",
+    "all": "Tümü",
+    "empty": "Bu seçimde ürün yok.",
+    "notFound": "Ürün bulunamadı.",
+    "noPhoto": "Fotoğraf yok",
+    "has3d": "3D model var",
+    "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
+    "anchor": "Yerleşim",
+    "anchors": {
+      "FLOOR": "zemin",
+      "WALL": "duvar",
+      "CEILING": "tavan",
+      "SURFACE": "yüzey"
+    },
+    "variants": "Seçenekler",
+    "standard": "Standart",
+    "variantsNote": "Ölçüler tüm seçeneklerde aynıdır.",
+    "description": "Açıklama",
+    "materials": "Malzeme",
+    "colours": "Renk",
+    "vendorSite": "Satıcının sitesine git",
+    "otherFromVendor": "{{vendor}} satıcısından diğer ürünler",
+    "placeInRoom": "Odama yerleştir",
+    "no3dCannotPlace": "Bu ürünün 3D modeli yok, odana yerleştirilemez.",
+    "askVendor": "Satıcıya sor",
+    "openMedia": "Fotoğrafı büyüt",
+    "mediaViewer": "Medya görüntüleyici",
+    "addToFavorites": "Favorilere ekle",
+    "removeFromFavorites": "Favorilerden çıkar"
+  },
+  "favorites": {
+    "title": "Favorilerim",
+    "empty": "Henüz favorilere ürün eklemedin.",
+    "browse": "Kataloğa göz at",
+    "added": "Favorilere eklendi",
+    "removed": "Favorilerden çıkarıldı"
+  },
+  "search": {
+    "filter": "Filtre",
+    "sort": "Sırala",
+    "sorts": {
+      "relevance": "İlgi",
+      "price_asc": "Fiyat: artan",
+      "price_desc": "Fiyat: azalan",
+      "newest": "En yeni"
+    },
+    "results": "{{count}} sonuç",
+    "next": "Sonraki",
+    "filters": "Filtreler",
+    "clear": "Temizle",
+    "show": "Sonuçları göster",
+    "f": {
+      "category": "Kategori",
+      "price": "Fiyat aralığı",
+      "priceMin": "En az",
+      "priceMax": "En çok",
+      "colour": "Renk",
+      "material": "Malzeme",
+      "style": "Stil",
+      "city": "Şehir",
+      "availability": "Kullanılabilirlik",
+      "has3d": "3D modeli olanlar"
+    },
+    "sortBy": "Sırala: {{sort}}",
+    "apply": "Uygula",
+    "history": "Geçmiş aramalar",
+    "popular": "Popüler aramalar"
+  },
+  "map": {
+    "title": "Satıcı konumları",
+    "empty": "Bu filtrede konum yok.",
+    "directions": "Yol tarifi al",
+    "showOnMap": "Haritada göster"
+  },
+  "vendorPublic": {
+    "listings": "{{count}} ürün",
+    "products": "Ürünler"
+  },
+  "rooms": {
+    "unlimited": "Sınırsız",
+    "captureNote": "LiDAR'lı iPhone'larda gerçek bir odayı tarayarak başlamak da mümkündür.",
+    "units": {
+      "metres": "{{value}} m"
+    },
+    "onboarding": {
+      "title": "Odanı tasarlamaya başla",
+      "body": "İki yoldan birini seç: hızlıca ölç ya da hazır şablon kullan.",
+      "start": "Başla",
+      "reopen": "Tanıtımı tekrar göster"
+    },
+    "routes": {
+      "configurator": {
+        "title": "Oda düzenleyici",
+        "body": "Ölçüleri gir veya bir kat planı çiz"
+      },
+      "templates": {
+        "title": "Hazır şablon",
+        "body": "Hazır bir oda planından başla"
+      }
+    },
+    "new": {
+      "title": "Oda oluştur",
+      "heading": "Yeni oda oluştur",
+      "body": "Ölçülerini gir ya da hazır bir şablonla başla."
+    },
+    "list": {
+      "title": "Odalarım",
+      "create": "Oda oluştur",
+      "quota": "{{used}} / {{limit}} oda kullanıldı",
+      "empty": "Henüz odan yok",
+      "emptyBody": "İlk odanı çiz veya hazır bir şablondan başla.",
+      "roomMeta": "{{area}} m² · {{ceiling}} m tavan · {{designs}} tasarım",
+      "updated": "Güncellendi: {{date}}",
+      "expand": "Tasarım ve işlemleri göster",
+      "collapse": "Daralt",
+      "designs": "Kayıtlı tasarımlar",
+      "noDesigns": "Bu odada henüz kayıtlı tasarım yok.",
+      "designMeta": "v{{version}} · {{items}} ürün",
+      "new": "Yeni oda",
+      "open": "Aç"
+    },
+    "sources": {
+      "CONFIGURATOR_RECT": "Hızlı düzenleyici",
+      "CONFIGURATOR_POLYGON": "Serbest çizim",
+      "TEMPLATE": "Hazır şablon",
+      "CAPTURE": "Oda taraması"
+    },
+    "actions": {
+      "newDesign": "Yeni tasarım",
+      "openDesign": "Düzenleyicide aç",
+      "renameRoom": "Odayı yeniden adlandır",
+      "deleteRoom": "Odayı sil",
+      "renameDesign": "Tasarımı yeniden adlandır",
+      "duplicateDesign": "Tasarımı çoğalt",
+      "deleteDesign": "Tasarımı sil",
+      "delete": "Sil"
+    },
+    "dialogs": {
+      "name": "Ad",
+      "newDesign": {
+        "title": "Yeni tasarım"
+      },
+      "renameRoom": {
+        "title": "Odayı yeniden adlandır"
+      },
+      "renameDesign": {
+        "title": "Tasarımı yeniden adlandır"
+      },
+      "deleteRoom": {
+        "title": "Oda silinsin mi?",
+        "body": "“{{name}}” ve içindeki tüm tasarımlar silinecek."
+      },
+      "deleteDesign": {
+        "title": "Tasarım silinsin mi?",
+        "body": "“{{name}}” silinecek."
+      }
+    },
+    "fields": {
+      "name": "Oda adı",
+      "width": "Genişlik (cm)",
+      "depth": "Derinlik (cm)",
+      "ceiling": "Tavan yüksekliği (cm)",
+      "edgeLength": "{{number}}. duvar uzunluğu (cm)"
+    },
+    "configurator": {
+      "title": "Oda düzenleyici",
+      "modesLabel": "Çizim modu",
+      "quick": "Dikdörtgen (hızlı)",
+      "freeform": "Serbest çizim",
+      "defaultName": "Yeni odam",
+      "save": "Kaydet ve düzenleyiciyi aç",
+      "gridLabel": "Serbest oda çizim alanı",
+      "tapCorners": "Köşe eklemek için alana dokun",
+      "gridHint": "Köşeleri sırayla ekle; kapatmak için ilk köşeye dokun.",
+      "undo": "Son köşeyi geri al",
+      "clear": "Temizle",
+      "area": "Alan: {{area}} m²"
+    },
+    "openings": {
+      "title": "Kapı ve pencereler",
+      "DOOR": "Kapı",
+      "WINDOW": "Pencere",
+      "addWindow": "Pencere ekle",
+      "removeWindow": "Pencereyi kaldır",
+      "tapEdge": "Açıklık türünü seç, ardından eklemek istediğin duvara dokun.",
+      "wall": "Duvar",
+      "wallNumber": "{{number}}. duvar",
+      "width": "Açıklık genişliği (cm)",
+      "offset": "Duvar başlangıcından uzaklık (cm)",
+      "swing": "Açılma yönü",
+      "remove": "Açıklığı kaldır",
+      "swings": {
+        "INWARD_LEFT": "İçe, sola",
+        "INWARD_RIGHT": "İçe, sağa",
+        "OUTWARD_LEFT": "Dışa, sola",
+        "OUTWARD_RIGHT": "Dışa, sağa"
+      }
+    },
+    "templates": {
+      "title": "Şablon seç",
+      "body": "Şablonlar her web cihazında doğrudan düzenleyicide açılır.",
+      "empty": "Henüz hazır şablon yok.",
+      "area": "{{area}} m²",
+      "openings": "{{windows}} pencere · {{doors}} kapı",
+      "confirmTitle": "Bu şablonu kullan",
+      "use": "Şablonu kullan"
+    },
+    "validation": {
+      "basics": "Oda adı 1–80 karakter, tavan yüksekliği 200–600 cm olmalı.",
+      "dimensions": "Genişlik ve derinlik 100–3000 cm arasında olmalı.",
+      "polygon": "En az üç köşeli, kapalı ve kesişmeyen bir oda çiz.",
+      "openings": "Kapı ve pencerelerin genişliği ile konumu seçilen duvara sığmalı."
+    },
+    "captureSoon": "LiDAR ile oda taraması telefonda yakında."
+  },
+  "messages": {
+    "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
+    "emptyVendor": "Henüz soru gelmedi.",
+    "you": "Sen",
+    "read": "okundu",
+    "placeholder": "Mesajını yaz…",
+    "send": "Gönder",
+    "attachDesign": "Tasarım ekle",
+    "attached": "Ekli tasarım: {{name}}",
+    "noDesigns": "Kayıtlı tasarımın yok.",
+    "moreLines": "+{{count}} ürün daha",
+    "openDesign": "Tasarımı aç",
+    "newTitle": "Satıcıya sor",
+    "aboutDesign": "“{{name}}” tasarımı hakkında",
+    "designAttachedNote": "Ürün listesi ve fiyatlar mesaja eklenecek; her satıcıya ayrı bir sohbet açılır.",
+    "to": "{{name}} için mesajın",
+    "selectThread": "Bir sohbet seç ya da bir ürün sayfasından satıcıya yaz.",
+    "total": "Toplam"
+  },
+  "forgot": {
+    "title": "Şifreni mi unuttun",
+    "body": "E-posta adresini gir, sana bir bağlantı gönderelim.",
+    "send": "Bağlantı gönder",
+    "sentTitle": "E-postanı kontrol et",
+    "sentBody": "{{email}} adresine bir bağlantı gönderdik.",
+    "openMail": "E-postamı aç",
+    "resend": "Gelmedi mi? Tekrar gönder",
+    "notAvailable": "Şifre sıfırlama henüz aktif değil; ekibimiz e-posta ile yardımcı olur."
+  },
+  "reset": {
+    "title": "Yeni şifre belirle",
+    "password": "Yeni şifre",
+    "repeat": "Yeni şifre (tekrar)",
+    "save": "Şifreyi kaydet",
+    "mismatch": "Şifreler eşleşmiyor."
+  },
+  "settings": {
+    "title": "Ayarlar",
+    "language": "Dil",
+    "languages": {
+      "tr": "Türkçe",
+      "en": "English"
+    },
+    "notifications": "Bildirimler",
+    "changePassword": "Şifre değiştir",
+    "deleteAccount": "Hesabı sil",
+    "deleteAccountNote": "Hesap silme talebi için destek ekibine yaz; verilerin KVKK kapsamında 30 gün içinde silinir."
+  },
+  "notifications": {
+    "title": "Bildirimler",
+    "empty": "Henüz bildirim yok.",
+    "unread": "{{count}} okunmamış mesajın var",
+    "verify": "E-posta adresin henüz doğrulanmadı",
+    "plan": "Planın: {{name}}",
+    "now": "şimdi"
+  },
+  "mobile": {
+    "sectionComing": "Bu bölüm yakında hazır olacak.",
+    "showPassword": "Şifreyi göster",
+    "hidePassword": "Şifreyi gizle",
+    "uiGallery": "Arayüz galerisi",
+    "galleryAction": "Örnek işlem",
+    "galleryHint": "Yardımcı açıklama",
+    "galleryError": "Örnek hata",
+    "galleryToast": "Bildirim örneği",
+    "galleryEmpty": "Burada henüz bir şey yok."
+  }
+}

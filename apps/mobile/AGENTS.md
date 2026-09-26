@@ -6,3 +6,10 @@
 - Use touch targets of at least 44 pt and give icon-only controls an `accessibilityLabel`.
 - Only the native session refreshes tokens; the WebView must never refresh them.
 - Run the Verify commands in `docs/tasks/mobile/M0-01-expo-scaffold.md`. Do not commit.
+
+## Scope discipline
+
+- Do not modify `apps/web`, `apps/api`, `apps/worker` or `packages/*` unless the task spec explicitly lists
+  those files. Known failures on `main` (web lint `apps/web/src/components/ui/Field.tsx:105`, web typecheck
+  `apps/web/src/catalog/favorites.api.ts`) are fixed on another team branch — leave them and report them.
+- Tests never go inside `src/app/` (every file there becomes a route).
