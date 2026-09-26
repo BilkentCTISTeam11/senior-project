@@ -436,5 +436,27 @@
     "galleryError": "Örnek hata",
     "galleryToast": "Bildirim örneği",
     "galleryEmpty": "Burada henüz bir şey yok."
+  },
+  "editor": {
+    "frameTitle": "3B oda editörü",
+    "loadError": "Editör yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "noResponse": "Editör yanıt vermiyor.",
+    "leaveTitle": "Editörden çıkılsın mı?",
+    "leaveBody": "Kaydedilmemiş değişiklikleriniz var. Şimdi çıkarsanız kaybolacak.",
+    "leave": "Çık",
+    "stay": "Kal",
+    "planned": {
+      "plans": "Sonraki adım: sınırlarınızı artırmak için bir plan seçin.",
+      "product": "Sonraki adım: “{{param}}” ürününü açın.",
+      "vendor": "Sonraki adım: “{{param}}” satıcısını açın.",
+      "messageVendor": "Sonraki adım: bu tasarım hakkında satıcılara mesaj gönderin."
+    },
+    "dev": {
+      "title": "Geliştirici: tasarımlarım (geçici)",
+      "hint": "Yalnızca geliştirme sürümü. Web editörünü uygulamada açar; gerçek Odalarım ekranı bu listenin yerini alacak.",
+      "empty": "Henüz tasarım yok. Oluşturmak için spike betiğini çalıştırın.",
+      "meta": "s{{version}} · {{items}} ürün",
+      "open": "Editörde aç"
+    }
   }
 }

@@ -436,5 +436,27 @@
     "galleryError": "Example error",
     "galleryToast": "Example notification",
     "galleryEmpty": "Nothing here yet."
+  },
+  "editor": {
+    "frameTitle": "3D room editor",
+    "loadError": "The editor could not be loaded. Check your connection and try again.",
+    "noResponse": "The editor is not responding.",
+    "leaveTitle": "Leave the editor?",
+    "leaveBody": "You have unsaved changes. They will be lost if you leave now.",
+    "leave": "Leave",
+    "stay": "Stay",
+    "planned": {
+      "plans": "Next step: pick a plan to raise your limits.",
+      "product": "Next step: open product “{{param}}”.",
+      "vendor": "Next step: open vendor “{{param}}”.",
+      "messageVendor": "Next step: message the vendors about this design."
+    },
+    "dev": {
+      "title": "Dev: my designs (temporary)",
+      "hint": "Development build only. Opens the web editor in the app; the real My Rooms screen replaces this list.",
+      "empty": "No designs yet. Run the spike script to create some.",
+      "meta": "v{{version}} · {{items}} items",
+      "open": "Open in editor"
+    }
   }
 }

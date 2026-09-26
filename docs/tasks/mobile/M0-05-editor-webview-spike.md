@@ -1,6 +1,6 @@
 # M0-05 — Spike 1: the web R3F editor inside react-native-webview (embed mode + bridge + FPS meter)
 
-Status: open
+Status: done (M0-05 commit)
 
 Goal (Figma "Tech Stack — Capture & Room Twin", spike 1): prove or disprove that the **existing** web editor
 can be the mobile editor. Build the minimum bridge to open a design in the app and measure it on real phones.
