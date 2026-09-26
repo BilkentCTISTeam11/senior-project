@@ -219,6 +219,7 @@
       "delete": "Sil",
       "removeChip": "{{value}} etiketini kaldır",
       "removeVariant": "Seçeneği kaldır",
+      "removeBundleMember": "Parçayı kaldır",
       "moveUp": "Yukarı taşı",
       "moveDown": "Aşağı taşı",
       "moveLeft": "Sola taşı",
@@ -248,10 +249,22 @@
         "dimensions": "Ölçüler",
         "placement": "Yerleşim",
         "attributes": "Malzeme, renk ve stil",
+        "bundle": "Takım (bundle)",
         "variants": "Seçenekler",
         "photos": "Fotoğraflar",
         "asset": "3D model"
       }
+    },
+    "bundle": {
+      "hint": "Bu ürün, başka ürünlerinle birlikte tek tıkla odaya eklenen bir takım (ör. koltuk takımı) olsun.",
+      "isBundle": "Bu ürün bir takım (bundle)",
+      "empty": "Henüz parça eklenmedi.",
+      "member": "Parça",
+      "offsetX": "Konum X (cm)",
+      "offsetY": "Konum Y (cm)",
+      "offsetZ": "Konum Z (cm)",
+      "rotation": "Döndürme (°)",
+      "add": "Parça ekle"
     },
     "fields": {
       "name": "Ürün adı",
@@ -341,7 +354,8 @@
       "chips": "En fazla 12 değer eklenebilir.",
       "variantsLimit": "En fazla 24 seçenek eklenebilir.",
       "variant": "Ad ve değer zorunludur; fiyat farkı sayı olmalıdır.",
-      "photoRequired": "Yayınlamadan önce en az bir fotoğraf ekle. Taslağın kaydedildi."
+      "photoRequired": "Yayınlamadan önce en az bir fotoğraf ekle. Taslağın kaydedildi.",
+      "bundleMembersRequired": "Takım en az bir parça içermeli."
     }
   },
   "admin": {
@@ -392,6 +406,7 @@
     "notFound": "Ürün bulunamadı.",
     "noPhoto": "Fotoğraf yok",
     "has3d": "3D model var",
+    "bundleBadge": "{{count}} parça",
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "anchor": "Yerleşim",
     "anchors": {

@@ -85,6 +85,17 @@ interface ProductSeed {
   variants: VariantSeed[];
   asset: { file: string } | null;
   images: Array<{ file: string }>;
+  /** task 19: this product is a set of other seed products, placed together with one click. */
+  isBundle?: boolean;
+  bundleMembers?: BundleMemberSeed[];
+}
+
+interface BundleMemberSeed {
+  memberSlug: string;
+  offsetX: number;
+  offsetY: number;
+  offsetZ: number;
+  rotationDelta: number;
 }
 
 interface CatalogSeed {
@@ -268,6 +279,25 @@ function validateCatalog(catalog: CatalogSeed): void {
     }
     if (product.images.length === 0)
       throw new Error(`Product ${product.slug} needs at least one image`);
+    if (product.isBundle) {
+      if (!product.bundleMembers?.length)
+        throw new Error(`Bundle ${product.slug} needs at least one member`);
+      const memberSlugs = new Set<string>();
+      for (const member of product.bundleMembers) {
+        if (member.memberSlug === product.slug)
+          throw new Error(`Bundle ${product.slug} cannot include itself`);
+        if (memberSlugs.has(member.memberSlug))
+          throw new Error(`Bundle ${product.slug} lists ${member.memberSlug} more than once`);
+        memberSlugs.add(member.memberSlug);
+        const memberProduct = catalog.products.find((p) => p.slug === member.memberSlug);
+        if (!memberProduct)
+          throw new Error(`Bundle ${product.slug} references unknown product ${member.memberSlug}`);
+        if (memberProduct.isBundle)
+          throw new Error(
+            `Bundle ${product.slug} cannot include another bundle (${member.memberSlug})`,
+          );
+      }
+    }
   }
 }
 
@@ -409,6 +439,7 @@ async function seedProducts(
       styleTags: item.styleTags,
       externalUrl: item.externalUrl,
       status: item.status,
+      isBundle: item.isBundle ?? false,
       deletedAt: null,
     };
     const product = await prisma.product.upsert({
@@ -568,6 +599,36 @@ async function seedRooms(prisma: PrismaClient): Promise<void> {
   console.log(`room openings: ${openingCount} replaced`);
 }
 
+/** task 19: resolves each bundle's members by slug (order-independent — a bundle may list a
+ *  member seeded earlier or later in `catalog.json`) and replaces its `BundleMember` rows. */
+async function seedBundleMembers(prisma: PrismaClient, catalog: CatalogSeed): Promise<void> {
+  let memberCount = 0;
+  for (const item of catalog.products) {
+    if (!item.isBundle) continue;
+    const bundle = await prisma.product.findUniqueOrThrow({ where: { slug: item.slug } });
+    await prisma.bundleMember.deleteMany({ where: { bundleProductId: bundle.id } });
+    const members = item.bundleMembers ?? [];
+    for (const [sortOrder, member] of members.entries()) {
+      const memberProduct = await prisma.product.findUniqueOrThrow({
+        where: { slug: member.memberSlug },
+      });
+      await prisma.bundleMember.create({
+        data: {
+          bundleProductId: bundle.id,
+          memberProductId: memberProduct.id,
+          offsetX: member.offsetX,
+          offsetY: member.offsetY,
+          offsetZ: member.offsetZ,
+          rotationDelta: member.rotationDelta,
+          sortOrder,
+        },
+      });
+    }
+    memberCount += members.length;
+  }
+  console.log(`bundle members: ${memberCount} replaced`);
+}
+
 export async function seedCatalog(prisma: PrismaClient): Promise<void> {
   const catalog = await readJson<CatalogSeed>(path.join(seedRoot, 'catalog.json'));
   validateCatalog(catalog);
@@ -578,6 +639,7 @@ export async function seedCatalog(prisma: PrismaClient): Promise<void> {
     await seedCategories(prisma, catalog.categories);
     await seedVendors(prisma, catalog.vendors);
     await seedProducts(prisma, catalog, storage);
+    await seedBundleMembers(prisma, catalog);
     await seedRooms(prisma);
   } finally {
     storage.client.destroy();

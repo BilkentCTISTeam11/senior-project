@@ -25,6 +25,7 @@
     { "name": "Sehpa", "slug": "sehpa", "parentSlug": "masa-sandalye", "sortOrder": 2 },
     { "name": "Depolama", "slug": "depolama", "parentSlug": "mobilya", "sortOrder": 3 },
     { "name": "Kitaplık", "slug": "kitaplik", "parentSlug": "depolama", "sortOrder": 0 },
+    { "name": "Set", "slug": "set", "parentSlug": "mobilya", "sortOrder": 4 },
     { "name": "Aydınlatma", "slug": "aydinlatma", "parentSlug": null, "sortOrder": 1 },
     {
       "name": "Avize ve Sarkıt",
@@ -1278,6 +1279,34 @@
       ],
       "asset": { "file": "curtain-patterned.glb" },
       "images": [{ "file": "desenli-perde-1.jpg" }]
+    },
+    {
+      "vendorSlug": "lal-ev",
+      "categorySlug": "set",
+      "name": "Sade Oturma Grubu Seti",
+      "slug": "sade-oturma-grubu-seti",
+      "description": "Sade Oturma Grubu Seti, ikili kanepe, berjer, orta sehpa ve halıyı bir arada, birbiriyle uyumlu bir yerleşimle sunar. Tek tıkla odaya eklenir; her parça daha sonra ayrı ayrı taşınabilir, değiştirilebilir veya kaldırılabilir.",
+      "price": 109900,
+      "width": 2.4,
+      "depth": 3.3,
+      "height": 0.88,
+      "anchorType": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": ["keten", "meşe"],
+      "colours": ["mercan", "bej"],
+      "styleTags": ["set", "oturma-grubu"],
+      "externalUrl": "https://lal-ev.example.com/urun/sade-oturma-grubu-seti",
+      "status": "ACTIVE",
+      "variants": [],
+      "asset": null,
+      "images": [{ "file": "sade-oturma-grubu-seti-1.jpg" }],
+      "isBundle": true,
+      "bundleMembers": [
+        { "memberSlug": "keten-dokulu-salon-halisi", "offsetX": 0, "offsetY": 0, "offsetZ": 0, "rotationDelta": 0 },
+        { "memberSlug": "mercan-ikili-kanepe", "offsetX": 0, "offsetY": 0, "offsetZ": -1.3, "rotationDelta": 0 },
+        { "memberSlug": "yuvarlak-mese-sehpa", "offsetX": 0, "offsetY": 0, "offsetZ": 0.3, "rotationDelta": 0 },
+        { "memberSlug": "peri-keten-berjer", "offsetX": 1.2, "offsetY": 0, "offsetZ": -0.2, "rotationDelta": -0.7853981633974483 }
+      ]
     }
   ]
 }

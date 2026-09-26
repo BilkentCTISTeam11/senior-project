@@ -14,6 +14,9 @@ export interface ProductCard {
   thumbnailUrl: string | null;
   images: { url: string; width: number | null; height: number | null }[];
   has3d: boolean;
+  /** task 19: a set of other products placed together with one click in the editor. */
+  isBundle: boolean;
+  bundleItemCount: number;
   averageScore: number;
   reviewCount: number;
   vendor: { id: string; slug: string; companyName: string };
@@ -108,6 +111,24 @@ export interface ProductDetail {
     parent: { slug: string; name: string } | null;
   };
   otherFromVendor: ProductCard[];
+  /** task 19: this product is a set — placed together with one click in the editor. */
+  isBundle: boolean;
+  bundleMembers: {
+    offsetX: number;
+    offsetY: number;
+    offsetZ: number;
+    rotationDelta: number;
+    product: {
+      id: string;
+      slug: string;
+      name: string;
+      width: number;
+      depth: number;
+      height: number;
+      price: number;
+      thumbnailUrl: string | null;
+    };
+  }[];
 }
 
 export interface VendorProfile {

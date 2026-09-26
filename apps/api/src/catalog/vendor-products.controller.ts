@@ -30,9 +30,23 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
-import { CreateProductDto, ReorderImagesDto, UpdateProductDto, VendorProductQueryDto } from './dto/vendor-product.dto';
+import {
+  type BundleMemberInputDto,
+  CreateProductDto,
+  ReorderImagesDto,
+  UpdateProductDto,
+  VendorProductQueryDto,
+} from './dto/vendor-product.dto';
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+type SerializableProduct = {
+  price: unknown;
+  averageScore: unknown;
+  variants?: { priceDelta: unknown }[];
+  bundleMembers?: unknown;
+  [k: string]: unknown;
+};
 
 function slugify(input: string): string {
   return input
@@ -98,6 +112,7 @@ export class VendorProductsController {
         category: p.category,
         thumbnailUrl: p.images[0]?.url ?? null,
         asset: p.assets[0] ?? null,
+        isBundle: p.isBundle,
         variantCount: p._count.variants,
         inquiryCount: p._count.inquiries,
         viewCount: p.viewCount,
@@ -115,28 +130,34 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Create a listing (stays DRAFT until activated; FR-VND-01)' })
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
     await this.assertLeafCategory(dto.categoryId);
-    const { variants, ...fields } = dto;
+    const { variants, bundleMembers, isBundle, ...fields } = dto;
+    if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
     const product = await this.prisma.product.create({
       data: {
         vendorId,
         ...fields,
+        isBundle: isBundle ?? false,
         description: fields.description ?? '',
         slug: await this.uniqueSlug(dto.name),
         status: ProductStatus.DRAFT,
         variants: variants?.length
           ? { create: variants.map((v, i) => ({ name: v.name, type: v.type, value: v.value, priceDelta: v.priceDelta ?? 0, available: v.available ?? true, sortOrder: i })) }
           : undefined,
+        bundleMembers:
+          isBundle && bundleMembers?.length
+            ? { create: bundleMembers.map((m, i) => this.bundleMemberCreateData(m, i)) }
+            : undefined,
       },
-      include: { variants: true, images: true },
+      include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
-    return this.serialize(product);
+    return this.serialize(this.shapeBundleMembers(product));
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Own listing detail for editing' })
   async detail(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
-    return this.serialize(product);
+    return this.serialize(this.shapeBundleMembers(product));
   }
 
   @Patch(':id')
@@ -150,7 +171,10 @@ export class VendorProductsController {
   ) {
     const product = await this.owned(id, vendorId, user, req);
     if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
-    const { variants, ...fields } = dto;
+    const { variants, bundleMembers, isBundle, ...fields } = dto;
+    const nextIsBundle = isBundle ?? product.isBundle;
+    const syncBundle = isBundle !== undefined || bundleMembers !== undefined;
+    if (syncBundle && nextIsBundle) await this.assertBundleMembers(vendorId, product.id, bundleMembers ?? []);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (variants) {
@@ -162,9 +186,28 @@ export class VendorProductsController {
           else await tx.productVariant.create({ data: { ...data, productId: product.id } });
         }
       }
-      return tx.product.update({ where: { id: product.id }, data: fields, include: { variants: { orderBy: { sortOrder: 'asc' } }, images: { orderBy: { sortOrder: 'asc' } } } });
+      if (syncBundle) {
+        // The vendor form always sends the whole member list, so a full replace (rather than
+        // diffing by id, the way variants do above) keeps this simple — membership has no identity
+        // of its own worth preserving beyond the (bundle, member) pair itself.
+        await tx.bundleMember.deleteMany({ where: { bundleProductId: product.id } });
+        if (nextIsBundle && bundleMembers?.length) {
+          await tx.bundleMember.createMany({
+            data: bundleMembers.map((m, i) => ({ bundleProductId: product.id, ...this.bundleMemberCreateData(m, i) })),
+          });
+        }
+      }
+      return tx.product.update({
+        where: { id: product.id },
+        data: { ...fields, ...(isBundle !== undefined ? { isBundle } : {}) },
+        include: {
+          variants: { orderBy: { sortOrder: 'asc' } },
+          images: { orderBy: { sortOrder: 'asc' } },
+          bundleMembers: this.bundleMembersInclude,
+        },
+      });
     });
-    return this.serialize(updated);
+    return this.serialize(this.shapeBundleMembers(updated));
   }
 
   @Post(':id/activate')
@@ -282,9 +325,98 @@ export class VendorProductsController {
   private async owned(id: string, vendorId: string, user: AuthUser, req: Request) {
     const row = await this.prisma.product.findFirst({
       where: { id, deletedAt: null },
-      include: { variants: { orderBy: { sortOrder: 'asc' } }, images: { orderBy: { sortOrder: 'asc' } } },
+      include: {
+        variants: { orderBy: { sortOrder: 'asc' } },
+        images: { orderBy: { sortOrder: 'asc' } },
+        bundleMembers: this.bundleMembersInclude,
+      },
     });
     return this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+  }
+
+  /** task 19 (bundles): a member's summary as the vendor form needs it to render its picker. */
+  private readonly bundleMembersInclude = {
+    orderBy: { sortOrder: 'asc' as const },
+    include: {
+      memberProduct: {
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
+        },
+      },
+    },
+  };
+
+  private bundleMemberCreateData(m: BundleMemberInputDto, sortOrder: number) {
+    return {
+      memberProductId: m.productId,
+      offsetX: m.offsetX ?? 0,
+      offsetY: m.offsetY ?? 0,
+      offsetZ: m.offsetZ ?? 0,
+      rotationDelta: m.rotationDelta ?? 0,
+      sortOrder,
+    };
+  }
+
+  /** Reshapes the raw `bundleMembers` Prisma include into what the vendor form's `VendorProduct`
+   *  type expects — a flat `product` summary per member, not the join row's own field names. */
+  private shapeBundleMembers(p: SerializableProduct): SerializableProduct {
+    const members = p.bundleMembers as
+      | {
+          offsetX: number;
+          offsetY: number;
+          offsetZ: number;
+          rotationDelta: number;
+          memberProduct: { id: string; slug: string; name: string; images: { url: string }[] };
+        }[]
+      | undefined;
+    if (!members) return p;
+    return {
+      ...p,
+      bundleMembers: members.map((m) => ({
+        offsetX: m.offsetX,
+        offsetY: m.offsetY,
+        offsetZ: m.offsetZ,
+        rotationDelta: m.rotationDelta,
+        product: {
+          id: m.memberProduct.id,
+          slug: m.memberProduct.slug,
+          name: m.memberProduct.name,
+          thumbnailUrl: m.memberProduct.images[0]?.url ?? null,
+        },
+      })),
+    };
+  }
+
+  /** A bundle member must be one of the vendor's own, non-deleted, non-bundle products (no nested
+   *  bundles), distinct, and not the bundle itself. */
+  private async assertBundleMembers(
+    vendorId: string,
+    bundleProductId: string | null,
+    members: BundleMemberInputDto[],
+  ): Promise<void> {
+    if (members.length === 0) {
+      throw new BadRequestException({ code: 'BUNDLE_MEMBERS_REQUIRED', message: 'A bundle needs at least one member product.' });
+    }
+    const ids = members.map((m) => m.productId);
+    if (bundleProductId && ids.includes(bundleProductId)) {
+      throw new BadRequestException({ code: 'BUNDLE_SELF_REFERENCE', message: 'A bundle cannot include itself.' });
+    }
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException({ code: 'BUNDLE_DUPLICATE_MEMBER', message: 'Each member product can only appear once.' });
+    }
+    const rows = await this.prisma.product.findMany({
+      where: { id: { in: ids }, vendorId, deletedAt: null },
+      select: { id: true, isBundle: true },
+    });
+    if (rows.length !== ids.length) {
+      throw new BadRequestException({ code: 'BUNDLE_MEMBER_UNKNOWN', message: 'A bundle member must be one of your own products.' });
+    }
+    if (rows.some((r) => r.isBundle)) {
+      throw new BadRequestException({ code: 'BUNDLE_NESTED', message: 'A bundle member cannot itself be a bundle.' });
+    }
   }
 
   private async assertLeafCategory(categoryId: string): Promise<void> {
@@ -303,12 +435,7 @@ export class VendorProductsController {
     return `${base}-${Date.now().toString(36)}`;
   }
 
-  private serialize(p: {
-    price: unknown;
-    averageScore: unknown;
-    variants?: { priceDelta: unknown }[];
-    [k: string]: unknown;
-  }) {
+  private serialize(p: SerializableProduct) {
     return {
       ...p,
       price: Number(p.price),

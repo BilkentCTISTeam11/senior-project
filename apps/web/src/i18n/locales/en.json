@@ -219,6 +219,7 @@
       "delete": "Delete",
       "removeChip": "Remove {{value}}",
       "removeVariant": "Remove option",
+      "removeBundleMember": "Remove piece",
       "moveUp": "Move up",
       "moveDown": "Move down",
       "moveLeft": "Move left",
@@ -248,10 +249,22 @@
         "dimensions": "Dimensions",
         "placement": "Placement",
         "attributes": "Materials, colours and style",
+        "bundle": "Bundle",
         "variants": "Options",
         "photos": "Photos",
         "asset": "3D model"
       }
+    },
+    "bundle": {
+      "hint": "Make this product a set of other products (e.g. a sofa set) that gets added to the room together with one click.",
+      "isBundle": "This product is a bundle",
+      "empty": "No pieces added yet.",
+      "member": "Piece",
+      "offsetX": "Position X (cm)",
+      "offsetY": "Position Y (cm)",
+      "offsetZ": "Position Z (cm)",
+      "rotation": "Rotation (°)",
+      "add": "Add piece"
     },
     "fields": {
       "name": "Product name",
@@ -341,7 +354,8 @@
       "chips": "You can add up to 12 values.",
       "variantsLimit": "You can add up to 24 options.",
       "variant": "Name and value are required; price difference must be a number.",
-      "photoRequired": "Add at least one photo before publishing. Your draft was saved."
+      "photoRequired": "Add at least one photo before publishing. Your draft was saved.",
+      "bundleMembersRequired": "A bundle needs at least one piece."
     }
   },
   "admin": {
@@ -392,6 +406,7 @@
     "notFound": "Product not found.",
     "noPhoto": "No photo",
     "has3d": "3D model available",
+    "bundleBadge": "{{count}} pieces",
     "modelViewerHint": "Drag to rotate · scroll to zoom",
     "anchor": "Anchor",
     "anchors": {

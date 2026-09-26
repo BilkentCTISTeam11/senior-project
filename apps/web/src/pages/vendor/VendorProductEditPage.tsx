@@ -24,6 +24,7 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { cn } from '../../lib/cn';
 import {
   type AnchorType,
+  type BundleMemberInput,
   type FixtureType,
   type ProductImage,
   type ProductInput,
@@ -40,7 +41,18 @@ import {
   useUploadProductImage,
   useVendorAssets,
   useVendorProduct,
+  useVendorProducts,
 } from '../../vendor/products.api';
+
+/** A bundle member's offsets/rotation as raw form text (cm / degrees), like widthCm etc. above —
+ * converted to metres/radians only in `inputFromForm`. */
+interface BundleMemberFormInput {
+  productId: string;
+  offsetXCm: string;
+  offsetYCm: string;
+  offsetZCm: string;
+  rotationDeltaDeg: string;
+}
 
 interface ProductFormState {
   name: string;
@@ -58,6 +70,8 @@ interface ProductFormState {
   styleTags: string[];
   externalUrl: string;
   variants: ProductVariantInput[];
+  isBundle: boolean;
+  bundleMembers: BundleMemberFormInput[];
 }
 
 type FormErrors = Partial<Record<keyof ProductFormState | 'form' | `variant-${number}`, string>>;
@@ -101,6 +115,8 @@ const emptyForm = (): ProductFormState => ({
   styleTags: [],
   externalUrl: '',
   variants: [],
+  isBundle: false,
+  bundleMembers: [],
 });
 
 function findCategoryPath(
@@ -155,7 +171,27 @@ function inputFromForm(form: ProductFormState): ProductInput {
       priceDelta: Number(variant.priceDelta ?? 0),
       available: variant.available ?? true,
     })),
+    isBundle: form.isBundle,
+    bundleMembers: form.isBundle ? bundleMembersFromForm(form.bundleMembers) : [],
   };
+}
+
+/** Dedupes by productId (the DB has a unique constraint on the pair anyway) and drops empty rows. */
+function bundleMembersFromForm(members: BundleMemberFormInput[]): BundleMemberInput[] {
+  const seen = new Set<string>();
+  const result: BundleMemberInput[] = [];
+  for (const member of members) {
+    if (!member.productId || seen.has(member.productId)) continue;
+    seen.add(member.productId);
+    result.push({
+      productId: member.productId,
+      offsetX: Number(member.offsetXCm || 0) / 100,
+      offsetY: Number(member.offsetYCm || 0) / 100,
+      offsetZ: Number(member.offsetZCm || 0) / 100,
+      rotationDelta: (Number(member.rotationDeltaDeg || 0) * Math.PI) / 180,
+    });
+  }
+  return result;
 }
 
 export function VendorProductEditPage() {
@@ -202,9 +238,24 @@ export function VendorProductEditPage() {
       styleTags: value.styleTags ?? [],
       externalUrl: value.externalUrl ?? '',
       variants: value.variants.map((variant) => ({ ...variant })),
+      isBundle: value.isBundle,
+      bundleMembers: value.bundleMembers.map((member) => ({
+        productId: member.product.id,
+        offsetXCm: String(Math.round(member.offsetX * 10000) / 100),
+        offsetYCm: String(Math.round(member.offsetY * 10000) / 100),
+        offsetZCm: String(Math.round(member.offsetZ * 10000) / 100),
+        rotationDeltaDeg: String(Math.round(((member.rotationDelta * 180) / Math.PI) * 100) / 100),
+      })),
     });
     hydratedId.current = id;
   }, [categories.data, id, product.data]);
+
+  // The vendor's own other products, for the bundle member picker — bundles and this product
+  // itself are excluded (no nested bundles, no self-reference).
+  const ownProducts = useVendorProducts({ pageSize: 100 });
+  const bundleCandidates = (ownProducts.data?.items ?? []).filter(
+    (p) => !p.isBundle && p.id !== id,
+  );
 
   const rootCategory = categories.data
     ? nodeAtPath(categories.data, form.categoryPath, 0)
@@ -243,6 +294,9 @@ export function VendorProductEditPage() {
     if (form.colours.length > 12) next.colours = t('vendorProducts.validation.chips');
     if (form.styleTags.length > 12) next.styleTags = t('vendorProducts.validation.chips');
     if (form.variants.length > 24) next.variants = t('vendorProducts.validation.variantsLimit');
+    if (form.isBundle && bundleMembersFromForm(form.bundleMembers).length === 0) {
+      next.bundleMembers = t('vendorProducts.validation.bundleMembersRequired');
+    }
     form.variants.forEach((variant, index) => {
       if (
         !variant.name.trim() ||
@@ -372,6 +426,30 @@ export function VendorProductEditPage() {
     const next = [...form.variants];
     [next[index], next[target]] = [next[target]!, next[index]!];
     setField('variants', next);
+  };
+
+  const addBundleMember = () => {
+    setField('bundleMembers', [
+      ...form.bundleMembers,
+      { productId: '', offsetXCm: '0', offsetYCm: '0', offsetZCm: '0', rotationDeltaDeg: '0' },
+    ]);
+  };
+
+  const updateBundleMember = (index: number, patch: Partial<BundleMemberFormInput>) => {
+    setField(
+      'bundleMembers',
+      form.bundleMembers.map((member, itemIndex) =>
+        itemIndex === index ? { ...member, ...patch } : member,
+      ),
+    );
+    setErrors((current) => ({ ...current, bundleMembers: undefined }));
+  };
+
+  const removeBundleMember = (index: number) => {
+    setField(
+      'bundleMembers',
+      form.bundleMembers.filter((_, itemIndex) => itemIndex !== index),
+    );
   };
 
   const processFiles = async (files: File[]) => {
@@ -678,6 +756,99 @@ export function VendorProductEditPage() {
               error={errors.styleTags}
             />
           </div>
+        </FormSection>
+
+        <FormSection
+          title={t('vendorProducts.form.sections.bundle')}
+          description={t('vendorProducts.bundle.hint')}
+        >
+          <label className="inline-flex items-center gap-2 text-sm font-medium text-ink-700">
+            <input
+              type="checkbox"
+              checked={form.isBundle}
+              onChange={(event) => setField('isBundle', event.target.checked)}
+            />
+            {t('vendorProducts.bundle.isBundle')}
+          </label>
+          {form.isBundle && (
+            <div className="mt-4 space-y-3">
+              {form.bundleMembers.length === 0 ? (
+                <p className="text-sm text-ink-500">{t('vendorProducts.bundle.empty')}</p>
+              ) : (
+                form.bundleMembers.map((member, index) => (
+                  <Card key={index} className="p-3">
+                    <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr_1fr_auto] lg:items-end">
+                      <Select
+                        label={t('vendorProducts.bundle.member')}
+                        value={member.productId}
+                        onChange={(event) =>
+                          updateBundleMember(index, { productId: event.target.value })
+                        }
+                      >
+                        <option value="">{t('vendorProducts.placeholders.category')}</option>
+                        {bundleCandidates.map((candidate) => (
+                          <option key={candidate.id} value={candidate.id}>
+                            {candidate.name}
+                          </option>
+                        ))}
+                      </Select>
+                      <Field
+                        label={t('vendorProducts.bundle.offsetX')}
+                        type="number"
+                        step="1"
+                        value={member.offsetXCm}
+                        onChange={(event) =>
+                          updateBundleMember(index, { offsetXCm: event.target.value })
+                        }
+                      />
+                      <Field
+                        label={t('vendorProducts.bundle.offsetY')}
+                        type="number"
+                        step="1"
+                        value={member.offsetYCm}
+                        onChange={(event) =>
+                          updateBundleMember(index, { offsetYCm: event.target.value })
+                        }
+                      />
+                      <Field
+                        label={t('vendorProducts.bundle.offsetZ')}
+                        type="number"
+                        step="1"
+                        value={member.offsetZCm}
+                        onChange={(event) =>
+                          updateBundleMember(index, { offsetZCm: event.target.value })
+                        }
+                      />
+                      <Field
+                        label={t('vendorProducts.bundle.rotation')}
+                        type="number"
+                        step="1"
+                        value={member.rotationDeltaDeg}
+                        onChange={(event) =>
+                          updateBundleMember(index, { rotationDeltaDeg: event.target.value })
+                        }
+                      />
+                      <button
+                        type="button"
+                        aria-label={t('vendorProducts.actions.removeBundleMember')}
+                        onClick={() => removeBundleMember(index)}
+                        className="flex size-9 items-center justify-center rounded-lg text-danger-600 hover:bg-danger-600/10 lg:mb-1.5"
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                      </button>
+                    </div>
+                  </Card>
+                ))
+              )}
+              <Button type="button" size="sm" variant="secondary" onClick={addBundleMember}>
+                <Plus className="size-4" aria-hidden />
+                {t('vendorProducts.bundle.add')}
+              </Button>
+              {errors.bundleMembers && (
+                <p className="text-sm text-danger-600">{errors.bundleMembers}</p>
+              )}
+            </div>
+          )}
         </FormSection>
 
         <FormSection

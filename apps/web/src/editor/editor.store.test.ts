@@ -863,6 +863,97 @@ describe('adding products', () => {
   });
 });
 
+describe('adding a bundle (task 19)', () => {
+  const sofaProduct: EditorProduct = { ...floorProduct, id: 'sofa-product', name: 'Sofa' };
+  const tableProduct: EditorProduct = { ...floorProduct, id: 'table-product', name: 'Table' };
+  const bundleProduct: EditorProduct = {
+    ...floorProduct,
+    id: 'bundle-product',
+    name: 'Living room set',
+    isBundle: true,
+    asset: null,
+    bundleMembers: [
+      { offsetX: 0, offsetY: 0, offsetZ: -0.5, rotationDelta: 0, product: sofaProduct },
+      { offsetX: 0.8, offsetY: 0, offsetZ: 0.2, rotationDelta: Math.PI / 4, product: tableProduct },
+    ],
+  };
+
+  it('places every member at base + its own offset, in one undo step', () => {
+    useEditorStore.setState({
+      scene: { ...scene, items: [] },
+      room,
+      products: {},
+      past: [],
+      future: [],
+      dirty: false,
+    });
+    const ids = useEditorStore.getState().addBundle(bundleProduct, { x: 2, z: 1.5 });
+    const state = useEditorStore.getState();
+    expect(ids).toHaveLength(2);
+    expect(state.scene!.items).toHaveLength(2);
+    expect(state.past).toHaveLength(1); // a single commit for the whole group
+    expect(state.scene!.items[0]).toMatchObject({
+      id: ids[0],
+      productId: 'sofa-product',
+      position: { x: 2, z: 1 },
+      rotationY: 0,
+    });
+    expect(state.scene!.items[1]).toMatchObject({
+      id: ids[1],
+      productId: 'table-product',
+      position: { x: 2.8, z: 1.7 },
+      rotationY: Math.PI / 4,
+    });
+    // Each member is registered as an ordinary product — the bundle carries no memory in the scene.
+    expect(state.products['sofa-product']).toBeDefined();
+    expect(state.products['table-product']).toBeDefined();
+  });
+
+  it('undoes the whole group at once', () => {
+    useEditorStore.setState({
+      scene: { ...scene, items: [] },
+      room,
+      products: {},
+      past: [],
+      future: [],
+      dirty: false,
+    });
+    useEditorStore.getState().addBundle(bundleProduct);
+    expect(useEditorStore.getState().scene!.items).toHaveLength(2);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene!.items).toHaveLength(0);
+  });
+
+  it('refuses a bundle with no members, or with a member missing a 3D model', () => {
+    useEditorStore.setState({
+      scene: { ...scene, items: [] },
+      room,
+      products: {},
+      past: [],
+      future: [],
+      dirty: false,
+    });
+    const store = useEditorStore.getState();
+
+    expect(store.addBundle({ ...bundleProduct, bundleMembers: [] })).toEqual([]);
+    expect(useEditorStore.getState().scene!.items).toHaveLength(0);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+
+    const brokenMember = { ...tableProduct, asset: null };
+    expect(
+      store.addBundle({
+        ...bundleProduct,
+        bundleMembers: [
+          bundleProduct.bundleMembers![0]!,
+          { ...bundleProduct.bundleMembers![1]!, product: brokenMember },
+        ],
+      }),
+    ).toEqual([]);
+    expect(useEditorStore.getState().scene!.items).toHaveLength(0);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+  });
+});
+
 describe('plan zoom', () => {
   const reset = () =>
     useEditorStore.setState({

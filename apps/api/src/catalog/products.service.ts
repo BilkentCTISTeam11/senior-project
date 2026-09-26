@@ -16,6 +16,9 @@ export interface ProductCard {
   thumbnailUrl: string | null;
   images: { url: string; width: number | null; height: number | null }[];
   has3d: boolean;
+  /** A bundle (task 19) is placeable — has3d is true for it — even though it has no asset of its own. */
+  isBundle: boolean;
+  bundleItemCount: number;
   averageScore: number;
   reviewCount: number;
   vendor: { id: string; slug: string; companyName: string };
@@ -65,8 +68,10 @@ export class ProductsService {
       );
     }
     if (q.has3d) {
+      // A bundle (task 19) has no asset of its own — every member does — so it counts as
+      // "placeable" here too, the same way CatalogSheet's `has3d: true` filter already treats it.
       conditions.push(
-        Prisma.sql`EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED')`,
+        Prisma.sql`(p.is_bundle OR EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED'))`,
       );
     }
     if (q.anchorType) conditions.push(Prisma.sql`p.anchor_type = ${q.anchorType}::"AnchorType"`);
@@ -121,6 +126,7 @@ export class ProductsService {
         category: { select: { id: true, slug: true, name: true } },
         images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
         assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true }, take: 1 },
+        _count: { select: { bundleMembers: true } },
       },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -139,7 +145,9 @@ export class ProductsService {
         anchorType: p.anchorType,
         thumbnailUrl: p.images[0]?.url ?? null,
         images: p.images,
-        has3d: p.assets.length > 0,
+        has3d: p.assets.length > 0 || p.isBundle,
+        isBundle: p.isBundle,
+        bundleItemCount: p._count.bundleMembers,
         averageScore: Number(p.averageScore),
         reviewCount: p.reviewCount,
         vendor: p.vendor,
@@ -147,54 +155,113 @@ export class ProductsService {
       }));
   }
 
+  /** The common shape `editorBatch` needs from a product row — shared by the top-level products
+   *  and, one level deep, by a bundle's own member products (task 19; no nested bundles). */
+  private toEditorProduct(p: {
+    id: string;
+    slug: string;
+    name: string;
+    price: Prisma.Decimal;
+    currency: string;
+    width: number;
+    depth: number;
+    height: number;
+    anchorType: string;
+    fixtureType: string;
+    status: string;
+    deletedAt: Date | null;
+    isBundle: boolean;
+    category: { slug: string };
+    images: { url: string }[];
+    vendor: { id: string; slug: string; companyName: string; status: string };
+    variants: {
+      id: string;
+      name: string;
+      type: string;
+      value: string;
+      priceDelta: Prisma.Decimal;
+      available: boolean;
+    }[];
+    assets: {
+      id: string;
+      version: number;
+      tier: string;
+      glbUrl: string | null;
+      isCurrent: boolean;
+    }[];
+  }) {
+    const current = p.assets.find((a) => a.isCurrent) ?? p.assets[0] ?? null;
+    return {
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      price: Number(p.price),
+      currency: p.currency,
+      width: p.width,
+      depth: p.depth,
+      height: p.height,
+      anchorType: p.anchorType,
+      fixtureType: p.fixtureType,
+      categorySlug: p.category.slug,
+      thumbnailUrl: p.images[0]?.url ?? null,
+      available: p.status === 'ACTIVE' && !p.deletedAt && p.vendor.status === 'APPROVED',
+      isBundle: p.isBundle,
+      vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
+      variants: p.variants.map((v) => ({
+        id: v.id,
+        name: v.name,
+        type: v.type,
+        value: v.value,
+        priceDelta: Number(v.priceDelta),
+        available: v.available,
+      })),
+      asset: current
+        ? { id: current.id, version: current.version, tier: current.tier, glbUrl: current.glbUrl }
+        : null,
+      /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
+      assetVersions: p.assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl })),
+    };
+  }
+
   /**
    * Editor lookup by ids. Deleted/inactive products are still returned (existing designs must keep
-   * rendering, FR-VND-02) but flagged `available: false` so the editor can say so.
+   * rendering, FR-VND-02) but flagged `available: false` so the editor can say so. A bundle product
+   * (task 19) additionally carries its members' own full shape (one level, no nested bundles) so
+   * `addBundle` can place each one without a second round trip.
    */
   async editorBatch(ids: string[]) {
     if (ids.length === 0) return [];
+    const memberInclude = {
+      vendor: { select: { id: true, slug: true, companyName: true, status: true } },
+      category: { select: { slug: true } },
+      images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
+      variants: { orderBy: { sortOrder: 'asc' as const } },
+      assets: { where: { status: 'VALIDATED' as const }, orderBy: { version: 'desc' as const } },
+    };
     const rows = await this.prisma.product.findMany({
       where: { id: { in: ids } },
       include: {
-        vendor: { select: { id: true, slug: true, companyName: true, status: true } },
-        category: { select: { slug: true } },
-        images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
-        variants: { orderBy: { sortOrder: 'asc' } },
-        assets: { where: { status: 'VALIDATED' }, orderBy: { version: 'desc' } },
+        ...memberInclude,
+        bundleMembers: {
+          orderBy: { sortOrder: 'asc' },
+          include: { memberProduct: { include: memberInclude } },
+        },
       },
     });
-    return rows.map((p) => {
-      const current = p.assets.find((a) => a.isCurrent) ?? p.assets[0] ?? null;
-      return {
-        id: p.id,
-        slug: p.slug,
-        name: p.name,
-        price: Number(p.price),
-        currency: p.currency,
-        width: p.width,
-        depth: p.depth,
-        height: p.height,
-        anchorType: p.anchorType,
-        fixtureType: p.fixtureType,
-        categorySlug: p.category.slug,
-        thumbnailUrl: p.images[0]?.url ?? null,
-        available: p.status === 'ACTIVE' && !p.deletedAt && p.vendor.status === 'APPROVED',
-        vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
-        variants: p.variants.map((v) => ({
-          id: v.id,
-          name: v.name,
-          type: v.type,
-          value: v.value,
-          priceDelta: Number(v.priceDelta),
-          available: v.available,
-        })),
-        asset: current
-          ? { id: current.id, version: current.version, tier: current.tier, glbUrl: current.glbUrl }
-          : null,
-        /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
-        assetVersions: p.assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl })),
-      };
-    });
+    return rows.map((p) => ({
+      ...this.toEditorProduct(p),
+      ...(p.isBundle && p.bundleMembers.length > 0
+        ? {
+            bundleMembers: p.bundleMembers.map((m) => ({
+              offsetX: m.offsetX,
+              offsetY: m.offsetY,
+              offsetZ: m.offsetZ,
+              rotationDelta: m.rotationDelta,
+              product: this.toEditorProduct(m.memberProduct),
+            })),
+          }
+        : {}),
+    }));
   }
 
   /** FR-CAT-03: product detail incl. media, variants, current asset, vendor block + locations, vendor's other listings. */
@@ -235,6 +302,23 @@ export class ProductsService {
         images: { orderBy: { sortOrder: 'asc' } },
         variants: { where: { available: true }, orderBy: { sortOrder: 'asc' } },
         assets: { where: { isCurrent: true, status: 'VALIDATED' }, take: 1 },
+        bundleMembers: {
+          orderBy: { sortOrder: 'asc' },
+          include: {
+            memberProduct: {
+              select: {
+                id: true,
+                slug: true,
+                name: true,
+                width: true,
+                depth: true,
+                height: true,
+                price: true,
+                images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
+              },
+            },
+          },
+        },
       },
     });
     if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
@@ -292,6 +376,25 @@ export class ProductsService {
       vendor: { ...p.vendor, averageRating: Number(p.vendor.averageRating) },
       category: p.category,
       otherFromVendor: otherCards,
+      isBundle: p.isBundle,
+      bundleMembers: p.isBundle
+        ? p.bundleMembers.map((m) => ({
+            offsetX: m.offsetX,
+            offsetY: m.offsetY,
+            offsetZ: m.offsetZ,
+            rotationDelta: m.rotationDelta,
+            product: {
+              id: m.memberProduct.id,
+              slug: m.memberProduct.slug,
+              name: m.memberProduct.name,
+              width: m.memberProduct.width,
+              depth: m.memberProduct.depth,
+              height: m.memberProduct.height,
+              price: Number(m.memberProduct.price),
+              thumbnailUrl: m.memberProduct.images[0]?.url ?? null,
+            },
+          }))
+        : [],
     };
   }
 }

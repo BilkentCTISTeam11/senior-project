@@ -41,6 +41,11 @@ export function ProductCardView({
           </span>
         )}
         <FavoriteIconButton productId={product.id} className="absolute left-2 top-2" />
+        {product.bundleItemCount > 0 && (
+          <span className="absolute bottom-2 left-2 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+            {t('catalog.bundleBadge', { count: product.bundleItemCount })}
+          </span>
+        )}
         {product.images.length > 1 && (
           <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1" aria-hidden>
             {product.images.slice(0, 5).map((_, i) => (

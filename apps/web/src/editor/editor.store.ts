@@ -136,6 +136,10 @@ interface EditorState {
     options?: { transient?: boolean },
   ) => void;
   addItem: (product: EditorProduct, position?: { x: number; z: number }) => string;
+  /** Adds every member of a bundle product (task 19) at once, each at `basePosition + its own
+   *  fixed offset`, as ordinary independent `PlacedItem`s in a single undo step. Returns the new
+   *  items' ids in the bundle's own member order. */
+  addBundle: (bundleProduct: EditorProduct, position?: { x: number; z: number }) => string[];
   /** Swaps a placed item's product in place: same id (light/parent links intact), position
    * re-levelled for the new dimensions. Only same-anchorType products are meant to be passed in. */
   replaceItem: (itemId: string, product: EditorProduct) => void;
@@ -446,6 +450,56 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     get().commit((s) => ({ ...s, items: [...s.items, item] }));
     set({ selectedId: id });
     return id;
+  },
+
+  addBundle: (bundleProduct, position) => {
+    const { room, scene, products } = get();
+    if (!room || !scene || !bundleProduct.bundleMembers?.length) return [];
+    // All-or-nothing, the same backstop `addItem` applies to a lone product: the catalog panel
+    // already filters this, but a bundle can't be placed with one of its pieces missing a model.
+    if (bundleProduct.bundleMembers.some((m) => !m.product.asset?.glbUrl)) return [];
+    const newProducts = bundleProduct.bundleMembers
+      .map((m) => m.product)
+      .filter((p) => !products[p.id]);
+    if (newProducts.length) get().addProducts(newProducts);
+    // One base drop point for the whole group (room centre, nudged so repeated adds do not stack
+    // exactly) — every member's fixed vendor-defined offset is added to it, same convention as a
+    // lone addItem's floor/ceiling default.
+    const xs = room.floorPolygon.map((p) => p[0]);
+    const zs = room.floorPolygon.map((p) => p[1]);
+    const baseX =
+      position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
+    const baseZ =
+      position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+    const items: PlacedItem[] = bundleProduct.bundleMembers.map((member) => {
+      const product = member.product;
+      const anchor = product.anchorType;
+      const mx = baseX + member.offsetX;
+      const mz = baseZ + member.offsetZ;
+      const maxY = Math.max(0, ceilingElevationAt(room, mx, mz) - product.height);
+      const naturalY =
+        anchor === 'CEILING'
+          ? maxY
+          : anchor === 'WALL'
+            ? Math.min(1.4, maxY)
+            : floorElevationAt(room, mx, mz);
+      return {
+        id: newId(),
+        productId: product.id,
+        variantId: null,
+        assetVersion: product.asset?.version ?? 1,
+        position: { x: mx, y: naturalY + member.offsetY, z: mz },
+        rotationY: member.rotationDelta,
+        anchor,
+        origin: 'MANUAL',
+        ...(anchor === 'WALL' ? { wallIndex: 0 } : {}),
+      };
+    });
+    // One commit for every member: a single undo step removes (or redoing restores) the whole
+    // group at once, even though each item is independently movable/replaceable from then on.
+    get().commit((s) => ({ ...s, items: [...s.items, ...items] }));
+    set({ selectedId: items[0]?.id ?? null });
+    return items.map((i) => i.id);
   },
   replaceItem: (itemId, product) => {
     const { room, scene, products } = get();

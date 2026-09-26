@@ -28,6 +28,16 @@ export interface EditorProduct {
   }[];
   asset: { id: string; version: number; tier: string; glbUrl: string | null } | null;
   assetVersions: { version: number; glbUrl: string | null }[];
+  /** task 19: a set of other products placed together with one click (`addBundle`), each a fully
+   *  independent `PlacedItem` afterwards — this product itself is never placed. */
+  isBundle?: boolean;
+  bundleMembers?: {
+    offsetX: number;
+    offsetY: number;
+    offsetZ: number;
+    rotationDelta: number;
+    product: EditorProduct;
+  }[];
 }
 
 export interface DesignView {

@@ -53,6 +53,7 @@ export function CatalogSheet({
     pageSize: 40,
   });
   const addItem = useEditorStore((s) => s.addItem);
+  const addBundle = useEditorStore((s) => s.addBundle);
   const replaceItem = useEditorStore((s) => s.replaceItem);
   const currentProductId = useEditorStore((s) =>
     mode === 'replace' && replaceItemId
@@ -60,7 +61,9 @@ export function CatalogSheet({
       : undefined,
   );
   const allItems = products.data?.pages.flatMap((page) => page.items) ?? [];
-  const items = allItems.filter((p) => p.id !== currentProductId);
+  // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
+  // never appears while replacing one.
+  const items = allItems.filter((p) => p.id !== currentProductId && (mode !== 'replace' || !p.isBundle));
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
@@ -75,7 +78,14 @@ export function CatalogSheet({
     setNotice(null);
     try {
       const [full] = await fetchProductsBatch([card.id]);
-      if (full && !full.asset?.glbUrl) {
+      if (full?.isBundle) {
+        if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
+          setNotice(t('editor.no3dModel'));
+        } else {
+          addBundle(full);
+          onClose();
+        }
+      } else if (full && !full.asset?.glbUrl) {
         setNotice(t('editor.no3dModel'));
       } else if (full && mode === 'replace' && replaceItemId) {
         replaceItem(replaceItemId, full);
@@ -151,6 +161,11 @@ export function CatalogSheet({
               {p.has3d && (
                 <span className="absolute right-1.5 top-1.5 rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
                   3D
+                </span>
+              )}
+              {p.bundleItemCount > 0 && (
+                <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                  {t('catalog.bundleBadge', { count: p.bundleItemCount })}
                 </span>
               )}
             </div>
