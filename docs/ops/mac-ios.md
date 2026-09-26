@@ -1,3 +1,5 @@
+> Superseded by [mobile.md](mobile.md): the team chose Expo + React Native with native Expo modules (Figma “Tech Stack — Capture & Room Twin”).
+
 # iOS development from this repo (Second Increment)
 
 The web MVP is developed on the Linux workstation. The iOS client (RoomPlan capture is

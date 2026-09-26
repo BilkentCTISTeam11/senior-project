@@ -23,6 +23,7 @@ Users place accurately scaled products from independent local vendors into a 3D 
 ```
 apps/
   api/        NestJS REST API (Prisma 7, BullMQ producer, OpenAPI at /docs)
+  mobile/     Expo SDK 57 + React Native: iOS, Android, and web client
   worker/     BullMQ consumer: 3D asset conversion (obj2gltf, Blender), validation, placeholders
   web/        React 19 + Vite: end-user app, vendor portal (/vendor), admin (/admin), 3D editor (/editor/:id)
 packages/

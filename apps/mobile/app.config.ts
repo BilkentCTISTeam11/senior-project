@@ -1,0 +1,30 @@
+import type { ExpoConfig } from 'expo/config';
+
+const config: ExpoConfig = {
+  name: 'Keyif',
+  slug: 'keyif',
+  scheme: 'keyif',
+  version: '0.1.0',
+  userInterfaceStyle: 'light',
+  ios: {
+    bundleIdentifier: 'com.keyif.app',
+  },
+  android: {
+    package: 'com.keyif.app',
+  },
+  plugins: [
+    'expo-router',
+    [
+      'expo-build-properties',
+      {
+        ios: { deploymentTarget: '17.0' },
+      },
+    ],
+  ],
+  extra: {
+    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1',
+    webUrl: process.env.EXPO_PUBLIC_WEB_URL ?? 'http://localhost:5173',
+  },
+};
+
+export default config;
