@@ -243,9 +243,11 @@ export function openingFrameFootprint(
  * outside, the whole footprint is pushed back along that wall's inward normal by the crossing
  * distance. Two passes so a footprint pushed clear of one wall by the first pass still settles
  * against a second wall it was also crossing (e.g. a corner). Exact for axis-aligned rectangular
- * rooms (the only shape the room configurator produces today); a reasonable approximation for
- * other convex polygons, since a wall's inward normal is not always independent of its neighbours'
- * there.
+ * rooms; a reasonable approximation for other convex polygons, since a wall's inward normal is not
+ * always independent of its neighbours' there. For a concave (reflex-cornered) room this
+ * approximation can still leave a corner outside near the reflex vertex, so a last fallback bisects
+ * the remaining path toward the room's centroid — always interior for a simple room polygon — until
+ * every corner is back inside.
  */
 export function clampFootprintToPolygon(
   footprint: Footprint,
@@ -268,7 +270,25 @@ export function clampFootprintToPolygon(
       }
     }
   }
-  return { cx, cz };
+  if (footprintInsidePolygon(footprintCorners({ ...footprint, cx, cz }), polygon))
+    return { cx, cz };
+  let [tx, tz] = [0, 0];
+  for (const [px, pz] of polygon) {
+    tx += px;
+    tz += pz;
+  }
+  tx /= polygon.length;
+  tz /= polygon.length;
+  let hi = 1; // 1 = the centroid itself, the guaranteed-inside end of the search.
+  for (let lo = 0, i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    const mx = cx + (tx - cx) * mid;
+    const mz = cz + (tz - cz) * mid;
+    if (footprintInsidePolygon(footprintCorners({ ...footprint, cx: mx, cz: mz }), polygon))
+      hi = mid;
+    else lo = mid;
+  }
+  return { cx: cx + (tx - cx) * hi, cz: cz + (tz - cz) * hi };
 }
 
 /** Convenience: does any polygon edge intersect the segment? */

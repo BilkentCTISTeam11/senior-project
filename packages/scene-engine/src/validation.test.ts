@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
+import {
+  type RoomDocument,
+  type SceneDocument,
+  type Vec2,
+  rectangularRoomPolygon,
+} from '@keyif/scene-schema';
 import { summarizeCost } from './cost';
 import { extrudeRoom, triangulate } from './extrude';
 import {
@@ -157,6 +162,47 @@ describe('geometry', () => {
     );
     const corners = footprintCorners({ ...rotated, width: 1, depth: 0.5, rotationY: Math.PI / 4 });
     expect(footprintInsidePolygon(corners, room.floorPolygon)).toBe(true);
+  });
+
+  it('clamps into an L-shaped (concave) room without leaking through the reflex corner', () => {
+    // Bottom arm x:[0,6] z:[0,3], left arm x:[0,3] z:[0,5]; reflex vertex at (3, 3).
+    const lRoom: Vec2[] = [
+      [0, 0],
+      [6, 0],
+      [6, 3],
+      [3, 3],
+      [3, 5],
+      [0, 5],
+    ];
+    // Dragged into the notch (x > 3, z > 3, which the room does not cover): every corner must
+    // land back inside the actual (concave) polygon, not just past the nearest wall's line.
+    const fromNotch = clampFootprintToPolygon(
+      { cx: 4.5, cz: 4, width: 1, depth: 1, rotationY: 0 },
+      lRoom,
+    );
+    expect(
+      footprintInsidePolygon(
+        footprintCorners({ ...fromNotch, width: 1, depth: 1, rotationY: 0 }),
+        lRoom,
+      ),
+    ).toBe(true);
+
+    // A rotated footprint dragged across the reflex corner from outside the room entirely.
+    const rotatedAcrossCorner = clampFootprintToPolygon(
+      { cx: -0.8, cz: 3.1, width: 1.8, depth: 1.8, rotationY: 1.2 },
+      lRoom,
+    );
+    expect(
+      footprintInsidePolygon(
+        footprintCorners({ ...rotatedAcrossCorner, width: 1.8, depth: 1.8, rotationY: 1.2 }),
+        lRoom,
+      ),
+    ).toBe(true);
+
+    // Existing rectangular-room behaviour is unchanged: dead centre needs no correction.
+    expect(
+      clampFootprintToPolygon({ cx: 2, cz: 1.5, width: 1, depth: 0.5, rotationY: 0 }, lRoom),
+    ).toEqual({ cx: 2, cz: 1.5 });
   });
 
   it('builds an inward door arc anchored at the hinge', () => {
