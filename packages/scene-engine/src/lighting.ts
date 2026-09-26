@@ -186,6 +186,10 @@ export interface LightBudget {
   interiorShadows: number;
   exteriorShadows: 1;
   shadowMapSize: number;
+  /** Task 17: the sun's own map, sized separately from `shadowMapSize` above. One directional
+   *  light, one pass per frame — a different cost profile from the interior lamps' cube maps (six
+   *  passes each), so the 512 cap those needed does not have to apply here. */
+  exteriorShadowMapSize: number;
 }
 
 export function lightBudget(tier: DeviceTier): LightBudget {
@@ -196,6 +200,9 @@ export function lightBudget(tier: DeviceTier): LightBudget {
     // 512 on every tier: each lamp's cube map is redrawn every frame on desktop (six passes), and at
     // 1024 two lamps held an integrated GPU at about 60 fps, dropping frames while a panel scrolled.
     shadowMapSize: 512,
+    // Task 17: now that the shell casts real shadows, the sun's single-pass map can afford to be
+    // sharper on desktop (10 cm walls need it to avoid acne/leaking at corners); touch stays 512.
+    exteriorShadowMapSize: tier === 'desktop' ? 2048 : 512,
   };
 }
 
@@ -345,7 +352,7 @@ export function exteriorLight(
       bottom: -extent,
       near: 0.5,
       far: distance + bounds.radius * 2 + bounds.height,
-      mapSize: budget.shadowMapSize,
+      mapSize: budget.exteriorShadowMapSize,
       bias: -0.0005,
       normalBias: 0.03,
     },

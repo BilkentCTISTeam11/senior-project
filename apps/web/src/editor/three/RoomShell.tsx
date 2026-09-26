@@ -23,6 +23,7 @@ import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materi
 import { resolveOpeningFinish, type ResolvedOpeningFinish } from '../openings';
 import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
+import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
 
@@ -180,6 +181,34 @@ function FadingOpening({ opening, finish, onFinished }: { opening: RoomOpening; 
     <group ref={group} renderOrder={1}>
       <OpeningMesh opening={opening} finish={finish} />
     </group>
+  );
+}
+
+/**
+ * Task 17: an always-visible shadow-only stand-in for a shell surface, so the exterior sun keeps
+ * being blocked no matter what the interactive wall/ceiling fade currently shows to the camera (the
+ * visible surfaces above stay `castShadow`-less and fade/hide normally). Invisible to any camera
+ * (`colorWrite`/`depthWrite` off, and exclusively on `SHADOW_ONLY_LAYER` so the default-layer main
+ * camera skips it entirely) and non-interactive. Reuses the same geometry as the visible surface —
+ * no extra geometry is built for this.
+ */
+function ShadowCaster({
+  geometry,
+  position,
+}: {
+  geometry: BufferGeometry;
+  position?: [number, number, number];
+}) {
+  return (
+    <mesh
+      geometry={geometry}
+      position={position}
+      castShadow
+      raycast={() => null}
+      ref={(mesh) => mesh?.layers.set(SHADOW_ONLY_LAYER)}
+    >
+      <meshBasicMaterial colorWrite={false} depthWrite={false} />
+    </mesh>
   );
 }
 
@@ -590,6 +619,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         ref={ceilingMesh}
         geometry={floorGeo}
         position={[0, room.ceilingHeight, 0]}
+        receiveShadow
         raycast={() => null}
       >
         {ceilingKey === DEFAULT_CEILING_KEY ? (
@@ -739,6 +769,57 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           </group>
         );
       })}
+      {/* Task 17: shadow-only occluders for the exterior sun — see `ShadowCaster` above. Deliberately
+          siblings of the fading groups above, not children of them, so a faded wall or hidden
+          ceiling still blocks the sun; the visible surfaces above stay non-casting. */}
+      <group>
+        <ShadowCaster geometry={floorGeo} />
+        <ShadowCaster geometry={floorBottomGeo} />
+        <ShadowCaster geometry={floorEdgeGeo} />
+        <ShadowCaster geometry={floorGeo} position={[0, room.ceilingHeight, 0]} />
+        <ShadowCaster geometry={ceilingTopGeo} />
+        {ceilingEdgeGeos.map((c, i) => (
+          <ShadowCaster key={`shadow-ceiling-edge-${i}`} geometry={c.geo} />
+        ))}
+        {raisedTopGeos.map((geo, i) => (
+          <ShadowCaster key={`shadow-raised-top-${i}`} geometry={geo} />
+        ))}
+        {raisedRiserGeos.map((geo, i) => (
+          <ShadowCaster key={`shadow-raised-riser-${i}`} geometry={geo} />
+        ))}
+        {droppedCeilingTopGeos.map((geo, i) => (
+          <ShadowCaster key={`shadow-dropped-top-${i}`} geometry={geo} />
+        ))}
+        {droppedCeilingRiserGeos.map((geo, i) => (
+          <ShadowCaster key={`shadow-dropped-riser-${i}`} geometry={geo} />
+        ))}
+        {ceilingFrameTopGeos.map((geo, i) => (
+          <ShadowCaster key={`shadow-frame-top-${i}`} geometry={geo} />
+        ))}
+        {ceilingFrameRiserGeos.map((geo, i) => (
+          <ShadowCaster key={`shadow-frame-riser-${i}`} geometry={geo} />
+        ))}
+        {scene.baseboard &&
+          baseboardGeos.map((b, i) => (
+            <ShadowCaster key={`shadow-baseboard-${i}`} geometry={b.geo} />
+          ))}
+        {cornerGeos.map(({ vertexIndex, prev, next }) => (
+          <group key={`shadow-corner-${vertexIndex}`}>
+            <ShadowCaster geometry={prev} />
+            <ShadowCaster geometry={next} />
+          </group>
+        ))}
+        {wallGeos.map(({ index, inner, outer, cap, startCap, endCap, reveals }) => (
+          <group key={`shadow-wall-${index}`}>
+            <ShadowCaster geometry={inner} />
+            <ShadowCaster geometry={outer} />
+            <ShadowCaster geometry={cap} />
+            <ShadowCaster geometry={startCap} />
+            <ShadowCaster geometry={endCap} />
+            <ShadowCaster geometry={reveals} />
+          </group>
+        ))}
+      </group>
     </group>
   );
 }

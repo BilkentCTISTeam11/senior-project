@@ -18,11 +18,18 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { onLampShadowRefresh } from './lampShadows';
+import { SHADOW_ONLY_LAYER } from './shadowLayers';
 
-export const AMBIENT_FILL = 1.8;
+// Task 17: tuned down from 1.8 now that the shell actually blocks the sun (task 12/27's own note:
+// 1.8 was set so daylit walls were not black when nothing cast a shadow yet). At 1.8 the uniform
+// hemisphere fill nearly matched the direct sun's own contribution, so a shadowed wall read almost
+// as bright as a sunlit one; measured against real renders (see task 17 report) so the sunny side of
+// a window-lit room reads clearly brighter than the rest, while a room with no window on the sun
+// side stays dim but readable.
+export const AMBIENT_FILL = 1.0;
 // Moonlit skylight is far dimmer than daylight skylight in real life, so night mode's fill drops
 // with it (task 12) — not to black, so the room stays readable and interior lamps still stand out.
-export const AMBIENT_FILL_NIGHT = 0.5;
+export const AMBIENT_FILL_NIGHT = 0.35;
 const hemisphereIntensity = (isMoon: boolean) => 0.9 * (isMoon ? AMBIENT_FILL_NIGHT : AMBIENT_FILL);
 
 export function Lights({
@@ -97,6 +104,12 @@ function ExteriorLight({
   budget: ReturnType<typeof lightBudget>;
 }) {
   const light = useRef<DirectionalLight | null>(null);
+  // Task 17: the shell's shadow-only occluders (RoomShell) live exclusively on this layer so they
+  // never reach the interior lamps' shadow cameras; only the sun's own shadow camera needs to see
+  // them too, in addition to its default layer (furniture stays on the default layer).
+  useEffect(() => {
+    light.current?.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
+  }, []);
   const params = useMemo(
     () =>
       exteriorLight(
