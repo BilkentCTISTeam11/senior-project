@@ -907,6 +907,7 @@
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
       "WALL_PENETRATION": "This item goes through the wall.",
       "OPENING_FRAME_COLLISION": "This item collides with a door or window frame.",
+      "CURTAIN_NOT_ON_WINDOW": "This curtain is not on a wall with a window.",
       "UNKNOWN_PRODUCT": "This product is no longer available."
     }
   },

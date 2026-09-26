@@ -50,6 +50,9 @@ export type ProductKind = 'rug' | 'table' | 'chair' | 'solid';
 const RUG_CATEGORIES = new Set(['hali', 'kilim', 'paspas']);
 const TABLE_CATEGORIES = new Set(['yemek-masasi', 'sehpa', 'masa', 'calisma-masasi', 'yan-sehpa']);
 const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
+/** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
+ *  purely decorative curtain elsewhere is a legitimate choice. */
+const CURTAIN_CATEGORIES = new Set(['perde']);
 /** Floor items this thin are treated as rugs even without a category. */
 const RUG_MAX_HEIGHT = 0.03;
 
@@ -76,6 +79,7 @@ export type IssueCode =
   | 'CAPTURED_OVERLAP'
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
+  | 'CURTAIN_NOT_ON_WINDOW'
   | 'UNKNOWN_PRODUCT';
 
 export interface PlacementIssue {
@@ -209,11 +213,12 @@ export function validateScene(
   interface OpeningFrame {
     wall: WallSegment;
     frame: ReturnType<typeof openingFrameFootprint>;
+    type: RoomDocument['openings'][number]['type'];
   }
   const openingFrames = room.openings
     .map((o): OpeningFrame | null => {
       const wall = walls[o.wallIndex];
-      return wall ? { wall, frame: openingFrameFootprint(wall, o) } : null;
+      return wall ? { wall, frame: openingFrameFootprint(wall, o), type: o.type } : null;
     })
     .filter((f): f is OpeningFrame => f !== null);
 
@@ -312,14 +317,40 @@ export function validateScene(
             message: 'This item goes through the wall.',
           });
         }
+
+        // Curtain placement (task 18, WARNING only): the item's along-wall span must overlap a
+        // WINDOW opening on the same wall — a decorative curtain elsewhere is still allowed.
+        if (CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '')) {
+          const along = projectAlongWall(p.fp.cx, p.fp.cz, wall);
+          const half = p.dims.width / 2;
+          const onAWindow = room.openings.some(
+            (o) =>
+              o.type === 'WINDOW' &&
+              o.wallIndex === p.item.wallIndex &&
+              along + half > o.offset &&
+              o.offset + o.width > along - half,
+          );
+          if (!onAWindow) {
+            issues.push({
+              code: 'CURTAIN_NOT_ON_WINDOW',
+              severity: 'WARNING',
+              itemIds: [p.id],
+              message: 'This curtain is not on a wall with a window.',
+            });
+          }
+        }
       }
     }
 
     // Opening frame collision (BLOCK) — any anchor type: a door/window frame protrudes
     // OPENING_FRAME_DEPTH into the room, and nothing may occupy that space, floor-standing
     // furniture included. The proximity filter skips items nowhere near the wall before paying
-    // for the (still cheap) polygon overlap test.
+    // for the (still cheap) polygon overlap test. Exception: a curtain (task 18) is meant to hang
+    // in front of a window, so it is exempt from that window's own frame — it still collides with
+    // any door frame like everything else.
+    const isCurtain = CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '');
     for (const oframe of openingFrames) {
+      if (isCurtain && oframe.type === 'WINDOW') continue;
       const distToWall = Math.min(
         ...p.corners.map((c) => distancePointToSegment(c, oframe.wall.start, oframe.wall.end)),
       );
@@ -487,6 +518,12 @@ function doorFrontPolygon(
 
 function signedDistanceToWall(x: number, z: number, start: Vec2, inward: Vec2): number {
   return (x - start[0]) * inward[0] + (z - start[1]) * inward[1];
+}
+
+/** Distance along the wall (from its start, towards its end) of a point's projection — the same
+ *  coordinate space as an opening's `offset`/`width`. */
+function projectAlongWall(x: number, z: number, wall: WallSegment): number {
+  return (x - wall.start[0]) * wall.dir[0] + (z - wall.start[1]) * wall.dir[1];
 }
 
 function label(anchor: AnchorType): string {

@@ -244,6 +244,45 @@ describe('drag history and height bounds', () => {
     expect(useEditorStore.getState().scene?.items[0]?.position.y).toBe(1);
   });
 
+  it('places a newly added wall item on the wall, never floating at the room centre', () => {
+    useEditorStore.setState({
+      scene: { ...scene, items: [] },
+      room,
+      products: {},
+      past: [],
+      future: [],
+      dragging: false,
+      dragStartScene: null,
+    });
+    const store = useEditorStore.getState();
+    store.addItem(wallProduct);
+    // Wall 0 of rectangularRoomPolygon(4, 3) runs (0,0)->(4,0): its centre is x=2, and the item's
+    // depth (0.2 m) sits it 0.1 m off the wall along the inward normal (+z) — not the room's centre
+    // (which would be z=1.5, nowhere near any wall).
+    expect(useEditorStore.getState().scene?.items[0]).toMatchObject({
+      wallIndex: 0,
+      position: { x: 2, z: 0.1 },
+    });
+  });
+
+  it("adapts a wall item's default height to a dropped ceiling frame near its wall (asma tavan)", () => {
+    // A 0.5 m-wide frame border with a 0.4 m drop: open (full-height) centre is x/z 0.5..3.5/0.5..2.5;
+    // wall 0 (z=0) is inside that border, so its local ceiling is 2.7 - 0.4 = 2.3 m, not the room's
+    // full 2.7 m — evaluated at the item's real (on-wall) position now, not the room's centre.
+    const framedRoom: RoomDocument = { ...room, ceilingFrame: { width: 0.5, elevation: 0.4 } };
+    useEditorStore.setState({
+      scene: { ...scene, items: [] },
+      room: framedRoom,
+      products: {},
+      past: [],
+      future: [],
+      dragging: false,
+      dragStartScene: null,
+    });
+    useEditorStore.getState().addItem(wallProduct);
+    expect(useEditorStore.getState().scene?.items[0]?.position.y).toBeCloseTo(0.6); // 2.3 - 1.7
+  });
+
   it('places ceiling items flush by default and clamps lowered heights', () => {
     useEditorStore.setState({
       scene: { ...scene, items: [] },

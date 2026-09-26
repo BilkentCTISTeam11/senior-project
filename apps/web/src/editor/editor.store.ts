@@ -400,14 +400,31 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     // Only products with a 3D model may be placed; the catalog panel already filters, this is the backstop.
     if (!product.asset?.glbUrl) return id;
     if (!products[product.id]) get().addProducts([product]);
-    // Default drop point: room centre, nudged so repeated adds do not stack exactly.
-    const xs = room.floorPolygon.map((p) => p[0]);
-    const zs = room.floorPolygon.map((p) => p[1]);
-    const cx =
-      position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
-    const cz =
-      position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
     const anchor = product.anchorType;
+    let cx: number;
+    let cz: number;
+    let wallIndex: number | undefined;
+    if (anchor === 'WALL' && !position) {
+      // A wall item can only ever go on a wall — never floating mid-room like a floor item.
+      // Default to wall 0's centre, nudged along the wall so repeated adds do not stack exactly.
+      wallIndex = 0;
+      const wall = wallsOf(room.floorPolygon)[wallIndex]!;
+      const along = wall.length / 2 + (scene.items.length % 3) * 0.3;
+      cx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (product.depth / 2);
+      cz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (product.depth / 2);
+    } else {
+      // Default drop point for floor/ceiling items (or an explicit position): room centre, nudged
+      // so repeated adds do not stack exactly.
+      const xs = room.floorPolygon.map((p) => p[0]);
+      const zs = room.floorPolygon.map((p) => p[1]);
+      cx = position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
+      cz = position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+      if (anchor === 'WALL') wallIndex = 0;
+    }
+    // The local ceiling (task 15's dropped-ceiling areas/whole-room frame, "asma tavan") is read at
+    // the item's real position — right on its wall for a WALL item, now that cx/cz sit there instead
+    // of the room's centre — so a curtain or sconce under a lowered border hangs from that lower
+    // ceiling by default instead of assuming the room's full height.
     const maxY = Math.max(0, ceilingElevationAt(room, cx, cz) - product.height);
     const y =
       anchor === 'CEILING'
@@ -424,7 +441,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       rotationY: 0,
       anchor,
       origin: 'MANUAL',
-      ...(anchor === 'WALL' ? { wallIndex: 0 } : {}),
+      ...(wallIndex !== undefined ? { wallIndex } : {}),
     };
     get().commit((s) => ({ ...s, items: [...s.items, item] }));
     set({ selectedId: id });

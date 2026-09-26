@@ -907,6 +907,7 @@
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
       "OPENING_FRAME_COLLISION": "Bu eşya bir kapı veya pencere çerçevesiyle çakışıyor.",
+      "CURTAIN_NOT_ON_WINDOW": "Bu perde, penceresi olan bir duvarda değil.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
     }
   },

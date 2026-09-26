@@ -91,6 +91,17 @@ const products = new Map<string, ProductDims>([
       categorySlug: 'sandalye',
     },
   ],
+  [
+    'curtain',
+    {
+      productId: 'curtain',
+      width: 1.6,
+      depth: 0.12,
+      height: 2.3,
+      anchorType: 'WALL',
+      categorySlug: 'perde',
+    },
+  ],
 ]);
 
 const item = (
@@ -481,6 +492,32 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(
       validate({ ...wallItem, position: { ...wallItem.position, x: 2 } }).issues.map((i) => i.code),
     ).not.toContain('OPENING_FRAME_COLLISION');
+  });
+
+  it('warns (never blocks) a curtain that is not on a window wall (task 18)', () => {
+    // Window on wall 2 spans x 2.6..3.8 (offset 0.2, width 1.2). A 1.6 m wide curtain centred on
+    // it (x=3.2) overlaps the window's own span, so no warning.
+    const onWindow = item('curtain-on-window', 'curtain', 3.2, 2.94, {
+      wallIndex: 2,
+      position: { x: 3.2, y: 0, z: 2.94 },
+    });
+    const onWindowResult = validateScene(room, scene([onWindow]), products, { skipWalkway: true });
+    expect(onWindowResult.issues.map((i) => i.code)).not.toContain('CURTAIN_NOT_ON_WINDOW');
+    expect(onWindowResult.ok).toBe(true);
+
+    // Same curtain, moved to wall 0 (has a door at x 0.5..1.4, but no window): flagged, but only
+    // as a WARNING — the scene is still `ok` (savable).
+    const elsewhere = item('curtain-elsewhere', 'curtain', 3, 0.06, {
+      wallIndex: 0,
+      position: { x: 3, y: 0, z: 0.06 },
+    });
+    const elsewhereResult = validateScene(room, scene([elsewhere]), products, {
+      skipWalkway: true,
+    });
+    expect(elsewhereResult.issues).toContainEqual(
+      expect.objectContaining({ code: 'CURTAIN_NOT_ON_WINDOW', severity: 'WARNING' }),
+    );
+    expect(elsewhereResult.ok).toBe(true);
   });
 
   describe('OPENING_FRAME_COLLISION (any anchor type)', () => {
