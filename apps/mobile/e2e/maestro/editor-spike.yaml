@@ -33,6 +33,12 @@ env:
     id: "login-password"
 - inputText: ${PASSWORD}
 - pressKey: Enter
+# Samsung Pass / password-manager save prompts cover the screen on some Android devices.
+- runFlow:
+    when:
+      visible: "Save sign-in info.*"
+    commands:
+      - tapOn: "Cancel"
 - extendedWaitUntil:
     visible: "Sign out"
     timeout: 15000
