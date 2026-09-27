@@ -1,6 +1,6 @@
 # M1-02 — Search: entry with history, results, filter and sort sheets, state kept on back
 
-Status: open
+Status: done (M1-02 commit)
 
 Branch `feature/mobile-m1`. SRS: FR-CAT-04/05/06/14, FR-REC-08 (history/recently viewed — local for now),
 NFR-USE-07/08. Wireframes (Figma `FMctAMA9lFsTpxxYcjwdst`): `134:637` search entry + history, `6:73` results,

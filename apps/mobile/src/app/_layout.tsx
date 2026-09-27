@@ -30,7 +30,10 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="auth/login" />
           <Stack.Screen name="auth/gate" />
-          <Stack.Screen name="search" />
+          <Stack.Screen name="search/index" />
+          <Stack.Screen name="search/results" />
+          <Stack.Screen name="search/filters" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="search/sort" options={{ presentation: 'modal' }} />
           <Stack.Screen name="product/[slug]" />
           <Stack.Screen name="editor/[designId]" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
           <Stack.Protected guard={__DEV__}>

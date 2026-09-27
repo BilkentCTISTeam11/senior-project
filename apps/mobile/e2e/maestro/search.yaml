@@ -1,0 +1,34 @@
+# Run against a dev client with Metro and the seeded API available.
+appId: com.keyif.app
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Keyif"
+    timeout: 60000
+- tapOn:
+    id: "discover-search"
+- tapOn:
+    id: "search-input"
+- inputText: "ahsap"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "product-card-ince-ahsap-sandalye"
+    timeout: 15000
+- tapOn:
+    id: "open-filters"
+- scrollUntilVisible:
+    element:
+      id: "has3d-filter"
+    direction: DOWN
+- tapOn:
+    id: "has3d-filter"
+- tapOn:
+    id: "apply-filters"
+- tapOn:
+    id: "product-card-ince-ahsap-sandalye"
+- extendedWaitUntil:
+    visible: "(Full product details are coming soon.|Ürün ayrıntıları yakında gelecek.)"
+    timeout: 15000
+- back
