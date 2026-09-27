@@ -17,12 +17,14 @@ export default function VendorMap() {
   const markers = useMapLocations({ city, vendor, category: params.category });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const camera = useRef<CameraRef>(null);
+  // Camera moves issued before the native map finishes loading are dropped; fit only once it is ready.
+  const [mapReady, setMapReady] = useState(false);
   const locations = useMemo(() => markers.data ?? [], [markers.data]);
   const selected = locations.find((item) => item.id === selectedId) ?? locations.find((item) => item.id === params.location) ?? (locations.length === 1 ? locations[0]! : null);
   const cities = useMemo(() => [...new Set((all.data ?? []).map((item) => item.city))].sort(), [all.data]);
   const vendors = useMemo(() => [...new Map((all.data ?? []).map((item) => [item.vendor.slug, item.vendor])).values()].sort((a, b) => a.companyName.localeCompare(b.companyName)), [all.data]);
   useEffect(() => {
-    if (!locations.length) return;
+    if (!mapReady || !locations.length) return;
     const focused = locations.find((item) => item.id === params.location);
     if (focused || locations.length === 1) {
       const point = focused ?? locations[0]!;
@@ -32,7 +34,7 @@ export default function VendorMap() {
     const lngs = locations.map((item) => item.longitude);
     const lats = locations.map((item) => item.latitude);
     camera.current?.fitBounds([Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)], { padding: { top: 60, right: 60, bottom: 180, left: 60 }, duration: 400 });
-  }, [locations, params.location]);
+  }, [mapReady, locations, params.location]);
   const geojson = useMemo(() => ({ type: 'FeatureCollection' as const, features: locations.map((item) => ({ type: 'Feature' as const, id: item.id, geometry: { type: 'Point' as const, coordinates: [item.longitude, item.latitude] }, properties: { locationId: item.id } })) }), [locations]);
   return <Screen padded={false}><AppBar title={t('map.title')} back safeArea={false} />
     <View style={{ gap: spacing[2], paddingVertical: spacing[2] }}>
@@ -40,7 +42,7 @@ export default function VendorMap() {
       <ChipRow>{vendors.map((item) => <Chip key={item.slug} active={vendor === item.slug} onPress={() => setVendor(vendor === item.slug ? undefined : item.slug)}>{item.companyName}</Chip>)}</ChipRow>
     </View>
     <View testID="vendor-map" style={{ flex: 1 }}>
-      <NativeMap mapStyle={MAP_STYLE} style={{ flex: 1 }}>
+      <NativeMap mapStyle={MAP_STYLE} style={{ flex: 1 }} onDidFinishLoadingMap={() => setMapReady(true)}>
         <Camera ref={camera} initialViewState={{ center: TURKEY_CENTER, zoom: 5.2 }} />
         <GeoJSONSource id="vendors" data={geojson} cluster clusterRadius={50} onPress={(event) => {
           const feature = event.nativeEvent.features[0];
