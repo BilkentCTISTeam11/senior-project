@@ -1,6 +1,6 @@
 # M0-06 — Mobile asset derivative (textures ≤1024, simplified mesh) served to touch devices
 
-Status: open
+Status: done (M0-06 commit)
 
 ## Why (spike 1 result, iPhone 17 Pro, 12 products in the room, orbit/drag in the WebView editor)
 

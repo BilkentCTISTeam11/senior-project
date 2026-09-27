@@ -73,11 +73,13 @@ export class BatchAssetResponse {
   @ApiProperty({ type: Number }) version!: number;
   @ApiProperty({ enum: AssetTier }) tier!: AssetTier;
   @ApiProperty({ type: String, nullable: true }) glbUrl!: string | null;
+  @ApiProperty({ type: String, nullable: true }) mobileGlbUrl!: string | null;
 }
 
 export class AssetVersionResponse {
   @ApiProperty({ type: Number }) version!: number;
   @ApiProperty({ type: String, nullable: true }) glbUrl!: string | null;
+  @ApiProperty({ type: String, nullable: true }) mobileGlbUrl!: string | null;
 }
 
 export class ProductBatchResponse {

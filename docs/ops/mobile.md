@@ -1,5 +1,9 @@
 # Mobile development
 
+## Asset derivatives after seeding
+
+Apply the API migrations, then run `pnpm --filter @keyif/worker mobile:backfill` after `pnpm seed` (or the API seed command). The command finds validated assets with no mobile URL, downloads each original GLB from the configured bucket, uploads its mobile derivative, and prints triangle, texture, and byte counts. It is safe to rerun; completed rows are skipped. It uses the root `.env` storage and database settings and accepts `MOBILE_MAX_TRIANGLES` (default 25000) and `MOBILE_MAX_TEXTURE_PX` (default 1024).
+
 The mobile app is an Expo SDK 57 workspace at `apps/mobile`. Install Node 22+ and pnpm 12.3.4. For iOS, install Xcode and CocoaPods. For Android, install Android Studio and set `JAVA_HOME` to its bundled JBR.
 
 From the repository root:

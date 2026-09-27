@@ -32,13 +32,20 @@
               "null"
             ]
           },
+          "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "version": {
             "type": "number"
           }
         },
         "required": [
           "version",
-          "glbUrl"
+          "glbUrl",
+          "mobileGlbUrl"
         ],
         "type": "object"
       },
@@ -52,6 +59,12 @@
           },
           "id": {
             "type": "string"
+          },
+          "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tier": {
             "enum": [
@@ -69,7 +82,8 @@
           "id",
           "version",
           "tier",
-          "glbUrl"
+          "glbUrl",
+          "mobileGlbUrl"
         ],
         "type": "object"
       },
@@ -1161,6 +1175,12 @@
           "id": {
             "type": "string"
           },
+          "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "thumbnailUrl": {
             "type": [
               "string",
@@ -1196,6 +1216,7 @@
           "version",
           "tier",
           "glbUrl",
+          "mobileGlbUrl",
           "usdzUrl",
           "thumbnailUrl",
           "triangleCount"

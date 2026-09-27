@@ -556,6 +556,9 @@ importers:
       ioredis:
         specifier: 6.0.0
         version: 6.0.0(supports-color@10.2.2)
+      meshoptimizer:
+        specifier: 1.2.0
+        version: 1.2.0
       obj2gltf:
         specifier: 3.2.0
         version: 3.2.0

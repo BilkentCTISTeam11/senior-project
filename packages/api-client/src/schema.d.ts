@@ -1068,11 +1068,13 @@ export interface components {
         };
         AssetVersionResponse: {
             glbUrl: string | null;
+            mobileGlbUrl: string | null;
             version: number;
         };
         BatchAssetResponse: {
             glbUrl: string | null;
             id: string;
+            mobileGlbUrl: string | null;
             /** @enum {string} */
             tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
             version: number;
@@ -1423,6 +1425,7 @@ export interface components {
         ProductDetailAssetResponse: {
             glbUrl: string | null;
             id: string;
+            mobileGlbUrl: string | null;
             thumbnailUrl: string | null;
             /** @enum {string} */
             tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";

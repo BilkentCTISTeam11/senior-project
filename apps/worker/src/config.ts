@@ -22,6 +22,8 @@ const schema = z.object({
   ASSET_MAX_TRIANGLES: z.coerce.number().int().default(50_000),
   ASSET_MAX_FILE_BYTES: z.coerce.number().int().default(5 * 1024 * 1024),
   ASSET_MAX_TEXTURE_PX: z.coerce.number().int().default(2048),
+  MOBILE_MAX_TRIANGLES: z.coerce.number().int().positive().default(25_000),
+  MOBILE_MAX_TEXTURE_PX: z.coerce.number().int().positive().default(1024),
   /** How to reach Blender for FBX/USDZ/thumbnails: "docker" (image below), "local" (blender on PATH) or "off". */
   BLENDER_MODE: z.enum(['docker', 'local', 'off']).default('off'),
   BLENDER_DOCKER_IMAGE: z.string().default('keyif-blender:latest'),
