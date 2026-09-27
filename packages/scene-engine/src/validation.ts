@@ -214,11 +214,15 @@ export function validateScene(
     wall: WallSegment;
     frame: ReturnType<typeof openingFrameFootprint>;
     type: RoomDocument['openings'][number]['type'];
+    offset: number;
+    width: number;
   }
   const openingFrames = room.openings
     .map((o): OpeningFrame | null => {
       const wall = walls[o.wallIndex];
-      return wall ? { wall, frame: openingFrameFootprint(wall, o), type: o.type } : null;
+      return wall
+        ? { wall, frame: openingFrameFootprint(wall, o), type: o.type, offset: o.offset, width: o.width }
+        : null;
     })
     .filter((f): f is OpeningFrame => f !== null);
 
@@ -266,7 +270,14 @@ export function validateScene(
     // local ceiling — flat everywhere except under a dropped ceiling area (task 15).
     const localFloor =
       p.anchor === 'FLOOR' || p.anchor === 'SURFACE' ? floorElevationAt(room, p.fp.cx, p.fp.cz) : 0;
-    const localCeiling = ceilingElevationAt(room, p.fp.cx, p.fp.cz);
+    // The lowest ceiling sampled anywhere over the footprint, not just its centre — a footprint that
+    // straddles a dropped-ceiling area or the ceiling frame's lowered border can have its centre in
+    // the full-height region while a corner sits under the lower one; the minimum keeps that corner
+    // from silently poking through.
+    const localCeiling = Math.min(
+      ceilingElevationAt(room, p.fp.cx, p.fp.cz),
+      ...p.corners.map(([x, z]) => ceilingElevationAt(room, x, z)),
+    );
     if (
       p.item.position.y < localFloor - 1e-6 ||
       Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + 1e-6
@@ -349,15 +360,24 @@ export function validateScene(
     // in front of a window, so it is exempt from that window's own frame — it still collides with
     // any door frame like everything else.
     const isCurtain = CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '');
+    const curtainWall =
+      isCurtain && p.anchor === 'WALL' && p.item.wallIndex !== undefined
+        ? walls[p.item.wallIndex]
+        : undefined;
+    const curtainAlong = curtainWall ? projectAlongWall(p.fp.cx, p.fp.cz, curtainWall) : undefined;
+    const curtainHalf = p.dims.width / 2;
     for (const oframe of openingFrames) {
-      // Only the window this curtain is actually hanging on (same wall, WALL-anchored) is exempt —
-      // a curtain must still collide normally with every other opening, including a different
-      // window elsewhere in the room that it happens to geometrically overlap.
+      // Only the specific window this curtain is actually hanging over (same wall, along-wall span
+      // overlapping that window's own offset/width) is exempt — a curtain must still collide
+      // normally with every other opening, including a second window on the same wall or a
+      // different window elsewhere in the room that it happens to geometrically overlap.
       if (
         isCurtain &&
-        p.anchor === 'WALL' &&
+        curtainAlong !== undefined &&
         oframe.type === 'WINDOW' &&
-        oframe.wall.index === p.item.wallIndex
+        oframe.wall.index === p.item.wallIndex &&
+        curtainAlong + curtainHalf > oframe.offset &&
+        oframe.offset + oframe.width > curtainAlong - curtainHalf
       ) {
         continue;
       }

@@ -38,6 +38,8 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
   @ApiProperty({ type: ProductImageResponse, isArray: true }) images!: ProductImageResponse[];
   @ApiProperty({ type: Boolean }) has3d!: boolean;
+  @ApiProperty({ type: Boolean }) isBundle!: boolean;
+  @ApiProperty({ type: Number }) bundleItemCount!: number;
   @ApiProperty({ type: Number }) averageScore!: number;
   @ApiProperty({ type: Number }) reviewCount!: number;
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;

@@ -139,7 +139,9 @@ export class RoomsService {
     const current = RoomDocumentSchema.parse(existing.document);
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
-    const openings = dto.openings ? this.buildOpenings(polygon, dto.openings) : current.openings;
+    const openings = dto.openings
+      ? this.buildOpenings(polygon, dto.openings, new Set(current.openings.map((o) => o.id)))
+      : current.openings;
     // Existing areas are already origin-relative; move them into a new polygon input's frame
     // before buildDocument applies that input's origin shift.
     const shiftIntoNewFrame = <T extends { x: number; z: number }>(areas: T[]): T[] =>
@@ -396,20 +398,29 @@ export class RoomsService {
   private buildOpenings(
     _polygon: readonly Vec2[],
     input: OpeningInputDto[],
+    existingIds: ReadonlySet<string> = new Set(),
   ): RoomDocument['openings'] {
-    return input.map((o) => ({
-      // Preserving a client-supplied id (an unchanged opening re-sent as part of a full replace)
-      // keeps its scene-level style/colour override (SceneDocument.openings, keyed by this id)
-      // attached; a brand-new opening has none yet, so a fresh id is fine.
-      id: o.id ?? randomUUID(),
-      wallIndex: o.wallIndex,
-      type: o.type,
-      width: o.width,
-      height: o.height,
-      sillHeight: o.sillHeight ?? 0,
-      offset: o.offset,
-      swing: o.swing ?? 'NONE',
-    }));
+    // Preserving a client-supplied id (an unchanged opening re-sent as part of a full replace) keeps
+    // its scene-level style/colour override (SceneDocument.openings, keyed by this id) attached — but
+    // only when it actually names an opening already on THIS room; a new room (empty `existingIds`),
+    // a foreign id, or a duplicate within this same request would otherwise let a client submit a
+    // scene-level override for the wrong room, or a duplicate primary key that fails at the database
+    // layer instead of validating cleanly.
+    const usedIds = new Set<string>();
+    return input.map((o) => {
+      const id = o.id && existingIds.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
+      usedIds.add(id);
+      return {
+        id,
+        wallIndex: o.wallIndex,
+        type: o.type,
+        width: o.width,
+        height: o.height,
+        sillHeight: o.sillHeight ?? 0,
+        offset: o.offset,
+        swing: o.swing ?? 'NONE',
+      };
+    });
   }
 
   private view(room: Room, designCount: number): RoomView {

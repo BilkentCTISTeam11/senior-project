@@ -520,6 +520,61 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(elsewhereResult.ok).toBe(true);
   });
 
+  it('exempts a curtain only from the specific window it hangs on, not every window on that wall (Copilot review)', () => {
+    // Wall 2 now has two windows: the original at x 2.6..3.8 (offset 0.2, width 1.2), and a second,
+    // narrower one at x 1.8..2.4 (offset 1.6, width 0.6) — separated by a 0.2 m gap of blank wall.
+    const twoWindowRoom: RoomDocument = {
+      ...room,
+      openings: [
+        ...room.openings,
+        {
+          id: 'win2',
+          wallIndex: 2,
+          type: 'WINDOW',
+          width: 0.6,
+          height: 1.2,
+          sillHeight: 0.9,
+          offset: 1.6,
+          swing: 'NONE',
+        },
+      ],
+    };
+    const narrowProducts = new Map(products);
+    narrowProducts.set('narrow-curtain', {
+      productId: 'narrow-curtain',
+      width: 0.6,
+      depth: 0.12,
+      height: 2.3,
+      anchorType: 'WALL',
+      categorySlug: 'perde',
+    });
+
+    // Hanging on the second (narrower) window only: exempt from its own frame, still `ok`.
+    const onSecond = item('curtain-on-second', 'narrow-curtain', 2.1, 2.94, {
+      anchor: 'WALL',
+      wallIndex: 2,
+      position: { x: 2.1, y: 0, z: 2.94 },
+    });
+    const onSecondResult = validateScene(twoWindowRoom, scene([onSecond]), narrowProducts, {
+      skipWalkway: true,
+    });
+    expect(onSecondResult.issues.map((i) => i.code)).not.toContain('OPENING_FRAME_COLLISION');
+    expect(onSecondResult.ok).toBe(true);
+
+    // A regular (non-curtain) item placed over the second window's frame is still blocked exactly
+    // as it would be over the first — the exemption never leaks to a different product.
+    const sconceOnSecond = item('sconce-on-second', 'sconce', 2.1, 2.95, {
+      wallIndex: 2,
+      position: { x: 2.1, y: 1.2, z: 2.95 },
+    });
+    const sconceResult = validateScene(twoWindowRoom, scene([sconceOnSecond]), products, {
+      skipWalkway: true,
+    });
+    expect(sconceResult.issues).toContainEqual(
+      expect.objectContaining({ code: 'OPENING_FRAME_COLLISION', severity: 'BLOCK' }),
+    );
+  });
+
   describe('OPENING_FRAME_COLLISION (any anchor type)', () => {
     const collisionProducts = new Map(products);
     collisionProducts.set('shelf', {
@@ -645,6 +700,32 @@ describe('placement validation (FR-DSN-26)', () => {
       skipWalkway: true,
     });
     expect(flatCeilingCheck.ok).toBe(true);
+  });
+
+  it('blocks an item whose footprint only partly straddles a dropped ceiling area, even with its centre clear (Copilot review)', () => {
+    const droppedRoom: RoomDocument = {
+      ...room,
+      ceilingAreas: [{ id: 'soffit', x: 1.5, z: 1, width: 1, depth: 1, elevation: 0.5 }],
+    };
+    const droppedProducts = new Map(products);
+    droppedProducts.set('tallish', {
+      productId: 'tallish',
+      width: 1,
+      depth: 1,
+      height: 2.3, // fits the flat 2.7 m ceiling, not the 2.2 m local one under the soffit
+      anchorType: 'FLOOR',
+    });
+    // Centred at x=1.2 — outside the soffit (starts at x=1.5) — but 1 m wide, so its footprint
+    // spans x 0.7..1.7 and its near corners (x=1.7) reach 0.2 m into the soffit's z 1..2 band.
+    const straddling = validateScene(
+      droppedRoom,
+      scene([item('straddling', 'tallish', 1.2, 1.5)]),
+      droppedProducts,
+      { skipWalkway: true },
+    );
+    expect(straddling.issues).toContainEqual(
+      expect.objectContaining({ code: 'VERTICAL_BOUNDARY', severity: 'BLOCK' }),
+    );
   });
 
   it('keeps the raised step traversable in the existing 2D walkway and clearance checks', () => {

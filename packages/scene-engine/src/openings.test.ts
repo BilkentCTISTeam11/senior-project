@@ -69,6 +69,14 @@ describe('validateOpeningResize', () => {
     expect(validateOpeningResize({ ...base, width: Number.NaN })).toBe('RANGE');
   });
 
+  it('rejects a negative or non-finite offset (Copilot review: the API requires offset >= 0)', () => {
+    // offset: -1, width: 1 would otherwise pass — only the far end (offset + width) was checked.
+    expect(validateOpeningResize({ ...base, offset: -1, width: 1 })).toBe('RANGE');
+    expect(validateOpeningResize({ ...base, offset: Number.NaN })).toBe('RANGE');
+    expect(validateOpeningResize({ ...base, offset: Number.POSITIVE_INFINITY, width: 1 })).toBe('RANGE');
+    expect(validateOpeningResize({ ...base, offset: 0, width: 1.2 })).toBeNull();
+  });
+
   it("rejects a width that no longer fits the opening's own wall", () => {
     expect(validateOpeningResize({ ...base, offset: 3, width: 1.5 })).toBe('TOO_WIDE');
     // Touching the far end exactly is fine.

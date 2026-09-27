@@ -68,7 +68,13 @@ export function validateOpeningResize(params: {
   const { offset, width, height, sillHeight, wallLength, ceilingHeight, siblings } = params;
   const inRange = (v: number, min: number, max: number) =>
     Number.isFinite(v) && v >= min && v <= max;
-  if (!inRange(width, 0.3, 6) || !inRange(height, 0.3, 6) || !inRange(sillHeight, 0, 3)) {
+  if (
+    !Number.isFinite(offset) ||
+    offset < 0 ||
+    !inRange(width, 0.3, 6) ||
+    !inRange(height, 0.3, 6) ||
+    !inRange(sillHeight, 0, 3)
+  ) {
     return 'RANGE';
   }
   if (offset + width > wallLength + 1e-6) return 'TOO_WIDE';

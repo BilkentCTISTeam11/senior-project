@@ -118,9 +118,11 @@ export class ProductsService {
     return { items, page, pageSize, total: Number(countRows[0]?.count ?? 0), facets };
   }
 
+  /** Every caller renders these publicly (catalog, favorites, "other from vendor", vendor page), so
+   *  an id for a draft, deleted or unapproved-vendor product is silently dropped rather than shown. */
   async cardsByIds(ids: string[]): Promise<ProductCard[]> {
     const rows = await this.prisma.product.findMany({
-      where: { id: { in: ids } },
+      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
       include: {
         vendor: { select: { id: true, slug: true, companyName: true } },
         category: { select: { id: true, slug: true, name: true } },

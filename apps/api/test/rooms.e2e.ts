@@ -12,8 +12,10 @@ describe('rooms and designs', () => {
     t = await createTestApp();
     const u = await registerUser(t);
     token = u.accessToken;
+    // Excludes bundles (task 19): a bundle's own Product row carries the whole group's bounding
+    // footprint (e.g. a rug+sofa+table+chair layout), never placed as a single item itself.
     const s = await t.prisma.product.findFirstOrThrow({
-      where: { status: 'ACTIVE', anchorType: 'FLOOR', vendor: { status: 'APPROVED' } },
+      where: { status: 'ACTIVE', anchorType: 'FLOOR', isBundle: false, vendor: { status: 'APPROVED' } },
       orderBy: { width: 'desc' },
     });
     sofa = { id: s.id, width: s.width, depth: s.depth };
@@ -242,12 +244,23 @@ describe('rooms and designs', () => {
     expect(shiftedAgain.body.document.ceilingAreas).toEqual([{ ...ceilingAreas[0], x: 2.5, z: 1 }]);
     // Unchanged by the new polygon's shift, since it has no x/z of its own.
     expect(shiftedAgain.body.document.ceilingFrame).toEqual(ceilingFrame);
-    // Restore the unraised, flat-ceiling room for the existing design-placement test below.
+    // Restore the unraised, flat-ceiling room at its original origin-anchored polygon for the
+    // existing design-placement test below (it was left shifted to [30,40]..[34,43] above).
     await t
       .http()
       .patch(`/api/v1/rooms/${roomId}`)
       .set(bearer(token))
-      .send({ raisedAreas: [], ceilingAreas: [], ceilingFrame: null })
+      .send({
+        floorPolygon: [
+          [0, 0],
+          [4, 0],
+          [4, 3],
+          [0, 3],
+        ],
+        raisedAreas: [],
+        ceilingAreas: [],
+        ceilingFrame: null,
+      })
       .expect(200);
   });
 
