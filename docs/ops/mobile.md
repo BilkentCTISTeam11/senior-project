@@ -1,0 +1,53 @@
+# Mobile development
+
+## Asset derivatives after seeding
+
+Apply the API migrations, then run `pnpm --filter @keyif/worker mobile:backfill` after `pnpm seed` (or the API seed command). The command finds validated assets with no mobile URL, downloads each original GLB from the configured bucket, uploads its mobile derivative, and prints triangle, texture, and byte counts. It is safe to rerun; completed rows are skipped. It uses the root `.env` storage and database settings and accepts `MOBILE_MAX_TRIANGLES` (default 25000) and `MOBILE_MAX_TEXTURE_PX` (default 1024).
+
+The mobile app is an Expo SDK 57 workspace at `apps/mobile`. Install Node 22+ and pnpm 12.3.4. For iOS, install Xcode and CocoaPods. For Android, install Android Studio and set `JAVA_HOME` to its bundled JBR.
+
+From the repository root:
+
+```bash
+pnpm install
+pnpm --filter './packages/*' build
+pnpm --filter @keyif/mobile ios
+pnpm --filter @keyif/mobile android
+pnpm --filter @keyif/mobile web
+```
+
+Run one platform command at a time. The iOS and Android commands generate native projects locally; those folders are ignored. The app uses a development client.
+
+For a physical device, create `apps/mobile/.env.local` from `apps/mobile/.env.example`. Device `localhost` points to the device itself, so use the Mac's **Bonjour name in lowercase** (`scutil --get LocalHostName` → e.g. `ulass-macbook-pro.local`) instead of an IP: hotspot/Wi-Fi IPs change, and asset URLs are stored in the database when seeding. Use the same host in the root `.env` (`ASSET_PUBLIC_URL`, `WEB_PUBLIC_URL`, `CORS_ORIGINS` — also keep `http://localhost:8081` there for Expo web) and re-seed. Start the web server with `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<host>.local pnpm --filter @keyif/web dev --host` (Vite blocks unknown Host headers, and browsers lowercase the host). The phone and the Mac must be on the same network (a phone hotspot works when campus Wi-Fi isolates clients). Set `EXPO_PUBLIC_MAPTILER_KEY` when map support is added. Restart Metro with `--clear` after changing `.env.local`, and do not start Metro with `CI=1` (it disables file watching).
+
+Verify from the repository root with `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @keyif/mobile exec expo-doctor`, and Expo web and iOS exports. Build the shared packages first if their `dist` directories are missing.
+
+## Editor embed spike QA (M0-05)
+
+Keep the API, web, worker, and Metro development servers running. For Expo web, open `http://localhost:8081/auth/login`, sign in as `spike@keyif.local` with the local spike password (`spike12345` by default), and go to My Rooms. The development-only design list should include **Spike — typical** and **Spike — budget**. Open each design in the editor. The iframe should show the 3D room and the small FPS meter; after about five seconds the mobile host should show `editor-perf` with p50, p10, and average FPS, and its console should log `[perf]`. The editor receives its access token from the Expo host after its `ready` message; the iframe must not make a `/auth/refresh` request. Check the editor menu's exit action returns to My Rooms.
+
+On a real iOS or Android device, use the same account and open both designs from My Rooms. Confirm the room loads, the FPS badge updates after five seconds, and `[perf]` appears in Metro's console. Try the editor menu exit and Android hardware back. With unsaved changes, leaving should ask for confirmation. Record p50 and p10 for each design after at least 20 seconds for the spike comparison.
+
+The iframe URL comes from `EXPO_PUBLIC_WEB_URL` (`WEB_URL` in `src/config.ts`). Point it to this worktree's Vite server. On a physical device use a LAN IP, not `localhost`. If the iframe stays blank, request `http://localhost:5173/@vite/client` with an `Accept: */*` header: it should return JavaScript with HTTP 200. A 404 there means the running Vite process has stale dependency paths after a pnpm install; restart the web server, then reload Expo web. The temporary Playwright repro for this spike was removed because `apps/mobile` has no Playwright dependency or runnable mobile-owned config.
+
+Production web builds accept iframe parents only from the comma-separated `VITE_EMBED_PARENT_ORIGINS` build variable. The local Expo origins on port 8081 are added only in Vite development mode.
+
+## Android device builds
+
+- React Native 0.86 needs **JDK 17**: `JAVA_HOME` must point at a 17 JDK (JDK 25 fails in the CMake step of
+  `react-native-worklets`). SDKMAN: `sdk install java 17.0.20-tem`, then
+  `JAVA_HOME=~/.sdkman/candidates/java/17.0.20-tem ANDROID_HOME=~/Library/Android/sdk npx expo run:android --device <model>`
+  where `<model>` is the adb model name (e.g. `SM_S921B`, not the device's display name).
+- Enable Developer options (tap Build number 7×) → USB debugging, and allow the Mac when prompted.
+- The phone must be on the same Wi-Fi as the Mac (a phone hotspot works); Android resolves `<host>.local`.
+- Samsung Pass may offer to save the password after sign-in; the Maestro flows dismiss it with Cancel.
+
+## Scripted editor performance run (Android)
+
+Open a design with `maestro --device <serial> test -e SPIKE_DESIGN="Spike — sofa-2048" apps/mobile/e2e/maestro/editor-spike.yaml`,
+then drive the gestures and read the `[perf]` lines in the Metro terminal:
+
+```bash
+adb shell input swipe 800 700 250 760 2500   # orbit on empty space (repeat for ~15 s)
+adb shell input swipe 410 1520 700 1750 10000 # 10 s drag starting on an item (coordinates for 1080x2340)
+```

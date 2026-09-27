@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router';
 import { RequireAuth, RequireRole } from './auth/RequireAuth';
 import { EditorPage } from './editor/EditorPage';
+import { EmbedHost } from './embed/EmbedHost';
 import { MessagesPage } from './pages/messages/MessagesPage';
 import { NewMessagePage } from './pages/messages/NewMessagePage';
 import { ThreadPage } from './pages/messages/ThreadPage';
@@ -141,9 +142,11 @@ export const router = createBrowserRouter([
     // Full-screen editor (screen 10); needs an account (FR-ACC-08).
     path: '/editor/:designId',
     element: (
-      <RequireAuth feature="rooms">
-        <EditorPage />
-      </RequireAuth>
+      <EmbedHost>
+        <RequireAuth feature="rooms">
+          <EditorPage />
+        </RequireAuth>
+      </EmbedHost>
     ),
   },
   {

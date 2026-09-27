@@ -1,0 +1,116 @@
+import {
+  BUILT_ACTIONS,
+  createWebViewTrust,
+  editorUrl,
+  hostMessageScript,
+  injectedBootstrap,
+  isAllowedWebOrigin,
+  isValidDesignId,
+  mapWebPathToRoute,
+  originOf,
+  parseHostToWeb,
+  parseWebToHost,
+  webViewNavigation,
+} from '../editor/bridge';
+
+describe('mapWebPathToRoute', () => {
+  it('closes the editor for /rooms and anything unknown', () => {
+    expect(mapWebPathToRoute('/rooms')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/rooms/')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/admin')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/login?returnTo=/editor/x')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/p/')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/p/a/b')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/messages/new')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/messages/new?design=%3Cscript%3E')).toEqual({ kind: 'close' });
+  });
+
+  it('maps the editor exits to app routes', () => {
+    expect(mapWebPathToRoute('/plans')).toEqual({ kind: 'route', href: '/plans', action: 'plans' });
+    expect(mapWebPathToRoute('/p/ince-ahsap-sandalye')).toEqual({
+      kind: 'route', href: '/product/ince-ahsap-sandalye', action: 'product', param: 'ince-ahsap-sandalye',
+    });
+    expect(mapWebPathToRoute('/v/demir-mobilya')).toEqual({
+      kind: 'route', href: '/vendor/demir-mobilya', action: 'vendor', param: 'demir-mobilya',
+    });
+    expect(mapWebPathToRoute('/messages/new?design=0192a-bc')).toEqual({
+      kind: 'route', href: '/messages/new?design=0192a-bc', action: 'messageVendor', param: '0192a-bc',
+    });
+  });
+
+  it('has no built destinations yet (temporary: close + toast)', () => {
+    expect(BUILT_ACTIONS.size).toBe(0);
+  });
+});
+
+describe('message validation', () => {
+  it('parses valid page messages and rejects invalid ones', () => {
+    expect(parseWebToHost('{"type":"ready"}')).toEqual({ type: 'ready' });
+    expect(parseWebToHost({ type: 'nav', path: '/plans', state: { reason: 'quota' } }))
+      .toEqual({ type: 'nav', path: '/plans', state: { reason: 'quota' } });
+    expect(parseWebToHost({ type: 'editor/state', dirty: true, saving: false, version: 2 }))
+      .toEqual({ type: 'editor/state', dirty: true, saving: false, version: 2 });
+    expect(parseWebToHost({ type: 'perf', fps: { p50: 60, p10: 50, avg: 58 }, windowSec: 20, sample: 1 })).not.toBeNull();
+    expect(parseWebToHost('{')).toBeNull();
+    expect(parseWebToHost({ type: 'nav', path: 'https://evil.example' })).toBeNull();
+    expect(parseWebToHost({ type: 'auth/refresh' })).toBeNull();
+    expect(parseWebToHost({ type: 'unknown' })).toBeNull();
+    expect(parseWebToHost(null)).toBeNull();
+  });
+
+  it('parses host messages', () => {
+    expect(parseHostToWeb({ type: 'auth/token', accessToken: null })).toEqual({ type: 'auth/token', accessToken: null });
+    expect(parseHostToWeb({ type: 'error', message: 'auth/refresh rate limit exceeded' }))
+      .toEqual({ type: 'error', message: 'auth/refresh rate limit exceeded' });
+    expect(parseHostToWeb({ type: 'locale', lng: 'fr' })).toBeNull();
+  });
+});
+
+describe('helpers', () => {
+  it('builds URLs and scripts', () => {
+    expect(originOf('http://192.168.1.5:5173/editor/x?perf=1')).toBe('http://192.168.1.5:5173');
+    expect(originOf('HTTPS://Example.com')).toBe('https://example.com');
+    expect(originOf('keyif://x')).toBeNull();
+    expect(editorUrl('http://h:5173/', 'abc', { perf: true })).toBe('http://h:5173/editor/abc?perf=1');
+    expect(editorUrl('http://h:5173', 'abc', { perf: false, appWeb: true })).toBe('http://h:5173/editor/abc?perf=0&host=app-web');
+    expect(isValidDesignId('0192f0a1-7c3e-7000-8000-000000000000')).toBe(true);
+    expect(isValidDesignId('../x')).toBe(false);
+    expect(injectedBootstrap({ accessToken: 't"k', locale: 'en' }))
+      .toBe('window.__KEYIF_HOST__ = {"accessToken":"t\\"k","locale":"en"}; true;');
+    expect(hostMessageScript({ type: 'host/back' }))
+      .toBe('window.__keyifHostReceive && window.__keyifHostReceive({"type":"host/back"}); true;');
+  });
+
+  it('keeps the native bridge on the editor origin', () => {
+    const allowed = 'https://editor.example';
+    expect(isAllowedWebOrigin('https://editor.example/editor/1', allowed)).toBe(true);
+    expect(isAllowedWebOrigin('data:text/html,attacker', allowed)).toBe(false);
+    expect(isAllowedWebOrigin('blob:https://editor.example/id', allowed)).toBe(false);
+    expect(isAllowedWebOrigin('https://elsewhere.example/editor/1', allowed)).toBe(false);
+    expect(isAllowedWebOrigin(null, allowed)).toBe(false);
+
+    expect(webViewNavigation('https://editor.example/editor/1', true, allowed)).toBe('allow');
+    expect(webViewNavigation('data:text/html,attacker', true, allowed)).toBe('block');
+    expect(webViewNavigation('blob:https://editor.example/id', undefined, allowed)).toBe('block');
+    expect(webViewNavigation('about:blank', true, allowed)).toBe('block');
+    expect(webViewNavigation('data:text/html,child', false, allowed)).toBe('allow');
+    expect(webViewNavigation('blob:https://editor.example/id', false, allowed)).toBe('allow');
+    expect(webViewNavigation('https://elsewhere.example', true, allowed)).toBe('external');
+    expect(webViewNavigation('https://elsewhere.example', false, allowed)).toBe('block');
+    expect(webViewNavigation('keyif://malicious', true, allowed)).toBe('block');
+
+    const trust = createWebViewTrust(allowed);
+    expect(trust.canSend()).toBe(false);
+    trust.loaded('https://editor.example/editor/1');
+    expect(trust.canSend()).toBe(true);
+    expect(trust.navigation('data:text/html,attacker', true)).toBe('block');
+    expect(trust.canSend()).toBe(false);
+    expect(trust.acceptMessage('data:text/html,attacker')).toBe(false);
+    expect(trust.canSend()).toBe(false);
+    expect(trust.acceptMessage('https://editor.example/editor/1')).toBe(true);
+    expect(trust.canSend()).toBe(true);
+    trust.loaded('blob:https://editor.example/id');
+    expect(trust.canSend()).toBe(false);
+  });
+});

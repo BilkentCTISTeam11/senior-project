@@ -394,6 +394,7 @@ model Asset3D {
   rawObjectKey     String?           @map("raw_object_key")
   glbObjectKey     String?           @map("glb_object_key")
   glbUrl           String?           @map("glb_url")
+  mobileGlbUrl     String?           @map("mobile_glb_url")
   usdzUrl          String?           @map("usdz_url")
   thumbnailUrl     String?           @map("thumbnail_url")
   triangleCount    Int?              @map("triangle_count")

@@ -12,7 +12,7 @@
     "build": "pnpm -r build",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r exec vitest run --passWithNoTests --exclude 'e2e/**'",
+    "test": "pnpm -r --filter '!@keyif/mobile' exec vitest run --passWithNoTests --exclude 'e2e/**' && pnpm --filter @keyif/mobile test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",

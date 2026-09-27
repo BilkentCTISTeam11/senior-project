@@ -1,0 +1,52 @@
+# Opens the M0-05 spike design in the WebView editor (dev build only: the dev design list is __DEV__-only).
+# Needs `apps/api/prisma/dev/spike-scenes.ts` to have run. SPIKE_DESIGN picks "Spike — typical" or "Spike — budget".
+appId: com.keyif.app
+env:
+  EMAIL: spike@keyif.local
+  PASSWORD: spike12345
+  SPIKE_DESIGN: "Spike — budget"
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    when:
+      visible: "Cancel"
+    commands:
+      - tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Keyif"
+    timeout: 60000
+- tapOn: ".*Profile.*"
+- extendedWaitUntil:
+    visible: "Sign (in|out)"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign out"
+    commands:
+      - tapOn: "Sign out"
+- tapOn: "Sign in"
+- tapOn:
+    id: "login-email"
+- inputText: ${EMAIL}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- pressKey: Enter
+# Samsung Pass / password-manager save prompts cover the screen on some Android devices.
+- runFlow:
+    when:
+      visible: "Save sign-in info.*"
+    commands:
+      - tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Sign out"
+    timeout: 15000
+- tapOn: ".*My Rooms.*"
+- extendedWaitUntil:
+    visible: ".*${SPIKE_DESIGN}.*"
+    timeout: 20000
+- tapOn: ".*Open in editor: ${SPIKE_DESIGN}.*"
+- waitForAnimationToEnd:
+    timeout: 30000
+- takeScreenshot: editor-loaded

@@ -1,0 +1,5119 @@
+{
+  "components": {
+    "schemas": {
+      "ApiErrorDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "details": {
+            "description": "Additional validation or domain error data; shape depends on code.",
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "statusCode",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "AssetVersionResponse": {
+        "properties": {
+          "glbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "glbUrl",
+          "mobileGlbUrl"
+        ],
+        "type": "object"
+      },
+      "BatchAssetResponse": {
+        "properties": {
+          "glbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "enum": [
+              "TIER1_TEAM",
+              "TIER2_PARAMETRIC",
+              "TIER3_VENDOR_SCAN"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "tier",
+          "glbUrl",
+          "mobileGlbUrl"
+        ],
+        "type": "object"
+      },
+      "BatchVariantResponse": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "priceDelta": {
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "MATERIAL",
+              "COLOUR",
+              "FINISH"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "value",
+          "priceDelta",
+          "available"
+        ],
+        "type": "object"
+      },
+      "CategoryParentResponse": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CategoryResponse": {
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryResponse"
+            },
+            "type": "array"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "productCount": {
+            "type": "number"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "depth",
+          "productCount",
+          "children"
+        ],
+        "type": "object"
+      },
+      "CheckDesignDto": {
+        "properties": {
+          "scene": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "scene"
+        ],
+        "type": "object"
+      },
+      "ConsentResponse": {
+        "properties": {
+          "grantedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "withdrawnAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "grantedAt",
+          "withdrawnAt"
+        ],
+        "type": "object"
+      },
+      "CreateDesignDto": {
+        "properties": {
+          "name": {
+            "example": "İlk deneme",
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "roomId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateFromTemplateDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "templateKey": {
+            "example": "bedroom-small",
+            "type": "string"
+          }
+        },
+        "required": [
+          "templateKey"
+        ],
+        "type": "object"
+      },
+      "CreatePolygonRoomDto": {
+        "properties": {
+          "ceilingHeight": {
+            "description": "metres",
+            "example": 2.7,
+            "type": "number"
+          },
+          "floorPolygon": {
+            "example": [
+              [
+                0,
+                0
+              ],
+              [
+                4,
+                0
+              ],
+              [
+                4,
+                3
+              ],
+              [
+                0,
+                3
+              ]
+            ],
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "name": {
+            "example": "Yatak odam",
+            "type": "string"
+          },
+          "openings": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningInputDto"
+            },
+            "type": "array"
+          },
+          "originClass": {
+            "default": "C",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ],
+            "type": "string"
+          },
+          "raisedAreas": {
+            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "ceilingHeight",
+          "floorPolygon"
+        ],
+        "type": "object"
+      },
+      "CreateProductDto": {
+        "properties": {
+          "anchorType": {
+            "description": "Drives placement behaviour (FR-CAT-10)",
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "categoryId": {
+            "description": "Leaf category id",
+            "type": "string"
+          },
+          "colours": {
+            "example": [
+              "antrasit"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "depth": {
+            "description": "metres",
+            "example": 0.9,
+            "type": "number"
+          },
+          "description": {
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "externalUrl": {
+            "description": "Link to the vendor's own store page (FR-VND-05)",
+            "type": "string"
+          },
+          "fixtureType": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "CHANDELIER",
+              "PENDANT",
+              "SPOT",
+              "LED_STRIP",
+              "FLOOR_LAMP",
+              "TABLE_LAMP",
+              "SCONCE"
+            ],
+            "type": "string"
+          },
+          "height": {
+            "description": "metres",
+            "example": 0.85,
+            "type": "number"
+          },
+          "materials": {
+            "example": [
+              "kadife",
+              "ahşap"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "example": "Nordic üçlü kanepe",
+            "type": "string"
+          },
+          "price": {
+            "example": 18999.9,
+            "type": "number"
+          },
+          "styleTags": {
+            "example": [
+              "modern",
+              "iskandinav"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/VariantInputDto"
+            },
+            "type": "array"
+          },
+          "width": {
+            "description": "metres",
+            "example": 2.1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "categoryId",
+          "price",
+          "width",
+          "depth",
+          "height",
+          "anchorType"
+        ],
+        "type": "object"
+      },
+      "CreateRectRoomDto": {
+        "properties": {
+          "ceilingHeight": {
+            "description": "metres",
+            "example": 2.7,
+            "type": "number"
+          },
+          "depth": {
+            "description": "metres",
+            "example": 3.6,
+            "type": "number"
+          },
+          "name": {
+            "example": "Yatak odam",
+            "type": "string"
+          },
+          "openings": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningInputDto"
+            },
+            "type": "array"
+          },
+          "originClass": {
+            "default": "C",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ],
+            "type": "string"
+          },
+          "raisedAreas": {
+            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "width": {
+            "description": "metres",
+            "example": 4.2,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "ceilingHeight",
+          "width",
+          "depth"
+        ],
+        "type": "object"
+      },
+      "DecisionDto": {
+        "properties": {
+          "reason": {
+            "description": "Shown to the applicant (required when rejecting).",
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EntitlementPlanResponse": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "period"
+        ],
+        "type": "object"
+      },
+      "FavoriteAddedResponse": {
+        "properties": {
+          "favorited": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "favorited"
+        ],
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "enum": [
+              "ok"
+            ],
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "time"
+        ],
+        "type": "object"
+      },
+      "LoginDto": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "type": "object"
+      },
+      "MapLocationResponse": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "district": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/MapVendorResponse"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "address",
+          "city",
+          "district",
+          "latitude",
+          "longitude",
+          "vendor"
+        ],
+        "type": "object"
+      },
+      "MapVendorResponse": {
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "productCount": {
+            "type": "number"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "companyName",
+          "productCount"
+        ],
+        "type": "object"
+      },
+      "MeResponseDto": {
+        "properties": {
+          "consents": {
+            "items": {
+              "$ref": "#/components/schemas/ConsentResponse"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "emailVerified": {
+            "type": "boolean"
+          },
+          "entitlements": {
+            "$ref": "#/components/schemas/UserEntitlementsResponse"
+          },
+          "id": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "onboardingSeen": {
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "END_USER",
+              "VENDOR_USER",
+              "ADMIN"
+            ],
+            "type": "string"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeVendorResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "role",
+          "emailVerified",
+          "onboardingSeen",
+          "locale",
+          "createdAt",
+          "vendor",
+          "entitlements",
+          "consents"
+        ],
+        "type": "object"
+      },
+      "MeVendorResponse": {
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "companyName",
+          "slug"
+        ],
+        "type": "object"
+      },
+      "OnboardingDto": {
+        "properties": {
+          "seen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seen"
+        ],
+        "type": "object"
+      },
+      "OpenThreadDto": {
+        "properties": {
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "designId": {
+            "description": "Attach a saved design snapshot (FR-MSG-04)",
+            "type": "string"
+          },
+          "productId": {
+            "description": "Product the question is about (FR-MSG-01)",
+            "type": "string"
+          },
+          "vendorId": {
+            "description": "Vendor, when not about one product (e.g. from a design cost summary)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "type": "object"
+      },
+      "OpeningInputDto": {
+        "properties": {
+          "height": {
+            "description": "metres",
+            "type": "number"
+          },
+          "offset": {
+            "description": "distance from the wall start, metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "default": 0,
+            "type": "number"
+          },
+          "swing": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "DOOR",
+              "WINDOW",
+              "OPENING"
+            ],
+            "type": "string"
+          },
+          "wallIndex": {
+            "type": "number"
+          },
+          "width": {
+            "description": "metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "wallIndex",
+          "type",
+          "width",
+          "height",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "ParametricDto": {
+        "properties": {
+          "usePhoto": {
+            "default": true,
+            "description": "Texture the front face with the first product photo",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "PlanResponse": {
+        "properties": {
+          "aiAllowance": {
+            "type": "number"
+          },
+          "aiEnabled": {
+            "type": "boolean"
+          },
+          "audience": {
+            "enum": [
+              "VENDOR",
+              "END_USER"
+            ],
+            "type": "string"
+          },
+          "captureEnabled": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "designQuota": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "listingQuota": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "period": {
+            "enum": [
+              "NONE",
+              "MONTHLY",
+              "ANNUAL"
+            ],
+            "type": "string"
+          },
+          "placementQuota": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "price": {
+            "type": "number"
+          },
+          "roomQuota": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "variantsEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "audience",
+          "code",
+          "name",
+          "period",
+          "price",
+          "currency",
+          "listingQuota",
+          "roomQuota",
+          "designQuota",
+          "placementQuota",
+          "captureEnabled",
+          "aiEnabled",
+          "aiAllowance",
+          "variantsEnabled",
+          "isDefault",
+          "sortOrder",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ProductBatchResponse": {
+        "properties": {
+          "anchorType": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "asset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchAssetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assetVersions": {
+            "items": {
+              "$ref": "#/components/schemas/AssetVersionResponse"
+            },
+            "type": "array"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "categorySlug": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "fixtureType": {
+            "enum": [
+              "NONE",
+              "CHANDELIER",
+              "PENDANT",
+              "SPOT",
+              "LED_STRIP",
+              "FLOOR_LAMP",
+              "TABLE_LAMP",
+              "SCONCE"
+            ],
+            "type": "string"
+          },
+          "height": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/BatchVariantResponse"
+            },
+            "type": "array"
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/ProductVendorResponse"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "price",
+          "currency",
+          "width",
+          "depth",
+          "height",
+          "anchorType",
+          "fixtureType",
+          "categorySlug",
+          "thumbnailUrl",
+          "available",
+          "vendor",
+          "variants",
+          "asset",
+          "assetVersions"
+        ],
+        "type": "object"
+      },
+      "ProductCardResponse": {
+        "properties": {
+          "anchorType": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "averageScore": {
+            "type": "number"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ProductCategoryResponse"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "has3d": {
+            "type": "boolean"
+          },
+          "height": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ProductImageResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "reviewCount": {
+            "type": "number"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/ProductVendorResponse"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "price",
+          "currency",
+          "width",
+          "depth",
+          "height",
+          "anchorType",
+          "thumbnailUrl",
+          "images",
+          "has3d",
+          "averageScore",
+          "reviewCount",
+          "vendor",
+          "category"
+        ],
+        "type": "object"
+      },
+      "ProductCategoryResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ProductDetailAssetResponse": {
+        "properties": {
+          "glbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "enum": [
+              "TIER1_TEAM",
+              "TIER2_PARAMETRIC",
+              "TIER3_VENDOR_SCAN"
+            ],
+            "type": "string"
+          },
+          "triangleCount": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "usdzUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "tier",
+          "glbUrl",
+          "mobileGlbUrl",
+          "usdzUrl",
+          "thumbnailUrl",
+          "triangleCount"
+        ],
+        "type": "object"
+      },
+      "ProductDetailCategoryResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CategoryParentResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "parent"
+        ],
+        "type": "object"
+      },
+      "ProductDetailImageResponse": {
+        "properties": {
+          "height": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "width": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "ProductDetailResponse": {
+        "properties": {
+          "anchorType": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "asset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductDetailAssetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "averageScore": {
+            "type": "number"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ProductDetailCategoryResponse"
+          },
+          "colours": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string"
+          },
+          "externalUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fixtureType": {
+            "enum": [
+              "NONE",
+              "CHANDELIER",
+              "PENDANT",
+              "SPOT",
+              "LED_STRIP",
+              "FLOOR_LAMP",
+              "TABLE_LAMP",
+              "SCONCE"
+            ],
+            "type": "string"
+          },
+          "height": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ProductDetailImageResponse"
+            },
+            "type": "array"
+          },
+          "materials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "otherFromVendor": {
+            "items": {
+              "$ref": "#/components/schemas/ProductCardResponse"
+            },
+            "type": "array"
+          },
+          "price": {
+            "type": "number"
+          },
+          "reviewCount": {
+            "type": "number"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "styleTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/ProductDetailVariantResponse"
+            },
+            "type": "array"
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/ProductDetailVendorResponse"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "price",
+          "currency",
+          "width",
+          "depth",
+          "height",
+          "anchorType",
+          "fixtureType",
+          "materials",
+          "colours",
+          "styleTags",
+          "externalUrl",
+          "averageScore",
+          "reviewCount",
+          "images",
+          "variants",
+          "asset",
+          "vendor",
+          "category",
+          "otherFromVendor"
+        ],
+        "type": "object"
+      },
+      "ProductDetailVariantResponse": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "priceDelta": {
+            "type": "number"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "MATERIAL",
+              "COLOUR",
+              "FINISH"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "value",
+          "priceDelta",
+          "available",
+          "productId",
+          "sortOrder"
+        ],
+        "type": "object"
+      },
+      "ProductDetailVendorResponse": {
+        "properties": {
+          "averageRating": {
+            "type": "number"
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/VendorLocationResponse"
+            },
+            "type": "array"
+          },
+          "ratingCount": {
+            "type": "number"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "websiteUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "companyName",
+          "description",
+          "websiteUrl",
+          "averageRating",
+          "ratingCount",
+          "locations"
+        ],
+        "type": "object"
+      },
+      "ProductFacetsResponse": {
+        "properties": {
+          "cities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "colours": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "materials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "styles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "colours",
+          "materials",
+          "styles",
+          "cities"
+        ],
+        "type": "object"
+      },
+      "ProductImageResponse": {
+        "properties": {
+          "height": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "width": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "ProductPageResponse": {
+        "properties": {
+          "facets": {
+            "$ref": "#/components/schemas/ProductFacetsResponse"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProductCardResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total",
+          "facets"
+        ],
+        "type": "object"
+      },
+      "ProductVendorResponse": {
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "companyName"
+        ],
+        "type": "object"
+      },
+      "PublicVendorLocationResponse": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "district": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "address",
+          "city",
+          "district",
+          "latitude",
+          "longitude",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "QuotaLineResponse": {
+        "properties": {
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "used": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "used",
+          "limit"
+        ],
+        "type": "object"
+      },
+      "RefreshDto": {
+        "properties": {
+          "refreshToken": {
+            "description": "Refresh token; may also be sent as the httpOnly cookie.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RegisterUserDto": {
+        "properties": {
+          "email": {
+            "example": "ayse@example.com",
+            "type": "string"
+          },
+          "marketingConsent": {
+            "default": false,
+            "type": "boolean"
+          },
+          "name": {
+            "example": "Ayşe Yılmaz",
+            "type": "string"
+          },
+          "password": {
+            "example": "correct horse battery",
+            "minLength": 8,
+            "type": "string"
+          },
+          "privacyConsent": {
+            "description": "KVKK privacy notice accepted (NFR-LEG-01). Must be true.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "password",
+          "privacyConsent"
+        ],
+        "type": "object"
+      },
+      "RegisterVendorDto": {
+        "properties": {
+          "companyName": {
+            "example": "Örnek Mobilya A.Ş.",
+            "type": "string"
+          },
+          "contactPhone": {
+            "example": "+90 216 000 00 00",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "email": {
+            "example": "info@ornekmobilya.com",
+            "type": "string"
+          },
+          "location": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreLocationInputDto"
+              }
+            ],
+            "description": "At least one store location (FR-ACC-02)."
+          },
+          "name": {
+            "description": "Contact person",
+            "example": "Mehmet Kaya",
+            "type": "string"
+          },
+          "password": {
+            "minLength": 8,
+            "type": "string"
+          },
+          "privacyConsent": {
+            "description": "KVKK privacy notice accepted. Must be true.",
+            "type": "boolean"
+          },
+          "taxId": {
+            "description": "Vergi / ticaret sicil numarası",
+            "example": "1234567890",
+            "type": "string"
+          },
+          "websiteUrl": {
+            "example": "https://www.ornekmobilya.com",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "password",
+          "companyName",
+          "taxId",
+          "location",
+          "privacyConsent"
+        ],
+        "type": "object"
+      },
+      "RejectDto": {
+        "properties": {
+          "reason": {
+            "description": "Shown to the applicant.",
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RenameDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ReorderImagesDto": {
+        "properties": {
+          "imageIds": {
+            "description": "Image ids in display order",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "imageIds"
+        ],
+        "type": "object"
+      },
+      "ReplyDto": {
+        "properties": {
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "designId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "type": "object"
+      },
+      "ReverseGeocodeResponse": {
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "district": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "city",
+          "district"
+        ],
+        "type": "object"
+      },
+      "SaveDesignDto": {
+        "properties": {
+          "autosave": {
+            "description": "Idle autosave (FR-DSN-11)",
+            "type": "boolean"
+          },
+          "baseVersion": {
+            "description": "Version the client loaded; mismatch → 409",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scene": {
+            "description": "SceneDocument v1 (packages/scene-schema)",
+            "type": "object"
+          }
+        },
+        "required": [
+          "scene",
+          "baseVersion"
+        ],
+        "type": "object"
+      },
+      "SessionResponse": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "END_USER",
+              "VENDOR_USER",
+              "ADMIN"
+            ],
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          },
+          "vendorStatus": {
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "SUSPENDED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role"
+        ],
+        "type": "object"
+      },
+      "StoreLocationInputDto": {
+        "properties": {
+          "address": {
+            "example": "Caferağa Mah. Moda Cad. No:12",
+            "type": "string"
+          },
+          "city": {
+            "example": "İstanbul",
+            "type": "string"
+          },
+          "district": {
+            "example": "Kadıköy",
+            "type": "string"
+          },
+          "latitude": {
+            "description": "Optional; geocoded server-side when omitted.",
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "name": {
+            "example": "Kadıköy Mağaza",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "city"
+        ],
+        "type": "object"
+      },
+      "SwitchPlanDto": {
+        "properties": {
+          "planCode": {
+            "example": "user_premium_monthly",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planCode"
+        ],
+        "type": "object"
+      },
+      "SwitchVendorPlanDto": {
+        "properties": {
+          "planCode": {
+            "example": "vendor_pro_monthly",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planCode"
+        ],
+        "type": "object"
+      },
+      "TokenPairResponse": {
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number"
+          },
+          "refreshToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresIn"
+        ],
+        "type": "object"
+      },
+      "UpdateProductDto": {
+        "properties": {
+          "anchorType": {
+            "description": "Drives placement behaviour (FR-CAT-10)",
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "categoryId": {
+            "description": "Leaf category id",
+            "type": "string"
+          },
+          "colours": {
+            "example": [
+              "antrasit"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "depth": {
+            "description": "metres",
+            "example": 0.9,
+            "type": "number"
+          },
+          "description": {
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "externalUrl": {
+            "description": "Link to the vendor's own store page (FR-VND-05)",
+            "type": "string"
+          },
+          "fixtureType": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "CHANDELIER",
+              "PENDANT",
+              "SPOT",
+              "LED_STRIP",
+              "FLOOR_LAMP",
+              "TABLE_LAMP",
+              "SCONCE"
+            ],
+            "type": "string"
+          },
+          "height": {
+            "description": "metres",
+            "example": 0.85,
+            "type": "number"
+          },
+          "materials": {
+            "example": [
+              "kadife",
+              "ahşap"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "example": "Nordic üçlü kanepe",
+            "type": "string"
+          },
+          "price": {
+            "example": 18999.9,
+            "type": "number"
+          },
+          "styleTags": {
+            "example": [
+              "modern",
+              "iskandinav"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/VariantInputDto"
+            },
+            "type": "array"
+          },
+          "width": {
+            "description": "metres",
+            "example": 2.1,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateRoomDto": {
+        "properties": {
+          "ceilingHeight": {
+            "description": "metres",
+            "type": "number"
+          },
+          "floorPolygon": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "openings": {
+            "description": "Replaces the opening set",
+            "items": {
+              "$ref": "#/components/schemas/OpeningInputDto"
+            },
+            "type": "array"
+          },
+          "raisedAreas": {
+            "description": "Replaces the raised floor rectangle (empty array removes it)",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateStoreLocationDto": {
+        "properties": {
+          "address": {
+            "example": "Caferağa Mah. Moda Cad. No:12",
+            "type": "string"
+          },
+          "city": {
+            "example": "İstanbul",
+            "type": "string"
+          },
+          "district": {
+            "example": "Kadıköy",
+            "type": "string"
+          },
+          "latitude": {
+            "description": "Optional; geocoded server-side when omitted.",
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "name": {
+            "example": "Kadıköy Mağaza",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UserEntitlementsResponse": {
+        "properties": {
+          "aiAllowanceRemaining": {
+            "type": "number"
+          },
+          "aiEnabled": {
+            "type": "boolean"
+          },
+          "captureEnabled": {
+            "type": "boolean"
+          },
+          "designs": {
+            "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "placementsPerDesign": {
+            "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/EntitlementPlanResponse"
+          },
+          "rooms": {
+            "$ref": "#/components/schemas/QuotaLineResponse"
+          },
+          "variantsEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan",
+          "rooms",
+          "designs",
+          "placementsPerDesign",
+          "captureEnabled",
+          "aiEnabled",
+          "aiAllowanceRemaining",
+          "variantsEnabled"
+        ],
+        "type": "object"
+      },
+      "VariantInputDto": {
+        "properties": {
+          "available": {
+            "default": true,
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Omit to create; include to update an existing variant",
+            "type": "string"
+          },
+          "name": {
+            "example": "Antrasit kadife",
+            "type": "string"
+          },
+          "priceDelta": {
+            "default": 0,
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "MATERIAL",
+              "COLOUR",
+              "FINISH"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "Hex colour (#rrggbb) or texture library key",
+            "example": "#3a3a3a",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "value"
+        ],
+        "type": "object"
+      },
+      "VendorLocationResponse": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "district": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "address",
+          "city",
+          "district",
+          "latitude",
+          "longitude"
+        ],
+        "type": "object"
+      },
+      "VendorProfileResponse": {
+        "properties": {
+          "averageRating": {
+            "type": "number"
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "contactEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/PublicVendorLocationResponse"
+            },
+            "type": "array"
+          },
+          "productCount": {
+            "type": "number"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductCardResponse"
+            },
+            "type": "array"
+          },
+          "ratingCount": {
+            "type": "number"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "websiteUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "companyName",
+          "description",
+          "websiteUrl",
+          "contactEmail",
+          "averageRating",
+          "ratingCount",
+          "productCount",
+          "locations",
+          "products"
+        ],
+        "type": "object"
+      },
+      "VerifyEmailDto": {
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "contact": {},
+    "description": "Multi-Vendor 3D Room Design and Furniture Commerce Platform — shared, versioned API contract (NFR-MNT-07).",
+    "title": "Keyif API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/admin/vendors": {
+      "get": {
+        "operationId": "AdminVendorsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "SUSPENDED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List vendor applications/accounts by status",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}": {
+      "get": {
+        "operationId": "AdminVendorsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Vendor application detail",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/approve": {
+      "post": {
+        "operationId": "AdminVendorsController_approve_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve a pending vendor application; applicant is notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/reject": {
+      "post": {
+        "operationId": "AdminVendorsController_reject_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject a pending vendor application with a reason; applicant is notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/suspend": {
+      "post": {
+        "operationId": "AdminVendorsController_suspend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Suspend an approved vendor (listings hidden, portal read-only)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "AuthController_login_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Sign in (FR-ACC-03)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "AuthController_logout_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Revoke the current session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "operationId": "AuthController_refresh_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Rotate the refresh token and get a new access token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "AuthController_register_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterUserDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Account created and active; tokens returned"
+          },
+          "409": {
+            "description": "E-mail already registered"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Register as an End User (FR-ACC-01)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/register-vendor": {
+      "post": {
+        "operationId": "AuthController_registerVendor_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterVendorDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Apply for a Vendor account (FR-ACC-02) — stays pending until admin approval",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/resend-verification": {
+      "post": {
+        "operationId": "AuthController_resend_v1",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send the verification e-mail again",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "operationId": "AuthController_session_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Principal embedded in the current access token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/verify-email": {
+      "post": {
+        "operationId": "AuthController_verifyEmail_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Confirm the e-mail address from the link sent at registration",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/categories": {
+      "get": {
+        "operationId": "CategoriesController_tree_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CategoryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Category tree with active product counts",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/designs": {
+      "get": {
+        "operationId": "DesignsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "roomId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My designs, optionally for one room (FR-DSN-12)",
+        "tags": [
+          "designs"
+        ]
+      },
+      "post": {
+        "operationId": "DesignsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDesignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start an empty design in a room (quota enforced)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}": {
+      "delete": {
+        "operationId": "DesignsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete (soft)",
+        "tags": [
+          "designs"
+        ]
+      },
+      "get": {
+        "operationId": "DesignsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Design with scene, server validation and cost summary (FR-DSN-15/16)",
+        "tags": [
+          "designs"
+        ]
+      },
+      "patch": {
+        "operationId": "DesignsController_rename_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename",
+        "tags": [
+          "designs"
+        ]
+      },
+      "put": {
+        "operationId": "DesignsController_save_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDesignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save the scene: validates with FR-DSN-26, bumps the version, returns cost (FR-DSN-11)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/check": {
+      "post": {
+        "operationId": "DesignsController_check_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckDesignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Validate + price a scene without saving",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/duplicate": {
+      "post": {
+        "operationId": "DesignsController_duplicate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Duplicate (quota enforced)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/favorites": {
+      "get": {
+        "operationId": "FavoritesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductCardResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My favorited products, most recently saved first",
+        "tags": [
+          "favorites"
+        ]
+      }
+    },
+    "/api/v1/favorites/ids": {
+      "get": {
+        "operationId": "FavoritesController_ids_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Just the favorited product ids, to mark hearts across the catalog",
+        "tags": [
+          "favorites"
+        ]
+      }
+    },
+    "/api/v1/favorites/{productId}": {
+      "delete": {
+        "operationId": "FavoritesController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a product from favorites (idempotent)",
+        "tags": [
+          "favorites"
+        ]
+      },
+      "post": {
+        "operationId": "FavoritesController_add_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteAddedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save a product to favorites (idempotent)",
+        "tags": [
+          "favorites"
+        ]
+      }
+    },
+    "/api/v1/geo/reverse": {
+      "get": {
+        "operationId": "GeoController_reverse_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lat",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lng",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReverseGeocodeResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Resolve browser coordinates to a city/district (FR-MAP-04)",
+        "tags": [
+          "geo"
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "HealthController_live_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Liveness probe",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/v1/health/ready": {
+      "get": {
+        "operationId": "HealthController_ready_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Readiness probe (database reachable)",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/v1/inquiries": {
+      "get": {
+        "operationId": "InquiriesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My inquiry threads with unread counts",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "post": {
+        "operationId": "InquiriesController_open_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenThreadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open a thread about a product (or vendor), optionally attaching a design",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/inquiries/unread-count": {
+      "get": {
+        "operationId": "InquiriesController_unread_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unread messages addressed to me (badge)",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/inquiries/{id}": {
+      "get": {
+        "operationId": "InquiriesController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Thread with messages (both parties)",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/inquiries/{id}/messages": {
+      "post": {
+        "operationId": "InquiriesController_reply_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reply (both parties)",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/inquiries/{id}/read": {
+      "post": {
+        "operationId": "InquiriesController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark the other party’s messages as read",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/map/locations": {
+      "get": {
+        "operationId": "VendorsPublicController_locations_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "city",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Category slug; vendors with ≥1 active product beneath it",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Vendor slug (FR-MAP-03)",
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MapLocationResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Store locations of approved vendors as markers (FR-MAP-01), optional city/category filters (FR-MAP-02)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/plans": {
+      "get": {
+        "operationId": "PlansController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "audience",
+            "required": false,
+            "schema": {
+              "enum": [
+                "VENDOR",
+                "END_USER"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlanResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "List plan definitions for an audience",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/v1/products": {
+      "get": {
+        "operationId": "ProductsController_list_v1",
+        "parameters": [
+          {
+            "description": "Full-text query (Turkish-tolerant)",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "example": "kirmizi koltuk",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Category slug; includes descendants",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "priceMin",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "priceMax",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Comma-separated or repeated",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "material",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "style",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Vendor slug",
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "City of at least one store location",
+            "in": "query",
+            "name": "city",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only products with a validated 3D asset",
+            "in": "query",
+            "name": "has3d",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "relevance",
+              "enum": [
+                "relevance",
+                "price_asc",
+                "price_desc",
+                "newest"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 60,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPageResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Paginated product listing with search, filters and sort (FR-CAT-02/04/05/06)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/products/batch": {
+      "get": {
+        "operationId": "ProductsController_batch_v1",
+        "parameters": [
+          {
+            "description": "Comma-separated product ids (max 100)",
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductBatchResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Editor lookup: dimensions, price, variants and current 3D asset for a set of product ids",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/products/{slug}": {
+      "get": {
+        "operationId": "ProductsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Product detail (FR-CAT-03)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/rooms": {
+      "get": {
+        "operationId": "RoomsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My rooms (FR-ROOM-06)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/from-template": {
+      "post": {
+        "operationId": "RoomsController_createFromTemplate_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFromTemplateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Copy a template into my rooms (FR-ROOM-05)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/polygon": {
+      "post": {
+        "operationId": "RoomsController_createPolygon_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePolygonRoomDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a room from a freeform floor polygon (FR-ROOM-02); rejects open/self-intersecting shapes",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/rect": {
+      "post": {
+        "operationId": "RoomsController_createRect_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRectRoomDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a rectangular room from width × depth × ceiling (FR-ROOM-01); quota enforced",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/templates": {
+      "get": {
+        "operationId": "RoomsController_templates_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Ready-made room templates, openable on every capability class (FR-ROOM-05)",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{id}": {
+      "delete": {
+        "operationId": "RoomsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a room and its designs (soft)",
+        "tags": [
+          "rooms"
+        ]
+      },
+      "get": {
+        "operationId": "RoomsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Room with its client-independent document (FR-ROOM-07)",
+        "tags": [
+          "rooms"
+        ]
+      },
+      "patch": {
+        "operationId": "RoomsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoomDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename / edit geometry or openings",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/users/me": {
+      "get": {
+        "operationId": "UsersController_me_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponseDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Current account with plan, quota and consent status",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/onboarding": {
+      "patch": {
+        "operationId": "UsersController_onboarding_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Persist the first-run onboarding flag (FR-ACC-10)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/plan": {
+      "post": {
+        "operationId": "UsersController_switchPlan_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchPlanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEntitlementsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Switch end-user plan — changes entitlements directly, no payment (FR-SUB-13, CON-02)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries": {
+      "get": {
+        "operationId": "VendorInquiriesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Threads addressed to my store, newest first",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/locations": {
+      "get": {
+        "operationId": "VendorLocationsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List own store locations",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorLocationsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreLocationInputDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a store location (geocoded server-side when coordinates are omitted)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/locations/{id}": {
+      "delete": {
+        "operationId": "VendorLocationsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a store location (a vendor keeps at least one)",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "get": {
+        "operationId": "VendorLocationsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Store location detail (404 for another tenant's location)",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "patch": {
+        "operationId": "VendorLocationsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStoreLocationDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update a store location",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/me": {
+      "get": {
+        "operationId": "VendorMeController_me_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own vendor profile with status, plan and listing quota",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/me/plan": {
+      "post": {
+        "operationId": "VendorMeController_switchPlan_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchVendorPlanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products": {
+      "get": {
+        "operationId": "VendorProductsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "DRAFT",
+                "ACTIVE",
+                "INACTIVE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own listings with status, counts and quota",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorProductsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a listing (stays DRAFT until activated; FR-VND-01)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}": {
+      "delete": {
+        "operationId": "VendorProductsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Soft-delete; existing designs keep rendering (FR-VND-02)",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "get": {
+        "operationId": "VendorProductsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own listing detail for editing",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "patch": {
+        "operationId": "VendorProductsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a listing; variants array (when present) replaces the set, matched by id",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/activate": {
+      "post": {
+        "operationId": "VendorProductsController_activate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/deactivate": {
+      "post": {
+        "operationId": "VendorProductsController_deactivate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hide the listing from the public catalog (FR-VND-02)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/images": {
+      "post": {
+        "operationId": "VendorProductsController_uploadImage_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload a product photograph (JPEG/PNG/WebP, ≤ 8 MB); re-encoded to JPEG ≤ 1600px (NFR-SEC-04)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/images/order": {
+      "put": {
+        "operationId": "VendorProductsController_reorderImages_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderImagesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reorder photographs (FR-AST-11)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/images/{imageId}": {
+      "delete": {
+        "operationId": "VendorProductsController_deleteImage_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "imageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a photograph",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/assets": {
+      "get": {
+        "operationId": "VendorAssetsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "All asset versions of a listing, newest first, with processing status",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/assets/parametric": {
+      "post": {
+        "operationId": "VendorAssetsController_parametric_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParametricDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Generate a Tier 2 parametric placeholder from the listing dimensions (FR-AST-03)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/assets/upload": {
+      "post": {
+        "operationId": "VendorAssetsController_upload_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload a GLB / glTF / OBJ / FBX scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/assets/{assetId}": {
+      "get": {
+        "operationId": "VendorAssetsController_one_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Poll one asset (status, rejection reason, measured bounds)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/make-current": {
+      "post": {
+        "operationId": "VendorAssetsController_makeCurrent_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Use an older validated version as the current model (FR-AST-07)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendors/{slug}": {
+      "get": {
+        "operationId": "VendorsPublicController_profile_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorProfileResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Vendor profile with locations and listings",
+        "tags": [
+          "catalog"
+        ]
+      }
+    }
+  },
+  "servers": [],
+  "tags": []
+}
