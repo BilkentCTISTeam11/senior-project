@@ -431,6 +431,16 @@
     "now": "şimdi"
   },
   "mobile": {
+    "shareProduct": "Ürünü paylaş",
+    "productUnavailable": "Bu ürün artık mevcut değil.",
+    "vendorUnavailable": "Bu satıcı mevcut değil.",
+    "vendor": "Satıcı",
+    "locations": "Konumlar",
+    "styles": "Stil",
+    "viewVendor": "Satıcıyı görüntüle",
+    "visitVendorStore": "Satıcının mağazasına git",
+    "favoritesHint": "Buraya kaydetmek için ürünün üzerindeki kalbe dokunun.",
+    "mapChip": "Harita",
     "productPhoto": "{{name}}: {{count}} fotoğraftan {{index}}.",
     "productComing": "Ürün ayrıntıları yakında gelecek.",
     "searchComing": "Arama sonuçları yakında gelecek.",

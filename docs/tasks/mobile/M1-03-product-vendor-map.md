@@ -1,6 +1,6 @@
 # M1-03 — Product detail + media viewer, vendor profile, map, favorites list
 
-Status: open
+Status: done (M1-03 commit)
 
 Branch `feature/mobile` (M0 merged to main in PR #5; M1-01/02 already on this branch). SRS: FR-CAT-03/08/13,
 FR-VND-05, FR-MAP-01/03, FR-MOB-03/12, FR-FAV-03, NFR-USE-07/08, NFR-LEG-05. Wireframes (Figma

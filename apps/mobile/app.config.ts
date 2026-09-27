@@ -17,6 +17,8 @@ const config: ExpoConfig = {
     'expo-image',
     'expo-localization',
     'expo-secure-store',
+    'expo-web-browser',
+    '@maplibre/maplibre-react-native',
     [
       'expo-build-properties',
       {

@@ -431,6 +431,16 @@
     "now": "now"
   },
   "mobile": {
+    "shareProduct": "Share product",
+    "productUnavailable": "This product is not available.",
+    "vendorUnavailable": "This vendor is not available.",
+    "vendor": "Vendor",
+    "locations": "Locations",
+    "styles": "Style",
+    "viewVendor": "View vendor",
+    "visitVendorStore": "Visit vendor's store",
+    "favoritesHint": "Tap the heart on a product to save it here.",
+    "mapChip": "Map",
     "productPhoto": "Photo {{index}} of {{count}}: {{name}}",
     "productComing": "Full product details are coming soon.",
     "searchComing": "Search results are coming soon.",

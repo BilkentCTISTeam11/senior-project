@@ -29,6 +29,7 @@ appId: com.keyif.app
 - tapOn:
     id: "product-card-ince-ahsap-sandalye"
 - extendedWaitUntil:
-    visible: "(Full product details are coming soon.|Ürün ayrıntıları yakında gelecek.)"
+    visible:
+      id: "product-detail"
     timeout: 15000
 - back

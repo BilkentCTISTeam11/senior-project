@@ -1,0 +1,41 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { Image } from 'expo-image';
+import { StatusBar } from 'expo-status-bar';
+import { X } from 'lucide-react-native';
+import { useRef, useState } from 'react';
+import { FlatList, Pressable, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { useTranslation } from 'react-i18next';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { formatPrice } from '../../../catalog/catalog';
+import { variantPrice } from '../../../catalog/detail';
+import { useProduct } from '../../../catalog/queries';
+import { spacing, typography } from '../../../theme';
+
+function ZoomPhoto({ uri, width, height }: { uri: string; width: number; height: number }) {
+  const scale = useSharedValue(1);
+  const start = useSharedValue(1);
+  const pinch = Gesture.Pinch().onStart(() => { start.value = scale.value; }).onUpdate((event) => { scale.value = Math.min(4, Math.max(1, start.value * event.scale)); }).onEnd(() => { if (scale.value < 1.05) scale.value = 1; });
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  return <GestureDetector gesture={pinch}><Animated.View style={[{ width, height, justifyContent: 'center' }, style]}><Image source={{ uri }} contentFit="contain" style={{ width, height }} /></Animated.View></GestureDetector>;
+}
+
+export default function MediaViewer() {
+  const { slug, index, variant } = useLocalSearchParams<{ slug?: string; index?: string; variant?: string }>();
+  const { t, i18n } = useTranslation();
+  const product = useProduct(slug);
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const initial = Math.max(0, Number(index) || 0);
+  const [current, setCurrent] = useState(initial);
+  const list = useRef<FlatList>(null);
+  const onPage = (event: NativeSyntheticEvent<NativeScrollEvent>) => setCurrent(Math.round(event.nativeEvent.contentOffset.x / width));
+  const p = product.data;
+  return <View testID="media-viewer" style={{ flex: 1, backgroundColor: '#101010' }}>
+    <StatusBar style="light" />
+    <View style={{ position: 'absolute', zIndex: 2, top: insets.top + spacing[2], left: spacing[3] }}><Pressable testID="close-media" accessibilityRole="button" accessibilityLabel={t('common.close')} onPress={() => router.dismissTo({ pathname: '/product/[slug]', params: { slug: slug ?? '' } })} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><X size={26} color="#fff" /></Pressable></View>
+    {p && <FlatList ref={list} data={p.images} horizontal pagingEnabled showsHorizontalScrollIndicator={false} keyExtractor={(item) => item.id} initialScrollIndex={Math.min(initial, p.images.length - 1)} getItemLayout={(_, itemIndex) => ({ length: width, offset: width * itemIndex, index: itemIndex })} onMomentumScrollEnd={onPage} renderItem={({ item }) => <ZoomPhoto uri={item.url} width={width} height={height} />} />}
+    {p && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[6], left: spacing.gutter, right: spacing.gutter, gap: spacing[2] }}><Text style={{ color: '#fff', fontSize: typography.sizes[14] }}>{current + 1} / {p.images.length}</Text><Text style={{ color: '#fff', fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{p.name}</Text><Text style={{ color: '#fff' }}>{formatPrice(variantPrice(p.price, p.variants.find((item) => item.id === variant)?.priceDelta), p.currency, i18n.language)}</Text></View>}
+  </View>;
+}

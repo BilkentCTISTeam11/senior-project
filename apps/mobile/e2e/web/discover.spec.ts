@@ -19,7 +19,7 @@ test('guest browses categories, pagination, card, and auth gate', async ({ page,
   await secondPage;
   await page.getByTestId(`product-card-${slug}`).getByRole('button').last().click();
   await expect(page).toHaveURL(new RegExp(`/product/${slug}$`));
-  await expect(page.getByText('Full product details are coming soon.')).toBeVisible();
+  await expect(page.getByTestId('product-detail')).toBeVisible();
   await page.goBack();
   await page.getByTestId(`favorite-${slug}`).filter({ visible: true }).click();
   await expect(page.getByText('Favorites need an account')).toBeVisible();
