@@ -54,7 +54,7 @@ it('accepts only in-app return paths and uses the safe one after login', async (
   expect(login).toHaveBeenCalledWith('user@example.com', 'password');
 });
 
-it('returns to the existing Profile tab after a pushed login', async () => {
+it('returns to the requested Profile tab after a pushed login', async () => {
   (router.canGoBack as jest.Mock).mockReturnValue(true);
   const login = jest.fn().mockResolvedValue(undefined);
   useSession.setState({ login });
@@ -62,8 +62,8 @@ it('returns to the existing Profile tab after a pushed login', async () => {
   await fireEvent.changeText(screen.getByLabelText(i18n.t('fields.email')), 'user@example.com');
   await fireEvent.changeText(screen.getByLabelText(i18n.t('fields.password')), 'password');
   await fireEvent.press(screen.getByText(i18n.t('auth.signIn')));
-  await waitFor(() => expect(router.back).toHaveBeenCalledTimes(1));
-  expect(router.replace).not.toHaveBeenCalled();
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/profile'));
+  expect(router.back).not.toHaveBeenCalled();
 });
 
 it('submits with Return in the password field and gives email a next action', async () => {

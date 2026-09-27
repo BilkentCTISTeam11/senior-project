@@ -1,6 +1,6 @@
 # M1-01 — Discover (guest-first), catalog data layer, product card, favorites, auth gate, web e2e harness
 
-Status: open
+Status: done (M1-01 commit)
 
 Branch: `feature/mobile-m1` (stacked on `feature/mobile`, PR #5 open). SRS: FR-ACC-07/08, FR-MOB-01, FR-CAT-01/02/12,
 FR-FAV-01, NFR-USE-07/08/09, NFR-LEG-05, NFR-PERF-11.

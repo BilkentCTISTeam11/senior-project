@@ -9,7 +9,8 @@
     "android": "expo run:android",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "test:e2e:web": "playwright test --config e2e/web/playwright.config.ts"
   },
   "dependencies": {
     "@expo/metro-runtime": "~57.0.16",
@@ -23,6 +24,7 @@
     "expo-build-properties": "~57.0.22",
     "expo-constants": "~57.0.19",
     "expo-dev-client": "~57.0.19",
+    "expo-image": "~57.0.5",
     "expo-linking": "~57.0.11",
     "expo-localization": "~57.0.2",
     "expo-router": "~57.0.23",
@@ -47,6 +49,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@testing-library/react-native": "^14.0.1",
     "@types/jest": "29.5.14",
     "@types/react": "19.3.0",
@@ -60,6 +63,7 @@
   "jest": {
     "preset": "jest-expo",
     "watchman": false,
+    "testPathIgnorePatterns": ["<rootDir>/e2e/"],
     "moduleNameMapper": {
       "^react$": "<rootDir>/node_modules/react",
       "^react/(.*)$": "<rootDir>/node_modules/react/$1",

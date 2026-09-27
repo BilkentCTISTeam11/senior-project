@@ -26,8 +26,7 @@ export default function LoginScreen() {
     setError('');
     try {
       await login(email.trim(), password);
-      if (router.canGoBack()) router.back();
-      else router.replace(safeReturnTo(returnTo) as '/');
+      router.replace(safeReturnTo(returnTo) as '/');
     } catch (reason) {
       setError(reason instanceof ApiError && reason.code === 'INVALID_CREDENTIALS'
         ? t('login.invalidCredentials') : t('common.error'));

@@ -14,6 +14,7 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
+    'expo-image',
     'expo-localization',
     'expo-secure-store',
     [

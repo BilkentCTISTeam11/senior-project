@@ -75,16 +75,20 @@
   },
   "gate": {
     "rooms": {
-      "title": "Odalarım için hesap gerekiyor"
+      "title": "Odalarım için hesap gerekiyor",
+      "body": "Oda oluşturup kaydetmek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
     "messages": {
-      "title": "Mesajlar için hesap gerekiyor"
+      "title": "Mesajlar için hesap gerekiyor",
+      "body": "Satıcılara mesaj göndermek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
     "profile": {
-      "title": "Profil için hesap gerekiyor"
+      "title": "Profil için hesap gerekiyor",
+      "body": "Hesabınızı görmek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
     "favorites": {
-      "title": "Favorilerim için hesap gerekiyor"
+      "title": "Favorilerim için hesap gerekiyor",
+      "body": "Ürünleri kaydetmek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
     "body": "Oda oluşturmak, tasarım kaydetmek ve satıcıya mesaj atmak hesabına bağlıdır. Kataloğa göz atmak herkese açık.",
     "keepBrowsing": "Göz atmaya devam et",
@@ -427,6 +431,9 @@
     "now": "şimdi"
   },
   "mobile": {
+    "productPhoto": "{{name}}: {{count}} fotoğraftan {{index}}.",
+    "productComing": "Ürün ayrıntıları yakında gelecek.",
+    "searchComing": "Arama sonuçları yakında gelecek.",
     "sectionComing": "Bu bölüm yakında hazır olacak.",
     "showPassword": "Şifreyi göster",
     "hidePassword": "Şifreyi gizle",
