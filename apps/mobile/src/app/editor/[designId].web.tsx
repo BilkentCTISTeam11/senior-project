@@ -1,0 +1,64 @@
+/**
+ * Expo web build of the editor host (QA only): the web editor in an <iframe>. Nothing can be injected
+ * before load, so the access token follows the page's `ready` message. Messages are origin-checked.
+ */
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
+import { useSession } from '../../auth/session';
+import { WEB_URL } from '../../config';
+import { editorUrl, isValidDesignId, originOf, type HostToWeb } from '../../editor/bridge';
+import { EditorStatus, PerfBadge } from '../../editor/EditorStatus';
+import { useEditorBridge } from '../../editor/useEditorBridge';
+import { colors } from '../../theme';
+
+const webOrigin = originOf(WEB_URL) ?? WEB_URL;
+
+function closeEditor() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/rooms');
+}
+
+export default function EditorScreen() {
+  const { designId } = useLocalSearchParams<{ designId: string }>();
+  const status = useSession((state) => state.status);
+  if (status === 'guest') {
+    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}` } }} />;
+  }
+  if (!isValidDesignId(designId)) return <Redirect href="/rooms" />;
+  if (status === 'booting') return <EditorStatus error={null} onRetry={() => {}} onClose={closeEditor} />;
+  return <EditorFrame designId={designId} />;
+}
+
+function EditorFrame({ designId }: { designId: string }) {
+  const { t } = useTranslation();
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const send = useCallback((message: HostToWeb) => {
+    frameRef.current?.contentWindow?.postMessage(message, webOrigin);
+  }, []);
+  const bridge = useEditorBridge(send, { sendTokenOnReady: true });
+  const { onMessage } = bridge;
+
+  useEffect(() => {
+    const listener = (event: MessageEvent) => {
+      if (event.origin !== webOrigin || event.source !== frameRef.current?.contentWindow) return;
+      onMessage(event.data);
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, [onMessage]);
+
+  return <View style={{ flex: 1, backgroundColor: colors.ink[100] }}>
+    <iframe
+      ref={frameRef}
+      title={t('editor.frameTitle')}
+      data-testid="editor-frame"
+      src={editorUrl(WEB_URL, designId, { perf: __DEV__, appWeb: true })}
+      style={{ flex: 1, width: '100%', height: '100%', border: 0 }}
+      allow="fullscreen"
+    />
+    {!bridge.ready && <EditorStatus error={null} onRetry={() => {}} onClose={closeEditor} />}
+    <PerfBadge perf={bridge.perf} />
+  </View>;
+}

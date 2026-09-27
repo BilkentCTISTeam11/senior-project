@@ -1,11 +1,14 @@
 import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../common/decorators/public.decorator';
+import { ApiErrorDto } from '../common/dto/api-error.response';
+import { ReverseGeocodeResponse } from './dto/reverse.response';
 import { GeocoderPort } from './geocoder.port';
 
 /** Header location picker: browser coordinates → city/district only (never a street address). */
 @ApiTags('geo')
+@ApiDefaultResponse({ type: ApiErrorDto })
 @Controller('geo')
 export class GeoController {
   constructor(private readonly geocoder: GeocoderPort) {}
@@ -16,6 +19,7 @@ export class GeoController {
   @ApiOperation({ summary: 'Resolve browser coordinates to a city/district (FR-MAP-04)' })
   @ApiQuery({ name: 'lat', required: true })
   @ApiQuery({ name: 'lng', required: true })
+  @ApiOkResponse({ type: ReverseGeocodeResponse })
   async reverse(@Query('lat') latRaw: string, @Query('lng') lngRaw: string) {
     const lat = Number(latRaw);
     const lng = Number(lngRaw);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
-import { buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
+import { Document } from '@gltf-transform/core';
+import { buildMobileDerivative, buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
 
 describe('glb pipeline', () => {
   it('builds a parametric box at the declared size within 1 cm (FR-AST-03)', async () => {
@@ -53,5 +54,46 @@ describe('glb pipeline', () => {
     const report = await inspectGlb(await readGlb(glb));
     expect(report.textureCount).toBe(1);
     expect(report.maxTextureSize).toBeLessThanOrEqual(1024);
+  });
+
+  it('reduces a textured mesh for touch while keeping UVs and leaving its source untouched', async () => {
+    const sharp = (await import('sharp')).default;
+    const doc = new Document();
+    const buffer = doc.createBuffer();
+    const side = 48;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    for (let y = 0; y <= side; y++) for (let x = 0; x <= side; x++) {
+      positions.push(x / side, Math.sin(x / 4) * Math.cos(y / 4) * 0.02, y / side);
+      uvs.push(x / side, y / side);
+    }
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+      const a = y * (side + 1) + x;
+      indices.push(a, a + 1, a + side + 1, a + 1, a + side + 2, a + side + 1);
+    }
+    const image = await sharp({ create: { width: 2048, height: 2048, channels: 3, background: '#9b7661' } }).png().toBuffer();
+    const texture = doc.createTexture().setImage(new Uint8Array(image)).setMimeType('image/png');
+    const material = doc.createMaterial().setBaseColorTexture(texture);
+    const primitive = doc.createPrimitive()
+      .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(positions)).setBuffer(buffer))
+      .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(uvs)).setBuffer(buffer))
+      .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint16Array(indices)).setBuffer(buffer))
+      .setMaterial(material);
+    doc.createScene().addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(primitive)));
+
+    const original = await writeGlb(doc);
+    const { buffer: mobile, report } = await buildMobileDerivative(doc, { maxTriangles: 2000, maxTexturePx: 1024 }, original.length);
+    const mobileDoc = await readGlb(mobile);
+    expect(report.trianglesBefore).toBeGreaterThan(2000);
+    expect(report.trianglesAfter).toBeLessThanOrEqual(2000);
+    expect(report.maxTexturePxBefore).toBe(2048);
+    expect(report.maxTexturePxAfter).toBeLessThanOrEqual(1024);
+    expect(mobileDoc.getRoot().listMeshes()[0]!.listPrimitives()[0]!.getAttribute('TEXCOORD_0')).toBeTruthy();
+    expect(mobileDoc.getRoot().listExtensionsUsed().map((e) => e.extensionName)).toContain('EXT_meshopt_compression');
+    expect(mobileDoc.getRoot().listExtensionsUsed().map((e) => e.extensionName)).toContain('EXT_texture_webp');
+    expect(mobileDoc.getRoot().listTextures()[0]!.getMimeType()).toBe('image/webp');
+    expect((await inspectGlb(doc)).maxTextureSize).toBe(2048);
+    expect((await inspectGlb(doc)).triangleCount).toBe(report.trianglesBefore);
   });
 });

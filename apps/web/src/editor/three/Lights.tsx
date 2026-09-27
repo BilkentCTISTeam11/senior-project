@@ -17,6 +17,7 @@ import {
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
+import { useEditorStore } from '../editor.store';
 import { onLampShadowRefresh } from './lampShadows';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 
@@ -174,12 +175,16 @@ function InteriorLights({
       if (light) light.shadow.needsUpdate = true;
     });
   }, []);
+  // Touch tier renders lamp shadows on demand. Point-light shadows are cube maps (six passes each), so
+  // re-rendering them on every pointer move while an item is dragged drops phones to single-digit fps with
+  // real product models; refresh once when the drag ends instead.
+  const dragging = useEditorStore((s) => s.dragging);
   useEffect(() => {
-    if (tier !== 'touch') return;
+    if (tier !== 'touch' || dragging) return;
     shadowLights.current.forEach((light) => {
       if (light) light.shadow.needsUpdate = true;
     });
-  }, [tier, scene.items, scene.lighting, room, products]);
+  }, [tier, dragging, scene.items, scene.lighting, room, products]);
   useEffect(() => {
     if (tier !== 'touch') return;
     return onLampShadowRefresh(() => {

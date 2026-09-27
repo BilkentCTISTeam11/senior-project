@@ -1,0 +1,462 @@
+{
+  "app": {
+    "name": "Keyif",
+    "tagline": "See local vendors' products in your own room.",
+    "notASeller": "Keyif does not sell products. Prices are vendor-supplied and indicative."
+  },
+  "nav": {
+    "discover": "Discover",
+    "search": "Search",
+    "rooms": "My Rooms",
+    "favorites": "Favorites",
+    "messages": "Messages",
+    "profile": "Profile",
+    "vendorPortal": "Vendor Portal",
+    "admin": "Admin"
+  },
+  "auth": {
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "register": "Create account",
+    "signInHint": "Sign in to create rooms, save designs and message vendors."
+  },
+  "login": {
+    "title": "Welcome back",
+    "subtitle": "Log in to manage your rooms, designs and messages.",
+    "forgot": "Forgot password?",
+    "invalidCredentials": "The e-mail or password is incorrect.",
+    "sessionExpired": "Your session expired. Please sign in again."
+  },
+  "register": {
+    "choose": "How would you like to join?",
+    "user": {
+      "title": "End user",
+      "body": "Browse, save rooms, message vendors",
+      "note": "Your account is active right away; we sent a link to verify your e-mail."
+    },
+    "vendor": {
+      "title": "Vendor",
+      "body": "List products, reach local buyers",
+      "intro": "Applications are reviewed by our team. Until approval you can sign in and see your status, but not publish products.",
+      "company": "Company",
+      "contact": "Contact and sign-in",
+      "location": "Store location",
+      "submit": "Submit application",
+      "submittedTitle": "Application received",
+      "submittedBody": "We'll review your company details and e-mail you the outcome. Meanwhile you can open the portal and manage store locations.",
+      "heading": "Join as a vendor",
+      "subtitle": "List your products and talk to customers directly.",
+      "optional": "Optional details",
+      "goToPortal": "Go to Vendor Portal"
+    },
+    "privacyPrefix": "I have read and accept the privacy notice:",
+    "privacyLink": "Privacy notice",
+    "marketing": "Send me product news and offers (optional).",
+    "chooseTitle": "Choose account type",
+    "haveAccount": "Already have an account?",
+    "changeType": "Change account type"
+  },
+  "fields": {
+    "name": "Full name",
+    "email": "E-mail",
+    "password": "Password",
+    "passwordHint": "At least 8 characters.",
+    "companyName": "Company name",
+    "taxId": "Tax / registry number",
+    "taxIdHint": "10 or 11 digits.",
+    "website": "Website",
+    "description": "Company description",
+    "contactName": "Contact person",
+    "phone": "Phone",
+    "locationName": "Store name",
+    "address": "Address",
+    "city": "City",
+    "district": "District"
+  },
+  "gate": {
+    "rooms": {
+      "title": "My Rooms needs an account"
+    },
+    "messages": {
+      "title": "Messages need an account"
+    },
+    "profile": {
+      "title": "Profile needs an account"
+    },
+    "favorites": {
+      "title": "Favorites need an account"
+    },
+    "body": "Creating a room, saving a design and messaging a vendor are tied to your account. Browsing the catalog stays open to everyone.",
+    "keepBrowsing": "Keep browsing",
+    "title": "Sign in to continue"
+  },
+  "verify": {
+    "title": "E-mail verification",
+    "success": "Your e-mail address is verified. Thank you!",
+    "invalid": "This link is invalid or has expired.",
+    "verifying": "Verifying e-mail",
+    "back": "Back to Discover"
+  },
+  "profile": {
+    "account": "Account",
+    "signOutError": "Sign-out had a problem. You are signed out in this app.",
+    "roles": { "END_USER": "Customer", "VENDOR_USER": "Vendor", "ADMIN": "Administrator" },
+    "myContent": "My content",
+    "vendorSection": "Vendor — shown only on a vendor account",
+    "support": "Support",
+    "help": "Help",
+    "plan": "Plan & quota",
+    "settings": "Settings",
+    "settingsMeta": "account info, language",
+    "privacy": "Privacy & consents",
+    "notifications": "Notifications",
+    "roomsUsed": "{{used}} / {{limit}} rooms used",
+    "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
+    "planShort": "Plan",
+    "privacyShort": "Privacy"
+  },
+  "plans": {
+    "title": "Choose your plan",
+    "limitTitle": "You've hit a limit on the free plan",
+    "chooseTitle": "Pick the plan that fits you",
+    "noPayment": "No payment step — selecting a plan changes your entitlements directly.",
+    "free": "0 TL",
+    "perMonth": " / mo",
+    "perYear": " / yr",
+    "unlimited": "Unlimited",
+    "current": "Current plan",
+    "choose": "Choose {{name}}",
+    "stayFree": "Stay on Free",
+    "switched": "Plan updated.",
+    "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
+    "f": {
+      "rooms": "{{rooms}} rooms · {{designs}} designs",
+      "configurator": "Configurator & templates",
+      "capture": "Room capture with LiDAR (Class A devices)",
+      "ai": "AI design assistant",
+      "placements": "{{n}} placements per design"
+    },
+    "select": "Select"
+  },
+  "common": {
+    "loading": "Loading…",
+    "error": "Something went wrong.",
+    "retry": "Retry",
+    "back": "Back",
+    "save": "Save",
+    "cancel": "Cancel",
+    "comingSoon": "Coming soon",
+    "close": "Close",
+    "previous": "Previous",
+    "nextItem": "Next"
+  },
+  "discover": {
+    "signInTitle": "Save rooms and message vendors",
+    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms."
+  },
+  "catalog": {
+    "searchPlaceholder": "Search products, vendors, materials",
+    "all": "All",
+    "empty": "No products for this selection.",
+    "notFound": "Product not found.",
+    "noPhoto": "No photo",
+    "has3d": "3D model available",
+    "modelViewerHint": "Drag to rotate · scroll to zoom",
+    "anchor": "Anchor",
+    "anchors": {
+      "FLOOR": "floor",
+      "WALL": "wall",
+      "CEILING": "ceiling",
+      "SURFACE": "surface"
+    },
+    "variants": "Options",
+    "standard": "Standard",
+    "variantsNote": "Dimensions are the same across all options.",
+    "description": "Description",
+    "materials": "Material",
+    "colours": "Colour",
+    "vendorSite": "Visit the vendor's site",
+    "otherFromVendor": "More from {{vendor}}",
+    "placeInRoom": "Place in my room",
+    "no3dCannotPlace": "This product has no 3D model, so it can't be placed in a room.",
+    "askVendor": "Ask the vendor",
+    "openMedia": "Open photo",
+    "mediaViewer": "Media viewer",
+    "addToFavorites": "Save to favorites",
+    "removeFromFavorites": "Remove from favorites"
+  },
+  "favorites": {
+    "title": "Favorites",
+    "empty": "You haven't saved any products yet.",
+    "browse": "Browse the catalog",
+    "added": "Saved to favorites",
+    "removed": "Removed from favorites"
+  },
+  "search": {
+    "filter": "Filter",
+    "sort": "Sort",
+    "sorts": {
+      "relevance": "Relevance",
+      "price_asc": "Price: low to high",
+      "price_desc": "Price: high to low",
+      "newest": "Newest"
+    },
+    "results": "{{count}} results",
+    "next": "Next",
+    "filters": "Filters",
+    "clear": "Clear all",
+    "show": "Show results",
+    "f": {
+      "category": "Category",
+      "price": "Price range",
+      "priceMin": "Min",
+      "priceMax": "Max",
+      "colour": "Colour",
+      "material": "Material",
+      "style": "Style",
+      "city": "City",
+      "availability": "Availability",
+      "has3d": "3D model available"
+    },
+    "sortBy": "Sort: {{sort}}",
+    "apply": "Apply",
+    "history": "Recent searches",
+    "popular": "Popular searches"
+  },
+  "map": {
+    "title": "Vendor locations",
+    "empty": "No locations for this filter.",
+    "directions": "Get directions",
+    "showOnMap": "Show on map"
+  },
+  "vendorPublic": {
+    "listings": "{{count}} products",
+    "products": "Products"
+  },
+  "rooms": {
+    "unlimited": "Unlimited",
+    "captureNote": "On LiDAR-equipped iPhones, you can also start by scanning a real room.",
+    "units": {
+      "metres": "{{value}} m"
+    },
+    "onboarding": {
+      "title": "Start designing your room",
+      "body": "Pick one of two ways in: measure quickly or use a ready template.",
+      "start": "Start",
+      "reopen": "Show introduction again"
+    },
+    "routes": {
+      "configurator": {
+        "title": "Room configurator",
+        "body": "Enter dimensions or draw a floor plan"
+      },
+      "templates": {
+        "title": "Ready-made template",
+        "body": "Start from a ready-made room plan"
+      }
+    },
+    "new": {
+      "title": "Create a room",
+      "heading": "Create a new room",
+      "body": "Enter your measurements or start from a template."
+    },
+    "list": {
+      "title": "My Rooms",
+      "create": "Create room",
+      "quota": "{{used}} / {{limit}} rooms used",
+      "empty": "You have no rooms yet",
+      "emptyBody": "Draw your first room or start from a ready-made template.",
+      "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
+      "updated": "Updated: {{date}}",
+      "expand": "Show designs and actions",
+      "collapse": "Collapse",
+      "designs": "Saved designs",
+      "noDesigns": "There are no saved designs in this room yet.",
+      "designMeta": "v{{version}} · {{items}} items",
+      "new": "New room",
+      "open": "Open"
+    },
+    "sources": {
+      "CONFIGURATOR_RECT": "Quick configurator",
+      "CONFIGURATOR_POLYGON": "Freeform drawing",
+      "TEMPLATE": "Ready-made template",
+      "CAPTURE": "Room scan"
+    },
+    "actions": {
+      "newDesign": "New design",
+      "openDesign": "Open in editor",
+      "renameRoom": "Rename room",
+      "deleteRoom": "Delete room",
+      "renameDesign": "Rename design",
+      "duplicateDesign": "Duplicate design",
+      "deleteDesign": "Delete design",
+      "delete": "Delete"
+    },
+    "dialogs": {
+      "name": "Name",
+      "newDesign": {
+        "title": "New design"
+      },
+      "renameRoom": {
+        "title": "Rename room"
+      },
+      "renameDesign": {
+        "title": "Rename design"
+      },
+      "deleteRoom": {
+        "title": "Delete room?",
+        "body": "“{{name}}” and all its designs will be deleted."
+      },
+      "deleteDesign": {
+        "title": "Delete design?",
+        "body": "“{{name}}” will be deleted."
+      }
+    },
+    "fields": {
+      "name": "Room name",
+      "width": "Width (cm)",
+      "depth": "Depth (cm)",
+      "ceiling": "Ceiling height (cm)",
+      "edgeLength": "Wall {{number}} length (cm)"
+    },
+    "configurator": {
+      "title": "Room configurator",
+      "modesLabel": "Drawing mode",
+      "quick": "Rectangular (quick)",
+      "freeform": "Freeform",
+      "defaultName": "My new room",
+      "save": "Save and open editor",
+      "gridLabel": "Freeform room drawing area",
+      "tapCorners": "Tap the canvas to add a corner",
+      "gridHint": "Add corners in order; tap the first corner to close.",
+      "undo": "Undo last corner",
+      "clear": "Clear",
+      "area": "Area: {{area}} m²"
+    },
+    "openings": {
+      "title": "Doors and windows",
+      "DOOR": "Door",
+      "WINDOW": "Window",
+      "addWindow": "Add window",
+      "removeWindow": "Remove window",
+      "tapEdge": "Choose an opening type, then tap the wall where you want to add it.",
+      "wall": "Wall",
+      "wallNumber": "Wall {{number}}",
+      "width": "Opening width (cm)",
+      "offset": "Distance from wall start (cm)",
+      "swing": "Swing direction",
+      "remove": "Remove opening",
+      "swings": {
+        "INWARD_LEFT": "Inward, left",
+        "INWARD_RIGHT": "Inward, right",
+        "OUTWARD_LEFT": "Outward, left",
+        "OUTWARD_RIGHT": "Outward, right"
+      }
+    },
+    "templates": {
+      "title": "Choose a template",
+      "body": "Templates open directly in the editor on every web device.",
+      "empty": "There are no ready-made templates yet.",
+      "area": "{{area}} m²",
+      "openings": "{{windows}} windows · {{doors}} doors",
+      "confirmTitle": "Use this template",
+      "use": "Use template"
+    },
+    "validation": {
+      "basics": "Room name must be 1–80 characters and ceiling height 200–600 cm.",
+      "dimensions": "Width and depth must be between 100 and 3000 cm.",
+      "polygon": "Draw a closed, non-intersecting room with at least three corners.",
+      "openings": "Door and window width and position must fit on the selected wall."
+    },
+    "captureSoon": "LiDAR room capture is coming to the phone app."
+  },
+  "messages": {
+    "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",
+    "emptyVendor": "No inquiries yet.",
+    "you": "You",
+    "read": "read",
+    "placeholder": "Write a message…",
+    "send": "Send",
+    "attachDesign": "Attach design",
+    "attached": "Attached design: {{name}}",
+    "noDesigns": "You have no saved designs.",
+    "moreLines": "+{{count}} more items",
+    "openDesign": "Open design",
+    "newTitle": "Ask the vendor",
+    "aboutDesign": "About the design “{{name}}”",
+    "designAttachedNote": "The product list and prices will be attached; a separate conversation opens with each vendor.",
+    "to": "Your message to {{name}}",
+    "selectThread": "Pick a conversation or message a vendor from a product page.",
+    "total": "Total"
+  },
+  "forgot": {
+    "title": "Forgot your password",
+    "body": "Enter your e-mail and we will send you a link.",
+    "send": "Send link",
+    "sentTitle": "Check your e-mail",
+    "sentBody": "We sent a link to {{email}}.",
+    "openMail": "Open my e-mail",
+    "resend": "Did not arrive? Send again",
+    "notAvailable": "Password reset is not live yet; the team can help by e-mail."
+  },
+  "reset": {
+    "title": "Set a new password",
+    "password": "New password",
+    "repeat": "New password (repeat)",
+    "save": "Save password",
+    "mismatch": "Passwords do not match."
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "languages": {
+      "tr": "Türkçe",
+      "en": "English"
+    },
+    "notifications": "Notifications",
+    "changePassword": "Change password",
+    "deleteAccount": "Delete account",
+    "deleteAccountNote": "Write to support to delete your account; your data is removed within 30 days."
+  },
+  "notifications": {
+    "title": "Notifications",
+    "empty": "No notifications yet.",
+    "unread": "You have {{count}} unread messages",
+    "verify": "Your e-mail address is not verified yet",
+    "plan": "Your plan: {{name}}",
+    "now": "now"
+  },
+  "mobile": {
+    "sectionComing": "This section is coming soon.",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "uiGallery": "UI gallery",
+    "galleryAction": "Example action",
+    "galleryHint": "Helpful hint",
+    "galleryError": "Example error",
+    "galleryToast": "Example notification",
+    "galleryEmpty": "Nothing here yet."
+  },
+  "editor": {
+    "frameTitle": "3D room editor",
+    "loadError": "The editor could not be loaded. Check your connection and try again.",
+    "noResponse": "The editor is not responding.",
+    "leaveTitle": "Leave the editor?",
+    "leaveBody": "You have unsaved changes. They will be lost if you leave now.",
+    "leave": "Leave",
+    "stay": "Stay",
+    "planned": {
+      "plans": "Next step: pick a plan to raise your limits.",
+      "product": "Next step: open product “{{param}}”.",
+      "vendor": "Next step: open vendor “{{param}}”.",
+      "messageVendor": "Next step: message the vendors about this design."
+    },
+    "dev": {
+      "title": "Dev: my designs (temporary)",
+      "hint": "Development build only. Opens the web editor in the app; the real My Rooms screen replaces this list.",
+      "empty": "No designs yet. Run the spike script to create some.",
+      "meta": "v{{version}} · {{items}} items",
+      "open": "Open in editor"
+    }
+  }
+}

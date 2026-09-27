@@ -1,0 +1,283 @@
+import { ApiError, type TokenPair } from '@keyif/api-client';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
+import { create } from 'zustand';
+import { API_URL } from '../config';
+import { queryClient } from '../api/queryClient';
+import { tokenStorage } from './tokenStorage';
+
+export interface Principal {
+  id: string;
+  email: string;
+  role: 'END_USER' | 'VENDOR_USER' | 'ADMIN';
+  vendorId?: string;
+  vendorStatus?: string;
+}
+
+interface SessionState {
+  status: 'booting' | 'guest' | 'authenticated';
+  accessToken: string | null;
+  accessExpiresAt: number | null;
+  principal: Principal | null;
+  bootstrap: () => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  getValidAccessToken: () => Promise<string | null>;
+  refresh: () => Promise<string | null>;
+  onUnauthorized: () => Promise<void>;
+}
+
+const authUrl = (path: string) => `${API_URL.replace(/\/$/, '')}/auth/${path}`;
+let refreshFlight: Promise<string | null> | null = null;
+let bootstrapFlight: Promise<void> | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+let logoutFlight: Promise<void> | null = null;
+let loggingOut = false;
+let loggingIn = false;
+let expiredEmitted = false;
+let transientRefreshFailure = false;
+let latestRefreshToken: string | null = null;
+let pendingPair: { pair: TokenPair; issuedAt: number } | null = null;
+let retryStoredSession = false;
+const expiredListeners = new Set<() => void>();
+const installedKey = 'keyif.installed';
+
+export function onSessionExpired(listener: () => void) {
+  expiredListeners.add(listener);
+  return () => { expiredListeners.delete(listener); };
+}
+
+function decodePrincipal(token: string): Principal {
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) throw new Error('Missing JWT payload');
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>;
+    if (typeof claims.sub !== 'string' || typeof claims.email !== 'string' ||
+      !['END_USER', 'VENDOR_USER', 'ADMIN'].includes(String(claims.role))) {
+      throw new Error('Invalid JWT claims');
+    }
+    return {
+      id: claims.sub,
+      email: claims.email,
+      role: claims.role as Principal['role'],
+      ...(typeof claims.vendorId === 'string' ? { vendorId: claims.vendorId } : {}),
+      ...(typeof claims.vendorStatus === 'string' ? { vendorStatus: claims.vendorStatus } : {}),
+    };
+  } catch {
+    throw new ApiError(0, 'INVALID_TOKEN', 'Invalid access token');
+  }
+}
+
+async function postAuth<T>(path: string, body: object): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(authUrl(path), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      cache: 'no-store',
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    throw new ApiError(0, 'NETWORK_ERROR', error instanceof Error ? error.message : 'Network request failed');
+  }
+  if (response.ok) return (response.status === 204 ? undefined : await response.json()) as T;
+  const bodyError: unknown = await response.json().catch(() => null);
+  const detail = bodyError && typeof bodyError === 'object' ? bodyError as Record<string, unknown> : {};
+  throw new ApiError(response.status, typeof detail.code === 'string' ? detail.code : `HTTP_${response.status}`,
+    typeof detail.message === 'string' ? detail.message : response.statusText || `HTTP ${response.status}`);
+}
+
+function cancelRefreshTimer() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = null;
+}
+
+function scheduleRefresh(expiresAt: number) {
+  cancelRefreshTimer();
+  refreshTimer = setTimeout(() => {
+    void useSession.getState().refresh().catch(() => {
+      // Keep the token and retry when the app returns to the foreground or a request needs it.
+    });
+  }, Math.max(0, expiresAt - Date.now() - 60_000));
+}
+
+function setPair(pair: TokenPair, set: (state: Partial<SessionState>) => void, issuedAt = Date.now()) {
+  const expiresAt = issuedAt + pair.expiresIn * 1000;
+  const principal = decodePrincipal(pair.accessToken);
+  expiredEmitted = false;
+  transientRefreshFailure = false;
+  retryStoredSession = false;
+  set({ status: 'authenticated', accessToken: pair.accessToken, accessExpiresAt: expiresAt, principal });
+  scheduleRefresh(expiresAt);
+}
+
+async function clearSession(emitExpired: boolean, set: (state: Partial<SessionState>) => void) {
+  cancelRefreshTimer();
+  latestRefreshToken = null;
+  pendingPair = null;
+  retryStoredSession = false;
+  set({ status: 'guest', accessToken: null, accessExpiresAt: null, principal: null });
+  queryClient.clear();
+  if (emitExpired && !expiredEmitted) {
+    expiredEmitted = true;
+    expiredListeners.forEach((listener) => listener());
+  }
+  try {
+    await tokenStorage.clear();
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
+async function readLatestToken() {
+  if (latestRefreshToken) return latestRefreshToken;
+  latestRefreshToken = await tokenStorage.get();
+  return latestRefreshToken;
+}
+
+async function persistPending(set: (state: Partial<SessionState>) => void) {
+  const pending = pendingPair;
+  if (!pending) return;
+  await tokenStorage.set(pending.pair.refreshToken);
+  if (pendingPair === pending) {
+    pendingPair = null;
+    setPair(pending.pair, set, pending.issuedAt);
+  }
+}
+
+async function prepareFirstInstall() {
+  if (await AsyncStorage.getItem(installedKey)) return;
+  latestRefreshToken = null;
+  pendingPair = null;
+  await tokenStorage.clear();
+  await AsyncStorage.setItem(installedKey, '1');
+}
+
+export const useSession = create<SessionState>((set, get) => ({
+  status: 'booting', accessToken: null, accessExpiresAt: null, principal: null,
+  bootstrap: () => {
+    if (get().status !== 'booting') return Promise.resolve();
+    if (!bootstrapFlight) bootstrapFlight = (async () => {
+      try {
+        await prepareFirstInstall();
+        const stored = await readLatestToken();
+        if (stored) await get().refresh();
+        else set({ status: 'guest' });
+      } catch (error) {
+        // Offline launch should show the guest UI; keep the token for the next active state.
+        retryStoredSession = !!latestRefreshToken;
+        set({ status: 'guest', accessToken: null, accessExpiresAt: null, principal: null });
+        throw error;
+      }
+    })().finally(() => { bootstrapFlight = null; });
+    return bootstrapFlight;
+  },
+  login: async (email, password) => {
+    loggingIn = true;
+    cancelRefreshTimer();
+    try {
+      if (refreshFlight) await refreshFlight.catch(() => null);
+      const pair = await postAuth<TokenPair>('login', { email, password });
+      latestRefreshToken = pair.refreshToken;
+      pendingPair = { pair, issuedAt: Date.now() };
+      await persistPending(set);
+    } finally {
+      loggingIn = false;
+      const expiry = get().accessExpiresAt;
+      if (get().status === 'authenticated' && expiry && !refreshTimer) scheduleRefresh(expiry);
+    }
+  },
+  logout: () => {
+    if (!logoutFlight) {
+      loggingOut = true;
+      cancelRefreshTimer();
+      logoutFlight = (async () => {
+        // A rotation in progress must finish before choosing the token to revoke.
+        if (refreshFlight) await refreshFlight.catch(() => null);
+        let requestError: unknown = null;
+        try {
+          const token = await readLatestToken();
+          if (token) await postAuth<void>('logout', { refreshToken: token });
+        } catch (error) {
+          requestError = error;
+        }
+        const clearError = await clearSession(false, set);
+        if (requestError) throw requestError;
+        if (clearError) throw clearError;
+      })().finally(() => { loggingOut = false; logoutFlight = null; });
+    }
+    return logoutFlight;
+  },
+  getValidAccessToken: async () => {
+    if (loggingOut) return null;
+    const state = get();
+    if (state.status !== 'authenticated') return null;
+    // A fresh token is usable even while login() is still finishing (queries start as soon as the
+    // state flips to authenticated); only a refresh must wait for login to settle.
+    if (state.accessToken && state.accessExpiresAt && state.accessExpiresAt - Date.now() >= 60_000) {
+      transientRefreshFailure = false;
+      return state.accessToken;
+    }
+    if (loggingIn) return null;
+    return get().refresh();
+  },
+  refresh: () => {
+    if (loggingOut) return refreshFlight ?? Promise.resolve(null);
+    if (loggingIn) return refreshFlight ?? Promise.resolve(null);
+    if (!refreshFlight) refreshFlight = (async () => {
+      try {
+        const hadPending = !!pendingPair;
+        await persistPending(set);
+        const token = await readLatestToken();
+        if (!token) {
+          await clearSession(false, set);
+          return null;
+        }
+        const state = get();
+        if (hadPending && state.accessToken && state.accessExpiresAt && state.accessExpiresAt - Date.now() >= 60_000) {
+          return state.accessToken;
+        }
+        const pair = await postAuth<TokenPair>('refresh', { refreshToken: token });
+        // Rotation is destructive on the server: persist its replacement before exposing access.
+        latestRefreshToken = pair.refreshToken;
+        pendingPair = { pair, issuedAt: Date.now() };
+        await persistPending(set);
+        return pair.accessToken;
+      } catch (error) {
+        if (error instanceof ApiError && error.statusCode === 401) {
+          await clearSession(!loggingOut, set);
+          return null;
+        }
+        transientRefreshFailure = true;
+        throw error;
+      }
+    })().finally(() => { refreshFlight = null; });
+    return refreshFlight;
+  },
+  onUnauthorized: async () => {
+    // The shared client also calls this after a transient refresh failure.
+    if (loggingOut || transientRefreshFailure || get().status !== 'authenticated') return;
+    const token = await readLatestToken().catch(() => null);
+    if (token) await postAuth<void>('logout', { refreshToken: token }).catch(() => {});
+    await clearSession(true, set);
+  },
+}));
+
+export function handleAppStateChange(state: string) {
+  if (state !== 'active') return;
+  const session = useSession.getState();
+  if (session.status === 'authenticated' && session.accessExpiresAt &&
+    session.accessExpiresAt - Date.now() < 120_000) {
+    return session.refresh().then(() => {}).catch(() => {});
+  } else if (session.status === 'booting') {
+    return session.bootstrap().catch(() => {});
+  } else if (session.status === 'guest' && retryStoredSession) {
+    return session.refresh().then(() => {}).catch(() => {});
+  } else if (pendingPair) {
+    return persistPending(useSession.setState).catch(() => {});
+  }
+}
+
+AppState.addEventListener('change', handleAppStateChange);

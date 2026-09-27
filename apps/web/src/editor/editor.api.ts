@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type CostSummary, type ValidationResult } from '@keyif/scene-engine';
 import { api } from '../api/client';
+import { deviceTier } from '../lib/device';
 
 export interface EditorProduct {
   id: string;
@@ -26,8 +27,8 @@ export interface EditorProduct {
     priceDelta: number;
     available: boolean;
   }[];
-  asset: { id: string; version: number; tier: string; glbUrl: string | null } | null;
-  assetVersions: { version: number; glbUrl: string | null }[];
+  asset: { id: string; version: number; tier: string; glbUrl: string | null; mobileGlbUrl?: string | null } | null;
+  assetVersions: { version: number; glbUrl: string | null; mobileGlbUrl?: string | null }[];
   /** task 19: a set of other products placed together with one click (`addBundle`), each a fully
    *  independent `PlacedItem` afterwards — this product itself is never placed. */
   isBundle?: boolean;
@@ -85,9 +86,22 @@ export const useRoom = (id: string | undefined) =>
 
 export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
-  return api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(ids.join(','))}`, {
+  const products = await api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(ids.join(','))}`, {
     anonymous: true,
   });
+  return mapMobileAssetUrls(products, deviceTier());
+}
+
+export function mapMobileAssetUrls(products: EditorProduct[], tier: 'touch' | 'desktop'): EditorProduct[] {
+  if (tier === 'desktop') return products;
+  return products.map((product) => ({
+    ...product,
+    asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
+    assetVersions: product.assetVersions.map((asset) => ({
+      ...asset,
+      glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
+    })),
+  }));
 }
 
 export function useSaveDesign(id: string | undefined) {

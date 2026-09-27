@@ -1,10 +1,13 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../common/decorators/public.decorator';
+import { ApiErrorDto } from '../common/dto/api-error.response';
+import { HealthResponse } from './dto/health.response';
 import { PrismaService } from '../prisma/prisma.service';
 
 @ApiTags('health')
+@ApiDefaultResponse({ type: ApiErrorDto })
 @Public()
 @SkipThrottle()
 @Controller('health')
@@ -13,6 +16,7 @@ export class HealthController {
 
   @Get()
   @ApiOperation({ summary: 'Liveness probe' })
+  @ApiOkResponse({ type: HealthResponse })
   live(): { status: 'ok'; time: string } {
     return { status: 'ok', time: new Date().toISOString() };
   }

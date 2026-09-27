@@ -187,6 +187,7 @@ export class ProductsService {
       version: number;
       tier: string;
       glbUrl: string | null;
+      mobileGlbUrl: string | null;
       isCurrent: boolean;
     }[];
   }) {
@@ -216,10 +217,16 @@ export class ProductsService {
         available: v.available,
       })),
       asset: current
-        ? { id: current.id, version: current.version, tier: current.tier, glbUrl: current.glbUrl }
+        ? {
+            id: current.id,
+            version: current.version,
+            tier: current.tier,
+            glbUrl: current.glbUrl,
+            mobileGlbUrl: current.mobileGlbUrl,
+          }
         : null,
       /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
-      assetVersions: p.assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl })),
+      assetVersions: p.assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl, mobileGlbUrl: a.mobileGlbUrl })),
     };
   }
 
@@ -368,6 +375,7 @@ export class ProductsService {
             version: asset.version,
             tier: asset.tier,
             glbUrl: asset.glbUrl,
+            mobileGlbUrl: asset.mobileGlbUrl,
             usdzUrl: asset.usdzUrl,
             thumbnailUrl: asset.thumbnailUrl,
             triangleCount: asset.triangleCount,

@@ -1,0 +1,50 @@
+# Native session flow (iOS Simulator / Android). Needs the dev client installed and Metro running.
+# Run: maestro test apps/mobile/e2e/maestro/session.yaml  (seed account from `pnpm seed`)
+appId: com.keyif.app
+env:
+  EMAIL: admin@keyif.local
+  PASSWORD: admin12345
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    when:
+      visible: "Cancel"
+    commands:
+      - tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Keyif"
+    timeout: 60000
+- tapOn: ".*Profile.*"
+- extendedWaitUntil:
+    visible: "Sign (in|out)"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Sign out"
+    commands:
+      - tapOn: "Sign out"
+- tapOn: "Sign in"
+- tapOn:
+    id: "login-email"
+- inputText: ${EMAIL}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Platform Admin"
+    timeout: 15000
+- assertVisible: "Sign out"
+- takeScreenshot: session-signed-in
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Keyif"
+    timeout: 60000
+- tapOn: ".*Profile.*"
+- extendedWaitUntil:
+    visible: "Platform Admin"
+    timeout: 15000
+- tapOn: "Sign out"
+- assertVisible: "Sign in"

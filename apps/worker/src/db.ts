@@ -9,6 +9,7 @@ export interface AssetUpdate {
   rejectionReason?: string | null;
   glbObjectKey?: string | null;
   glbUrl?: string | null;
+  mobileGlbUrl?: string | null;
   thumbnailUrl?: string | null;
   triangleCount?: number | null;
   fileSize?: number | null;
@@ -27,6 +28,7 @@ export async function updateAsset(assetId: string, u: AssetUpdate): Promise<void
   if (u.rejectionReason !== undefined) add('rejection_reason', u.rejectionReason);
   if (u.glbObjectKey !== undefined) add('glb_object_key', u.glbObjectKey);
   if (u.glbUrl !== undefined) add('glb_url', u.glbUrl);
+  if (u.mobileGlbUrl !== undefined) add('mobile_glb_url', u.mobileGlbUrl);
   if (u.thumbnailUrl !== undefined) add('thumbnail_url', u.thumbnailUrl);
   if (u.triangleCount !== undefined) add('triangle_count', u.triangleCount);
   if (u.fileSize !== undefined) add('file_size', u.fileSize);

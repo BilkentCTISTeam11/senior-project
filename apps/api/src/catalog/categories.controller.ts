@@ -1,6 +1,8 @@
 import { Controller, Get } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/decorators/public.decorator';
+import { ApiErrorDto } from '../common/dto/api-error.response';
+import { CategoryResponse } from './dto/category.response';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface CategoryNode {
@@ -14,6 +16,7 @@ export interface CategoryNode {
 
 /** FR-CAT-01: three-level category tree, public. Counts include descendants' active products. */
 @ApiTags('catalog')
+@ApiDefaultResponse({ type: ApiErrorDto })
 @Controller('categories')
 export class CategoriesController {
   constructor(private readonly prisma: PrismaService) {}
@@ -21,6 +24,7 @@ export class CategoriesController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'Category tree with active product counts' })
+  @ApiOkResponse({ type: CategoryResponse, isArray: true })
   async tree(): Promise<CategoryNode[]> {
     const [rows, counts] = await Promise.all([
       this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),

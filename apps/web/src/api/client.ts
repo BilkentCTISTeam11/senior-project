@@ -5,6 +5,8 @@
  * - Normalises errors into ApiError { statusCode, code, message, details }.
  */
 import { useAuthStore } from '../auth/auth.store';
+import { requestHostRefresh } from '../embed/bootstrap';
+import { isEmbedded } from '../embed/host';
 
 export const API_BASE = '/api/v1';
 
@@ -37,6 +39,8 @@ export interface TokenPair {
 let refreshInFlight: Promise<boolean> | null = null;
 
 async function tryRefresh(): Promise<boolean> {
+  // Embedded in the mobile app: the app is the only refresher; no cookie request (M0-05).
+  if (isEmbedded()) return requestHostRefresh();
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       try {
