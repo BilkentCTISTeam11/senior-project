@@ -304,6 +304,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const next = mutate(scene);
     if (next === scene) return;
     const transient = options?.transient ?? false;
+    const deferTouchValidation =
+      dragging &&
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(hover: none), (pointer: coarse)').matches;
     set({
       scene: next,
       dirty: true,
@@ -311,9 +315,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       // Transient updates (mid-drag) do not create undo entries; the drop does.
       past: transient ? past : [...past.slice(-(UNDO_DEPTH - 1)), scene],
       future: transient ? get().future : [],
-      validation: validateScene(room, next, dimsOf(products), {
-        skipWalkway: dragging || transient,
-      }),
+      // Touch drag updates only need the new position. Validate once on release in setDragging(false).
+      validation: deferTouchValidation
+        ? get().validation
+        : validateScene(room, next, dimsOf(products), { skipWalkway: dragging || transient }),
     });
   },
 

@@ -1,6 +1,6 @@
 import { useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Component, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GripVertical, Lightbulb, LightbulbOff, Palette, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Box3, Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
@@ -9,6 +9,7 @@ import { floorElevationAt, placedItemRotationY, wallsOf } from '@keyif/scene-eng
 import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
 import { wallUnderRay } from './wallDrag';
@@ -26,15 +27,16 @@ interface Props {
 }
 
 /** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
-export function PlacedItemMesh(props: Props) {
+export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
   const room = useEditorStore((s) => s.room);
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
+  const [touch] = useState(isTouchFirst);
   const url =
     props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
     props.product.asset?.glbUrl ??
     null;
   return (
-    <Draggable {...props}>
+    <Draggable {...props} touch={touch}>
       {url ? (
         <ModelErrorBoundary
           fallback={<Proxy product={props.product} tone="placeholder" emitsLight={props.emitsLight} />}
@@ -45,6 +47,7 @@ export function PlacedItemMesh(props: Props) {
               product={props.product}
               variantValue={variantColour(props)}
               emitsLight={props.emitsLight}
+              touch={touch}
             />
           </Suspense>
         </ModelErrorBoundary>
@@ -72,7 +75,7 @@ export function PlacedItemMesh(props: Props) {
         )}
     </Draggable>
   );
-}
+});
 
 export function SelectedItemToolbar() {
   const selectedId = useEditorStore((s) => s.selectedId);
@@ -462,16 +465,21 @@ function Model({
   product,
   variantValue,
   emitsLight = false,
+  touch,
 }: {
   url: string;
   product: EditorProduct;
   variantValue: string | null;
   emitsLight?: boolean;
+  touch: boolean;
 }) {
   const gltf = useGLTF(url);
   // Clone per instance so the same product placed twice never shares mutable tint materials.
   const model = useMemo(() => {
     const cloned = gltf.scene.clone(true);
+    // R3F raycasts every child of a draggable group on each pointer move. On touch, the
+    // bounding box below handles picking without testing every triangle in every model.
+    if (touch) cloned.raycast = () => false;
     const tints: { material: { color: Color }; original: Color }[] = [];
     cloned.traverse((o) => {
       const mesh = o as unknown as {
@@ -502,7 +510,7 @@ function Model({
     if (actual > 0 && Math.abs(actual - target) / target > 0.05)
       cloned.scale.setScalar(target / actual);
     return { scene: cloned, tints };
-  }, [gltf.scene, product.width, product.depth, product.height, emitsLight]);
+  }, [gltf.scene, product.width, product.depth, product.height, emitsLight, touch]);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
   // Loaded (or re-cloned) geometry changes what a static lamp shadow map should show.
@@ -727,7 +735,13 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
  * Pointer drag on the floor plane (FLOOR/SURFACE), along the wall line (WALL) or the
  * ceiling plane (CEILING). Rotation is done from the toolbar / handle, not by dragging.
  */
-function Draggable({ item, product, editable, children }: Props & { children: React.ReactNode }) {
+function Draggable({
+  item,
+  product,
+  editable,
+  touch,
+  children,
+}: Props & { touch: boolean; children: React.ReactNode }) {
   const group = useRef<Group>(null);
   const { camera, gl } = useThree();
   const select = useEditorStore((s) => s.select);
@@ -892,6 +906,12 @@ function Draggable({ item, product, editable, children }: Props & { children: Re
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
     >
+      {touch && (
+        <mesh position={[0, product.height / 2, 0]}>
+          <boxGeometry args={[product.width, product.height, product.depth]} />
+          <meshBasicMaterial visible={false} />
+        </mesh>
+      )}
       {children}
     </group>
   );
