@@ -31,3 +31,23 @@ On a real iOS or Android device, use the same account and open both designs from
 The iframe URL comes from `EXPO_PUBLIC_WEB_URL` (`WEB_URL` in `src/config.ts`). Point it to this worktree's Vite server. On a physical device use a LAN IP, not `localhost`. If the iframe stays blank, request `http://localhost:5173/@vite/client` with an `Accept: */*` header: it should return JavaScript with HTTP 200. A 404 there means the running Vite process has stale dependency paths after a pnpm install; restart the web server, then reload Expo web. The temporary Playwright repro for this spike was removed because `apps/mobile` has no Playwright dependency or runnable mobile-owned config.
 
 Production web builds accept iframe parents only from the comma-separated `VITE_EMBED_PARENT_ORIGINS` build variable. The local Expo origins on port 8081 are added only in Vite development mode.
+
+## Android device builds
+
+- React Native 0.86 needs **JDK 17**: `JAVA_HOME` must point at a 17 JDK (JDK 25 fails in the CMake step of
+  `react-native-worklets`). SDKMAN: `sdk install java 17.0.20-tem`, then
+  `JAVA_HOME=~/.sdkman/candidates/java/17.0.20-tem ANDROID_HOME=~/Library/Android/sdk npx expo run:android --device <model>`
+  where `<model>` is the adb model name (e.g. `SM_S921B`, not the device's display name).
+- Enable Developer options (tap Build number 7×) → USB debugging, and allow the Mac when prompted.
+- The phone must be on the same Wi-Fi as the Mac (a phone hotspot works); Android resolves `<host>.local`.
+- Samsung Pass may offer to save the password after sign-in; the Maestro flows dismiss it with Cancel.
+
+## Scripted editor performance run (Android)
+
+Open a design with `maestro --device <serial> test -e SPIKE_DESIGN="Spike — sofa-2048" apps/mobile/e2e/maestro/editor-spike.yaml`,
+then drive the gestures and read the `[perf]` lines in the Metro terminal:
+
+```bash
+adb shell input swipe 800 700 250 760 2500   # orbit on empty space (repeat for ~15 s)
+adb shell input swipe 410 1520 700 1750 10000 # 10 s drag starting on an item (coordinates for 1080x2340)
+```

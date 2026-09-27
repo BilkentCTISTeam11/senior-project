@@ -1,6 +1,6 @@
 # ADR 0001 — The mobile editor is the web editor inside a WebView
 
-- Status: accepted for iOS (2026-09-27); Android measurement pending
+- Status: accepted (2026-09-27) — iOS and Android measured on flagship devices; a mid-range Android run is still open
 - Context: Figma "Tech Stack — Capture & Room Twin", spike 1; SRS FR-MOB-05, FR-DSN-01 (≥30 fps), NFR-PERF-03
 
 ## Decision
@@ -29,6 +29,12 @@ window, room with 12 placed items.
 | Orange sofa, 4×2048² source | mobile derivative (25k, 4×1024² WebP) | 58 / 33–45 | 6–9 (before M0-07) |
 | Orange sofa, 4×2048² source | mobile derivative + M0-07 | **60 / 55** | **~45 / ~42** |
 
+## Android
+
+Device: Samsung Galaxy S24 (SM-S921B, Exynos 2400, Android 16, 120 Hz display), same dev build and protocol,
+design "Spike — sofa-2048" (mobile derivative, M0-06 + M0-07), gestures scripted with `adb shell input swipe`:
+idle, orbit and a 10 s item drag all **p50 120 / p10 ≥110 fps**.
+
 Findings: texture memory, not triangle count, was the first bottleneck (the same 45k-tri mesh went from ~5 to 59 fps
 when textures dropped from 2048² to 1024²). The second was per-move CPU work during drag, above all R3F raycasting
 every triangle of every model.
@@ -43,6 +49,7 @@ every triangle of every model.
 
 ## Open
 
-- Android mid-range measurement (the Figma pass criterion): same protocol, `Spike — sofa-2048` and
-  `Spike — typical`, orbit and drag.
+- Both test phones are flagships. The Figma pass criterion names a mid-range phone; repeat the Android run on a
+  mid-range device when one is available (`apps/mobile/e2e/maestro/editor-spike.yaml` + the `adb input swipe`
+  sequence in `docs/ops/mobile.md`).
 - GPU texture compression (KTX2) for the derivative if Android needs more headroom.
