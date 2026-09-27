@@ -474,8 +474,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const items: PlacedItem[] = bundleProduct.bundleMembers.map((member) => {
       const product = member.product;
       const anchor = product.anchorType;
-      const mx = baseX + member.offsetX;
-      const mz = baseZ + member.offsetZ;
+      let mx: number;
+      let mz: number;
+      let wallIndex: number | undefined;
+      if (anchor === 'WALL') {
+        // A WALL member can't use the group's free-floating floor drop point — it has to sit on
+        // an actual wall, the same as a lone addItem's WALL default. offsetX shifts it along that
+        // wall from the wall's own centre; offsetZ is meaningless here (depth from the wall is
+        // fixed by the product itself) and is ignored, matching addItem's own WALL branch.
+        wallIndex = 0;
+        const wall = wallsOf(room.floorPolygon)[wallIndex]!;
+        const along = wall.length / 2 + member.offsetX;
+        mx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (product.depth / 2);
+        mz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (product.depth / 2);
+      } else {
+        mx = baseX + member.offsetX;
+        mz = baseZ + member.offsetZ;
+      }
       const maxY = Math.max(0, ceilingElevationAt(room, mx, mz) - product.height);
       const naturalY =
         anchor === 'CEILING'
@@ -492,7 +507,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         rotationY: member.rotationDelta,
         anchor,
         origin: 'MANUAL',
-        ...(anchor === 'WALL' ? { wallIndex: 0 } : {}),
+        ...(wallIndex !== undefined ? { wallIndex } : {}),
       };
     });
     // One commit for every member: a single undo step removes (or redoing restores) the whole

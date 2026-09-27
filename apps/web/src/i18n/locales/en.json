@@ -407,6 +407,7 @@
     "noPhoto": "No photo",
     "has3d": "3D model available",
     "bundleBadge": "{{count}} pieces",
+    "bundleContents": "This set includes {{count}} pieces",
     "modelViewerHint": "Drag to rotate · scroll to zoom",
     "anchor": "Anchor",
     "anchors": {

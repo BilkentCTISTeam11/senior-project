@@ -173,8 +173,17 @@ export class VendorProductsController {
     if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
     const { variants, bundleMembers, isBundle, ...fields } = dto;
     const nextIsBundle = isBundle ?? product.isBundle;
-    const syncBundle = isBundle !== undefined || bundleMembers !== undefined;
-    if (syncBundle && nextIsBundle) await this.assertBundleMembers(vendorId, product.id, bundleMembers ?? []);
+    const turningOn = isBundle === true && !product.isBundle;
+    const turningOff = isBundle === false && product.isBundle;
+    const hasMembersToSync = (bundleMembers?.length ?? 0) > 0;
+    // Membership is only ever touched when the caller actually sends a non-empty member list, or
+    // explicitly flips the flag — re-affirming isBundle (or any other field) on an already-bundle
+    // product without resending bundleMembers must never require, wipe, or re-validate membership.
+    if (hasMembersToSync && !nextIsBundle) {
+      throw new BadRequestException({ code: 'BUNDLE_MEMBERS_ON_NON_BUNDLE', message: 'Set isBundle to true to save bundle members.' });
+    }
+    if (turningOn || hasMembersToSync) await this.assertBundleMembers(vendorId, product.id, bundleMembers ?? []);
+    const syncBundle = hasMembersToSync || turningOff;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (variants) {
@@ -191,9 +200,9 @@ export class VendorProductsController {
         // diffing by id, the way variants do above) keeps this simple — membership has no identity
         // of its own worth preserving beyond the (bundle, member) pair itself.
         await tx.bundleMember.deleteMany({ where: { bundleProductId: product.id } });
-        if (nextIsBundle && bundleMembers?.length) {
+        if (hasMembersToSync) {
           await tx.bundleMember.createMany({
-            data: bundleMembers.map((m, i) => ({ bundleProductId: product.id, ...this.bundleMemberCreateData(m, i) })),
+            data: bundleMembers!.map((m, i) => ({ bundleProductId: product.id, ...this.bundleMemberCreateData(m, i) })),
           });
         }
       }
@@ -214,22 +223,30 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image' })
   async activate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
-    if (product.status === ProductStatus.ACTIVE) return this.serialize(product);
+    if (product.status === ProductStatus.ACTIVE) return this.serialize(this.shapeBundleMembers(product));
     const imageCount = await this.prisma.productImage.count({ where: { productId: product.id } });
     if (imageCount === 0) {
       throw new BadRequestException({ code: 'IMAGE_REQUIRED', message: 'Add at least one photograph before publishing.' });
     }
     await this.entitlements.assertVendor(vendorId, 'listing.activate');
-    const updated = await this.prisma.product.update({ where: { id: product.id }, data: { status: ProductStatus.ACTIVE }, include: { variants: true, images: true } });
-    return this.serialize(updated);
+    const updated = await this.prisma.product.update({
+      where: { id: product.id },
+      data: { status: ProductStatus.ACTIVE },
+      include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+    });
+    return this.serialize(this.shapeBundleMembers(updated));
   }
 
   @Post(':id/deactivate')
   @ApiOperation({ summary: 'Hide the listing from the public catalog (FR-VND-02)' })
   async deactivate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
-    const updated = await this.prisma.product.update({ where: { id: product.id }, data: { status: ProductStatus.INACTIVE }, include: { variants: true, images: true } });
-    return this.serialize(updated);
+    const updated = await this.prisma.product.update({
+      where: { id: product.id },
+      data: { status: ProductStatus.INACTIVE },
+      include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+    });
+    return this.serialize(this.shapeBundleMembers(updated));
   }
 
   @Delete(':id')

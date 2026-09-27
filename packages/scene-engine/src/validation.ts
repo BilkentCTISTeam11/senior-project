@@ -350,7 +350,17 @@ export function validateScene(
     // any door frame like everything else.
     const isCurtain = CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '');
     for (const oframe of openingFrames) {
-      if (isCurtain && oframe.type === 'WINDOW') continue;
+      // Only the window this curtain is actually hanging on (same wall, WALL-anchored) is exempt —
+      // a curtain must still collide normally with every other opening, including a different
+      // window elsewhere in the room that it happens to geometrically overlap.
+      if (
+        isCurtain &&
+        p.anchor === 'WALL' &&
+        oframe.type === 'WINDOW' &&
+        oframe.wall.index === p.item.wallIndex
+      ) {
+        continue;
+      }
       const distToWall = Math.min(
         ...p.corners.map((c) => distancePointToSegment(c, oframe.wall.start, oframe.wall.end)),
       );

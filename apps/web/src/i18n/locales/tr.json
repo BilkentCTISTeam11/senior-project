@@ -407,6 +407,7 @@
     "noPhoto": "Fotoğraf yok",
     "has3d": "3D model var",
     "bundleBadge": "{{count}} parça",
+    "bundleContents": "Bu takımda {{count}} parça var",
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "anchor": "Yerleşim",
     "anchors": {
