@@ -51,3 +51,14 @@ then drive the gestures and read the `[perf]` lines in the Metro terminal:
 adb shell input swipe 800 700 250 760 2500   # orbit on empty space (repeat for ~15 s)
 adb shell input swipe 410 1520 700 1750 10000 # 10 s drag starting on an item (coordinates for 1080x2340)
 ```
+
+## Resetting the mobile dev database
+
+`pnpm --filter @keyif/api test:e2e` runs against the live API and leaves test vendors/categories behind (e.g. "Asset
+Vendor ast-…", "Mobilya cat-…") that then show up on Discover and the map. Reset the worktree's database afterwards:
+
+```bash
+docker exec keyif-postgres-1 psql -U keyif -d postgres -c "DROP DATABASE keyif_mobile WITH (FORCE)" -c "CREATE DATABASE keyif_mobile"
+pnpm db:deploy && pnpm seed && pnpm --filter @keyif/worker mobile:backfill
+# optional spike designs (see apps/api/prisma/dev/spike-scenes.ts)
+```
