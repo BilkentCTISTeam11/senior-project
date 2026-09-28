@@ -756,8 +756,8 @@ export function baseboardStrips(
   return strips;
 }
 
-/** One run of baseboard. Joined ends share a mitre point with the next wall; cut ends are square
- * and capped. UV `u` stays in the wall's own metres-from-start parametrisation. */
+/** One run of baseboard. Joined ends share a mitre point with the next wall; every end is capped
+ * so a strip stays solid when its neighbour fades. UV `u` stays in wall-local metres. */
 function baseboardSegment(
   wall: { start: Vec2; dir: Vec2; inwardNormal: Vec2 },
   from: number,
@@ -825,19 +825,27 @@ function baseboardSegment(
     ],
   );
   const parts = [front, top];
-  const endCap = (u: number, frontPoint2: Vec2, normal: V3): MeshData =>
-    facingQuad(
+  const endCap = (u: number, frontPoint2: Vec2, start: boolean): MeshData => {
+    const wallPoint = p(u, 0, 0);
+    const cutX = frontPoint2[0] - wallPoint[0];
+    const cutZ = frontPoint2[1] - wallPoint[2];
+    const cutLength = Math.hypot(cutX, cutZ);
+    const side = start ? -1 : 1;
+    const normal: V3 = cutLength > 1e-9
+      ? [side * cutZ / cutLength, 0, -side * cutX / cutLength]
+      : [side * dx, 0, side * dz];
+    return facingQuad(
       [
-        p(u, 0, 0),
+        wallPoint,
         frontPoint(frontPoint2, 0),
         frontPoint(frontPoint2, height),
         p(u, height, 0),
       ],
       normal,
-      [[0, 0], [thickness, 0], [thickness, height], [0, height]],
+      [[0, 0], [cutLength, 0], [cutLength, height], [0, height]],
     );
-  if (!mitreStart) parts.push(endCap(from, startFront, [-dx, 0, -dz]));
-  if (!mitreEnd) parts.push(endCap(to, endFront, [dx, 0, dz]));
+  };
+  parts.push(endCap(from, startFront, true), endCap(to, endFront, false));
   return mergeMeshData(parts);
 }
 

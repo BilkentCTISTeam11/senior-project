@@ -58,3 +58,15 @@ tell me if you need a restart), leave the local `apps/web/vite.config.ts` port c
 
 Do **not** commit. Report how you derived the mitre points, what happens at a door in a corner, and which existing
 tests changed.
+
+## Follow-up (user feedback after 08a29da): close the mitred ends too
+
+When the camera fades a wall out (the wall and its baseboard strip are rendered in the same fade group,
+`RoomShell.tsx` ~817-826), the neighbouring, still-visible strip ends in an **open** mitre: `baseboardSegment`
+(`extrude.ts` ~839-840) only adds `endCap` at non-mitred ends (`if (!mitreStart)` / `if (!mitreEnd)`), so the strip's
+hollow inside shows along the mitre line (user screenshot, 2026-09-28 21:39). Add a cap at every mitred end as well: a
+vertical quad in the mitre plane, from the wall-side point (the polygon vertex on the wall's inner face) to the mitre
+front point, from the floor to the strip height, facing out of its own strip (toward the neighbour). When both strips
+are visible the two coplanar caps sit back-to-back inside the joined solid and are occluded; when the neighbour is
+faded the cap closes the visible strip. Update the unit tests (each strip is closed at both ends, cap normals point
+away from the strip, no NaN at any vertex of the bedroom-large L polygon for thickness 0.008/0.015/0.03).
