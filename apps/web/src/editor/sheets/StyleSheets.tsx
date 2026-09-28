@@ -23,6 +23,7 @@ import { type OpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
 import {
   CEILING_MATERIALS,
   FLOOR_MATERIALS,
+  groupedWallMaterials,
   type MaterialDef,
   type MaterialGroup,
   resolveCeilingKey,
@@ -148,32 +149,18 @@ function FloorTab() {
 
 const WALL_GROUPS: MaterialGroup[] = ['paint', 'brick', 'wallpaper'];
 
-/** FR-DSN-07: wall colour per wall or for all walls. */
-function WallTab() {
+/** Wall and ceiling share one picker; only the wall panel adds the per-surface target row. */
+function WallMaterialPicker({
+  current,
+  onPick,
+}: {
+  current: string;
+  onPick: (key: string) => void;
+}) {
   const { t } = useTranslation();
-  const scene = useEditorStore((s) => s.scene);
-  const room = useEditorStore((s) => s.room);
-  const setWall = useEditorStore((s) => s.setWall);
-  const [target, setTarget] = useState<number | 'all'>('all');
-  const [group, setGroup] = useState<MaterialGroup | undefined>(undefined);
-  if (!scene || !room) return null;
-  const walls = wallsOf(room.floorPolygon);
-  const current =
-    target === 'all'
-      ? scene.defaultWall.key
-      : (scene.walls.find((w) => w.wallIndex === target)?.material.key ?? scene.defaultWall.key);
+  const [group, setGroup] = useState<MaterialGroup | undefined>();
   return (
     <>
-      <ChipRow className="-mx-5 mb-3 px-5">
-        <Chip active={target === 'all'} onClick={() => setTarget('all')}>
-          {t('editor.allWalls')}
-        </Chip>
-        {walls.map((w) => (
-          <Chip key={w.index} active={target === w.index} onClick={() => setTarget(w.index)}>
-            {t('editor.wallN', { n: w.index + 1 })} · {w.length.toFixed(1)} m
-          </Chip>
-        ))}
-      </ChipRow>
       <ChipRow className="-mx-5 mb-3 px-5">
         <Chip active={group === undefined} onClick={() => setGroup(undefined)}>
           {t('editor.wallGroups.all')}
@@ -184,8 +171,60 @@ function WallTab() {
           </Chip>
         ))}
       </ChipRow>
-      <Swatches
-        items={wallMaterialsInGroup(group)}
+      {group ? (
+        <Swatches items={wallMaterialsInGroup(group)} current={current} onPick={onPick} />
+      ) : (
+        <div className="space-y-5">
+          {groupedWallMaterials().map((section) => (
+            <section key={section.group}>
+              <h3 className="mb-2 text-xs font-semibold text-ink-600">
+                {t(`editor.wallGroups.${section.group}`)}
+              </h3>
+              <Swatches items={section.items} current={current} onPick={onPick} />
+            </section>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** FR-DSN-07: wall colour per wall or for all walls. */
+function WallTab() {
+  const { t } = useTranslation();
+  const scene = useEditorStore((s) => s.scene);
+  const room = useEditorStore((s) => s.room);
+  const setWall = useEditorStore((s) => s.setWall);
+  const target = useEditorStore((s) => s.wallTarget);
+  const setTarget = useEditorStore((s) => s.setWallTarget);
+  const startWallPick = useEditorStore((s) => s.startWallPick);
+  if (!scene || !room) return null;
+  const walls = wallsOf(room.floorPolygon);
+  const current =
+    target === 'all'
+      ? scene.defaultWall.key
+      : (scene.walls.find((w) => w.wallIndex === target)?.material.key ?? scene.defaultWall.key);
+  return (
+    <>
+      <Button variant="secondary" size="sm" className="mb-3" onClick={startWallPick}>
+        {t('editor.pickWall')}
+      </Button>
+      <ChipRow className="-mx-5 mb-3 px-5">
+        <Chip active={target === 'all'} onClick={() => setTarget('all')}>
+          {t('editor.allWalls')}
+        </Chip>
+        {walls.map((w) => (
+          <Chip
+            key={w.index}
+            active={target === w.index}
+            onClick={() => setTarget(w.index)}
+            title={`${w.length.toFixed(1)} m`}
+          >
+            {t('editor.wallN', { n: w.index + 1 })}
+          </Chip>
+        ))}
+      </ChipRow>
+      <WallMaterialPicker
         current={current}
         onPick={(k) => setWall(k, target === 'all' ? undefined : target)}
       />
@@ -256,11 +295,21 @@ function BaseboardSection() {
   );
 }
 
-/** Ceiling material from its own short library; a scene without one shows the default. */
+/** New choices use the wall library; legacy ceiling keys remain visible and render unchanged. */
 function CeilingTab() {
   const key = useEditorStore((s) => resolveCeilingKey(s.scene?.ceiling?.key));
   const setCeiling = useEditorStore((s) => s.setCeiling);
-  return <Swatches items={CEILING_MATERIALS} current={key} onPick={setCeiling} />;
+  const legacy = CEILING_MATERIALS.find((m) => m.key === key);
+  return (
+    <>
+      {legacy && (
+        <div className="mb-4">
+          <Swatches items={[legacy]} current={key} onPick={setCeiling} />
+        </div>
+      )}
+      <WallMaterialPicker current={key} onPick={setCeiling} />
+    </>
+  );
 }
 
 const NEW_OPENING_TYPES = ['DOOR', 'WINDOW'] as const;

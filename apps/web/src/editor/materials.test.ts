@@ -5,6 +5,7 @@ import {
   CEILING_MATERIALS,
   DEFAULT_CEILING_KEY,
   FLOOR_MATERIALS,
+  groupedWallMaterials,
   type MaterialGroup,
   materialByKey,
   resolveCeilingKey,
@@ -82,6 +83,15 @@ describe('wall material library', () => {
 });
 
 describe('wallMaterialsInGroup', () => {
+  it('groups the All view while preserving order within each category', () => {
+    const sections = groupedWallMaterials();
+    expect(sections.map((section) => section.group)).toEqual(GROUPS);
+    for (const section of sections)
+      expect(section.items.map((item) => item.key)).toEqual(
+        WALL_MATERIALS.filter((item) => item.group === section.group).map((item) => item.key),
+      );
+    expect(sections.flatMap((section) => section.items).length).toBe(WALL_MATERIALS.length);
+  });
   it('returns the whole library, in order, when no group is chosen', () => {
     expect(wallMaterialsInGroup()).toEqual(WALL_MATERIALS);
   });
@@ -158,9 +168,19 @@ describe('resolveCeilingKey', () => {
     expect(resolveCeilingKey('ceiling/wood-veneer')).toBe('ceiling/wood-veneer');
   });
 
-  it('falls back to the default for an unknown key or a floor / wall key, never to the floor material', () => {
+  it('accepts new wall-library ceiling choices', () => {
+    expect(resolveCeilingKey('wall/paint-sage')).toBe('wall/paint-sage');
+    expect(materialByKey(resolveCeilingKey('wall/paint-sage')).color).toBe('#b9c4b1');
+  });
+
+  it('preserves every saved ceiling key with its exact visual definition', () => {
+    for (const legacy of CEILING_MATERIALS) {
+      expect(materialByKey(resolveCeilingKey(legacy.key))).toBe(legacy);
+    }
+  });
+
+  it('falls back to the default for an unknown key or a floor key', () => {
     expect(resolveCeilingKey('ceiling/does-not-exist')).toBe(DEFAULT_CEILING_KEY);
     expect(resolveCeilingKey('floor/oak-light')).toBe(DEFAULT_CEILING_KEY);
-    expect(resolveCeilingKey('wall/paint-white')).toBe(DEFAULT_CEILING_KEY);
   });
 });

@@ -101,7 +101,8 @@ export function SelectedItemToolbar() {
   const sheet = useEditorStore((s) => s.sheet);
   const item = scene?.items.find((candidate) => candidate.id === selectedId);
   const product = item && products[item.productId];
-  return item && product && !sheet && mode !== 'WALKTHROUGH' ? (
+  const wallPick = useEditorStore((s) => s.wallPick);
+  return item && product && !sheet && !wallPick && mode !== 'WALKTHROUGH' ? (
     <SelectionToolbar key={item.id} item={item} product={product} />
   ) : null;
 }
@@ -1073,6 +1074,9 @@ function Draggable({
       onPointerCancel={onPointerUp}
       onPointerOver={onPointerOver}
       onPointerOut={onPointerOut}
+      onClick={(event) => {
+        if (useEditorStore.getState().wallPick) event.stopPropagation();
+      }}
     >
       {touch && (
         <mesh position={[0, product.height / 2, 0]}>

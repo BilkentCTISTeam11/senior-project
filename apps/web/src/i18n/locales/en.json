@@ -621,6 +621,8 @@
     "wall": "Wall",
     "allWalls": "All walls",
     "wallN": "Wall {{n}}",
+    "pickWall": "Pick a wall",
+    "pickWallPrompt": "Tap or click a wall",
     "wallGroups": {
       "all": "All",
       "paint": "Paint",

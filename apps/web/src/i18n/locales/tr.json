@@ -621,6 +621,8 @@
     "wall": "Duvar",
     "allWalls": "Tüm duvarlar",
     "wallN": "Duvar {{n}}",
+    "pickWall": "Duvar seç",
+    "pickWallPrompt": "Lütfen bir duvar seçin",
     "wallGroups": {
       "all": "Tümü",
       "paint": "Boya",

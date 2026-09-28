@@ -7,7 +7,7 @@ import {
   type Group,
   MathUtils,
   type Material,
-  type Mesh,
+  Mesh,
 } from 'three';
 import { type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import {
@@ -47,6 +47,7 @@ function SurfaceMaterial({
   transparent = false,
   doubleSided = false,
   materialRef,
+  highlighted = false,
 }: {
   materialKey: string;
   wall?: boolean;
@@ -58,6 +59,7 @@ function SurfaceMaterial({
   /** A surface seen from its back face (the ceiling reuses the upward-facing floor geometry). */
   doubleSided?: boolean;
   materialRef?: (material: Material | null) => void;
+  highlighted?: boolean;
 }) {
   const material = materialByKey(materialKey);
   const maps = surfaceMaps(materialKey);
@@ -71,6 +73,8 @@ function SurfaceMaterial({
       bumpScale={maps.bumpScale}
       roughness={material.roughness}
       metalness={material.metalness ?? 0}
+      emissive="#34d399"
+      emissiveIntensity={highlighted ? 0.3 : 0}
       transparent={transparent || wall || fading || opacity < 1}
       {...(doubleSided ? { side: DoubleSide } : {})}
       opacity={opacity}
@@ -356,11 +360,67 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
   const select = useEditorStore((s) => s.select);
+  const sheet = useEditorStore((s) => s.sheet);
+  const wallPick = useEditorStore((s) => s.wallPick);
+  const hoveredWall = useEditorStore((s) => s.hoveredWall);
+  const setHoveredWall = useEditorStore((s) => s.setHoveredWall);
+  const finishWallPick = useEditorStore((s) => s.finishWallPick);
+  const setWallTarget = useEditorStore((s) => s.setWallTarget);
+  const [highlightedWall, setHighlightedWall] = useState<number | null>(null);
+  const highlightTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
+  }, []);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
-  const { camera } = useThree();
+  const { camera, gl } = useThree();
+  const clickGesture = useRef<{ x: number; y: number; time: number } | null>(null);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const pointers = new Map<number, { x: number; y: number; eligible: boolean }>();
+    const down = (event: PointerEvent) => {
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, eligible: true });
+      clickGesture.current = null;
+      if (pointers.size > 1) for (const pointer of pointers.values()) pointer.eligible = false;
+    };
+    const move = (event: PointerEvent) => {
+      const pointer = pointers.get(event.pointerId);
+      if (pointer && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 8)
+        pointer.eligible = false;
+    };
+    const up = (event: PointerEvent) => {
+      const pointer = pointers.get(event.pointerId);
+      clickGesture.current = pointer?.eligible && pointers.size === 1
+        ? { x: event.clientX, y: event.clientY, time: performance.now() }
+        : null;
+      pointers.delete(event.pointerId);
+    };
+    const cancel = (event: PointerEvent) => {
+      pointers.delete(event.pointerId);
+      clickGesture.current = null;
+    };
+    canvas.addEventListener('pointerdown', down, true);
+    canvas.addEventListener('pointermove', move, true);
+    canvas.addEventListener('pointerup', up, true);
+    canvas.addEventListener('pointercancel', cancel, true);
+    return () => {
+      canvas.removeEventListener('pointerdown', down, true);
+      canvas.removeEventListener('pointermove', move, true);
+      canvas.removeEventListener('pointerup', up, true);
+      canvas.removeEventListener('pointercancel', cancel, true);
+    };
+  }, [gl]);
+
+  const activateWall = (index: number) => {
+    if (wallPick) finishWallPick(index);
+    else setWallTarget(index);
+    setHighlightedWall(index);
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
+    highlightTimer.current = window.setTimeout(() => setHighlightedWall(null), 850);
+  };
 
   // One group per wall (wall mesh + its door/window overlays) so they fade together.
   const groups = useRef<(Group | null)[]>([]);
+  const innerMeshes = useRef<(Mesh | null)[]>([]);
   const alphas = useRef<number[]>([]);
   // A corner block fades with whichever of its two walls fades, so no stub of a fading wall stays.
   const cornerGroups = useRef<(Group | null)[]>([]);
@@ -503,7 +563,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         geometry={floorGeo}
         receiveShadow
         onPointerDown={(e) => {
-          if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
+          if (!wallPick && e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
         }}
       >
         <SurfaceMaterial materialKey={scene.floor.key} />
@@ -529,7 +589,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             geometry={geo}
             receiveShadow
             onPointerDown={(e) => {
-              if (e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
+              if (!wallPick && e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
             }}
           >
             <SurfaceMaterial materialKey={scene.floor.key} />
@@ -683,8 +743,35 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               groups.current[index] = el;
             }}
           >
-            <mesh geometry={inner} receiveShadow>
-              <SurfaceMaterial materialKey={key} wall />
+            <mesh
+              ref={(mesh) => { innerMeshes.current[index] = mesh; }}
+              geometry={inner}
+              receiveShadow
+              raycast={(raycaster, intersects) => {
+                if ((alphas.current[index] ?? 1) < 0.5) return;
+                const mesh = innerMeshes.current[index];
+                if (mesh) Mesh.prototype.raycast.call(mesh, raycaster, intersects);
+              }}
+              onPointerOver={wallPick ? (event) => {
+                event.stopPropagation();
+                if ((alphas.current[index] ?? 1) >= 0.5) setHoveredWall(index);
+              } : undefined}
+              onPointerOut={wallPick ? (event) => {
+                event.stopPropagation();
+                if (useEditorStore.getState().hoveredWall === index) setHoveredWall(null);
+              } : undefined}
+              onClick={sheet === 'wall' || wallPick ? (event) => {
+                const gesture = clickGesture.current;
+                if (!gesture || performance.now() - gesture.time > 450 ||
+                  Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 8) return;
+                clickGesture.current = null;
+                event.stopPropagation();
+                activateWall(index);
+              } : undefined}
+            >
+              <SurfaceMaterial materialKey={key} wall highlighted={
+                (sheet === 'wall' && highlightedWall === index) || (wallPick && hoveredWall === index)
+              } />
             </mesh>
             <SurfaceTransitionOverlay geometry={inner} materialKey={key} wall />
             {/*

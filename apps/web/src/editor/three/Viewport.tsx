@@ -4,7 +4,7 @@ import { MathUtils } from 'three';
 import { SCENE_BACKGROUND } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
-import { cursorFor } from './cursors';
+import { cursorFor, ORBIT_CURSOR } from './cursors';
 import { RoomMeasurements } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
@@ -46,6 +46,7 @@ function SceneContents() {
   const validation = useEditorStore((s) => s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
   const sheet = useEditorStore((s) => s.sheet);
+  const wallPick = useEditorStore((s) => s.wallPick);
   const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
   const { invalidate } = useThree();
   useEffect(() => invalidate(), [scene, selectedId, validation, mode, invalidate]);
@@ -57,7 +58,7 @@ function SceneContents() {
   const warned = new Set(
     validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
   );
-  const editable = mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH';
+  const editable = mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
@@ -120,16 +121,13 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   const orbiting = useEditorStore((s) => s.orbiting);
   const hoveredItem = useEditorStore((s) => s.hoveredItemId !== null);
   const hoveredHandle = useEditorStore((s) => s.hoveredHandle);
+  const wallPick = useEditorStore((s) => s.wallPick);
+  const hoveredWall = useEditorStore((s) => s.hoveredWall);
   useEffect(() => {
-    mutableGl.current.domElement.style.cursor = cursorFor({
-      editable,
-      dragging,
-      orbiting,
-      hoveredItem,
-      hoveredHandle,
-      mode,
-    });
-  }, [editable, dragging, orbiting, hoveredItem, hoveredHandle, mode]);
+    mutableGl.current.domElement.style.cursor = wallPick
+      ? orbiting ? (mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR) : hoveredWall !== null ? 'pointer' : 'auto'
+      : cursorFor({ editable, dragging, orbiting, hoveredItem, hoveredHandle, mode });
+  }, [editable, dragging, orbiting, hoveredItem, hoveredHandle, hoveredWall, wallPick, mode]);
   return null;
 }
 

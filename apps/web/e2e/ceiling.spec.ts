@@ -54,7 +54,7 @@ const closePanel = (page: Page) =>
     .last()
     .click();
 
-test('the ceiling material is chosen from its own panel, undoes, and survives save and reload', async ({
+test('the ceiling uses the shared wall library, undoes, and survives save and reload', async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -70,8 +70,8 @@ test('the ceiling material is chosen from its own panel, undoes, and survives sa
   );
   await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
 
-  await panel.getByRole('button', { name: 'Ahşap kaplama' }).click();
-  await expect(panel.getByRole('button', { name: 'Ahşap kaplama' })).toHaveAttribute(
+  await panel.getByRole('button', { name: 'Adaçayı', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Adaçayı', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -88,7 +88,7 @@ test('the ceiling material is chosen from its own panel, undoes, and survives sa
   await closePanel(page);
   await page.getByRole('button', { name: 'Yinele' }).click();
   panel = await openCeilingPanel(page);
-  await expect(panel.getByRole('button', { name: 'Ahşap kaplama' })).toHaveAttribute(
+  await expect(panel.getByRole('button', { name: 'Adaçayı', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -99,14 +99,60 @@ test('the ceiling material is chosen from its own panel, undoes, and survives sa
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();
   const design = (await saved.json()) as { scene: { ceiling?: { key: string } } };
-  expect(design.scene.ceiling).toEqual({ key: 'ceiling/wood-veneer' });
+  expect(design.scene.ceiling).toEqual({ key: 'wall/paint-sage' });
 
   // The choice is still there after a reload.
   await page.reload();
   await expect(page.getByTestId('editor')).toBeVisible();
   panel = await openCeilingPanel(page);
-  await expect(panel.getByRole('button', { name: 'Ahşap kaplama' })).toHaveAttribute(
+  await expect(panel.getByRole('button', { name: 'Adaçayı', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+});
+
+test('wall and ceiling panels scroll with wheel or touch input', async ({ page, isMobile }) => {
+  test.setTimeout(90_000);
+  const { designId } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  for (const [name, title] of [
+    ['Tavan', 'Tavan'],
+    ['Duvar', 'Duvar'],
+  ] as const) {
+    await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+    const panel = page.getByRole('dialog', { name: title });
+    const scroller = panel.locator('div.overflow-y-auto');
+    await expect(scroller).toBeVisible();
+    const dimensions = await scroller.evaluate((node) => ({
+      height: node.clientHeight,
+      content: node.scrollHeight,
+    }));
+    expect(dimensions.content).toBeGreaterThan(dimensions.height);
+    const box = await scroller.boundingBox();
+    expect(box).not.toBeNull();
+    const x = box!.x + box!.width / 2;
+    const y = box!.y + box!.height * 0.75;
+    if (isMobile) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x, y, id: 1 }],
+      });
+      for (const distance of [70, 140, 210, 280]) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y - distance, id: 1 }],
+        });
+        await page.waitForTimeout(30);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, 400);
+    }
+    await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  }
 });

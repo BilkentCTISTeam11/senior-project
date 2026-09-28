@@ -77,6 +77,10 @@ interface EditorState {
   /** Camera mode restored when the first-person walkthrough ends. */
   walkthroughReturn: CameraMode;
   sheet: Sheet;
+  /** Wall picker target; shared with the 3D wall click handler. */
+  wallTarget: number | 'all';
+  wallPick: boolean;
+  hoveredWall: number | null;
   /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
    * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
   replaceItemId: string | null;
@@ -122,6 +126,11 @@ interface EditorState {
   enterWalkthrough: () => void;
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
+  setWallTarget: (target: number | 'all') => void;
+  startWallPick: () => void;
+  cancelWallPick: () => void;
+  finishWallPick: (index: number) => void;
+  setHoveredWall: (index: number | null) => void;
   /** Opens the catalog panel in replace mode for this item (see `replaceItemId`). */
   startReplace: (itemId: string) => void;
   setToolbarPosition: (position: { x: number; y: number }) => void;
@@ -265,6 +274,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   elevationWall: 0,
   walkthroughReturn: 'ORBIT',
   sheet: null,
+  wallTarget: 'all',
+  wallPick: false,
+  hoveredWall: null,
   replaceItemId: null,
   toolbarPosition: null,
   dirty: false,
@@ -292,6 +304,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       scene,
       products: map,
       selectedId: null,
+      wallTarget: 'all',
+      wallPick: false,
+      hoveredWall: null,
       hoveredItemId: null,
       hoveredHandle: null,
       orbiting: false,
@@ -339,7 +354,21 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           }
         : s,
     ),
-  openSheet: (sheet) => set({ sheet, replaceItemId: null }),
+  openSheet: (sheet) =>
+    set({ sheet, wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) }),
+  setWallTarget: (wallTarget) => set({ wallTarget }),
+  startWallPick: () => set((s) => ({
+    sheet: null,
+    wallPick: true,
+    hoveredWall: null,
+    hoveredItemId: null,
+    hoveredHandle: null,
+    selectedId: null,
+    cameraMode: s.cameraMode === 'FLOOR_PLAN' ? 'ORBIT' : s.cameraMode,
+  })),
+  cancelWallPick: () => set({ sheet: 'wall', wallPick: false, hoveredWall: null }),
+  finishWallPick: (wallTarget) => set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget }),
+  setHoveredWall: (hoveredWall) => set({ hoveredWall }),
   startReplace: (itemId) => set({ sheet: 'catalog', replaceItemId: itemId }),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
@@ -843,7 +872,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           current.intensity === next.intensity &&
           current.colorTemp === next.colorTemp &&
           current.angle === next.angle
-        : next.on && next.intensity === 1 && next.colorTemp === undefined && next.angle === undefined;
+        : next.on &&
+          next.intensity === 1 &&
+          next.colorTemp === undefined &&
+          next.angle === undefined;
       if (unchanged) return scene;
       return {
         ...scene,

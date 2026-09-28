@@ -443,9 +443,18 @@ export function wallMaterialsInGroup(group?: MaterialGroup): MaterialDef[] {
   return group ? WALL_MATERIALS.filter((m) => m.group === group) : WALL_MATERIALS;
 }
 
+/** Category sections for the "All" picker, preserving order within each category. */
+export function groupedWallMaterials(): { group: MaterialGroup; items: MaterialDef[] }[] {
+  return (['paint', 'brick', 'wallpaper'] as const).map((group) => ({
+    group,
+    items: wallMaterialsInGroup(group),
+  }));
+}
+
 /** What a scene without an explicit `ceiling` shows: the warm white every ceiling had before. */
 export const DEFAULT_CEILING_KEY = 'ceiling/paint-warm-white';
 
+/** Legacy ceiling definitions stay available so saved ceiling/* keys render exactly as saved. */
 export const CEILING_MATERIALS: MaterialDef[] = [
   {
     key: DEFAULT_CEILING_KEY,
@@ -539,7 +548,9 @@ export const CEILING_MATERIALS: MaterialDef[] = [
 
 /** The ceiling key to draw: the scene's own when the library knows it, otherwise the default. */
 export function resolveCeilingKey(key?: string): string {
-  return CEILING_MATERIALS.some((m) => m.key === key) ? key! : DEFAULT_CEILING_KEY;
+  return CEILING_MATERIALS.some((m) => m.key === key) || WALL_MATERIALS.some((m) => m.key === key)
+    ? key!
+    : DEFAULT_CEILING_KEY;
 }
 
 export function materialByKey(key: string): MaterialDef {

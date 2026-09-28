@@ -116,6 +116,11 @@ export function EditorPage() {
         target?.closest('[role="menu"], select, textarea, [contenteditable="true"]')
       )
         return;
+      if (s.wallPick && e.key === 'Escape') {
+        e.preventDefault();
+        s.cancelWallPick();
+        return;
+      }
       if (s.cameraMode === 'WALKTHROUGH') {
         // Read-only tour: only Esc, and only when the pointer is not locked (the browser eats it then).
         // The cost summary is the one panel that can be open over the tour; it takes the first Escape.
@@ -179,6 +184,21 @@ export function EditorPage() {
       <div className="absolute inset-0">
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
       </div>
+
+      {store.wallPick && (
+        <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
+          <div className="pointer-events-none flex items-center gap-3 rounded-xl bg-ink-950/90 px-4 py-2 text-sm font-medium text-white shadow-lg">
+            <span>{t('editor.pickWallPrompt')}</span>
+            <button
+              type="button"
+              onClick={store.cancelWallPick}
+              className="pointer-events-auto rounded-lg bg-white px-3 py-2 text-ink-950"
+            >
+              {t('common.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Top-left: menu + save (Figma "TopLeft"). */}
       <div className="absolute left-3 top-3 z-10 flex items-center gap-3 md:left-8 md:top-8">
