@@ -10,10 +10,13 @@ import {
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
+  BASEBOARD_THICKNESS_MAX,
+  BASEBOARD_THICKNESS_MIN,
   ceilingElevationAt,
   clampFootprintToPolygon,
   findFreeOffsetOnWall,
   floorElevationAt,
+  DEFAULT_BASEBOARD_THICKNESS,
   placedItemRotationY,
   resolveExterior,
   snapFootprintToWalls,
@@ -166,10 +169,11 @@ interface EditorState {
   setFloor: (key: string) => void;
   setWall: (key: string, wallIndex?: number) => void;
   setCeiling: (key: string) => void;
-  /** `null` turns the baseboard off; a key turns it on (or changes its colour), keeping the
-   * current height if it was already on, else the default. */
+  /** `null` turns the baseboard off; a key turns it on (or changes its colour), keeping its
+   * existing dimensions if it was already on, else using the defaults. */
   setBaseboardMaterial: (key: string | null) => void;
   setBaseboardHeight: (height: number, options?: { transient?: boolean }) => void;
+  setBaseboardThickness: (thickness: number, options?: { transient?: boolean }) => void;
   /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
   setExteriorLight: (
@@ -723,7 +727,12 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         return rest;
       }
       if (s.baseboard?.key === key) return s;
-      return { ...s, baseboard: { key, height: s.baseboard?.height ?? DEFAULT_BASEBOARD_HEIGHT } };
+      return {
+        ...s,
+        baseboard: s.baseboard
+          ? { ...s.baseboard, key }
+          : { key, height: DEFAULT_BASEBOARD_HEIGHT, thickness: DEFAULT_BASEBOARD_THICKNESS },
+      };
     }),
   setBaseboardHeight: (height, options) => {
     const mutate = (scene: SceneDocument): SceneDocument => {
@@ -732,6 +741,37 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       if (!Number.isFinite(clamped) || Math.abs(scene.baseboard.height - clamped) < 1e-6)
         return scene;
       return { ...scene, baseboard: { ...scene.baseboard, height: clamped } };
+    };
+    const transient = options?.transient ?? false;
+    if (transient) {
+      if (!get().dragging) get().setDragging(true);
+      const current = get().scene;
+      if (!current) return;
+      const next = mutate(current);
+      if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      return;
+    }
+    if (get().dragging) {
+      const current = get().scene;
+      if (current) {
+        const next = mutate(current);
+        if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      }
+      get().setDragging(false);
+      return;
+    }
+    get().commit(mutate);
+  },
+  setBaseboardThickness: (thickness, options) => {
+    const mutate = (scene: SceneDocument): SceneDocument => {
+      if (!scene.baseboard) return scene;
+      const clamped = Math.max(BASEBOARD_THICKNESS_MIN, Math.min(BASEBOARD_THICKNESS_MAX, thickness));
+      if (
+        !Number.isFinite(clamped) ||
+        Math.abs((scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS) - clamped) < 1e-6
+      )
+        return scene;
+      return { ...scene, baseboard: { ...scene.baseboard, thickness: clamped } };
     };
     const transient = options?.transient ?? false;
     if (transient) {

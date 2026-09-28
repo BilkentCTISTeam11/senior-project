@@ -632,6 +632,7 @@
     "baseboard": "Süpürgelik",
     "baseboardOnOff": "Süpürgeliği aç/kapat",
     "baseboardHeight": "Süpürgelik yüksekliği",
+    "baseboardThickness": "Süpürgelik kalınlığı",
     "lighting": "Aydınlatma",
     "exteriorLight": "Dış ışık",
     "exteriorMode": "Gündüz / Gece",

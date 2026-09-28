@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
-import { baseboardStrips, CEILING_EDGE_THICKNESS, extrudeRoom, WALL_THICKNESS } from './extrude';
+import {
+  baseboardStrips,
+  CEILING_EDGE_THICKNESS,
+  DEFAULT_BASEBOARD_THICKNESS,
+  extrudeRoom,
+  WALL_THICKNESS,
+} from './extrude';
 import { offsetPolygon } from './offset';
 import { polygonArea, wallsOf } from './polygon';
 
@@ -392,7 +398,7 @@ describe('extrudeRoom door/window cut-outs', () => {
 
 describe('baseboardStrips (§13)', () => {
   const height = 0.1;
-  const thickness = 0.015; // must match extrude.ts's own BASEBOARD_THICKNESS
+  const thickness = DEFAULT_BASEBOARD_THICKNESS;
   // front face area = length × height, top edge area = length × thickness, per straight run.
   const runArea = (length: number) => length * height + length * thickness;
   function roomWith(
@@ -430,6 +436,26 @@ describe('baseboardStrips (§13)', () => {
       expect(strip).toBeDefined();
       expect(meshArea(strip.mesh)).toBeCloseTo(runArea(wall.length), 5);
     }
+  });
+
+  it.each([0.008, DEFAULT_BASEBOARD_THICKNESS, 0.03])('places the front face %s m inward from the wall', (depth) => {
+    const wall = wallsOf(rectangle)[0]!;
+    const strip = baseboardStrips(room(rectangle), height, depth).find(
+      (candidate) => candidate.wallIndex === wall.index,
+    )!;
+    const { positions, normals } = strip.mesh;
+    let frontVertices = 0;
+    for (let i = 0; i < positions.length; i += 3) {
+      const facingInward =
+        normals[i]! * wall.inwardNormal[0] + normals[i + 2]! * wall.inwardNormal[1];
+      if (facingInward < 0.99) continue;
+      const inwardDepth =
+        (positions[i]! - wall.start[0]) * wall.inwardNormal[0] +
+        (positions[i + 2]! - wall.start[1]) * wall.inwardNormal[1];
+      expect(inwardDepth).toBeCloseTo(depth, 5);
+      frontVertices++;
+    }
+    expect(frontVertices).toBeGreaterThan(0);
   });
 
   it('covers an L-shaped room the same way, wall by wall', () => {

@@ -790,7 +790,7 @@ describe('replacing a placed item', () => {
     expect(item.position).toMatchObject({ x: 2, y: 0.15, z: 1.5 });
   });
 
-  it('clamps a wall item to the new, taller product\'s ceiling limit', () => {
+  it("clamps a wall item to the new, taller product's ceiling limit", () => {
     reset(); // 'wall' item sits at y = 1.4 in a 2.7 m room
     useEditorStore.getState().replaceItem('wall', tallWallProduct);
     expect(useEditorStore.getState().scene?.items[0]?.position.y).toBeCloseTo(0.7); // 2.7 - 2
@@ -812,7 +812,11 @@ describe('replacing a placed item', () => {
     reset(
       {
         ...fixtureScene,
-        lighting: { ...fixtureScene.lighting, fixtureItemId: 'lamp', fixtures: [{ itemId: 'lamp', on: false, intensity: 2 }] },
+        lighting: {
+          ...fixtureScene.lighting,
+          fixtureItemId: 'lamp',
+          fixtures: [{ itemId: 'lamp', on: false, intensity: 2 }],
+        },
       },
       room,
       { 'fixture-product': fixtureProduct, 'wall-product': wallProduct },
@@ -1117,21 +1121,24 @@ describe('baseboard (§13)', () => {
     expect(useEditorStore.getState().scene?.baseboard).toEqual({
       key: 'wall/paint-white',
       height: 0.1,
+      thickness: 0.015,
     });
     expect(useEditorStore.getState().past).toHaveLength(1);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().scene?.baseboard).toBeUndefined();
   });
 
-  it('changing the colour while on keeps the current height', () => {
+  it('changing the colour while on keeps the current height and thickness', () => {
     reset();
     const store = useEditorStore.getState();
     store.setBaseboardMaterial('wall/paint-white');
     store.setBaseboardHeight(0.15);
+    store.setBaseboardThickness(0.025);
     store.setBaseboardMaterial('wall/paint-sage');
     expect(useEditorStore.getState().scene?.baseboard).toEqual({
       key: 'wall/paint-sage',
       height: 0.15,
+      thickness: 0.025,
     });
   });
 
@@ -1152,6 +1159,31 @@ describe('baseboard (§13)', () => {
     expect(useEditorStore.getState().scene?.baseboard?.height).toBeCloseTo(0.2);
     store.setBaseboardHeight(0.01);
     expect(useEditorStore.getState().scene?.baseboard?.height).toBeCloseTo(0.04);
+  });
+
+  it('clamps thickness to 8–30 mm and ignores edits while off', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setBaseboardThickness(0.02);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    store.setBaseboardMaterial('wall/paint-white');
+    store.setBaseboardThickness(0.1);
+    expect(useEditorStore.getState().scene?.baseboard?.thickness).toBeCloseTo(0.03);
+    store.setBaseboardThickness(0.001);
+    expect(useEditorStore.getState().scene?.baseboard?.thickness).toBeCloseTo(0.008);
+  });
+
+  it('turns a thickness drag into one undo entry', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.setBaseboardMaterial('wall/paint-white');
+    store.setBaseboardThickness(0.02, { transient: true });
+    store.setBaseboardThickness(0.03, { transient: true });
+    store.setBaseboardThickness(0.03);
+    expect(useEditorStore.getState().past).toHaveLength(2);
+    expect(useEditorStore.getState().scene?.baseboard?.thickness).toBeCloseTo(0.03);
+    store.undo();
+    expect(useEditorStore.getState().scene?.baseboard?.thickness).toBeCloseTo(0.015);
   });
 
   it('is a no-op while off (no field to update, no undo entry)', () => {

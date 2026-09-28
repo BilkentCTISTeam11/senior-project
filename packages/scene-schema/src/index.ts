@@ -190,9 +190,19 @@ export type WallFinish = z.infer<typeof WallFinishSchema>;
  * user-adjustable within a realistic skirting-board range; colour reuses the plain-paint wall
  * materials rather than a library of its own.
  */
+export const DEFAULT_BASEBOARD_THICKNESS = 0.015;
+export const BASEBOARD_THICKNESS_MIN = 0.008;
+export const BASEBOARD_THICKNESS_MAX = 0.03;
+
 export const BaseboardSchema = z.object({
   key: z.string().min(1),
   height: z.number().finite().min(0.04).max(0.2),
+  thickness: z
+    .number()
+    .finite()
+    .min(BASEBOARD_THICKNESS_MIN)
+    .max(BASEBOARD_THICKNESS_MAX)
+    .optional(),
 });
 export type Baseboard = z.infer<typeof BaseboardSchema>;
 

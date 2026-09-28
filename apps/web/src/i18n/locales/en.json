@@ -632,6 +632,7 @@
     "baseboard": "Baseboard",
     "baseboardOnOff": "Toggle baseboard",
     "baseboardHeight": "Baseboard height",
+    "baseboardThickness": "Baseboard thickness",
     "lighting": "Lighting",
     "exteriorLight": "Exterior light",
     "exteriorMode": "Day / Night",

@@ -3,7 +3,17 @@
  * Output is renderer-agnostic (positions/normals/uvs/indices) so three.js, RealityKit or a
  * server-side check can consume it (NFR-MNT-01).
  */
-import { type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import {
+  DEFAULT_BASEBOARD_THICKNESS,
+  type RoomDocument,
+  type RoomOpening,
+  type Vec2,
+} from '@keyif/scene-schema';
+export {
+  BASEBOARD_THICKNESS_MAX,
+  BASEBOARD_THICKNESS_MIN,
+  DEFAULT_BASEBOARD_THICKNESS,
+} from '@keyif/scene-schema';
 import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, signedArea, wallsOf } from './polygon';
@@ -681,9 +691,6 @@ function edgeStrip(
   ]);
 }
 
-/** How far a baseboard strip's front face sits proud of the wall's inner face, into the room. */
-const BASEBOARD_THICKNESS = 0.015;
-
 export interface BaseboardStrip {
   wallIndex: number;
   mesh: MeshData;
@@ -700,7 +707,7 @@ export interface BaseboardStrip {
 export function baseboardStrips(
   room: Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'openings'>>,
   height: number,
-  thickness = BASEBOARD_THICKNESS,
+  thickness = DEFAULT_BASEBOARD_THICKNESS,
 ): BaseboardStrip[] {
   const poly = ensureCounterClockwise(room.floorPolygon);
   const wallList = wallsOf(poly);

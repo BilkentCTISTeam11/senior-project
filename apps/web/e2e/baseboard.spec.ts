@@ -46,7 +46,7 @@ async function setup(page: Page) {
   return { designId, headers };
 }
 
-test('baseboard is off by default, and turning it on with a colour and height persists (§13)', async ({
+test('baseboard is off by default, and turning it on with colour, height and thickness persists', async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -61,17 +61,23 @@ test('baseboard is off by default, and turning it on with a colour and height pe
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   // Off by default: no height slider or colour swatches for it yet.
   await expect(panel.getByRole('slider', { name: 'Süpürgelik yüksekliği' })).toHaveCount(0);
+  await expect(panel.getByRole('slider', { name: 'Süpürgelik kalınlığı' })).toHaveCount(0);
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   const heightSlider = panel.getByRole('slider', { name: 'Süpürgelik yüksekliği' });
   await expect(heightSlider).toBeVisible();
   await expect(heightSlider).toHaveValue('10'); // default 10 cm
+  const thicknessSlider = panel.getByRole('slider', { name: 'Süpürgelik kalınlığı' });
+  await expect(thicknessSlider).toHaveValue('15'); // default 15 mm
 
   // Drag the height up.
   await heightSlider.focus();
   await heightSlider.press('End');
   await expect(heightSlider).toHaveValue('20'); // BASEBOARD_HEIGHT_MAX
+  await thicknessSlider.focus();
+  await thicknessSlider.press('End');
+  await expect(thicknessSlider).toHaveValue('30'); // BASEBOARD_THICKNESS_MAX
 
   // Pick a different paint colour than the default first swatch — scoped to the baseboard
   // section's own swatches, since the wall-colour swatches above it list the same paint names.
@@ -87,9 +93,13 @@ test('baseboard is off by default, and turning it on with a colour and height pe
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();
   const design = (await saved.json()) as {
-    scene: { baseboard?: { key: string; height: number } };
+    scene: { baseboard?: { key: string; height: number; thickness?: number } };
   };
-  expect(design.scene.baseboard).toMatchObject({ key: 'wall/paint-sage', height: 0.2 });
+  expect(design.scene.baseboard).toEqual({
+    key: 'wall/paint-sage',
+    height: 0.2,
+    thickness: 0.03,
+  });
 
   await page.reload();
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
@@ -99,6 +109,13 @@ test('baseboard is off by default, and turning it on with a colour and height pe
     'true',
   );
   await expect(panel.getByRole('slider', { name: 'Süpürgelik yüksekliği' })).toHaveValue('20');
+  await expect(panel.getByRole('slider', { name: 'Süpürgelik kalınlığı' })).toHaveValue('30');
+  await expect(
+    panel.locator('section', { hasText: 'Süpürgelik' }).getByRole('button', {
+      name: 'Adaçayı',
+      exact: true,
+    }),
+  ).toHaveAttribute('aria-pressed', 'true');
 
   // Turning it back off clears the field entirely, not just a flag.
   await panel.getByRole('switch', { name: 'Süpürgeliği aç/kapat' }).click();
@@ -107,4 +124,51 @@ test('baseboard is off by default, and turning it on with a colour and height pe
   const savedOff = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   const designOff = (await savedOff.json()) as { scene: { baseboard?: unknown } };
   expect(designOff.scene.baseboard).toBeUndefined();
+});
+
+test('older baseboards show 15 mm and API PUT/GET preserves thickness', async ({ page }) => {
+  const { designId, headers } = await setup(page);
+  const initialResponse = await page.request.get(`/api/v1/designs/${designId}`, { headers });
+  expect(initialResponse.ok()).toBeTruthy();
+  const initial = (await initialResponse.json()) as {
+    version: number;
+    scene: Record<string, unknown>;
+  };
+  const legacyBaseboard = { key: 'wall/paint-white', height: 0.1 };
+  const savedLegacy = await page.request.put(`/api/v1/designs/${designId}`, {
+    headers,
+    data: {
+      baseVersion: initial.version,
+      scene: { ...initial.scene, baseboard: legacyBaseboard },
+    },
+  });
+  expect(savedLegacy.ok()).toBeTruthy();
+
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Duvar', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Duvar' });
+  await expect(panel.getByRole('slider', { name: 'Süpürgelik kalınlığı' })).toHaveValue('15');
+
+  const legacyResponse = await page.request.get(`/api/v1/designs/${designId}`, { headers });
+  expect(legacyResponse.ok()).toBeTruthy();
+  const legacy = (await legacyResponse.json()) as {
+    version: number;
+    scene: Record<string, unknown>;
+  };
+  expect(legacy.scene.baseboard).toEqual(legacyBaseboard);
+  const withThickness = { ...legacyBaseboard, thickness: 0.008 };
+  const savedThickness = await page.request.put(`/api/v1/designs/${designId}`, {
+    headers,
+    data: {
+      baseVersion: legacy.version,
+      scene: { ...legacy.scene, baseboard: withThickness },
+    },
+  });
+  expect(savedThickness.ok()).toBeTruthy();
+  const reloaded = await page.request.get(`/api/v1/designs/${designId}`, { headers });
+  expect(reloaded.ok()).toBeTruthy();
+  const design = (await reloaded.json()) as { scene: { baseboard?: unknown } };
+  expect(design.scene.baseboard).toEqual(withThickness);
 });

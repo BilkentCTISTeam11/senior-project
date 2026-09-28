@@ -12,6 +12,7 @@ import {
 import { type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import {
   baseboardStrips,
+  DEFAULT_BASEBOARD_THICKNESS,
   doorSwingPolygon,
   extrudeRoom,
   type MeshData,
@@ -303,7 +304,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const baseboardGeos = useMemo(
     () =>
       scene.baseboard
-        ? baseboardStrips(room, scene.baseboard.height).map((s) => ({
+        ? baseboardStrips(
+            room,
+            scene.baseboard.height,
+            scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
+          ).map((s) => ({
             wallIndex: s.wallIndex,
             geo: toGeometry(s.mesh),
           }))

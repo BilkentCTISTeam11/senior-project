@@ -3,7 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Moon, Sun, Trash2 } from 'lucide-react';
 import {
+  BASEBOARD_THICKNESS_MAX,
+  BASEBOARD_THICKNESS_MIN,
   DAY_PRESET,
+  DEFAULT_BASEBOARD_THICKNESS,
   lightBudget,
   NIGHT_PRESET,
   resolveExterior,
@@ -240,15 +243,21 @@ function BaseboardSection() {
   const baseboard = useEditorStore((s) => s.scene?.baseboard);
   const setBaseboardMaterial = useEditorStore((s) => s.setBaseboardMaterial);
   const setBaseboardHeight = useEditorStore((s) => s.setBaseboardHeight);
+  const setBaseboardThickness = useEditorStore((s) => s.setBaseboardThickness);
   const on = Boolean(baseboard);
   const paints = wallMaterialsInGroup('paint');
   // A range input always holds a valid number, so (unlike the text fields elsewhere in this file)
   // it can stay fully store-controlled — no local draft state needed to survive an external update
   // mid-edit.
   const heightCm = cm(baseboard?.height ?? 0.1);
+  const thicknessMm = Math.round((baseboard?.thickness ?? DEFAULT_BASEBOARD_THICKNESS) * 1000);
   const commitHeight = (raw: string, transient: boolean) => {
     const centimetres = Number(raw);
     if (Number.isFinite(centimetres)) setBaseboardHeight(fromCm(raw), { transient });
+  };
+  const commitThickness = (raw: string, transient: boolean) => {
+    const millimetres = Number(raw);
+    if (Number.isFinite(millimetres)) setBaseboardThickness(millimetres / 1000, { transient });
   };
   return (
     <section className="mt-5 rounded-xl border border-ink-200 bg-ink-50 p-3">
@@ -283,6 +292,23 @@ function BaseboardSection() {
               onPointerCancel={(event) => commitHeight(event.currentTarget.value, false)}
               onLostPointerCapture={(event) => commitHeight(event.currentTarget.value, false)}
               onKeyUp={(event) => commitHeight(event.currentTarget.value, false)}
+              className="mt-2 min-h-11 w-full accent-emerald-500"
+            />
+          </label>
+          <label className="mt-3 block text-xs font-medium text-ink-700">
+            {t('editor.baseboardThickness')} · {thicknessMm} mm
+            <input
+              type="range"
+              min={Math.round(BASEBOARD_THICKNESS_MIN * 1000)}
+              max={Math.round(BASEBOARD_THICKNESS_MAX * 1000)}
+              step={1}
+              value={thicknessMm}
+              aria-label={t('editor.baseboardThickness')}
+              onChange={(event) => commitThickness(event.currentTarget.value, true)}
+              onPointerUp={(event) => commitThickness(event.currentTarget.value, false)}
+              onPointerCancel={(event) => commitThickness(event.currentTarget.value, false)}
+              onLostPointerCapture={(event) => commitThickness(event.currentTarget.value, false)}
+              onKeyUp={(event) => commitThickness(event.currentTarget.value, false)}
               className="mt-2 min-h-11 w-full accent-emerald-500"
             />
           </label>

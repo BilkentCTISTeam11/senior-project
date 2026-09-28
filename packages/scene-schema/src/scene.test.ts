@@ -45,6 +45,27 @@ describe('scene baseboard (§13)', () => {
     });
   });
 
+  it('keeps an optional thickness and accepts existing baseboards without it', () => {
+    const oldBaseboard = { key: 'wall/paint-white', height: 0.1 };
+    expect(parseSceneDocument({ ...legacy, baseboard: oldBaseboard }).baseboard).toEqual(
+      oldBaseboard,
+    );
+    expect(
+      parseSceneDocument({ ...legacy, baseboard: { ...oldBaseboard, thickness: 0.03 } }).baseboard,
+    ).toEqual({ ...oldBaseboard, thickness: 0.03 });
+  });
+
+  it('rejects a thickness outside 8–30 mm', () => {
+    for (const thickness of [0.007, 0.031, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        parseSceneDocument({
+          ...legacy,
+          baseboard: { key: 'wall/paint-white', height: 0.1, thickness },
+        }),
+      ).toThrow();
+    }
+  });
+
   it('rejects a height outside the realistic skirting-board range', () => {
     expect(() =>
       parseSceneDocument({ ...legacy, baseboard: { key: 'wall/paint-white', height: 0.03 } }),
@@ -55,9 +76,7 @@ describe('scene baseboard (§13)', () => {
   });
 
   it('rejects an empty baseboard key', () => {
-    expect(() =>
-      parseSceneDocument({ ...legacy, baseboard: { key: '', height: 0.1 } }),
-    ).toThrow();
+    expect(() => parseSceneDocument({ ...legacy, baseboard: { key: '', height: 0.1 } })).toThrow();
   });
 });
 
@@ -127,7 +146,12 @@ describe('scene lighting fixtures', () => {
       { itemId: 'lamp-1', on: true, intensity: 1, angle: 35 },
     ]);
     // Absent angle stays absent — old scenes (and non-SPOT fixtures) round-trip unchanged.
-    expect(parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1' }] } }).lighting.fixtures).toEqual([{ itemId: 'lamp-1', on: true, intensity: 1 }]);
+    expect(
+      parseSceneDocument({
+        ...legacy,
+        lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1' }] },
+      }).lighting.fixtures,
+    ).toEqual([{ itemId: 'lamp-1', on: true, intensity: 1 }]);
     for (const angle of [9, 91]) {
       expect(() =>
         parseSceneDocument({
