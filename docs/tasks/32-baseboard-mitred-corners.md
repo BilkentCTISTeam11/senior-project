@@ -1,0 +1,60 @@
+# 32 — Baseboard corners: mitred joins like the walls (no gap, no overlap)
+
+Status: done (local commit on feature/editor-test, not pushed). Source: manual test step 2 (Süpürgelik) of PR #6. The user's screenshot shows an inner corner of the
+L-shaped template ("Geniş Yatak Odası", `templateKey: 'bedroom-large'`, the notch corner that points into the room):
+the two walls' baseboard strips stop at the wall ends and leave an open gap where the wall corner shows through. The
+user wants the baseboard joined the same way the walls are.
+
+## Today (verified)
+
+- `packages/scene-engine/src/extrude.ts` `baseboardStrips(room, height, thickness)` (~line 707) builds, per wall, one
+  or more straight boxes with `baseboardSegment(wall, from, to, height, thickness)` (~line 739): the front face and
+  top face span exactly `[from, to]` along the wall's own direction, offset `0 … thickness` along the wall's inward
+  normal. A strip that runs to a wall end stops exactly at the polygon vertex — no mitre.
+- Consequence at a **reflex** vertex (interior angle > 180°, the L's notch corner — a corner that protrudes into the
+  room): the two strips' front faces end short of each other, leaving a `thickness × thickness` notch open (the
+  screenshot). At a **convex** vertex (ordinary room corner, interior angle < 180°): the two boxes overlap in a
+  `thickness × thickness` square (hidden today, but the top faces coincide → potential z-fighting, and it is the same
+  defect).
+- The walls themselves solve exactly this with mitred joins: `offsetPolygon` (`packages/scene-engine/src/offset.ts`,
+  "each output vertex … is the mitre intersection of its adjacent edges", mitre capped at 2× distance) and the
+  convex/concave corner handling in `extrudeRoom` (read the corner comments and `extrude.test.ts`).
+- Openings: a strip is cut wherever an opening reaches the floor (doors, `sillHeight ≈ 0`) and runs on under windows.
+  Task 31 made thickness user-adjustable (0.008–0.03 m), so the joins must hold across that range.
+
+## What to build
+
+1. **Mitred joins at every polygon vertex where both adjacent walls have a strip reaching that vertex.** Compute the
+   baseboard's front outline with the same mitre logic as the walls — e.g. the room polygon offset *into the room* by
+   `thickness` (mind `offsetPolygon`'s sign convention: it offsets a CCW polygon **outwards**) — and let each wall's
+   front face (and top face) run between the mitre points at its two ends instead of stopping at the wall ends. Result:
+   at reflex vertices the fronts extend and meet (gap closed); at convex vertices they are shortened and meet (overlap
+   removed). The back edge stays on the wall's inner face. Top faces become trapezoids that meet along the mitre line.
+2. **Square end caps where a strip does not continue into a neighbour:** at a door cut, and at a vertex where the
+   neighbouring wall's strip is cut away (a door right in the corner). Add a small vertical end face there so the
+   strip's end is closed rather than showing its hollow inside (check whether ends are open today and close them).
+3. Keep UVs continuous along a wall (metres), normals/winding correct and consistent with the existing tests, and keep
+   the shadow casters (`RoomShell` passes the same `baseboardStrips` output to them) working.
+4. Nothing else changes: height/thickness/colour behaviour, cuts at doors, running under windows.
+
+## Tests
+
+- `extrude.test.ts` (unit): for the 6-vertex bedroom-large polygon (or an equivalent L polygon) with thickness 0.015
+  and 0.03: at the reflex vertex the two front faces share the mitre point (no gap); at a convex vertex they share it
+  too (no overlap — neither front face extends past the mitre line); a door flush against a corner produces an end cap
+  instead of a mitre; normals/winding checks as for walls; existing baseboard tests stay green or are updated only
+  where the geometry intentionally changed (say which).
+- Visual e2e check is not required; I will verify in the browser. Existing e2e must stay green.
+- `pnpm lint && pnpm typecheck && pnpm test`; rebuild `@keyif/scene-engine` after engine changes;
+  `E2E_BASE_URL=http://localhost:5174 pnpm --filter @keyif/web test:e2e baseboard.spec.ts --project=desktop --project=mobile`.
+
+## Environment
+
+As in tasks 29–31: `/Users/ulasctmac/projects/keyif-editor`, web :5174 → API :3001 (do not kill/start API processes —
+tell me if you need a restart), leave the local `apps/web/vite.config.ts` port change alone, always
+`E2E_BASE_URL=http://localhost:5174`, don't edit designs you did not create.
+
+## Verify
+
+Do **not** commit. Report how you derived the mitre points, what happens at a door in a corner, and which existing
+tests changed.

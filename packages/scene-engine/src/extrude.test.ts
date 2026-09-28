@@ -36,6 +36,30 @@ function meshArea(mesh: { positions: Float32Array; indices: Uint32Array }): numb
   return area;
 }
 
+function expectWindingMatchesNormals(mesh: {
+  positions: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+}) {
+  const { positions, normals, indices } = mesh;
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = indices[t]! * 3;
+    const b = indices[t + 1]! * 3;
+    const c = indices[t + 2]! * 3;
+    const ux = positions[b]! - positions[a]!;
+    const uy = positions[b + 1]! - positions[a + 1]!;
+    const uz = positions[b + 2]! - positions[a + 2]!;
+    const vx = positions[c]! - positions[a]!;
+    const vy = positions[c + 1]! - positions[a + 1]!;
+    const vz = positions[c + 2]! - positions[a + 2]!;
+    const facing =
+      (uy * vz - uz * vy) * normals[a]! +
+      (uz * vx - ux * vz) * normals[a + 1]! +
+      (ux * vy - uy * vx) * normals[a + 2]!;
+    expect(facing).toBeGreaterThan(0);
+  }
+}
+
 const rectangle: Vec2[] = [
   [0, 0],
   [4, 0],
@@ -399,8 +423,12 @@ describe('extrudeRoom door/window cut-outs', () => {
 describe('baseboardStrips (§13)', () => {
   const height = 0.1;
   const thickness = DEFAULT_BASEBOARD_THICKNESS;
-  // front face area = length × height, top edge area = length × thickness, per straight run.
+  // Unmitred reference area: front length × height + top length × thickness.
   const runArea = (length: number) => length * height + length * thickness;
+  // Each square room corner trims `thickness` from the front on both walls and half a
+  // thickness-square from each adjoining top face.
+  const joinedRunArea = (length: number) =>
+    (length - 2 * thickness) * height + (length - thickness) * thickness;
   function roomWith(
     openings: RoomOpening[],
   ): Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'openings'> {
@@ -427,14 +455,14 @@ describe('baseboardStrips (§13)', () => {
     swing: 'NONE',
   };
 
-  it('covers a plain rectangular room, one strip per wall, exactly full length end to end', () => {
+  it('covers a plain rectangular room with joined front and top faces', () => {
     const strips = baseboardStrips(room(rectangle), height);
     const walls = wallsOf(rectangle);
     expect(strips).toHaveLength(walls.length);
     for (const wall of walls) {
       const strip = strips.find((s) => s.wallIndex === wall.index)!;
       expect(strip).toBeDefined();
-      expect(meshArea(strip.mesh)).toBeCloseTo(runArea(wall.length), 5);
+      expect(meshArea(strip.mesh)).toBeCloseTo(joinedRunArea(wall.length), 5);
     }
   });
 
@@ -462,16 +490,70 @@ describe('baseboardStrips (§13)', () => {
     const strips = baseboardStrips(room(lShape), height);
     const walls = wallsOf(lShape);
     expect(strips).toHaveLength(walls.length);
-    const totalExpected = walls.reduce((sum, w) => sum + runArea(w.length), 0);
+    const inset = offsetPolygon(lShape, -thickness);
+    const frontPerimeter = inset.reduce((sum, point, i) => {
+      const next = inset[(i + 1) % inset.length]!;
+      return sum + Math.hypot(next[0] - point[0], next[1] - point[1]);
+    }, 0);
+    const totalExpected = frontPerimeter * height + polygonArea(lShape) - polygonArea(inset);
     const totalActual = strips.reduce((sum, s) => sum + meshArea(s.mesh), 0);
     expect(totalActual).toBeCloseTo(totalExpected, 5);
+  });
+
+  it.each([0.015, 0.03])('joins reflex and convex corners at shared mitres, thickness %s', (depth) => {
+    const strips = baseboardStrips(room(lShape), height, depth);
+    const walls = wallsOf(lShape);
+    const inset = offsetPolygon(lShape, -depth);
+    for (const [corner, reflex] of [[3, true], [1, false]] as const) {
+      const previous = walls[(corner - 1 + walls.length) % walls.length]!;
+      const next = walls[corner]!;
+      const before = strips.find((s) => s.wallIndex === previous.index)!.mesh;
+      const after = strips.find((s) => s.wallIndex === next.index)!.mesh;
+      const mitre = inset[corner]!;
+      for (const point of [vertex(before.positions, 1), vertex(after.positions, 0),
+        vertex(before.positions, 6), vertex(after.positions, 7)]) {
+        expect(point[0]).toBeCloseTo(mitre[0], 5);
+        expect(point[1]).toBeCloseTo(mitre[1], 5);
+      }
+      for (const point of [vertex(before.positions, 5), vertex(after.positions, 4)]) {
+        expect(point[0]).toBeCloseTo(lShape[corner]![0], 5);
+        expect(point[1]).toBeCloseTo(lShape[corner]![1], 5);
+      }
+      const displacement: Vec2 = [mitre[0] - lShape[corner]![0], mitre[1] - lShape[corner]![1]];
+      const alongPrevious = displacement[0] * previous.dir[0] + displacement[1] * previous.dir[1];
+      const alongNext = displacement[0] * next.dir[0] + displacement[1] * next.dir[1];
+      expect(alongPrevious * (reflex ? 1 : -1)).toBeGreaterThan(0);
+      expect(alongNext * (reflex ? -1 : 1)).toBeGreaterThan(0);
+    }
+    for (const strip of strips) expectWindingMatchesNormals(strip.mesh);
+  });
+
+  it('closes both exposed ends when a door starts at the reflex corner', () => {
+    const depth = 0.03;
+    const flushDoor: RoomOpening = { ...door, wallIndex: 3, offset: 0 };
+    const strips = baseboardStrips({ ...room(lShape), openings: [flushDoor] }, height, depth);
+    const walls = wallsOf(lShape);
+    const before = strips.find((s) => s.wallIndex === 2)!.mesh;
+    const after = strips.find((s) => s.wallIndex === 3)!.mesh;
+    expect(before.positions.length / 3).toBe(12); // front, top, square end cap
+    expect(after.positions.length / 3).toBe(12); // front, top, square start cap
+    expect(vertex(before.positions, 8)).toEqual(lShape[3]);
+    expect(vertex(before.positions, 9)[0]).toBeCloseTo(lShape[3]![0] + walls[2]!.inwardNormal[0] * depth, 5);
+    expect(vertex(before.positions, 9)[1]).toBeCloseTo(lShape[3]![1] + walls[2]!.inwardNormal[1] * depth, 5);
+    for (let i = 8; i < 12; i++) {
+      expect(before.normals[i * 3]).toBeCloseTo(walls[2]!.dir[0], 5);
+      expect(before.normals[i * 3 + 2]).toBeCloseTo(walls[2]!.dir[1], 5);
+      expect(after.normals[i * 3]).toBeCloseTo(-walls[3]!.dir[0], 5);
+      expect(after.normals[i * 3 + 2]).toBeCloseTo(-walls[3]!.dir[1], 5);
+    }
+    for (const strip of strips) expectWindingMatchesNormals(strip.mesh);
   });
 
   it('cuts a gap at a door (sillHeight 0), leaving the rest of the wall exactly covered', () => {
     const strips = baseboardStrips(roomWith([door]), height);
     const wall0 = wallsOf(rectangle)[0]!;
     const strip0 = strips.find((s) => s.wallIndex === 0)!;
-    const expected = runArea(wall0.length - door.width);
+    const expected = runArea(wall0.length - door.width) - thickness ** 2;
     expect(meshArea(strip0.mesh)).toBeCloseTo(expected, 5);
   });
 
@@ -479,7 +561,7 @@ describe('baseboardStrips (§13)', () => {
     const strips = baseboardStrips(roomWith([windowOpening]), height);
     const wall0 = wallsOf(rectangle)[0]!;
     const strip0 = strips.find((s) => s.wallIndex === 0)!;
-    expect(meshArea(strip0.mesh)).toBeCloseTo(runArea(wall0.length), 5);
+    expect(meshArea(strip0.mesh)).toBeCloseTo(joinedRunArea(wall0.length), 5);
   });
 
   it('splits into two runs around a door in the middle of the wall, covering the rest exactly', () => {
@@ -487,14 +569,20 @@ describe('baseboardStrips (§13)', () => {
     const strips = baseboardStrips(roomWith([midDoor]), height);
     const wall0 = wallsOf(rectangle)[0]!;
     const strip0 = strips.find((s) => s.wallIndex === 0)!;
-    expect(meshArea(strip0.mesh)).toBeCloseTo(runArea(wall0.length - midDoor.width), 5);
+    expect(meshArea(strip0.mesh)).toBeCloseTo(runArea(wall0.length - midDoor.width) - thickness ** 2, 5);
+    // UV `u` follows metres from the wall start across the cut; the second run does not reset.
+    expect(strip0.mesh.uvs[0]).toBeCloseTo(thickness, 5);
+    expect(strip0.mesh.uvs[2]).toBeCloseTo(midDoor.offset, 5);
+    expect(strip0.mesh.uvs[24]).toBeCloseTo(midDoor.offset + midDoor.width, 5);
+    expect(strip0.mesh.uvs[26]).toBeCloseTo(wall0.length - thickness, 5);
+    expectWindingMatchesNormals(strip0.mesh);
   });
 
   it("leaves a different wall's coverage untouched by another wall's door", () => {
     const strips = baseboardStrips(roomWith([door]), height);
     const wall2 = wallsOf(rectangle)[2]!;
     const strip2 = strips.find((s) => s.wallIndex === 2)!;
-    expect(meshArea(strip2.mesh)).toBeCloseTo(runArea(wall2.length), 5);
+    expect(meshArea(strip2.mesh)).toBeCloseTo(joinedRunArea(wall2.length), 5);
   });
 
   it('omits a wall entirely covered by a floor-to-ceiling opening rather than emitting an empty strip', () => {
