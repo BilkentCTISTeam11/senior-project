@@ -696,6 +696,18 @@ export interface BaseboardStrip {
   mesh: MeshData;
 }
 
+export interface BaseboardCorner {
+  vertexIndex: number;
+  prevWall: number;
+  nextWall: number;
+  mesh: MeshData;
+}
+
+export interface BaseboardGeometry {
+  strips: BaseboardStrip[];
+  corners: BaseboardCorner[];
+}
+
 /**
  * Thin strips along the base of every wall's inner face (task 13) — a scene-level choice
  * (`scene.baseboard`), not room geometry, so unlike `raisedTops`/`raisedRisers` this is not part of
@@ -709,9 +721,17 @@ export function baseboardStrips(
   height: number,
   thickness = DEFAULT_BASEBOARD_THICKNESS,
 ): BaseboardStrip[] {
+  return baseboardGeometry(room, height, thickness).strips;
+}
+
+/** Per-wall strips and independently fading corner posts. */
+export function baseboardGeometry(
+  room: Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'openings'>>,
+  height: number,
+  thickness = DEFAULT_BASEBOARD_THICKNESS,
+): BaseboardGeometry {
   const poly = ensureCounterClockwise(room.floorPolygon);
   const wallList = wallsOf(poly);
-  const frontCorners = offsetPolygon(poly, -thickness);
   const openings = room.openings ?? [];
   const runs = wallList.map((w) => {
     const floorCuts = openings
@@ -732,40 +752,35 @@ export function baseboardStrips(
     return visible;
   });
   const strips: BaseboardStrip[] = [];
-  for (const w of wallList) {
-    const previous = wallList[(w.index - 1 + wallList.length) % wallList.length]!;
-    const previousRuns = runs[previous.index]!;
-    const nextRuns = runs[(w.index + 1) % wallList.length]!;
-    const segments = runs[w.index]!.map(({ from, to }) => {
-      const joinStart =
-        from <= 1e-6 && previousRuns.some((run) => previous.length - run.to <= 1e-6);
-      const joinEnd =
-        w.length - to <= 1e-6 && nextRuns.some((run) => run.from <= 1e-6);
-      return baseboardSegment(
-        w,
-        from,
-        to,
-        height,
-        thickness,
-        joinStart ? frontCorners[w.index] : undefined,
-        joinEnd ? frontCorners[(w.index + 1) % wallList.length] : undefined,
-      );
+  const corners: BaseboardCorner[] = [];
+  wallList.forEach((wall, vertexIndex) => {
+    const previous = wallList[(vertexIndex - 1 + wallList.length) % wallList.length]!;
+    const hasPrevious = runs[previous.index]!.some((run) => previous.length - run.to <= 1e-6);
+    const hasNext = runs[wall.index]!.some((run) => run.from <= 1e-6);
+    const turn = previous.dir[0] * wall.dir[1] - previous.dir[1] * wall.dir[0];
+    if (!hasPrevious || !hasNext || turn >= -1e-9) return;
+    corners.push({
+      vertexIndex,
+      prevWall: previous.index,
+      nextWall: wall.index,
+      mesh: baseboardCorner(poly[vertexIndex]!, previous.inwardNormal, wall.inwardNormal, height, thickness),
     });
+  });
+  for (const w of wallList) {
+    const segments = runs[w.index]!.map(({ from, to }) =>
+      baseboardSegment(w, from, to, height, thickness));
     if (segments.length) strips.push({ wallIndex: w.index, mesh: mergeMeshData(segments) });
   }
-  return strips;
+  return { strips, corners };
 }
 
-/** One run of baseboard. Joined ends share a mitre point with the next wall; every end is capped
- * so a strip stays solid when its neighbour fades. UV `u` stays in wall-local metres. */
+/** One square-ended run, including door cuts. UV `u` stays in wall-local metres. */
 function baseboardSegment(
   wall: { start: Vec2; dir: Vec2; inwardNormal: Vec2 },
   from: number,
   to: number,
   height: number,
   thickness: number,
-  mitreStart?: Vec2,
-  mitreEnd?: Vec2,
 ): MeshData {
   const [sx, sz] = wall.start;
   const [dx, dz] = wall.dir;
@@ -775,78 +790,87 @@ function baseboardSegment(
     y,
     sz + dz * u + nz * depth,
   ];
-  const startFront: Vec2 = mitreStart ?? [
-    sx + dx * from + nx * thickness,
-    sz + dz * from + nz * thickness,
-  ];
-  const endFront: Vec2 = mitreEnd ?? [
-    sx + dx * to + nx * thickness,
-    sz + dz * to + nz * thickness,
-  ];
-  const frontPoint = (point: Vec2, y: number): V3 => [point[0], y, point[1]];
-  const frontU = (point: Vec2) => (point[0] - sx) * dx + (point[1] - sz) * dz;
-  const frontLength = Math.hypot(endFront[0] - startFront[0], endFront[1] - startFront[1]);
-  const frontNormal: V3 =
-    frontLength > 1e-9
-      ? [
-          -(endFront[1] - startFront[1]) / frontLength,
-          0,
-          (endFront[0] - startFront[0]) / frontLength,
-        ]
-      : [nx, 0, nz];
   const front = facingQuad(
     [
-      frontPoint(startFront, 0),
-      frontPoint(endFront, 0),
-      frontPoint(endFront, height),
-      frontPoint(startFront, height),
+      p(from, 0, thickness),
+      p(to, 0, thickness),
+      p(to, height, thickness),
+      p(from, height, thickness),
     ],
-    frontNormal,
+    [nx, 0, nz],
     [
-      [frontU(startFront), 0],
-      [frontU(endFront), 0],
-      [frontU(endFront), height],
-      [frontU(startFront), height],
+      [from, 0],
+      [to, 0],
+      [to, height],
+      [from, height],
     ],
   );
   const top = facingQuad(
     [
       p(from, height, 0),
       p(to, height, 0),
-      frontPoint(endFront, height),
-      frontPoint(startFront, height),
+      p(to, height, thickness),
+      p(from, height, thickness),
     ],
     [0, 1, 0],
     [
       [from, 0],
       [to, 0],
-      [frontU(endFront), thickness],
-      [frontU(startFront), thickness],
+      [to, thickness],
+      [from, thickness],
     ],
   );
   const parts = [front, top];
-  const endCap = (u: number, frontPoint2: Vec2, start: boolean): MeshData => {
-    const wallPoint = p(u, 0, 0);
-    const cutX = frontPoint2[0] - wallPoint[0];
-    const cutZ = frontPoint2[1] - wallPoint[2];
-    const cutLength = Math.hypot(cutX, cutZ);
-    const side = start ? -1 : 1;
-    const normal: V3 = cutLength > 1e-9
-      ? [side * cutZ / cutLength, 0, -side * cutX / cutLength]
-      : [side * dx, 0, side * dz];
-    return facingQuad(
+  const endCap = (u: number, normal: V3): MeshData =>
+    facingQuad(
       [
-        wallPoint,
-        frontPoint(frontPoint2, 0),
-        frontPoint(frontPoint2, height),
+        p(u, 0, 0),
+        p(u, 0, thickness),
+        p(u, height, thickness),
         p(u, height, 0),
       ],
       normal,
-      [[0, 0], [cutLength, 0], [cutLength, height], [0, height]],
+      [[0, 0], [thickness, 0], [thickness, height], [0, height]],
     );
-  };
-  parts.push(endCap(from, startFront, true), endCap(to, endFront, false));
+  parts.push(endCap(from, [-dx, 0, -dz]), endCap(to, [dx, 0, dz]));
   return mergeMeshData(parts);
+}
+
+/** The independent box between square-ended strips at a joined reflex right-angle corner. */
+function baseboardCorner(vertex: Vec2, prevInward: Vec2, nextInward: Vec2, height: number, thickness: number): MeshData {
+  const [x, z] = vertex;
+  const base: Vec2[] = [
+    [x, z],
+    [x + prevInward[0] * thickness, z + prevInward[1] * thickness],
+    [x + (prevInward[0] + nextInward[0]) * thickness, z + (prevInward[1] + nextInward[1]) * thickness],
+    [x + nextInward[0] * thickness, z + nextInward[1] * thickness],
+  ];
+  const p = (point: Vec2, y: number): V3 => [point[0], y, point[1]];
+  const orientation = prevInward[0] * nextInward[1] - prevInward[1] * nextInward[0] > 0 ? 1 : -1;
+  const faces: MeshData[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = base[i]!;
+    const b = base[(i + 1) % 4]!;
+    const edgeX = b[0] - a[0];
+    const edgeZ = b[1] - a[1];
+    const length = Math.hypot(edgeX, edgeZ);
+    faces.push(facingQuad(
+      [p(a, 0), p(b, 0), p(b, height), p(a, height)],
+      [orientation * edgeZ / length, 0, -orientation * edgeX / length],
+      [[0, 0], [length, 0], [length, height], [0, height]],
+    ));
+  }
+  faces.push(facingQuad(
+    [p(base[0]!, height), p(base[1]!, height), p(base[2]!, height), p(base[3]!, height)],
+    [0, 1, 0],
+    [[0, 0], [thickness, 0], [thickness, thickness], [0, thickness]],
+  ));
+  faces.push(facingQuad(
+    [p(base[0]!, 0), p(base[1]!, 0), p(base[2]!, 0), p(base[3]!, 0)],
+    [0, -1, 0],
+    [[0, 0], [thickness, 0], [thickness, thickness], [0, thickness]],
+  ));
+  return mergeMeshData(faces);
 }
 
 /**

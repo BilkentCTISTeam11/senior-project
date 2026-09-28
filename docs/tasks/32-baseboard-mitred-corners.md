@@ -70,3 +70,41 @@ front point, from the floor to the strip height, facing out of its own strip (to
 are visible the two coplanar caps sit back-to-back inside the joined solid and are occluded; when the neighbour is
 faded the cap closes the visible strip. Update the unit tests (each strip is closed at both ends, cap normals point
 away from the strip, no NaN at any vertex of the bedroom-large L polygon for thickness 0.008/0.015/0.03).
+
+## Follow-up 2 (user feedback after af21244): no diagonal cut — join like the room walls
+
+The user does not want the diagonal (mitre) cut: when one wall fades, the remaining strip must end the way the walls
+end, not in a slanted face (screenshot 2026-09-28 21:46). Replace the mitre joins with the same scheme the walls use at
+their corners (`extrudeRoom` convex-corner blocks + `RoomShell`'s corner groups, which fade with
+`min(alpha of prev wall, alpha of next wall)`):
+
+- **Every strip ends square** (perpendicular to its wall), with a closed end cap, at both ends — no mitred faces
+  anywhere.
+  - At a **convex** room corner (interior angle < 180°): each strip stops `thickness` short of the vertex (at the
+    other strip's front plane), so the strips no longer overlap.
+  - At a **reflex** corner (interior angle > 180°, the L's notch): each strip stops exactly at the vertex (flush with
+    the wall's end).
+- **One separate corner post per joined vertex**: a `thickness × thickness × height` box filling the square between the
+  two strips' ends (convex: the square in the corner against both walls; reflex: the square just outside the vertex,
+  in front of both wall ends), with its visible faces closed. Expose these from the engine separately from the
+  per-wall strips (e.g. `baseboardStrips` returns `{ strips, corners: { vertexIndex, prevWall, nextWall, mesh }[] }` or
+  a sibling function) so the web layer can fade them independently.
+- **Web:** render each corner post in a group that fades with `min(alpha of its two walls)` — reuse the existing
+  corner-group fade logic in `RoomShell` rather than inventing a new one — and include the posts in the shadow casters
+  like the strips. Result: with both walls visible the baseboard looks continuous; when one wall fades, its strip and
+  the corner post disappear and the remaining strip ends in a clean square end, exactly like the wall above it.
+- Door cuts keep their square end caps; a door in a corner means no post at that vertex.
+- Tests: unit — no strip face is non-perpendicular to its wall (no mitre faces), strips don't overlap each other or the
+  posts, posts exist exactly at joined vertices of the bedroom-large L polygon (convex and reflex), dimensions
+  `thickness × thickness × height`, closed ends, finite coordinates for 0.008/0.015/0.03. Existing tests updated only
+  where this intentionally changes the geometry. Baseboard e2e stays green.
+
+### Correction to Follow-up 2 (user screenshot 21:56 — the strip is now too short)
+
+At a **convex** room corner the strips must NOT stop `thickness` short: the walls reach their inner corner there, so a
+visible strip must too. Convex corner: **each strip runs the full length to the vertex** (square end cap on the other
+wall's plane, hidden while that wall is visible), the two strips simply overlap in the `thickness × thickness` corner
+square (same colour, the exposed faces of that square are exactly the two strips' extended fronts), and there is **no
+corner post** at convex corners. Reflex corner (the L's notch): unchanged from Follow-up 2 — strips stop flush at the
+vertex, and a separate post in front of the vertex fades with `min(alpha of its two walls)`. Result in both cases: when
+one wall fades, the remaining strip ends exactly where its wall ends.

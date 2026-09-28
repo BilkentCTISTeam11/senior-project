@@ -11,7 +11,7 @@ import {
 } from 'three';
 import { type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import {
-  baseboardStrips,
+  baseboardGeometry,
   DEFAULT_BASEBOARD_THICKNESS,
   doorSwingPolygon,
   extrudeRoom,
@@ -302,19 +302,34 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   );
   // Off by default (task 13): a scene without `baseboard` renders no strips at all, unchanged.
   const baseboardGeos = useMemo(
-    () =>
-      scene.baseboard
-        ? baseboardStrips(
-            room,
-            scene.baseboard.height,
-            scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
-          ).map((s) => ({
-            wallIndex: s.wallIndex,
-            geo: toGeometry(s.mesh),
-          }))
-        : [],
+    () => {
+      if (!scene.baseboard) return { strips: [], corners: [] };
+      const parts = baseboardGeometry(
+        room,
+        scene.baseboard.height,
+        scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
+      );
+      return {
+        strips: parts.strips.map((s) => ({ wallIndex: s.wallIndex, geo: toGeometry(s.mesh) })),
+        corners: parts.corners.map((c) => ({
+          vertexIndex: c.vertexIndex,
+          prevWall: c.prevWall,
+          nextWall: c.nextWall,
+          geo: toGeometry(c.mesh),
+        })),
+      };
+    },
     [room, scene.baseboard],
   );
+  // The wall's convex corner groups keep their fade rule. Reflex baseboard posts use that same
+  // two-wall rule, so a post vanishes when either adjoining strip fades.
+  const cornerRenderGeos = useMemo(() => {
+    return [
+      ...cornerGeos.map((c) => ({ ...c, baseboard: null })),
+      ...baseboardGeos.corners
+        .map((c) => ({ ...c, prev: null, next: null, baseboard: c.geo })),
+    ];
+  }, [cornerGeos, baseboardGeos]);
   useEffect(
     () => () => {
       floorGeo.dispose();
@@ -340,7 +355,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         prev.dispose();
         next.dispose();
       });
-      baseboardGeos.forEach(({ geo }) => geo.dispose());
+      baseboardGeos.strips.forEach(({ geo }) => geo.dispose());
+      baseboardGeos.corners.forEach(({ geo }) => geo.dispose());
     },
     [
       floorGeo,
@@ -551,7 +567,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ceilingTopMaterial.current.opacity = roofAlpha.current;
       ceilingTopMaterial.current.depthWrite = roofAlpha.current > 0.5;
     }
-    cornerGeos.forEach((corner, k) => {
+    cornerRenderGeos.forEach((corner, k) => {
       const group = cornerGroups.current[k];
       if (!group) return;
       const a = Math.min(alphas.current[corner.prevWall] ?? 1, alphas.current[corner.nextWall] ?? 1);
@@ -711,11 +727,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           transparent
         />
       </mesh>
-      {cornerGeos.map(({ vertexIndex, prevWall, nextWall, prev, next }, k) => (
+      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, baseboard }, k) => (
         <group
           key={`corner-${vertexIndex}`}
           ref={(el) => {
             cornerGroups.current[k] = el;
+            if (el) cornerAlphas.current[k] = NaN;
           }}
         >
           {(
@@ -723,7 +740,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               [prev, prevWall],
               [next, nextWall],
             ] as const
-          ).map(([geo, wallIndex]) => (
+          ).map(([geo, wallIndex]) => geo && (
             <mesh key={wallIndex} geometry={geo} receiveShadow>
               <meshStandardMaterial
                 color={materialByKey(wallKeyOf(wallIndex)).color}
@@ -733,6 +750,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               />
             </mesh>
           ))}
+          {baseboard && scene.baseboard && (
+            <mesh geometry={baseboard} receiveShadow>
+              <meshStandardMaterial
+                color={materialByKey(scene.baseboard.key).color}
+                roughness={0.7}
+                transparent
+                userData={{ base: 1 }}
+              />
+            </mesh>
+          )}
         </group>
       ))}
       {wallGeos.map(({ index, inner, outer, cap, startCap, endCap, reveals }) => {
@@ -815,7 +842,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 </mesh>
               ))}
             {scene.baseboard &&
-              baseboardGeos
+              baseboardGeos.strips
                 .filter((b) => b.wallIndex === index)
                 .map((b) => (
                   <mesh key={`baseboard-${index}`} geometry={b.geo} receiveShadow>
@@ -892,8 +919,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           <ShadowCaster key={`shadow-frame-riser-${i}`} geometry={geo} />
         ))}
         {scene.baseboard &&
-          baseboardGeos.map((b, i) => (
+          baseboardGeos.strips.map((b, i) => (
             <ShadowCaster key={`shadow-baseboard-${i}`} geometry={b.geo} />
+          ))}
+        {scene.baseboard &&
+          baseboardGeos.corners.map((c) => (
+            <ShadowCaster key={`shadow-baseboard-corner-${c.vertexIndex}`} geometry={c.geo} />
           ))}
         {cornerGeos.map(({ vertexIndex, prev, next }) => (
           <group key={`shadow-corner-${vertexIndex}`}>
