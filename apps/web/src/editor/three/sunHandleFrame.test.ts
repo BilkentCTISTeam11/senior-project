@@ -25,8 +25,8 @@ describe('lighting handle framing', () => {
             ceilingHeight / 2 + direction[1] * radius,
             bounds.cz + direction[2] * radius,
           ).project(camera);
-          expect(Math.abs(point.x), `${mode} ${azimuth}°/${elevation}° x`).toBeLessThan(0.95);
-          expect(Math.abs(point.y), `${mode} ${azimuth}°/${elevation}° y`).toBeLessThan(0.95);
+          expect(Math.abs(point.x), `${mode} ${azimuth}°/${elevation}° x`).toBeLessThan(0.9);
+          expect(Math.abs(point.y), `${mode} ${azimuth}°/${elevation}° y`).toBeLessThan(0.9);
         }
       }
       for (const x of [0, width]) for (const y of [0, ceilingHeight]) for (const z of [0, depth]) {

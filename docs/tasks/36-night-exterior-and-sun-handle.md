@@ -47,3 +47,17 @@ restart is needed), leave the local `apps/web/vite.config.ts` port change alone,
 ## Verify
 
 Do **not** commit. Report the night colour, the new radius formula and how you checked it stays on screen.
+
+## Follow-up (user review of eba043c, 2026-09-29)
+
+1. **Night colour:** not navy — a **dark-ish neutral grey**, only moderately darker than the day `#eef0f2`: close
+   enough to the day grey that it doesn't feel like a different app, dark enough to read as night (aim around
+   `#c4c7cc`–`#b8bbc0`, neutral, no blue cast). Update the constant, unit and e2e expectations.
+2. **Sun/moon handle farther out:** 0.65 × span is still too close. Put the handle clearly outside the room — start from
+   about `max(1.1 × span, 4.5 m)` and adjust so it still stays on screen with the lighting-panel framing
+   (`sunHandleFrame`) at 5°, 45°, 90° elevation for 3×3 m and 8×6 m rooms (extend the existing projection test). If
+   the framing has to pull back further for that, do it there.
+3. **Remove the four dark-orange ray bars** around the day sun (the `[0, 1, 2, 3].map(...)` boxes in `SunHandle.tsx`);
+   the sun is just the sphere. Keep the moon as it is.
+
+Do **not** commit.

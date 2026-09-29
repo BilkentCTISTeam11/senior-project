@@ -4,7 +4,7 @@ export function sunHandleFrame(
   ceilingHeight: number,
   mode: 'ORBIT' | 'DOLLHOUSE',
 ): { position: [number, number, number]; target: [number, number, number] } {
-  const distance = bounds.span * 2;
+  const distance = bounds.span * 3.3;
   if (mode === 'DOLLHOUSE') {
     return {
       target: [bounds.cx, ceilingHeight * 0.35, bounds.cz],
@@ -16,10 +16,10 @@ export function sunHandleFrame(
     };
   }
   return {
-    target: [bounds.cx, ceilingHeight * 0.35 + 0.5, bounds.cz],
+    target: [bounds.cx, ceilingHeight * 0.35 + 0.9, bounds.cz],
     position: [
       bounds.cx + distance * 0.55,
-      ceilingHeight * 0.9 + distance * 0.35 + 0.5,
+      ceilingHeight * 0.9 + distance * 0.35 + 0.9,
       bounds.cz + distance * 0.85,
     ],
   };

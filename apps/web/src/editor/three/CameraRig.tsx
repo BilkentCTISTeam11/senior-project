@@ -81,8 +81,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     () => room.ceilingHeight + topViewDistanceToFit(bounds.span, aspect),
     [room.ceilingHeight, bounds.span, aspect],
   );
-  const maxDistance =
-    mode === 'TOP_3D' ? Math.max(bounds.span * 3, top3dDistance * 1.25) : bounds.span * 3;
+  const maxDistance = lightingMode
+    ? bounds.span * 4.5
+    : mode === 'TOP_3D' ? Math.max(bounds.span * 3, top3dDistance * 1.25) : bounds.span * 3;
   const elevation = useMemo(
     // A wall index left over from a bigger room must not take the whole viewport down.
     () =>
@@ -112,7 +113,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const controlDistanceLimits = transitioning
     ? {
         min: 0.6,
-        max: Math.max(bounds.span * 3, top3dDistance * 1.25),
+        max: Math.max(maxDistance, top3dDistance * 1.25),
       }
     : distanceLimits;
 

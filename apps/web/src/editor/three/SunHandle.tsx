@@ -67,29 +67,6 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
   return (
     <group>
       <group position={handlePosition.toArray()}>
-        {/* A moon has no visible ray beams — only the sun's own light rays this far away. */}
-        {!isMoon &&
-          [0, 1, 2, 3].map((ray) => (
-            <mesh
-              key={ray}
-              position={[
-                ray === 1 ? size * 2.25 : ray === 3 ? -size * 2.25 : 0,
-                ray === 0 ? size * 2.25 : ray === 2 ? -size * 2.25 : 0,
-                0,
-              ]}
-              raycast={() => null}
-              renderOrder={21}
-            >
-              <boxGeometry
-                args={[
-                  ray % 2 ? size * 0.9 : size * 0.22,
-                  ray % 2 ? size * 0.22 : size * 0.9,
-                  size * 0.12,
-                ]}
-              />
-              <meshBasicMaterial color="#b45309" depthTest={false} />
-            </mesh>
-          ))}
         <mesh
           castShadow={false}
           receiveShadow={false}

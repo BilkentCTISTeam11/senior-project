@@ -122,6 +122,7 @@ const fixtures = new Map([
 
 describe('lighting helpers', () => {
   it('uses the night background only for moon mode', () => {
+    expect(SCENE_BACKGROUND_NIGHT).toBe('#bfc0c0');
     expect(sceneBackground({ preset: 'DAYLIGHT' })).toBe(SCENE_BACKGROUND);
     expect(sceneBackground({ preset: 'DIM' })).toBe(SCENE_BACKGROUND);
     expect(sceneBackground({ preset: 'DAYLIGHT', exterior: { azimuth: 180, elevation: 45, intensity: 0.1, mode: 'MOON' } })).toBe(SCENE_BACKGROUND_NIGHT);
@@ -129,10 +130,10 @@ describe('lighting helpers', () => {
   });
 
   it('places the handle farther outside both small and large rooms', () => {
-    expect(sunHandleRadius(3)).toBe(2.8);
-    expect(sunHandleRadius(8)).toBeCloseTo(5.2);
-    expect(sunHandleRadius(3)).toBeGreaterThan(2.6);
-    expect(sunHandleRadius(8)).toBeGreaterThan(4.8);
+    expect(sunHandleRadius(3)).toBe(4.5);
+    expect(sunHandleRadius(8)).toBeCloseTo(8.8);
+    expect(sunHandleRadius(3)).toBeGreaterThan(3);
+    expect(sunHandleRadius(8)).toBeGreaterThan(8);
   });
 
   it('uses a fixed number of slots, 512 interior shadow maps, and a sharper exterior map on desktop', () => {

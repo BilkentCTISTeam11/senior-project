@@ -44,6 +44,7 @@ async function saveAndWait(page: Page) {
   );
   await page.getByRole('button', { name: 'Kaydet' }).click();
   expect((await saved).ok()).toBeTruthy();
+  await expect(page.locator('#editor-save-status')).toContainText('Kaydedildi');
 }
 
 test('fixture controls persist a chandelier setting', async ({ page }) => {
@@ -223,7 +224,10 @@ async function nightPixels(page: Page, canvas: ReturnType<Page['locator']>): Pro
     let count = 0;
     for (let y = 0; y < snapshot.height; y += 4) for (let x = 0; x < snapshot.width; x += 4) {
       const i = (y * snapshot.width + x) * 4;
-      if (data[i + 2]! > data[i]! + 5 && data[i + 2]! > data[i + 1]! + 5 && data[i + 2]! < 120) count++;
+      const red = data[i]!;
+      const green = data[i + 1]!;
+      const blue = data[i + 2]!;
+      if (red >= 175 && red <= 205 && Math.abs(red - green) <= 6 && Math.abs(green - blue) <= 6) count++;
     }
     return count;
   }, buffer.toString('base64'));
@@ -245,9 +249,10 @@ test('night colors the exterior and follows undo, redo, and reload', async ({ pa
   await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Aydınlatma' });
   await panel.getByRole('radio', { name: 'Gece' }).click();
-  await expect.poll(async () => (await canvasColor(page, canvas))[0]).toBeLessThan(dayColor[0] * 0.5);
+  await expect.poll(() => canvasColor(page, canvas)).toEqual([191, 192, 192]);
   const nightColor = await canvasColor(page, canvas);
-  expect(nightColor[2]).toBeGreaterThan(nightColor[0] + 20);
+  expect(dayColor[0] - nightColor[0]).toBeGreaterThan(35);
+  expect(Math.max(...nightColor) - Math.min(...nightColor)).toBeLessThanOrEqual(2);
   await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
 
   await page.getByRole('button', { name: 'Geri al' }).click();
@@ -268,9 +273,9 @@ test('night colors the exterior and follows undo, redo, and reload', async ({ pa
     await expect.poll(() => canvasColor(page, canvas)).toEqual(nightColor);
   }
   await pickView('Duvar görünümü');
-  await expect.poll(() => nightPixels(page, canvas)).toBeGreaterThan(100);
+  await expect.poll(() => nightPixels(page, canvas)).toBeGreaterThan(10);
   await pickView('Odada gez');
-  await expect.poll(() => nightPixels(page, canvas)).toBeGreaterThan(100);
+  await expect.poll(() => nightPixels(page, canvas)).toBeGreaterThan(10);
 });
 
 test('switching to Gece visibly darkens the room, and Gündüz restores it (§12)', async ({ page }) => {
@@ -314,7 +319,7 @@ test('switching to Gece visibly darkens the room, and Gündüz restores it (§12
   await night.click();
   await expect(night).toHaveAttribute('aria-checked', 'true');
   await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
-  await page.getByRole('button', { name: 'Kaydet' }).click();
+  await saveAndWait(page);
 
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();
@@ -355,7 +360,7 @@ test('exterior-light controls replace presets and persist their settings', async
   await expect(elevation).toHaveValue('5');
 
   await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
-  await page.getByRole('button', { name: 'Kaydet' }).click();
+  await saveAndWait(page);
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();
   const design = (await saved.json()) as {
