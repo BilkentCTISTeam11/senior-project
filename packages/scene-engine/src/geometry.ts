@@ -204,6 +204,12 @@ export function doorSwingPolygon(
 /** Protrusion of a door/window frame into the room from the wall plane (metres); mirrors
  *  `OpeningMesh`'s frame depth constant `D` in the 3D scene. */
 export const OPENING_FRAME_DEPTH = 0.06;
+/** Interior window sill: its box is centred 5 cm inward and extends 7 cm either side. */
+export const WINDOW_SILL_DEPTH = 0.14;
+export const WINDOW_SILL_WIDTH_OVERHANG = 0.08;
+export const WINDOW_SILL_HEIGHT = 0.03;
+export const WINDOW_SILL_CENTER_INSET = 0.05;
+export const WINDOW_SILL_INWARD_REACH = WINDOW_SILL_CENTER_INSET + WINDOW_SILL_DEPTH / 2;
 
 /**
  * World-space footprint of a door/window frame: the opening's full width along the wall,
@@ -234,6 +240,22 @@ export function openingFrameFootprint(
     vMin: opening.sillHeight,
     vMax: opening.sillHeight + opening.height,
   };
+}
+
+/** The two solid regions drawn by OpeningMesh, with their vertical bands. */
+export function openingCollisionVolumes(wall: WallSegment, opening: RoomOpening) {
+  const frame = openingFrameFootprint(wall, opening);
+  if (opening.type !== 'WINDOW') return [frame];
+  const inwardStart = WINDOW_SILL_CENTER_INSET - WINDOW_SILL_DEPTH / 2;
+  const sill = openingFrameFootprint(
+    wall,
+    { ...opening, offset: opening.offset - WINDOW_SILL_WIDTH_OVERHANG / 2, width: opening.width + WINDOW_SILL_WIDTH_OVERHANG },
+    WINDOW_SILL_DEPTH,
+  );
+  sill.corners = sill.corners.map(([x, z]) => [x + wall.inwardNormal[0] * inwardStart, z + wall.inwardNormal[1] * inwardStart]);
+  sill.vMin = opening.sillHeight - WINDOW_SILL_HEIGHT;
+  sill.vMax = opening.sillHeight;
+  return [frame, sill];
 }
 
 /**

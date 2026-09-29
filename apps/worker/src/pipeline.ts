@@ -8,7 +8,7 @@ import type pino from 'pino';
 import { config } from './config.js';
 import { ConversionError, fbxToGlb, gltfJsonToGlb, objToGlb } from './convert.js';
 import { promoteAsset, updateAsset } from './db.js';
-import { buildMobileDerivative, buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
+import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { getObject, putObject } from './storage.js';
 
 const budget = {
@@ -21,6 +21,15 @@ const mobileBudget = {
   maxTriangles: config.MOBILE_MAX_TRIANGLES,
   maxTexturePx: config.MOBILE_MAX_TEXTURE_PX,
 };
+
+function heightMapOrNull(doc: Parameters<typeof computeHeightMap>[0], assetId: string, log: pino.Logger) {
+  try {
+    return computeHeightMap(doc);
+  } catch (err) {
+    log.warn({ assetId, err }, 'height map failed; validated asset keeps bounding-box collision fallback');
+    return null;
+  }
+}
 
 /** Called only after VALIDATED has been persisted; derivative errors never reject the source. */
 export async function tryBuildMobileDerivative(assetId: string, productId: string, glb: Buffer, log: pino.Logger): Promise<void> {
@@ -108,6 +117,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       triangleCount: report.triangleCount,
       fileSize: out.length,
       bounds: report.size,
+      heightMap: heightMapOrNull(doc, job.assetId, log),
       processingMs: Date.now() - started,
     });
     await promoteAsset(job.assetId, job.productId);
@@ -144,7 +154,8 @@ async function generateParametric(job: GenerateParametricJob, log: pino.Logger):
       }
     }
     const glb = await buildParametricBox(job.declared, photo);
-    const report = await inspectGlb(await readGlb(glb));
+    const doc = await readGlb(glb);
+    const report = await inspectGlb(doc);
     const key = `products/${job.productId}/assets/${job.assetId}.glb`;
     const url = await putObject(key, glb, 'model/gltf-binary');
     await updateAsset(job.assetId, {
@@ -156,6 +167,7 @@ async function generateParametric(job: GenerateParametricJob, log: pino.Logger):
       triangleCount: report.triangleCount,
       fileSize: glb.length,
       bounds: report.size,
+      heightMap: heightMapOrNull(doc, job.assetId, log),
       processingMs: Date.now() - started,
     });
     await promoteAsset(job.assetId, job.productId);

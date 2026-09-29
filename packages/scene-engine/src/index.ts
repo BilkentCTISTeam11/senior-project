@@ -11,5 +11,6 @@ export * from './walkthrough';
 export * from './visibility';
 export * from './lighting';
 export * from './snap';
+export * from './openingCollision';
 export * from './openings';
 export * from './elevation';

@@ -16,16 +16,18 @@ import {
   doorSwingPolygon,
   footprintCorners,
   footprintInsidePolygon,
-  openingFrameFootprint,
+  openingCollisionVolumes,
   polygonDistance,
   placedItemRotationY,
   OPENING_FRAME_DEPTH,
+  WINDOW_SILL_INWARD_REACH,
   type Footprint,
 } from './geometry';
 import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { walkwayClearance } from './walkway';
+import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 
 /** What the engine needs to know about a product; comes from the catalog, never from the client scene. */
 export interface ProductDims {
@@ -36,6 +38,7 @@ export interface ProductDims {
   anchorType: AnchorType;
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
+  heightMap?: HeightMap | null;
 }
 
 /**
@@ -212,7 +215,7 @@ export function validateScene(
   // protrusion into the room, not just wall-mounted items.
   interface OpeningFrame {
     wall: WallSegment;
-    frame: ReturnType<typeof openingFrameFootprint>;
+    volumes: ReturnType<typeof openingCollisionVolumes>;
     type: RoomDocument['openings'][number]['type'];
     offset: number;
     width: number;
@@ -221,7 +224,7 @@ export function validateScene(
     .map((o): OpeningFrame | null => {
       const wall = walls[o.wallIndex];
       return wall
-        ? { wall, frame: openingFrameFootprint(wall, o), type: o.type, offset: o.offset, width: o.width }
+        ? { wall, volumes: openingCollisionVolumes(wall, o), type: o.type, offset: o.offset, width: o.width }
         : null;
     })
     .filter((f): f is OpeningFrame => f !== null);
@@ -384,11 +387,10 @@ export function validateScene(
       const distToWall = Math.min(
         ...p.corners.map((c) => distancePointToSegment(c, oframe.wall.start, oframe.wall.end)),
       );
-      if (distToWall > OPENING_FRAME_DEPTH + OPENING_PROXIMITY_MARGIN) continue;
-      const itemVMin = p.item.position.y;
-      const itemVMax = p.item.position.y + p.dims.height;
-      if (itemVMax <= oframe.frame.vMin + 1e-6 || oframe.frame.vMax <= itemVMin + 1e-6) continue;
-      if (!convexPolygonsOverlap(p.corners, oframe.frame.corners)) continue;
+      if (distToWall > Math.max(OPENING_FRAME_DEPTH, WINDOW_SILL_INWARD_REACH) + OPENING_PROXIMITY_MARGIN) continue;
+      if (!oframe.volumes.some((volume) => footprintOverlapsOpening(
+        p.fp, p.item.position.y, p.dims.height, p.dims.heightMap, volume,
+      ))) continue;
       issues.push({
         code: 'OPENING_FRAME_COLLISION',
         severity: 'BLOCK',

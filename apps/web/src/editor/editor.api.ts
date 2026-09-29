@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { type CostSummary, type ValidationResult } from '@keyif/scene-engine';
+import { type CostSummary, type HeightMap, type ValidationResult } from '@keyif/scene-engine';
 import { api } from '../api/client';
 import { deviceTier } from '../lib/device';
 
@@ -27,7 +27,7 @@ export interface EditorProduct {
     priceDelta: number;
     available: boolean;
   }[];
-  asset: { id: string; version: number; tier: string; glbUrl: string | null; mobileGlbUrl?: string | null } | null;
+  asset: { id: string; version: number; tier: string; glbUrl: string | null; mobileGlbUrl?: string | null; heightMap?: HeightMap | null } | null;
   assetVersions: { version: number; glbUrl: string | null; mobileGlbUrl?: string | null }[];
   /** task 19: a set of other products placed together with one click (`addBundle`), each a fully
    *  independent `PlacedItem` afterwards — this product itself is never placed. */

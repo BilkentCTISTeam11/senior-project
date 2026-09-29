@@ -1,11 +1,19 @@
-import { type Vec2 } from '@keyif/scene-schema';
-import { type Footprint } from './geometry';
+import { type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import { openingCollisionVolumes, type Footprint } from './geometry';
+import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { wallsOf, type WallSegment } from './polygon';
 
 /** Maximum clear gap at which a floor item is attracted to a wall, in metres. */
 export const SNAP_THRESHOLD = 0.12;
 /** Small clearance retained after snapping to avoid an exact wall intersection. */
 export const SNAP_INSET = 0.0005;
+
+export interface OpeningSnapContext {
+  openings: readonly RoomOpening[];
+  y: number;
+  height: number;
+  heightMap?: HeightMap | null;
+}
 
 interface WallProjection {
   gap: number;
@@ -23,6 +31,7 @@ export function snapFootprintToWalls(
   footprint: Footprint,
   polygon: readonly Vec2[],
   threshold = SNAP_THRESHOLD,
+  context?: OpeningSnapContext,
 ): { cx: number; cz: number; walls: number[] } {
   const walls = wallsOf(polygon);
   const candidates = walls
@@ -36,7 +45,20 @@ export function snapFootprintToWalls(
   for (const { wall } of candidates) {
     const { gap, overlaps } = wallProjection(cx, cz, footprint, wall);
     if (!overlaps || gap < 0 || gap > threshold) continue;
-    const shift = gap - SNAP_INSET;
+    let targetGap = SNAP_INSET;
+    if (context) {
+      const flush = { ...footprint, cx: cx - wall.inwardNormal[0] * (gap - SNAP_INSET), cz: cz - wall.inwardNormal[1] * (gap - SNAP_INSET) };
+      for (const opening of context.openings) {
+        if (opening.wallIndex !== wall.index) continue;
+        for (const volume of openingCollisionVolumes(wall, opening)) {
+          if (!footprintOverlapsOpening(flush, context.y, context.height, context.heightMap, volume)) continue;
+          const front = Math.max(...volume.corners.map(([x, z]) =>
+            (x - wall.start[0]) * wall.inwardNormal[0] + (z - wall.start[1]) * wall.inwardNormal[1]));
+          targetGap = Math.max(targetGap, front + SNAP_INSET);
+        }
+      }
+    }
+    const shift = gap - targetGap;
     cx -= wall.inwardNormal[0] * shift;
     cz -= wall.inwardNormal[1] * shift;
     snappedWalls.push(wall.index);

@@ -190,6 +190,7 @@ export class ProductsService {
       tier: string;
       glbUrl: string | null;
       mobileGlbUrl: string | null;
+      heightMap: Prisma.JsonValue;
       isCurrent: boolean;
     }[];
   }) {
@@ -225,6 +226,7 @@ export class ProductsService {
             tier: current.tier,
             glbUrl: current.glbUrl,
             mobileGlbUrl: current.mobileGlbUrl,
+            heightMap: current.heightMap,
           }
         : null,
       /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
@@ -378,6 +380,7 @@ export class ProductsService {
             tier: asset.tier,
             glbUrl: asset.glbUrl,
             mobileGlbUrl: asset.mobileGlbUrl,
+            heightMap: asset.heightMap,
             usdzUrl: asset.usdzUrl,
             thumbnailUrl: asset.thumbnailUrl,
             triangleCount: asset.triangleCount,

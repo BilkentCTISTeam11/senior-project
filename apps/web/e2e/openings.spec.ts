@@ -126,6 +126,53 @@ test('a floor item pushed into a window or door frame is blocked, and cannot be 
   );
 });
 
+test('seeded bed foot fits under a window while a bookcase still blocks its frame', async ({ request }) => {
+  const registration = await request.post('/api/v1/auth/register', {
+    data: { name: 'Height Map Test', email: `height-map-${stamp()}@test.local`, password: 'password123', privacyConsent: true },
+  });
+  expect(registration.ok()).toBeTruthy();
+  const { accessToken } = await registration.json() as { accessToken: string };
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const roomResponse = await request.post('/api/v1/rooms/rect', {
+    headers,
+    data: { name: 'Height map room', width: 4, depth: 4, ceilingHeight: 2.7,
+      openings: [{ wallIndex: 3, type: 'WINDOW', width: 1.6, height: 1.3, sillHeight: 0.9, offset: 1 }],
+    },
+  });
+  expect(roomResponse.ok()).toBeTruthy();
+  const { id: roomId } = await roomResponse.json() as { id: string };
+  const designResponse = await request.post('/api/v1/designs', { headers, data: { roomId, name: 'Height map design' } });
+  expect(designResponse.ok()).toBeTruthy();
+  const { id: designId, version } = await designResponse.json() as { id: string; version: number };
+  const [bedResponse, bookcaseResponse] = await Promise.all([
+    request.get('/api/v1/products/yalin-cift-kisilik-yatak'),
+    request.get('/api/v1/products/rota-acik-kitaplik'),
+  ]);
+  expect(bedResponse.ok()).toBeTruthy();
+  expect(bookcaseResponse.ok()).toBeTruthy();
+  const { id: bedId } = await bedResponse.json() as { id: string };
+  const { id: bookcaseId } = await bookcaseResponse.json() as { id: string };
+  const bedScene = { schemaVersion: 1, roomId, items: [
+    { ...placedItem('bed-foot', bedId, 0.86, 1.07), rotationY: Math.PI },
+  ] };
+  const bedCheck = await request.post(`/api/v1/designs/${designId}/check`, { headers, data: { scene: bedScene } });
+  expect(bedCheck.ok()).toBeTruthy();
+  const bedResult = await bedCheck.json() as { validation: { issues: { code: string }[] } };
+  expect(bedResult.validation.issues.map((issue) => issue.code)).not.toContain('OPENING_FRAME_COLLISION');
+  const save = await request.put(`/api/v1/designs/${designId}`, { headers, data: { scene: bedScene, baseVersion: version } });
+  expect(save.ok()).toBeTruthy();
+  const saved = await save.json() as { scene: { items: { id: string }[] } };
+  expect(saved.scene.items[0]?.id).toBe('bed-foot');
+
+  const bookcaseScene = { schemaVersion: 1, roomId, items: [
+    { ...placedItem('bookcase-frame', bookcaseId, 0.16, 2), rotationY: Math.PI / 2 },
+  ] };
+  const bookcaseCheck = await request.post(`/api/v1/designs/${designId}/check`, { headers, data: { scene: bookcaseScene } });
+  expect(bookcaseCheck.ok()).toBeTruthy();
+  const bookcaseResult = await bookcaseCheck.json() as { validation: { issues: { code: string; severity: string }[] } };
+  expect(bookcaseResult.validation.issues).toContainEqual(expect.objectContaining({ code: 'OPENING_FRAME_COLLISION', severity: 'BLOCK' }));
+});
+
 test('items clear of the frame are not flagged: below the sill, or far along the same wall', async ({
   request,
 }) => {

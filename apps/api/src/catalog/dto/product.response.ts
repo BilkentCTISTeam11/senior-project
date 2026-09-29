@@ -76,6 +76,7 @@ export class BatchAssetResponse {
   @ApiProperty({ enum: AssetTier }) tier!: AssetTier;
   @ApiProperty({ type: String, nullable: true }) glbUrl!: string | null;
   @ApiProperty({ type: String, nullable: true }) mobileGlbUrl!: string | null;
+  @ApiProperty({ type: Object, nullable: true }) heightMap!: object | null;
 }
 
 export class AssetVersionResponse {

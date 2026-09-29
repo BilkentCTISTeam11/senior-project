@@ -1,8 +1,9 @@
 import { type RoomOpening } from '@keyif/scene-schema';
+import { OPENING_FRAME_DEPTH, WINDOW_SILL_CENTER_INSET, WINDOW_SILL_DEPTH, WINDOW_SILL_HEIGHT, WINDOW_SILL_WIDTH_OVERHANG } from '@keyif/scene-engine';
 import { type ResolvedOpeningFinish, shade } from '../openings';
 
 const F = 0.06; // frame width
-const D = 0.06; // frame depth (protrudes into the room from the wall plane)
+const D = OPENING_FRAME_DEPTH;
 const M = 0.04; // window mullion width
 const GLASS = '#d4e6f5';
 const HANDLE = '#4d4d50';
@@ -165,7 +166,7 @@ export function OpeningMesh({
       <Part pos={[0, -(h / 2 - F / 2), D / 2]} size={[w, F, D]} color={dark} />
       <Part pos={[0, 0, 0.012]} size={[gw, gh, 0.006]} color={GLASS} base={0.35} glass />
       {mullions}
-      <Part pos={[0, -h / 2 - 0.015, 0.05]} size={[w + 0.08, 0.03, 0.14]} color={dark} />
+      <Part pos={[0, -h / 2 - WINDOW_SILL_HEIGHT / 2, WINDOW_SILL_CENTER_INSET]} size={[w + WINDOW_SILL_WIDTH_OVERHANG, WINDOW_SILL_HEIGHT, WINDOW_SILL_DEPTH]} color={dark} />
     </>
   );
 }

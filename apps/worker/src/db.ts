@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { config } from './config.js';
+import type { HeightMap } from './glb.js';
 
 /** The worker touches exactly one table; plain SQL keeps it free of the API's Prisma client. */
 export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 4 });
@@ -14,6 +15,7 @@ export interface AssetUpdate {
   triangleCount?: number | null;
   fileSize?: number | null;
   bounds?: { width: number; depth: number; height: number } | null;
+  heightMap?: HeightMap | null;
   processingMs?: number | null;
   isCurrent?: boolean;
 }
@@ -37,6 +39,7 @@ export async function updateAsset(assetId: string, u: AssetUpdate): Promise<void
     add('bounds_depth', u.bounds?.depth ?? null);
     add('bounds_height', u.bounds?.height ?? null);
   }
+  if (u.heightMap !== undefined) add('height_map', u.heightMap === null ? null : JSON.stringify(u.heightMap));
   if (u.processingMs !== undefined) add('processing_ms', u.processingMs);
   if (u.isCurrent !== undefined) add('is_current', u.isCurrent);
   await pool.query(`UPDATE assets_3d SET ${sets.join(', ')} WHERE id = $1`, values);

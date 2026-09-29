@@ -211,6 +211,7 @@ export class DesignsService {
             vendor: { select: { id: true, slug: true, companyName: true } },
             category: { select: { slug: true } },
             variants: { select: { id: true, name: true, priceDelta: true } },
+            assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { heightMap: true }, take: 1 },
           },
         })
       : [];
@@ -224,6 +225,7 @@ export class DesignsService {
         height: p.height,
         anchorType: p.anchorType,
         categorySlug: p.category.slug,
+        heightMap: p.assets[0]?.heightMap as ProductDims['heightMap'],
       });
       priced.set(p.id, {
         productId: p.id,

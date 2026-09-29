@@ -270,6 +270,7 @@ function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDim
       height: p.height,
       anchorType: p.anchorType,
       categorySlug: p.categorySlug,
+      heightMap: p.asset?.heightMap,
     });
   return m;
 }
@@ -627,6 +628,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
               rotationY: placedItemRotationY(item, room.floorPolygon),
             },
             room.floorPolygon,
+            undefined,
+            { openings: room.openings, y: position.y, height: product.height, heightMap: product.asset?.heightMap },
           );
           position = { ...position, x: snapped.cx, z: snapped.cz };
         }

@@ -437,6 +437,7 @@ model Asset3D {
   boundsWidth      Float?            @map("bounds_width")
   boundsDepth      Float?            @map("bounds_depth")
   boundsHeight     Float?            @map("bounds_height")
+  heightMap        Json?             @map("height_map")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)
   rejectionReason  String?           @map("rejection_reason")

@@ -13,7 +13,9 @@ import {
   footprintCorners,
   footprintInsidePolygon,
   openingFrameFootprint,
+  openingCollisionVolumes,
   OPENING_FRAME_DEPTH,
+  WINDOW_SILL_INWARD_REACH,
 } from './geometry';
 import { wallsOf } from './polygon';
 import { type ProductDims, validateScene } from './validation';
@@ -132,6 +134,39 @@ const scene = (items: SceneDocument['items']): SceneDocument => ({
   lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
 });
 
+describe('opening height maps', () => {
+  const windowRoom: RoomDocument = {
+    ...room,
+    floorPolygon: rectangularRoomPolygon(4, 4),
+    openings: [{ id: 'window', wallIndex: 3, type: 'WINDOW', width: 1.6, height: 1.3, sillHeight: 0.9, offset: 1, swing: 'NONE' }],
+  };
+  const n = 16;
+  const map = {
+    n,
+    min: Array(n * n).fill(0) as number[],
+    max: Array.from({ length: n * n }, (_, i) => Math.floor(i / n) === 0 ? 1.05 : 0.55),
+  };
+  const bed: ProductDims = { productId: 'bed', width: 1.72, depth: 2.14, height: 1.05, anchorType: 'FLOOR', heightMap: map };
+  const check = (dims: ProductDims, rotationY = 0) => validateScene(
+    windowRoom, scene([item('bed', 'bed', 0.86, 1.07, { rotationY })]),
+    new Map([['bed', dims]]), { skipWalkway: true },
+  ).issues.filter((issue) => issue.code === 'OPENING_FRAME_COLLISION');
+
+  it('lets the low foot end sit under a window, but catches the rotated headboard', () => {
+    expect(check(bed)).toHaveLength(0);
+    expect(check(bed, Math.PI)).toHaveLength(1);
+    expect(check({ ...bed, heightMap: null })).toHaveLength(1);
+  });
+
+  it('blocks an item that reaches only the deeper sill ledge', () => {
+    const lowish: ProductDims = { productId: 'bed', width: 0.5, depth: 0.5, height: 0.89, anchorType: 'FLOOR' };
+    const issuesAt = (x: number) => validateScene(windowRoom, scene([item('lowish', 'bed', x, 2)]),
+      new Map([['bed', lowish]]), { skipWalkway: true }).issues;
+    expect(issuesAt(0.34).map((issue) => issue.code)).toContain('OPENING_FRAME_COLLISION');
+    expect(issuesAt(0.38).map((issue) => issue.code)).not.toContain('OPENING_FRAME_COLLISION');
+  });
+});
+
 describe('geometry', () => {
   it('rotates a footprint about Y', () => {
     const c = footprintCorners({ cx: 1, cz: 1, width: 2, depth: 1, rotationY: Math.PI / 2 });
@@ -248,6 +283,16 @@ describe('geometry', () => {
     expect(Math.max(...zs1)).toBeCloseTo(1.4);
     expect(Math.min(...xs1)).toBeCloseTo(4 - OPENING_FRAME_DEPTH);
     expect(Math.max(...xs1)).toBeCloseTo(4);
+  });
+
+  it('includes the drawn sill ledge with its wider and deeper collision band', () => {
+    const volumes = openingCollisionVolumes(wallsOf(room.floorPolygon)[2]!, room.openings[1]!);
+    expect(volumes).toHaveLength(2);
+    const sill = volumes[1]!;
+    expect(Math.min(...sill.corners.map((p) => p[1]))).toBeCloseTo(3 - WINDOW_SILL_INWARD_REACH);
+    expect(Math.max(...sill.corners.map((p) => p[0])) - Math.min(...sill.corners.map((p) => p[0]))).toBeCloseTo(1.28);
+    expect(sill.vMin).toBeCloseTo(0.87);
+    expect(sill.vMax).toBeCloseTo(0.9);
   });
 
   it('triangulates a concave L-shape without dropping area', () => {
