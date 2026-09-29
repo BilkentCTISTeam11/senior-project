@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { colors, spacing, typography } from '../../theme';
-import { Button, Card, Screen, toast } from '../../ui';
+import { Button, Card, ListRow, Screen, toast } from '../../ui';
 
 const heading = { color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold } as const;
 export default function ProfileScreen() {
@@ -24,6 +24,7 @@ export default function ProfileScreen() {
       <Text style={{ color: colors.ink[700], fontSize: typography.sizes[15] }}>{me.data?.email ?? principal?.email}</Text>
       {!!(me.data?.role ?? principal?.role) && <Text style={{ color: colors.ink[700], fontSize: typography.sizes[15] }}>{t(`profile.roles.${me.data?.role ?? principal?.role}`)}</Text>}
       {!!me.data?.entitlements?.plan?.name && <Text style={{ color: colors.ink[700], fontSize: typography.sizes[15] }}>{t('profile.planShort')}: {me.data.entitlements.plan.name}</Text>}
+      <ListRow title={t('nav.favorites')} onPress={() => router.push('/favorites')} />
       {me.isError && <Button variant="secondary" onPress={() => { void me.refetch(); }}>{t('common.retry')}</Button>}
       <Button variant="secondary" onPress={() => void logout().catch(() => toast.show(t('profile.signOutError')))}>{t('auth.signOut')}</Button>
     </Card> : null}

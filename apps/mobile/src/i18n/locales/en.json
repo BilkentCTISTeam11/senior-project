@@ -75,16 +75,20 @@
   },
   "gate": {
     "rooms": {
-      "title": "My Rooms needs an account"
+      "title": "My Rooms needs an account",
+      "body": "Sign in to create and save rooms. You can still browse products."
     },
     "messages": {
-      "title": "Messages need an account"
+      "title": "Messages need an account",
+      "body": "Sign in to message vendors. You can still browse products."
     },
     "profile": {
-      "title": "Profile needs an account"
+      "title": "Profile needs an account",
+      "body": "Sign in to view your account. You can still browse products."
     },
     "favorites": {
-      "title": "Favorites need an account"
+      "title": "Favorites need an account",
+      "body": "Sign in to save products. You can still browse products."
     },
     "body": "Creating a room, saving a design and messaging a vendor are tied to your account. Browsing the catalog stays open to everyone.",
     "keepBrowsing": "Keep browsing",
@@ -427,6 +431,25 @@
     "now": "now"
   },
   "mobile": {
+    "shareProduct": "Share product",
+    "productUnavailable": "This product is not available.",
+    "vendorUnavailable": "This vendor is not available.",
+    "vendor": "Vendor",
+    "locations": "Locations",
+    "styles": "Style",
+    "viewVendor": "View vendor",
+    "visitVendorStore": "Visit vendor's store",
+    "favoritesHint": "Tap the heart on a product to save it here.",
+    "mapChip": "Map",
+    "productPhoto": "Photo {{index}} of {{count}}: {{name}}",
+    "productComing": "Full product details are coming soon.",
+    "searchComing": "Search results are coming soon.",
+    "clearQuery": "Clear search",
+    "removeRecentSearch": "Remove {{term}} from recent searches",
+    "recentlyViewed": "Recently viewed",
+    "clearFilters": "Clear filters",
+    "resetFilters": "Reset filters",
+    "applyResults": "Apply ({{count}} results)",
     "sectionComing": "This section is coming soon.",
     "showPassword": "Show password",
     "hidePassword": "Hide password",

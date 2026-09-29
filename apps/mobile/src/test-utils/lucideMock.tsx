@@ -10,3 +10,7 @@ export const EyeOff = Icon;
 export const ChevronLeft = Icon;
 export const ChevronRight = Icon;
 export const Heart = Icon;
+export const Search = Icon;
+export const LockKeyhole = Icon;
+export const ImageIcon = Icon;
+export const Box = Icon;

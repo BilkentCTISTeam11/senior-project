@@ -1,0 +1,33 @@
+appId: com.keyif.app
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: "product-card-ince-ahsap-sandalye"
+    timeout: 60000
+- tapOn:
+    id: "product-card-ince-ahsap-sandalye"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail"
+    timeout: 15000
+- tapOn:
+    id: "product-photo-0"
+- assertVisible:
+    id: "media-viewer"
+- tapOn:
+    id: "close-media"
+- assertNotVisible:
+    id: "media-viewer"
+- tapOn:
+    id: "product-vendor"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-profile"
+    timeout: 15000
+- tapOn: "Bornova Atölye"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-map"
+    timeout: 15000
