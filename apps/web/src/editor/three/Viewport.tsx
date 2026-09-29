@@ -1,7 +1,7 @@
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { SCENE_BACKGROUND } from '@keyif/scene-engine';
+import { sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { cursorFor, ORBIT_CURSOR } from './cursors';
@@ -65,7 +65,7 @@ function SceneContents() {
 
   return (
     <>
-      <color attach="background" args={[SCENE_BACKGROUND]} />
+      <color attach="background" args={[sceneBackground(scene.lighting)]} />
       <CursorController editable={editable} mode={mode} />
       <PointerCaptureSafetyNet />
       <Lights room={room} scene={scene} products={products} />

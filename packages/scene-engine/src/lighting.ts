@@ -76,6 +76,17 @@ export const DAYLIGHT_WHITE = '#fff6e6';
 export const DEFAULT_FIXTURE_COLOR = '#fff2d6';
 export const DEFAULT_FIXTURE_INTENSITY = 6;
 export const SCENE_BACKGROUND = '#eef0f2';
+export const SCENE_BACKGROUND_NIGHT = '#243247';
+
+/** The canvas outside the room follows the saved exterior mode, including legacy designs. */
+export function sceneBackground(lighting: SceneDocument['lighting']): string {
+  return resolveExterior(lighting).mode === 'MOON' ? SCENE_BACKGROUND_NIGHT : SCENE_BACKGROUND;
+}
+
+/** Orbit used by the draggable sun and moon handle, measured from the room's centre. */
+export function sunHandleRadius(span: number): number {
+  return Math.max(0.65 * span, 2.8);
+}
 
 const LEGACY_PRESETS = {
   DAYLIGHT: {

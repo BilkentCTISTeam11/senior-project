@@ -1,7 +1,7 @@
 import { type ThreeEvent } from '@react-three/fiber';
 import { useMemo, useRef, useState } from 'react';
-import { Quaternion, Sphere, Vector3 } from 'three';
-import { resolveExterior, roomBounds, sunAngles } from '@keyif/scene-engine';
+import { Sphere, Vector3 } from 'three';
+import { resolveExterior, roomBounds, sunAngles, sunHandleRadius } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 
@@ -22,9 +22,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
     null,
   );
   const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
-  // Close enough that the default orbit / dollhouse framing shows it; a wider sphere put the sun
-  // above the top edge of the screen at every azimuth.
-  const radius = Math.max(0.6 * span, 2.6);
+  const radius = sunHandleRadius(span);
   const center = useMemo(() => new Vector3(bounds.cx, bounds.height / 2, bounds.cz), [bounds]);
   const direction = useMemo(() => new Vector3(...exterior.direction), [exterior.direction]);
   const handlePosition = useMemo(
@@ -32,14 +30,6 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
     [center, direction, radius],
   );
   const size = Math.max(0.16, Math.min(0.32, radius * 0.055));
-  const linePosition = useMemo(
-    () => center.clone().add(handlePosition).multiplyScalar(0.5),
-    [center, handlePosition],
-  );
-  const lineRotation = useMemo(
-    () => new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction),
-    [direction],
-  );
 
   const anglesAt = (event: ThreeEvent<PointerEvent>) => {
     const point = event.ray.intersectSphere(new Sphere(center, radius), new Vector3());
@@ -76,20 +66,6 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
 
   return (
     <group>
-      <mesh
-        position={linePosition.toArray()}
-        quaternion={lineRotation}
-        raycast={() => null}
-        renderOrder={20}
-      >
-        <cylinderGeometry args={[0.01, 0.01, radius, 8]} />
-        <meshBasicMaterial
-          color={isMoon ? '#94a3b8' : '#d97706'}
-          transparent
-          opacity={0.8}
-          depthTest={false}
-        />
-      </mesh>
       <group position={handlePosition.toArray()}>
         {/* A moon has no visible ray beams — only the sun's own light rays this far away. */}
         {!isMoon &&

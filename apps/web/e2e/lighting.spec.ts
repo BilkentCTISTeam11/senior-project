@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-async function setup(page: Page) {
+async function setup(page: Page, openings: { wallIndex: number; type: 'WINDOW'; width: number; height: number; sillHeight: number; offset: number }[] = []) {
   const registration = await page.request.post('/api/v1/auth/register', {
     data: {
       name: 'Lighting Test',
@@ -16,7 +16,7 @@ async function setup(page: Page) {
   const headers = { Authorization: `Bearer ${accessToken}` };
   const roomResponse = await page.request.post('/api/v1/rooms/rect', {
     headers,
-    data: { name: 'Lighting room', ceilingHeight: 2.7, width: 4.2, depth: 3.6, openings: [] },
+    data: { name: 'Lighting room', ceilingHeight: 2.7, width: 4.2, depth: 3.6, openings },
   });
   expect(roomResponse.ok()).toBeTruthy();
   const { id: roomId } = (await roomResponse.json()) as { id: string };
@@ -36,6 +36,14 @@ async function setup(page: Page) {
     accessToken,
   );
   return { designId, headers };
+}
+
+async function saveAndWait(page: Page) {
+  const saved = page.waitForResponse((response) =>
+    response.request().method() === 'PUT' && response.url().includes('/api/v1/designs/'),
+  );
+  await page.getByRole('button', { name: 'Kaydet' }).click();
+  expect((await saved).ok()).toBeTruthy();
 }
 
 test('fixture controls persist a chandelier setting', async ({ page }) => {
@@ -65,7 +73,7 @@ test('fixture controls persist a chandelier setting', async ({ page }) => {
   await panel.getByRole('button', { name: 'Sıcak 2700 K' }).click();
   // Phones: the panel is a bottom sheet over a dimmed viewport — close it before reaching Kaydet.
   await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
-  await page.getByRole('button', { name: 'Kaydet' }).click();
+  await saveAndWait(page);
 
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();
@@ -124,7 +132,7 @@ test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
 
-  await page.getByRole('button', { name: 'Kaydet' }).click();
+  await saveAndWait(page);
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();
   const design = (await saved.json()) as {
@@ -175,6 +183,95 @@ async function averageBrightness(page: Page, canvas: ReturnType<Page['locator']>
     return sum / ((data.length / 4) * 3);
   }, buffer.toString('base64'));
 }
+
+async function canvasColor(page: Page, canvas: ReturnType<Page['locator']>): Promise<[number, number, number]> {
+  const buffer = await canvas.screenshot();
+  return page.evaluate(async (base64) => {
+    const img = new Image();
+    const loaded = new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('canvasColor: image failed to load'));
+    });
+    img.src = `data:image/png;base64,${base64}`;
+    await loaded;
+    const snapshot = document.createElement('canvas');
+    snapshot.width = img.naturalWidth;
+    snapshot.height = img.naturalHeight;
+    const ctx = snapshot.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const pixel = ctx.getImageData(4, 4, 1, 1).data;
+    return [pixel[0]!, pixel[1]!, pixel[2]!];
+  }, buffer.toString('base64'));
+}
+
+async function nightPixels(page: Page, canvas: ReturnType<Page['locator']>): Promise<number> {
+  const buffer = await canvas.screenshot();
+  return page.evaluate(async (base64) => {
+    const img = new Image();
+    const loaded = new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('nightPixels: image failed to load'));
+    });
+    img.src = `data:image/png;base64,${base64}`;
+    await loaded;
+    const snapshot = document.createElement('canvas');
+    snapshot.width = img.naturalWidth;
+    snapshot.height = img.naturalHeight;
+    const ctx = snapshot.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, snapshot.width, snapshot.height);
+    let count = 0;
+    for (let y = 0; y < snapshot.height; y += 4) for (let x = 0; x < snapshot.width; x += 4) {
+      const i = (y * snapshot.width + x) * 4;
+      if (data[i + 2]! > data[i]! + 5 && data[i + 2]! > data[i + 1]! + 5 && data[i + 2]! < 120) count++;
+    }
+    return count;
+  }, buffer.toString('base64'));
+}
+
+test('night colors the exterior and follows undo, redo, and reload', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'desktop canvas color check');
+  test.setTimeout(90_000);
+  const { designId } = await setup(page, [
+    { wallIndex: 1, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.2 },
+  ]);
+  await page.goto(`/editor/${designId}`);
+  const canvas = page.locator('canvas').first();
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => canvasColor(page, canvas)).toEqual([238, 240, 242]);
+  const dayColor = await canvasColor(page, canvas);
+
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Aydınlatma' });
+  await panel.getByRole('radio', { name: 'Gece' }).click();
+  await expect.poll(async () => (await canvasColor(page, canvas))[0]).toBeLessThan(dayColor[0] * 0.5);
+  const nightColor = await canvasColor(page, canvas);
+  expect(nightColor[2]).toBeGreaterThan(nightColor[0] + 20);
+  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+
+  await page.getByRole('button', { name: 'Geri al' }).click();
+  await expect.poll(() => canvasColor(page, canvas)).toEqual(dayColor);
+  await page.getByRole('button', { name: 'Yinele' }).click();
+  await expect.poll(() => canvasColor(page, canvas)).toEqual(nightColor);
+
+  await saveAndWait(page);
+  await page.reload();
+  await expect.poll(() => canvasColor(page, canvas)).toEqual(nightColor);
+
+  const pickView = async (name: string) => {
+    await page.getByRole('button', { name: 'Kamera', exact: true }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+  };
+  for (const name of ['Bebek evi', '3D üstten']) {
+    await pickView(name);
+    await expect.poll(() => canvasColor(page, canvas)).toEqual(nightColor);
+  }
+  await pickView('Duvar görünümü');
+  await expect.poll(() => nightPixels(page, canvas)).toBeGreaterThan(100);
+  await pickView('Odada gez');
+  await expect.poll(() => nightPixels(page, canvas)).toBeGreaterThan(100);
+});
 
 test('switching to Gece visibly darkens the room, and Gündüz restores it (§12)', async ({ page }) => {
   test.setTimeout(90_000);
