@@ -191,6 +191,9 @@ export class ProductsService {
       glbUrl: string | null;
       mobileGlbUrl: string | null;
       heightMap: Prisma.JsonValue;
+      boundsWidth: number | null;
+      boundsDepth: number | null;
+      boundsHeight: number | null;
       isCurrent: boolean;
     }[];
   }) {
@@ -227,6 +230,9 @@ export class ProductsService {
             glbUrl: current.glbUrl,
             mobileGlbUrl: current.mobileGlbUrl,
             heightMap: current.heightMap,
+            boundsWidth: current.boundsWidth,
+            boundsDepth: current.boundsDepth,
+            boundsHeight: current.boundsHeight,
           }
         : null,
       /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
@@ -381,6 +387,9 @@ export class ProductsService {
             glbUrl: asset.glbUrl,
             mobileGlbUrl: asset.mobileGlbUrl,
             heightMap: asset.heightMap,
+            boundsWidth: asset.boundsWidth,
+            boundsDepth: asset.boundsDepth,
+            boundsHeight: asset.boundsHeight,
             usdzUrl: asset.usdzUrl,
             thumbnailUrl: asset.thumbnailUrl,
             triangleCount: asset.triangleCount,

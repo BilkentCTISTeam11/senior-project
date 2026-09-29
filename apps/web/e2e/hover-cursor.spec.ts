@@ -77,7 +77,7 @@ test('dimensions show once a product is selected, and the idle cursor is the pla
   await catalog.waitFor({ state: 'detached' });
   const badge = page.getByTestId('item-measurement');
   await expect(badge).toBeVisible();
-  await expect(badge).toContainText('46×50×82 cm');
+  await expect(badge).toContainText('48×52×84 cm');
   await expect(badge.locator('div.text-\\[9px\\]')).toHaveCount(0);
 
   // Removing the selected item (a real DOM button, the toolbar's delete) takes the badge with it —

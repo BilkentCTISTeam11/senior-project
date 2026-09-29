@@ -27,7 +27,17 @@ export interface EditorProduct {
     priceDelta: number;
     available: boolean;
   }[];
-  asset: { id: string; version: number; tier: string; glbUrl: string | null; mobileGlbUrl?: string | null; heightMap?: HeightMap | null } | null;
+  asset: {
+    id: string;
+    version: number;
+    tier: string;
+    glbUrl: string | null;
+    mobileGlbUrl?: string | null;
+    heightMap?: HeightMap | null;
+    boundsWidth?: number | null;
+    boundsDepth?: number | null;
+    boundsHeight?: number | null;
+  } | null;
   assetVersions: { version: number; glbUrl: string | null; mobileGlbUrl?: string | null }[];
   /** task 19: a set of other products placed together with one click (`addBundle`), each a fully
    *  independent `PlacedItem` afterwards — this product itself is never placed. */

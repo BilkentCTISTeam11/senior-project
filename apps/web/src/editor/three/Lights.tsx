@@ -5,6 +5,7 @@ import {
   DEFAULT_FIXTURE_COLOR,
   DEFAULT_FIXTURE_INTENSITY,
   exteriorLight,
+  geometricSize,
   INTERIOR_SLOTS,
   lightBudget,
   resolveExterior,
@@ -57,9 +58,7 @@ export function Lights({
           {
             productId: product.id,
             fixtureType: product.fixtureType as FixtureDims['fixtureType'],
-            width: product.width,
-            depth: product.depth,
-            height: product.height,
+            ...geometricSize(product),
             anchorType: product.anchorType,
           },
         ]),

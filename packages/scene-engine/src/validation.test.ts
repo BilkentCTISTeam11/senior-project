@@ -167,6 +167,32 @@ describe('opening height maps', () => {
   });
 });
 
+describe('measured model footprint at the window sill', () => {
+  const roomWithWindow: RoomDocument = {
+    ...room,
+    floorPolygon: rectangularRoomPolygon(5.4, 4.2),
+    openings: [{ id: 'window', wallIndex: 2, type: 'WINDOW', width: 1.6, height: 1.3, sillHeight: 0.9, offset: 1.9, swing: 'NONE' }],
+  };
+  const n = 16;
+  const heightMap = {
+    n,
+    min: Array<number>(n * n).fill(0),
+    max: Array.from({ length: n * n }, (_, index) => Math.floor(index / n) >= 14 ? 1.08 : 0.72),
+  };
+  const check = (depth: number, z: number) => validateScene(
+    roomWithWindow,
+    scene([item('bed', 'bed', 2.7, z)]),
+    new Map([['bed', { productId: 'bed', width: 1.74, depth, height: 1.08, anchorType: 'FLOOR', heightMap }]]),
+    { skipWalkway: true },
+  ).issues.map((issue) => issue.code);
+
+  it('blocks the drawn headboard 0.95 cm into the ledge, while 1 cm of clearance remains valid', () => {
+    expect(check(2.14, 3.0095)).not.toContain('OPENING_FRAME_COLLISION'); // old listing footprint
+    expect(check(2.16, 3.0095)).toContain('OPENING_FRAME_COLLISION');
+    expect(check(2.16, 2.99)).not.toContain('OPENING_FRAME_COLLISION');
+  });
+});
+
 describe('geometry', () => {
   it('rotates a footprint about Y', () => {
     const c = footprintCorners({ cx: 1, cz: 1, width: 2, depth: 1, rotationY: Math.PI / 2 });

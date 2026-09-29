@@ -153,7 +153,7 @@ test('seeded bed foot fits under a window while a bookcase still blocks its fram
   const { id: bedId } = await bedResponse.json() as { id: string };
   const { id: bookcaseId } = await bookcaseResponse.json() as { id: string };
   const bedScene = { schemaVersion: 1, roomId, items: [
-    { ...placedItem('bed-foot', bedId, 0.86, 1.07), rotationY: Math.PI },
+    { ...placedItem('bed-foot', bedId, 0.88, 1.09), rotationY: Math.PI },
   ] };
   const bedCheck = await request.post(`/api/v1/designs/${designId}/check`, { headers, data: { scene: bedScene } });
   expect(bedCheck.ok()).toBeTruthy();

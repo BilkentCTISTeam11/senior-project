@@ -265,6 +265,22 @@ describe('drag history and height bounds', () => {
     });
   });
 
+  it('places and validates a wall mirror using its measured 0.72 × 0.05 × 1.70 m bounds', () => {
+    const mirror: EditorProduct = {
+      ...wallProduct,
+      width: 0.58,
+      depth: 0.04,
+      height: 0.86,
+      asset: { ...wallProduct.asset!, boundsWidth: 0.72, boundsDepth: 0.05, boundsHeight: 1.7 },
+    };
+    useEditorStore.setState({ scene: { ...scene, items: [] }, room, products: {}, past: [], future: [] });
+    const id = useEditorStore.getState().addItem(mirror);
+    const placed = useEditorStore.getState().scene!.items.find((candidate) => candidate.id === id)!;
+    expect(placed.position.z).toBeCloseTo(0.025);
+    expect(placed.position.y).toBeCloseTo(1.0);
+    expect(useEditorStore.getState().validation?.issues.filter((issue) => issue.severity === 'BLOCK')).toEqual([]);
+  });
+
   it("adapts a wall item's default height to a dropped ceiling frame near its wall (asma tavan)", () => {
     // A 0.5 m-wide frame border with a 0.4 m drop: open (full-height) centre is x/z 0.5..3.5/0.5..2.5;
     // wall 0 (z=0) is inside that border, so its local ceiling is 2.7 - 0.4 = 2.3 m, not the room's
@@ -957,6 +973,27 @@ describe('adding a bundle (task 19)', () => {
     // Each member is registered as an ordinary product — the bundle carries no memory in the scene.
     expect(state.products['sofa-product']).toBeDefined();
     expect(state.products['table-product']).toBeDefined();
+  });
+
+  it('uses measured bounds for a wall-mounted bundle member', () => {
+    const mirror: EditorProduct = {
+      ...wallProduct,
+      width: 0.58,
+      depth: 0.04,
+      height: 0.86,
+      asset: { ...wallProduct.asset!, boundsWidth: 0.72, boundsDepth: 0.05, boundsHeight: 1.7 },
+    };
+    useEditorStore.setState({ scene: { ...scene, items: [] }, room, products: {}, past: [], future: [] });
+    const ids = useEditorStore.getState().addBundle({
+      ...bundleProduct,
+      bundleMembers: [{ offsetX: 0.4, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: mirror }],
+    });
+    expect(ids).toHaveLength(1);
+    const placed = useEditorStore.getState().scene!.items[0]!;
+    expect(placed.position.x).toBeCloseTo(2.4);
+    expect(placed.position.y).toBeCloseTo(1);
+    expect(placed.position.z).toBeCloseTo(0.025);
+    expect(useEditorStore.getState().validation?.issues.filter((issue) => issue.severity === 'BLOCK')).toEqual([]);
   });
 
   it('undoes the whole group at once', () => {

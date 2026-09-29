@@ -3,6 +3,7 @@ import {
   ceilingFrameOpenPolygon,
   doorSwingPolygon,
   footprintCorners,
+  geometricSize,
   placedItemRotationY,
   polygonArea,
   wallsOf,
@@ -218,11 +219,12 @@ export function FloorPlanView() {
         {scene.items.map((item) => {
           const p = products[item.productId];
           if (!p) return null;
+          const size = geometricSize(p);
           const pts = footprintCorners({
             cx: item.position.x,
             cz: item.position.z,
-            width: p.width,
-            depth: p.depth,
+            width: size.width,
+            depth: size.depth,
             rotationY: placedItemRotationY(item, poly),
           });
           const sel = item.id === selectedId;
@@ -246,8 +248,8 @@ export function FloorPlanView() {
                 fill="#1f1b16"
               >
                 {measurements.dimensions
-                  ? formatDims(p)
-                  : `${Math.round(p.width * 100)}×${Math.round(p.depth * 100)}`}
+                  ? formatDims(size)
+                  : `${Math.round(size.width * 100)}×${Math.round(size.depth * 100)}`}
               </text>
             </g>
           );

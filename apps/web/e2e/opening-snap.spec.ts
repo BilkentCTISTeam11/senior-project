@@ -65,8 +65,8 @@ test('editor move stops a tall bookcase at the window ledge and permits a bed fo
     const bedIssues = store.getState().validation.issues.map((issue: { code: string }) => issue.code);
     return { shelfX, shelfIssues, bedX, bedIssues };
   }, { products, bookcaseId, bedId });
-  expect(result.shelfX).toBeCloseTo(0.2805, 3);
+  expect(result.shelfX).toBeCloseTo(0.2905, 3);
   expect(result.shelfIssues).not.toContain('OPENING_FRAME_COLLISION');
-  expect(result.bedX).toBeCloseTo(0.8605, 3);
+  expect(result.bedX).toBeCloseTo(0.8705, 3);
   expect(result.bedIssues).not.toContain('OPENING_FRAME_COLLISION');
 });

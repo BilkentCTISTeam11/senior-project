@@ -7,6 +7,7 @@ import {
   BASEBOARD_THICKNESS_MIN,
   DAY_PRESET,
   DEFAULT_BASEBOARD_THICKNESS,
+  geometricSize,
   lightBudget,
   NIGHT_PRESET,
   resolveExterior,
@@ -817,9 +818,7 @@ function LightingTab() {
         {
           productId: product.id,
           fixtureType: product.fixtureType as FixtureType,
-          width: product.width,
-          depth: product.depth,
-          height: product.height,
+          ...geometricSize(product),
           anchorType: product.anchorType,
         },
       ]),

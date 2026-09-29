@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MathUtils } from 'three';
-import { roomMeasureAlpha, wallsOf } from '@keyif/scene-engine';
+import { geometricSize, roomMeasureAlpha, wallsOf } from '@keyif/scene-engine';
 import { type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
 import { type CameraMode, useEditorStore } from '../editor.store';
@@ -147,14 +147,14 @@ export function ItemMeasurement({
       center
       zIndexRange={Z_RANGE}
       pointerEvents="none"
-      position={[0, item.anchor === 'CEILING' ? -0.15 : product.height + 0.12, 0]}
+      position={[0, item.anchor === 'CEILING' ? -0.15 : geometricSize(product).height + 0.12, 0]}
     >
       <div
         className={`${LABEL} !rounded-lg text-center font-medium leading-tight`}
         data-testid="item-measurement"
         aria-hidden
       >
-        {showDimensions && <div>{formatDims(product)}</div>}
+        {showDimensions && <div>{formatDims(geometricSize(product))}</div>}
         {lines.map((line, i) => (
           <div key={i} className="text-[9px] font-normal text-ink-200">
             {line.cm} cm{' '}

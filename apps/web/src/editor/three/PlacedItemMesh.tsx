@@ -3,11 +3,12 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GripVertical, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Box3, Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
   ceilingElevationAt,
   floorElevationAt,
+  geometricSize,
   placedItemRotationY,
   SPOT_DEFAULT_ANGLE_DEG,
   wallsOf,
@@ -52,7 +53,6 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
           <Suspense fallback={<Proxy product={props.product} tone="loading" emitsLight={props.emitsLight} />}>
             <Model
               url={url}
-              product={props.product}
               variantValue={variantColour(props)}
               emitsLight={props.emitsLight}
               touch={touch}
@@ -360,6 +360,7 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
   const [draft, setDraft] = useState(() => displayCentimetres(item.position.y));
   const input = useRef<HTMLInputElement>(null);
   const edited = useRef(false);
+  const size = geometricSize(product);
 
   useEffect(() => {
     if (document.activeElement !== input.current) setDraft(displayCentimetres(item.position.y));
@@ -389,8 +390,8 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
         max={
           Math.max(
             0,
-            (room ? ceilingElevationAt(room, item.position.x, item.position.z) : product.height) -
-              product.height,
+            (room ? ceilingElevationAt(room, item.position.x, item.position.z) : size.height) -
+              size.height,
           ) * 100
         }
         aria-label={t('editor.heightFromFloor')}
@@ -555,13 +556,11 @@ function variantColour(p: Props): string | null {
 
 function Model({
   url,
-  product,
   variantValue,
   emitsLight = false,
   touch,
 }: {
   url: string;
-  product: EditorProduct;
   variantValue: string | null;
   emitsLight?: boolean;
   touch: boolean;
@@ -605,16 +604,8 @@ function Model({
         else if (source) (mesh as unknown as { material: unknown }).material = clone(source);
       }
     });
-    // Guarantee the declared size: scale uniformly if the file is off by more than 5 % (the worker already normalises, this is belt and braces).
-    const box = new Box3().setFromObject(cloned);
-    const size = new Vector3();
-    box.getSize(size);
-    const target = Math.max(product.width, product.depth, product.height);
-    const actual = Math.max(size.x, size.y, size.z);
-    if (actual > 0 && Math.abs(actual - target) / target > 0.05)
-      cloned.scale.setScalar(target / actual);
     return { scene: cloned, tints };
-  }, [gltf.scene, product.width, product.depth, product.height, emitsLight, touch]);
+  }, [gltf.scene, emitsLight, touch]);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
   // Loaded (or re-cloned) geometry changes what a static lamp shadow map should show.
@@ -665,6 +656,7 @@ function Proxy({
   tone: 'loading' | 'placeholder';
   emitsLight?: boolean;
 }) {
+  const size = geometricSize(product);
   const [texture, setTexture] = useState<Texture | null>(null);
   const { invalidate } = useThree();
   useEffect(() => {
@@ -684,8 +676,8 @@ function Proxy({
 
   if (!texture)
     return (
-      <mesh position={[0, product.height / 2, 0]} castShadow={!emitsLight}>
-        <boxGeometry args={[product.width, product.height, product.depth]} />
+      <mesh position={[0, size.height / 2, 0]} castShadow={!emitsLight}>
+        <boxGeometry args={[size.width, size.height, size.depth]} />
         <meshStandardMaterial
           color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
           roughness={0.9}
@@ -696,8 +688,8 @@ function Proxy({
     );
   // Box face order: +x, -x, +y (top), -y, +z (front), -z.
   return (
-    <mesh position={[0, product.height / 2, 0]} castShadow={!emitsLight}>
-      <boxGeometry args={[product.width, product.height, product.depth]} />
+    <mesh position={[0, size.height / 2, 0]} castShadow={!emitsLight}>
+      <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshStandardMaterial attach="material-0" map={texture} roughness={0.85} />
       <meshStandardMaterial attach="material-1" map={texture} roughness={0.85} />
       <meshStandardMaterial attach="material-2" color="#d9d2c8" roughness={0.9} />
@@ -717,6 +709,7 @@ function SelectionRing({
   blocked: boolean;
   warned: boolean;
 }) {
+  const size = geometricSize(product);
   const color = blocked ? '#b3261e' : warned ? '#b7791f' : '#c9643a';
   const pad = 0.04;
   return (
@@ -724,7 +717,7 @@ function SelectionRing({
       <ringGeometry args={[0, 1, 4]} />
       <meshBasicMaterial visible={false} />
       <mesh>
-        <planeGeometry args={[product.width + pad * 2, product.depth + pad * 2]} />
+        <planeGeometry args={[size.width + pad * 2, size.depth + pad * 2]} />
         <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
       </mesh>
     </mesh>
@@ -738,9 +731,10 @@ const SELECTED_OUTLINE_COLOR = '#b3261e';
 const HOVERED_OUTLINE_COLOR = '#eab308';
 
 function ItemOutline({ product, selected }: { product: EditorProduct; selected: boolean }) {
+  const size = geometricSize(product);
   return (
-    <mesh position={[0, product.height / 2, 0]} raycast={() => null}>
-      <boxGeometry args={[product.width, product.height, product.depth]} />
+    <mesh position={[0, size.height / 2, 0]} raycast={() => null}>
+      <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshBasicMaterial visible={false} />
       <Edges
         color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
@@ -767,10 +761,11 @@ function SuspensionRod({
   product: EditorProduct;
   ceilingHeight: number;
 }) {
-  const gap = ceilingHeight - item.position.y - product.height;
+  const size = geometricSize(product);
+  const gap = ceilingHeight - item.position.y - size.height;
   if (gap <= 0.005) return null;
   return (
-    <mesh position={[0, product.height + gap / 2, 0]} raycast={() => null}>
+    <mesh position={[0, size.height + gap / 2, 0]} raycast={() => null}>
       <cylinderGeometry args={[0.008, 0.008, gap, 8]} />
       <meshStandardMaterial color="#52525b" roughness={0.7} />
     </mesh>
@@ -778,6 +773,7 @@ function SuspensionRod({
 }
 
 function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>) {
+  const size = geometricSize(product);
   const { camera, gl } = useThree();
   const room = useEditorStore((s) => s.room);
   const setItemHeight = useEditorStore((s) => s.setItemHeight);
@@ -804,7 +800,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
 
   return (
     <mesh
-      position={[0, product.height + 0.1, 0]}
+      position={[0, size.height + 0.1, 0]}
       renderOrder={10}
       onPointerDown={(e) => {
         e.stopPropagation();
@@ -822,7 +818,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
         if (normal.lengthSq() < 1e-8) normal.set(0, 0, 1);
         const plane = new Plane().setFromNormalAndCoplanarPoint(
           normal,
-          new Vector3(item.position.x, item.position.y + product.height + 0.1, item.position.z),
+          new Vector3(item.position.x, item.position.y + size.height + 0.1, item.position.z),
         );
         const hit = new Vector3();
         const screenFallback =
@@ -895,6 +891,7 @@ function Draggable({
   const setDragging = useEditorStore((s) => s.setDragging);
   const setHoveredItem = useEditorStore((s) => s.setHoveredItem);
   const room = useEditorStore((s) => s.room);
+  const size = geometricSize(product);
 
   // Frozen mid-drag (of this item, another item, or a handle) so the overlay does not jump around
   // while the pointer is busy elsewhere; only the frontmost item under the pointer gets it, via the
@@ -933,7 +930,7 @@ function Draggable({
     if (item.anchor === 'WALL' && room) {
       const walls = wallsOf(room.floorPolygon);
       const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
-      const grab = wallUnderRay(e.ray, walls, room.ceilingHeight, product.depth);
+      const grab = wallUnderRay(e.ray, walls, room.ceilingHeight, size.depth);
       if (current && grab && grab.wall.index === current.index) {
         const centre =
           (item.position.x - current.start[0]) * current.dir[0] +
@@ -975,7 +972,7 @@ function Draggable({
         raycaster.ray,
         wallsOf(room.floorPolygon),
         room.ceilingHeight,
-        product.depth,
+        size.depth,
       );
       if (onWall) {
         const wall = onWall.wall;
@@ -984,15 +981,15 @@ function Draggable({
           d.alongOffset = 0; // a new wall: the item centres on the cursor
         }
         const t = Math.max(
-          product.width / 2,
-          Math.min(wall.length - product.width / 2, onWall.along + d.alongOffset),
+          size.width / 2,
+          Math.min(wall.length - size.width / 2, onWall.along + d.alongOffset),
         );
         moveItem(
           item.id,
           {
-            x: round(wall.start[0] + wall.dir[0] * t + wall.inwardNormal[0] * (product.depth / 2)),
+            x: round(wall.start[0] + wall.dir[0] * t + wall.inwardNormal[0] * (size.depth / 2)),
             y: item.position.y,
-            z: round(wall.start[1] + wall.dir[1] * t + wall.inwardNormal[1] * (product.depth / 2)),
+            z: round(wall.start[1] + wall.dir[1] * t + wall.inwardNormal[1] * (size.depth / 2)),
           },
           wall.index,
           { snap: false },
@@ -1034,14 +1031,14 @@ function Draggable({
         }
       }
       const t = Math.max(
-        product.width / 2,
+        size.width / 2,
         Math.min(
-          best.length - product.width / 2,
+          best.length - size.width / 2,
           (x - best.start[0]) * best.dir[0] + (z - best.start[1]) * best.dir[1],
         ),
       );
-      x = best.start[0] + best.dir[0] * t + best.inwardNormal[0] * (product.depth / 2);
-      z = best.start[1] + best.dir[1] * t + best.inwardNormal[1] * (product.depth / 2);
+      x = best.start[0] + best.dir[0] * t + best.inwardNormal[0] * (size.depth / 2);
+      z = best.start[1] + best.dir[1] * t + best.inwardNormal[1] * (size.depth / 2);
       wallIndex = best.index;
     }
     moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex, {
@@ -1079,8 +1076,8 @@ function Draggable({
       }}
     >
       {touch && (
-        <mesh position={[0, product.height / 2, 0]}>
-          <boxGeometry args={[product.width, product.height, product.depth]} />
+        <mesh position={[0, size.height / 2, 0]}>
+          <boxGeometry args={[size.width, size.height, size.depth]} />
           <meshBasicMaterial visible={false} />
         </mesh>
       )}

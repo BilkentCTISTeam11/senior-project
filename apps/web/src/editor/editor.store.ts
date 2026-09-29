@@ -16,6 +16,7 @@ import {
   clampFootprintToPolygon,
   findFreeOffsetOnWall,
   floorElevationAt,
+  geometricSize,
   DEFAULT_BASEBOARD_THICKNESS,
   placedItemRotationY,
   resolveExterior,
@@ -265,9 +266,7 @@ function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDim
   for (const p of Object.values(products))
     m.set(p.id, {
       productId: p.id,
-      width: p.width,
-      depth: p.depth,
-      height: p.height,
+      ...geometricSize(p),
       anchorType: p.anchorType,
       categorySlug: p.categorySlug,
       heightMap: p.asset?.heightMap,
@@ -461,6 +460,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     // Only products with a 3D model may be placed; the catalog panel already filters, this is the backstop.
     if (!product.asset?.glbUrl) return id;
     if (!products[product.id]) get().addProducts([product]);
+    const size = geometricSize(product);
     const anchor = product.anchorType;
     let cx: number;
     let cz: number;
@@ -471,8 +471,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       wallIndex = 0;
       const wall = wallsOf(room.floorPolygon)[wallIndex]!;
       const along = wall.length / 2 + (scene.items.length % 3) * 0.3;
-      cx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (product.depth / 2);
-      cz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (product.depth / 2);
+      cx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (size.depth / 2);
+      cz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (size.depth / 2);
     } else {
       // Default drop point for floor/ceiling items (or an explicit position): room centre, nudged
       // so repeated adds do not stack exactly.
@@ -486,7 +486,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     // the item's real position — right on its wall for a WALL item, now that cx/cz sit there instead
     // of the room's centre — so a curtain or sconce under a lowered border hangs from that lower
     // ceiling by default instead of assuming the room's full height.
-    const maxY = Math.max(0, ceilingElevationAt(room, cx, cz) - product.height);
+    const maxY = Math.max(0, ceilingElevationAt(room, cx, cz) - size.height);
     const y =
       anchor === 'CEILING'
         ? maxY
@@ -530,6 +530,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
     const items: PlacedItem[] = bundleProduct.bundleMembers.map((member) => {
       const product = member.product;
+      const size = geometricSize(product);
       const anchor = product.anchorType;
       let mx: number;
       let mz: number;
@@ -542,13 +543,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         wallIndex = 0;
         const wall = wallsOf(room.floorPolygon)[wallIndex]!;
         const along = wall.length / 2 + member.offsetX;
-        mx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (product.depth / 2);
-        mz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (product.depth / 2);
+        mx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (size.depth / 2);
+        mz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (size.depth / 2);
       } else {
         mx = baseX + member.offsetX;
         mz = baseZ + member.offsetZ;
       }
-      const maxY = Math.max(0, ceilingElevationAt(room, mx, mz) - product.height);
+      const maxY = Math.max(0, ceilingElevationAt(room, mx, mz) - size.height);
       const naturalY =
         anchor === 'CEILING'
           ? maxY
@@ -579,9 +580,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const item = scene.items.find((i) => i.id === itemId);
     if (!item) return;
     if (!products[product.id]) get().addProducts([product]);
+    const size = geometricSize(product);
     const maxY = Math.max(
       0,
-      ceilingElevationAt(room, item.position.x, item.position.z) - product.height,
+      ceilingElevationAt(room, item.position.x, item.position.z) - size.height,
     );
     const y =
       item.anchor === 'CEILING'
@@ -619,17 +621,18 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         const room = get().room;
         const product = item && get().products[item.productId];
         if (item && room && product && item.anchor === 'FLOOR' && options?.snap) {
+          const size = geometricSize(product);
           const snapped = snapFootprintToWalls(
             {
               cx: position.x,
               cz: position.z,
-              width: product.width,
-              depth: product.depth,
+              width: size.width,
+              depth: size.depth,
               rotationY: placedItemRotationY(item, room.floorPolygon),
             },
             room.floorPolygon,
             undefined,
-            { openings: room.openings, y: position.y, height: product.height, heightMap: product.asset?.heightMap },
+            { openings: room.openings, y: position.y, height: size.height, heightMap: product.asset?.heightMap },
           );
           position = { ...position, x: snapped.cx, z: snapped.cz };
         }
@@ -639,12 +642,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         // Never let a floor/surface/ceiling item leave the room — wall items are already
         // confined to their wall's own length in Draggable, and to a wall's plane by construction.
         if (item && room && product && item.anchor !== 'WALL') {
+          const size = geometricSize(product);
           const clamped = clampFootprintToPolygon(
             {
               cx: position.x,
               cz: position.z,
-              width: product.width,
-              depth: product.depth,
+              width: size.width,
+              depth: size.depth,
               rotationY: placedItemRotationY(item, room.floorPolygon),
             },
             room.floorPolygon,
@@ -673,9 +677,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const item = get().scene?.items.find((i) => i.id === id);
     const product = item && products[item.productId];
     if (!room || !item || !product || (item.anchor !== 'WALL' && item.anchor !== 'CEILING')) return;
+    const size = geometricSize(product);
     const maxY = Math.max(
       0,
-      ceilingElevationAt(room, item.position.x, item.position.z) - product.height,
+      ceilingElevationAt(room, item.position.x, item.position.z) - size.height,
     );
     const height = Math.min(maxY, Math.round(Math.max(0, Math.min(maxY, y)) * 1000) / 1000);
     if (!Number.isFinite(height) || Math.abs(item.position.y - height) < 1e-6) return;

@@ -12,5 +12,6 @@ export * from './visibility';
 export * from './lighting';
 export * from './snap';
 export * from './openingCollision';
+export * from './geometricSize';
 export * from './openings';
 export * from './elevation';
