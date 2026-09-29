@@ -430,12 +430,58 @@ describe('opening drafts', () => {
     expect(useEditorStore.getState().room?.openings.find((o) => o.id === id)?.offset).toBe(0.2);
   });
 
-  it('cancelling a draft removes it and clears the flag', () => {
+  it.each([
+    ['DOOR', 'FLAT'],
+    ['WINDOW', 'GRID'],
+  ] as const)('re-keys a confirmed %s finish and keeps its final position and size', (type, style) => {
+    reset();
+    const id = useEditorStore.getState().addOpeningDraft(0, type)!;
+    useEditorStore.getState().setOpeningFinish(id, { style });
+    useEditorStore.getState().setOpeningFinish(id, { color: 'anthracite' });
+    useEditorStore.getState().moveOpeningDraft(0.4);
+    useEditorStore.getState().resizeOpeningDraft({
+      width: 1.1,
+      height: type === 'DOOR' ? 2.2 : 1.3,
+      sillHeight: type === 'DOOR' ? 0 : 0.8,
+    });
+    const draftRoom = useEditorStore.getState().room!;
+    const confirmedRoom = {
+      ...draftRoom,
+      openings: draftRoom.openings.map((o) => ({ ...o, id: 'server-id' })),
+    };
+    useEditorStore.getState().confirmOpeningDraft(confirmedRoom);
+    const confirmed = useEditorStore.getState();
+    expect(confirmed.draftOpeningId).toBeNull();
+    expect(confirmed.room?.openings[0]).toMatchObject({
+      id: 'server-id', offset: 0.4, width: 1.1,
+      height: type === 'DOOR' ? 2.2 : 1.3,
+      sillHeight: type === 'DOOR' ? 0 : 0.8,
+    });
+    expect(confirmed.scene?.openings).toEqual([
+      { openingId: 'server-id', style, color: 'anthracite' },
+    ]);
+    expect(confirmed.past.every((entry) =>
+      (entry.openings ?? []).every((finish) => finish.openingId !== id))).toBe(true);
+    expect(confirmed.dirty).toBe(true);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene?.openings).toEqual([
+      { openingId: 'server-id', style },
+    ]);
+  });
+
+  it('cancelling a draft removes it, its finish and its undo history entry', () => {
     reset();
     const id = useEditorStore.getState().addOpeningDraft(0, 'DOOR')!;
+    useEditorStore.getState().setOpeningFinish(id, { style: 'FLAT' });
+    useEditorStore.getState().setOpeningFinish(id, { color: 'navy' });
     useEditorStore.getState().cancelOpeningDraft();
     expect(useEditorStore.getState().draftOpeningId).toBeNull();
     expect(useEditorStore.getState().room?.openings.some((o) => o.id === id)).toBe(false);
+    expect(useEditorStore.getState().scene?.openings).toEqual([]);
+    expect(useEditorStore.getState().past.every((entry) =>
+      (entry.openings ?? []).every((finish) => finish.openingId !== id))).toBe(true);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene?.openings).toEqual([]);
   });
 
   it('confirming (clearDraftOpening) keeps the opening but drops the draft flag', () => {

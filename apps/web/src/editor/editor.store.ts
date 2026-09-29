@@ -212,10 +212,28 @@ interface EditorState {
   /** Repositions the current draft opening along its wall (clamped to the wall's own length; the
    * caller — the drag handler — is responsible for keeping it clear of other openings). */
   moveOpeningDraft: (offset: number) => void;
+  /** Changes a draft's dimensions locally; the room PATCH happens only on confirmation. */
+  resizeOpeningDraft: (size: Pick<RoomOpening, 'width' | 'height' | 'sillHeight'>) => void;
   /** Discards the draft opening (removes it from `room.openings` again). */
   cancelOpeningDraft: () => void;
-  /** The draft was PATCHed and `room` already replaced with the server's copy: just drop the flag. */
+  /** Replaces the draft with the server room and re-keys its scene finish to the server id. */
+  confirmOpeningDraft: (room: RoomDocument) => void;
+  /** Drops the draft flag without changing the room (used by older local flows). */
   clearDraftOpening: () => void;
+}
+
+/** Move (or discard) a draft finish in both the current scene and its undo history. */
+function moveOpeningFinishId(scene: SceneDocument, from: string, to: string | null): SceneDocument {
+  const finishes = scene.openings ?? [];
+  const draftFinish = finishes.find((finish) => finish.openingId === from);
+  if (!draftFinish) return scene;
+  return {
+    ...scene,
+    openings: [
+      ...finishes.filter((finish) => finish.openingId !== from && finish.openingId !== to),
+      ...(to ? [{ ...draftFinish, openingId: to }] : []),
+    ],
+  };
 }
 
 const MEASUREMENTS_KEY = 'keyif.editor.measurements';
@@ -1034,6 +1052,17 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       },
     });
   },
+  resizeOpeningDraft: (size) => {
+    const room = get().room;
+    const draftId = get().draftOpeningId;
+    if (!room || !draftId) return;
+    set({
+      room: {
+        ...room,
+        openings: room.openings.map((o) => (o.id === draftId ? { ...o, ...size } : o)),
+      },
+    });
+  },
   cancelOpeningDraft: () => {
     const room = get().room;
     const draftId = get().draftOpeningId;
@@ -1041,9 +1070,42 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       set({ draftOpeningId: null });
       return;
     }
-    set({
-      room: { ...room, openings: room.openings.filter((o) => o.id !== draftId) },
-      draftOpeningId: null,
+    set((s) => {
+      const scene = s.scene ? moveOpeningFinishId(s.scene, draftId, null) : null;
+      const withoutDraft = { ...room, openings: room.openings.filter((o) => o.id !== draftId) };
+      return {
+        room: withoutDraft,
+        draftOpeningId: null,
+        scene,
+        past: s.past.map((entry) => moveOpeningFinishId(entry, draftId, null)),
+        future: s.future.map((entry) => moveOpeningFinishId(entry, draftId, null)),
+        ...(scene !== s.scene ? { dirty: true, lastChangeAt: Date.now() } : {}),
+        validation: scene ? validateScene(withoutDraft, scene, dimsOf(s.products)) : s.validation,
+      };
+    });
+  },
+  confirmOpeningDraft: (confirmedRoom) => {
+    const { room, draftOpeningId } = get();
+    if (!room || !draftOpeningId) return;
+    const draft = room.openings.find((o) => o.id === draftOpeningId);
+    if (!draft) return;
+    const existingIds = new Set(room.openings.filter((o) => o.id !== draftOpeningId).map((o) => o.id));
+    const newOpenings = confirmedRoom.openings.filter((o) => !existingIds.has(o.id));
+    const confirmed = newOpenings.find((o) =>
+      o.wallIndex === draft.wallIndex && o.type === draft.type &&
+      Math.abs(o.offset - draft.offset) < 1e-6 && Math.abs(o.width - draft.width) < 1e-6,
+    ) ?? (newOpenings.length === 1 ? newOpenings[0] : null);
+    if (!confirmed) return;
+    get().setRoom(confirmedRoom);
+    set((s) => {
+      const scene = s.scene ? moveOpeningFinishId(s.scene, draftOpeningId, confirmed.id) : null;
+      return {
+        scene,
+        past: s.past.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
+        future: s.future.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
+        draftOpeningId: null,
+        validation: scene ? validateScene(confirmedRoom, scene, dimsOf(s.products)) : s.validation,
+      };
     });
   },
   clearDraftOpening: () => set({ draftOpeningId: null }),

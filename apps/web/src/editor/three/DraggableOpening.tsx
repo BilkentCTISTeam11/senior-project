@@ -82,6 +82,7 @@ export function DraggableOpening({
       }}
       onPointerUp={(e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
+        if (dragging.current) applyRay(e.clientX, e.clientY);
         finish3(e);
       }}
       onPointerCancel={(e: ThreeEvent<PointerEvent>) => finish3(e)}

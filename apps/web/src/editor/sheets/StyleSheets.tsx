@@ -385,7 +385,8 @@ function OpeningsTab() {
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
   const addOpeningDraft = useEditorStore((s) => s.addOpeningDraft);
   const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
-  const clearDraftOpening = useEditorStore((s) => s.clearDraftOpening);
+  const confirmOpeningDraft = useEditorStore((s) => s.confirmOpeningDraft);
+  const resizeOpeningDraft = useEditorStore((s) => s.resizeOpeningDraft);
   const update = useUpdateRoom();
   const [adding, setAdding] = useState(false);
   const [wallIndex, setWallIndex] = useState(0);
@@ -399,13 +400,18 @@ function OpeningsTab() {
   const persist = async (openings: RoomOpening[]): Promise<boolean> => {
     setError('');
     try {
+      // A drag can update the Zustand room before this panel's render catches up. The current
+      // draft is authoritative, including its last offset and any locally edited dimensions.
+      const current = useEditorStore.getState();
+      const draft = current.room?.openings.find((o) => o.id === current.draftOpeningId);
+      const latestOpenings = openings.map((o) => o.id === draft?.id ? draft : o);
       const result = await update.mutateAsync({
         id: roomId,
-        input: { openings: openings.map(toOpeningInput) },
+        input: { openings: latestOpenings.map(toOpeningInput) },
       });
       qc.setQueryData(['room', roomId], result);
-      setRoom(result.document);
-      clearDraftOpening();
+      if (draft) confirmOpeningDraft(result.document);
+      else setRoom(result.document);
       return true;
     } catch (e) {
       setError(isApiError(e) ? e.message : t('common.error'));
@@ -413,8 +419,8 @@ function OpeningsTab() {
     }
   };
 
-  // Width/height/sillHeight edit as a draft per opening (cm strings), committed on blur — not on
-  // every keystroke. Cleared once the PATCH lands, so the field then shows the server's own value.
+  // Width/height/sillHeight edit as cm strings, committed on blur. Draft openings stay local
+  // until confirmation; existing openings PATCH on blur.
   const draftFor = (o: RoomOpening): SizeDraft => sizeDrafts[o.id] ?? sizeDraftOf(o);
   const setDraftField = (o: RoomOpening, field: keyof SizeDraft, value: string) => {
     setSizeDrafts((prev) => ({
@@ -449,6 +455,15 @@ function OpeningsTab() {
       return;
     }
     const updated: RoomOpening = { ...o, width, height, sillHeight };
+    if (o.id === draftOpeningId) {
+      resizeOpeningDraft({ width, height, sillHeight });
+      setSizeDrafts((prev) => {
+        const next = { ...prev };
+        delete next[o.id];
+        return next;
+      });
+      return;
+    }
     const ok = await persist(room.openings.map((x) => (x.id === o.id ? updated : x)));
     if (ok) {
       setSizeDrafts((prev) => {
@@ -565,45 +580,43 @@ function OpeningsTab() {
                 {isDraft && (
                   <p className="mt-1 text-xs text-emerald-700">{t('editor.openingDraftHint')}</p>
                 )}
-                {!isDraft && (
-                  <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Field
+                    className="min-w-0"
+                    label={t('editor.openingWidth')}
+                    type="number"
+                    inputMode="decimal"
+                    min="30"
+                    max="600"
+                    value={draftFor(o).width}
+                    onChange={(e) => setDraftField(o, 'width', e.target.value)}
+                    onBlur={() => void commitSize(o)}
+                  />
+                  <Field
+                    className="min-w-0"
+                    label={t('editor.openingHeight')}
+                    type="number"
+                    inputMode="decimal"
+                    min="30"
+                    max="600"
+                    value={draftFor(o).height}
+                    onChange={(e) => setDraftField(o, 'height', e.target.value)}
+                    onBlur={() => void commitSize(o)}
+                  />
+                  {o.type === 'WINDOW' && (
                     <Field
                       className="min-w-0"
-                      label={t('editor.openingWidth')}
+                      label={t('editor.openingSillHeight')}
                       type="number"
                       inputMode="decimal"
-                      min="30"
-                      max="600"
-                      value={draftFor(o).width}
-                      onChange={(e) => setDraftField(o, 'width', e.target.value)}
+                      min="0"
+                      max="300"
+                      value={draftFor(o).sillHeight}
+                      onChange={(e) => setDraftField(o, 'sillHeight', e.target.value)}
                       onBlur={() => void commitSize(o)}
                     />
-                    <Field
-                      className="min-w-0"
-                      label={t('editor.openingHeight')}
-                      type="number"
-                      inputMode="decimal"
-                      min="30"
-                      max="600"
-                      value={draftFor(o).height}
-                      onChange={(e) => setDraftField(o, 'height', e.target.value)}
-                      onBlur={() => void commitSize(o)}
-                    />
-                    {o.type === 'WINDOW' && (
-                      <Field
-                        className="min-w-0"
-                        label={t('editor.openingSillHeight')}
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        max="300"
-                        value={draftFor(o).sillHeight}
-                        onChange={(e) => setDraftField(o, 'sillHeight', e.target.value)}
-                        onBlur={() => void commitSize(o)}
-                      />
-                    )}
-                  </div>
-                )}
+                  )}
+                </div>
                 {o.type !== 'OPENING' && (
                   <>
                     <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
@@ -643,7 +656,10 @@ function OpeningsTab() {
                     <Button
                       size="sm"
                       loading={update.isPending}
-                      onClick={() => void persist(room.openings)}
+                      onClick={() => {
+                        const latest = useEditorStore.getState().room;
+                        if (latest) void persist(latest.openings);
+                      }}
                     >
                       {t('editor.openingDraftConfirm')}
                     </Button>
@@ -653,6 +669,11 @@ function OpeningsTab() {
                       disabled={update.isPending}
                       onClick={() => {
                         cancelOpeningDraft();
+                        setSizeDrafts((prev) => {
+                          const next = { ...prev };
+                          delete next[o.id];
+                          return next;
+                        });
                         setError('');
                       }}
                     >
