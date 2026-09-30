@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type HTMLAttributes, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
 /** Figma symbol "Data Row": list/table row for product, vendor and message summaries (thumbnail, copy, trailing status). */
@@ -8,12 +8,12 @@ export function DataRow({
   trailing,
   thumbnail,
   className,
-}: {
+  ...rest
+}: Omit<HTMLAttributes<HTMLDivElement>, 'title'> & {
   title: ReactNode;
   meta?: ReactNode;
   trailing?: ReactNode;
   thumbnail?: ReactNode;
-  className?: string;
 }) {
   return (
     <div
@@ -21,6 +21,7 @@ export function DataRow({
         'flex min-h-[76px] items-center gap-4 border-b border-ink-200 bg-white px-4 py-3 last:border-b-0',
         className,
       )}
+      {...rest}
     >
       <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-ink-100 text-ink-500">
         {thumbnail}

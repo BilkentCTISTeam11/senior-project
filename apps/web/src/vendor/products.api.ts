@@ -15,6 +15,10 @@ export interface ProductVariantInput {
   value: string;
   priceDelta?: number;
   available?: boolean;
+  sku?: string | null;
+  stock?: number | null;
+  minStock?: number | null;
+  leadTimeDays?: number | null;
 }
 
 export interface ProductVariant extends ProductVariantInput {
@@ -37,6 +41,8 @@ export interface ProductInput {
   colours?: string[];
   styleTags?: string[];
   externalUrl?: string;
+  brand?: string | null;
+  sku?: string | null;
   variants?: ProductVariantInput[];
 }
 
@@ -69,6 +75,9 @@ export interface VendorProductListItem {
   category: { id: string; slug: string; name: string };
   thumbnailUrl: string | null;
   asset: { id: string; status: AssetStatus; tier: string; rejectionReason: string | null } | null;
+  sku: string | null;
+  brand: string | null;
+  imageCount: number;
   variantCount: number;
   inquiryCount: number;
   viewCount: number;
@@ -116,6 +125,7 @@ export interface VendorProductsPage {
   page: number;
   pageSize: number;
   total: number;
+  counts: { all: number; DRAFT: number; ACTIVE: number; INACTIVE: number };
   entitlements: VendorEntitlements;
 }
 

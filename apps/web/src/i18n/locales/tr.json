@@ -190,7 +190,7 @@
       "makeCurrent": "Kullanıma al"
     },
     "list": {
-      "title": "Ürünlerim",
+      "title": "Ürünler",
       "new": "Yeni ürün",
       "quota": "{{used}} / {{limit}} aktif ürün",
       "empty": "Henüz ürün yok",
@@ -205,7 +205,19 @@
         "status": "Durum",
         "performance": "Performans",
         "actions": "İşlemler"
-      }
+      },
+      "subtitle": "{{total}} ürün · {{active}} aktif",
+      "subtitleEmpty": "Henüz kataloğunuzda ürün yok",
+      "quotaShort": "Aktif ilan {{used}} / {{limit}}",
+      "emptyTitle": "İlk ürününüzü ekleyin",
+      "emptyBody": "Fotoğraflar, varyantlar ve 3D model ile mağazanızı keşfedilebilir hale getirin.",
+      "createFirst": "Yeni ürün oluştur",
+      "quotaNotice": "{{plan}} planında {{limit}} aktif ilan hakkınız bulunur. Planınızı yükselterek limiti artırabilirsiniz.",
+      "images": "{{count}} görsel",
+      "noImages": "Görsel yok",
+      "views": "{{views}} görüntülenme",
+      "bulk": "Toplu aktarım",
+      "stock": "Stok"
     },
     "metrics": {
       "views": "Görüntülenme",
@@ -235,7 +247,7 @@
     "form": {
       "newTitle": "Yeni ürün",
       "editTitle": "Ürünü düzenle",
-      "saveDraft": "Taslak olarak kaydet",
+      "saveDraft": "Taslak kaydet",
       "publish": "Yayınla",
       "saved": "Değişiklikler kaydedildi.",
       "statusHint": "Değişikliklerin henüz kaydedilmemiş olabilir.",
@@ -268,7 +280,9 @@
       "fixtureType": "Aydınlatma türü",
       "materials": "Malzemeler",
       "colours": "Renkler",
-      "styleTags": "Stil etiketleri"
+      "styleTags": "Stil etiketleri",
+      "brand": "Marka / Koleksiyon",
+      "sku": "Stok kodu (SKU)"
     },
     "placeholders": {
       "url": "https://magaza.example/urun",
@@ -315,7 +329,13 @@
       "type": "Tür",
       "value": "Değer",
       "priceDelta": "Fiyat farkı (TRY)",
-      "available": "Mevcut"
+      "available": "Mevcut",
+      "sku": "Stok kodu (SKU)",
+      "stock": "Stok",
+      "leadTime": "Hazırlık süresi (gün)",
+      "hasVariants": "Varyantlı ürün",
+      "noVariants": "Varyantsız ürün",
+      "summary": "{{count}} seçenek · {{active}} aktif SKU"
     },
     "photos": {
       "publishHint": "Yayınlamak için en az 1 fotoğraf gerekir. JPEG, PNG veya WebP; en fazla 8 MB.",
@@ -342,6 +362,26 @@
       "variantsLimit": "En fazla 24 seçenek eklenebilir.",
       "variant": "Ad ve değer zorunludur; fiyat farkı sayı olmalıdır.",
       "photoRequired": "Yayınlamadan önce en az bir fotoğraf ekle. Taslağın kaydedildi."
+    },
+    "tabs": {
+      "label": "Ürün düzenleme sekmeleri",
+      "basic": "Temel Bilgiler",
+      "media": "Medya & 3D",
+      "variants": "Varyantlar",
+      "ai": "AI Yardımcısı",
+      "preview": "Önizleme",
+      "basicHint": "Temel bilgiler ve ölçüler",
+      "mediaHint": "Ürün görselleri, sıralama ve AR/3D varlık yönetimi.",
+      "variantsHint": "Renk, doku, fiyat farkı ve uygunluk seçeneklerini yönetin.",
+      "aiHint": "Fotoğraf ve ürün bilgilerinden düzenlenebilir açıklama ve etiket taslağı.",
+      "previewHint": "Ürünün müşterilere nasıl görüneceği."
+    },
+    "ai": {
+      "soon": "AI yardımcısı bir sonraki adımda eklenecek."
+    },
+    "preview": {
+      "untitled": "Adsız ürün",
+      "size": "{{w}} × {{d}} × {{h}} cm"
     }
   },
   "admin": {
@@ -923,6 +963,174 @@
       "APPROVED": "",
       "checkProfile": "Profili kontrol et",
       "getSupport": "Destek al"
+    }
+  },
+  "vendorStock": {
+    "title": "Stok Yönetimi",
+    "subtitle": "Varyant uygunluğunu ve hazırlık sürelerini yönetin.",
+    "bulkUpdate": "Toplu stok güncelle",
+    "save": "Stoku kaydet",
+    "saved": "Stok güncellendi.",
+    "search": "Ürün, varyant veya SKU ara",
+    "empty": "Henüz stok takibi yapılacak ürün yok.",
+    "noMatch": "Bu filtreyle eşleşen kayıt yok.",
+    "metrics": {
+      "total": "Toplam SKU",
+      "critical": "Kritik stok",
+      "criticalHint": "Yenileme gerekli",
+      "out": "Stokta yok",
+      "outHint": "Satışa kapalı",
+      "madeToOrder": "Siparişe üretim",
+      "madeToOrderHint": "Hazırlık süresiyle"
+    },
+    "filter": {
+      "ALL": "Tümü",
+      "OUT": "Tükendi",
+      "CRITICAL": "Kritik",
+      "LIMIT": "Sınırda",
+      "OK": "Normal"
+    },
+    "status": {
+      "OUT": "Tükendi",
+      "CRITICAL": "Kritik",
+      "LIMIT": "Sınırda",
+      "OK": "Normal",
+      "UNTRACKED": "Takipsiz"
+    },
+    "table": {
+      "title": "Ürün stokları",
+      "product": "Ürün / SKU",
+      "variant": "Varyant",
+      "stock": "Mevcut",
+      "leadTime": "Hazırlık (gün)",
+      "min": "Minimum stok",
+      "available": "Uygunluk",
+      "status": "Durum",
+      "single": "Tek tip",
+      "on": "Açık",
+      "off": "Kapalı"
+    },
+    "alerts": {
+      "title": "Stok uyarıları",
+      "summary": "{{count}} SKU güvenli stok seviyesinin altında veya sınırında.",
+      "autoPause": "Otomatik satış durdurma",
+      "autoPauseBody": "Stok 0 olduğunda ilgili varyant mağazada pasif hale getirilir; stok girildiğinde yeniden açılır."
+    },
+    "import": {
+      "title": "Dosyayla toplu güncelle",
+      "body": "SKU ve stok sütunlarını içeren dosyayı yükleyin.",
+      "choose": "Dosya seç"
+    }
+  },
+  "vendorImport": {
+    "title": "Toplu Ürün Aktarımı",
+    "subtitle": "CSV dosyasıyla ürün, varyant, fiyat ve stok verilerini toplu oluşturun.",
+    "preview": "Önizle",
+    "uploadFile": "Dosya yükle",
+    "choose": "CSV dosyası seç",
+    "startOver": "Baştan başla",
+    "steps": {
+      "1": "Dosya yükle",
+      "2": "Sütunları eşleştir",
+      "3": "Veriyi doğrula",
+      "4": "İçe aktar"
+    },
+    "upload": {
+      "title": "CSV dosyanızı yükleyin",
+      "template": "Örnek CSV indir",
+      "drop": "Dosyayı buraya sürükleyin",
+      "limits": "CSV · En fazla 20 MB · UTF-8 önerilir",
+      "choose": "Bilgisayardan seç",
+      "required": "Zorunlu sütunlar",
+      "newNeeds": "Yeni ürünler için ayrıca gerekli: {{columns}} (cm).",
+      "rule": "Aktarım sırasında aynı SKU’ya sahip mevcut ürünler güncellenir. Yeni SKU’lar taslak ürün olarak oluşturulur; yayınlama işlemi sizde kalır."
+    },
+    "fields": {
+      "name": "Ürün adı",
+      "sku": "Ürün kodu (SKU)",
+      "price": "Fiyat",
+      "stock": "Stok",
+      "category": "Kategori",
+      "description": "Açıklama",
+      "brand": "Marka / Koleksiyon",
+      "widthCm": "Genişlik",
+      "depthCm": "Derinlik",
+      "heightCm": "Yükseklik",
+      "minStock": "Minimum stok",
+      "leadTimeDays": "Hazırlık süresi (gün)"
+    },
+    "map": {
+      "title": "{{name}} · {{count}} satır",
+      "hint": "Her alan için dosyanızdaki sütunu seçin. Yıldızlı alanlar zorunludur.",
+      "none": "— Aktarma —",
+      "missing": "Şu alanlar eşleştirilmeli: {{columns}}.",
+      "next": "Veriyi doğrula"
+    },
+    "validate": {
+      "title": "Doğrulama sonucu",
+      "creates": "Yeni ürün",
+      "updates": "Güncellenecek",
+      "warnings": "Uyarı",
+      "errors": "Hatalı satır",
+      "skipped": "{{count}} hatalı satır atlanacak; diğerleri aktarılabilir.",
+      "line": "Satır {{line}}",
+      "back": "Eşlemeyi düzenle",
+      "import": "{{count}} satırı içe aktar"
+    },
+    "done": {
+      "title": "Aktarım tamamlandı",
+      "body": "{{count}} satır işlendi. Yeni ürünler taslak olarak oluşturuldu.",
+      "products": "Ürünlere git",
+      "stock": "Stok yönetimi",
+      "again": "Yeni dosya"
+    },
+    "guide": {
+      "title": "Aktarım kontrol listesi",
+      "format": "Dosya biçimi",
+      "charset": "Karakter seti",
+      "rows": "Maksimum satır",
+      "images": "Görsel bağlantıları"
+    },
+    "recent": {
+      "title": "Son aktarımlar",
+      "empty": "Henüz aktarım yapılmadı.",
+      "rows": "{{total}} satır · {{ok}} başarılı · {{warnings}} uyarı"
+    },
+    "status": {
+      "UPLOADED": "Yüklendi",
+      "VALIDATED": "Doğrulandı",
+      "COMPLETED": "Tamamlandı",
+      "FAILED": "Başarısız"
+    },
+    "errors": {
+      "file": "Dosya .csv olmalı ve en fazla 20 MB olmalı.",
+      "IMPORT_TOO_LARGE": "Dosya 20 MB’tan büyük.",
+      "IMPORT_MALFORMED": "Dosya geçerli bir CSV değil (kapanmamış tırnak).",
+      "IMPORT_EMPTY": "Dosyada başlık satırı veya veri satırı yok.",
+      "IMPORT_TOO_MANY_ROWS": "Dosyada 5.000 satırdan fazla var.",
+      "IMPORT_MAPPING_INCOMPLETE": "Zorunlu sütunların hepsini eşleştirin.",
+      "IMPORT_DONE": "Bu aktarım zaten uygulandı.",
+      "IMPORT_NOTHING": "Aktarılacak geçerli satır yok."
+    },
+    "issues": {
+      "E_SKU_REQUIRED": "SKU boş",
+      "E_SKU_DUPLICATE": "SKU dosyada tekrar ediyor",
+      "E_STOCK_INVALID": "Stok 0 veya daha büyük bir tam sayı olmalı",
+      "E_MIN_STOCK_INVALID": "Minimum stok geçersiz",
+      "E_LEAD_TIME_INVALID": "Hazırlık süresi 0–365 gün olmalı",
+      "E_PRICE_INVALID": "Fiyat geçersiz",
+      "E_PRICE_REQUIRED": "Yeni ürün için fiyat gerekli",
+      "E_NAME_INVALID": "Ürün adı 2–140 karakter olmalı",
+      "E_NAME_REQUIRED": "Yeni ürün için ad gerekli",
+      "E_CATEGORY_UNKNOWN": "Kategori bulunamadı (en özel kategoriyi yazın)",
+      "E_CATEGORY_AMBIGUOUS": "Kategori birden fazla eşleşiyor",
+      "E_CATEGORY_REQUIRED": "Yeni ürün için kategori gerekli",
+      "E_DESCRIPTION_TOO_LONG": "Açıklama 4000 karakteri aşıyor",
+      "E_BRAND_TOO_LONG": "Marka 120 karakteri aşıyor",
+      "E_DIMENSIONS_REQUIRED": "Yeni ürün için ölçü gerekli",
+      "E_DIMENSION_INVALID": "Ölçü 1–2000 cm olmalı",
+      "W_VARIANT_STOCK_ONLY": "Bu SKU bir varyanta ait; yalnızca stok bilgisi uygulanır",
+      "W_PRICE_CHANGE_LARGE": "Fiyat %50’den fazla değişiyor"
     }
   }
 }

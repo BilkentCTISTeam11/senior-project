@@ -79,13 +79,14 @@ test.describe('vendor product management', () => {
     await page.getByLabel('Genişlik (cm)').fill('210');
     await page.getByLabel('Derinlik (cm)').fill('90');
     await page.getByLabel('Yükseklik (cm)').fill('85');
-    await page.getByRole('button', { name: 'Taslak olarak kaydet' }).click();
+    await page.getByRole('button', { name: 'Taslak kaydet' }).click();
     await expect(page).toHaveURL(/\/vendor\/products\/[0-9a-f-]+$/);
 
     const png = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       'base64',
     );
+    await page.getByRole('tab', { name: 'Medya & 3D' }).click();
     await page
       .locator('#product-photo-upload')
       .setInputFiles({ name: 'product.png', mimeType: 'image/png', buffer: png });

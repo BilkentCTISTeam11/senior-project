@@ -17,7 +17,7 @@ export const primaryNav: PortalNavItem[] = [
 
 export const moduleNav: PortalNavItem[] = [
   { to: '/vendor/inquiries', key: 'vendorPortal.module.inquiries', ready: false },
-  { to: '/vendor/stock', key: 'vendorPortal.module.stock', ready: false },
+  { to: '/vendor/stock', key: 'vendorPortal.module.stock', ready: true },
   { to: '/vendor/reviews', key: 'vendorPortal.module.reviews', ready: false },
   { to: '/vendor/analytics', key: 'vendorPortal.module.analytics', ready: false },
   { to: '/vendor/campaigns', key: 'vendorPortal.module.campaigns', ready: false },

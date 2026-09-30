@@ -190,7 +190,7 @@
       "makeCurrent": "Make current"
     },
     "list": {
-      "title": "My products",
+      "title": "Products",
       "new": "New product",
       "quota": "{{used}} / {{limit}} active products",
       "empty": "No products yet",
@@ -205,7 +205,19 @@
         "status": "Status",
         "performance": "Performance",
         "actions": "Actions"
-      }
+      },
+      "subtitle": "{{total}} products · {{active}} active",
+      "subtitleEmpty": "No products in your catalogue yet",
+      "quotaShort": "Active listings {{used}} / {{limit}}",
+      "emptyTitle": "Add your first product",
+      "emptyBody": "Make your store discoverable with photos, variants and a 3D model.",
+      "createFirst": "Create a product",
+      "quotaNotice": "The {{plan}} plan includes {{limit}} active listings. Upgrade your plan to raise the limit.",
+      "images": "{{count}} photos",
+      "noImages": "No photos",
+      "views": "{{views}} views",
+      "bulk": "Bulk import",
+      "stock": "Stock"
     },
     "metrics": {
       "views": "Views",
@@ -235,7 +247,7 @@
     "form": {
       "newTitle": "New product",
       "editTitle": "Edit product",
-      "saveDraft": "Save as draft",
+      "saveDraft": "Save draft",
       "publish": "Publish",
       "saved": "Changes saved.",
       "statusHint": "Your changes may not be saved yet.",
@@ -268,7 +280,9 @@
       "fixtureType": "Lighting fixture type",
       "materials": "Materials",
       "colours": "Colours",
-      "styleTags": "Style tags"
+      "styleTags": "Style tags",
+      "brand": "Brand / collection",
+      "sku": "Stock code (SKU)"
     },
     "placeholders": {
       "url": "https://store.example/product",
@@ -315,7 +329,13 @@
       "type": "Type",
       "value": "Value",
       "priceDelta": "Price difference (TRY)",
-      "available": "Available"
+      "available": "Available",
+      "sku": "Stock code (SKU)",
+      "stock": "Stock",
+      "leadTime": "Lead time (days)",
+      "hasVariants": "Has variants",
+      "noVariants": "No variants",
+      "summary": "{{count}} options · {{active}} active SKUs"
     },
     "photos": {
       "publishHint": "At least 1 photo is required to publish. JPEG, PNG or WebP; up to 8 MB.",
@@ -342,6 +362,26 @@
       "variantsLimit": "You can add up to 24 options.",
       "variant": "Name and value are required; price difference must be a number.",
       "photoRequired": "Add at least one photo before publishing. Your draft was saved."
+    },
+    "tabs": {
+      "label": "Product editor tabs",
+      "basic": "Basics",
+      "media": "Media & 3D",
+      "variants": "Variants",
+      "ai": "AI assistant",
+      "preview": "Preview",
+      "basicHint": "Basic details and dimensions",
+      "mediaHint": "Product photos, order and AR/3D model management.",
+      "variantsHint": "Manage colour, texture, price difference and availability options.",
+      "aiHint": "An editable description and tag draft from photos and product details.",
+      "previewHint": "How the product will look to customers."
+    },
+    "ai": {
+      "soon": "The AI assistant arrives in a later step."
+    },
+    "preview": {
+      "untitled": "Untitled product",
+      "size": "{{w}} × {{d}} × {{h}} cm"
     }
   },
   "admin": {
@@ -923,6 +963,174 @@
       "APPROVED": "",
       "checkProfile": "Check profile",
       "getSupport": "Get support"
+    }
+  },
+  "vendorStock": {
+    "title": "Stock management",
+    "subtitle": "Manage variant availability and preparation times.",
+    "bulkUpdate": "Bulk stock update",
+    "save": "Save stock",
+    "saved": "Stock updated.",
+    "search": "Search product, variant or SKU",
+    "empty": "There are no products to track stock for yet.",
+    "noMatch": "No rows match this filter.",
+    "metrics": {
+      "total": "Total SKUs",
+      "critical": "Low stock",
+      "criticalHint": "Needs restocking",
+      "out": "Out of stock",
+      "outHint": "Closed for sale",
+      "madeToOrder": "Made to order",
+      "madeToOrderHint": "With a lead time"
+    },
+    "filter": {
+      "ALL": "All",
+      "OUT": "Out",
+      "CRITICAL": "Critical",
+      "LIMIT": "At limit",
+      "OK": "Normal"
+    },
+    "status": {
+      "OUT": "Out",
+      "CRITICAL": "Critical",
+      "LIMIT": "At limit",
+      "OK": "Normal",
+      "UNTRACKED": "Untracked"
+    },
+    "table": {
+      "title": "Product stock",
+      "product": "Product / SKU",
+      "variant": "Variant",
+      "stock": "On hand",
+      "leadTime": "Lead time (days)",
+      "min": "Minimum stock",
+      "available": "Availability",
+      "status": "Status",
+      "single": "Single",
+      "on": "On",
+      "off": "Off"
+    },
+    "alerts": {
+      "title": "Stock alerts",
+      "summary": "{{count}} SKUs are below or at their safe stock level.",
+      "autoPause": "Automatic sales pause",
+      "autoPauseBody": "When stock reaches 0 the variant is switched off in the store; it reopens when stock is entered."
+    },
+    "import": {
+      "title": "Update in bulk with a file",
+      "body": "Upload a file with SKU and stock columns.",
+      "choose": "Choose file"
+    }
+  },
+  "vendorImport": {
+    "title": "Bulk product import",
+    "subtitle": "Create products, variants, prices and stock in bulk with a CSV file.",
+    "preview": "Preview",
+    "uploadFile": "Upload file",
+    "choose": "Choose CSV file",
+    "startOver": "Start over",
+    "steps": {
+      "1": "Upload file",
+      "2": "Map columns",
+      "3": "Validate data",
+      "4": "Import"
+    },
+    "upload": {
+      "title": "Upload your CSV file",
+      "template": "Download example CSV",
+      "drop": "Drop the file here",
+      "limits": "CSV · up to 20 MB · UTF-8 recommended",
+      "choose": "Choose from computer",
+      "required": "Required columns",
+      "newNeeds": "New products additionally need: {{columns}} (cm).",
+      "rule": "Existing products with the same SKU are updated. New SKUs are created as drafts; publishing stays with you."
+    },
+    "fields": {
+      "name": "Product name",
+      "sku": "Stock code (SKU)",
+      "price": "Price",
+      "stock": "Stock",
+      "category": "Category",
+      "description": "Description",
+      "brand": "Brand / collection",
+      "widthCm": "Width",
+      "depthCm": "Depth",
+      "heightCm": "Height",
+      "minStock": "Minimum stock",
+      "leadTimeDays": "Lead time (days)"
+    },
+    "map": {
+      "title": "{{name}} · {{count}} rows",
+      "hint": "Pick the column in your file for each field. Starred fields are required.",
+      "none": "— Do not import —",
+      "missing": "These fields must be mapped: {{columns}}.",
+      "next": "Validate data"
+    },
+    "validate": {
+      "title": "Validation result",
+      "creates": "New products",
+      "updates": "To update",
+      "warnings": "Warnings",
+      "errors": "Rows with errors",
+      "skipped": "{{count}} rows with errors will be skipped; the rest can be imported.",
+      "line": "Row {{line}}",
+      "back": "Edit mapping",
+      "import": "Import {{count}} rows"
+    },
+    "done": {
+      "title": "Import complete",
+      "body": "{{count}} rows were processed. New products were created as drafts.",
+      "products": "Go to products",
+      "stock": "Stock management",
+      "again": "New file"
+    },
+    "guide": {
+      "title": "Import checklist",
+      "format": "File format",
+      "charset": "Character set",
+      "rows": "Maximum rows",
+      "images": "Image links"
+    },
+    "recent": {
+      "title": "Recent imports",
+      "empty": "No imports yet.",
+      "rows": "{{total}} rows · {{ok}} succeeded · {{warnings}} warnings"
+    },
+    "status": {
+      "UPLOADED": "Uploaded",
+      "VALIDATED": "Validated",
+      "COMPLETED": "Completed",
+      "FAILED": "Failed"
+    },
+    "errors": {
+      "file": "The file must be a .csv of at most 20 MB.",
+      "IMPORT_TOO_LARGE": "The file is larger than 20 MB.",
+      "IMPORT_MALFORMED": "The file is not a valid CSV (an unclosed quote).",
+      "IMPORT_EMPTY": "The file has no header row or no data rows.",
+      "IMPORT_TOO_MANY_ROWS": "The file has more than 5,000 rows.",
+      "IMPORT_MAPPING_INCOMPLETE": "Map every required column.",
+      "IMPORT_DONE": "This import was already applied.",
+      "IMPORT_NOTHING": "There is no valid row to import."
+    },
+    "issues": {
+      "E_SKU_REQUIRED": "SKU is empty",
+      "E_SKU_DUPLICATE": "SKU repeats in the file",
+      "E_STOCK_INVALID": "Stock must be a whole number, 0 or more",
+      "E_MIN_STOCK_INVALID": "Minimum stock is invalid",
+      "E_LEAD_TIME_INVALID": "Lead time must be 0–365 days",
+      "E_PRICE_INVALID": "Price is invalid",
+      "E_PRICE_REQUIRED": "A new product needs a price",
+      "E_NAME_INVALID": "Name must be 2–140 characters",
+      "E_NAME_REQUIRED": "A new product needs a name",
+      "E_CATEGORY_UNKNOWN": "Category not found (use the most specific category)",
+      "E_CATEGORY_AMBIGUOUS": "Category matches more than one",
+      "E_CATEGORY_REQUIRED": "A new product needs a category",
+      "E_DESCRIPTION_TOO_LONG": "Description exceeds 4,000 characters",
+      "E_BRAND_TOO_LONG": "Brand exceeds 120 characters",
+      "E_DIMENSIONS_REQUIRED": "A new product needs dimensions",
+      "E_DIMENSION_INVALID": "Dimension must be 1–2000 cm",
+      "W_VARIANT_STOCK_ONLY": "This SKU belongs to a variant; only stock figures are applied",
+      "W_PRICE_CHANGE_LARGE": "Price changes by more than 50%"
     }
   }
 }

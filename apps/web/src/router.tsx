@@ -41,7 +41,9 @@ import { RoomsPage } from './pages/RoomsPage';
 import { RoomTemplatesPage } from './pages/RoomTemplatesPage';
 import { VendorHomePage } from './pages/vendor/VendorHomePage';
 import { VendorProductEditPage } from './pages/vendor/VendorProductEditPage';
+import { VendorImportPage } from './pages/vendor/VendorImportPage';
 import { VendorProductsPage } from './pages/vendor/VendorProductsPage';
+import { VendorStockPage } from './pages/vendor/VendorStockPage';
 import { VendorRoute } from './vendor/components/VendorRoute';
 
 /**
@@ -185,6 +187,8 @@ export const router = createBrowserRouter([
       { path: 'products', Component: VendorProductsPage },
       { path: 'products/new', Component: VendorProductEditPage },
       { path: 'products/:id', Component: VendorProductEditPage },
+      { path: 'stock', Component: VendorStockPage },
+      { path: 'stock/import', Component: VendorImportPage },
       {
         path: 'inbox',
         element: (

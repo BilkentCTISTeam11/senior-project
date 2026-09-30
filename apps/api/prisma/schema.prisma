@@ -208,6 +208,7 @@ model VendorProfile {
   products  Product[]
   inquiries InquiryThread[]
   members   VendorMember[]
+  imports   VendorImport[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -317,6 +318,14 @@ model Product {
   colours      String[]      @default([])
   styleTags    String[]      @default([]) @map("style_tags")
   externalUrl  String?       @map("external_url") // FR-VND-05
+  /// Brand or collection line shown in the vendor editor (V05).
+  brand        String?
+  /// Vendor's own stock code; unique per vendor among live products (enforced in the service; CSV import upserts by it, V20).
+  sku          String?
+  /// Stock for products without variants (V14); products with variants track stock per variant.
+  stock        Int?
+  minStock     Int?          @map("min_stock")
+  leadTimeDays Int?          @map("lead_time_days")
   status       ProductStatus @default(DRAFT)
   averageScore Decimal       @default(0) @map("average_score") @db.Decimal(3, 2)
   reviewCount  Int           @default(0) @map("review_count")
@@ -338,6 +347,7 @@ model Product {
   favoritedBy  Favorite[]
 
   @@index([vendorId, status])
+  @@index([vendorId, sku])
   @@index([categoryId, status])
   @@index([status, createdAt])
   @@map("products")
@@ -359,6 +369,13 @@ model ProductVariant {
   priceDelta Decimal     @default(0) @map("price_delta") @db.Decimal(12, 2)
   available  Boolean     @default(true)
   sortOrder  Int         @default(0) @map("sort_order")
+  /// Vendor stock code for this combination (V07/V14).
+  sku          String?
+  /// Units on hand; null = not tracked. Reaching 0 switches `available` off (V14 auto-pause).
+  stock        Int?
+  minStock     Int?    @map("min_stock")
+  /// Made-to-order preparation time in days (V14 "Siparişe üretim").
+  leadTimeDays Int?    @map("lead_time_days")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
@@ -438,6 +455,37 @@ model Asset3D {
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")
+}
+
+enum ImportStatus {
+  UPLOADED
+  VALIDATED
+  COMPLETED
+  FAILED
+}
+
+/// V20: a CSV bulk product import, staged so the vendor can map columns and review validation before applying.
+model VendorImport {
+  id          String       @id @default(uuid(7))
+  vendorId    String       @map("vendor_id")
+  userId      String       @map("user_id")
+  filename    String
+  status      ImportStatus @default(UPLOADED)
+  headers     Json
+  rawCsv      String       @map("raw_csv")
+  mapping     Json?
+  totalRows   Int          @default(0) @map("total_rows")
+  okRows      Int          @default(0) @map("ok_rows")
+  warningRows Int          @default(0) @map("warning_rows")
+  errorRows   Int          @default(0) @map("error_rows")
+  report      Json?
+  createdAt   DateTime     @default(now()) @map("created_at")
+  completedAt DateTime?    @map("completed_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@map("vendor_imports")
 }
 
 /// End-user favourites (Second Increment feature, brought forward): a toggleable saved-product
