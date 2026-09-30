@@ -18,7 +18,7 @@ export default function NewRoom() {
         <View aria-hidden><PencilRuler size={30} color={colors.emerald[600]} /></View>
         <View style={{ flex: 1, gap: spacing[2] }}>
           <Text style={{ color: colors.ink[950], fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{t('rooms.buildRoom')}</Text>
-          <Text numberOfLines={1} style={{ color: colors.ink[700] }}>{t('rooms.buildRoomBody')}</Text>
+          <Text numberOfLines={2} style={{ color: colors.ink[700] }}>{t('rooms.buildRoomBody')}</Text>
         </View>
         <View aria-hidden><ChevronRight size={20} color={colors.ink[300]} /></View>
       </Card>
@@ -28,7 +28,7 @@ export default function NewRoom() {
         <View aria-hidden><LayoutTemplate size={30} color={colors.emerald[600]} /></View>
         <View style={{ flex: 1, gap: spacing[2] }}>
           <Text style={{ color: colors.ink[950], fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{t('rooms.useTemplate')}</Text>
-          <Text numberOfLines={1} style={{ color: colors.ink[700] }}>{t('rooms.useTemplateBody')}</Text>
+          <Text numberOfLines={2} style={{ color: colors.ink[700] }}>{t('rooms.useTemplateBody')}</Text>
         </View>
         <View aria-hidden><ChevronRight size={20} color={colors.ink[300]} /></View>
       </Card>
