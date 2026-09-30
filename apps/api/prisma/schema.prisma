@@ -647,12 +647,18 @@ enum InquiryStatus {
 
 model InquiryThread {
   id            String        @id @default(uuid(7))
+  /// Human-readable request number shown as #TLP-00042 (V12/V13).
+  number        Int           @unique @default(autoincrement())
   userId        String        @map("user_id")
   vendorId      String        @map("vendor_id")
   productId     String?       @map("product_id")
   status        InquiryStatus @default(OPEN)
   lastMessageAt DateTime      @default(now()) @map("last_message_at")
   createdAt     DateTime      @default(now()) @map("created_at")
+  /// Set when the vendor handed the customer over to their own store (step 4 "Mağazaya yönlendirildi").
+  routedAt      DateTime?     @map("routed_at")
+  /// Private note of the vendor team; never shown to the customer.
+  vendorNote    String?       @map("vendor_note")
 
   user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   vendor   VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)

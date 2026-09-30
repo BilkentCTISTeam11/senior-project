@@ -193,7 +193,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
 }
 
 /** FR-MSG-04: the attached design snapshot — "these products, at this price, from these vendors". */
-function DesignCard({
+export function DesignCard({
   design,
   mine,
   scope,

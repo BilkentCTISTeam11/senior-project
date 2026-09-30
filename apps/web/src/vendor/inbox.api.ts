@@ -1,0 +1,173 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../api/client';
+
+export type InboxFilter = 'all' | 'unread' | 'awaiting' | 'closed' | 'routed' | 'priority';
+export type InquirySource = 'DESIGN' | 'PRODUCT' | 'STORE';
+
+export interface InboxItem {
+  id: string;
+  number: number;
+  status: 'OPEN' | 'CLOSED';
+  routedAt: string | null;
+  awaitingReply: boolean;
+  priority: boolean;
+  source: InquirySource;
+  product: { id: string; slug: string; name: string; thumbnailUrl: string | null } | null;
+  customer: { id: string; name: string };
+  lastMessage: { body: string; sentAt: string; fromCustomer: boolean } | null;
+  unreadCount: number;
+  createdAt: string;
+  lastMessageAt: string;
+}
+
+export interface InboxMetrics {
+  total: number;
+  today: number;
+  unread: number;
+  awaiting: number;
+  priority: number;
+  routed: number;
+  closed: number;
+}
+
+export interface InboxOverview {
+  items: InboxItem[];
+  metrics: InboxMetrics;
+}
+
+export interface ContextVariant {
+  name: string;
+  sku: string | null;
+  stock: number | null;
+  leadTimeDays: number | null;
+  available: boolean;
+  priceDelta: number;
+}
+
+export interface InquiryContext {
+  thread: {
+    id: string;
+    number: number;
+    status: 'OPEN' | 'CLOSED';
+    routedAt: string | null;
+    vendorNote: string | null;
+    createdAt: string;
+    awaitingReply: boolean;
+    source: InquirySource;
+  };
+  customer: { id: string; name: string; inquiryCount: number };
+  product: {
+    id: string;
+    slug: string;
+    name: string;
+    sku: string | null;
+    price: number;
+    currency: string;
+    status: 'DRAFT' | 'ACTIVE' | 'INACTIVE' | 'DELETED';
+    thumbnailUrl: string | null;
+    stock: number | null;
+    leadTimeDays: number | null;
+    variants: ContextVariant[];
+  } | null;
+  design: {
+    name: string;
+    roomName: string;
+    currency: string;
+    total: number;
+    capturedAt: string;
+    itemCount: number;
+    lines: {
+      productId: string;
+      name: string;
+      variantName: string | null;
+      unitPrice: number;
+      sku: string | null;
+      slug: string | null;
+      priceDelta: number | null;
+      leadTimeDays: number | null;
+      anchorType: string | null;
+    }[];
+  } | null;
+}
+
+const POLL_MS = 8000;
+const inboxKey = ['vendor', 'inbox'] as const;
+
+/** "#TLP-00042" — the human-readable request number. */
+export const requestNumber = (n: number): string => `TLP-${String(n).padStart(5, '0')}`;
+
+export function useInboxOverview(filter: InboxFilter, q: string) {
+  const params = new URLSearchParams();
+  if (filter !== 'all') params.set('filter', filter);
+  if (q.trim()) params.set('q', q.trim());
+  const qs = params.toString();
+  return useQuery({
+    queryKey: [...inboxKey, 'overview', filter, q.trim()],
+    queryFn: () => api<InboxOverview>(`/vendor/inquiries/overview${qs ? `?${qs}` : ''}`),
+    refetchInterval: POLL_MS,
+  });
+}
+
+export const useInquiryContext = (id: string | undefined) =>
+  useQuery({
+    queryKey: [...inboxKey, 'context', id],
+    queryFn: () => api<InquiryContext>(`/vendor/inquiries/${id}/context`),
+    enabled: Boolean(id),
+    refetchInterval: POLL_MS,
+  });
+
+/** Every change refreshes the list, the context and the thread itself. */
+function useInboxMutation<TVars>(
+  request: (vars: TVars) => Promise<unknown>,
+  threadId?: (vars: TVars) => string | undefined,
+) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (_data, vars) => {
+      void client.invalidateQueries({ queryKey: inboxKey });
+      void client.invalidateQueries({ queryKey: ['inquiries'] });
+      const id = threadId?.(vars);
+      if (id) void client.invalidateQueries({ queryKey: ['inquiry', id] });
+    },
+  });
+}
+
+export const useCloseInquiry = () =>
+  useInboxMutation(
+    (id: string) => api(`/vendor/inquiries/${id}/close`, { method: 'POST', body: {} }),
+    (id) => id,
+  );
+export const useReopenInquiry = () =>
+  useInboxMutation(
+    (id: string) => api(`/vendor/inquiries/${id}/reopen`, { method: 'POST', body: {} }),
+    (id) => id,
+  );
+export const useRouteInquiry = () =>
+  useInboxMutation(
+    ({ id, routed }: { id: string; routed: boolean }) =>
+      api(`/vendor/inquiries/${id}/route`, { method: 'POST', body: { routed } }),
+    (vars) => vars.id,
+  );
+export const useInquiryNote = () =>
+  useInboxMutation(
+    ({ id, note }: { id: string; note: string }) =>
+      api(`/vendor/inquiries/${id}/note`, { method: 'PATCH', body: { note } }),
+    (vars) => vars.id,
+  );
+export const useReadAll = () =>
+  useInboxMutation(() =>
+    api<{ marked: number }>('/vendor/inquiries/read-all', { method: 'POST', body: {} }),
+  );
+
+/** The badge shown for a request in lists: what needs the vendor's attention first. */
+export type InquiryBadge = 'CLOSED' | 'ROUTED' | 'AWAITING' | 'NEW' | 'ANSWERED';
+export function badgeOf(
+  item: Pick<InboxItem, 'status' | 'routedAt' | 'awaitingReply' | 'unreadCount'>,
+): InquiryBadge {
+  if (item.status === 'CLOSED') return 'CLOSED';
+  if (item.routedAt) return 'ROUTED';
+  if (item.unreadCount > 0) return 'NEW';
+  if (item.awaitingReply) return 'AWAITING';
+  return 'ANSWERED';
+}

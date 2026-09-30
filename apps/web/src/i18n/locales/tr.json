@@ -1291,5 +1291,128 @@
       "REQUEST_OPEN": "Bu ürün için zaten açık bir model talebi var.",
       "QUOTA_EXCEEDED": "Bu ay için model talebi hakkınız kalmadı."
     }
+  },
+  "vendorInbox": {
+    "subtitle": "Müşteri sorularını ürün bağlamıyla birlikte yanıtlayın.",
+    "search": "Konuşma, müşteri veya ürün ara",
+    "filter": {
+      "all": "Tümü",
+      "unread": "Okunmamış",
+      "awaiting": "Yanıt bekleyen",
+      "closed": "Kapalı"
+    },
+    "readAll": "Tümünü okundu yap",
+    "newCount": "{{count}} yeni",
+    "new": "Yeni",
+    "priority": "Öncelikli",
+    "waiting": "Yanıt bekliyor",
+    "noMatch": "Bu filtreyle eşleşen konuşma yok.",
+    "designRequest": "Tasarım eki #{{number}}",
+    "designSubject": "“{{name}}” tasarımı",
+    "storeSubject": "Mağaza sorusu",
+    "close": "Kapat",
+    "reopen": "Yeniden aç",
+    "closedNote": "Bu konuşma kapalı; yanıt yazmak için yeniden açın.",
+    "composer": "Yanıtınızı yazın…",
+    "openDetail": "#{{number}} ayrıntılarını aç",
+    "quick": {
+      "label": "Hazır yanıtlar",
+      "stock": "Stok bilgisi",
+      "stockText": "Merhaba, stok durumunu kontrol edip size kısa süre içinde net bilgi vereceğim.",
+      "design": "Tasarımı inceleme",
+      "designText": "Merhaba, paylaştığınız tasarımı inceledim; ürünlerin ölçü ve yerleşim uyumu için size dönüş yapacağım.",
+      "returns": "İade süreci",
+      "returnsText": "Merhaba, iade ve değişim koşulları için mağazamızla iletişime geçebilirsiniz; size yardımcı olacağız."
+    },
+    "context": {
+      "customer": "Müşteri",
+      "name": "Ad soyad",
+      "inquiryNo": "Talep no",
+      "totalInquiries": "Talep sayısı",
+      "inquiries": "{{count}} talep",
+      "privacy": "Müşterinin iletişim bilgileri paylaşılmaz; yazışma Keyif üzerinden yürür.",
+      "product": "İlgili ürün",
+      "openProduct": "Ürünü aç",
+      "stock": "Stok",
+      "lead": "Hazırlık süresi",
+      "days": "{{count}} gün",
+      "status": "Durum",
+      "design": "Tasarım bağlamı",
+      "items": "{{count}} ürün",
+      "cost": "{{total}} maliyet",
+      "captured": "Tasarım {{date}} tarihli anlık görüntü",
+      "variant": "Varyant · {{name}}",
+      "priceDelta": "Fiyat farkı · {{amount}}",
+      "availability": "Uygunluk · {{count}} gün"
+    }
+  },
+  "vendorInquiries": {
+    "title": "Müşteri Talepleri",
+    "subtitle": "Ürünlerle ilgili müşteri taleplerini takip edin ve mağazanıza yönlendirin.",
+    "export": "Talepleri dışa aktar",
+    "openInbox": "Gelen kutusunu aç",
+    "table": "Son müşteri talepleri",
+    "metrics": {
+      "today": "Bugünkü talepler",
+      "todayHint": "Toplam {{total}} talep",
+      "awaiting": "Yanıt bekleyen",
+      "awaitingHint": "{{count}} talep öncelikli",
+      "routed": "Yönlendirildi",
+      "routedHint": "Mağazaya yönlendirilen",
+      "priority": "Öncelikli",
+      "priorityHint": "24 saatten uzun süredir bekliyor"
+    },
+    "filter": {
+      "all": "Tümü",
+      "awaiting": "Yanıt bekleyen",
+      "priority": "Öncelikli",
+      "routed": "Yönlendirildi",
+      "closed": "Kapalı"
+    },
+    "columns": {
+      "no": "Talep",
+      "customer": "Müşteri",
+      "date": "Tarih",
+      "product": "İlgilenilen ürün",
+      "source": "Kaynak",
+      "status": "Durum"
+    },
+    "source": {
+      "DESIGN": "Tasarım eki",
+      "PRODUCT": "Ürün sayfası",
+      "STORE": "Mağaza sayfası"
+    },
+    "badge": {
+      "NEW": "Yeni",
+      "AWAITING": "Yanıt bekleyen",
+      "ROUTED": "Yönlendirildi",
+      "CLOSED": "Kapatıldı",
+      "ANSWERED": "Yanıtlandı"
+    },
+    "detail": {
+      "title": "Talep #{{number}}",
+      "download": "Talebi indir",
+      "process": "Talep süreci",
+      "route": "Yönlendirme ekle",
+      "unroute": "Yönlendirmeyi kaldır",
+      "steps": {
+        "received": "Talep alındı",
+        "notified": "Vendor bilgilendirildi",
+        "answered": "Yanıtlandı",
+        "routed": "Mağazaya yönlendirildi"
+      },
+      "items": "İlgilenilen ürünler",
+      "noItems": "Bu talep belirli bir ürüne bağlı değil.",
+      "note": "Talep notu",
+      "edit": "Düzenle",
+      "noteEmpty": "Henüz not eklenmedi.",
+      "noteBadge": "Vendor notu",
+      "summary": "Talep özeti",
+      "routing": "Yönlendirme",
+      "routedOn": "{{date}} tarihinde yönlendirildi",
+      "notRouted": "Henüz yönlendirilmedi",
+      "open": "Açık",
+      "closed": "Kapalı"
+    }
   }
 }

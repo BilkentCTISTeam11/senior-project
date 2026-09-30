@@ -1291,5 +1291,128 @@
       "REQUEST_OPEN": "This product already has an open model request.",
       "QUOTA_EXCEEDED": "You have no model requests left this month."
     }
+  },
+  "vendorInbox": {
+    "subtitle": "Answer customer questions with the product context beside you.",
+    "search": "Search conversation, customer or product",
+    "filter": {
+      "all": "All",
+      "unread": "Unread",
+      "awaiting": "Awaiting reply",
+      "closed": "Closed"
+    },
+    "readAll": "Mark all as read",
+    "newCount": "{{count}} new",
+    "new": "New",
+    "priority": "Priority",
+    "waiting": "Awaiting reply",
+    "noMatch": "No conversation matches this filter.",
+    "designRequest": "Design attached #{{number}}",
+    "designSubject": "“{{name}}” design",
+    "storeSubject": "Store question",
+    "close": "Close",
+    "reopen": "Reopen",
+    "closedNote": "This conversation is closed; reopen it to reply.",
+    "composer": "Write your reply…",
+    "openDetail": "Open #{{number}} details",
+    "quick": {
+      "label": "Quick replies",
+      "stock": "Stock info",
+      "stockText": "Hello, I am checking the stock and will get back to you shortly with clear information.",
+      "design": "Design review",
+      "designText": "Hello, I reviewed the design you shared; I will get back to you about fit and placement of the pieces.",
+      "returns": "Returns",
+      "returnsText": "Hello, you can contact our store about returns and exchanges; we will be happy to help."
+    },
+    "context": {
+      "customer": "Customer",
+      "name": "Name",
+      "inquiryNo": "Request no.",
+      "totalInquiries": "Request count",
+      "inquiries": "{{count}} requests",
+      "privacy": "The customer’s contact details are not shared; the conversation stays on Keyif.",
+      "product": "Related product",
+      "openProduct": "Open product",
+      "stock": "Stock",
+      "lead": "Lead time",
+      "days": "{{count}} days",
+      "status": "Status",
+      "design": "Design context",
+      "items": "{{count}} items",
+      "cost": "{{total}} cost",
+      "captured": "Snapshot of the design from {{date}}",
+      "variant": "Variant · {{name}}",
+      "priceDelta": "Price difference · {{amount}}",
+      "availability": "Availability · {{count}} days"
+    }
+  },
+  "vendorInquiries": {
+    "title": "Customer requests",
+    "subtitle": "Follow customer requests about your products and hand them over to your store.",
+    "export": "Export requests",
+    "openInbox": "Open inbox",
+    "table": "Recent customer requests",
+    "metrics": {
+      "today": "Requests today",
+      "todayHint": "{{total}} requests in total",
+      "awaiting": "Awaiting reply",
+      "awaitingHint": "{{count}} requests are priority",
+      "routed": "Handed to store",
+      "routedHint": "Routed to your store",
+      "priority": "Priority",
+      "priorityHint": "Waiting for more than 24 hours"
+    },
+    "filter": {
+      "all": "All",
+      "awaiting": "Awaiting reply",
+      "priority": "Priority",
+      "routed": "Handed to store",
+      "closed": "Closed"
+    },
+    "columns": {
+      "no": "Request",
+      "customer": "Customer",
+      "date": "Date",
+      "product": "Product",
+      "source": "Source",
+      "status": "Status"
+    },
+    "source": {
+      "DESIGN": "Design attached",
+      "PRODUCT": "Product page",
+      "STORE": "Store page"
+    },
+    "badge": {
+      "NEW": "New",
+      "AWAITING": "Awaiting reply",
+      "ROUTED": "Handed to store",
+      "CLOSED": "Closed",
+      "ANSWERED": "Answered"
+    },
+    "detail": {
+      "title": "Request #{{number}}",
+      "download": "Download request",
+      "process": "Request progress",
+      "route": "Add hand-over",
+      "unroute": "Remove hand-over",
+      "steps": {
+        "received": "Request received",
+        "notified": "Vendor notified",
+        "answered": "Answered",
+        "routed": "Handed to store"
+      },
+      "items": "Products asked about",
+      "noItems": "This request is not tied to a specific product.",
+      "note": "Request note",
+      "edit": "Edit",
+      "noteEmpty": "No note yet.",
+      "noteBadge": "Vendor note",
+      "summary": "Request summary",
+      "routing": "Hand-over",
+      "routedOn": "Handed over on {{date}}",
+      "notRouted": "Not handed over yet",
+      "open": "Open",
+      "closed": "Closed"
+    }
   }
 }

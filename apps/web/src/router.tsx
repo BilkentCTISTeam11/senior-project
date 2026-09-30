@@ -43,6 +43,8 @@ import { VendorHomePage } from './pages/vendor/VendorHomePage';
 import { VendorProductEditPage } from './pages/vendor/VendorProductEditPage';
 import { Vendor3dSupportPage } from './pages/vendor/Vendor3dSupportPage';
 import { VendorImportPage } from './pages/vendor/VendorImportPage';
+import { VendorInquiriesPage } from './pages/vendor/VendorInquiriesPage';
+import { VendorInquiryDetailPage } from './pages/vendor/VendorInquiryDetailPage';
 import { VendorModelPage } from './pages/vendor/VendorModelPage';
 import { VendorProductsPage } from './pages/vendor/VendorProductsPage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
@@ -214,7 +216,30 @@ export const router = createBrowserRouter([
             <VendorInboxPage />
           </VendorRoute>
         ),
-        children: [{ path: ':id', element: <ThreadPage scope="vendor" /> }],
+      },
+      {
+        path: 'inbox/:id',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorInboxPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'inquiries',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorInquiriesPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'inquiries/:id',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorInquiryDetailPage />
+          </VendorRoute>
+        ),
       },
     ],
   },
