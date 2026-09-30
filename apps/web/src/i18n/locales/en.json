@@ -1414,5 +1414,190 @@
       "open": "Open",
       "closed": "Closed"
     }
+  },
+  "vendorReviews": {
+    "title": "Reviews & questions",
+    "subtitle": "Reply to customer reviews and manage product questions.",
+    "editFilters": "Edit filters",
+    "awaitingOnly": "Awaiting reply",
+    "nav": {
+      "products": "Product reviews",
+      "analytics": "Review analytics",
+      "store": "Store rating"
+    },
+    "stars": "{{count}} stars",
+    "starsLabel": "{{count}} stars",
+    "metrics": {
+      "average": "Average rating",
+      "last30": "last 30 days",
+      "newReviews": "New reviews",
+      "awaitingCount": "{{count}} awaiting reply",
+      "questions": "Product questions",
+      "urgent": "{{count}} urgent",
+      "responseRate": "Reply rate",
+      "total": "Total reviews",
+      "newCount": "{{count}} new reviews",
+      "awaiting": "Awaiting reply",
+      "priorityAction": "Priority action",
+      "reported": "Reported",
+      "reportedHint": "Waiting for review"
+    },
+    "latest": "Latest reviews",
+    "viewAll": "All · Awaiting reply",
+    "empty": "No product reviews yet.",
+    "noMatch": "No review matches this filter.",
+    "distribution": "Rating distribution",
+    "questionsTitle": "Questions awaiting an answer",
+    "questionCount": "{{count}} questions",
+    "noQuestions": "No question is waiting.",
+    "openQuestions": "Open questions",
+    "closeQuestions": "Close questions",
+    "answerPlaceholder": "Write your answer…",
+    "answer": "Answer",
+    "badge": {
+      "awaiting": "Awaiting reply",
+      "priority": "Priority",
+      "reported": "Reported",
+      "urgent": "Urgent"
+    },
+    "reply": {
+      "PENDING": "In review",
+      "PUBLISHED": "Answered",
+      "REJECTED": "Needs rewriting"
+    },
+    "filter": {
+      "all": "All",
+      "awaiting": "Awaiting reply",
+      "five": "5 stars",
+      "low": "1–3 stars",
+      "reported": "Reported",
+      "product": "Filter by product",
+      "allProducts": "All products",
+      "search": "Search customer, product or review",
+      "newestFirst": "Newest first"
+    },
+    "export": {
+      "customer": "Customer",
+      "rating": "Rating",
+      "product": "Product",
+      "date": "Date",
+      "review": "Review",
+      "reply": "Reply status"
+    },
+    "products": {
+      "title": "Product reviews",
+      "subtitle": "Follow customer reviews per product and find the ones awaiting a reply.",
+      "export": "Export reviews",
+      "list": "Latest product reviews",
+      "count": "{{count}} reviews",
+      "top": "Most reviewed products",
+      "reviews": "{{count}} reviews"
+    },
+    "detail": {
+      "title": "Review details",
+      "subtitle": "Prepare a reply to {{customer}}’s review of {{product}}.",
+      "previous": "Previous review",
+      "next": "Next review",
+      "review": "Customer review",
+      "placed": "Placed this product in their design",
+      "reportedNote": "This review is under admin review.",
+      "yourReply": "Your reply",
+      "product": "Related product",
+      "status": "Listing status",
+      "customerReviews": "Total reviews",
+      "customerAverage": "Average rating",
+      "actions": "Review actions",
+      "actionsHint": "If the review breaks the community rules you can send it to admin review.",
+      "report": "Report review",
+      "reason": "Reason for reporting",
+      "sendReport": "Send to admin review"
+    },
+    "composer": {
+      "tip": "A good reply is short, personal and solution-oriented.",
+      "templates": "Choose a quick reply",
+      "templateName": {
+        "thanks": "Thanks",
+        "sorry": "Apology and fix",
+        "info": "Give information"
+      },
+      "template": {
+        "thanks": "Hello {{name}}, thank you very much for your kind review. Your satisfaction means a lot to us.",
+        "sorry": "Hello {{name}}, we are sorry about the trouble. Please contact us from your inbox so we can help.",
+        "info": "Hello {{name}}, thank you for your feedback. We would be glad to share the product details by message."
+      },
+      "label": "Your reply",
+      "placeholder": "Hello {{name}}, thank you very much for your kind review…",
+      "counter": "{{count}} / {{max}} characters",
+      "preview": "Preview",
+      "edit": "Edit",
+      "previewTitle": "What the customer will see",
+      "submit": "Send to moderation",
+      "visibility": "The reply becomes visible to customers after admin approval",
+      "state": {
+        "PENDING": "Reply under review",
+        "PUBLISHED": "Reply published",
+        "REJECTED": "Reply rejected — rewrite it"
+      },
+      "sentAt": "Sent · {{when}}",
+      "pendingHint": "Waiting for admin approval.",
+      "onlyOne": "One public reply per review"
+    },
+    "errors": {
+      "REPLY_EXISTS": "This review already has a reply; each review gets one public reply.",
+      "REPORT_EXISTS": "This review is already reported and waiting for a decision.",
+      "VENDOR_NOT_APPROVED": "Your account is not approved, so this action is unavailable."
+    },
+    "analytics": {
+      "title": "Review analytics",
+      "subtitle": "See how product ratings develop, recurring topics and reply performance.",
+      "lastDays": "Last {{count}} days",
+      "points": "pts",
+      "responseTime": "Avg. reply time",
+      "hours": "h",
+      "positive": "Positive reviews",
+      "trend": "Rating trend",
+      "weekly": "Weekly view",
+      "empty": "No reviews in this range.",
+      "themes": "Recurring topics",
+      "auto": "Keyword summary",
+      "noThemes": "No clear topic found.",
+      "positiveCount": "{{count}} positive",
+      "negativeCount": "{{count}} to improve",
+      "theme": {
+        "design": "Design",
+        "material": "Material quality",
+        "fit": "Fit with the design",
+        "colour": "Colour",
+        "installation": "Installation",
+        "delivery": "Delivery"
+      },
+      "productRatings": "Product ratings",
+      "best": "Highest: {{name}}"
+    },
+    "store": {
+      "title": "Store rating and replies",
+      "subtitle": "Reply to ratings and follow the moderation of your reply.",
+      "filter": "Rating filter",
+      "filters": {
+        "all": "All",
+        "awaiting": "Awaiting reply",
+        "reported": "Reported"
+      },
+      "outOf": "/ 5 store rating",
+      "count": "{{count}} ratings",
+      "subScores": "Sub-scores",
+      "sub": {
+        "communication": "Communication",
+        "accuracy": "Information accuracy",
+        "responseSpeed": "Reply speed"
+      },
+      "reviews": "Ratings",
+      "empty": "No store ratings yet.",
+      "design": "Shared a design",
+      "reply": "Reply",
+      "viewReply": "View reply",
+      "publicReply": "Public reply",
+      "pickReview": "Pick a rating on the left to reply."
+    }
   }
 }

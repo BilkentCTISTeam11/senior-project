@@ -46,7 +46,12 @@ import { VendorImportPage } from './pages/vendor/VendorImportPage';
 import { VendorInquiriesPage } from './pages/vendor/VendorInquiriesPage';
 import { VendorInquiryDetailPage } from './pages/vendor/VendorInquiryDetailPage';
 import { VendorModelPage } from './pages/vendor/VendorModelPage';
+import { VendorProductReviewsPage } from './pages/vendor/VendorProductReviewsPage';
 import { VendorProductsPage } from './pages/vendor/VendorProductsPage';
+import { VendorReviewAnalyticsPage } from './pages/vendor/VendorReviewAnalyticsPage';
+import { VendorReviewDetailPage } from './pages/vendor/VendorReviewDetailPage';
+import { VendorReviewsPage } from './pages/vendor/VendorReviewsPage';
+import { VendorStoreRatingPage } from './pages/vendor/VendorStoreRatingPage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
 import { VendorRoute } from './vendor/components/VendorRoute';
 
@@ -222,6 +227,46 @@ export const router = createBrowserRouter([
         element: (
           <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
             <VendorInboxPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'reviews',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorReviewsPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'reviews/products',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorProductReviewsPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'reviews/analytics',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorReviewAnalyticsPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'reviews/:id',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorReviewDetailPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'store-rating',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorStoreRatingPage />
           </VendorRoute>
         ),
       },

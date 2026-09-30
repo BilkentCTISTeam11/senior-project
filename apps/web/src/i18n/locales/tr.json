@@ -1414,5 +1414,190 @@
       "open": "Açık",
       "closed": "Kapalı"
     }
+  },
+  "vendorReviews": {
+    "title": "Yorumlar & Sorular",
+    "subtitle": "Müşteri yorumlarını yanıtlayın, ürün sorularını yönetin.",
+    "editFilters": "Filtreleri düzenle",
+    "awaitingOnly": "Yanıt bekleyenler",
+    "nav": {
+      "products": "Ürün yorumları",
+      "analytics": "Yorum analitiği",
+      "store": "Mağaza puanı"
+    },
+    "stars": "{{count}} yıldız",
+    "starsLabel": "{{count}} yıldız",
+    "metrics": {
+      "average": "Ortalama puan",
+      "last30": "son 30 gün",
+      "newReviews": "Yeni yorum",
+      "awaitingCount": "{{count}} yanıt bekliyor",
+      "questions": "Ürün sorusu",
+      "urgent": "{{count}} acil",
+      "responseRate": "Yanıt oranı",
+      "total": "Toplam yorum",
+      "newCount": "{{count}} yeni yorum",
+      "awaiting": "Yanıt bekleyen",
+      "priorityAction": "Öncelikli işlem",
+      "reported": "Raporlanan",
+      "reportedHint": "İnceleme bekliyor"
+    },
+    "latest": "Son yorumlar",
+    "viewAll": "Tümü · Yanıt bekleyen",
+    "empty": "Henüz ürün yorumu yok.",
+    "noMatch": "Bu filtreyle eşleşen yorum yok.",
+    "distribution": "Puan dağılımı",
+    "questionsTitle": "Yanıt bekleyen sorular",
+    "questionCount": "{{count}} soru",
+    "noQuestions": "Yanıt bekleyen soru yok.",
+    "openQuestions": "Soruları aç",
+    "closeQuestions": "Soruları kapat",
+    "answerPlaceholder": "Cevabınızı yazın…",
+    "answer": "Cevapla",
+    "badge": {
+      "awaiting": "Yanıt bekliyor",
+      "priority": "Öncelikli",
+      "reported": "Raporlandı",
+      "urgent": "Acil"
+    },
+    "reply": {
+      "PENDING": "İnceleniyor",
+      "PUBLISHED": "Yanıtlandı",
+      "REJECTED": "Yeniden yazılmalı"
+    },
+    "filter": {
+      "all": "Tümü",
+      "awaiting": "Yanıt bekleyen",
+      "five": "5 yıldız",
+      "low": "1–3 yıldız",
+      "reported": "Raporlanan",
+      "product": "Ürüne göre filtrele",
+      "allProducts": "Tüm ürünler",
+      "search": "Müşteri, ürün veya yorum ara",
+      "newestFirst": "En yeni önce"
+    },
+    "export": {
+      "customer": "Müşteri",
+      "rating": "Puan",
+      "product": "Ürün",
+      "date": "Tarih",
+      "review": "Yorum",
+      "reply": "Yanıt durumu"
+    },
+    "products": {
+      "title": "Ürün Yorumları",
+      "subtitle": "Müşteri yorumlarını ürün bazında takip edin ve yanıt bekleyenleri kolayca bulun.",
+      "export": "Yorumları dışa aktar",
+      "list": "Son ürün yorumları",
+      "count": "{{count}} yorum",
+      "top": "En çok yorum alan ürünler",
+      "reviews": "{{count}} yorum"
+    },
+    "detail": {
+      "title": "Yorum Detayı",
+      "subtitle": "{{customer}} — {{product}} yorumu için yanıt hazırlayın.",
+      "previous": "Önceki yorum",
+      "next": "Sonraki yorum",
+      "review": "Müşteri yorumu",
+      "placed": "Bu ürünü tasarımına yerleştirdi",
+      "reportedNote": "Bu yorum admin incelemesinde.",
+      "yourReply": "Yanıtınız",
+      "product": "İlgili ürün",
+      "status": "Yayındaki durum",
+      "customerReviews": "Toplam yorum",
+      "customerAverage": "Ortalama puan",
+      "actions": "Yorum işlemleri",
+      "actionsHint": "Yorum topluluk kurallarını ihlal ediyorsa admin incelemesine gönderebilirsiniz.",
+      "report": "Yorumu raporla",
+      "reason": "Raporlama gerekçesi",
+      "sendReport": "Admin incelemesine gönder"
+    },
+    "composer": {
+      "tip": "İyi bir yanıt kısa, kişisel ve çözüm odaklı olmalıdır.",
+      "templates": "Hazır yanıtlardan seç",
+      "templateName": {
+        "thanks": "Teşekkür",
+        "sorry": "Özür ve çözüm",
+        "info": "Bilgi ver"
+      },
+      "template": {
+        "thanks": "Merhaba {{name}}, güzel yorumunuz için çok teşekkür ederiz. Memnuniyetiniz bizim için çok değerli.",
+        "sorry": "Merhaba {{name}}, yaşadığınız sorun için üzgünüz. Size yardımcı olmak için gelen kutunuzdan bizimle iletişime geçebilirsiniz.",
+        "info": "Merhaba {{name}}, geri bildiriminiz için teşekkür ederiz. Ürünle ilgili detayları mesaj yoluyla paylaşmaktan memnuniyet duyarız."
+      },
+      "label": "Yanıtınız",
+      "placeholder": "Merhaba {{name}}, güzel yorumunuz için çok teşekkür ederiz…",
+      "counter": "{{count}} / {{max}} karakter",
+      "preview": "Önizle",
+      "edit": "Düzenle",
+      "previewTitle": "Müşterinin göreceği yanıt",
+      "submit": "Moderasyona gönder",
+      "visibility": "Yanıt admin onayından sonra müşteriye görünür",
+      "state": {
+        "PENDING": "Cevap inceleniyor",
+        "PUBLISHED": "Cevap yayında",
+        "REJECTED": "Cevap reddedildi — yeniden yazın"
+      },
+      "sentAt": "Gönderildi · {{when}}",
+      "pendingHint": "Admin onayı bekleniyor.",
+      "onlyOne": "Tek public cevap hakkı"
+    },
+    "errors": {
+      "REPLY_EXISTS": "Bu yoruma zaten bir cevap yazılmış; her yoruma tek public cevap verilir.",
+      "REPORT_EXISTS": "Bu yorum zaten raporlandı, karar bekleniyor.",
+      "VENDOR_NOT_APPROVED": "Hesabınız onaylı olmadığı için işlem yapılamaz."
+    },
+    "analytics": {
+      "title": "Yorum Analitiği",
+      "subtitle": "Ürünlerin puan gelişimini, sık geçen konuları ve yanıt performansını inceleyin.",
+      "lastDays": "Son {{count}} gün",
+      "points": "puan",
+      "responseTime": "Ort. yanıt süresi",
+      "hours": "saat",
+      "positive": "Olumlu yorum",
+      "trend": "Puan gelişimi",
+      "weekly": "Haftalık görünüm",
+      "empty": "Bu aralıkta yorum yok.",
+      "themes": "Sık geçen konular",
+      "auto": "Anahtar kelime özeti",
+      "noThemes": "Belirgin bir konu bulunamadı.",
+      "positiveCount": "{{count}} olumlu",
+      "negativeCount": "{{count}} geliştirme alanı",
+      "theme": {
+        "design": "Tasarım",
+        "material": "Malzeme kalitesi",
+        "fit": "Tasarım uyumu",
+        "colour": "Renk uyumu",
+        "installation": "Kurulum",
+        "delivery": "Teslimat"
+      },
+      "productRatings": "Ürün puanları",
+      "best": "En yüksek: {{name}}"
+    },
+    "store": {
+      "title": "Mağaza Puanı ve Cevap",
+      "subtitle": "Değerlendirmeleri yanıtlayın; cevap moderasyon sürecini izleyin.",
+      "filter": "Değerlendirme filtresi",
+      "filters": {
+        "all": "Tümü",
+        "awaiting": "Yanıt bekleyen",
+        "reported": "Raporlanan"
+      },
+      "outOf": "/ 5 mağaza puanı",
+      "count": "{{count}} değerlendirme",
+      "subScores": "Alt puanlar",
+      "sub": {
+        "communication": "İletişim",
+        "accuracy": "Bilgi doğruluğu",
+        "responseSpeed": "Yanıt hızı"
+      },
+      "reviews": "Değerlendirmeler",
+      "empty": "Henüz mağaza değerlendirmesi yok.",
+      "design": "Tasarım paylaştı",
+      "reply": "Yanıtla",
+      "viewReply": "Cevabı gör",
+      "publicReply": "Public cevap",
+      "pickReview": "Yanıtlamak için soldan bir değerlendirme seçin."
+    }
   }
 }

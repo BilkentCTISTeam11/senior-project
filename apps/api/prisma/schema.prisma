@@ -48,6 +48,9 @@ model User {
   messages      Message[]
   interactions  InteractionEvent[]
   favorites     Favorite[]
+  productReviews ProductReview[]
+  storeReviews  StoreReview[]
+  productQuestions ProductQuestion[]
   vendorDecisions VendorProfile[] @relation("VendorDecidedBy")
   vendorMembership VendorMember?
 
@@ -212,6 +215,7 @@ model VendorProfile {
   members   VendorMember[]
   imports   VendorImport[]
   modelRequests ModelRequest[]
+  storeReviews StoreReview[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -346,6 +350,8 @@ model Product {
   images       ProductImage[]
   assets       Asset3D[]
   modelRequests ModelRequest[]
+  reviews      ProductReview[]
+  questions    ProductQuestion[]
   inquiries    InquiryThread[]
   interactions InteractionEvent[]
   favoritedBy  Favorite[]
@@ -463,6 +469,139 @@ model Asset3D {
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")
+}
+
+enum ReviewStatus {
+  PUBLISHED
+  /// Hidden by an admin after a report was upheld (V22).
+  HIDDEN
+}
+
+enum ReplyStatus {
+  PENDING
+  PUBLISHED
+  REJECTED
+}
+
+enum ReportStatus {
+  OPEN
+  UPHELD
+  DISMISSED
+}
+
+/// FR-REV: an eligible customer rates a product (eligibility: placed it in a design or asked about it, CON-14).
+model ProductReview {
+  id        String       @id @default(uuid(7))
+  productId String       @map("product_id")
+  userId    String       @map("user_id")
+  rating    Int
+  body      String
+  status    ReviewStatus @default(PUBLISHED)
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  product Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reply   ReviewReply?
+  reports ReviewReport[]
+
+  @@unique([productId, userId])
+  @@index([productId, createdAt])
+  @@map("product_reviews")
+}
+
+/// V29: a customer rates the store itself, with the three sub-scores.
+model StoreReview {
+  id            String       @id @default(uuid(7))
+  vendorId      String       @map("vendor_id")
+  userId        String       @map("user_id")
+  rating        Int
+  communication Int?
+  accuracy      Int?
+  responseSpeed Int?         @map("response_speed")
+  body          String
+  status        ReviewStatus @default(PUBLISHED)
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  vendor  VendorProfile  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reply   ReviewReply?
+  reports ReviewReport[]
+
+  @@unique([vendorId, userId])
+  @@index([vendorId, createdAt])
+  @@map("store_reviews")
+}
+
+/// The vendor single public answer to a review; it goes live only after an admin approves it (V22/V29).
+model ReviewReply {
+  id              String      @id @default(uuid(7))
+  productReviewId String?     @unique @map("product_review_id")
+  storeReviewId   String?     @unique @map("store_review_id")
+  vendorId        String      @map("vendor_id")
+  authorId        String      @map("author_id")
+  body            String
+  status          ReplyStatus @default(PENDING)
+  moderationNote  String?     @map("moderation_note")
+  decidedAt       DateTime?   @map("decided_at")
+  decidedById     String?     @map("decided_by_id")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  productReview ProductReview? @relation(fields: [productReviewId], references: [id], onDelete: Cascade)
+  storeReview   StoreReview?   @relation(fields: [storeReviewId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+  @@map("review_replies")
+}
+
+/// A vendor flags a review for admin review ("Yorumu raporla").
+model ReviewReport {
+  id              String       @id @default(uuid(7))
+  productReviewId String?      @map("product_review_id")
+  storeReviewId   String?      @map("store_review_id")
+  vendorId        String       @map("vendor_id")
+  reporterId      String       @map("reporter_id")
+  reason          String
+  status          ReportStatus @default(OPEN)
+  decidedAt       DateTime?    @map("decided_at")
+  decidedById     String?      @map("decided_by_id")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  productReview ProductReview? @relation(fields: [productReviewId], references: [id], onDelete: Cascade)
+  storeReview   StoreReview?   @relation(fields: [storeReviewId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+  @@map("review_reports")
+}
+
+/// V15: a public question about a product, answered by its vendor.
+model ProductQuestion {
+  id        String       @id @default(uuid(7))
+  productId String       @map("product_id")
+  userId    String       @map("user_id")
+  body      String
+  status    ReviewStatus @default(PUBLISHED)
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answer  ProductAnswer?
+
+  @@index([productId, createdAt])
+  @@map("product_questions")
+}
+
+model ProductAnswer {
+  id         String   @id @default(uuid(7))
+  questionId String   @unique @map("question_id")
+  vendorId   String   @map("vendor_id")
+  authorId   String   @map("author_id")
+  body       String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  question ProductQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("product_answers")
 }
 
 enum ModelRequestStatus {
