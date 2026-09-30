@@ -42,5 +42,7 @@ export default function LoginScreen() {
     <Field testID="login-password" inputRef={passwordRef} label={t('fields.password')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={() => { void submit(); }} />
     {!!error && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: typography.sizes[14] }}>{error}</Text>}
     <Button block loading={loading} disabled={!email.trim() || !password} onPress={() => { void submit(); }}>{t('auth.signIn')}</Button>
+    <Button block variant="secondary" onPress={() => router.push({ pathname: '/auth/register', params: { returnTo: safeReturnTo(returnTo) } })}>{t('auth.register')}</Button>
+    <Button block variant="ghost" onPress={() => router.push('/auth/forgot-password')}>{t('login.forgot')}</Button>
   </View></Screen>;
 }

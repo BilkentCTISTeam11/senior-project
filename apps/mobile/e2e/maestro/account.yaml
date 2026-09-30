@@ -1,0 +1,88 @@
+# Register a fresh end-user account, inspect profile and settings, change language, sign out.
+# Requires the dev client and Metro running with the API reachable from the simulator.
+# Run with: maestro test -e EMAIL=maestro-<unique>@test.local apps/mobile/e2e/maestro/account.yaml
+appId: com.keyif.app
+env:
+  PASSWORD: password123
+---
+- launchApp:
+    stopApp: true
+    clearState: true
+- extendedWaitUntil:
+    visible: "Keyif"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn: "Enter URL manually"
+      - tapOn: "http://"
+      - inputText: "http://localhost:8081"
+      - tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Continue|.*(Profile|Profil).*"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - tapOn: "Close"
+- extendedWaitUntil:
+    visible: ".*(Profile|Profil).*"
+    timeout: 60000
+- tapOn: ".*(Profile|Profil).*"
+- tapOn: "Create account|Hesap oluştur"
+- tapOn:
+    id: "register-choice-user"
+- tapOn:
+    id: "register-name"
+- inputText: "Maestro Account"
+- tapOn:
+    id: "register-email"
+- inputText: ${EMAIL}
+- tapOn: "Show password|Şifreyi göster"
+- tapOn:
+    id: "register-password"
+- runFlow:
+    when:
+      visible: "Other Options…"
+    commands:
+      - tapOn: "Other Options…"
+- runFlow:
+    when:
+      visible: "Choose My Own Password"
+    commands:
+      - tapOn: "Choose My Own Password"
+- inputText: ${PASSWORD}
+- pressKey: Enter
+- tapOn:
+    id: "register-privacy"
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+- tapOn:
+    id: "register-submit"
+- extendedWaitUntil:
+    visible: "Sign out|Çıkış yap"
+    timeout: 15000
+- tapOn: "Settings|Ayarlar"
+- tapOn: "Language|Dil"
+- tapOn: "Türkçe"
+- assertVisible: "Ayarlar"
+- tapOn: "Geri"
+- scrollUntilVisible:
+    element:
+      text: "Sign out|Çıkış yap"
+    direction: DOWN
+- swipe:
+    from:
+      text: "Settings|Ayarlar"
+    direction: UP
+- tapOn: "Çıkış yap"
+- assertVisible: "Giriş yap"

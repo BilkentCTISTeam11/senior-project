@@ -29,7 +29,19 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ink[50] } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="auth/login" />
+          <Stack.Screen name="auth/register/index" />
+          <Stack.Screen name="auth/register/user" />
+          <Stack.Screen name="auth/register/vendor" />
+          <Stack.Screen name="auth/vendor-submitted" />
+          <Stack.Screen name="auth/forgot-password/index" />
+          <Stack.Screen name="auth/forgot-password/sent" />
           <Stack.Screen name="auth/gate" />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/account" />
+          <Stack.Screen name="settings/password" />
+          <Stack.Screen name="settings/language" />
+          <Stack.Screen name="plans" />
+          <Stack.Screen name="notifications" />
           <Stack.Screen name="search/index" />
           <Stack.Screen name="search/results" />
           <Stack.Screen name="search/filters" options={{ presentation: 'modal' }} />

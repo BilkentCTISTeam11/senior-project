@@ -1,0 +1,43 @@
+import type { Me, Plan } from '@keyif/api-client';
+
+export function validateRegistration(name: string, email: string, password: string, consent: boolean) {
+  return {
+    name: name.trim().length >= 2,
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()),
+    password: password.length >= 8,
+    consent,
+  };
+}
+
+export function profileRows(role: Me['role'] | 'GUEST') {
+  if (role === 'GUEST') return [] as const;
+  return role === 'VENDOR_USER'
+    ? ['settings', 'favorites', 'vendorStatus'] as const
+    : role === 'END_USER'
+      ? ['settings', 'plans', 'favorites'] as const
+      : ['settings', 'favorites'] as const;
+}
+
+export function notificationsFor(me: Me | undefined) {
+  if (!me) return [] as const;
+  const items: { key: 'verify' | 'quota'; destination: '/profile' | '/plans'; used?: number; limit?: number }[] = [];
+  if (!me.emailVerified) items.push({ key: 'verify', destination: '/profile' });
+  if (me.role === 'END_USER' && me.entitlements.rooms.limit !== null &&
+    me.entitlements.rooms.used >= me.entitlements.rooms.limit) {
+    items.push({ key: 'quota', destination: '/plans', used: me.entitlements.rooms.used,
+      limit: me.entitlements.rooms.limit });
+  }
+  return items;
+}
+
+export function planFeatureLines(plan: Plan, t: (key: string, values?: Record<string, unknown>) => string) {
+  const quota = (value: number | null) => value === null ? t('plans.unlimited') : String(value);
+  const counted = (key: string, value: number | null) => t(key, { count: value ?? 0, n: quota(value) });
+  return [
+    { ok: true, text: `${counted('plans.f.rooms', plan.roomQuota)} · ${counted('plans.f.designs', plan.designQuota)}` },
+    { ok: true, text: t('plans.f.configurator') },
+    { ok: plan.captureEnabled, text: t('plans.f.capture') },
+    { ok: plan.aiEnabled, text: t('plans.f.ai') },
+    { ok: true, text: counted('plans.f.placements', plan.placementQuota) },
+  ];
+}

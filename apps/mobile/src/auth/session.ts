@@ -21,6 +21,7 @@ interface SessionState {
   principal: Principal | null;
   bootstrap: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
+  adoptTokens: (pair: TokenPair) => Promise<void>;
   logout: () => Promise<void>;
   getValidAccessToken: () => Promise<string | null>;
   refresh: () => Promise<string | null>;
@@ -68,7 +69,7 @@ function decodePrincipal(token: string): Principal {
   }
 }
 
-async function postAuth<T>(path: string, body: object): Promise<T> {
+export async function postAuth<T>(path: string, body: object): Promise<T> {
   let response: Response;
   try {
     response = await fetch(authUrl(path), {
@@ -109,7 +110,7 @@ function setPair(pair: TokenPair, set: (state: Partial<SessionState>) => void, i
   transientRefreshFailure = false;
   retryStoredSession = false;
   set({ status: 'authenticated', accessToken: pair.accessToken, accessExpiresAt: expiresAt, principal });
-  scheduleRefresh(expiresAt);
+  return expiresAt;
 }
 
 async function clearSession(emitExpired: boolean, set: (state: Partial<SessionState>) => void) {
@@ -137,13 +138,15 @@ async function readLatestToken() {
   return latestRefreshToken;
 }
 
-async function persistPending(set: (state: Partial<SessionState>) => void) {
+async function persistPending(set: (state: Partial<SessionState>) => void, schedule = true) {
   const pending = pendingPair;
   if (!pending) return;
   await tokenStorage.set(pending.pair.refreshToken);
   if (pendingPair === pending) {
     pendingPair = null;
-    setPair(pending.pair, set, pending.issuedAt);
+    const expiresAt = setPair(pending.pair, set, pending.issuedAt);
+    if (schedule) scheduleRefresh(expiresAt);
+    return expiresAt;
   }
 }
 
@@ -180,14 +183,20 @@ export const useSession = create<SessionState>((set, get) => ({
     try {
       if (refreshFlight) await refreshFlight.catch(() => null);
       const pair = await postAuth<TokenPair>('login', { email, password });
-      latestRefreshToken = pair.refreshToken;
-      pendingPair = { pair, issuedAt: Date.now() };
-      await persistPending(set);
+      await get().adoptTokens(pair);
     } finally {
       loggingIn = false;
       const expiry = get().accessExpiresAt;
       if (get().status === 'authenticated' && expiry && !refreshTimer) scheduleRefresh(expiry);
     }
+  },
+  adoptTokens: async (pair) => {
+    if (refreshFlight) await refreshFlight.catch(() => null);
+    cancelRefreshTimer();
+    latestRefreshToken = pair.refreshToken;
+    pendingPair = { pair, issuedAt: Date.now() };
+    const expiresAt = await persistPending(set, false);
+    if (expiresAt !== undefined) scheduleRefresh(expiresAt);
   },
   logout: () => {
     if (!logoutFlight) {

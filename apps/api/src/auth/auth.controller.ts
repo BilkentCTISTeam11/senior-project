@@ -9,6 +9,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { AuthService } from './auth.service';
 import { type AuthUser, type TokenPair } from './auth.types';
 import { LoginDto, RefreshDto, RegisterUserDto, RegisterVendorDto, VerifyEmailDto } from './dto/auth.dto';
+import { ChangePasswordDto, ForgotPasswordDto, ResetPasswordDto } from './dto/auth.dto';
 import { SessionResponse, TokenPairResponse } from './dto/auth.response';
 
 const REFRESH_COOKIE = 'keyif_rt';
@@ -99,6 +100,48 @@ export class AuthController {
   ): Promise<void> {
     await this.auth.logout(dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined));
     res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('forgot-password')
+  @ApiOperation({ summary: 'Send a single-use password reset link if the account exists' })
+  @ApiNoContentResponse()
+  forgotPassword(@Body() dto: ForgotPasswordDto): void {
+    this.auth.forgotPassword(dto.email);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('reset-password')
+  @ApiOperation({ summary: 'Reset password using an e-mailed link and revoke all sessions' })
+  @ApiNoContentResponse()
+  resetPassword(@Body() dto: ResetPasswordDto): Promise<void> {
+    return this.auth.resetPassword(dto.token, dto.password);
+  }
+
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('change-password')
+  @ApiOperation({ summary: 'Change password, revoke all sessions and issue a new pair' })
+  @ApiOkResponse({ type: TokenPairResponse })
+  async changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ChangePasswordDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const tokens = await this.auth.changePassword(
+      user.id,
+      dto.currentPassword,
+      dto.newPassword,
+      req.headers['user-agent'],
+    );
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
   }
 
   @Public()

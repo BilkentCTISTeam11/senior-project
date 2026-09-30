@@ -1,6 +1,9 @@
-import { Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsString, Length } from 'class-validator';
+import { IsIn, ValidateIf } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
@@ -20,6 +23,20 @@ class SwitchPlanDto {
   @IsString()
   @Length(3, 60)
   planCode!: string;
+}
+
+class UpdateMeDto {
+  @ApiPropertyOptional({ minLength: 2, maxLength: 80 })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Length(2, 80)
+  name?: string;
+
+  @ApiPropertyOptional({ enum: ['tr', 'en'] })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(['tr', 'en'])
+  locale?: 'tr' | 'en';
 }
 
 export interface MeResponse {
@@ -51,15 +68,36 @@ export class UsersController {
   @ApiOperation({ summary: 'Current account with plan, quota and consent status' })
   @ApiOkResponse({ type: MeResponseDto })
   async me(@CurrentUser() user: AuthUser): Promise<MeResponse> {
+    return this.getMe(user.id);
+  }
+
+  @Patch('me')
+  @ApiOperation({ summary: 'Update current profile name or locale (FR-ACC-06)' })
+  @ApiOkResponse({ type: MeResponseDto })
+  async updateMe(@CurrentUser() user: AuthUser, @Body() dto: UpdateMeDto): Promise<MeResponse> {
+    if (dto.name === undefined && dto.locale === undefined) {
+      throw new BadRequestException({
+        code: 'VALIDATION_FAILED',
+        message: 'Provide a name or locale.',
+      });
+    }
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { name: dto.name, locale: dto.locale },
+    });
+    return this.getMe(user.id);
+  }
+
+  private async getMe(userId: string): Promise<MeResponse> {
     const [row, entitlements] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({
-        where: { id: user.id },
+        where: { id: userId },
         include: {
           vendorProfile: { select: { id: true, status: true, companyName: true, slug: true } },
           consents: { orderBy: { grantedAt: 'desc' } },
         },
       }),
-      this.entitlements.forUser(user.id),
+      this.entitlements.forUser(userId),
     ]);
     return {
       id: row.id,

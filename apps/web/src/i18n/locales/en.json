@@ -835,14 +835,19 @@
     "sentBody": "We sent a link to {{email}}.",
     "openMail": "Open my e-mail",
     "resend": "Did not arrive? Send again",
-    "notAvailable": "Password reset is not live yet; the team can help by e-mail."
+    "resent": "We sent another link. Check your inbox.",
+    "sentBodyGeneric": "If an account uses that e-mail, a reset link is on its way.",
+    "requestNew": "Request a new link"
   },
   "reset": {
     "title": "Set a new password",
     "password": "New password",
     "repeat": "New password (repeat)",
     "save": "Save password",
-    "mismatch": "Passwords do not match."
+    "mismatch": "Passwords do not match.",
+    "missingToken": "This reset link is incomplete or broken. Request a new one.",
+    "expired": "This link has expired or has already been used.",
+    "success": "Your password was reset and you were signed out on all devices. Sign in with your new password."
   },
   "settings": {
     "title": "Settings",
@@ -853,6 +858,10 @@
     },
     "notifications": "Notifications",
     "changePassword": "Change password",
+    "currentPassword": "Current password",
+    "passwordChanged": "Your password was changed. You were signed out on your other devices.",
+    "passwordIncorrect": "Current password is incorrect.",
+    "passwordUnchanged": "Choose a different password.",
     "deleteAccount": "Delete account",
     "deleteAccountNote": "Write to support to delete your account; your data is removed within 30 days."
   },

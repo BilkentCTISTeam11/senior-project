@@ -31,6 +31,7 @@ import { SearchPage } from './pages/SearchPage';
 import { VendorPage } from './pages/VendorPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PlansPage } from './pages/PlansPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -122,6 +123,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth feature="profile">
             <SettingsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: 'settings/password',
+        element: (
+          <RequireAuth feature="profile">
+            <ChangePasswordPage />
           </RequireAuth>
         ),
       },

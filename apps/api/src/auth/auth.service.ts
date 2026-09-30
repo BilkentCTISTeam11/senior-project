@@ -28,6 +28,8 @@ import {
 import { type LoginDto, type RegisterUserDto, type RegisterVendorDto } from './dto/auth.dto';
 
 const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+const INVALID_LINK = { code: 'TOKEN_INVALID', message: 'This link is invalid or has expired.' };
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -207,6 +209,97 @@ export class AuthService {
     } catch {
       /* already invalid */
     }
+  }
+
+  /** The work is detached so known and unknown addresses get the same immediate response. */
+  forgotPassword(email: string): void {
+    void Promise.resolve()
+      .then(async () => {
+        const user = await this.prisma.user.findUnique({
+          where: { email: email.toLowerCase().trim() },
+        });
+        if (!user || user.deletedAt) return;
+        const now = new Date();
+        const raw = randomBytes(32).toString('base64url');
+        await this.prisma.$transaction([
+          this.prisma.userToken.updateMany({
+            where: { userId: user.id, type: UserTokenType.PASSWORD_RESET, usedAt: null },
+            data: { usedAt: now },
+          }),
+          this.prisma.userToken.create({
+            data: {
+              userId: user.id,
+              type: UserTokenType.PASSWORD_RESET,
+              tokenHash: sha256(raw),
+              expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
+            },
+          }),
+        ]);
+        await this.mail.sendPasswordReset(user.email, user.name, raw);
+      })
+      .catch((err: unknown) => this.log.error({ err }, 'password reset request failed'));
+  }
+
+  async resetPassword(rawToken: string, password: string): Promise<void> {
+    const hash = sha256(rawToken);
+    const passwordHash = await argon2.hash(password);
+    await this.prisma.$transaction(async (tx) => {
+      const row = await tx.userToken.findUnique({
+        where: { tokenHash: hash },
+        include: { user: true },
+      });
+      const now = new Date();
+      if (
+        !row ||
+        row.type !== UserTokenType.PASSWORD_RESET ||
+        row.usedAt ||
+        row.expiresAt <= now ||
+        row.user.deletedAt
+      ) {
+        throw new BadRequestException(INVALID_LINK);
+      }
+      const claimed = await tx.userToken.updateMany({
+        where: { id: row.id, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (claimed.count !== 1) throw new BadRequestException(INVALID_LINK);
+      await tx.user.update({
+        where: { id: row.userId },
+        data: { passwordHash, emailVerified: true },
+      });
+      await tx.refreshToken.deleteMany({ where: { userId: row.userId } });
+      await tx.userToken.updateMany({
+        where: { userId: row.userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
+        data: { usedAt: now },
+      });
+    });
+  }
+
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+    userAgent?: string,
+  ): Promise<TokenPair> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!(await argon2.verify(user.passwordHash, currentPassword))) {
+      throw new BadRequestException({
+        code: 'PASSWORD_INCORRECT',
+        message: 'Current password is incorrect.',
+      });
+    }
+    if (currentPassword === newPassword) {
+      throw new BadRequestException({
+        code: 'PASSWORD_UNCHANGED',
+        message: 'Choose a different password.',
+      });
+    }
+    const passwordHash = await argon2.hash(newPassword);
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
+      this.prisma.refreshToken.deleteMany({ where: { userId } }),
+    ]);
+    return this.issueTokens(await this.principal(userId), userAgent);
   }
 
   // ───────────────────────── e-mail verification ─────────────────────────

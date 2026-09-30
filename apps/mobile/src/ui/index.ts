@@ -1,6 +1,7 @@
 export * from './Button';
 export * from './IconButton';
 export * from './Field';
+export * from './Checkbox';
 export * from './Chip';
 export * from './Card';
 export * from './ListRow';
