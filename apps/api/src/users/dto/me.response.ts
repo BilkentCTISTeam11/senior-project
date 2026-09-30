@@ -25,6 +25,7 @@ export class MeResponseDto implements MeResponse {
   @ApiProperty({ enum: Role }) role!: Role;
   @ApiProperty({ type: Boolean }) emailVerified!: boolean;
   @ApiProperty({ type: Boolean }) onboardingSeen!: boolean;
+  @ApiProperty({ type: Boolean }) onboardingSeenMobile!: boolean;
   @ApiProperty({ type: String }) locale!: string;
   @ApiProperty({ type: String, format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: MeVendorResponse, nullable: true }) vendor!: MeVendorResponse | null;

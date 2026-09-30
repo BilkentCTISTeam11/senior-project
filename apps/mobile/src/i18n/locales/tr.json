@@ -515,5 +515,64 @@
       "meta": "s{{version}} · {{items}} ürün",
       "open": "Editörde aç"
     }
+  },
+  "rooms": {
+    "quota": "{{plan}} planında kullanılan oda: {{used}} / {{limit}}",
+    "newRoom": "Yeni oda",
+    "yourRooms": "Odaların",
+    "savedDesigns": "Kayıtlı tasarımlar",
+    "emptyRooms": "Henüz oda yok",
+    "emptyRoomsBody": "İlk odanı bir şablonla oluştur.",
+    "emptyDesigns": "Henüz kayıtlı tasarım yok.",
+    "loadError": "Odaların yüklenemedi.",
+    "open": "Aç",
+    "openNamed": "{{name}} odasını aç",
+    "actionsFor": "{{name}} için işlemler",
+    "rename": "Yeniden adlandır",
+    "newDesign": "Yeni tasarım",
+    "delete": "Sil",
+    "duplicate": "Çoğalt",
+    "deleteConfirm": "{{name}} silinsin mi?",
+    "name": "Ad",
+    "updated": "{{time}} güncellendi",
+    "designMeta": "s{{version}} · {{time}} güncellendi",
+    "onboardingTitle": "Nasıl başlamak istersin?",
+    "onboardingBody": "İlk odanı oluşturmak için bir yol seç. Daha sonra buraya dönebilirsin.",
+    "buildRoom": "Oda oluştur",
+    "buildRoomBody": "Ölçülerle kat planını çiz.",
+    "useTemplate": "Şablon kullan",
+    "useTemplateBody": "Hazır bir odayla başlayıp editörde aç.",
+    "depthNote": "Derinlik sensörlü cihazlar gerçek bir odayı da tarayabilir.",
+    "skip": "Şimdilik geç",
+    "chooseRoute": "Odanı nasıl oluşturacağını seç.",
+    "nextBuild": "Sonraki sürümde gelecek.",
+    "templates": "Oda şablonları",
+    "templateIntro": "Tasarımına başlamak için bir kat planı seç.",
+    "allTemplates": "Tümü",
+    "selectTemplate": "{{name}} şablonunu seç",
+    "dimensions": "{{width}} × {{depth}} m",
+    "noTemplates": "Şablon bulunamadı",
+    "useThisTemplate": "Bu şablonu kullan",
+    "showIntroduction": "Tanıtımı tekrar göster",
+    "sources": {
+      "TEMPLATE": "Şablon",
+      "CONFIGURATOR_RECT": "Oluşturulan oda",
+      "CONFIGURATOR_POLYGON": "Oluşturulan oda",
+      "CAPTURE": "Tarama"
+    },
+    "categories": {
+      "bedroom": "Yatak odası",
+      "living": "Salon",
+      "studio": "Stüdyo",
+      "dining": "Yemek odası",
+      "home": "Ev ofisi",
+      "other": "Diğer"
+    },
+    "time": {
+      "now": "az önce",
+      "minutes": "{{count}} dk önce",
+      "hours": "{{count}} sa önce",
+      "days": "{{count}} gün önce"
+    }
   }
 }

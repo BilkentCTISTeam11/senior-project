@@ -1,6 +1,6 @@
 # M3-01 — My Rooms, per-client onboarding, capability class, room routes and templates
 
-Status: open
+Status: done (M3-01 commit)
 
 Branch `feature/mobile` (M2 is in PR #8; continue on top of it). SRS: FR-ACC-10 (onboarding on first entry to My
 Rooms, once **per account per client**, persisted flag, skippable, re-openable from profile), FR-CAP-01 (capability

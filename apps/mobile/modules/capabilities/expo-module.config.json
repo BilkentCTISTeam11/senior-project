@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["CapabilitiesModule"] },
+  "android": { "modules": ["com.keyif.capabilities.CapabilitiesModule"] }
+}

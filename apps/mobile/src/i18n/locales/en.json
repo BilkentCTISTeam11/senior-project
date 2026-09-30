@@ -518,5 +518,64 @@
       "meta": "v{{version}} · {{items}} items",
       "open": "Open in editor"
     }
+  },
+  "rooms": {
+    "quota": "Rooms used: {{used}} / {{limit}} on the {{plan}} plan",
+    "newRoom": "New room",
+    "yourRooms": "Your rooms",
+    "savedDesigns": "Saved designs",
+    "emptyRooms": "No rooms yet",
+    "emptyRoomsBody": "Start with a template to create your first room.",
+    "emptyDesigns": "No saved designs yet.",
+    "loadError": "Could not load your rooms.",
+    "open": "Open",
+    "openNamed": "Open {{name}}",
+    "actionsFor": "Actions for {{name}}",
+    "rename": "Rename",
+    "newDesign": "New design",
+    "delete": "Delete",
+    "duplicate": "Duplicate",
+    "deleteConfirm": "Delete {{name}}?",
+    "name": "Name",
+    "updated": "Updated {{time}}",
+    "designMeta": "v{{version}} · Updated {{time}}",
+    "onboardingTitle": "How do you want to start?",
+    "onboardingBody": "Choose a way to create your first room. You can always return here later.",
+    "buildRoom": "Build a room",
+    "buildRoomBody": "Draw your floor plan from measurements.",
+    "useTemplate": "Use a template",
+    "useTemplateBody": "Start with a ready-made room and open it in the editor.",
+    "depthNote": "Devices with a depth sensor can also scan a real room.",
+    "skip": "Skip for now",
+    "chooseRoute": "Choose how to start your room.",
+    "nextBuild": "Coming in the next build.",
+    "templates": "Room templates",
+    "templateIntro": "Choose a floor plan to start your design.",
+    "allTemplates": "All",
+    "selectTemplate": "Select {{name}}",
+    "dimensions": "{{width}} × {{depth}} m",
+    "noTemplates": "No templates available",
+    "useThisTemplate": "Use this template",
+    "showIntroduction": "Show introduction again",
+    "sources": {
+      "TEMPLATE": "Template",
+      "CONFIGURATOR_RECT": "Built room",
+      "CONFIGURATOR_POLYGON": "Built room",
+      "CAPTURE": "Scan"
+    },
+    "categories": {
+      "bedroom": "Bedroom",
+      "living": "Living room",
+      "studio": "Studio",
+      "dining": "Dining room",
+      "home": "Home office",
+      "other": "Other"
+    },
+    "time": {
+      "now": "just now",
+      "minutes": "{{count}} min ago",
+      "hours": "{{count}} hr ago",
+      "days": "{{count}} d ago"
+    }
   }
 }
