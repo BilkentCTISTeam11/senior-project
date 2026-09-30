@@ -688,7 +688,6 @@
       "turnRight": "Turn right",
       "run": "Run"
     },
-
     "openings": "Doors & windows",
     "noOpenings": "This room has no doors or windows.",
     "shape": "Shape",
@@ -872,5 +871,57 @@
     "verify": "Your e-mail address is not verified yet",
     "plan": "Your plan: {{name}}",
     "now": "now"
+  },
+  "vendorPortal": {
+    "account": "Vendor",
+    "loadError": "Vendor details could not be loaded.",
+    "nav": {
+      "label": "Vendor portal navigation",
+      "overview": "Overview",
+      "products": "Products",
+      "inbox": "Inbox"
+    },
+    "module": {
+      "label": "Vendor modules",
+      "inquiries": "Inquiries",
+      "stock": "Stock",
+      "reviews": "Reviews",
+      "analytics": "Analytics",
+      "campaigns": "Campaigns",
+      "store": "Store",
+      "settings": "Settings"
+    },
+    "banner": {
+      "APPROVED": "Your account is approved — you can publish your products.",
+      "PENDING": "Your application is under review — you can prepare draft products meanwhile.",
+      "REJECTED": "Your application was rejected — the portal is read-only.",
+      "SUSPENDED": "Your account is suspended — listings are hidden and the portal is read-only."
+    },
+    "blocked": {
+      "PENDING": "This section opens once your account is approved.",
+      "APPROVED": "You do not have access to this section.",
+      "REJECTED": "This section is closed because your application was rejected.",
+      "SUSPENDED": "This section is closed because your account is suspended.",
+      "hint": "Follow the decision status from the Overview screen.",
+      "back": "Back to Overview"
+    },
+    "home": {
+      "subtitle": "Vendor portal",
+      "activeListings": "Active listings",
+      "newInquiries": "New inquiries",
+      "plan": "Plan",
+      "noLocations": "No store location added yet.",
+      "locationActive": "Active on map",
+      "locationMissing": "Location missing"
+    },
+    "nextSteps": {
+      "title": "Next steps",
+      "PENDING": "Check your details, send any missing documents to support and follow the decision status here.",
+      "REJECTED": "Review the decision reason, correct your details and contact support.",
+      "SUSPENDED": "Review the decision reason and contact support to request a re-evaluation.",
+      "APPROVED": "",
+      "checkProfile": "Check profile",
+      "getSupport": "Get support"
+    }
   }
 }

@@ -33,7 +33,7 @@ class UpdateStoreLocationDto extends PartialType(StoreLocationInputDto) {}
 @ApiTags('vendor')
 @ApiBearerAuth()
 @Roles(Role.VENDOR_USER)
-@VendorScoped({ approvedOnly: false })
+@VendorScoped({ access: 'draft' })
 @Controller('vendor/locations')
 export class VendorLocationsController {
   constructor(
@@ -48,6 +48,7 @@ export class VendorLocationsController {
     return this.prisma.storeLocation.findMany({ where: { vendorId }, orderBy: { createdAt: 'asc' } });
   }
 
+  @VendorScoped({ access: 'draft', ownerOnly: true })
   @Post()
   @ApiOperation({ summary: 'Add a store location (geocoded server-side when coordinates are omitted)' })
   async create(@VendorId() vendorId: string, @Body() dto: StoreLocationInputDto) {
@@ -74,6 +75,7 @@ export class VendorLocationsController {
     });
   }
 
+  @VendorScoped({ access: 'draft', ownerOnly: true })
   @Patch(':id')
   @ApiOperation({ summary: 'Update a store location' })
   async update(
@@ -107,6 +109,7 @@ export class VendorLocationsController {
     return this.prisma.storeLocation.update({ where: { id: owned.id }, data: { ...dto, ...coords } });
   }
 
+  @VendorScoped({ access: 'draft', ownerOnly: true })
   @Delete(':id')
   @HttpCode(204)
   @ApiOperation({ summary: 'Remove a store location (a vendor keeps at least one)' })

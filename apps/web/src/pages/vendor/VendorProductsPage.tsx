@@ -21,6 +21,7 @@ import { Card } from '../../components/ui/Card';
 import { Chip } from '../../components/ui/Chip';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { cn } from '../../lib/cn';
+import { useVendorAccess } from '../../vendor/access';
 import {
   type AssetStatus,
   type ProductStatus,
@@ -57,6 +58,7 @@ export function VendorProductsPage() {
     page,
     pageSize: 30,
   });
+  const { canWrite, canPublish } = useVendorAccess();
   const activate = useActivateProduct();
   const deactivate = useDeactivateProduct();
   const remove = useDeleteProduct();
@@ -89,14 +91,16 @@ export function VendorProductsPage() {
       <PageHeader
         title={t('vendorProducts.list.title')}
         actions={
-          <Link
-            to="/vendor/products/new"
-            aria-label={t('vendorProducts.list.new')}
-            className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-[13px] font-semibold text-white hover:bg-emerald-600"
-          >
-            <Plus className="size-4" aria-hidden />
-            <span className="hidden sm:inline">{t('vendorProducts.list.new')}</span>
-          </Link>
+          canWrite && (
+            <Link
+              to="/vendor/products/new"
+              aria-label={t('vendorProducts.list.new')}
+              className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-[13px] font-semibold text-white hover:bg-emerald-600"
+            >
+              <Plus className="size-4" aria-hidden />
+              <span className="hidden sm:inline">{t('vendorProducts.list.new')}</span>
+            </Link>
+          )
         }
       />
 
@@ -165,6 +169,8 @@ export function VendorProductsPage() {
                 key={product.id}
                 product={product}
                 busy={activate.isPending || deactivate.isPending || remove.isPending}
+                canWrite={canWrite}
+                canPublish={canPublish}
                 onStatus={() => void runStatusAction(product)}
                 onDelete={() => setDeleteTarget(product)}
               />
@@ -237,11 +243,15 @@ export function VendorProductsPage() {
 function ProductRow({
   product,
   busy,
+  canWrite,
+  canPublish,
   onStatus,
   onDelete,
 }: {
   product: VendorProductListItem;
   busy: boolean;
+  canWrite: boolean;
+  canPublish: boolean;
   onStatus: () => void;
   onDelete: () => void;
 }) {
@@ -333,7 +343,7 @@ function ProductRow({
         </Link>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || (product.status === 'ACTIVE' ? !canWrite : !canPublish)}
           onClick={onStatus}
           aria-label={
             product.status === 'ACTIVE'
@@ -350,7 +360,7 @@ function ProductRow({
         </button>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || !canWrite}
           onClick={onDelete}
           aria-label={t('vendorProducts.actions.delete')}
           className="flex size-9 items-center justify-center rounded-lg text-danger-600 hover:bg-danger-600/10 disabled:opacity-40"

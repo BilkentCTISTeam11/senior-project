@@ -15,6 +15,7 @@ import {
   Prisma,
   Role,
   UserTokenType,
+  VendorMemberRole,
   VendorStatus,
 } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
@@ -135,8 +136,12 @@ export class AuthService {
           },
         },
       },
+      include: { vendorProfile: { select: { id: true } } },
     });
 
+    await this.prisma.vendorMember.create({
+      data: { vendorId: user.vendorProfile!.id, userId: user.id, role: VendorMemberRole.OWNER },
+    });
     await this.issueEmailVerification(user.id, user.email, user.name);
     void this.mail.sendVendorApplicationReceived(email, dto.companyName);
     void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
@@ -327,14 +332,16 @@ export class AuthService {
   async principal(userId: string): Promise<AuthUser> {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      include: { vendorProfile: { select: { id: true, status: true } } },
+      include: { vendorMembership: { select: { role: true, vendor: { select: { id: true, status: true } } } } },
     });
+    const membership = user.vendorMembership;
     return {
       id: user.id,
       email: user.email,
       role: user.role,
-      vendorId: user.vendorProfile?.id,
-      vendorStatus: user.vendorProfile?.status,
+      vendorId: membership?.vendor.id,
+      vendorStatus: membership?.vendor.status,
+      vendorRole: membership?.role,
     };
   }
 
@@ -346,6 +353,7 @@ export class AuthService {
       role: user.role,
       vendorId: user.vendorId,
       vendorStatus: user.vendorStatus,
+      vendorRole: user.vendorRole,
       typ: 'access',
     };
     const accessToken = await this.jwt.signAsync(accessPayload, {

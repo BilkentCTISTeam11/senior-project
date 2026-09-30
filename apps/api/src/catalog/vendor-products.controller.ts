@@ -55,7 +55,7 @@ function slugify(input: string): string {
 @ApiTags('vendor')
 @ApiBearerAuth()
 @Roles(Role.VENDOR_USER)
-@VendorScoped({ approvedOnly: true })
+@VendorScoped({ access: 'draft' })
 @Controller('vendor/products')
 export class VendorProductsController {
   constructor(
@@ -167,6 +167,7 @@ export class VendorProductsController {
     return this.serialize(updated);
   }
 
+  @VendorScoped({ access: 'approved' })
   @Post(':id/activate')
   @ApiOperation({ summary: 'Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image' })
   async activate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {

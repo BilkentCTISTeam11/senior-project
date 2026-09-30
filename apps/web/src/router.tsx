@@ -42,6 +42,7 @@ import { RoomTemplatesPage } from './pages/RoomTemplatesPage';
 import { VendorHomePage } from './pages/vendor/VendorHomePage';
 import { VendorProductEditPage } from './pages/vendor/VendorProductEditPage';
 import { VendorProductsPage } from './pages/vendor/VendorProductsPage';
+import { VendorRoute } from './vendor/components/VendorRoute';
 
 /**
  * One web deployable, three experiences separated by route and role (CON-17):
@@ -186,7 +187,11 @@ export const router = createBrowserRouter([
       { path: 'products/:id', Component: VendorProductEditPage },
       {
         path: 'inbox',
-        Component: VendorInboxPage,
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorInboxPage />
+          </VendorRoute>
+        ),
         children: [{ path: ':id', element: <ThreadPage scope="vendor" /> }],
       },
     ],

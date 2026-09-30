@@ -49,6 +49,7 @@ model User {
   interactions  InteractionEvent[]
   favorites     Favorite[]
   vendorDecisions VendorProfile[] @relation("VendorDecidedBy")
+  vendorMembership VendorMember?
 
   @@map("users")
 }
@@ -206,9 +207,30 @@ model VendorProfile {
   locations StoreLocation[]
   products  Product[]
   inquiries InquiryThread[]
+  members   VendorMember[]
 
   @@index([status])
   @@map("vendor_profiles")
+}
+
+/// FR-VND team access: one membership per user. The application owner is OWNER; invited staff are MEMBER.
+enum VendorMemberRole {
+  OWNER
+  MEMBER
+}
+
+model VendorMember {
+  id        String           @id @default(uuid(7))
+  vendorId  String           @map("vendor_id")
+  userId    String           @unique @map("user_id")
+  role      VendorMemberRole @default(MEMBER)
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("vendor_members")
 }
 
 model StoreLocation {

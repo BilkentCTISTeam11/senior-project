@@ -93,7 +93,9 @@ export class UsersController {
       this.prisma.user.findUniqueOrThrow({
         where: { id: userId },
         include: {
-          vendorProfile: { select: { id: true, status: true, companyName: true, slug: true } },
+          vendorMembership: {
+            select: { vendor: { select: { id: true, status: true, companyName: true, slug: true } } },
+          },
           consents: { orderBy: { grantedAt: 'desc' } },
         },
       }),
@@ -108,7 +110,7 @@ export class UsersController {
       onboardingSeen: row.onboardingSeen,
       locale: row.locale,
       createdAt: row.createdAt.toISOString(),
-      vendor: row.vendorProfile,
+      vendor: row.vendorMembership?.vendor ?? null,
       entitlements,
       consents: row.consents.map((c) => ({
         type: c.type,

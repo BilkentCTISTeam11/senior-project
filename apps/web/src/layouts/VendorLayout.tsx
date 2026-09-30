@@ -1,59 +1,116 @@
-import { User } from 'lucide-react';
+import { NavLink, Outlet, useMatch } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { NavLink, Outlet } from 'react-router';
+import { Button } from '../components/ui/Button';
+import { NoticeBanner } from '../components/ui/NoticeBanner';
+import { usePrincipal } from '../auth/auth.store';
+import { useMe } from '../auth/auth.api';
 import { cn } from '../lib/cn';
+import { VendorAccessProvider } from '../vendor/access';
+import { moduleNav, primaryNav, type PortalNavItem } from '../vendor/nav';
+import { useVendorMe } from '../vendor/vendor.api';
 
-const nav = [
-  { to: '/vendor', key: 'vendorProducts.nav.dashboard', end: true },
-  { to: '/vendor/products', key: 'vendorProducts.nav.products', end: false },
-  { to: '/vendor/inbox', key: 'vendor.inbox', end: false },
-];
+const pill = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    'rounded-full px-3 py-[7px] text-xs font-semibold transition-colors',
+    isActive ? 'bg-emerald-100 text-emerald-500' : 'bg-white text-ink-700 hover:bg-ink-100',
+  );
 
-/** Vendor portal shell (web-only per FR-VND-14): the Figma header with portal navigation instead of search. */
-export function VendorLayout() {
+function initialsOf(name?: string, fallback = 'V'): string {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return fallback;
+  return (parts[0]![0]! + (parts.length > 1 ? parts[parts.length - 1]![0]! : '')).toLocaleUpperCase(
+    'tr',
+  );
+}
+
+function ModuleNav({ items }: { items: PortalNavItem[] }) {
   const { t } = useTranslation();
   return (
-    <div className="flex min-h-full flex-col">
-      <header className="sticky top-0 z-20 border-b border-ink-200 bg-ink-50/95 backdrop-blur">
-        <div className="mx-auto flex min-h-14 w-full max-w-[1920px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 md:h-[72px] md:gap-8 md:px-8 md:py-0">
-          <NavLink to="/" className="text-xl font-bold tracking-tight text-emerald-500 md:text-2xl">
-            {t('app.name')}
+    <nav
+      aria-label={t('vendorPortal.module.label')}
+      className="mx-auto flex w-full max-w-[1920px] gap-1 overflow-x-auto px-4 py-2 md:px-16 [scrollbar-width:none]"
+    >
+      {items.map((item) => (
+        <NavLink key={item.to} to={item.to} end={item.end} className={pill}>
+          {t(item.key)}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * Vendor portal shell (web-only per FR-VND-14): the Figma "Header — Vendor · Fixed" with portal navigation,
+ * the module tab bar, and the account-status gate (V02). Children read the account through useVendorAccess().
+ */
+export function VendorLayout() {
+  const { t } = useTranslation();
+  const principal = usePrincipal();
+  const me = useMe();
+  const vendor = useVendorMe();
+  const onHome = useMatch({ path: '/vendor', end: true }) !== null;
+  const modules = moduleNav.filter((item) => item.ready);
+
+  return (
+    <div className="flex min-h-full flex-col bg-ink-50">
+      <header className="sticky top-0 z-20 border-b border-ink-200 bg-white">
+        <div className="mx-auto flex min-h-[72px] w-full max-w-[1920px] flex-wrap items-center gap-x-7 gap-y-2 px-4 py-3 md:px-8">
+          <NavLink to="/" className="text-2xl font-bold tracking-tight text-ink-900">
+            {t('app.name').toLowerCase()}
           </NavLink>
-          <span className="rounded-full bg-copper-100 px-2 py-0.5 text-xs font-medium text-copper-600">
-            {t('nav.vendorPortal')}
-          </span>
+          <div className="hidden flex-1 md:block" />
           <nav
-            className="flex items-center gap-1 md:ml-2"
-            aria-label={t('vendorProducts.nav.label')}
+            className="flex items-center gap-2 max-md:order-last max-md:w-full"
+            aria-label={t('vendorPortal.nav.label')}
           >
-            {nav.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  cn(
-                    'rounded-full px-3 py-1.5 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-100',
-                    isActive && 'bg-emerald-100 text-emerald-600',
-                  )
-                }
-              >
-                {t(item.key)}
-              </NavLink>
-            ))}
+            {primaryNav
+              .filter((item) => item.ready)
+              .map((item) => (
+                <NavLink key={item.to} to={item.to} end={item.end} className={pill}>
+                  {t(item.key)}
+                </NavLink>
+              ))}
           </nav>
-          <NavLink
-            to="/profile"
-            aria-label={t('nav.profile')}
-            title={t('nav.profile')}
-            className="ml-auto flex size-10 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950 hover:bg-ink-100"
-          >
-            <User className="size-[18px]" aria-hidden />
-          </NavLink>
+          <div className="ml-auto flex items-center gap-2 md:ml-0">
+            <span className="rounded-full bg-ink-950 px-3 py-[7px] text-xs font-semibold text-white">
+              {t('vendorPortal.account')}
+            </span>
+            <NavLink
+              to="/profile"
+              aria-label={t('nav.profile')}
+              title={t('nav.profile')}
+              className="flex size-9 items-center justify-center rounded-full bg-emerald-500 text-[13px] font-bold text-white hover:bg-emerald-600"
+            >
+              {initialsOf(me.data?.name, principal?.email.slice(0, 1).toUpperCase())}
+            </NavLink>
+          </div>
         </div>
+        {modules.length > 0 && <ModuleNav items={modules} />}
       </header>
-      <main className="mx-auto w-full max-w-[1920px] flex-1 px-4 py-6 md:px-16">
-        <Outlet />
+
+      <main className="mx-auto w-full max-w-[1920px] flex-1 px-4 pb-16 pt-6 md:px-16">
+        {vendor.isPending ? (
+          <p className="text-ink-500" role="status">
+            {t('common.loading')}
+          </p>
+        ) : vendor.isError || !vendor.data ? (
+          <div className="space-y-3" role="alert">
+            <NoticeBanner tone="danger">{t('vendorPortal.loadError')}</NoticeBanner>
+            <Button variant="secondary" size="sm" onClick={() => void vendor.refetch()}>
+              {t('common.retry')}
+            </Button>
+          </div>
+        ) : (
+          <VendorAccessProvider vendor={vendor.data}>
+            {!onHome &&
+              (vendor.data.status === 'REJECTED' || vendor.data.status === 'SUSPENDED') && (
+                <NoticeBanner tone="danger" className="mb-6">
+                  {t(`vendorPortal.banner.${vendor.data.status}`)}
+                </NoticeBanner>
+              )}
+            <Outlet />
+          </VendorAccessProvider>
+        )}
       </main>
     </div>
   );

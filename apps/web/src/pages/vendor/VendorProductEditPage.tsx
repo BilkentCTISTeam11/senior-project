@@ -22,6 +22,7 @@ import { ChipsInput } from '../../components/ui/ChipsInput';
 import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { cn } from '../../lib/cn';
+import { useVendorAccess } from '../../vendor/access';
 import {
   type AnchorType,
   type FixtureType,
@@ -167,6 +168,7 @@ export function VendorProductEditPage() {
   const product = useVendorProduct(id);
   const create = useCreateProduct();
   const update = useUpdateProduct();
+  const { canWrite, canPublish } = useVendorAccess();
   const activate = useActivateProduct();
   const upload = useUploadProductImage();
   const reorder = useReorderImages();
@@ -476,7 +478,11 @@ export function VendorProductEditPage() {
         back="/vendor/products"
       />
 
-      <form className="space-y-6" onSubmit={(event) => event.preventDefault()}>
+      <form
+        className={cn('space-y-6', !canWrite && 'opacity-60')}
+        inert={!canWrite}
+        onSubmit={(event) => event.preventDefault()}
+      >
         {(Boolean(serverError) || errors.form) && (
           <Alert tone="danger">
             <p>
@@ -945,6 +951,8 @@ export function VendorProductEditPage() {
           <Button
             type="button"
             loading={busy && activate.isPending}
+            disabled={!canPublish}
+            title={canPublish ? undefined : t('vendorPortal.blocked.PENDING')}
             onClick={() => void save(true)}
           >
             {t('vendorProducts.form.publish')}

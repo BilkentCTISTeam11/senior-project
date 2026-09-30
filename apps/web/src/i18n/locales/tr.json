@@ -688,7 +688,6 @@
       "turnRight": "Sağa dön",
       "run": "Koş"
     },
-
     "openings": "Kapı & pencere",
     "noOpenings": "Bu odada kapı veya pencere tanımlı değil.",
     "shape": "Şekil",
@@ -872,5 +871,57 @@
     "verify": "E-posta adresin henüz doğrulanmadı",
     "plan": "Planın: {{name}}",
     "now": "şimdi"
+  },
+  "vendorPortal": {
+    "account": "Satıcı",
+    "loadError": "Satıcı bilgileri yüklenemedi.",
+    "nav": {
+      "label": "Satıcı paneli gezinmesi",
+      "overview": "Genel Bakış",
+      "products": "Ürünler",
+      "inbox": "Gelen Kutusu"
+    },
+    "module": {
+      "label": "Satıcı modülleri",
+      "inquiries": "Talepler",
+      "stock": "Stok",
+      "reviews": "Yorumlar",
+      "analytics": "Analitik",
+      "campaigns": "Kampanyalar",
+      "store": "Mağaza",
+      "settings": "Ayarlar"
+    },
+    "banner": {
+      "APPROVED": "Hesabınız onaylandı — ürünlerinizi yayınlayabilirsiniz.",
+      "PENDING": "Başvurunuz inceleniyor — bu sırada taslak ürün oluşturabilirsiniz.",
+      "REJECTED": "Başvurunuz reddedildi — portal salt okunur.",
+      "SUSPENDED": "Hesabınız askıya alındı — ilanlar gizlendi, portal salt okunur."
+    },
+    "blocked": {
+      "PENDING": "Bu bölüm hesabınız onaylandıktan sonra açılır.",
+      "APPROVED": "Bu bölüme erişiminiz yok.",
+      "REJECTED": "Hesabınız reddedildiği için bu bölüm kapalı.",
+      "SUSPENDED": "Hesabınız askıya alındığı için bu bölüm kapalı.",
+      "hint": "Karar durumunu Genel Bakış ekranından takip edebilirsiniz.",
+      "back": "Genel Bakış’a dön"
+    },
+    "home": {
+      "subtitle": "Satıcı paneli",
+      "activeListings": "Aktif ilanlar",
+      "newInquiries": "Yeni talepler",
+      "plan": "Plan",
+      "noLocations": "Henüz mağaza konumu eklenmemiş.",
+      "locationActive": "Haritada aktif",
+      "locationMissing": "Konum eksik"
+    },
+    "nextSteps": {
+      "title": "Sonraki adımlar",
+      "PENDING": "Bilgilerinizi kontrol edin, eksik belgeleri destek ekibine iletin ve karar durumunu bu ekrandan takip edin.",
+      "REJECTED": "Karar gerekçesini inceleyin, bilgilerinizi düzeltin ve destek ekibiyle iletişime geçin.",
+      "SUSPENDED": "Karar gerekçesini inceleyin ve yeniden değerlendirme için destek ekibiyle iletişime geçin.",
+      "APPROVED": "",
+      "checkProfile": "Profili kontrol et",
+      "getSupport": "Destek al"
+    }
   }
 }
