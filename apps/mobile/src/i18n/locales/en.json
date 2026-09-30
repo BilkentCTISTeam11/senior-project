@@ -640,5 +640,14 @@
       "OUTWARD_LEFT": "Outward, left hinge",
       "OUTWARD_RIGHT": "Outward, right hinge"
     }
+  },
+  "productPreview": {
+    "loading": "Loading 3D model…",
+    "error": "The 3D preview could not be loaded.",
+    "dimensions": "Width × depth × height in centimetres",
+    "photos": "Photos",
+    "mode": "3D",
+    "open": "View in 3D",
+    "frameTitle": "3D product preview"
   }
 }

@@ -880,5 +880,10 @@
     "verify": "E-posta adresin henüz doğrulanmadı",
     "plan": "Planın: {{name}}",
     "now": "şimdi"
+  },
+  "productPreview": {
+    "loading": "3D model yükleniyor…",
+    "error": "3D önizleme yüklenemedi.",
+    "dimensions": "Genişlik × derinlik × yükseklik, santimetre"
   }
 }

@@ -637,5 +637,14 @@
       "OUTWARD_LEFT": "Dışa, sol menteşe",
       "OUTWARD_RIGHT": "Dışa, sağ menteşe"
     }
+  },
+  "productPreview": {
+    "loading": "3D model yükleniyor…",
+    "error": "3D önizleme yüklenemedi.",
+    "dimensions": "Genişlik × derinlik × yükseklik, santimetre",
+    "photos": "Fotoğraflar",
+    "mode": "3D",
+    "open": "3D görüntüle",
+    "frameTitle": "3D ürün önizlemesi"
   }
 }

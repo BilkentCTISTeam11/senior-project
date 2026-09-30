@@ -1,6 +1,6 @@
 # M4-02 — 3D product preview: an isolated web viewer page and a "3D" mode in the mobile media viewer
 
-Status: open
+Status: done (M4-02 commit)
 
 Branch `feature/mobile-m4`, after M4-01. SRS: FR-CAT-13 (media viewer modes; modes that are not implemented are
 absent), FR-DSN-14 (a bounding-box proxy at the correct size while an asset loads; never a blank or zero-scale
