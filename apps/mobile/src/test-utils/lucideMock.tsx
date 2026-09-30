@@ -14,3 +14,7 @@ export const Search = Icon;
 export const LockKeyhole = Icon;
 export const ImageIcon = Icon;
 export const Box = Icon;
+
+export const PencilRuler = Icon;
+export const LayoutTemplate = Icon;
+export const Share2 = Icon;

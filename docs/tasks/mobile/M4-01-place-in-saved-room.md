@@ -1,6 +1,6 @@
 # M4-01 — "Place in a saved room": product → room/design picker → editor with the product placed (web + mobile)
 
-Status: open
+Status: done (M4-01 commit)
 
 Branch `feature/mobile-m4` (branched from `feature/mobile-m3`, which is in PR #9). SRS: FR-DSN-24 (send a product into
 the editor from the product detail view, opening the user's saved room or prompting for one where none exists;

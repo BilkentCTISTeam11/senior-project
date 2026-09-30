@@ -1,13 +1,13 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiError } from '@keyif/api-client';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import RoomConfigurator from '../app/rooms/configurator';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import { createConfiguredRoom, createDesign } from '../rooms/rooms.api';
 
-jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn() }, useNavigation: () => ({ dispatch: jest.fn() }) }));
+jest.mock('expo-router', () => ({ router: { replace: jest.fn(), back: jest.fn() }, useLocalSearchParams: jest.fn(() => ({})), useNavigation: () => ({ dispatch: jest.fn() }) }));
 jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: jest.fn() }));
 jest.mock('../api/client', () => ({ useMe: () => ({ data: { entitlements: { rooms: { used: 0, limit: 2 } } } }) }));
 jest.mock('../rooms/rooms.api', () => ({ createConfiguredRoom: jest.fn(), createDesign: jest.fn() }));
@@ -117,4 +117,12 @@ test('server polygon issues highlight walls until geometry changes', async () =>
   expect(screen.getByTestId('configurator-save').props.accessibilityState.disabled).toBe(true);
   await fireEvent.press(screen.getByText('Clear'));
   expect(canvasProps().invalidEdges).toEqual([]);
+});
+
+test('forwards placement intent after creating a configured room', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ place: '0192f0a1-7c3e-7000-8000-000000000000' });
+  const screen = await renderScreen();
+  await fireEvent.press(screen.getByTestId('configurator-save'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?place=0192f0a1-7c3e-7000-8000-000000000000'));
+  (useLocalSearchParams as jest.Mock).mockReturnValue({});
 });

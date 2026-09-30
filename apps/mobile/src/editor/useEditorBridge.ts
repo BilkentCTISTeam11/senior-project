@@ -95,7 +95,7 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: { s
         break;
       }
       case 'nav':
-        requestLeave(mapWebPathToRoute(message.path));
+        requestLeave(mapWebPathToRoute(message.path, message.state));
         break;
       case 'editor/state':
         editorState.current = { dirty: message.dirty, saving: message.saving, version: message.version };

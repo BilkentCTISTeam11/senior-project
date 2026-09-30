@@ -62,7 +62,10 @@ export default function ProductScreen() {
             <Text style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('app.notASeller')}</Text>
           </View>
         </ScrollView>
-        {!!p.externalUrl && <View style={{ padding: spacing.gutter, borderTopWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}><Button testID="visit-vendor-store" block onPress={() => { void WebBrowser.openBrowserAsync(p.externalUrl!); }}>{t('mobile.visitVendorStore')}</Button></View>}
+        {(p.asset?.glbUrl || p.externalUrl) && <View style={{ padding: spacing.gutter, gap: spacing[2], borderTopWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}>
+          {!!p.asset?.glbUrl && <Button testID="place-in-saved-room" block onPress={() => { if (requireAuth('rooms', `/product/${p.slug}`)) router.push({ pathname: '/product/[slug]/place', params: { slug: p.slug } }); }}>{t('placement.savedRoom')}</Button>}
+          {!!p.externalUrl && <Button testID="visit-vendor-store" variant={p.asset?.glbUrl ? 'secondary' : 'primary'} block onPress={() => { void WebBrowser.openBrowserAsync(p.externalUrl!); }}>{t('mobile.visitVendorStore')}</Button>}
+        </View>}
       </>}
   </Screen>;
 }

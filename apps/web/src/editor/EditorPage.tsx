@@ -15,6 +15,7 @@ import { WalkthroughExit } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
+import { usePlaceProduct } from './usePlaceProduct';
 import { issueText } from './issues';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
@@ -40,6 +41,7 @@ export function EditorPage() {
   const save = useSaveDesign(designId);
   const store = useEditorStore();
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null);
+  const { notice: placeNotice } = usePlaceProduct(designId, loaded);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -228,6 +230,7 @@ export function EditorPage() {
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
+        {placeNotice && <Alert tone="warning" className="pointer-events-auto w-full">{placeNotice}</Alert>}
         {saveError && (
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
