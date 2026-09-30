@@ -873,6 +873,7 @@
     "now": "şimdi"
   },
   "vendorPortal": {
+    "readOnlyReply": "Hesabınız salt okunur — yanıt yazamazsınız.",
     "account": "Satıcı",
     "loadError": "Satıcı bilgileri yüklenemedi.",
     "nav": {

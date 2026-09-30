@@ -873,6 +873,7 @@
     "now": "now"
   },
   "vendorPortal": {
+    "readOnlyReply": "Your account is read-only — you cannot reply.",
     "account": "Vendor",
     "loadError": "Vendor details could not be loaded.",
     "nav": {

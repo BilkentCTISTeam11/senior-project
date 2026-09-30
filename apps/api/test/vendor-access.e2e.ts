@@ -142,6 +142,30 @@ describe('vendor account status and membership role', () => {
     await t.http().post('/api/v1/vendor/locations').set(bearer(ownerToken)).send({ name: 'Yeni', address: 'Adres 1', city: 'İstanbul' }).expect(201);
   });
 
+  it('the inbox follows the live account: a suspended vendor cannot reply, a removed member loses the thread', async () => {
+    const v = await newVendor();
+    await t.http().post(`/api/v1/admin/vendors/${v.id}/approve`).set(bearer(admin)).send({}).expect(201);
+    const token = await loginAs(t, v.email, v.password);
+    const customer = await registerUser(t);
+    memberUserEmails.push(customer.email);
+    const customerRow = await t.prisma.user.findUniqueOrThrow({ where: { email: customer.email } });
+    const thread = await t.prisma.inquiryThread.create({ data: { userId: customerRow.id, vendorId: v.id } });
+    await t.prisma.message.create({ data: { threadId: thread.id, senderId: customerRow.id, body: 'Merhaba' } });
+
+    const unread = await t.http().get('/api/v1/inquiries/unread-count').set(bearer(token)).expect(200);
+    expect(unread.body.unread).toBe(1);
+    await t.http().post(`/api/v1/inquiries/${thread.id}/messages`).set(bearer(token)).send({ body: 'Merhaba, yardımcı olabilir miyim?' }).expect(201);
+
+    await t.http().post(`/api/v1/admin/vendors/${v.id}/suspend`).set(bearer(admin)).send({ reason: 'Politika' }).expect(201);
+    const blocked = await t.http().post(`/api/v1/inquiries/${thread.id}/messages`).set(bearer(token)).send({ body: 'Yazmaya devam' }).expect(403);
+    expect(blocked.body.code).toBe('VENDOR_READ_ONLY');
+    await t.http().get(`/api/v1/inquiries/${thread.id}`).set(bearer(token)).expect(200);
+
+    // Removing the membership takes the thread away immediately, even with a still-valid token.
+    await t.prisma.vendorMember.deleteMany({ where: { vendorId: v.id } });
+    await t.http().get(`/api/v1/inquiries/${thread.id}`).set(bearer(token)).expect(404);
+  });
+
   it('an end user or a vendor without membership is refused on vendor routes', async () => {
     const u = await registerUser(t);
     memberUserEmails.push(u.email);

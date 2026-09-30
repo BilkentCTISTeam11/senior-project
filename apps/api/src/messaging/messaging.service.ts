@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { summarizeCost } from '@keyif/scene-engine';
 import { type AuthUser } from '../auth/auth.types';
-import { InquiryStatus, InteractionType, type Prisma, Role } from '../generated/prisma/client';
+import { InquiryStatus, InteractionType, type Prisma, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
@@ -98,7 +98,7 @@ export class MessagingService {
   /** Access rule: the end user who opened it, or a vendor user of the vendor it addresses. */
   async threadDetail(user: AuthUser, threadId: string): Promise<{ thread: ThreadSummary; messages: MessageView[] }> {
     const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId }, include: this.summaryInclude() });
-    if (!thread || !this.canAccess(user, thread)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    if (!thread || !(await this.canAccess(user, thread))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
     const messages = await this.prisma.message.findMany({
       where: { threadId },
       orderBy: { sentAt: 'asc' },
@@ -121,9 +121,13 @@ export class MessagingService {
 
   async reply(user: AuthUser, threadId: string, input: { body: string; designId?: string }): Promise<MessageView> {
     const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId }, include: { vendor: { include: { user: { select: { email: true } } } }, user: { select: { email: true, name: true } } } });
-    if (!thread || !this.canAccess(user, thread)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    if (!thread || !(await this.canAccess(user, thread))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
     if (thread.status === InquiryStatus.CLOSED) throw new ForbiddenException({ code: 'THREAD_CLOSED', message: 'This conversation is closed.' });
     const isVendorSide = user.role === Role.VENDOR_USER;
+    // Suspended and rejected accounts are read-only (V02): the vendor side may only write while APPROVED.
+    if (isVendorSide && (await this.actingVendor(user))?.status !== VendorStatus.APPROVED) {
+      throw new ForbiddenException({ code: 'VENDOR_READ_ONLY', message: 'Your account is read-only.' });
+    }
     const attachment = !isVendorSide && input.designId ? await this.designAttachment(user.id, input.designId, thread.vendorId) : null;
 
     const message = await this.prisma.$transaction(async (tx) => {
@@ -151,25 +155,35 @@ export class MessagingService {
   /** Marks every message from the other party as read (FR-MSG-05 unread indicators). */
   async markRead(user: AuthUser, threadId: string): Promise<void> {
     const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId } });
-    if (!thread || !this.canAccess(user, thread)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    if (!thread || !(await this.canAccess(user, thread))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
     await this.prisma.message.updateMany({ where: { threadId, senderId: { not: user.id }, readAt: null }, data: { readAt: new Date() } });
   }
 
   async unreadCount(user: AuthUser): Promise<number> {
+    const vendor = user.role === Role.VENDOR_USER ? await this.actingVendor(user) : null;
     return this.prisma.message.count({
       where: {
         readAt: null,
         senderId: { not: user.id },
-        thread: user.role === Role.VENDOR_USER && user.vendorId ? { vendorId: user.vendorId } : { userId: user.id },
+        thread: vendor ? { vendorId: vendor.vendorId } : { userId: user.id },
       },
     });
   }
 
   // ───────────────────────── internals ─────────────────────────
 
-  private canAccess(user: AuthUser, thread: { userId: string; vendorId: string }): boolean {
+  /** The vendor a vendor-side caller acts for, read live so removed members and status decisions apply at once. */
+  private async actingVendor(user: AuthUser): Promise<{ vendorId: string; status: VendorStatus } | null> {
+    const m = await this.prisma.vendorMember.findUnique({
+      where: { userId: user.id },
+      select: { vendorId: true, vendor: { select: { status: true } } },
+    });
+    return m ? { vendorId: m.vendorId, status: m.vendor.status } : null;
+  }
+
+  private async canAccess(user: AuthUser, thread: { userId: string; vendorId: string }): Promise<boolean> {
     if (user.role === Role.ADMIN) return true;
-    if (user.role === Role.VENDOR_USER) return user.vendorId === thread.vendorId;
+    if (user.role === Role.VENDOR_USER) return (await this.actingVendor(user))?.vendorId === thread.vendorId;
     return thread.userId === user.id;
   }
 

@@ -41,6 +41,9 @@ export function VendorAccessProvider({
   return <Ctx.Provider value={accessFor(vendor)}>{children}</Ctx.Provider>;
 }
 
+/** For components shared with the end-user app (e.g. the message thread): null outside the vendor portal. */
+export const useOptionalVendorAccess = (): VendorAccess | null => useContext(Ctx);
+
 export function useVendorAccess(): VendorAccess {
   const value = useContext(Ctx);
   if (!value) throw new Error('useVendorAccess must be used inside the vendor portal layout');
