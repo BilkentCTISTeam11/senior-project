@@ -1,6 +1,6 @@
 # M2-02 — Mobile account: sign-in, registration, forgot password, profile hub, settings, plans, notifications
 
-Status: open
+Status: done (M2-02 commit)
 
 Branch `feature/mobile`, after M2-01 (password reset / change-password / `PATCH /users/me` exist in the API and the
 regenerated `@keyif/api-client`). SRS: FR-ACC-01 (end-user registration), FR-ACC-02 (vendor application, pending

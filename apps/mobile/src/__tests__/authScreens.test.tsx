@@ -17,8 +17,9 @@ const renderScreen = (screen: ReactElement) => render(<SafeAreaProvider initialM
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), canGoBack: jest.fn(), push: jest.fn(), replace: jest.fn() },
   useLocalSearchParams: jest.fn(),
+  useFocusEffect: jest.fn(),
 }));
-jest.mock('../api/client', () => ({ useMe: () => ({ data: undefined, isError: false }) }));
+jest.mock('../api/client', () => ({ useMe: () => ({ data: undefined, isError: false, refetch: jest.fn() }) }));
 
 beforeEach(() => {
   jest.clearAllMocks();

@@ -32,6 +32,25 @@ The iframe URL comes from `EXPO_PUBLIC_WEB_URL` (`WEB_URL` in `src/config.ts`). 
 
 Production web builds accept iframe parents only from the comma-separated `VITE_EMBED_PARENT_ORIGINS` build variable. The local Expo origins on port 8081 are added only in Vite development mode.
 
+## iOS device builds (Xcode 27)
+
+Apps built with the iOS 27 SDK must adopt the UIKit scene lifecycle, otherwise they stop at launch with
+`_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption` (older simulators such as iOS 18 do not show it).
+`app.config.ts` sets `expo-build-properties` → `ios.enableSceneSupport: true`, which makes the AppDelegate an
+`ExpoReactNativeFactoryProvider` and registers `ExpoAppSceneDelegate` in Info.plist. Remove the flag when moving to
+SDK 58 (the template adopts scenes itself). After changing it, run `npx expo prebuild --platform ios --clean`.
+
+Free provisioning (no paid team) expires after 7 days; rebuild and install with:
+
+```bash
+cd apps/mobile/ios && xcodebuild -workspace Keyif.xcworkspace -configuration Debug -scheme Keyif \
+  -destination id=<iphone-udid> -derivedDataPath build-device DEVELOPMENT_TEAM=<team-id> \
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+xcrun devicectl device install app --device <iphone-udid> build-device/Build/Products/Debug-iphoneos/Keyif.app
+```
+
+The first launch needs Settings → General → VPN & Device Management → Trust.
+
 ## Android device builds
 
 - React Native 0.86 needs **JDK 17**: `JAVA_HOME` must point at a 17 JDK (JDK 25 fails in the CMake step of

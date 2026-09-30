@@ -170,6 +170,55 @@ it('stores the refresh token returned by login', async () => {
   expect(fetchMock.mock.calls[0]?.[1]?.cache).toBe('no-store');
 });
 
+it('adopts external tokens only after SecureStore confirms the refresh token', async () => {
+  let finishWrite: (() => void) | undefined;
+  let signalWrite: (() => void) | undefined;
+  const started = new Promise<void>((resolve) => { signalWrite = resolve; });
+  storage.set.mockImplementation(() => {
+    signalWrite?.();
+    return new Promise<void>((resolve) => { finishWrite = resolve; });
+  });
+  const adopting = useSession.getState().adoptTokens(pair('registered-refresh'));
+  await started;
+  expect(useSession.getState().status).toBe('booting');
+  expect(useSession.getState().accessToken).toBeNull();
+  expect(jest.getTimerCount()).toBe(0);
+  finishWrite?.();
+  await adopting;
+  expect(storage.set).toHaveBeenCalledWith('registered-refresh');
+  expect(useSession.getState().status).toBe('authenticated');
+  expect(jest.getTimerCount()).toBe(1);
+});
+
+it.each(['adoptTokens', 'login'] as const)('%s schedules one proactive refresh using the persisted token', async (method) => {
+  await useSession.getState().adoptTokens(pair('previous-refresh'));
+  await jest.advanceTimersByTimeAsync(1_000);
+  if (method === 'login') {
+    fetchMock.mockResolvedValueOnce(response(200, pair('adopted-refresh')));
+    await useSession.getState().login('user@example.com', 'password');
+  } else {
+    await useSession.getState().adoptTokens(pair('adopted-refresh'));
+  }
+  expect(jest.getTimerCount()).toBe(1);
+  fetchMock.mockClear().mockResolvedValue(response(200, pair('rotated-refresh')));
+  await jest.advanceTimersByTimeAsync(839_999);
+  expect(fetchMock).not.toHaveBeenCalled();
+  await jest.advanceTimersByTimeAsync(1);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({ refreshToken: 'adopted-refresh' });
+  expect(storage.set).toHaveBeenLastCalledWith('rotated-refresh');
+  expect(jest.getTimerCount()).toBe(1);
+});
+
+it('surfaces a failed token adoption without exposing a session', async () => {
+  useSession.setState({ status: 'guest' });
+  storage.set.mockRejectedValueOnce(new Error('keychain locked'));
+  await expect(useSession.getState().adoptTokens(pair('registered-refresh'))).rejects.toThrow('keychain locked');
+  expect(useSession.getState().status).toBe('guest');
+  expect(useSession.getState().accessToken).toBeNull();
+  expect(jest.getTimerCount()).toBe(0);
+});
+
 it('drops an authenticated session after an unauthorized API response', async () => {
   fetchMock.mockResolvedValueOnce(response(200, pair())).mockResolvedValueOnce(response(204));
   await useSession.getState().login('user@example.com', 'password');

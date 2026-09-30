@@ -22,7 +22,7 @@ const config: ExpoConfig = {
     [
       'expo-build-properties',
       {
-        ios: { deploymentTarget: '17.0' },
+        ios: { deploymentTarget: '17.0', enableSceneSupport: true },
       },
     ],
   ],

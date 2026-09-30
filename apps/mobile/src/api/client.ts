@@ -1,5 +1,6 @@
 import { createKeyifClient, unwrap, type Me } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
+import { Platform } from 'react-native';
 import { API_URL } from '../config';
 import { useSession } from '../auth/session';
 import { fetchWithoutNativeCacheBuster } from './nativeFetch';
@@ -18,5 +19,6 @@ export function useMe() {
     queryKey: ['me'],
     queryFn: () => unwrap<Me>(client.GET('/api/v1/users/me')),
     enabled: authenticated,
+    refetchOnWindowFocus: Platform.OS === 'web' ? true : 'always',
   });
 }

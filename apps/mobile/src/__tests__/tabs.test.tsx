@@ -6,6 +6,8 @@ import ProfileScreen from '../app/(tabs)/profile';
 import i18n from '../i18n';
 import { useSession } from '../auth/session';
 
+jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), useFocusEffect: jest.fn() }));
+
 jest.mock('../api/client', () => ({ useMe: () => ({ data: undefined, isError: false }) }));
 jest.mock('../catalog/catalog', () => ({
   useCategories: () => ({ data: [], isError: false }),
