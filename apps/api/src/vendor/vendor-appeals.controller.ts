@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  NotFoundException,
   Param,
   ParseIntPipe,
   Post,
@@ -15,6 +16,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsString, MaxLength } from 'class-validator';
@@ -152,6 +154,19 @@ export class VendorAppealsController {
     return this.present(updated);
   }
 
+  @Get('documents/:appealId/:index')
+  @ApiOperation({ summary: 'A short-lived link to one of my appeal documents (the files are private)' })
+  async documentLink(
+    @VendorId() vendorId: string,
+    @Param('appealId', ParseUUIDPipe) appealId: string,
+    @Param('index', ParseIntPipe) index: number,
+  ) {
+    const appeal = await this.prisma.vendorAppeal.findFirst({ where: { id: appealId, vendorId } });
+    const doc = (appeal?.documents as unknown as AppealDocument[] | undefined)?.[index];
+    if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
+    return { url: await this.storage.presignGet(doc.key), name: doc.name };
+  }
+
   @Post('submit')
   @HttpCode(200)
   @ApiOperation({ summary: 'Send the appeal to the Keyif team' })
@@ -199,7 +214,7 @@ export class VendorAppealsController {
       id: a.id,
       status: a.status,
       message: a.message,
-      documents: (a.documents as unknown as AppealDocument[]).map(({ name, size, url, contentType }) => ({ name, size, url, contentType })),
+      documents: (a.documents as unknown as AppealDocument[]).map(({ name, size, contentType }) => ({ name, size, contentType })),
       submittedAt: a.submittedAt,
       decisionNote: a.decisionNote,
       decidedAt: a.decidedAt,

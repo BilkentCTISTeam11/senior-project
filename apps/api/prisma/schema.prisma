@@ -198,6 +198,15 @@ model VendorProfile {
   contactPhone   String?      @map("contact_phone")
   contactEmail   String?      @map("contact_email")
   websiteUrl     String?      @map("website_url")
+  /// Store identity and service terms shown to customers (V18).
+  logoUrl        String?      @map("logo_url")
+  coverUrl       String?      @map("cover_url")
+  prepTime       String?      @map("prep_time")
+  returnPeriod   String?      @map("return_period")
+  deliveryRegions String?     @map("delivery_regions")
+  returnTerms    String?      @map("return_terms")
+  /// Which contact options customers see: { inquiry, directions, website } (V25).
+  contactPrefs   Json?        @map("contact_prefs")
   status         VendorStatus @default(PENDING)
   decisionReason String?      @map("decision_reason")
   decidedAt      DateTime?    @map("decided_at")
@@ -262,6 +271,12 @@ model StoreLocation {
   longitude Float?
   /// PostGIS point kept in sync with latitude/longitude by trigger; used for FR-MAP-04 radius search.
   geom      Unsupported("geography(Point,4326)")?
+  /// Opening hours per weekday (mon..sun): { open: "10:00", close: "19:00" } or null when closed (V25).
+  openingHours    Json?    @map("opening_hours")
+  appointmentOnly Boolean  @default(false) @map("appointment_only")
+  /// Result of the last pin check: metres between the pin and the geocoded address; verifiedAt is set when it is small.
+  pinDeviationM   Int?     @map("pin_deviation_m")
+  verifiedAt      DateTime? @map("verified_at")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

@@ -169,6 +169,11 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
       const withDoc = await t.http().post('/api/v1/vendor/appeal/documents').set(bearer(b)).attach('file', pdf, 'levha.pdf').expect(201);
       expect(withDoc.body.documents).toHaveLength(1);
       expect(withDoc.body.documents[0].contentType).toBe('application/pdf');
+      // The file itself is private: the list carries no public URL, only a short-lived link on request.
+      expect(withDoc.body.documents[0].url).toBeUndefined();
+      const link = await t.http().get(`/api/v1/vendor/appeal/documents/${withDoc.body.id}/0`).set(bearer(b)).expect(200);
+      expect((await fetch(link.body.url)).status).toBe(200);
+      await t.http().get(`/api/v1/vendor/appeal/documents/${withDoc.body.id}/0`).set(bearer(a)).expect(404);
 
       await t.http().put('/api/v1/vendor/appeal').set(bearer(b)).send({ message: 'Güncel vergi levhası ektedir, yeniden değerlendirme rica ederiz.' }).expect(200);
       const sent = await t.http().post('/api/v1/vendor/appeal/submit').set(bearer(b)).expect(200);
@@ -178,6 +183,8 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
       const queue = await t.http().get('/api/v1/admin/vendor-appeals').set(bearer(admin)).expect(200);
       const row = queue.body.find((r: { vendorId: string }) => r.vendorId === bVendorId);
       expect(row.status).toBe('SUBMITTED');
+      const adminLink = await t.http().get(`/api/v1/admin/vendor-appeals/${row.id}/documents/0`).set(bearer(admin)).expect(200);
+      expect(adminLink.body.name).toBe('levha.pdf');
       await t.http().post(`/api/v1/admin/vendor-appeals/${row.id}/review`).set(bearer(admin)).expect(201);
       await t.http().post(`/api/v1/admin/vendor-appeals/${row.id}/accept`).set(bearer(admin)).send({ note: 'Belge doğrulandı' }).expect(201);
 

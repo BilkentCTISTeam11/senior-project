@@ -55,6 +55,8 @@ import { VendorStoreRatingPage } from './pages/vendor/VendorStoreRatingPage';
 import { VendorAppealPage } from './pages/vendor/VendorAppealPage';
 import { VendorCampaignsPage } from './pages/vendor/VendorCampaignsPage';
 import { VendorPlanPage } from './pages/vendor/VendorPlanPage';
+import { VendorLocationsPage } from './pages/vendor/VendorLocationsPage';
+import { VendorStorePage } from './pages/vendor/VendorStorePage';
 import { VendorSettingsPage } from './pages/vendor/VendorSettingsPage';
 import { VendorInvitePage } from './pages/auth/VendorInvitePage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
@@ -285,6 +287,8 @@ export const router = createBrowserRouter([
         ),
       },
       { path: 'plan', Component: VendorPlanPage },
+      { path: 'store', Component: VendorStorePage },
+      { path: 'store/locations', Component: VendorLocationsPage },
       { path: 'settings', Component: VendorSettingsPage },
       { path: 'appeal', Component: VendorAppealPage },
       {

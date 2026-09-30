@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { IsString, Length, MaxLength } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
@@ -6,6 +6,8 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AppealStatus, Role, VendorStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+import { type AppealDocument } from '../vendor/vendor-appeals.controller';
 
 class AppealDecisionDto {
   @ApiProperty({ maxLength: 500, description: 'Shown to the vendor.' })
@@ -24,7 +26,10 @@ class AppealDecisionDto {
 @Roles(Role.ADMIN)
 @Controller('admin/vendor-appeals')
 export class AdminVendorAppealsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Appeals, oldest first (default: waiting for a decision)' })
@@ -35,6 +40,15 @@ export class AdminVendorAppealsController {
       orderBy: { submittedAt: 'asc' },
       include: { vendor: { select: { id: true, companyName: true, status: true, decisionReason: true, decidedAt: true } } },
     });
+  }
+
+  @Get(':id/documents/:index')
+  @ApiOperation({ summary: 'A short-lived link to one of the appeal documents' })
+  async documentLink(@Param('id', ParseUUIDPipe) id: string, @Param('index', ParseIntPipe) index: number) {
+    const appeal = await this.find(id);
+    const doc = (appeal.documents as unknown as AppealDocument[])[index];
+    if (!doc) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Document not found.' });
+    return { url: await this.storage.presignGet(doc.key), name: doc.name };
   }
 
   @Post(':id/review')

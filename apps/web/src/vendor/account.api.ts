@@ -126,7 +126,7 @@ export interface AppealView {
   id: string;
   status: AppealStatus;
   message: string;
-  documents: { name: string; size: number; url: string; contentType: string }[];
+  documents: { name: string; size: number; contentType: string }[];
   submittedAt: string | null;
   decisionNote: string | null;
   decidedAt: string | null;
@@ -168,6 +168,10 @@ export const useUploadAppealDocument = () =>
     form.append('file', file);
     return apiUpload('/vendor/appeal/documents', form);
   });
+/** The files are private: a short-lived link is requested when one is opened. */
+export const fetchAppealDocumentLink = (appealId: string, index: number) =>
+  api<{ url: string; name: string }>(`/vendor/appeal/documents/${appealId}/${index}`);
+
 export const useRemoveAppealDocument = () =>
   useAppealMutation((index: number) =>
     api(`/vendor/appeal/documents/${index}`, { method: 'DELETE' }),

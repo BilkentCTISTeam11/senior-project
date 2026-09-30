@@ -7,6 +7,7 @@ import { VendorMeController } from './vendor-me.controller';
 import { VendorImportsController } from './vendor-imports.controller';
 import { VendorImportsService } from './vendor-imports.service';
 import { VendorPlanController } from './vendor-plan.controller';
+import { VendorProfileController } from './vendor-profile.controller';
 import { VendorStockController } from './vendor-stock.controller';
 import { VendorTeamController } from './vendor-team.controller';
 
@@ -21,6 +22,7 @@ import { VendorTeamController } from './vendor-team.controller';
     VendorTeamController,
     VendorAppealsController,
     VendorCampaignsController,
+    VendorProfileController,
   ],
   providers: [VendorImportsService],
 })

@@ -21,6 +21,6 @@ export const moduleNav: PortalNavItem[] = [
   { to: '/vendor/reviews', key: 'vendorPortal.module.reviews', ready: true },
   { to: '/vendor/analytics', key: 'vendorPortal.module.analytics', ready: false },
   { to: '/vendor/campaigns', key: 'vendorPortal.module.campaigns', ready: true },
-  { to: '/vendor/store', key: 'vendorPortal.module.store', ready: false },
+  { to: '/vendor/store', key: 'vendorPortal.module.store', ready: true },
   { to: '/vendor/settings', key: 'vendorPortal.module.settings', ready: true },
 ];

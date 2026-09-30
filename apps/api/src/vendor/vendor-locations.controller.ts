@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags, PartialType } from '@nestjs/swagger';
@@ -19,12 +20,40 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { GeocoderPort } from '../geo/geocoder.port';
-import { Role } from '../generated/prisma/client';
+import { Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantService } from '../tenancy/tenant.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
+import { distanceMeters, PIN_VERIFIED_WITHIN_M } from './geo-distance';
 
 class UpdateStoreLocationDto extends PartialType(StoreLocationInputDto) {}
+
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+type Hours = Partial<Record<(typeof DAYS)[number], { open: string; close: string } | null>>;
+
+/** Opening hours: a weekday key maps to { open, close } (HH:MM) or null when closed; unknown keys are refused. */
+function parseHours(input: unknown): Hours {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new BadRequestException({ code: 'HOURS_INVALID', message: 'Opening hours must be an object keyed by weekday.' });
+  }
+  const out: Hours = {};
+  for (const [day, value] of Object.entries(input)) {
+    if (!(DAYS as readonly string[]).includes(day)) {
+      throw new BadRequestException({ code: 'HOURS_INVALID', message: `Unknown weekday ${day}.` });
+    }
+    if (value === null) {
+      out[day as (typeof DAYS)[number]] = null;
+      continue;
+    }
+    const { open, close } = (value ?? {}) as { open?: unknown; close?: unknown };
+    if (typeof open !== 'string' || typeof close !== 'string' || !TIME.test(open) || !TIME.test(close) || open >= close) {
+      throw new BadRequestException({ code: 'HOURS_INVALID', message: `Invalid hours for ${day}: use HH:MM and open before close.` });
+    }
+    out[day as (typeof DAYS)[number]] = { open, close };
+  }
+  return out;
+}
 
 /**
  * FR-VND-03: store locations, geocoded on save. Allowed while PENDING so an applicant
@@ -106,7 +135,67 @@ export class VendorLocationsController {
               district: dto.district ?? owned.district ?? undefined,
             })
           : {};
-    return this.prisma.storeLocation.update({ where: { id: owned.id }, data: { ...dto, ...coords } });
+    // A moved pin or a changed address has to be checked again.
+    const moved = 'latitude' in coords || 'longitude' in coords || Boolean(addressChanged);
+    return this.prisma.storeLocation.update({
+      where: { id: owned.id },
+      data: { ...dto, ...coords, ...(moved ? { verifiedAt: null, pinDeviationM: null } : {}) },
+    });
+  }
+
+  @VendorScoped({ access: 'draft', ownerOnly: true })
+  @Put(':id/hours')
+  @ApiOperation({ summary: 'Set the weekly opening hours and whether visits are by appointment only' })
+  async setHours(
+    @VendorId() vendorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { openingHours?: unknown; appointmentOnly?: unknown },
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    const owned = await this.tenant.assertOwned(await this.prisma.storeLocation.findUnique({ where: { id } }), vendorId, {
+      user,
+      resourceType: 'StoreLocation',
+      method: req.method,
+      path: req.originalUrl,
+    });
+    if (body.appointmentOnly !== undefined && typeof body.appointmentOnly !== 'boolean') {
+      throw new BadRequestException({ code: 'HOURS_INVALID', message: 'appointmentOnly must be true or false.' });
+    }
+    const hours = body.openingHours === undefined ? undefined : (parseHours(body.openingHours) as Prisma.InputJsonValue);
+    return this.prisma.storeLocation.update({
+      where: { id: owned.id },
+      data: { openingHours: hours, appointmentOnly: body.appointmentOnly as boolean | undefined },
+    });
+  }
+
+  @VendorScoped({ access: 'draft', ownerOnly: true })
+  @Post(':id/verify')
+  @ApiOperation({ summary: 'Check the pin against the geocoded address; close enough marks the location verified' })
+  async verify(
+    @VendorId() vendorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
+    const owned = await this.tenant.assertOwned(await this.prisma.storeLocation.findUnique({ where: { id } }), vendorId, {
+      user,
+      resourceType: 'StoreLocation',
+      method: req.method,
+      path: req.originalUrl,
+    });
+    if (owned.latitude === null || owned.longitude === null) {
+      throw new BadRequestException({ code: 'NO_PIN', message: 'Place the pin on the map first.' });
+    }
+    const hit = await this.geocoder.geocode({ address: owned.address, city: owned.city, district: owned.district ?? undefined });
+    if (!hit) return { status: 'UNAVAILABLE' as const, deviationM: null, verifiedAt: null };
+    const deviationM = distanceMeters({ latitude: owned.latitude, longitude: owned.longitude }, hit);
+    const verified = deviationM <= PIN_VERIFIED_WITHIN_M;
+    const updated = await this.prisma.storeLocation.update({
+      where: { id: owned.id },
+      data: { pinDeviationM: deviationM, verifiedAt: verified ? new Date() : null },
+    });
+    return { status: verified ? ('VERIFIED' as const) : ('MISMATCH' as const), deviationM, verifiedAt: updated.verifiedAt };
   }
 
   @VendorScoped({ access: 'draft', ownerOnly: true })

@@ -10,6 +10,7 @@ import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
 import {
   type AppealStatus,
+  fetchAppealDocumentLink,
   useAppeal,
   useRemoveAppealDocument,
   useSaveAppeal,
@@ -285,17 +286,20 @@ export function VendorAppealPage() {
                 <ul className="mt-2 space-y-1.5">
                   {appeal?.documents.map((doc, index) => (
                     <li
-                      key={`${doc.url}-${index}`}
+                      key={`${doc.name}-${index}`}
                       className="flex items-center justify-between gap-3 rounded-lg border border-ink-200 px-3 py-2 text-sm"
                     >
-                      <a
-                        href={doc.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="min-w-0 truncate font-medium text-emerald-600 hover:underline"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void fetchAppealDocumentLink(appeal.id, index).then((link) =>
+                            window.open(link.url, '_blank', 'noopener'),
+                          )
+                        }
+                        className="min-w-0 truncate text-left font-medium text-emerald-600 hover:underline"
                       >
                         {doc.name}
-                      </a>
+                      </button>
                       <span className="flex shrink-0 items-center gap-3 text-xs text-ink-500">
                         {kb(doc.size)}
                         {editable && (
