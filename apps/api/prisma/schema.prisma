@@ -145,6 +145,8 @@ model PlanDefinition {
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
   /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
   modelQuota      Int?         @map("model_quota")
+  /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
+  visualSearchQuota Int?       @map("visual_search_quota")
   isDefault       Boolean      @default(false) @map("is_default")
   sortOrder       Int          @default(0) @map("sort_order")
   createdAt       DateTime     @default(now()) @map("created_at")
@@ -216,6 +218,10 @@ model VendorProfile {
   imports   VendorImport[]
   modelRequests ModelRequest[]
   storeReviews StoreReview[]
+  invites      VendorInvite[]
+  campaigns    Campaign[]
+  appeals      VendorAppeal[]
+  aiUsage      VendorAiUsage[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -232,6 +238,10 @@ model VendorMember {
   vendorId  String           @map("vendor_id")
   userId    String           @unique @map("user_id")
   role      VendorMemberRole @default(MEMBER)
+  /// Free-text job title shown in the team list (V19), e.g. "Ürün yöneticisi".
+  jobTitle  String?          @map("job_title")
+  /// Notification channel per event (V19): { newInquiry: "email_panel", ... }.
+  notificationPrefs Json?    @map("notification_prefs")
   createdAt DateTime         @default(now()) @map("created_at")
 
   vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
@@ -351,6 +361,7 @@ model Product {
   assets       Asset3D[]
   modelRequests ModelRequest[]
   reviews      ProductReview[]
+  campaigns    CampaignProduct[]
   questions    ProductQuestion[]
   inquiries    InquiryThread[]
   interactions InteractionEvent[]
@@ -875,4 +886,124 @@ model TenantAccessLog {
 
   @@index([actorUserId, createdAt])
   @@map("tenant_access_logs")
+}
+
+// ───────────────────────────── Vendor team, campaigns, appeals, AI usage ─────────────────────────────
+
+enum VendorInviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
+/// V19: an invitation for a colleague to join the vendor team. The raw token only ever exists in the e-mail.
+model VendorInvite {
+  id          String             @id @default(uuid(7))
+  vendorId    String             @map("vendor_id")
+  email       String
+  name        String
+  jobTitle    String?            @map("job_title")
+  tokenHash   String             @unique @map("token_hash")
+  status      VendorInviteStatus @default(PENDING)
+  expiresAt   DateTime           @map("expires_at")
+  invitedById String             @map("invited_by_id")
+  acceptedAt  DateTime?          @map("accepted_at")
+  createdAt   DateTime           @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+  @@index([email])
+  @@map("vendor_invites")
+}
+
+enum CampaignType {
+  COLLECTION
+  STORE_PROMO
+  EDITORS_PICK
+}
+
+enum CampaignStatus {
+  DRAFT
+  PENDING_REVIEW
+  SCHEDULED
+  REJECTED
+  CANCELLED
+}
+
+/// V17: a time-boxed promotion of selected products or of the store. Active / planned / ended is derived from the dates.
+model Campaign {
+  id           String         @id @default(uuid(7))
+  vendorId     String         @map("vendor_id")
+  name         String
+  type         CampaignType
+  status       CampaignStatus @default(DRAFT)
+  startsAt     DateTime?      @map("starts_at")
+  endsAt       DateTime?      @map("ends_at")
+  adminNote    String?        @map("admin_note")
+  reviewedAt   DateTime?      @map("reviewed_at")
+  reviewedById String?        @map("reviewed_by_id")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  vendor   VendorProfile     @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  products CampaignProduct[]
+
+  @@index([vendorId, status])
+  @@map("campaigns")
+}
+
+model CampaignProduct {
+  campaignId String @map("campaign_id")
+  productId  String @map("product_id")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, productId])
+  @@index([productId])
+  @@map("campaign_products")
+}
+
+enum AppealStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  ACCEPTED
+  REJECTED
+}
+
+/// V30: a vendor's appeal against a rejection or suspension, with supporting documents. One open appeal at a time.
+model VendorAppeal {
+  id           String       @id @default(uuid(7))
+  vendorId     String       @map("vendor_id")
+  status       AppealStatus @default(DRAFT)
+  message      String       @default("")
+  documents    Json         @default("[]")
+  submittedAt  DateTime?    @map("submitted_at")
+  decisionNote String?      @map("decision_note")
+  decidedAt    DateTime?    @map("decided_at")
+  decidedById  String?      @map("decided_by_id")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+  @@index([status, submittedAt])
+  @@map("vendor_appeals")
+}
+
+/// V27: one row per AI generation a vendor spends from the plan allowance. The AI assistant (V10/V11) writes here.
+model VendorAiUsage {
+  id        String   @id @default(uuid(7))
+  vendorId  String   @map("vendor_id")
+  productId String?  @map("product_id")
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@map("vendor_ai_usage")
 }

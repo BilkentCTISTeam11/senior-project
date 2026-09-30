@@ -1,13 +1,27 @@
 import { Module } from '@nestjs/common';
+import { VendorAppealsController } from './vendor-appeals.controller';
+import { VendorCampaignsController } from './vendor-campaigns.controller';
 import { VendorLocationsController } from './vendor-locations.controller';
 import { VendorModelRequestsController } from './vendor-model-requests.controller';
 import { VendorMeController } from './vendor-me.controller';
 import { VendorImportsController } from './vendor-imports.controller';
 import { VendorImportsService } from './vendor-imports.service';
+import { VendorPlanController } from './vendor-plan.controller';
 import { VendorStockController } from './vendor-stock.controller';
+import { VendorTeamController } from './vendor-team.controller';
 
 @Module({
-  controllers: [VendorMeController, VendorLocationsController, VendorStockController, VendorImportsController, VendorModelRequestsController],
+  controllers: [
+    VendorMeController,
+    VendorLocationsController,
+    VendorStockController,
+    VendorImportsController,
+    VendorModelRequestsController,
+    VendorPlanController,
+    VendorTeamController,
+    VendorAppealsController,
+    VendorCampaignsController,
+  ],
   providers: [VendorImportsService],
 })
 export class VendorModule {}

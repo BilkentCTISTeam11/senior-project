@@ -52,6 +52,11 @@ import { VendorReviewAnalyticsPage } from './pages/vendor/VendorReviewAnalyticsP
 import { VendorReviewDetailPage } from './pages/vendor/VendorReviewDetailPage';
 import { VendorReviewsPage } from './pages/vendor/VendorReviewsPage';
 import { VendorStoreRatingPage } from './pages/vendor/VendorStoreRatingPage';
+import { VendorAppealPage } from './pages/vendor/VendorAppealPage';
+import { VendorCampaignsPage } from './pages/vendor/VendorCampaignsPage';
+import { VendorPlanPage } from './pages/vendor/VendorPlanPage';
+import { VendorSettingsPage } from './pages/vendor/VendorSettingsPage';
+import { VendorInvitePage } from './pages/auth/VendorInvitePage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
 import { VendorRoute } from './vendor/components/VendorRoute';
 
@@ -182,6 +187,7 @@ export const router = createBrowserRouter([
       { path: 'forgot-password', Component: ForgotPasswordPage },
       { path: 'forgot-password/sent', Component: ForgotPasswordSentPage },
       { path: 'reset-password', Component: ResetPasswordPage },
+      { path: 'vendor-invite', Component: VendorInvitePage },
     ],
   },
   {
@@ -270,6 +276,17 @@ export const router = createBrowserRouter([
           </VendorRoute>
         ),
       },
+      {
+        path: 'campaigns',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorCampaignsPage />
+          </VendorRoute>
+        ),
+      },
+      { path: 'plan', Component: VendorPlanPage },
+      { path: 'settings', Component: VendorSettingsPage },
+      { path: 'appeal', Component: VendorAppealPage },
       {
         path: 'inquiries',
         element: (

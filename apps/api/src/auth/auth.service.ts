@@ -15,6 +15,7 @@ import {
   Prisma,
   Role,
   UserTokenType,
+  VendorInviteStatus,
   VendorMemberRole,
   VendorStatus,
 } from '../generated/prisma/client';
@@ -146,6 +147,54 @@ export class AuthService {
     void this.mail.sendVendorApplicationReceived(email, dto.companyName);
     void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
     return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  // ───────────────────────── vendor team invites (V19) ─────────────────────────
+
+  /** What the invite page shows before the colleague sets a password; never reveals more than the invite itself. */
+  async vendorInviteInfo(rawToken: string): Promise<{ email: string; name: string; companyName: string; jobTitle: string | null }> {
+    const invite = await this.findOpenInvite(rawToken);
+    return { email: invite.email, name: invite.name, companyName: invite.vendor.companyName, jobTitle: invite.jobTitle };
+  }
+
+  /** Accepting creates the colleague's account (e-mail is verified by the invite itself) and joins the vendor team. */
+  async acceptVendorInvite(rawToken: string, password: string, userAgent?: string): Promise<TokenPair> {
+    const invite = await this.findOpenInvite(rawToken);
+    await this.assertEmailFree(invite.email);
+    const passwordHash = await argon2.hash(password);
+    const user = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.vendorInvite.updateMany({
+        where: { id: invite.id, status: VendorInviteStatus.PENDING },
+        data: { status: VendorInviteStatus.ACCEPTED, acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new BadRequestException(INVALID_LINK);
+      const created = await tx.user.create({
+        data: {
+          email: invite.email,
+          passwordHash,
+          name: invite.name,
+          role: Role.VENDOR_USER,
+          emailVerified: true,
+          consents: { create: [{ type: ConsentType.PRIVACY }] },
+        },
+      });
+      await tx.vendorMember.create({
+        data: { vendorId: invite.vendorId, userId: created.id, role: VendorMemberRole.MEMBER, jobTitle: invite.jobTitle },
+      });
+      return created;
+    });
+    return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  private async findOpenInvite(rawToken: string) {
+    const invite = await this.prisma.vendorInvite.findUnique({
+      where: { tokenHash: sha256(rawToken) },
+      include: { vendor: { select: { companyName: true } } },
+    });
+    if (!invite || invite.status !== VendorInviteStatus.PENDING || invite.expiresAt < new Date()) {
+      throw new BadRequestException(INVALID_LINK);
+    }
+    return invite;
   }
 
   // ───────────────────────── login / refresh / logout ─────────────────────────

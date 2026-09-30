@@ -139,6 +139,21 @@ export const useRegisterVendor = () =>
     location: { name: string; address: string; city: string; district?: string };
   }>('/auth/register-vendor');
 
+export const useAcceptVendorInvite = () =>
+  useTokenMutation<{ token: string; password: string }>('/auth/vendor-invites/accept');
+
+export const useVendorInviteInfo = (token: string | null) =>
+  useQuery({
+    queryKey: ['vendor-invite', token],
+    queryFn: () =>
+      api<{ email: string; name: string; companyName: string; jobTitle: string | null }>(
+        `/auth/vendor-invites/${encodeURIComponent(token ?? '')}`,
+        { anonymous: true },
+      ),
+    enabled: Boolean(token),
+    retry: false,
+  });
+
 export function useLogout() {
   const clear = useAuthStore((s) => s.clear);
   const qc = useQueryClient();

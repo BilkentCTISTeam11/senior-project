@@ -1,6 +1,6 @@
 import { Store } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { DataRow } from '../../components/ui/DataRow';
 import { NoticeBanner, type NoticeTone } from '../../components/ui/NoticeBanner';
@@ -55,7 +55,13 @@ export function VendorHomePage() {
           label={t('vendorPortal.home.newInquiries')}
           value={unread.data?.unread ?? v._count.inquiries}
         />
-        <StatCard label={t('vendorPortal.home.plan')} value={v.entitlements.plan.name} />
+        <Link to="/vendor/plan" aria-label={t('vendorPlan.title')} className="block hover:opacity-90">
+          <StatCard
+            label={t('vendorPortal.home.plan')}
+            value={v.entitlements.plan.name}
+            className="h-full"
+          />
+        </Link>
       </div>
 
       {status !== 'APPROVED' && (
@@ -68,6 +74,11 @@ export function VendorHomePage() {
             <Button variant="secondary" size="sm" onClick={() => navigate('/profile')}>
               {t('vendorPortal.nextSteps.checkProfile')}
             </Button>
+            {(status === 'REJECTED' || status === 'SUSPENDED') && (
+              <Button size="sm" onClick={() => navigate('/vendor/appeal')}>
+                {t('vendorPortal.banner.appeal')}
+              </Button>
+            )}
             <Button size="sm" onClick={() => navigate('/support')}>
               {t('vendorPortal.nextSteps.getSupport')}
             </Button>

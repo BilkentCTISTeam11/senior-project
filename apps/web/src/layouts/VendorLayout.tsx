@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useMatch } from 'react-router';
+import { Link, NavLink, Outlet, useMatch } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../components/ui/Button';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
@@ -49,6 +49,7 @@ export function VendorLayout() {
   const me = useMe();
   const vendor = useVendorMe();
   const onHome = useMatch({ path: '/vendor', end: true }) !== null;
+  const onAppeal = useMatch('/vendor/appeal') !== null;
   const modules = moduleNav.filter((item) => item.ready);
 
   return (
@@ -103,9 +104,15 @@ export function VendorLayout() {
         ) : (
           <VendorAccessProvider vendor={vendor.data}>
             {!onHome &&
+              !onAppeal &&
               (vendor.data.status === 'REJECTED' || vendor.data.status === 'SUSPENDED') && (
                 <NoticeBanner tone="danger" className="mb-6">
                   {t(`vendorPortal.banner.${vendor.data.status}`)}
+                  {vendor.data.memberRole === 'OWNER' && (
+                    <Link to="/vendor/appeal" className="ml-3 font-semibold underline">
+                      {t('vendorPortal.banner.appeal')}
+                    </Link>
+                  )}
                 </NoticeBanner>
               )}
             <Outlet />
