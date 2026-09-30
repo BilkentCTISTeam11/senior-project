@@ -13,7 +13,7 @@ export default function NewRoom() {
   if (status === 'guest') return <Redirect href="/rooms" />;
   return <Screen scroll padded={false}><AppBar title={t('rooms.newRoom')} back safeArea={false} /><View style={{ padding: spacing.gutter, gap: spacing[5] }}>
     <Text style={{ color: colors.ink[700] }}>{t('rooms.chooseRoute')}</Text>
-    {__DEV__ && <Pressable testID="rooms-new-build" accessibilityRole="button" accessibilityLabel={t('rooms.buildRoom')} accessibilityHint={t('rooms.buildRoomBody')} onPress={() => router.push('/rooms/configurator')} style={{ minHeight: 44 }}>
+    <Pressable testID="rooms-new-build" accessibilityRole="button" accessibilityLabel={t('rooms.buildRoom')} accessibilityHint={t('rooms.buildRoomBody')} onPress={() => router.push('/rooms/configurator')} style={{ minHeight: 44 }}>
       <Card style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}>
         <View aria-hidden><PencilRuler size={30} color={colors.emerald[600]} /></View>
         <View style={{ flex: 1, gap: spacing[2] }}>
@@ -22,7 +22,7 @@ export default function NewRoom() {
         </View>
         <View aria-hidden><ChevronRight size={20} color={colors.ink[300]} /></View>
       </Card>
-    </Pressable>}
+    </Pressable>
     <Pressable testID="rooms-new-template" accessibilityRole="button" accessibilityLabel={t('rooms.useTemplate')} accessibilityHint={t('rooms.useTemplateBody')} onPress={() => router.replace('/rooms/templates')} style={{ minHeight: 44 }}>
       <Card style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}>
         <View aria-hidden><LayoutTemplate size={30} color={colors.emerald[600]} /></View>

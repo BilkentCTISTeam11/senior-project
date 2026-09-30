@@ -18,10 +18,12 @@ appId: com.keyif.app
     timeout: 15000
 - tapOn:
     id: "open-filters"
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element:
       id: "has3d-filter"
     direction: DOWN
+    centerElement: true
 - tapOn:
     id: "has3d-filter"
 - tapOn:

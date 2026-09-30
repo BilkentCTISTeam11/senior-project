@@ -1,6 +1,6 @@
 # M3-02 — Room configurator: quick (rectangular) and freeform polygon, with doors and windows
 
-Status: open
+Status: done (M3-02 commit)
 
 Branch `feature/mobile`, after M3-01 (My Rooms, routes, templates, capability class, `react-native-svg`). SRS:
 FR-ROOM-01 (rectangle from width, depth, ceiling height; previewed within 2 s), FR-ROOM-02 (freeform closed polygon on a

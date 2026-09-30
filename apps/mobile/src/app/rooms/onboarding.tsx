@@ -29,7 +29,7 @@ export default function RoomsOnboarding() {
   return <Screen scroll><View style={{ flex: 1, justifyContent: 'center', gap: spacing[5], paddingBottom: spacing[8] }}>
     <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold }}>{t('rooms.onboardingTitle')}</Text>
     <Text style={{ color: colors.ink[700], fontSize: typography.sizes[15] }}>{t('rooms.onboardingBody')}</Text>
-    {__DEV__ && <Pressable testID="rooms-onboarding-build" accessibilityRole="button" accessibilityLabel={t('rooms.buildRoom')} accessibilityHint={t('rooms.buildRoomBody')} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { void choose('/rooms/configurator'); }} style={{ minHeight: 44 }}>
+    <Pressable testID="rooms-onboarding-build" accessibilityRole="button" accessibilityLabel={t('rooms.buildRoom')} accessibilityHint={t('rooms.buildRoomBody')} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { void choose('/rooms/configurator'); }} style={{ minHeight: 44 }}>
       <Card style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}>
         <View aria-hidden><PencilRuler size={28} color={colors.emerald[600]} /></View>
         <View style={{ flex: 1, gap: spacing[2] }}>
@@ -38,7 +38,7 @@ export default function RoomsOnboarding() {
         </View>
         <View aria-hidden><ChevronRight size={20} color={colors.ink[300]} /></View>
       </Card>
-    </Pressable>}
+    </Pressable>
     <Pressable testID="rooms-onboarding-template" accessibilityRole="button" accessibilityLabel={t('rooms.useTemplate')} accessibilityHint={t('rooms.useTemplateBody')} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { void choose('/rooms/templates'); }} style={{ minHeight: 44 }}>
       <Card style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}>
         <View aria-hidden><LayoutTemplate size={28} color={colors.emerald[600]} /></View>

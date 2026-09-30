@@ -2,7 +2,9 @@ import { unwrap, type Design, type Room } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
-import { capabilityClass } from '../capabilities';
+import { capabilityClass, getCapabilityClass } from '../capabilities';
+import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
+import { openingInput } from './configurator';
 
 export const roomsKey = ['rooms'] as const;
 export const designsKey = ['designs'] as const;
@@ -29,6 +31,14 @@ export async function createDesign(roomId: string, name: string) {
   const design = await unwrap<Design>(client.POST('/api/v1/designs', { body: { roomId, name } }));
   await refreshRooms();
   return design;
+}
+export async function createConfiguredRoom(input: { mode: 'quick' | 'freeform'; name: string; ceilingHeight: number; width: number; depth: number; floorPolygon: Vec2[]; openings: RoomOpening[] }) {
+  const body = { name: input.name, ceilingHeight: input.ceilingHeight, originClass: getCapabilityClass(), openings: input.openings.map(openingInput) };
+  const room = input.mode === 'quick'
+    ? await unwrap<Room>(client.POST('/api/v1/rooms/rect', { body: { ...body, width: input.width, depth: input.depth } }))
+    : await unwrap<Room>(client.POST('/api/v1/rooms/polygon', { body: { ...body, floorPolygon: input.floorPolygon } }));
+  await refreshRooms();
+  return room;
 }
 export async function renameRoom(id: string, name: string) {
   await unwrap(client.PATCH('/api/v1/rooms/{id}', { params: { path: { id } }, body: { name } }));
