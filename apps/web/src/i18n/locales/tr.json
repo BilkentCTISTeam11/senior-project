@@ -187,7 +187,12 @@
       "empty": "Henüz bir 3D model yüklenmedi.",
       "version": "Sürüm {{version}}",
       "current": "Kullanımda",
-      "makeCurrent": "Kullanıma al"
+      "makeCurrent": "Kullanıma al",
+      "CONVERTING": "3D dönüştürülüyor",
+      "VALIDATING": "3D doğrulanıyor",
+      "ADMIN_REVIEW": "3D admin incelemesinde",
+      "FAILED": "3D işlenemedi",
+      "lifecycle": "Model yaşam döngüsü"
     },
     "list": {
       "title": "Ürünler",
@@ -242,7 +247,8 @@
       "body": "“{{name}}” kataloğundan kaldırılacak. Bu işlem geri alınamaz."
     },
     "errors": {
-      "upgrade": "Plan seçeneklerini görüntüle"
+      "upgrade": "Plan seçeneklerini görüntüle",
+      "assetInReview": "3D model admin onayı bekliyor; onaylanana kadar ürün taslakta kalır."
     },
     "form": {
       "newTitle": "Yeni ürün",
@@ -1131,6 +1137,159 @@
       "E_DIMENSION_INVALID": "Ölçü 1–2000 cm olmalı",
       "W_VARIANT_STOCK_ONLY": "Bu SKU bir varyanta ait; yalnızca stok bilgisi uygulanır",
       "W_PRICE_CHANGE_LARGE": "Fiyat %50’den fazla değişiyor"
+    }
+  },
+  "vendorModel": {
+    "title": "3D Model Yaşam Döngüsü",
+    "subtitle": "Yüklemeden yayın onayına kadar modelin tüm durumlarını izleyin.",
+    "upload": "Yeni versiyon yükle",
+    "support": "3D destek",
+    "steps": {
+      "1": "Yüklendi",
+      "2": "Dönüştürüldü",
+      "3": "Doğrulanıyor",
+      "4": "Admin incelemesi",
+      "5": "Yayına hazır"
+    },
+    "empty": "Bu ürün için henüz 3D model yok",
+    "emptyBody": "GLB, glTF, OBJ veya FBX yükleyin; ya da 3D destek ekibinden model isteyin.",
+    "preview": "Model önizlemesi · v{{version}}",
+    "wireframe": "Tel kafes",
+    "solid": "Dolu görünüm",
+    "processing": "Model işleniyor…",
+    "noPreview": "Bu sürüm için önizleme yok.",
+    "history": "Versiyon geçmişi",
+    "validation": {
+      "title": "Otomatik doğrulama",
+      "size": "Dosya boyutu",
+      "ok": "Uygun",
+      "over": "Bütçeyi aşıyor",
+      "triangles": "Üçgen sayısı",
+      "scale": "Ölçek farkı",
+      "pivot": "Pivot",
+      "pivotValue": "Zemin merkezi"
+    },
+    "version": {
+      "current": "Kullanımda",
+      "archive": "Arşiv",
+      "PENDING": "Sırada",
+      "CONVERTING": "Dönüştürülüyor",
+      "VALIDATING": "Doğrulanıyor",
+      "ADMIN_REVIEW": "İncelemede",
+      "REJECTED": "Reddedildi",
+      "FAILED": "İşlenemedi"
+    },
+    "lock": {
+      "PENDING": {
+        "title": "Sırada",
+        "body": "Dosya yüklendi; işlenmeyi bekliyor."
+      },
+      "CONVERTING": {
+        "title": "Dönüştürülüyor",
+        "body": "Model GLB biçimine çevriliyor."
+      },
+      "VALIDATING": {
+        "title": "Doğrulanıyor",
+        "body": "Ölçek, üçgen sayısı ve dosya boyutu kontrol ediliyor."
+      },
+      "ADMIN_REVIEW": {
+        "title": "Yayın kilidi",
+        "body": "Admin onayı gelene kadar ürün taslakta kalır."
+      },
+      "VALIDATED": {
+        "title": "Yayına hazır",
+        "body": "Model onaylandı; ürün yayınlanabilir."
+      },
+      "REJECTED": {
+        "title": "Reddedildi",
+        "body": "Model reddedildi. Yeni bir versiyon yükleyin."
+      },
+      "FAILED": {
+        "title": "İşlenemedi",
+        "body": "Model bizim tarafımızda işlenemedi. Tekrar deneyin veya destek isteyin."
+      }
+    }
+  },
+  "vendor3d": {
+    "title": "3D Destek ve AR",
+    "subtitle": "Tier 1 model talebi, tarama rehberi ve cihaz durumları.",
+    "request": "Model talebi",
+    "sent": "Model talebiniz alındı. Ekibimiz fotoğrafları inceleyip sizinle iletişime geçecek.",
+    "steps": {
+      "title": "Hazırlık adımları",
+      "done": "Tamamlandı",
+      "product": "Ürünü hazırla",
+      "productHint": "Model istenecek ürünü seçin.",
+      "photos": "Referans fotoğraflar",
+      "photosHint": "En az 2 fotoğraf ekleyin.",
+      "measures": "Ölçüleri ekle",
+      "measuresHint": "Ürünün ölçüleri modelin ölçeğini belirler.",
+      "send": "Talebi gönder",
+      "sendHint": "Modelleme talebini ekibe iletin.",
+      "ar": "AR durumunu izle",
+      "arHint": "Model onaylanınca AR hazır olur."
+    },
+    "guide": {
+      "title": "Tarama ve fotoğraf rehberi",
+      "front": "Ön görünüş",
+      "frontHint": "Düz açı",
+      "side": "Yan görünüş",
+      "sideHint": "Tam profil",
+      "detail": "Detay",
+      "detailHint": "Malzeme",
+      "scale": "Ölçü referansı",
+      "scaleHint": "Cetvel ekle",
+      "tipsTitle": "İyi sonuç için",
+      "tip1": "2–10 referans fotoğraf kullanın",
+      "tip2": "Yumuşak ışık ve sade arka plan seçin",
+      "tip3": "Gerçek ölçü referansı ekleyin"
+    },
+    "form": {
+      "title": "Talep bilgileri",
+      "product": "Ürün",
+      "choose": "— Ürün seçin —",
+      "measures": "Ölçüler üründeki değerlerden alınır.",
+      "editMeasures": "Ölçüleri düzenle",
+      "photos": "Referans fotoğraflar ({{count}} / {{max}}, en az {{min}})",
+      "add": "Ekle",
+      "note": "Modelleme notu (isteğe bağlı)"
+    },
+    "quota": {
+      "left": "{{remaining}} / {{limit}} hak kaldı",
+      "unlimited": "Sınırsız hak"
+    },
+    "status": {
+      "title": "Dosya ve AR durumu",
+      "glb": "GLB",
+      "usdz": "USDZ",
+      "webAr": "Web AR",
+      "iosAr": "iOS AR",
+      "selected": "Seçili ürün",
+      "lifecycle": "Model yaşam döngüsü"
+    },
+    "state": {
+      "ready": "Hazır",
+      "review": "İncelemede",
+      "waiting": "Bekliyor",
+      "none": "Yok"
+    },
+    "requests": {
+      "title": "Taleplerim",
+      "empty": "Henüz model talebi yok.",
+      "photos": "{{count}} fotoğraf",
+      "status": {
+        "SUBMITTED": "Alındı",
+        "IN_PROGRESS": "Hazırlanıyor",
+        "DELIVERED": "Teslim edildi",
+        "REJECTED": "Reddedildi"
+      }
+    },
+    "errors": {
+      "photoType": "Yalnızca JPEG, PNG veya WebP ve en fazla 8 MB olan fotoğraflar eklenebilir.",
+      "PHOTOS_COUNT": "2–10 referans fotoğraf ekleyin.",
+      "IMAGE_INVALID": "Fotoğraflardan biri geçerli bir görsel değil.",
+      "REQUEST_OPEN": "Bu ürün için zaten açık bir model talebi var.",
+      "QUOTA_EXCEEDED": "Bu ay için model talebi hakkınız kalmadı."
     }
   }
 }

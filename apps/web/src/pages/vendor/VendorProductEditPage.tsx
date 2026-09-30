@@ -579,7 +579,12 @@ export function VendorProductEditPage() {
         {(Boolean(serverError) || errors.form) && (
           <Alert tone="danger" className="mb-6 lg:[column-span:all]">
             <p>
-              {errors.form ?? (isApiError(serverError) ? serverError.message : t('common.error'))}
+              {errors.form ??
+                (isApiError(serverError)
+                  ? serverError.code === 'ASSET_IN_REVIEW'
+                    ? t('vendorProducts.errors.assetInReview')
+                    : serverError.message
+                  : t('common.error'))}
             </p>
             {isApiError(serverError) &&
               serverError.code === 'VALIDATION_FAILED' &&
@@ -1028,6 +1033,16 @@ export function VendorProductEditPage() {
           tab="media"
           title={t('vendorProducts.form.sections.asset')}
           description={editing ? t('vendorProducts.asset.hint') : t('vendorProducts.photos.saveFirst')}
+          action={
+            editing ? (
+              <Link
+                to={`/vendor/products/${id}/model`}
+                className="text-sm font-semibold text-emerald-600 hover:underline"
+              >
+                {t('vendorProducts.asset.lifecycle')}
+              </Link>
+            ) : undefined
+          }
         >
           {editing ? (
             <>

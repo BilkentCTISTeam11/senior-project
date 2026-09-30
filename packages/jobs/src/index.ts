@@ -34,7 +34,8 @@ export type AssetJob = ProcessAssetJob | GenerateParametricJob;
 
 export interface AssetJobResult {
   assetId: string;
-  status: 'VALIDATED' | 'REJECTED' | 'FAILED';
+  /** ADMIN_REVIEW: a vendor scan that passed the automatic checks and waits for an admin (V26). */
+  status: 'VALIDATED' | 'ADMIN_REVIEW' | 'REJECTED' | 'FAILED';
   reason?: string;
   glbObjectKey?: string;
   triangleCount?: number;

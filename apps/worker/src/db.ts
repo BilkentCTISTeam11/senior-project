@@ -5,7 +5,7 @@ import { config } from './config.js';
 export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 4 });
 
 export interface AssetUpdate {
-  status: 'CONVERTING' | 'VALIDATING' | 'VALIDATED' | 'REJECTED' | 'FAILED';
+  status: 'CONVERTING' | 'VALIDATING' | 'ADMIN_REVIEW' | 'VALIDATED' | 'REJECTED' | 'FAILED';
   rejectionReason?: string | null;
   glbObjectKey?: string | null;
   glbUrl?: string | null;

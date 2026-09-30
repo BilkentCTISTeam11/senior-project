@@ -2,7 +2,17 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, apiUpload } from '../api/client';
 
 export type ProductStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE';
-export type AssetStatus = 'PENDING' | 'VALIDATED' | 'REJECTED';
+export type AssetStatus =
+  | 'PENDING'
+  | 'CONVERTING'
+  | 'VALIDATING'
+  | 'ADMIN_REVIEW'
+  | 'VALIDATED'
+  | 'REJECTED'
+  | 'FAILED';
+
+/** Statuses the worker is still moving through; the UI polls while any asset is in one. */
+export const ASSET_IN_PROGRESS: AssetStatus[] = ['PENDING', 'CONVERTING', 'VALIDATING'];
 export type AnchorType = 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 export type FixtureType =
   'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
@@ -94,9 +104,14 @@ export interface VendorAsset {
   tier: AssetTier;
   sourceFormat: AssetSourceFormat;
   glbUrl: string | null;
+  usdzUrl: string | null;
   thumbnailUrl: string | null;
   triangleCount: number | null;
   fileSize: number | null;
+  boundsWidth: number | null;
+  boundsDepth: number | null;
+  boundsHeight: number | null;
+  reviewedAt: string | null;
   version: number;
   status: AssetStatus;
   rejectionReason: string | null;
@@ -234,7 +249,7 @@ export function useVendorAssets(productId: string | undefined) {
     queryFn: () => api<VendorAssetsResponse>(`/vendor/products/${productId}/assets`),
     enabled: Boolean(productId),
     refetchInterval: (query) =>
-      query.state.data?.assets.some((asset) => asset.status === 'PENDING') ? 2500 : false,
+      query.state.data?.assets.some((asset) => ASSET_IN_PROGRESS.includes(asset.status)) ? 2500 : false,
   });
 }
 

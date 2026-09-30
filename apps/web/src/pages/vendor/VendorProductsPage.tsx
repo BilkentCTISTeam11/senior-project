@@ -31,10 +31,15 @@ const statusTone: Record<ProductStatus, string> = {
   INACTIVE: 'text-warning-600',
 };
 
+const pending = 'bg-warning-600/10 text-warning-600';
 const assetTone: Record<AssetStatus, string> = {
-  PENDING: 'bg-warning-600/10 text-warning-600',
+  PENDING: pending,
+  CONVERTING: pending,
+  VALIDATING: pending,
+  ADMIN_REVIEW: 'bg-copper-100 text-copper-600',
   VALIDATED: 'bg-success-600/10 text-success-600',
   REJECTED: 'bg-danger-600/10 text-danger-600',
+  FAILED: 'bg-danger-600/10 text-danger-600',
 };
 
 /**

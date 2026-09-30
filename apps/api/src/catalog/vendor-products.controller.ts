@@ -26,7 +26,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { ProductStatus, Role } from '../generated/prisma/client';
+import { AssetStatus, ProductStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -202,6 +202,11 @@ export class VendorProductsController {
     const imageCount = await this.prisma.productImage.count({ where: { productId: product.id } });
     if (imageCount === 0) {
       throw new BadRequestException({ code: 'IMAGE_REQUIRED', message: 'Add at least one photograph before publishing.' });
+    }
+    // V26 publish lock: a scan waiting for admin approval keeps the listing a draft until it is decided.
+    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW } });
+    if (inReview > 0) {
+      throw new ConflictException({ code: 'ASSET_IN_REVIEW', message: 'The 3D model is waiting for admin approval; the listing stays a draft until then.' });
     }
     await this.entitlements.assertVendor(vendorId, 'listing.activate');
     const updated = await this.prisma.product.update({ where: { id: product.id }, data: { status: ProductStatus.ACTIVE }, include: { variants: true, images: true } });

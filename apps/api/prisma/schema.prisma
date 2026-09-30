@@ -140,6 +140,8 @@ model PlanDefinition {
   aiEnabled       Boolean      @default(false) @map("ai_enabled")
   aiAllowance     Int          @default(0) @map("ai_allowance")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
+  /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
+  modelQuota      Int?         @map("model_quota")
   isDefault       Boolean      @default(false) @map("is_default")
   sortOrder       Int          @default(0) @map("sort_order")
   createdAt       DateTime     @default(now()) @map("created_at")
@@ -209,6 +211,7 @@ model VendorProfile {
   inquiries InquiryThread[]
   members   VendorMember[]
   imports   VendorImport[]
+  modelRequests ModelRequest[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -342,6 +345,7 @@ model Product {
   variants     ProductVariant[]
   images       ProductImage[]
   assets       Asset3D[]
+  modelRequests ModelRequest[]
   inquiries    InquiryThread[]
   interactions InteractionEvent[]
   favoritedBy  Favorite[]
@@ -420,6 +424,8 @@ enum AssetStatus {
   PENDING
   CONVERTING
   VALIDATING
+  /// Passed the automatic checks; a vendor-uploaded scan waits for an admin decision before it can go live (V26).
+  ADMIN_REVIEW
   VALIDATED
   REJECTED
   FAILED
@@ -447,6 +453,8 @@ model Asset3D {
   rejectionReason  String?           @map("rejection_reason")
   isCurrent        Boolean           @default(false) @map("is_current")
   processingMs     Int?              @map("processing_ms") // NFR-PERF-05 evidence
+  reviewedAt       DateTime?         @map("reviewed_at")
+  reviewedById     String?           @map("reviewed_by_id")
   createdAt        DateTime          @default(now()) @map("created_at")
   updatedAt        DateTime          @updatedAt @map("updated_at")
 
@@ -455,6 +463,35 @@ model Asset3D {
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")
+}
+
+enum ModelRequestStatus {
+  SUBMITTED
+  IN_PROGRESS
+  DELIVERED
+  REJECTED
+}
+
+/// V31: a vendor asks the Keyif team to build a Tier 1 model from reference photos.
+model ModelRequest {
+  id          String             @id @default(uuid(7))
+  vendorId    String             @map("vendor_id")
+  productId   String             @map("product_id")
+  status      ModelRequestStatus @default(SUBMITTED)
+  note        String             @default("")
+  /// [{ key, url }] reference photos (2–10).
+  photos      Json
+  adminNote   String?            @map("admin_note")
+  resolvedAt  DateTime?          @map("resolved_at")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  vendor  VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  product Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@index([productId, status])
+  @@map("model_requests")
 }
 
 enum ImportStatus {

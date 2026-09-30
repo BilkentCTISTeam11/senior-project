@@ -41,7 +41,9 @@ import { RoomsPage } from './pages/RoomsPage';
 import { RoomTemplatesPage } from './pages/RoomTemplatesPage';
 import { VendorHomePage } from './pages/vendor/VendorHomePage';
 import { VendorProductEditPage } from './pages/vendor/VendorProductEditPage';
+import { Vendor3dSupportPage } from './pages/vendor/Vendor3dSupportPage';
 import { VendorImportPage } from './pages/vendor/VendorImportPage';
+import { VendorModelPage } from './pages/vendor/VendorModelPage';
 import { VendorProductsPage } from './pages/vendor/VendorProductsPage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
 import { VendorRoute } from './vendor/components/VendorRoute';
@@ -187,6 +189,22 @@ export const router = createBrowserRouter([
       { path: 'products', Component: VendorProductsPage },
       { path: 'products/new', Component: VendorProductEditPage },
       { path: 'products/:id', Component: VendorProductEditPage },
+      {
+        path: 'products/:id/model',
+        element: (
+          <VendorRoute statuses={['APPROVED']}>
+            <VendorModelPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: '3d-support',
+        element: (
+          <VendorRoute statuses={['APPROVED']}>
+            <Vendor3dSupportPage />
+          </VendorRoute>
+        ),
+      },
       { path: 'stock', Component: VendorStockPage },
       { path: 'stock/import', Component: VendorImportPage },
       {

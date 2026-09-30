@@ -187,7 +187,12 @@
       "empty": "No 3D model uploaded yet.",
       "version": "Version {{version}}",
       "current": "Current",
-      "makeCurrent": "Make current"
+      "makeCurrent": "Make current",
+      "CONVERTING": "3D converting",
+      "VALIDATING": "3D validating",
+      "ADMIN_REVIEW": "3D in admin review",
+      "FAILED": "3D failed",
+      "lifecycle": "Model lifecycle"
     },
     "list": {
       "title": "Products",
@@ -242,7 +247,8 @@
       "body": "“{{name}}” will be removed from your catalogue. This cannot be undone."
     },
     "errors": {
-      "upgrade": "View plan options"
+      "upgrade": "View plan options",
+      "assetInReview": "The 3D model is waiting for admin approval; the listing stays a draft until then."
     },
     "form": {
       "newTitle": "New product",
@@ -1131,6 +1137,159 @@
       "E_DIMENSION_INVALID": "Dimension must be 1–2000 cm",
       "W_VARIANT_STOCK_ONLY": "This SKU belongs to a variant; only stock figures are applied",
       "W_PRICE_CHANGE_LARGE": "Price changes by more than 50%"
+    }
+  },
+  "vendorModel": {
+    "title": "3D model lifecycle",
+    "subtitle": "Follow every state of the model from upload to publishing approval.",
+    "upload": "Upload new version",
+    "support": "3D support",
+    "steps": {
+      "1": "Uploaded",
+      "2": "Converted",
+      "3": "Validating",
+      "4": "Admin review",
+      "5": "Ready to publish"
+    },
+    "empty": "This product has no 3D model yet",
+    "emptyBody": "Upload a GLB, glTF, OBJ or FBX file, or ask the 3D support team for a model.",
+    "preview": "Model preview · v{{version}}",
+    "wireframe": "Wireframe",
+    "solid": "Solid",
+    "processing": "Processing the model…",
+    "noPreview": "There is no preview for this version.",
+    "history": "Version history",
+    "validation": {
+      "title": "Automatic validation",
+      "size": "File size",
+      "ok": "OK",
+      "over": "Over budget",
+      "triangles": "Triangle count",
+      "scale": "Scale difference",
+      "pivot": "Pivot",
+      "pivotValue": "Floor centre"
+    },
+    "version": {
+      "current": "In use",
+      "archive": "Archive",
+      "PENDING": "Queued",
+      "CONVERTING": "Converting",
+      "VALIDATING": "Validating",
+      "ADMIN_REVIEW": "In review",
+      "REJECTED": "Rejected",
+      "FAILED": "Failed"
+    },
+    "lock": {
+      "PENDING": {
+        "title": "Queued",
+        "body": "The file is uploaded and waiting to be processed."
+      },
+      "CONVERTING": {
+        "title": "Converting",
+        "body": "The model is being converted to GLB."
+      },
+      "VALIDATING": {
+        "title": "Validating",
+        "body": "Scale, triangle count and file size are being checked."
+      },
+      "ADMIN_REVIEW": {
+        "title": "Publish lock",
+        "body": "The listing stays a draft until an admin approves the model."
+      },
+      "VALIDATED": {
+        "title": "Ready to publish",
+        "body": "The model is approved; the listing can be published."
+      },
+      "REJECTED": {
+        "title": "Rejected",
+        "body": "The model was rejected. Upload a new version."
+      },
+      "FAILED": {
+        "title": "Failed",
+        "body": "The model could not be processed on our side. Try again or ask for support."
+      }
+    }
+  },
+  "vendor3d": {
+    "title": "3D support and AR",
+    "subtitle": "Tier 1 model requests, the scanning guide and device status.",
+    "request": "Request a model",
+    "sent": "Your model request was received. Our team will review the photos and get back to you.",
+    "steps": {
+      "title": "Preparation steps",
+      "done": "Done",
+      "product": "Prepare the product",
+      "productHint": "Choose the product to model.",
+      "photos": "Reference photos",
+      "photosHint": "Add at least 2 photos.",
+      "measures": "Add measurements",
+      "measuresHint": "The product size sets the model scale.",
+      "send": "Send the request",
+      "sendHint": "Send the modelling request to the team.",
+      "ar": "Follow AR status",
+      "arHint": "AR is ready once the model is approved."
+    },
+    "guide": {
+      "title": "Scanning and photo guide",
+      "front": "Front view",
+      "frontHint": "Straight angle",
+      "side": "Side view",
+      "sideHint": "Full profile",
+      "detail": "Detail",
+      "detailHint": "Material",
+      "scale": "Scale reference",
+      "scaleHint": "Add a ruler",
+      "tipsTitle": "For a good result",
+      "tip1": "Use 2–10 reference photos",
+      "tip2": "Choose soft light and a plain background",
+      "tip3": "Include a real-size reference"
+    },
+    "form": {
+      "title": "Request details",
+      "product": "Product",
+      "choose": "— Choose a product —",
+      "measures": "Dimensions come from the product.",
+      "editMeasures": "Edit dimensions",
+      "photos": "Reference photos ({{count}} / {{max}}, at least {{min}})",
+      "add": "Add",
+      "note": "Modelling note (optional)"
+    },
+    "quota": {
+      "left": "{{remaining}} / {{limit}} left",
+      "unlimited": "Unlimited"
+    },
+    "status": {
+      "title": "File and AR status",
+      "glb": "GLB",
+      "usdz": "USDZ",
+      "webAr": "Web AR",
+      "iosAr": "iOS AR",
+      "selected": "Selected product",
+      "lifecycle": "Model lifecycle"
+    },
+    "state": {
+      "ready": "Ready",
+      "review": "In review",
+      "waiting": "Waiting",
+      "none": "None"
+    },
+    "requests": {
+      "title": "My requests",
+      "empty": "No model requests yet.",
+      "photos": "{{count}} photos",
+      "status": {
+        "SUBMITTED": "Received",
+        "IN_PROGRESS": "In progress",
+        "DELIVERED": "Delivered",
+        "REJECTED": "Rejected"
+      }
+    },
+    "errors": {
+      "photoType": "Only JPEG, PNG or WebP photos of up to 8 MB can be added.",
+      "PHOTOS_COUNT": "Attach 2–10 reference photos.",
+      "IMAGE_INVALID": "One of the photos is not a valid image.",
+      "REQUEST_OPEN": "This product already has an open model request.",
+      "QUOTA_EXCEEDED": "You have no model requests left this month."
     }
   }
 }
