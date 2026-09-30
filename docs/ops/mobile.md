@@ -52,10 +52,25 @@ adb shell input swipe 800 700 250 760 2500   # orbit on empty space (repeat for 
 adb shell input swipe 410 1520 700 1750 10000 # 10 s drag starting on an item (coordinates for 1080x2340)
 ```
 
+## API e2e without touching the dev stack
+
+Run the API e2e suite on its own database **and** its own Valkey index with a temporary worker. The asset tests
+enqueue jobs on `asset-pipeline`; with the default `REDIS_URL` the dev worker in `keyif:servers` takes them,
+processes them against `keyif_mobile` and the tests time out.
+
+```bash
+export DATABASE_URL=postgresql://keyif:<password>@localhost:5432/keyif_mobile_e2e REDIS_URL=redis://localhost:6379/5
+docker exec keyif-postgres-1 psql -U keyif -d postgres -c "DROP DATABASE IF EXISTS keyif_mobile_e2e" -c "CREATE DATABASE keyif_mobile_e2e"
+pnpm --filter @keyif/api exec prisma migrate deploy && pnpm --filter @keyif/api seed
+(cd apps/worker && npx tsx src/main.ts > /tmp/e2e-worker.log 2>&1 &)   # stop it when the run is over
+pnpm --filter @keyif/api test:e2e
+```
+
 ## Resetting the mobile dev database
 
-`pnpm --filter @keyif/api test:e2e` runs against the live API and leaves test vendors/categories behind (e.g. "Asset
-Vendor ast-…", "Mobilya cat-…") that then show up on Discover and the map. Reset the worktree's database afterwards:
+If `pnpm --filter @keyif/api test:e2e` ever runs against `keyif_mobile`, it leaves test vendors and categories
+behind (e.g. "Asset Vendor ast-…", "Mobilya cat-…") that then show up on Discover and the map. Reset the worktree's
+database afterwards:
 
 ```bash
 docker exec keyif-postgres-1 psql -U keyif -d postgres -c "DROP DATABASE keyif_mobile WITH (FORCE)" -c "CREATE DATABASE keyif_mobile"

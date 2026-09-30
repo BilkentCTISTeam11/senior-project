@@ -85,6 +85,37 @@ function useTokenMutation<TVars>(path: string) {
 
 export const useLogin = () => useTokenMutation<{ email: string; password: string }>('/auth/login');
 
+export const useForgotPassword = () =>
+  useMutation({
+    mutationFn: (email: string) =>
+      api<void>('/auth/forgot-password', { method: 'POST', body: { email }, anonymous: true }),
+  });
+
+export const useResetPassword = () =>
+  useMutation({
+    mutationFn: (vars: { token: string; password: string }) =>
+      api<void>('/auth/reset-password', { method: 'POST', body: vars, anonymous: true }),
+    onSuccess: () => useAuthStore.getState().clear(),
+  });
+
+export function useChangePassword() {
+  const setTokens = useAuthStore((s) => s.setTokens);
+  return useMutation({
+    mutationFn: (vars: { currentPassword: string; newPassword: string }) =>
+      api<TokenPair>('/auth/change-password', { method: 'POST', body: vars }),
+    onSuccess: (pair) => setTokens(pair),
+  });
+}
+
+export function useUpdateMe() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { name?: string; locale?: 'tr' | 'en' }) =>
+      api<Me>('/users/me', { method: 'PATCH', body: vars }),
+    onSuccess: (me) => qc.setQueryData(meQueryKey, me),
+  });
+}
+
 export const useRegisterUser = () =>
   useTokenMutation<{
     name: string;

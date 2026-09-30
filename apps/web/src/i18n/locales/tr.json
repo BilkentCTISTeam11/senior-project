@@ -835,14 +835,19 @@
     "sentBody": "{{email}} adresine bir bağlantı gönderdik.",
     "openMail": "E-postamı aç",
     "resend": "Gelmedi mi? Tekrar gönder",
-    "notAvailable": "Şifre sıfırlama henüz aktif değil; ekibimiz e-posta ile yardımcı olur."
+    "resent": "Yeni bir bağlantı gönderdik. Gelen kutunu kontrol et.",
+    "sentBodyGeneric": "Bu e-posta ile bir hesap varsa sıfırlama bağlantısı gönderildi.",
+    "requestNew": "Yeni bağlantı iste"
   },
   "reset": {
     "title": "Yeni şifre belirle",
     "password": "Yeni şifre",
     "repeat": "Yeni şifre (tekrar)",
     "save": "Şifreyi kaydet",
-    "mismatch": "Şifreler eşleşmiyor."
+    "mismatch": "Şifreler eşleşmiyor.",
+    "missingToken": "Bu sıfırlama bağlantısı eksik ya da hatalı. Yeni bir bağlantı iste.",
+    "expired": "Bu bağlantının süresi dolmuş veya bağlantı zaten kullanılmış.",
+    "success": "Şifren sıfırlandı ve tüm cihazlardaki oturumların kapatıldı. Yeni şifrenle giriş yap."
   },
   "settings": {
     "title": "Ayarlar",
@@ -853,6 +858,10 @@
     },
     "notifications": "Bildirimler",
     "changePassword": "Şifre değiştir",
+    "currentPassword": "Mevcut şifre",
+    "passwordChanged": "Şifren değiştirildi. Diğer cihazlardaki oturumların kapatıldı.",
+    "passwordIncorrect": "Mevcut şifre yanlış.",
+    "passwordUnchanged": "Farklı bir şifre seç.",
     "deleteAccount": "Hesabı sil",
     "deleteAccountNote": "Hesap silme talebi için destek ekibine yaz; verilerin KVKK kapsamında 30 gün içinde silinir."
   },

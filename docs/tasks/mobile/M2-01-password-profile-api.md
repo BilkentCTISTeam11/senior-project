@@ -1,6 +1,6 @@
 # M2-01 — Password reset, password change and profile edit (API + web wiring)
 
-Status: open
+Status: done (M2-01 commit)
 
 Branch `feature/mobile` (M1 merged to main in PR #7). SRS: FR-ACC-05 (reset by e-mailed, time-limited,
 single-use link — the UI never asks for a typed code), FR-ACC-06 (view and edit profile), FR-ACC-11 (profile
