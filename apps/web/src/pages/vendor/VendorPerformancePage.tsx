@@ -110,7 +110,7 @@ export function VendorPerformancePage() {
         />
       </div>
 
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_480px]">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_480px]">
         <Panel title={t('vendorPerformance.trend')}>
           {data && <TrendLines points={data.trend} series={['views', 'placements', 'inquiries']} />}
         </Panel>

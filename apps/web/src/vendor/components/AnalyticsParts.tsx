@@ -186,7 +186,10 @@ export function TrendLines({ points, series }: { points: TrendPoint[]; series: S
 /** Horizontal funnel: each step as a bar relative to the first step, with its share of it. */
 export function FunnelBars({ steps }: { steps: { key: string; label: string; count: number }[] }) {
   const { i18n } = useTranslation();
-  const top = Math.max(1, steps[0]?.count ?? 1);
+  // The steps are independent event counts, so a step can exceed the first one; bars scale to the largest and the
+  // share of the first step is only shown where it is a real share (never above 100%).
+  const top = Math.max(1, ...steps.map((s) => s.count));
+  const first = steps[0]?.count ?? 0;
   return (
     <ul className="space-y-4">
       {steps.map((step, index) => (
@@ -195,9 +198,9 @@ export function FunnelBars({ steps }: { steps: { key: string; label: string; cou
             <span className="font-medium text-ink-950">{step.label}</span>
             <span className="font-semibold text-ink-950">
               {step.count.toLocaleString(i18n.language)}
-              {index > 0 && steps[0]!.count > 0 && (
+              {index > 0 && first > 0 && step.count <= first && (
                 <span className="ml-2 text-xs font-normal text-ink-500">
-                  %{((step.count / top) * 100).toFixed(1).replace('.', ',')}
+                  %{((step.count / first) * 100).toFixed(1).replace('.', ',')}
                 </span>
               )}
             </span>

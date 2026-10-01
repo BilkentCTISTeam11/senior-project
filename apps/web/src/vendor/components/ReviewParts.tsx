@@ -35,7 +35,9 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={cn('rounded-xl border border-ink-200 bg-white p-[18px]', className)}>
+    <section
+      className={cn('min-w-0 rounded-xl border border-ink-200 bg-white p-[18px]', className)}
+    >
       <div className="mb-3 flex min-h-[30px] items-center justify-between gap-3">
         <h2 className="text-xl font-semibold text-ink-950">{title}</h2>
         {action}
