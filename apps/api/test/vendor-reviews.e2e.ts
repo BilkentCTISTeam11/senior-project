@@ -13,7 +13,6 @@ describe('vendor reviews workspace', () => {
   let slugA = '';
   let productA = '';
   let productA2 = '';
-  let productB = '';
   let categoryId = '';
   const vendorEmails: string[] = [];
   const userEmails: string[] = [];
@@ -60,7 +59,7 @@ describe('vendor reviews workspace', () => {
     categoryId = leaf.id;
     productA = await product(a, `Luna Lamba ${stamp}`, 'LUN-1');
     productA2 = await product(a, `Terra Sehpa ${stamp}`, 'TER-1');
-    productB = await product(b, `Masa ${stamp}`, 'MAS-1');
+    await product(b, `Masa ${stamp}`, 'MAS-1');
   });
 
   afterAll(async () => {

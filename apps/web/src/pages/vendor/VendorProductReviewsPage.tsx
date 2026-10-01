@@ -62,7 +62,7 @@ export function VendorProductReviewsPage() {
       i.body,
       i.reply ? t(`vendorReviews.reply.${i.reply.status}`) : t('vendorReviews.badge.awaiting'),
     ]);
-    const csv = '﻿' + [header, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n');
+    const csv = '\uFEFF' + [header, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;

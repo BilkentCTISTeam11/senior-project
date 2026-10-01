@@ -9,7 +9,7 @@ describe('parseCsv', () => {
   });
 
   it('detects the semicolon delimiter and strips a BOM', () => {
-    const out = parseCsv('﻿Ürün adı;Fiyat\nKoltuk;1.250,50\n');
+    const out = parseCsv('\uFEFFÜrün adı;Fiyat\nKoltuk;1.250,50\n');
     expect(out.delimiter).toBe(';');
     expect(out.headers).toEqual(['Ürün adı', 'Fiyat']);
     expect(out.rows).toEqual([['Koltuk', '1.250,50']]);

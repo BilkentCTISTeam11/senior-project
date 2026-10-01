@@ -32,7 +32,7 @@ function detectDelimiter(text: string): string {
  * Throws when a quoted field is never closed.
  */
 export function parseCsv(input: string): ParsedCsv {
-  const text = input.replace(/^﻿/, '');
+  const text = input.replace(/^\uFEFF/, '');
   const delimiter = detectDelimiter(text);
   const records: string[][] = [];
   let field = '';

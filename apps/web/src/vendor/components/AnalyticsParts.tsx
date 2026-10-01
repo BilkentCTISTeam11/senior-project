@@ -220,7 +220,7 @@ export function FunnelBars({ steps }: { steps: { key: string; label: string; cou
 /** The CSV a vendor can download: one row per trend bucket, Excel-friendly (BOM, semicolons). */
 export function downloadCsv(filename: string, header: string[], rows: (string | number)[][]) {
   const cell = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
-  const csv = '﻿' + [header, ...rows].map((row) => row.map(cell).join(';')).join('\r\n');
+  const csv = '\uFEFF' + [header, ...rows].map((row) => row.map(cell).join(';')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
