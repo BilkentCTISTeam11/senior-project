@@ -18,11 +18,13 @@ export function VendorInvitePage() {
   const accept = useAcceptVendorInvite();
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
-  const mismatch = repeat.length > 0 && password !== repeat;
+  const existing = info.data?.existingAccount ?? false;
+  // A returning colleague only types the password they already have.
+  const mismatch = !existing && repeat.length > 0 && password !== repeat;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!token || password !== repeat) return;
+    if (!token || (!existing && password !== repeat)) return;
     accept.mutate({ token, password }, { onSuccess: () => navigate('/vendor', { replace: true }) });
   };
 
@@ -47,7 +49,9 @@ export function VendorInvitePage() {
         {t('vendorInvite.title', { company: info.data.companyName })}
       </h1>
       <p className="text-sm text-ink-700">
-        {t('vendorInvite.intro', { name: info.data.name, email: info.data.email })}
+        {info.data.existingAccount
+          ? t('vendorInvite.introExisting', { name: info.data.name, email: info.data.email })
+          : t('vendorInvite.intro', { name: info.data.name, email: info.data.email })}
       </p>
       {accept.isError && (
         <Alert tone="danger">
@@ -55,25 +59,27 @@ export function VendorInvitePage() {
         </Alert>
       )}
       <Field
-        label={t('reset.password')}
+        label={existing ? t('vendorInvite.currentPassword') : t('reset.password')}
         type="password"
-        autoComplete="new-password"
+        autoComplete={existing ? 'current-password' : 'new-password'}
         required
-        minLength={8}
-        hint={t('fields.passwordHint')}
+        minLength={existing ? 1 : 8}
+        hint={existing ? undefined : t('fields.passwordHint')}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
       />
-      <Field
-        label={t('reset.repeat')}
-        type="password"
-        autoComplete="new-password"
-        required
-        minLength={8}
-        error={mismatch ? t('reset.mismatch') : undefined}
-        value={repeat}
-        onChange={(e) => setRepeat(e.target.value)}
-      />
+      {!existing && (
+        <Field
+          label={t('reset.repeat')}
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={8}
+          error={mismatch ? t('reset.mismatch') : undefined}
+          value={repeat}
+          onChange={(e) => setRepeat(e.target.value)}
+        />
+      )}
       <Button type="submit" block disabled={mismatch} loading={accept.isPending}>
         {t('vendorInvite.join')}
       </Button>

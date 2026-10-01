@@ -23,9 +23,9 @@ Satıcı portalı: bir satıcının ürünlerini, stokunu, 3D modellerini, müş
 | | |
 |---|---|
 | Kapsam | 29 ekran (V01–V09, V12–V31) + davet kabul sayfası |
-| Değişiklik | ~126 dosya, ~19 bin satır ekleme; 12 özellik/düzeltme commit'i; 8 migration |
+| Değişiklik | ~160 dosya, ~20 bin satır ekleme; 9 migration |
 | Katmanlar | NestJS API, React web, BullMQ worker (3D hattı), paylaşılan paketler |
-| Testler | 60 yeni API e2e testi, 9 birim testi; mevcut web testleri 83/83 |
+| Testler | 65 yeni API e2e testi, 11 birim testi; mevcut web testleri 83/83 |
 
 Faz sırası: **1** temel (erişim, roller) → **2** ürünler → **3** gelen kutusu → **4** yorumlar → **5** AI (ertelendi) → **6** mağaza ve hesap → **7** analitik.
 
@@ -172,6 +172,9 @@ Görüntüleme, favori, yerleştirme ve talepler; önceki döneme göre değişi
 - **Çok kiracılık:** `TenantGuard` her istekte canlı olarak üyelik ve satıcı durumunu okur; `@VendorScoped({ access: 'approved' | 'draft' | 'any', ownerOnly })` ile uç başına erişim modu. Başka satıcının kaynağına ID ile erişim `TenantService.assertOwned` ile **404** döner ve güvenlik günlüğüne düşer.
 - **Roller:** yeni `VendorMember` tablosu (OWNER / MEMBER); mevcut satıcı sahipleri migration ile OWNER olarak taşındı.
 - **Dosya yüklemeleri:** uzantıya değil içeriğe bakılır (görseller `sharp` ile yeniden kodlanır; belgeler magic-byte ile doğrulanır).
+- **Gelen kutusu ölçeği:** bayraklar (yanıt bekleyen, öncelikli, okunmamış), filtre, arama ve sayfalama SQL'de hesaplanır; metrikler her zaman tüm konuşmaları kapsar, `items` istenen `limit` kadardır (`hasMore`, "Daha fazla göster").
+- **SKU benzersizliği:** uygulama kontrolü (`SKU_TAKEN`) yanında veritabanında kısmi benzersiz indeks vardır; yarışan yazmalar da aynı hatayı alır. CSV içe aktarma `commit` adımı kaydı atomik olarak sahiplenir (`IMPORTING`), çift tıklama ikinci kez uygulanmaz.
+- **Ekipten çıkarılan üye:** hesabı durur, aynı e-posta yeniden davet edilebilir; kabulde hesabın **kendi parolası** gerekir (davet tek başına hesabı açmaz).
 - **Gizlilik:** müşteri iletişim bilgisi satıcıya gösterilmez; davet token'ı yalnızca e-postada, veritabanında sadece hash; itiraz belgeleri özel depoda.
 - **Hız sınırları:** davet, belge yükleme, model talebi ve davet kabulünde.
 - **Web:** `VendorAccessProvider` / `useVendorAccess` (canWrite, canPublish, readOnly, isOwner) ve `VendorRoute` guard; her ekranda yükleniyor / boş / hata / yetkisiz durumları.
@@ -194,13 +197,14 @@ Ayrıca son kullanıcı için minimal yorum/soru API'si eklendi: `POST /products
 
 | Migration | İçerik |
 |---|---|
-| `20260930120000_vendor_members` | `VendorMember`, `VendorMemberRole` (+ mevcut sahip backfill) |
+| `20260930120100_vendor_members` | `VendorMember`, `VendorMemberRole` (+ mevcut sahip backfill) |
 | `20260930150000_catalog_stock_and_imports` / `…151000_product_stock` | ürün marka/SKU/stok, varyant SKU/stok/hazırlık, `VendorImport` |
 | `20260930170000_asset_admin_review_and_model_requests` | `AssetStatus.ADMIN_REVIEW`, `ModelRequest`, `PlanDefinition.modelQuota` |
 | `20260930190000_inquiry_workspace` | talep numarası, `routedAt`, `vendorNote` |
 | `20260930210000_reviews_and_questions` | ürün/mağaza yorumu, cevap, rapor, soru, cevap |
 | `20260930230000_vendor_team_campaigns_appeals_ai_usage` | `VendorInvite`, `Campaign`(+Product), `VendorAppeal`, `VendorAiUsage`, `visualSearchQuota` |
-| `20260930240000_store_profile_and_location_details` | mağaza kimliği/hizmet koşulları, konum saatleri/doğrulama |
+| `20260930235900_store_profile_and_location_details` | mağaza kimliği/hizmet koşulları, konum saatleri/doğrulama |
+| `20260930235950_sku_unique_and_import_claim` | `(vendor_id, lower(sku))` kısmi benzersiz indeks (yayında olan ürünler), `ImportStatus.IMPORTING` |
 
 Migration'lar ağırlıkla ekleme yapar (yeni tablo, kolon, enum değeri). Mevcut veriye dokunan tek adımlar backfill'dir: mevcut satıcı sahiplerinin `VendorMember` OWNER olarak taşınması, `modelQuota` başlangıç değerleri ve vendor planlarının AI / visual search kotaları.
 
@@ -224,9 +228,9 @@ cd apps/web && pnpm test && pnpm exec tsc --noEmit -p tsconfig.app.json
 cd apps/web && pnpm exec playwright test e2e/vendor-products.spec.ts e2e/messaging.spec.ts
 ```
 
-Yeni e2e dosyaları (toplam 60 test): `vendor-access` (7), `vendor-stock-import` (8), `vendor-model-requests` (4), `vendor-inbox` (6), `vendor-reviews` (9), `vendor-account` (14), `vendor-store` (7), `vendor-analytics` (5); `assets.e2e` ADMIN_REVIEW akışına göre güncellendi.
+Yeni e2e dosyaları (toplam 65 test): `vendor-access` (7), `vendor-stock-import` (10), `vendor-model-requests` (4), `vendor-inbox` (7), `vendor-reviews` (9), `vendor-account` (15), `vendor-store` (7), `vendor-analytics` (5); `assets.e2e` ADMIN_REVIEW akışına göre güncellendi.
 
-**Bilinen, bu PR'dan bağımsız kırıklar:** `rooms.e2e` "saves a design with versioning…" ve Playwright `first-increment.spec` editör "Kaydet" adımı `main`'de de kırık. `catalog.e2e.ts` her çalışmada `vendor_tiny_*` plan satırı bırakıyor (V27 plan kartlarını kirletir; test sonrası silinmeli).
+**Bu PR'dan bağımsız bilinenler:** `rooms.e2e` "saves a design with versioning…" benim yerel ortamımda kırıktı, incelemede temiz ortamda geçti (ortama bağlı). Playwright `first-increment.spec` editör "Kaydet" adımı `main`'de de kırık. `catalog.e2e.ts` her çalışmada `vendor_tiny_*` plan satırı bırakıyor (V27 plan kartlarını kirletir; test sonrası silinmeli). `auth.e2e` "verifies the e-mail…" `main`'deki yeni onboarding testinin `/auth/register` hız sınırını aşmasından 429 alıyor (#9'dan geliyor).
 
 Elle test için ayrıntılı senaryo listesi: `.claude/vendor-portal-test-prompt.md` (yerel; depoda değil).
 
@@ -260,6 +264,7 @@ Admin (seed): `admin@keyif.local`. Satıcı hesabı için `/register/vendor` ile
 - Gelen kutusu: müşteri e-posta/telefonu bilinçli olarak gösterilmiyor.
 
 **Altyapı notları**
+- `packages/api-client` bu PR'da yeniden üretilmedi. `main` ile birleşince tek seferde `pnpm --filter @keyif/api openapi:export && pnpm --filter @keyif/api-client generate` çalıştırılmalı (iki taraf da aynı üretilmiş dosyaya dokunduğu için şimdi üretmek birleştirmede çakışma çıkarırdı).
 - Yerel depo yalnızca `products/*` yolunu anonim açıyor; bu yüzden mağaza logo/kapak görselleri `products/_stores/<satıcı>/` altında. Kalıcı çözüm depo politikasına `vendors/*` eklemek.
 - Pin doğrulaması MapTiler anahtarı ister; anahtar yoksa "Adres şu an doğrulanamadı" gösterir. Mesafe hesabı birim testle doğrulandı, canlı geocode ile denenmedi.
 - Bu PR'da bilinçli olarak yapılan küçük yan değişiklikler: web vitest artık Playwright `e2e/` dosyalarını toplamıyor; `favorites.api.ts` mutation tipleri düzeltildi (web typecheck artık temiz); ana site başlığındaki arama çubuğu bir miktar daraldı ve satıcılar için "Satıcı Paneli" kısayolu eklendi.

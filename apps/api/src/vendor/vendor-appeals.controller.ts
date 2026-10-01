@@ -23,6 +23,7 @@ import { IsString, MaxLength } from 'class-validator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { AppealStatus, Role, type VendorAppeal, VendorStatus } from '../generated/prisma/client';
+import { uploadFileName } from '../common/upload-name';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -134,7 +135,7 @@ export class VendorAppealsController {
     }
     const key = this.storage.newKey(`vendors/${vendorId}/appeals`, kind.ext);
     const url = await this.storage.put(key, file.buffer, kind.contentType);
-    const next: AppealDocument[] = [...documents, { key, url, name: file.originalname.slice(0, 120), size: file.size, contentType: kind.contentType }];
+    const next: AppealDocument[] = [...documents, { key, url, name: uploadFileName(file.originalname).slice(0, 120), size: file.size, contentType: kind.contentType }];
     const updated = await this.prisma.vendorAppeal.update({ where: { id: appeal.id }, data: { documents: next as unknown as object } });
     return this.present(updated);
   }

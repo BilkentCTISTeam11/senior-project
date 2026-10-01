@@ -131,8 +131,14 @@ export class VendorTeamController {
   @ApiOperation({ summary: 'Invite a colleague by e-mail; the link lets them create their account' })
   async invite(@VendorId() vendorId: string, @Body() dto: InviteDto, @CurrentUser() user: AuthUser) {
     const email = dto.email.toLowerCase().trim();
-    const taken = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
-    if (taken) throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
+    // A vendor account that no longer belongs to any team (the person was removed) can be invited again.
+    const taken = await this.prisma.user.findUnique({
+      where: { email },
+      select: { role: true, deletedAt: true, vendorMembership: { select: { id: true } } },
+    });
+    if (taken && (taken.role !== Role.VENDOR_USER || taken.deletedAt || taken.vendorMembership)) {
+      throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
+    }
     const pending = await this.prisma.vendorInvite.findFirst({
       where: { email, status: VendorInviteStatus.PENDING, expiresAt: { gt: new Date() } },
     });

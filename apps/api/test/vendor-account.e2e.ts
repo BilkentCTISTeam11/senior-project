@@ -142,6 +142,25 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
       await t.http().delete(`/api/v1/vendor/team/members/${member.id}`).set(bearer(a)).expect(204);
       await t.http().get('/api/v1/vendor/me').set(bearer(colleagueToken)).expect(403);
     });
+
+    it('a removed member can be invited again and joins with their own password', async () => {
+      // The account is still there (no team any more), yet the address is no longer "taken".
+      const again = await t.http().post('/api/v1/vendor/team/invites').set(bearer(a)).send({ name: 'Emre Aydın', email: colleague() }).expect(201);
+      const raw = `reinvite-${stamp}`;
+      await t.prisma.vendorInvite.update({ where: { id: again.body.id }, data: { tokenHash: sha256(raw) } });
+      const info = await t.http().get(`/api/v1/auth/vendor-invites/${raw}`).expect(200);
+      expect(info.body.existingAccount).toBe(true);
+      // An invitation alone does not open the account: the password has to be the account's own.
+      const wrong = await t.http().post('/api/v1/auth/vendor-invites/accept').send({ token: raw, password: 'not-the-password' }).expect(401);
+      expect(wrong.body.code).toBe('INVITE_PASSWORD_WRONG');
+      const joined = await t.http().post('/api/v1/auth/vendor-invites/accept').send({ token: raw, password: 'password123' }).expect(201);
+      const me = await t.http().get('/api/v1/vendor/me').set(bearer(joined.body.accessToken)).expect(200);
+      expect(me.body.id).toBe(aVendorId);
+      expect(me.body.memberRole).toBe('MEMBER');
+      // Someone who is on a team is still "taken".
+      const taken = await t.http().post('/api/v1/vendor/team/invites').set(bearer(a)).send({ name: 'Emre', email: colleague() }).expect(409);
+      expect(taken.body.code).toBe('EMAIL_TAKEN');
+    });
   });
 
   describe('account decision and appeal (V30)', () => {
@@ -166,9 +185,10 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
 
       const notAFile = await t.http().post('/api/v1/vendor/appeal/documents').set(bearer(b)).attach('file', Buffer.from('MZ not a pdf'), 'virus.pdf').expect(400);
       expect(notAFile.body.code).toBe('FILE_TYPE');
-      const withDoc = await t.http().post('/api/v1/vendor/appeal/documents').set(bearer(b)).attach('file', pdf, 'levha.pdf').expect(201);
+      const withDoc = await t.http().post('/api/v1/vendor/appeal/documents').set(bearer(b)).attach('file', pdf, 'vergi_levhası.pdf').expect(201);
       expect(withDoc.body.documents).toHaveLength(1);
       expect(withDoc.body.documents[0].contentType).toBe('application/pdf');
+      expect(withDoc.body.documents[0].name).toBe('vergi_levhası.pdf'); // not mojibake
       // The file itself is private: the list carries no public URL, only a short-lived link on request.
       expect(withDoc.body.documents[0].url).toBeUndefined();
       const link = await t.http().get(`/api/v1/vendor/appeal/documents/${withDoc.body.id}/0`).set(bearer(b)).expect(200);
@@ -184,7 +204,7 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
       const row = queue.body.find((r: { vendorId: string }) => r.vendorId === bVendorId);
       expect(row.status).toBe('SUBMITTED');
       const adminLink = await t.http().get(`/api/v1/admin/vendor-appeals/${row.id}/documents/0`).set(bearer(admin)).expect(200);
-      expect(adminLink.body.name).toBe('levha.pdf');
+      expect(adminLink.body.name).toBe('vergi_levhası.pdf');
       await t.http().post(`/api/v1/admin/vendor-appeals/${row.id}/review`).set(bearer(admin)).expect(201);
       await t.http().post(`/api/v1/admin/vendor-appeals/${row.id}/accept`).set(bearer(admin)).send({ note: 'Belge doğrulandı' }).expect(201);
 

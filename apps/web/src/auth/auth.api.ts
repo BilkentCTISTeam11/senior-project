@@ -146,7 +146,13 @@ export const useVendorInviteInfo = (token: string | null) =>
   useQuery({
     queryKey: ['vendor-invite', token],
     queryFn: () =>
-      api<{ email: string; name: string; companyName: string; jobTitle: string | null }>(
+      api<{
+        email: string;
+        name: string;
+        companyName: string;
+        jobTitle: string | null;
+        existingAccount: boolean;
+      }>(
         `/auth/vendor-invites/${encodeURIComponent(token ?? '')}`,
         { anonymous: true },
       ),
