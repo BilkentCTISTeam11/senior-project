@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { AnchorType, ImportStatus, type Prisma, ProductStatus } from '../generated/prisma/client';
+import { uploadFileName } from '../common/upload-name';
+import { isSkuConflict } from './sku';
 import { PrismaService } from '../prisma/prisma.service';
 import { normalizeKey, parseCsv, parseNumber } from './csv';
 
@@ -96,7 +98,7 @@ const TEMPLATE = [
   'Luna Modüler Koltuk;KYF-LUNA-01;42.900;12;Koltuk;Modüler yapılı koltuk;Keyif Studio;280;96;78',
   'Kora Yan Sehpa;KYF-KORA-02;7.850;30;Sehpa;Yuvarlak yan sehpa;Keyif Studio;45;45;50',
 ].join('\r\n');
-export const importTemplate = (): string => `﻿${TEMPLATE}\r\n`;
+export const importTemplate = (): string => `\uFEFF${TEMPLATE}\r\n`;
 
 const LARGE_PRICE_CHANGE = 0.5;
 
@@ -163,7 +165,7 @@ export class VendorImportsService {
       data: {
         vendorId,
         userId,
-        filename: file.originalname.slice(0, 200),
+        filename: uploadFileName(file.originalname).slice(0, 200),
         headers: parsed.headers,
         rawCsv: file.buffer.toString('utf8'),
         totalRows: parsed.rows.length,
@@ -216,9 +218,33 @@ export class VendorImportsService {
     if (record.status === ImportStatus.COMPLETED) {
       throw new ConflictException({ code: 'IMPORT_DONE', message: 'This import was already applied.' });
     }
+    if (record.status === ImportStatus.IMPORTING) {
+      throw new ConflictException({ code: 'IMPORT_IN_PROGRESS', message: 'This import is already being applied.' });
+    }
     if (record.status !== ImportStatus.VALIDATED || !record.mapping) {
       throw new ConflictException({ code: 'IMPORT_NOT_VALIDATED', message: 'Validate the file before importing.' });
     }
+    // Claim the import atomically: of two simultaneous commits (double click, two tabs) only one gets past here.
+    const claimed = await this.prisma.vendorImport.updateMany({
+      where: { id: record.id, status: ImportStatus.VALIDATED },
+      data: { status: ImportStatus.IMPORTING },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException({ code: 'IMPORT_IN_PROGRESS', message: 'This import is already being applied.' });
+    }
+    try {
+      return await this.apply(vendorId, record);
+    } catch (error) {
+      // Give the import back so it can be retried; rows that were already written are simply updated next time.
+      await this.prisma.vendorImport.updateMany({ where: { id: record.id, status: ImportStatus.IMPORTING }, data: { status: ImportStatus.VALIDATED } });
+      if (isSkuConflict(error)) {
+        throw new ConflictException({ code: 'SKU_TAKEN', message: 'A stock code in the file was taken by another product while importing. Validate again.' });
+      }
+      throw error;
+    }
+  }
+
+  private async apply(vendorId: string, record: Prisma.VendorImportGetPayload<object>) {
     const headers = record.headers as string[];
     // The plan is rebuilt: the catalogue may have changed since validation.
     const plan = await this.plan(vendorId, record.rawCsv, headers, record.mapping as ImportMapping);

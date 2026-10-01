@@ -236,4 +236,28 @@ describe('stock management and CSV import', () => {
     expect(tpl.headers['content-type']).toContain('text/csv');
     expect(tpl.text).toContain('Ürün kodu (SKU)');
   });
+
+  it('keeps a stock code unique even when two writes race (database index)', async () => {
+    const sku = `RACE-${stamp}`;
+    const results = await Promise.all([1, 2].map(() => t.http().post('/api/v1/vendor/products').set(bearer(a)).send(product({ sku }))));
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(results.find((r) => r.status === 409)!.body.code).toBe('SKU_TAKEN');
+    const live = await t.prisma.product.count({ where: { vendorId: vendorIds[0], sku, deletedAt: null } });
+    expect(live).toBe(1);
+  });
+
+  it('applies a validated import once even when it is committed twice at the same time', async () => {
+    const sku = `RACE-IMP-${stamp}`;
+    const file = [
+      'Ürün adı;Ürün kodu (SKU);Fiyat;Stok;Kategori;Marka;Genişlik (cm);Derinlik (cm);Yükseklik (cm)',
+      `Yarış Koltuğu;${sku};100;1;Koltuk ${stamp};;100;100;100`,
+    ].join('\r\n');
+    const up = await upload(a, file).expect(201);
+    await t.http().post(`/api/v1/vendor/imports/${up.body.id}/validate`).set(bearer(a)).send({ mapping: up.body.suggestedMapping }).expect(201);
+    const commits = await Promise.all([1, 2].map(() => t.http().post(`/api/v1/vendor/imports/${up.body.id}/commit`).set(bearer(a))));
+    expect(commits.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(['IMPORT_IN_PROGRESS', 'IMPORT_DONE']).toContain(commits.find((r) => r.status === 409)!.body.code);
+    const live = await t.prisma.product.count({ where: { vendorId: vendorIds[0], sku, deletedAt: null } });
+    expect(live).toBe(1);
+  });
 });

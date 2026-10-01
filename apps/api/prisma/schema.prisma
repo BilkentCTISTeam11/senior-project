@@ -662,6 +662,8 @@ model ModelRequest {
 enum ImportStatus {
   UPLOADED
   VALIDATED
+  /// Claimed by a commit that is applying the rows right now.
+  IMPORTING
   COMPLETED
   FAILED
 }

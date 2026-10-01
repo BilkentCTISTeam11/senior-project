@@ -31,6 +31,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
+import { isSkuConflict } from '../vendor/sku';
 import {
   CreateProductDto,
   ReorderImagesDto,
@@ -134,7 +135,8 @@ export class VendorProductsController {
     await this.assertLeafCategory(dto.categoryId);
     await this.assertSkuFree(vendorId, dto.sku);
     const { variants, ...fields } = dto;
-    const product = await this.prisma.product.create({
+    const product = await this.prisma.product
+      .create({
       data: {
         vendorId,
         ...fields,
@@ -148,7 +150,8 @@ export class VendorProductsController {
           : undefined,
       },
       include: { variants: true, images: true },
-    });
+    })
+      .catch(this.skuRace);
     return this.serialize(product);
   }
 
@@ -173,7 +176,8 @@ export class VendorProductsController {
     if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
     const { variants, ...fields } = dto;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
       if (variants) {
         const keep = variants.filter((v) => v.id).map((v) => v.id!);
         await tx.productVariant.deleteMany({ where: { productId: product.id, id: { notIn: keep } } });
@@ -189,7 +193,8 @@ export class VendorProductsController {
         ...(fields.brand !== undefined ? { brand: fields.brand.trim() || null } : {}),
       };
       return tx.product.update({ where: { id: product.id }, data, include: { variants: { orderBy: { sortOrder: 'asc' } }, images: { orderBy: { sortOrder: 'asc' } } } });
-    });
+    })
+      .catch(this.skuRace);
     return this.serialize(updated);
   }
 
@@ -340,6 +345,12 @@ export class VendorProductsController {
       leadTimeDays: v.leadTimeDays ?? null,
     };
   }
+
+  /** Two writes can pass the check above together; the unique index stops the second, which is reported the same way. */
+  private skuRace = (error: unknown): never => {
+    if (isSkuConflict(error)) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
+    throw error;
+  };
 
   /** SKUs are unique per vendor among live products (case-insensitive). */
   private async assertSkuFree(vendorId: string, sku: string | undefined, exceptId?: string): Promise<void> {
