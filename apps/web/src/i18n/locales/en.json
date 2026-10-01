@@ -1972,5 +1972,68 @@
       "NO_PIN": "Place the pin on the map first.",
       "LAST_LOCATION": "A store must keep at least one location."
     }
+  },
+  "vendorAnalytics": {
+    "title": "Analytics",
+    "subtitle": "Follow views, favourites, placements and customer inquiries.",
+    "toPerformance": "Performance and placements",
+    "export": "Download report",
+    "lastDays_one": "Last {{count}} day",
+    "lastDays_other": "Last {{count}} days",
+    "product": "Product",
+    "allProducts": "All products",
+    "points": "pts",
+    "empty": "No customer activity on your products in this period. Data builds up here as products are published and customers look at them.",
+    "metric": {
+      "views": "Product views",
+      "inquiries": "Inquiries",
+      "conversion": "Inquiry conversion",
+      "favourites": "Added to favourites"
+    },
+    "trend": "Engagement trend",
+    "trendAria": "Views, placements and inquiries over the selected period",
+    "peak": "peak {{value}}",
+    "bucket": {
+      "day": "Daily",
+      "week": "Weekly"
+    },
+    "series": {
+      "views": "Views",
+      "favourites": "Favourites",
+      "placements": "Placements",
+      "inquiries": "Inquiries"
+    },
+    "topViewed": "Most viewed products",
+    "noProducts": "No products yet.",
+    "funnel": "Conversion funnel",
+    "funnelStep": {
+      "views": "Product views",
+      "favourites": "Added to favourites",
+      "placements": "Placed in a room",
+      "inquiries": "Inquiries sent"
+    },
+    "csv": {
+      "date": "Date"
+    }
+  },
+  "vendorPerformance": {
+    "title": "Performance",
+    "subtitle": "Measure product impact with room placements and inquiries.",
+    "export": "Export report",
+    "placements": "Placements",
+    "openInquiries": "Open inquiries",
+    "toInquiries": "Go to inquiries",
+    "rating": "Average rating",
+    "trend": "Placement trend",
+    "funnelStep": {
+      "views": "Product page",
+      "placements": "Placed in a room",
+      "inquiries": "Inquiries",
+      "replied": "Answered"
+    },
+    "topPlaced": "Most placed products",
+    "noPlaced": "No products were placed in this period.",
+    "placementsCount": "{{value}} placements",
+    "inquiriesCount": "{{value}} inquiries"
   }
 }

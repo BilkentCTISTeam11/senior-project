@@ -1972,5 +1972,68 @@
       "NO_PIN": "Önce haritada pini yerleştirin.",
       "LAST_LOCATION": "Bir mağaza en az bir konum tutmalıdır."
     }
+  },
+  "vendorAnalytics": {
+    "title": "Analitik",
+    "subtitle": "Görüntülenme, favori, yerleştirme ve müşteri taleplerini izleyin.",
+    "toPerformance": "Performans ve yerleştirme",
+    "export": "Rapor indir",
+    "lastDays_one": "Son {{count}} gün",
+    "lastDays_other": "Son {{count}} gün",
+    "product": "Ürün",
+    "allProducts": "Tüm ürünler",
+    "points": "puan",
+    "empty": "Bu dönemde ürünlerinize ait etkileşim yok. Ürünler yayınlandıkça ve müşteriler baktıkça veriler burada birikir.",
+    "metric": {
+      "views": "Ürün görüntüleme",
+      "inquiries": "Talep sayısı",
+      "conversion": "Talep dönüşümü",
+      "favourites": "Favoriye ekleme"
+    },
+    "trend": "Etkileşim trendi",
+    "trendAria": "Seçili dönemde görüntülenme, yerleştirme ve talep eğilimi",
+    "peak": "en yüksek {{value}}",
+    "bucket": {
+      "day": "Günlük",
+      "week": "Haftalık"
+    },
+    "series": {
+      "views": "Görüntüleme",
+      "favourites": "Favori",
+      "placements": "Yerleştirme",
+      "inquiries": "Talep"
+    },
+    "topViewed": "En çok görüntülenen ürünler",
+    "noProducts": "Henüz ürün yok.",
+    "funnel": "Dönüşüm hunisi",
+    "funnelStep": {
+      "views": "Ürün görüntüleme",
+      "favourites": "Favoriye ekleme",
+      "placements": "Odaya yerleştirme",
+      "inquiries": "Talep gönderimi"
+    },
+    "csv": {
+      "date": "Tarih"
+    }
+  },
+  "vendorPerformance": {
+    "title": "Performans",
+    "subtitle": "Odaya yerleştirme ve talep metrikleriyle ürün etkisini ölçün.",
+    "export": "Raporu dışa aktar",
+    "placements": "Yerleştirme",
+    "openInquiries": "Açık talep",
+    "toInquiries": "Taleplere git",
+    "rating": "Ortalama puan",
+    "trend": "Yerleştirme eğilimi",
+    "funnelStep": {
+      "views": "Ürün detayı",
+      "placements": "Odaya yerleştirme",
+      "inquiries": "Talep",
+      "replied": "Yanıtlanan"
+    },
+    "topPlaced": "En çok yerleştirilen ürünler",
+    "noPlaced": "Bu dönemde yerleştirilen ürün yok.",
+    "placementsCount": "{{value}} yerleştirme",
+    "inquiriesCount": "{{value}} talep"
   }
 }

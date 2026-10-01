@@ -52,7 +52,9 @@ import { VendorReviewAnalyticsPage } from './pages/vendor/VendorReviewAnalyticsP
 import { VendorReviewDetailPage } from './pages/vendor/VendorReviewDetailPage';
 import { VendorReviewsPage } from './pages/vendor/VendorReviewsPage';
 import { VendorStoreRatingPage } from './pages/vendor/VendorStoreRatingPage';
+import { VendorAnalyticsPage } from './pages/vendor/VendorAnalyticsPage';
 import { VendorAppealPage } from './pages/vendor/VendorAppealPage';
+import { VendorPerformancePage } from './pages/vendor/VendorPerformancePage';
 import { VendorCampaignsPage } from './pages/vendor/VendorCampaignsPage';
 import { VendorPlanPage } from './pages/vendor/VendorPlanPage';
 import { VendorLocationsPage } from './pages/vendor/VendorLocationsPage';
@@ -287,6 +289,8 @@ export const router = createBrowserRouter([
         ),
       },
       { path: 'plan', Component: VendorPlanPage },
+      { path: 'analytics', Component: VendorAnalyticsPage },
+      { path: 'analytics/performance', Component: VendorPerformancePage },
       { path: 'store', Component: VendorStorePage },
       { path: 'store/locations', Component: VendorLocationsPage },
       { path: 'settings', Component: VendorSettingsPage },

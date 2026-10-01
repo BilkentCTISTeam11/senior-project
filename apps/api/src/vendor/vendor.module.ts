@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { VendorAnalyticsController } from './vendor-analytics.controller';
 import { VendorAppealsController } from './vendor-appeals.controller';
 import { VendorCampaignsController } from './vendor-campaigns.controller';
 import { VendorLocationsController } from './vendor-locations.controller';
@@ -23,6 +24,7 @@ import { VendorTeamController } from './vendor-team.controller';
     VendorAppealsController,
     VendorCampaignsController,
     VendorProfileController,
+    VendorAnalyticsController,
   ],
   providers: [VendorImportsService],
 })
