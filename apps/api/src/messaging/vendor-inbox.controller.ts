@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { type Request } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -10,7 +11,7 @@ import { InquiryStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
-import { type InboxFilter, VendorInboxService } from './vendor-inbox.service';
+import { DEFAULT_PAGE_SIZE, type InboxFilter, MAX_PAGE_SIZE, VendorInboxService } from './vendor-inbox.service';
 
 const FILTERS: InboxFilter[] = ['all', 'unread', 'awaiting', 'closed', 'routed', 'priority'];
 
@@ -25,6 +26,14 @@ class OverviewQuery {
   @IsString()
   @MaxLength(80)
   q?: string;
+
+  @ApiPropertyOptional({ default: DEFAULT_PAGE_SIZE, maximum: MAX_PAGE_SIZE, description: 'How many threads to return (newest first); ask for more to page further' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_PAGE_SIZE)
+  limit?: number;
 }
 
 class RouteDto {
@@ -57,9 +66,9 @@ export class VendorInboxController {
   ) {}
 
   @Get('overview')
-  @ApiOperation({ summary: 'Threads with status flags plus inbox metrics; filter and search are applied to the items only' })
+  @ApiOperation({ summary: 'Threads with status flags plus inbox metrics; metrics cover every thread, filter, search and limit shape the items' })
   overview(@VendorId() vendorId: string, @Query() q: OverviewQuery) {
-    return this.inbox.overview(vendorId, q.filter ?? 'all', q.q);
+    return this.inbox.overview(vendorId, q.filter ?? 'all', q.q, q.limit);
   }
 
   @VendorScoped({ access: 'approved' })

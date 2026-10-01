@@ -12,7 +12,7 @@ import {
   type InboxFilter,
   type InboxItem,
   requestNumber,
-  useInboxOverview,
+  useInboxList,
   useInquiryContext,
   useReadAll,
 } from '../../vendor/inbox.api';
@@ -36,7 +36,7 @@ export function VendorInboxPage() {
   const { canPublish } = useVendorAccess();
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [q, setQ] = useState('');
-  const overview = useInboxOverview(filter, q);
+  const { overview, loadMore } = useInboxList(filter, q);
   const context = useInquiryContext(id);
   const readAll = useReadAll();
   const data = overview.data;
@@ -121,6 +121,15 @@ export function VendorInboxPage() {
               />
             ))}
           </ul>
+          {data?.hasMore && (
+            <button
+              type="button"
+              onClick={loadMore}
+              className="mt-2.5 w-full rounded-lg border border-ink-200 bg-white py-2 text-xs font-semibold text-emerald-600 hover:bg-ink-50"
+            >
+              {t('vendorInbox.loadMore', { shown: data.items.length, total: data.total })}
+            </button>
+          )}
         </aside>
 
         {id ? (

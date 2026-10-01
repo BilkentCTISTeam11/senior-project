@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InquiryStatus, type Prisma } from '../generated/prisma/client';
+import { InquiryStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 export type InboxFilter = 'all' | 'unread' | 'awaiting' | 'closed' | 'routed' | 'priority';
@@ -7,6 +7,8 @@ export type InquirySource = 'DESIGN' | 'PRODUCT' | 'STORE';
 
 /** A request waiting for the vendor longer than this is "öncelikli" (V08 badge, V24 "Hedef yanıt: 24 sa"). */
 export const RESPONSE_TARGET_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_PAGE_SIZE = 50;
+export const MAX_PAGE_SIZE = 200;
 
 export interface InboxItem {
   id: string;
@@ -46,88 +48,114 @@ const startOfToday = (): Date => {
 export class VendorInboxService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async overview(vendorId: string, filter: InboxFilter, q?: string): Promise<{ items: InboxItem[]; metrics: InboxMetrics }> {
-    const threads = await this.prisma.inquiryThread.findMany({
-      where: { vendorId },
-      orderBy: { lastMessageAt: 'desc' },
-      take: 500,
-      include: {
-        product: { select: { id: true, slug: true, name: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } } } },
-        user: { select: { id: true, name: true } },
-        messages: { orderBy: { sentAt: 'desc' }, take: 1, select: { body: true, sentAt: true, senderId: true } },
-        _count: { select: { messages: { where: { attachedDesignId: { not: null } } } } },
-      },
-    });
-    // Unread = messages the customer wrote that nobody on the vendor side has read yet.
-    const unreadByThread = new Map<string, number>();
-    const customerMessages = await this.prisma.message.findMany({
-      where: { readAt: null, thread: { vendorId } },
-      select: { threadId: true, senderId: true, thread: { select: { userId: true } } },
-    });
-    for (const m of customerMessages) {
-      if (m.senderId === m.thread.userId) unreadByThread.set(m.threadId, (unreadByThread.get(m.threadId) ?? 0) + 1);
-    }
+  /**
+   * Flags (awaiting, priority, unread), filter, search and paging are all computed in SQL so a vendor with thousands of
+   * threads sees every one of them: the metrics always cover every thread, `items` is the filtered page.
+   */
+  async overview(
+    vendorId: string,
+    filter: InboxFilter,
+    q?: string,
+    limit = DEFAULT_PAGE_SIZE,
+  ): Promise<{ items: InboxItem[]; metrics: InboxMetrics; total: number; limit: number; hasMore: boolean }> {
+    const pageSize = Math.min(Math.max(Math.trunc(limit) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
+    const priorityBefore = new Date(Date.now() - RESPONSE_TARGET_MS);
+    const today = startOfToday();
+    const needle = q?.trim().toLocaleLowerCase('tr');
+    const like = needle ? `%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
 
-    const now = Date.now();
-    const all: InboxItem[] = threads.map((t) => {
+    const flags = Prisma.sql`
+      select th.id, th.number, th.status::text as status, th.routed_at, th.created_at, th.last_message_at,
+             lower(u.name) as customer_name, lower(p.name) as product_name,
+             coalesce((select m.sender_id = th.user_id from messages m where m.thread_id = th.id order by m.sent_at desc limit 1), true) as from_customer,
+             (select count(*)::int from messages m where m.thread_id = th.id and m.read_at is null and m.sender_id = th.user_id) as unread
+      from inquiry_threads th
+      join users u on u.id = th.user_id
+      left join products p on p.id = th.product_id
+      where th.vendor_id = ${vendorId}`;
+
+    const awaiting = Prisma.sql`(f.status = 'OPEN' and f.from_customer)`;
+    const filterSql = (() => {
+      switch (filter) {
+        case 'unread':
+          return Prisma.sql`f.unread > 0`;
+        case 'awaiting':
+          return awaiting;
+        case 'closed':
+          return Prisma.sql`f.status = 'CLOSED'`;
+        case 'routed':
+          return Prisma.sql`f.routed_at is not null`;
+        case 'priority':
+          return Prisma.sql`${awaiting} and f.last_message_at < ${priorityBefore}`;
+        default:
+          return Prisma.sql`true`;
+      }
+    })();
+    const searchSql = like
+      ? Prisma.sql`(f.customer_name like ${like} escape '\\' or f.product_name like ${like} escape '\\'
+          or ('tlp-' || lpad(f.number::text, 5, '0')) like ${like} escape '\\' or f.number::text like ${like} escape '\\')`
+      : Prisma.sql`true`;
+
+    const [metricRows, countRows, pageRows] = await Promise.all([
+      this.prisma.$queryRaw<{ total: number; today: number; unread: number; awaiting: number; priority: number; routed: number; closed: number }[]>`
+        with f as (${flags})
+        select count(*)::int as total,
+               (count(*) filter (where f.created_at >= ${today}))::int as today,
+               (count(*) filter (where f.unread > 0))::int as unread,
+               (count(*) filter (where ${awaiting}))::int as awaiting,
+               (count(*) filter (where ${awaiting} and f.last_message_at < ${priorityBefore}))::int as priority,
+               (count(*) filter (where f.routed_at is not null))::int as routed,
+               (count(*) filter (where f.status = 'CLOSED'))::int as closed
+        from f`,
+      this.prisma.$queryRaw<{ n: number }[]>`
+        with f as (${flags}) select count(*)::int as n from f where ${filterSql} and ${searchSql}`,
+      this.prisma.$queryRaw<{ id: string; from_customer: boolean; unread: number }[]>`
+        with f as (${flags})
+        select f.id, f.from_customer, f.unread from f
+        where ${filterSql} and ${searchSql}
+        order by f.last_message_at desc, f.id desc
+        limit ${pageSize}`,
+    ]);
+
+    const ids = pageRows.map((r) => r.id);
+    const threads = ids.length
+      ? await this.prisma.inquiryThread.findMany({
+          where: { id: { in: ids }, vendorId },
+          include: {
+            product: { select: { id: true, slug: true, name: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } } } },
+            user: { select: { id: true, name: true } },
+            messages: { orderBy: { sentAt: 'desc' }, take: 1, select: { body: true, sentAt: true, senderId: true } },
+            _count: { select: { messages: { where: { attachedDesignId: { not: null } } } } },
+          },
+        })
+      : [];
+    const byId = new Map(threads.map((t) => [t.id, t]));
+    const items: InboxItem[] = [];
+    for (const row of pageRows) {
+      const t = byId.get(row.id);
+      if (!t) continue;
       const last = t.messages[0];
-      const fromCustomer = last ? last.senderId === t.userId : true;
-      const awaitingReply = t.status === InquiryStatus.OPEN && fromCustomer;
-      return {
+      const awaitingReply = t.status === InquiryStatus.OPEN && row.from_customer;
+      items.push({
         id: t.id,
         number: t.number,
         status: t.status,
         routedAt: t.routedAt?.toISOString() ?? null,
         awaitingReply,
-        priority: awaitingReply && now - t.lastMessageAt.getTime() > RESPONSE_TARGET_MS,
+        priority: awaitingReply && t.lastMessageAt.getTime() < priorityBefore.getTime(),
         source: t._count.messages > 0 ? 'DESIGN' : t.product ? 'PRODUCT' : 'STORE',
         product: t.product ? { id: t.product.id, slug: t.product.slug, name: t.product.name, thumbnailUrl: t.product.images[0]?.url ?? null } : null,
         customer: t.user,
-        lastMessage: last ? { body: last.body, sentAt: last.sentAt.toISOString(), fromCustomer } : null,
-        unreadCount: unreadByThread.get(t.id) ?? 0,
+        lastMessage: last ? { body: last.body, sentAt: last.sentAt.toISOString(), fromCustomer: row.from_customer } : null,
+        unreadCount: row.unread,
         createdAt: t.createdAt.toISOString(),
         lastMessageAt: t.lastMessageAt.toISOString(),
-      };
-    });
+      });
+    }
 
-    const today = startOfToday().getTime();
-    const metrics: InboxMetrics = {
-      total: all.length,
-      today: all.filter((i) => new Date(i.createdAt).getTime() >= today).length,
-      unread: all.filter((i) => i.unreadCount > 0).length,
-      awaiting: all.filter((i) => i.awaitingReply).length,
-      priority: all.filter((i) => i.priority).length,
-      routed: all.filter((i) => i.routedAt !== null).length,
-      closed: all.filter((i) => i.status === InquiryStatus.CLOSED).length,
-    };
-
-    const needle = q?.trim().toLocaleLowerCase('tr');
-    const items = all.filter((i) => {
-      switch (filter) {
-        case 'unread':
-          if (i.unreadCount === 0) return false;
-          break;
-        case 'awaiting':
-          if (!i.awaitingReply) return false;
-          break;
-        case 'closed':
-          if (i.status !== InquiryStatus.CLOSED) return false;
-          break;
-        case 'routed':
-          if (i.routedAt === null) return false;
-          break;
-        case 'priority':
-          if (!i.priority) return false;
-          break;
-        default:
-          break;
-      }
-      if (!needle) return true;
-      return [i.customer.name, i.product?.name, `tlp-${String(i.number).padStart(5, '0')}`, String(i.number)].some((s) =>
-        s?.toLocaleLowerCase('tr').includes(needle),
-      );
-    });
-    return { items, metrics };
+    const m = metricRows[0] ?? { total: 0, today: 0, unread: 0, awaiting: 0, priority: 0, routed: 0, closed: 0 };
+    const total = countRows[0]?.n ?? 0;
+    return { items, metrics: m, total, limit: pageSize, hasMore: total > items.length };
   }
 
   /** Everything the context column shows for one thread; the caller has already checked ownership. */

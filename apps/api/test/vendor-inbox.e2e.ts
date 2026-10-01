@@ -132,6 +132,28 @@ describe('vendor inquiry workspace', () => {
     expect(undone.body.routedAt).toBeNull();
   });
 
+  it('pages the list but filters, searches and counts cover every thread, not just the newest page', async () => {
+    const all = await t.http().get('/api/v1/vendor/inquiries/overview').set(bearer(a)).expect(200);
+    expect(all.body.total).toBe(all.body.metrics.total);
+    expect(all.body.total).toBeGreaterThanOrEqual(2);
+    // One thread per page: the rest is reported, not silently dropped.
+    const page = await t.http().get('/api/v1/vendor/inquiries/overview?limit=1').set(bearer(a)).expect(200);
+    expect(page.body.items).toHaveLength(1);
+    expect(page.body.hasMore).toBe(true);
+    expect(page.body.total).toBe(all.body.total);
+    expect(page.body.metrics.total).toBe(all.body.metrics.total);
+    // Make the oldest thread the only closed one: it must still be found through the filter and the search although it
+    // is far from the first page.
+    const oldest = all.body.items[all.body.items.length - 1];
+    await t.prisma.inquiryThread.update({ where: { id: oldest.id }, data: { status: 'CLOSED', lastMessageAt: new Date(Date.now() - 400 * 86_400_000) } });
+    const closed = await t.http().get('/api/v1/vendor/inquiries/overview?filter=closed&limit=1').set(bearer(a)).expect(200);
+    expect(closed.body.items.map((i: { id: string }) => i.id)).toContain(oldest.id);
+    const bySearch = await t.http().get(`/api/v1/vendor/inquiries/overview?limit=1&q=${oldest.number}`).set(bearer(a)).expect(200);
+    expect(bySearch.body.items[0].id).toBe(oldest.id);
+    await t.http().get('/api/v1/vendor/inquiries/overview?limit=0').set(bearer(a)).expect(400);
+    await t.http().get('/api/v1/vendor/inquiries/overview?limit=500').set(bearer(a)).expect(400);
+  });
+
   it('marks everything read in one call', async () => {
     const before = await t.http().get('/api/v1/vendor/inquiries/overview').set(bearer(a)).expect(200);
     expect(before.body.metrics.unread).toBeGreaterThan(0);

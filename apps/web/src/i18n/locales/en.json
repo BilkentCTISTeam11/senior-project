@@ -1345,7 +1345,8 @@
       "variant": "Variant · {{name}}",
       "priceDelta": "Price difference · {{amount}}",
       "availability": "Availability · {{count}} days"
-    }
+    },
+    "loadMore": "Show more ({{shown}} / {{total}})"
   },
   "vendorInquiries": {
     "title": "Customer requests",
@@ -1606,7 +1607,9 @@
     "intro": "Hi {{name}}, your account will be created with {{email}}. Choose a password to continue.",
     "join": "Join the team",
     "invalid": "This invitation link is invalid or has expired.",
-    "invalidHint": "Ask the account owner to send you a new invitation."
+    "invalidHint": "Ask the account owner to send you a new invitation.",
+    "introExisting": "Hi {{name}}, you already have an account with {{email}}. Enter your current password to join the team again.",
+    "currentPassword": "Your current password"
   },
   "vendorPlan": {
     "title": "Plan and quota",

@@ -1345,7 +1345,8 @@
       "variant": "Varyant · {{name}}",
       "priceDelta": "Fiyat farkı · {{amount}}",
       "availability": "Uygunluk · {{count}} gün"
-    }
+    },
+    "loadMore": "Daha fazla göster ({{shown}} / {{total}})"
   },
   "vendorInquiries": {
     "title": "Müşteri Talepleri",
@@ -1606,7 +1607,9 @@
     "intro": "Merhaba {{name}}, hesabını {{email}} adresiyle oluşturacaksın. Devam etmek için bir parola belirle.",
     "join": "Ekibe katıl",
     "invalid": "Bu davet bağlantısı geçersiz veya süresi dolmuş.",
-    "invalidHint": "Davetin hâlâ geçerli olması için hesap sahibinden yeni bir davet göndermesini isteyin."
+    "invalidHint": "Davetin hâlâ geçerli olması için hesap sahibinden yeni bir davet göndermesini isteyin.",
+    "introExisting": "Merhaba {{name}}, {{email}} hesabın zaten var. Ekibe yeniden katılmak için mevcut parolanı gir.",
+    "currentPassword": "Mevcut parolan"
   },
   "vendorPlan": {
     "title": "Plan ve Kota",

@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { api } from '../api/client';
 
 export type InboxFilter = 'all' | 'unread' | 'awaiting' | 'closed' | 'routed' | 'priority';
@@ -33,6 +34,10 @@ export interface InboxMetrics {
 export interface InboxOverview {
   items: InboxItem[];
   metrics: InboxMetrics;
+  /** Threads matching the filter and search, of which `items` holds the newest `limit`. */
+  total: number;
+  limit: number;
+  hasMore: boolean;
 }
 
 export interface ContextVariant {
@@ -96,16 +101,33 @@ const inboxKey = ['vendor', 'inbox'] as const;
 /** "#TLP-00042" — the human-readable request number. */
 export const requestNumber = (n: number): string => `TLP-${String(n).padStart(5, '0')}`;
 
-export function useInboxOverview(filter: InboxFilter, q: string) {
+export const INBOX_PAGE_SIZE = 50;
+
+export function useInboxOverview(filter: InboxFilter, q: string, limit = INBOX_PAGE_SIZE) {
   const params = new URLSearchParams();
   if (filter !== 'all') params.set('filter', filter);
   if (q.trim()) params.set('q', q.trim());
+  params.set('limit', String(limit));
   const qs = params.toString();
   return useQuery({
-    queryKey: [...inboxKey, 'overview', filter, q.trim()],
-    queryFn: () => api<InboxOverview>(`/vendor/inquiries/overview${qs ? `?${qs}` : ''}`),
+    queryKey: [...inboxKey, 'overview', filter, q.trim(), limit],
+    queryFn: () => api<InboxOverview>(`/vendor/inquiries/overview?${qs}`),
     refetchInterval: POLL_MS,
+    placeholderData: keepPreviousData,
   });
+}
+
+/** The inbox list with "load more": asking for more grows the page; changing the filter or search starts over. */
+export function useInboxList(filter: InboxFilter, q: string) {
+  const key = `${filter}|${q.trim()}`;
+  const [grown, setGrown] = useState<{ key: string; limit: number }>({
+    key,
+    limit: INBOX_PAGE_SIZE,
+  });
+  const limit = grown.key === key ? grown.limit : INBOX_PAGE_SIZE;
+  const overview = useInboxOverview(filter, q, limit);
+  const loadMore = () => setGrown({ key, limit: limit + INBOX_PAGE_SIZE });
+  return { overview, loadMore };
 }
 
 export const useInquiryContext = (id: string | undefined) =>

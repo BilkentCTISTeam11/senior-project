@@ -12,7 +12,7 @@ import {
   type InquiryBadge,
   badgeOf,
   requestNumber,
-  useInboxOverview,
+  useInboxList,
 } from '../../vendor/inbox.api';
 
 const FILTERS: InboxFilter[] = ['all', 'awaiting', 'priority', 'routed', 'closed'];
@@ -36,7 +36,7 @@ export function VendorInquiriesPage() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [q, setQ] = useState('');
-  const overview = useInboxOverview(filter, q);
+  const { overview, loadMore } = useInboxList(filter, q);
   const data = overview.data;
   const date = (iso: string) =>
     new Date(iso).toLocaleString(i18n.language, {
@@ -59,7 +59,7 @@ export function VendorInquiriesPage() {
       t(`vendorInquiries.source.${item.source}`),
       t(`vendorInquiries.badge.${badgeOf(item)}`),
     ]);
-    const csv = '﻿' + [header, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n');
+    const csv = '\uFEFF' + [header, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
@@ -176,6 +176,13 @@ export function VendorInquiriesPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {data?.hasMore && (
+          <div className="mt-4 flex justify-center">
+            <Button variant="secondary" size="sm" onClick={loadMore}>
+              {t('vendorInbox.loadMore', { shown: data.items.length, total: data.total })}
+            </Button>
           </div>
         )}
       </div>
