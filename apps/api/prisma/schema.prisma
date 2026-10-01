@@ -32,6 +32,7 @@ model User {
   name           String
   emailVerified  Boolean  @default(false) @map("email_verified")
   onboardingSeen Boolean  @default(false) @map("onboarding_seen") // FR-ACC-10
+  onboardingSeenMobile Boolean @default(false) @map("onboarding_seen_mobile")
   locale         String   @default("tr")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")

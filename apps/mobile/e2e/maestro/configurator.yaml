@@ -1,0 +1,110 @@
+# Fresh signed-in account: quick configurator with a window → editor → My Rooms.
+# Run with: maestro --device <simulator-udid> test -e EMAIL=rooms-<unique>@test.local apps/mobile/e2e/maestro/configurator.yaml
+appId: com.keyif.app
+env:
+  PASSWORD: password123
+  METRO_URL: "${typeof METRO_URL === 'undefined' ? 'http://localhost:8081' : METRO_URL}"
+---
+- launchApp:
+    stopApp: true
+    clearState: true
+- extendedWaitUntil:
+    visible: "Keyif"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn: "Enter URL manually"
+      - tapOn: "http://"
+      - inputText: ${METRO_URL}
+      - tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Continue|.*(My Rooms|Odalarım).*"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - tapOn: "Close"
+- extendedWaitUntil:
+    visible: ".*(My Rooms|Odalarım).*"
+    timeout: 60000
+- tapOn: ".*(My Rooms|Odalarım).*"
+- tapOn: "Sign in|Giriş yap"
+- tapOn: "Create account|Hesap oluştur"
+- tapOn:
+    id: "register-choice-user"
+- tapOn:
+    id: "register-name"
+- inputText: "Rooms QA"
+- tapOn:
+    id: "register-email"
+- inputText: ${EMAIL}
+- tapOn: "Show password|Şifreyi göster"
+- tapOn:
+    id: "register-password"
+- inputText: ${PASSWORD}
+- pressKey: Enter
+- tapOn:
+    id: "register-privacy"
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+- tapOn:
+    id: "register-submit"
+- extendedWaitUntil:
+    visible: ".*(My Rooms|Odalarım).*|How do you want to start.*|Nasıl başlamak istersin.*"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: ".*(My Rooms|Odalarım).*"
+    commands:
+      - tapOn: ".*(My Rooms|Odalarım).*"
+- extendedWaitUntil:
+    visible: "How do you want to start.*|Nasıl başlamak istersin.*"
+    timeout: 15000
+- tapOn:
+    id: "rooms-onboarding-build"
+- extendedWaitUntil:
+    visible:
+      id: "configurator-name"
+    timeout: 15000
+- tapOn:
+    id: "configurator-name"
+- eraseText
+- inputText: "Quick room QA"
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "configurator-window"
+    direction: DOWN
+- tapOn:
+    id: "configurator-window"
+- scrollUntilVisible:
+    element: "Window 2|Pencere 2"
+    direction: DOWN
+- assertVisible: "Window 2|Pencere 2"
+- takeScreenshot: configurator-window
+- tapOn:
+    id: "configurator-save"
+- extendedWaitUntil:
+    visible: "Menu|Menü"
+    timeout: 30000
+- takeScreenshot: configurator-editor
+- tapOn: "Menu|Menü"
+- tapOn: "Back to My Rooms|Odalarım'a dön"
+- extendedWaitUntil:
+    visible: "Saved designs|Kayıtlı tasarımlar"
+    timeout: 15000
+- assertVisible:
+    id: "room-row-.*"
+- assertVisible:
+    id: "saved-design-row-.*"
+- takeScreenshot: configurator-list

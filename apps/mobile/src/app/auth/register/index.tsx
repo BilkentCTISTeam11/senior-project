@@ -19,7 +19,7 @@ export default function RegisterChoice() {
         <Card style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}>
           <View style={{ flex: 1, gap: spacing[2] }}>
             <Text style={{ color: colors.ink[950], fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{t(`register.${kind}.title`)}</Text>
-            <Text numberOfLines={1} style={{ color: colors.ink[700] }}>{t(`register.${kind}.body`)}</Text>
+            <Text numberOfLines={2} style={{ color: colors.ink[700] }}>{t(`register.${kind}.body`)}</Text>
           </View>
           <ChevronRight size={20} color={colors.ink[300]} accessible={false} />
         </Card>

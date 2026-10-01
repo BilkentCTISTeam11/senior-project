@@ -1,21 +1,100 @@
-import { Sofa } from 'lucide-react-native';
-import { Text, View } from 'react-native';
+import { ApiError, type Design, type Room } from '@keyif/api-client';
+import { Redirect, router, useFocusEffect } from 'expo-router';
+import { MoreHorizontal, Plus, Sofa } from 'lucide-react-native';
+import { useCallback, useState } from 'react';
+import { RefreshControl, ScrollView, Text, Pressable } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { GuestGate } from '../../auth/GuestGate';
-import { DevDesignList } from '../../editor/DevDesignList';
-import { colors, spacing, typography } from '../../theme';
-import { EmptyState, Screen } from '../../ui';
+import { designCost, newRoomDestination, quotaLine, relativeTime, shouldShowRoomsOnboarding } from '../../rooms/model';
+import { ActionSheet, ConfirmDialog, NameDialog, type Action } from '../../rooms/RoomDialogs';
+import { createDesign, deleteDesign, deleteRoom, duplicateDesign, refreshRooms, renameDesign, renameRoom, useDesigns, useRooms } from '../../rooms/rooms.api';
+import { colors, radii, spacing, typography } from '../../theme';
+import { Button, Card, EmptyState, IconButton, Screen, Spinner, toast } from '../../ui';
 
-const heading = { color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold } as const;
+type Selected = { kind: 'room'; item: Room } | { kind: 'design'; item: Design };
+type Dialog = { type: 'rename' | 'delete'; selected: Selected } | null;
+const titleStyle = { color: colors.ink[950], fontSize: typography.sizes[20], fontWeight: typography.weights.semibold } as const;
+
 export default function RoomsScreen() {
-  const { t } = useTranslation();
-  const signedIn = useSession((state) => state.status === 'authenticated');
-  if (!signedIn) return <GuestGate feature="rooms" returnTo="/rooms" />;
-  return <Screen scroll><View style={{ flexGrow: 1, gap: spacing[4] }}>
-    <Text accessibilityRole="header" style={heading}>{t('nav.rooms')}</Text>
-    {/* DEV ONLY (M0-05): temporary entry to the WebView editor; M3 replaces this screen. */}
-    {__DEV__ && signedIn && <DevDesignList />}
-    <EmptyState icon={<Sofa size={40} color={colors.emerald[600]} />} title={t('nav.rooms')} body={t('mobile.sectionComing')} />
-  </View></Screen>;
+  const { t, i18n } = useTranslation();
+  const authenticated = useSession((s) => s.status === 'authenticated');
+  const me = useMe();
+  const rooms = useRooms(authenticated);
+  const designs = useDesigns(authenticated);
+  const [selected, setSelected] = useState<Selected | null>(null);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(0);
+  useFocusEffect(useCallback(() => {
+    if (authenticated) { setNow(Date.now()); void refreshRooms(); }
+  }, [authenticated]));
+  if (!authenticated) return <GuestGate feature="rooms" returnTo="/rooms" />;
+  if (shouldShowRoomsOnboarding(authenticated, me.data)) return <Redirect href="/rooms/onboarding" />;
+  const roomRows = rooms.data ?? [];
+  const designRows = designs.data ?? [];
+  const quota = me.data?.entitlements.rooms;
+  const openDesign = (id: string) => router.push({ pathname: '/editor/[designId]', params: { designId: id } });
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    try { setBusy(true); await action(); }
+    catch (error) {
+      if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') router.push({ pathname: '/plans', params: { reason: 'quota' } });
+      else toast.show(t('common.error'));
+    } finally { setBusy(false); }
+  }
+  async function openRoom(room: Room) {
+    const latest = designRows.filter((d) => d.roomId === room.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    if (latest) { openDesign(latest.id); return; }
+    await newDesign(room);
+  }
+  async function newDesign(room: Room) {
+    await run(async () => {
+      const design = await createDesign(room.id, room.name);
+      openDesign(design.id);
+    });
+  }
+  function actionsFor(target: Selected): Action[] {
+    if (target.kind === 'room') {
+      const item = target.item;
+      return [
+      { label: t('rooms.open'), onPress: () => { void openRoom(item); } },
+      { label: t('rooms.rename'), onPress: () => setDialog({ type: 'rename', selected: target }) },
+      { label: t('rooms.newDesign'), onPress: () => { void newDesign(item); } },
+      { label: t('rooms.delete'), destructive: true, onPress: () => setDialog({ type: 'delete', selected: target }) },
+    ];
+    }
+    const item = target.item;
+    return [
+      { label: t('rooms.open'), onPress: () => openDesign(item.id) },
+      { label: t('rooms.rename'), onPress: () => setDialog({ type: 'rename', selected: target }) },
+      { label: t('rooms.duplicate'), onPress: () => { void run(() => duplicateDesign(item.id)); } },
+      { label: t('rooms.delete'), destructive: true, onPress: () => setDialog({ type: 'delete', selected: target }) },
+    ];
+  }
+  const error = rooms.isError || designs.isError || me.isError;
+  return <Screen padded={false}><ScrollView contentContainerStyle={{ padding: spacing.gutter, gap: spacing[5], paddingBottom: spacing[12] }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void refreshRooms().finally(() => setRefreshing(false)); }} />}>
+    <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold }}>{t('nav.rooms')}</Text>
+    {quota && <Text testID="rooms-quota" style={{ color: colors.ink[700] }}>{quotaLine(quota.used, quota.limit, me.data?.entitlements.plan.name ?? '', t)}</Text>}
+    {error ? <EmptyState title={t('common.error')} body={t('rooms.loadError')} action={<Button onPress={() => { void refreshRooms(); }}>{t('common.retry')}</Button>} /> : rooms.isPending || designs.isPending ? <Spinner /> : <>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('rooms.newRoom')} onPress={() => router.push(quota ? newRoomDestination(quota.used, quota.limit) : '/rooms/new')} style={{ minHeight: 72, padding: spacing[4], borderRadius: radii.card, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.emerald[500], backgroundColor: colors.emerald[100], flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}><Plus size={24} color={colors.emerald[600]} /><Text style={titleStyle}>{t('rooms.newRoom')}</Text></Pressable>
+      <Text style={titleStyle}>{t('rooms.yourRooms')}</Text>
+      {roomRows.length === 0 ? <EmptyState icon={<Sofa size={32} color={colors.ink[300]} />} title={t('rooms.emptyRooms')} body={t('rooms.emptyRoomsBody')} /> : roomRows.map((room) => <Card key={room.id} testID={`room-row-${room.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('rooms.openNamed', { name: room.name })} onPress={() => { void openRoom(room); }} style={{ minHeight: 44, flex: 1, justifyContent: 'center', gap: spacing[1] }}><Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{room.name}</Text><Text style={{ color: colors.ink[500] }}>{t(`rooms.sources.${room.source}`)} · {t('rooms.updated', { time: relativeTime(room.updatedAt, now, t) })}</Text></Pressable>
+        <IconButton accessibilityLabel={t('rooms.actionsFor', { name: room.name })} icon={<MoreHorizontal size={22} color={colors.ink[700]} />} onPress={() => setSelected({ kind: 'room', item: room })} />
+      </Card>)}
+      <Text style={titleStyle}>{t('rooms.savedDesigns')}</Text>
+      {designRows.length === 0 ? <Text style={{ color: colors.ink[500] }}>{t('rooms.emptyDesigns')}</Text> : designRows.map((design) => <Card key={design.id} testID={`saved-design-row-${design.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('rooms.openNamed', { name: design.name })} onPress={() => openDesign(design.id)} style={{ minHeight: 44, flex: 1, justifyContent: 'center', gap: spacing[1] }}><Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{design.name}</Text><Text style={{ color: colors.ink[500] }}>{t('rooms.designMeta', { version: design.version, time: relativeTime(design.updatedAt, now, t) })}{designCost(design, i18n.language) ? ` · ${designCost(design, i18n.language)}` : ''}</Text></Pressable>
+        <IconButton accessibilityLabel={t('rooms.actionsFor', { name: design.name })} icon={<MoreHorizontal size={22} color={colors.ink[700]} />} onPress={() => setSelected({ kind: 'design', item: design })} />
+      </Card>)}
+    </>}
+    {busy && <Text accessibilityLiveRegion="polite" style={{ color: colors.ink[500] }}>{t('common.loading')}</Text>}
+  </ScrollView>
+    {selected && <ActionSheet title={selected.item.name} actions={actionsFor(selected)} onClose={() => setSelected(null)} />}
+    {dialog?.type === 'rename' && <NameDialog title={t('rooms.rename')} initial={dialog.selected.item.name} onClose={() => setDialog(null)} onSave={async (name) => { try { if (dialog.selected.kind === 'room') await renameRoom(dialog.selected.item.id, name); else await renameDesign(dialog.selected.item.id, name); setDialog(null); } catch { toast.show(t('common.error')); } }} />}
+    {dialog?.type === 'delete' && <ConfirmDialog title={t('rooms.deleteConfirm', { name: dialog.selected.item.name })} onClose={() => setDialog(null)} onConfirm={async () => { try { if (dialog.selected.kind === 'room') await deleteRoom(dialog.selected.item.id); else await deleteDesign(dialog.selected.item.id); setDialog(null); } catch { toast.show(t('common.error')); } }} />}
+  </Screen>;
 }

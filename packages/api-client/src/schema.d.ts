@@ -1166,6 +1166,18 @@ export interface components {
             /** Format: date-time */
             withdrawnAt: string | null;
         };
+        CostResponse: {
+            currency: string;
+            itemCount: number;
+            lines: {
+                [key: string]: unknown;
+            }[];
+            total: number;
+            unpriced: string[];
+            vendors: {
+                [key: string]: unknown;
+            }[];
+        };
         CreateDesignDto: {
             /** @example İlk deneme */
             name: string;
@@ -1173,6 +1185,11 @@ export interface components {
         };
         CreateFromTemplateDto: {
             name?: string;
+            /**
+             * @default C
+             * @enum {string}
+             */
+            originClass: "A" | "B" | "C";
             /** @example bedroom-small */
             templateKey: string;
         };
@@ -1316,6 +1333,42 @@ export interface components {
             /** @description Shown to the applicant (required when rejecting). */
             reason?: string;
         };
+        DesignCheckResponse: {
+            cost: components["schemas"]["CostResponse"];
+            validation: components["schemas"]["ValidationResponse"];
+        };
+        DesignResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            itemCount: number;
+            name: string;
+            roomId: string;
+            scene: {
+                [key: string]: unknown;
+            };
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            version: number;
+        };
+        DesignSaveResponse: {
+            cost: components["schemas"]["CostResponse"];
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            itemCount: number;
+            name: string;
+            roomId: string;
+            scene: {
+                [key: string]: unknown;
+            };
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            validation: components["schemas"]["ValidationResponse"];
+            version: number;
+        };
         EntitlementPlanResponse: {
             code: string;
             id: string;
@@ -1367,6 +1420,7 @@ export interface components {
             locale: string;
             name: string;
             onboardingSeen: boolean;
+            onboardingSeenMobile: boolean;
             /** @enum {string} */
             role: "END_USER" | "VENDOR_USER" | "ADMIN";
             vendor: components["schemas"]["MeVendorResponse"] | null;
@@ -1378,6 +1432,11 @@ export interface components {
             status: string;
         };
         OnboardingDto: {
+            /**
+             * @default web
+             * @enum {string}
+             */
+            client: "web" | "mobile";
             seen: boolean;
         };
         OpenThreadDto: {
@@ -1658,6 +1717,26 @@ export interface components {
             city: string | null;
             district: string | null;
         };
+        RoomResponse: {
+            area: number;
+            ceilingHeight: number;
+            /** Format: date-time */
+            createdAt: string;
+            designCount: number;
+            document: {
+                [key: string]: unknown;
+            };
+            id: string;
+            isTemplate: boolean;
+            name: string;
+            /** @enum {string} */
+            originClass: "A" | "B" | "C";
+            /** @enum {string} */
+            source: "CONFIGURATOR_RECT" | "CONFIGURATOR_POLYGON" | "TEMPLATE" | "CAPTURE";
+            templateKey: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         SaveDesignDto: {
             /** @description Idle autosave (FR-DSN-11) */
             autosave?: boolean;
@@ -1803,6 +1882,15 @@ export interface components {
             plan: components["schemas"]["EntitlementPlanResponse"];
             rooms: components["schemas"]["QuotaLineResponse"];
             variantsEnabled: boolean;
+        };
+        ValidationResponse: {
+            clearances: {
+                [key: string]: unknown;
+            }[];
+            issues: {
+                [key: string]: unknown;
+            }[];
+            ok: boolean;
         };
         VariantInputDto: {
             /** @default true */
@@ -2333,7 +2421,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DesignResponse"][];
+                };
             };
         };
     };
@@ -2354,7 +2444,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DesignResponse"];
+                };
             };
         };
     };
@@ -2373,7 +2465,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DesignSaveResponse"];
+                };
             };
         };
     };
@@ -2396,7 +2490,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DesignSaveResponse"];
+                };
             };
         };
     };
@@ -2438,7 +2534,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DesignResponse"];
+                };
             };
         };
     };
@@ -2461,7 +2559,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DesignCheckResponse"];
+                };
             };
         };
     };
@@ -2480,7 +2580,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DesignResponse"];
+                };
             };
         };
     };
@@ -2973,7 +3075,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"][];
+                };
             };
         };
     };
@@ -2994,7 +3098,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
             };
         };
     };
@@ -3015,7 +3121,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
             };
         };
     };
@@ -3036,7 +3144,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
             };
         };
     };
@@ -3053,7 +3163,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"][];
+                };
             };
         };
     };
@@ -3072,7 +3184,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
             };
         };
     };
@@ -3114,7 +3228,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
             };
         };
     };
