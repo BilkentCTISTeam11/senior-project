@@ -1,6 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -14,6 +14,10 @@ export default defineConfig({
       '/api': { target: 'http://localhost:3000', changeOrigin: true },
       '/docs': { target: 'http://localhost:3000', changeOrigin: true },
     },
+  },
+  test: {
+    // Playwright specs live in e2e/ and run with `playwright test`, not vitest.
+    exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
   },
   build: {
     sourcemap: true,
