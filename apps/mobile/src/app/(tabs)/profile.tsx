@@ -72,7 +72,7 @@ export default function ProfileScreen() {
         {rows.includes('plans') && <ListRow title={t('profile.plan')} onPress={() => router.push('/plans')} />}
       </ListGroup>
       <Text style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>{t('profile.myContent')}</Text>
-      <ListGroup><ListRow title={t('nav.favorites')} onPress={() => router.push('/favorites')} /></ListGroup>
+      <ListGroup><ListRow title={t('nav.favorites')} onPress={() => router.push('/favorites')} /><ListRow title={t('rooms.showIntroduction')} onPress={() => router.push('/rooms/onboarding')} /></ListGroup>
       {role === 'VENDOR_USER' && <>
         <Text style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>{t('account.vendorSection')}</Text>
         <ListGroup><ListRow title={t('account.vendorStatus', { status: t(`account.vendorStatuses.${me.data?.vendor?.status ?? 'PENDING'}`) })} plain /></ListGroup>

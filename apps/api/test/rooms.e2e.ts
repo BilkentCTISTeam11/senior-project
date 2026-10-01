@@ -33,6 +33,16 @@ describe('rooms and designs', () => {
     expect(res.body[0].document.schemaVersion).toBe(1);
   });
 
+  it('stores mobile capability classes on template copies and defaults web copies to C', async () => {
+    for (const originClass of ['A', 'B', undefined]) {
+      const user = await registerUser(t);
+      const room = await t.http().post('/api/v1/rooms/from-template').set(bearer(user.accessToken))
+        .send({ templateKey: 'bedroom-small', ...(originClass ? { originClass } : {}) }).expect(201);
+      expect(room.body.originClass).toBe(originClass ?? 'C');
+      expect(room.body.document.originClass).toBe(originClass ?? 'C');
+    }
+  });
+
   it('rejects an open/self-intersecting polygon and an opening wider than its wall (FR-ROOM-02)', async () => {
     const bad = await t
       .http()

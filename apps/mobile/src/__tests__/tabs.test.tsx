@@ -8,6 +8,8 @@ import { useSession } from '../auth/session';
 
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), useFocusEffect: jest.fn() }));
 
+jest.mock('../rooms/rooms.api', () => ({ useRooms: () => ({ data: [], isError: false, isPending: false }), useDesigns: () => ({ data: [], isError: false, isPending: false }) }));
+
 jest.mock('../api/client', () => ({ useMe: () => ({ data: undefined, isError: false }) }));
 jest.mock('../catalog/catalog', () => ({
   useCategories: () => ({ data: [], isError: false }),

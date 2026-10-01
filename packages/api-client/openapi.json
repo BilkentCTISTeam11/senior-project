@@ -225,6 +225,48 @@
         ],
         "type": "object"
       },
+      "CostResponse": {
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "lines": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unpriced": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "vendors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "currency",
+          "lines",
+          "vendors",
+          "total",
+          "itemCount",
+          "unpriced"
+        ],
+        "type": "object"
+      },
       "CreateDesignDto": {
         "properties": {
           "name": {
@@ -244,6 +286,15 @@
       "CreateFromTemplateDto": {
         "properties": {
           "name": {
+            "type": "string"
+          },
+          "originClass": {
+            "default": "C",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ],
             "type": "string"
           },
           "templateKey": {
@@ -550,6 +601,127 @@
         },
         "type": "object"
       },
+      "DesignCheckResponse": {
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/CostResponse"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/ValidationResponse"
+          }
+        },
+        "required": [
+          "validation",
+          "cost"
+        ],
+        "type": "object"
+      },
+      "DesignResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "roomId",
+          "name",
+          "version",
+          "itemCount",
+          "thumbnailUrl",
+          "scene",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "DesignSaveResponse": {
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/CostResponse"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/ValidationResponse"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "roomId",
+          "name",
+          "version",
+          "itemCount",
+          "thumbnailUrl",
+          "scene",
+          "createdAt",
+          "updatedAt",
+          "validation",
+          "cost"
+        ],
+        "type": "object"
+      },
       "EntitlementPlanResponse": {
         "properties": {
           "code": {
@@ -731,6 +903,9 @@
           "onboardingSeen": {
             "type": "boolean"
           },
+          "onboardingSeenMobile": {
+            "type": "boolean"
+          },
           "role": {
             "enum": [
               "END_USER",
@@ -757,6 +932,7 @@
           "role",
           "emailVerified",
           "onboardingSeen",
+          "onboardingSeenMobile",
           "locale",
           "createdAt",
           "vendor",
@@ -790,6 +966,14 @@
       },
       "OnboardingDto": {
         "properties": {
+          "client": {
+            "default": "web",
+            "enum": [
+              "web",
+              "mobile"
+            ],
+            "type": "string"
+          },
           "seen": {
             "type": "boolean"
           }
@@ -1922,6 +2106,78 @@
         ],
         "type": "object"
       },
+      "RoomResponse": {
+        "properties": {
+          "area": {
+            "type": "number"
+          },
+          "ceilingHeight": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "designCount": {
+            "type": "number"
+          },
+          "document": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isTemplate": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "originClass": {
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "CONFIGURATOR_RECT",
+              "CONFIGURATOR_POLYGON",
+              "TEMPLATE",
+              "CAPTURE"
+            ],
+            "type": "string"
+          },
+          "templateKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "originClass",
+          "isTemplate",
+          "templateKey",
+          "area",
+          "ceilingHeight",
+          "document",
+          "designCount",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "SaveDesignDto": {
         "properties": {
           "autosave": {
@@ -2301,6 +2557,33 @@
           "aiEnabled",
           "aiAllowanceRemaining",
           "variantsEnabled"
+        ],
+        "type": "object"
+      },
+      "ValidationResponse": {
+        "properties": {
+          "clearances": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "issues",
+          "clearances"
         ],
         "type": "object"
       },
@@ -3130,6 +3413,16 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DesignResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3158,6 +3451,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3214,6 +3514,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignSaveResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3251,6 +3558,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3288,6 +3602,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignSaveResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3327,6 +3648,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignCheckResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3356,6 +3684,13 @@
         ],
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4167,6 +4502,16 @@
         "parameters": [],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoomResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4197,6 +4542,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4227,6 +4579,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4257,6 +4616,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4277,6 +4643,16 @@
         "parameters": [],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoomResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4328,6 +4704,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4365,6 +4748,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
