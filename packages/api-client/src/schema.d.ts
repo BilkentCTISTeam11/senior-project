@@ -55,6 +55,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit records, newest first, filtered and paged in SQL */
+        get: operations["AdminAuditLogController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-log/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every record matching the filters as CSV (streamed in batches, never truncated) */
+        get: operations["AdminAuditLogController_export_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/campaigns": {
         parameters: {
             query?: never;
@@ -62,7 +96,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Campaigns waiting for review, oldest first */
+        /** Campaigns by status (default: waiting for review), oldest first */
         get: operations["AdminCampaignsController_list_v1"];
         put?: never;
         post?: never;
@@ -140,15 +174,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/reviews/moderation": {
+    "/api/v1/admin/reviews/replies": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Pending vendor replies and open reports, oldest first */
-        get: operations["AdminReviewsController_queue_v1"];
+        /** Vendor replies by status (default: waiting for approval), oldest first */
+        get: operations["AdminReviewsController_replies_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -185,6 +219,23 @@ export interface paths {
         put?: never;
         /** Reject a vendor reply with a note; the vendor may rewrite it */
         post: operations["AdminReviewsController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review reports by status (default: open), oldest first */
+        get: operations["AdminReviewsController_reports_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -317,7 +368,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List vendor applications/accounts by status */
+        /** Vendor applications/accounts: filter, search and page in SQL */
         get: operations["AdminVendorsController_list_v1"];
         put?: never;
         post?: never;
@@ -353,8 +404,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a pending vendor application; applicant is notified */
+        /** Approve a pending application (PENDING → APPROVED); the applicant is notified */
         post: operations["AdminVendorsController_approve_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lift a suspension (SUSPENDED → APPROVED) with a reason; the vendor is notified */
+        post: operations["AdminVendorsController_reinstate_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -370,8 +438,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reject a pending vendor application with a reason; applicant is notified */
+        /** Reject a pending application with a reason (PENDING → REJECTED); the applicant is notified */
         post: operations["AdminVendorsController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a rejected application back to review (REJECTED → PENDING) with a reason */
+        post: operations["AdminVendorsController_reopen_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -387,7 +472,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Suspend an approved vendor (listings hidden, portal read-only) */
+        /** Suspend an approved vendor (APPROVED → SUSPENDED): listings hidden, portal read-only */
         post: operations["AdminVendorsController_suspend_v1"];
         delete?: never;
         options?: never;
@@ -2330,8 +2415,11 @@ export interface components {
         AppealDecisionDto: {
             /** @description Shown to the vendor. */
             note: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
-        ApproveReplyDto: {
+        ApproveCampaignDto: {
+            /** @description Optional note shown to the vendor. */
             note?: string;
         };
         AssetVersionResponse: {
@@ -2562,8 +2650,10 @@ export interface components {
             width: number;
         };
         DecisionDto: {
-            /** @description Shown to the applicant (required when rejecting). */
+            /** @description Shown to the applicant. */
             reason?: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         DesignCheckResponse: {
             cost: components["schemas"]["CostResponse"];
@@ -2670,6 +2760,11 @@ export interface components {
             id: string;
             slug: string;
             status: string;
+        };
+        ModerationNoteDto: {
+            note?: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         NoteDto: {
             /** @description Empty clears the note */
@@ -2952,14 +3047,26 @@ export interface components {
         RejectAssetDto: {
             /** @description Shown to the vendor. */
             reason: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        RejectCampaignDto: {
+            /** @description Shown to the vendor. */
+            note: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         RejectDto: {
             /** @description Shown to the applicant. */
             reason: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         RejectReplyDto: {
             /** @description Shown to the vendor so the reply can be rewritten */
             note: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         RenameDto: {
             name: string;
@@ -2982,10 +3089,6 @@ export interface components {
         ReverseGeocodeResponse: {
             city: string | null;
             district: string | null;
-        };
-        ReviewNoteDto: {
-            /** @description Shown to the vendor; required when rejecting. */
-            note: string;
         };
         RoomResponse: {
             area: number;
@@ -3088,6 +3191,8 @@ export interface components {
         UpdateModelRequestDto: {
             /** @description Shown to the vendor; required when rejecting. */
             adminNote?: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
             /** @enum {string} */
             status: "IN_PROGRESS" | "DELIVERED" | "REJECTED";
         };
@@ -3289,7 +3394,11 @@ export interface operations {
     AdminAssetsController_list_v1: {
         parameters: {
             query?: {
+                limit?: number;
+                offset?: number;
                 status?: "PENDING" | "CONVERTING" | "VALIDATING" | "ADMIN_REVIEW" | "VALIDATED" | "REJECTED" | "FAILED";
+                /** @description Only this vendor's products */
+                vendorId?: string;
             };
             header?: never;
             path?: never;
@@ -3347,9 +3456,77 @@ export interface operations {
             };
         };
     };
+    AdminAuditLogController_list_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Exact action (vendor.suspend) or a prefix ending with a dot (vendor.) */
+                action?: string;
+                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report */
+                targetType?: string;
+                targetId?: string;
+                actorId?: string;
+                /** @description ISO date or date-time, inclusive */
+                from?: string;
+                /** @description ISO date or date-time, exclusive */
+                to?: string;
+                /** @description Record name, note or admin name */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminAuditLogController_export_v1: {
+        parameters: {
+            query?: {
+                /** @description Exact action (vendor.suspend) or a prefix ending with a dot (vendor.) */
+                action?: string;
+                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report */
+                targetType?: string;
+                targetId?: string;
+                actorId?: string;
+                /** @description ISO date or date-time, inclusive */
+                from?: string;
+                /** @description ISO date or date-time, exclusive */
+                to?: string;
+                /** @description Record name, note or admin name */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminCampaignsController_list_v1: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+                status?: "DRAFT" | "PENDING_REVIEW" | "SCHEDULED" | "REJECTED" | "CANCELLED";
+                /** @description Only this vendor's campaigns */
+                vendorId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3373,7 +3550,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveCampaignDto"];
+            };
+        };
         responses: {
             201: {
                 headers: {
@@ -3394,7 +3575,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReviewNoteDto"];
+                "application/json": components["schemas"]["RejectCampaignDto"];
             };
         };
         responses: {
@@ -3409,7 +3590,12 @@ export interface operations {
     AdminModelRequestsController_list_v1: {
         parameters: {
             query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Default: open requests (SUBMITTED + IN_PROGRESS) */
                 status?: "SUBMITTED" | "IN_PROGRESS" | "DELIVERED" | "REJECTED";
+                /** @description Only this vendor's requests */
+                vendorId?: string;
             };
             header?: never;
             path?: never;
@@ -3448,9 +3634,15 @@ export interface operations {
             };
         };
     };
-    AdminReviewsController_queue_v1: {
+    AdminReviewsController_replies_v1: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Only this vendor's records */
+                vendorId?: string;
+                status?: "PENDING" | "PUBLISHED" | "REJECTED";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3476,7 +3668,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ApproveReplyDto"];
+                "application/json": components["schemas"]["ModerationNoteDto"];
             };
         };
         responses: {
@@ -3511,6 +3703,29 @@ export interface operations {
             };
         };
     };
+    AdminReviewsController_reports_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Only this vendor's records */
+                vendorId?: string;
+                status?: "OPEN" | "UPHELD" | "DISMISSED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminReviewsController_dismiss_v1: {
         parameters: {
             query?: never;
@@ -3520,7 +3735,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModerationNoteDto"];
+            };
+        };
         responses: {
             201: {
                 headers: {
@@ -3539,7 +3758,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModerationNoteDto"];
+            };
+        };
         responses: {
             201: {
                 headers: {
@@ -3552,7 +3775,12 @@ export interface operations {
     AdminVendorAppealsController_list_v1: {
         parameters: {
             query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Default: waiting for a decision (SUBMITTED + IN_REVIEW) */
                 status?: "DRAFT" | "SUBMITTED" | "IN_REVIEW" | "ACCEPTED" | "REJECTED";
+                /** @description Only this vendor's appeals */
+                vendorId?: string;
             };
             header?: never;
             path?: never;
@@ -3656,7 +3884,12 @@ export interface operations {
     AdminVendorsController_list_v1: {
         parameters: {
             query?: {
+                limit?: number;
+                offset?: number;
                 status?: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+                /** @description Store name, contact name, e-mail or tax number */
+                q?: string;
+                sort?: "newest" | "oldest";
             };
             header?: never;
             path?: never;
@@ -3714,7 +3947,53 @@ export interface operations {
             };
         };
     };
+    AdminVendorsController_reinstate_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminVendorsController_reject_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminVendorsController_reopen_v1: {
         parameters: {
             query?: never;
             header?: never;

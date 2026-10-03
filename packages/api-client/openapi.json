@@ -59,6 +59,28 @@
           "note": {
             "description": "Shown to the vendor.",
             "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           }
         },
@@ -67,10 +89,12 @@
         ],
         "type": "object"
       },
-      "ApproveReplyDto": {
+      "ApproveCampaignDto": {
         "properties": {
           "note": {
+            "description": "Optional note shown to the vendor.",
             "maxLength": 500,
+            "minLength": 3,
             "type": "string"
           }
         },
@@ -692,8 +716,29 @@
       "DecisionDto": {
         "properties": {
           "reason": {
-            "description": "Shown to the applicant (required when rejecting).",
+            "description": "Shown to the applicant.",
             "maxLength": 500,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           }
         },
@@ -1081,6 +1126,36 @@
           "companyName",
           "slug"
         ],
+        "type": "object"
+      },
+      "ModerationNoteDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "NoteDto": {
@@ -2196,10 +2271,66 @@
             "maxLength": 500,
             "minLength": 3,
             "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
           }
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "RejectCampaignDto": {
+        "properties": {
+          "note": {
+            "description": "Shown to the vendor.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
         ],
         "type": "object"
       },
@@ -2208,6 +2339,28 @@
           "reason": {
             "description": "Shown to the applicant.",
             "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           }
         },
@@ -2221,6 +2374,27 @@
           "note": {
             "description": "Shown to the vendor so the reply can be rewritten",
             "maxLength": 500,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           }
         },
@@ -2317,19 +2491,6 @@
         "required": [
           "city",
           "district"
-        ],
-        "type": "object"
-      },
-      "ReviewNoteDto": {
-        "properties": {
-          "note": {
-            "description": "Shown to the vendor; required when rejecting.",
-            "maxLength": 500,
-            "type": "string"
-          }
-        },
-        "required": [
-          "note"
         ],
         "type": "object"
       },
@@ -2680,6 +2841,27 @@
           "adminNote": {
             "description": "Shown to the vendor; required when rejecting.",
             "maxLength": 1000,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           },
           "status": {
@@ -3218,9 +3400,31 @@
         "parameters": [
           {
             "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
+              "default": "ADMIN_REVIEW",
               "enum": [
                 "PENDING",
                 "CONVERTING",
@@ -3230,6 +3434,15 @@
                 "REJECTED",
                 "FAILED"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this vendor's products",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }
@@ -3318,10 +3531,94 @@
         ]
       }
     },
-    "/api/v1/admin/campaigns": {
+    "/api/v1/admin/audit-log": {
       "get": {
-        "operationId": "AdminCampaignsController_list_v1",
-        "parameters": [],
+        "operationId": "AdminAuditLogController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Exact action (vendor.suspend) or a prefix ending with a dot (vendor.)",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report",
+            "in": "query",
+            "name": "targetType",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "targetId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or date-time, inclusive",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or date-time, exclusive",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Record name, note or admin name",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -3332,7 +3629,157 @@
             "bearer": []
           }
         ],
-        "summary": "Campaigns waiting for review, oldest first",
+        "summary": "Audit records, newest first, filtered and paged in SQL",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/audit-log/export.csv": {
+      "get": {
+        "operationId": "AdminAuditLogController_export_v1",
+        "parameters": [
+          {
+            "description": "Exact action (vendor.suspend) or a prefix ending with a dot (vendor.)",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report",
+            "in": "query",
+            "name": "targetType",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "targetId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or date-time, inclusive",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or date-time, exclusive",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Record name, note or admin name",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every record matching the filters as CSV (streamed in batches, never truncated)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/campaigns": {
+      "get": {
+        "operationId": "AdminCampaignsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "PENDING_REVIEW",
+              "enum": [
+                "DRAFT",
+                "PENDING_REVIEW",
+                "SCHEDULED",
+                "REJECTED",
+                "CANCELLED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this vendor's campaigns",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Campaigns by status (default: waiting for review), oldest first",
         "tags": [
           "admin"
         ]
@@ -3351,6 +3798,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveCampaignDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": ""
@@ -3384,7 +3841,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReviewNoteDto"
+                "$ref": "#/components/schemas/RejectCampaignDto"
               }
             }
           },
@@ -3412,6 +3869,28 @@
         "parameters": [
           {
             "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Default: open requests (SUBMITTED + IN_PROGRESS)",
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
@@ -3421,6 +3900,15 @@
                 "DELIVERED",
                 "REJECTED"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this vendor's requests",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }
@@ -3480,10 +3968,55 @@
         ]
       }
     },
-    "/api/v1/admin/reviews/moderation": {
+    "/api/v1/admin/reviews/replies": {
       "get": {
-        "operationId": "AdminReviewsController_queue_v1",
-        "parameters": [],
+        "operationId": "AdminReviewsController_replies_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only this vendor's records",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "PENDING",
+              "enum": [
+                "PENDING",
+                "PUBLISHED",
+                "REJECTED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -3494,7 +4027,7 @@
             "bearer": []
           }
         ],
-        "summary": "Pending vendor replies and open reports, oldest first",
+        "summary": "Vendor replies by status (default: waiting for approval), oldest first",
         "tags": [
           "admin"
         ]
@@ -3517,7 +4050,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ApproveReplyDto"
+                "$ref": "#/components/schemas/ModerationNoteDto"
               }
             }
           },
@@ -3578,6 +4111,71 @@
         ]
       }
     },
+    "/api/v1/admin/reviews/reports": {
+      "get": {
+        "operationId": "AdminReviewsController_reports_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only this vendor's records",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "OPEN",
+              "enum": [
+                "OPEN",
+                "UPHELD",
+                "DISMISSED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Review reports by status (default: open), oldest first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/reviews/reports/{id}/dismiss": {
       "post": {
         "operationId": "AdminReviewsController_dismiss_v1",
@@ -3591,6 +4189,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationNoteDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": ""
@@ -3620,6 +4228,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationNoteDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": ""
@@ -3642,6 +4260,28 @@
         "parameters": [
           {
             "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Default: waiting for a decision (SUBMITTED + IN_REVIEW)",
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
@@ -3652,6 +4292,15 @@
                 "ACCEPTED",
                 "REJECTED"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this vendor's appeals",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }
@@ -3822,6 +4471,27 @@
         "parameters": [
           {
             "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
@@ -3830,6 +4500,29 @@
                 "APPROVED",
                 "REJECTED",
                 "SUSPENDED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Store name, contact name, e-mail or tax number",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "newest",
+              "enum": [
+                "newest",
+                "oldest"
               ],
               "type": "string"
             }
@@ -3845,7 +4538,7 @@
             "bearer": []
           }
         ],
-        "summary": "List vendor applications/accounts by status",
+        "summary": "Vendor applications/accounts: filter, search and page in SQL",
         "tags": [
           "admin"
         ]
@@ -3913,7 +4606,46 @@
             "bearer": []
           }
         ],
-        "summary": "Approve a pending vendor application; applicant is notified",
+        "summary": "Approve a pending application (PENDING → APPROVED); the applicant is notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/reinstate": {
+      "post": {
+        "operationId": "AdminVendorsController_reinstate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lift a suspension (SUSPENDED → APPROVED) with a reason; the vendor is notified",
         "tags": [
           "admin"
         ]
@@ -3952,7 +4684,46 @@
             "bearer": []
           }
         ],
-        "summary": "Reject a pending vendor application with a reason; applicant is notified",
+        "summary": "Reject a pending application with a reason (PENDING → REJECTED); the applicant is notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/reopen": {
+      "post": {
+        "operationId": "AdminVendorsController_reopen_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a rejected application back to review (REJECTED → PENDING) with a reason",
         "tags": [
           "admin"
         ]
@@ -3991,7 +4762,7 @@
             "bearer": []
           }
         ],
-        "summary": "Suspend an approved vendor (listings hidden, portal read-only)",
+        "summary": "Suspend an approved vendor (APPROVED → SUSPENDED): listings hidden, portal read-only",
         "tags": [
           "admin"
         ]
