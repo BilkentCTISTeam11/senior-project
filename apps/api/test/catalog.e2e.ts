@@ -16,9 +16,9 @@ describe('catalog: vendor listings and public discovery', () => {
     const admin = await adminToken(t);
     const a = await registerVendor(t, `Kırmızı Koltuk Evi ${stamp}`);
     const b = await registerVendor(t, `Other Vendor ${stamp}`);
-    const pending = await t.http().get('/api/v1/admin/vendors?status=PENDING').set(bearer(admin));
     for (const email of [a.email, b.email]) {
-      const row = pending.body.find((v: { user: { email: string } }) => v.user.email === email);
+      const pending = await t.http().get('/api/v1/admin/vendors').query({ status: 'PENDING', q: email }).set(bearer(admin));
+      const row = pending.body.items.find((v: { user: { email: string } }) => v.user.email === email);
       await t.http().post(`/api/v1/admin/vendors/${row.id}/approve`).set(bearer(admin)).send({}).expect(201);
     }
     vendorToken = await loginAs(t, a.email, a.password);

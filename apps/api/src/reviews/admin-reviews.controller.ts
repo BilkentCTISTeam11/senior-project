@@ -1,10 +1,14 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsEnum, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { AuditService } from '../audit/audit.service';
+import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
+import { claimLost } from '../common/claim';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
-import { ReplyStatus, ReportStatus, ReviewStatus, Role } from '../generated/prisma/client';
+import { PageQueryDto, pageArgs, paged } from '../common/pagination';
+import { type Prisma, ReplyStatus, ReportStatus, ReviewStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReviewsService } from './reviews.service';
 
@@ -13,19 +17,55 @@ class RejectReplyDto {
   @IsString()
   @MaxLength(500)
   note!: string;
+
+  @ApiPropertyOptional({ enum: REASON_CODES })
+  @IsOptional()
+  @IsIn(REASON_CODES)
+  reasonCode?: ReasonCode;
 }
 
-class ApproveReplyDto {
+class ModerationNoteDto {
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
   @IsString()
   @MaxLength(500)
   note?: string;
+
+  @ApiPropertyOptional({ enum: REASON_CODES })
+  @IsOptional()
+  @IsIn(REASON_CODES)
+  reasonCode?: ReasonCode;
 }
 
+class VendorPageQuery extends PageQueryDto {
+  @ApiPropertyOptional({ description: "Only this vendor's records" })
+  @IsOptional()
+  @IsUUID()
+  vendorId?: string;
+}
+
+class ListRepliesQuery extends VendorPageQuery {
+  @ApiPropertyOptional({ enum: ReplyStatus, default: ReplyStatus.PENDING })
+  @IsOptional()
+  @IsEnum(ReplyStatus)
+  status?: ReplyStatus;
+}
+
+class ListReportsQuery extends VendorPageQuery {
+  @ApiPropertyOptional({ enum: ReportStatus, default: ReportStatus.OPEN })
+  @IsOptional()
+  @IsEnum(ReportStatus)
+  status?: ReportStatus;
+}
+
+const reviewContext = {
+  productReview: { select: { id: true, rating: true, body: true, status: true, product: { select: { id: true, name: true } } } },
+  storeReview: { select: { id: true, rating: true, body: true, status: true, vendor: { select: { id: true, companyName: true } } } },
+} as const;
+
 /**
- * Review moderation queue (V22/V29): vendor replies wait for approval, vendor reports wait for a decision.
- * Minimal endpoints for the vendor portal; the admin console UI arrives with the admin-panel phases.
+ * Review moderation (V22/V29, A06/A07/A21): vendor replies wait for approval, vendor reports wait for a decision.
+ * Every decision claims its record atomically and is written to the audit log in the same transaction.
  */
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -35,85 +75,113 @@ export class AdminReviewsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly reviews: ReviewsService,
+    private readonly audit: AuditService,
   ) {}
 
-  @Get('moderation')
-  @ApiOperation({ summary: 'Pending vendor replies and open reports, oldest first' })
-  async queue() {
-    const [replies, reports] = await Promise.all([
-      this.prisma.reviewReply.findMany({
-        where: { status: ReplyStatus.PENDING },
-        orderBy: { createdAt: 'asc' },
-        include: {
-          productReview: { select: { rating: true, body: true, product: { select: { name: true } } } },
-          storeReview: { select: { rating: true, body: true } },
-        },
-      }),
-      this.prisma.reviewReport.findMany({
-        where: { status: ReportStatus.OPEN },
-        orderBy: { createdAt: 'asc' },
-        include: {
-          productReview: { select: { rating: true, body: true, product: { select: { name: true } } } },
-          storeReview: { select: { rating: true, body: true } },
-        },
-      }),
+  @Get('replies')
+  @ApiOperation({ summary: 'Vendor replies by status (default: waiting for approval), oldest first' })
+  async replies(@Query() query: ListRepliesQuery) {
+    const where: Prisma.ReviewReplyWhereInput = {
+      status: query.status ?? ReplyStatus.PENDING,
+      ...(query.vendorId ? { vendorId: query.vendorId } : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.reviewReply.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], ...pageArgs(query), include: reviewContext }),
+      this.prisma.reviewReply.count({ where }),
     ]);
-    return { replies, reports };
+    return paged(items, total, query);
+  }
+
+  @Get('reports')
+  @ApiOperation({ summary: 'Review reports by status (default: open), oldest first' })
+  async reports(@Query() query: ListReportsQuery) {
+    const where: Prisma.ReviewReportWhereInput = {
+      status: query.status ?? ReportStatus.OPEN,
+      ...(query.vendorId ? { vendorId: query.vendorId } : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.reviewReport.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], ...pageArgs(query), include: reviewContext }),
+      this.prisma.reviewReport.count({ where }),
+    ]);
+    return paged(items, total, query);
   }
 
   @Post('replies/:id/approve')
   @ApiOperation({ summary: 'Publish a vendor reply' })
-  async approve(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveReplyDto, @CurrentUser() admin: AuthUser) {
-    await this.pendingReply(id);
-    return this.prisma.reviewReply.update({
-      where: { id },
-      data: { status: ReplyStatus.PUBLISHED, moderationNote: dto.note?.trim() || null, decidedAt: new Date(), decidedById: admin.id },
-    });
+  approve(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ModerationNoteDto, @CurrentUser() admin: AuthUser) {
+    return this.decideReply(id, ReplyStatus.PUBLISHED, admin, dto.note?.trim() || null, dto.reasonCode);
   }
 
   @Post('replies/:id/reject')
   @ApiOperation({ summary: 'Reject a vendor reply with a note; the vendor may rewrite it' })
-  async reject(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectReplyDto, @CurrentUser() admin: AuthUser) {
-    await this.pendingReply(id);
-    if (!dto.note.trim()) throw new BadRequestException({ code: 'NOTE_REQUIRED', message: 'Explain why the reply is rejected.' });
-    return this.prisma.reviewReply.update({
-      where: { id },
-      data: { status: ReplyStatus.REJECTED, moderationNote: dto.note.trim(), decidedAt: new Date(), decidedById: admin.id },
-    });
+  reject(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectReplyDto, @CurrentUser() admin: AuthUser) {
+    const note = dto.note.trim();
+    if (!note) throw new BadRequestException({ code: 'NOTE_REQUIRED', message: 'Explain why the reply is rejected.' });
+    return this.decideReply(id, ReplyStatus.REJECTED, admin, note, dto.reasonCode);
   }
 
   @Post('reports/:id/uphold')
   @ApiOperation({ summary: 'Uphold a report: the review is hidden and the rating counters are recomputed' })
-  async uphold(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
-    const report = await this.openReport(id);
-    if (report.productReviewId) {
-      const review = await this.prisma.productReview.update({ where: { id: report.productReviewId }, data: { status: ReviewStatus.HIDDEN } });
-      await this.reviews.recomputeProduct(review.productId);
-    } else if (report.storeReviewId) {
-      const review = await this.prisma.storeReview.update({ where: { id: report.storeReviewId }, data: { status: ReviewStatus.HIDDEN } });
-      await this.reviews.recomputeVendor(review.vendorId);
-    }
-    return this.prisma.reviewReport.update({ where: { id }, data: { status: ReportStatus.UPHELD, decidedAt: new Date(), decidedById: admin.id } });
+  uphold(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ModerationNoteDto, @CurrentUser() admin: AuthUser) {
+    return this.prisma.$transaction(async (tx) => {
+      const report = await this.claimReport(tx, id, ReportStatus.UPHELD, admin);
+      let label: string | undefined;
+      if (report.productReviewId) {
+        const review = await tx.productReview.update({ where: { id: report.productReviewId }, data: { status: ReviewStatus.HIDDEN }, include: { product: { select: { name: true } } } });
+        await this.reviews.recomputeProduct(review.productId, tx);
+        label = review.product.name;
+      } else if (report.storeReviewId) {
+        const review = await tx.storeReview.update({ where: { id: report.storeReviewId }, data: { status: ReviewStatus.HIDDEN }, include: { vendor: { select: { companyName: true } } } });
+        await this.reviews.recomputeVendor(review.vendorId, tx);
+        label = review.vendor.companyName;
+      }
+      await this.audit.record(
+        { actorId: admin.id, action: 'review_report.uphold', targetType: 'review_report', targetId: id, targetLabel: label, reasonCode: dto.reasonCode, note: dto.note, metadata: { productReviewId: report.productReviewId, storeReviewId: report.storeReviewId } },
+        tx,
+      );
+      return report;
+    });
   }
 
   @Post('reports/:id/dismiss')
   @ApiOperation({ summary: 'Dismiss a report: the review stays published' })
-  async dismiss(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
-    await this.openReport(id);
-    return this.prisma.reviewReport.update({ where: { id }, data: { status: ReportStatus.DISMISSED, decidedAt: new Date(), decidedById: admin.id } });
+  dismiss(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ModerationNoteDto, @CurrentUser() admin: AuthUser) {
+    return this.prisma.$transaction(async (tx) => {
+      const report = await this.claimReport(tx, id, ReportStatus.DISMISSED, admin);
+      await this.audit.record(
+        { actorId: admin.id, action: 'review_report.dismiss', targetType: 'review_report', targetId: id, reasonCode: dto.reasonCode, note: dto.note, metadata: { productReviewId: report.productReviewId, storeReviewId: report.storeReviewId } },
+        tx,
+      );
+      return report;
+    });
   }
 
-  private async pendingReply(id: string) {
-    const reply = await this.prisma.reviewReply.findUnique({ where: { id } });
-    if (!reply) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Reply not found.' });
-    if (reply.status !== ReplyStatus.PENDING) throw new ConflictException({ code: 'REPLY_NOT_PENDING', message: 'This reply was already decided.' });
-    return reply;
+  private decideReply(id: string, status: ReplyStatus, admin: AuthUser, note: string | null, reasonCode?: ReasonCode) {
+    return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.reviewReply.updateMany({
+        where: { id, status: ReplyStatus.PENDING },
+        data: { status, moderationNote: note, decidedAt: new Date(), decidedById: admin.id },
+      });
+      if (claimed.count === 0) {
+        throw claimLost((await tx.reviewReply.count({ where: { id } })) > 0, { code: 'REPLY_NOT_PENDING', message: 'This reply was already decided.' }, 'Reply not found.');
+      }
+      const reply = await tx.reviewReply.findUniqueOrThrow({ where: { id } });
+      await this.audit.record(
+        { actorId: admin.id, action: status === ReplyStatus.PUBLISHED ? 'review_reply.approve' : 'review_reply.reject', targetType: 'review_reply', targetId: id, reasonCode, note, metadata: { vendorId: reply.vendorId } },
+        tx,
+      );
+      return reply;
+    });
   }
 
-  private async openReport(id: string) {
-    const report = await this.prisma.reviewReport.findUnique({ where: { id } });
-    if (!report) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Report not found.' });
-    if (report.status !== ReportStatus.OPEN) throw new ConflictException({ code: 'REPORT_DECIDED', message: 'This report was already decided.' });
-    return report;
+  private async claimReport(tx: Prisma.TransactionClient, id: string, status: ReportStatus, admin: AuthUser) {
+    const claimed = await tx.reviewReport.updateMany({
+      where: { id, status: ReportStatus.OPEN },
+      data: { status, decidedAt: new Date(), decidedById: admin.id },
+    });
+    if (claimed.count === 0) {
+      throw claimLost((await tx.reviewReport.count({ where: { id } })) > 0, { code: 'REPORT_DECIDED', message: 'This report was already decided.' }, 'Report not found.');
+    }
+    return tx.reviewReport.findUniqueOrThrow({ where: { id } });
   }
 }

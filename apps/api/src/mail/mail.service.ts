@@ -58,6 +58,24 @@ export class MailService {
     });
   }
 
+  /** V02: the account was suspended; listings are hidden and the portal is read-only until a decision changes. */
+  async sendVendorSuspended(to: string, companyName: string, reason?: string): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: `Keyif — ${companyName} satıcı hesabın askıya alındı`,
+      text: `${companyName} satıcı hesabın askıya alındı. Ürünlerin şu an müşterilere gösterilmiyor ve portal salt okunur.${reason ? `\n\nGerekçe: ${reason}` : ''}\n\nKarara 30 gün içinde itiraz edebilirsin: ${this.config.webUrl}/vendor/appeal`,
+    });
+  }
+
+  /** A04: a rejected application is back in the review queue. */
+  async sendVendorReopened(to: string, companyName: string): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: `Keyif — ${companyName} başvurun yeniden incelemede`,
+      text: `${companyName} için satıcı başvurun yeniden incelemeye alındı. Sonucu e-posta ile bildireceğiz. Bu sürede başvuru bilgilerini satıcı panelinden güncelleyebilirsin: ${this.config.webUrl}/vendor`,
+    });
+  }
+
   /** V19: invitation for a colleague to join a vendor team; the link is single-use and expires in 7 days. */
   async sendVendorInvite(to: string, name: string, companyName: string, inviterName: string, token: string): Promise<void> {
     const url = `${this.config.webUrl}/vendor-invite?token=${encodeURIComponent(token)}`;

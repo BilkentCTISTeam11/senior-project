@@ -1,10 +1,14 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { IsOptional, IsString, Length } from 'class-validator';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { IsEnum, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { AuditService } from '../audit/audit.service';
+import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
+import { claimLost } from '../common/claim';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
-import { AssetStatus, Role } from '../generated/prisma/client';
+import { PageQueryDto, pageArgs, paged } from '../common/pagination';
+import { AssetStatus, type Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 class RejectAssetDto {
@@ -12,93 +16,108 @@ class RejectAssetDto {
   @IsString()
   @Length(3, 500)
   reason!: string;
+
+  @ApiPropertyOptional({ enum: REASON_CODES })
+  @IsOptional()
+  @IsIn(REASON_CODES)
+  reasonCode?: ReasonCode;
 }
 
-class ListAssetsQuery {
+class ListAssetsQuery extends PageQueryDto {
   @ApiPropertyOptional({ enum: AssetStatus, default: AssetStatus.ADMIN_REVIEW })
   @IsOptional()
-  @IsString()
+  @IsEnum(AssetStatus)
   status?: AssetStatus;
+
+  @ApiPropertyOptional({ description: "Only this vendor's products" })
+  @IsOptional()
+  @IsUUID()
+  vendorId?: string;
 }
+
+const NOT_IN_REVIEW = { code: 'ASSET_NOT_IN_REVIEW', message: 'This version is not waiting for review.' };
 
 /**
  * V26 [FR-AST-01/02]: vendor-uploaded scans that passed the automatic checks wait here for a decision.
  * Approving publishes the version as the product's current model; rejecting sends the reason back to the vendor.
- * (Minimal endpoints for the vendor portal's lifecycle; the admin console UI arrives with the admin-panel phases.)
  */
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN)
 @Controller('admin/assets')
 export class AdminAssetsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Asset versions by status (default: waiting for admin review), oldest first' })
-  @ApiQuery({ name: 'status', enum: AssetStatus, required: false })
-  async list(@Query() q: ListAssetsQuery) {
-    const rows = await this.prisma.asset3D.findMany({
-      where: { status: q.status ?? AssetStatus.ADMIN_REVIEW },
-      orderBy: { createdAt: 'asc' },
-      include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            width: true,
-            depth: true,
-            height: true,
-            vendor: { select: { id: true, companyName: true } },
+  async list(@Query() query: ListAssetsQuery) {
+    const where: Prisma.Asset3DWhereInput = {
+      status: query.status ?? AssetStatus.ADMIN_REVIEW,
+      ...(query.vendorId ? { product: { vendorId: query.vendorId } } : {}),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.asset3D.findMany({
+        where,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        ...pageArgs(query),
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              width: true,
+              depth: true,
+              height: true,
+              vendor: { select: { id: true, companyName: true } },
+            },
           },
         },
-      },
-    });
-    return rows;
+      }),
+      this.prisma.asset3D.count({ where }),
+    ]);
+    return paged(rows, total, query);
   }
 
   @Post(':id/approve')
   @ApiOperation({ summary: 'Approve a version under review: it becomes VALIDATED and the product’s current model' })
-  async approve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
-    const asset = await this.underReview(id);
-    const [, updated] = await this.prisma.$transaction([
-      this.prisma.asset3D.updateMany({ where: { productId: asset.productId, id: { not: asset.id } }, data: { isCurrent: false } }),
-      this.prisma.asset3D.update({
-        where: { id: asset.id },
-        data: {
-          status: AssetStatus.VALIDATED,
-          isCurrent: true,
-          rejectionReason: null,
-          reviewedAt: new Date(),
-          reviewedById: admin.id,
-        },
-      }),
-    ]);
-    return updated;
+  approve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.claim(tx, id, { status: AssetStatus.VALIDATED, isCurrent: true, rejectionReason: null, reviewedAt: new Date(), reviewedById: admin.id });
+      const asset = await tx.asset3D.findUniqueOrThrow({ where: { id }, include: { product: { select: { name: true } } } });
+      await tx.asset3D.updateMany({ where: { productId: asset.productId, id: { not: id } }, data: { isCurrent: false } });
+      await this.audit.record(
+        { actorId: admin.id, action: 'asset.approve', targetType: 'asset', targetId: id, targetLabel: `${asset.product.name} · v${asset.version}`, metadata: { productId: asset.productId } },
+        tx,
+      );
+      const { product: _product, ...row } = asset;
+      return row;
+    });
   }
 
   @Post(':id/reject')
   @ApiOperation({ summary: 'Reject a version under review with a reason shown to the vendor' })
-  async reject(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectAssetDto, @CurrentUser() admin: AuthUser) {
-    const asset = await this.underReview(id);
-    return this.prisma.asset3D.update({
-      where: { id: asset.id },
-      data: {
-        status: AssetStatus.REJECTED,
-        isCurrent: false,
-        rejectionReason: dto.reason.trim(),
-        reviewedAt: new Date(),
-        reviewedById: admin.id,
-      },
+  reject(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectAssetDto, @CurrentUser() admin: AuthUser) {
+    const reason = dto.reason.trim();
+    return this.prisma.$transaction(async (tx) => {
+      await this.claim(tx, id, { status: AssetStatus.REJECTED, isCurrent: false, rejectionReason: reason, reviewedAt: new Date(), reviewedById: admin.id });
+      const asset = await tx.asset3D.findUniqueOrThrow({ where: { id }, include: { product: { select: { name: true } } } });
+      await this.audit.record(
+        { actorId: admin.id, action: 'asset.reject', targetType: 'asset', targetId: id, targetLabel: `${asset.product.name} · v${asset.version}`, reasonCode: dto.reasonCode, note: reason, metadata: { productId: asset.productId } },
+        tx,
+      );
+      const { product: _product, ...row } = asset;
+      return row;
     });
   }
 
-  private async underReview(id: string) {
-    const asset = await this.prisma.asset3D.findUnique({ where: { id } });
-    if (!asset) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
-    if (asset.status !== AssetStatus.ADMIN_REVIEW) {
-      throw new ConflictException({ code: 'ASSET_NOT_IN_REVIEW', message: 'This version is not waiting for review.' });
+  private async claim(tx: Prisma.TransactionClient, id: string, data: Prisma.Asset3DUpdateManyMutationInput) {
+    const claimed = await tx.asset3D.updateMany({ where: { id, status: AssetStatus.ADMIN_REVIEW }, data });
+    if (claimed.count === 0) {
+      throw claimLost((await tx.asset3D.count({ where: { id } })) > 0, NOT_IN_REVIEW, 'Asset not found.');
     }
-    return asset;
   }
 }

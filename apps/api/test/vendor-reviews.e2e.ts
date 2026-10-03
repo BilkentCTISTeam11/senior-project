@@ -142,8 +142,8 @@ describe('vendor reviews workspace', () => {
     const hidden = await t.http().get(`/api/v1/products/${productA}/reviews`).expect(200);
     expect(hidden.body.every((r: { reply: unknown }) => r.reply === null)).toBe(true); // not public yet
 
-    const queue = await t.http().get('/api/v1/admin/reviews/moderation').set(bearer(admin)).expect(200);
-    expect(queue.body.replies.map((r: { id: string }) => r.id)).toContain(reply.body.id);
+    const queue = await t.http().get('/api/v1/admin/reviews/replies').query({ vendorId: vendorA }).set(bearer(admin)).expect(200);
+    expect(queue.body.items.map((r: { id: string }) => r.id)).toContain(reply.body.id);
     const noNote = await t.http().post(`/api/v1/admin/reviews/replies/${reply.body.id}/reject`).set(bearer(admin)).send({ note: '  ' }).expect(400);
     expect(noNote.body.code).toBe('NOTE_REQUIRED');
     await t.http().post(`/api/v1/admin/reviews/replies/${reply.body.id}/reject`).set(bearer(admin)).send({ note: 'Kişisel bilgi içeriyor.' }).expect(201);

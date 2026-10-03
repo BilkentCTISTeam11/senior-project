@@ -200,8 +200,8 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
       expect(sent.body.status).toBe('SUBMITTED');
       await t.http().put('/api/v1/vendor/appeal').set(bearer(b)).send({ message: 'Sonradan değiştirmeye çalış' }).expect(409);
 
-      const queue = await t.http().get('/api/v1/admin/vendor-appeals').set(bearer(admin)).expect(200);
-      const row = queue.body.find((r: { vendorId: string }) => r.vendorId === bVendorId);
+      const queue = await t.http().get('/api/v1/admin/vendor-appeals').query({ vendorId: bVendorId }).set(bearer(admin)).expect(200);
+      const row = queue.body.items.find((r: { vendorId: string }) => r.vendorId === bVendorId);
       expect(row.status).toBe('SUBMITTED');
       const adminLink = await t.http().get(`/api/v1/admin/vendor-appeals/${row.id}/documents/0`).set(bearer(admin)).expect(200);
       expect(adminLink.body.name).toBe('vergi_levhası.pdf');
@@ -223,7 +223,7 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
       expect(overview.body.canAppeal).toBe(false);
       const res = await t.http().put('/api/v1/vendor/appeal').set(bearer(b)).send({ message: 'x'.repeat(30) }).expect(403);
       expect(res.body.code).toBe('APPEAL_WINDOW_CLOSED');
-      await t.http().post(`/api/v1/admin/vendors/${bVendorId}/approve`).set(bearer(admin)).send({}).expect(201);
+      await t.http().post(`/api/v1/admin/vendors/${bVendorId}/reinstate`).set(bearer(admin)).send({ reason: 'Test sonu: hesap geri açıldı' }).expect(201);
     });
   });
 
@@ -285,8 +285,8 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
       const pick = await t.http().post('/api/v1/vendor/campaigns').set(bearer(a)).send({ name: 'Editörün seçimi', type: 'EDITORS_PICK', productIds: [liveProduct] }).expect(201);
       const pending = await t.http().post(`/api/v1/vendor/campaigns/${pick.body.id}/publish`).set(bearer(a)).expect(200);
       expect(pending.body.phase).toBe('PENDING_REVIEW');
-      const queue = await t.http().get('/api/v1/admin/campaigns').set(bearer(admin)).expect(200);
-      expect(queue.body.some((c: { id: string }) => c.id === pick.body.id)).toBe(true);
+      const queue = await t.http().get('/api/v1/admin/campaigns').query({ vendorId: pick.body.vendorId }).set(bearer(admin)).expect(200);
+      expect(queue.body.items.some((c: { id: string }) => c.id === pick.body.id)).toBe(true);
       const noNote = await t.http().post(`/api/v1/admin/campaigns/${pick.body.id}/reject`).set(bearer(admin)).send({}).expect(400);
       expect(noNote.body).toBeTruthy();
       await t.http().post(`/api/v1/admin/campaigns/${pick.body.id}/reject`).set(bearer(admin)).send({ note: 'Görseller yetersiz' }).expect(201);

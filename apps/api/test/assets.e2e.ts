@@ -13,6 +13,7 @@ describe('3D asset pipeline (vendor upload → worker → admin review → valid
   let admin: string;
   let token: string;
   let productId: string;
+  let vendorId: string;
   const stamp = unique('ast');
   let okReviewId = '';
 
@@ -30,8 +31,9 @@ describe('3D asset pipeline (vendor upload → worker → admin review → valid
     t = await createTestApp();
     admin = await adminToken(t);
     const v = await registerVendor(t, `Asset Vendor ${stamp}`);
-    const pending = await t.http().get('/api/v1/admin/vendors?status=PENDING').set(bearer(admin));
-    const row = pending.body.find((x: { user: { email: string } }) => x.user.email === v.email);
+    const pending = await t.http().get('/api/v1/admin/vendors').query({ status: 'PENDING', q: v.email }).set(bearer(admin));
+    const row = pending.body.items.find((x: { user: { email: string } }) => x.user.email === v.email);
+    vendorId = row.id;
     await t.http().post(`/api/v1/admin/vendors/${row.id}/approve`).set(bearer(admin)).send({}).expect(201);
     token = await loginAs(t, v.email, v.password);
 
@@ -79,8 +81,8 @@ describe('3D asset pipeline (vendor upload → worker → admin review → valid
     // The publish lock: the listing stays a draft while its model waits for approval.
     const locked = await t.http().post(`/api/v1/vendor/products/${productId}/activate`).set(bearer(token)).expect(409);
     expect(locked.body.code).toBe('ASSET_IN_REVIEW');
-    const queue = await t.http().get('/api/v1/admin/assets').set(bearer(admin)).expect(200);
-    expect(queue.body.map((a: { id: string }) => a.id)).toContain(reviewed.id);
+    const queue = await t.http().get('/api/v1/admin/assets').query({ vendorId }).set(bearer(admin)).expect(200);
+    expect(queue.body.items.map((a: { id: string }) => a.id)).toContain(reviewed.id);
 
     const approved = await t.http().post(`/api/v1/admin/assets/${reviewed.id}/approve`).set(bearer(admin)).expect(201);
     expect(approved.body).toMatchObject({ status: 'VALIDATED', isCurrent: true });

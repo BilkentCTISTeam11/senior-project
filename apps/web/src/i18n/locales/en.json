@@ -391,20 +391,126 @@
     }
   },
   "admin": {
+    "badge": "ADMIN",
+    "nav": {
+      "quick": "Quick links",
+      "sections": "Admin sections",
+      "overview": "Overview",
+      "vendors": "Vendors",
+      "products": "Products",
+      "moderation": "Moderation",
+      "categories": "Categories",
+      "showcase": "Showcase",
+      "users": "Users",
+      "settings": "Settings",
+      "auditLog": "Activity log"
+    },
+    "table": {
+      "records": "{{count}} records",
+      "loadMore": "Show more ({{shown}} / {{total}})"
+    },
+    "state": {
+      "errorTitle": "The list could not be loaded",
+      "errorHint": "Check your connection and try again.",
+      "forbiddenTitle": "You do not have access to this screen",
+      "forbiddenHint": "Your admin rights may have been removed. Access is checked on every request; talk to a super admin if you need it."
+    },
+    "decision": {
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "Choose a reason",
+      "reasonRequired": "Choose a reason.",
+      "noteLabel": "Admin note",
+      "notePlaceholder": "Describe the decision",
+      "noteRequired": "Write at least 3 characters.",
+      "optional": "optional",
+      "logged": "Every action is recorded in the activity log with the admin, the date and the reason.",
+      "conflict": "Another admin decided this record a moment ago. Refresh the list and check again.",
+      "failed": "The decision could not be saved. Try again."
+    },
+    "reasons": {
+      "DOCUMENTS_MISSING": "Missing documents",
+      "DOCUMENTS_INVALID": "Invalid or outdated documents",
+      "INFO_MISMATCH": "Details do not match",
+      "LOCATION_UNVERIFIED": "Location could not be verified",
+      "FRAUD_SUSPECTED": "Suspected fraud",
+      "CUSTOMER_COMPLAINTS": "Customer complaints",
+      "MISLEADING": "Misleading content",
+      "SPAM": "Spam",
+      "ABUSIVE": "Harassment / abusive language",
+      "PERSONAL_DATA": "Contains personal data",
+      "OFF_TOPIC": "Off topic",
+      "COPYRIGHT": "Copyright infringement",
+      "QUALITY": "Below quality standard",
+      "POLICY_VIOLATION": "Policy violation",
+      "RESOLVED": "Issue resolved",
+      "OTHER": "Other"
+    },
     "vendors": {
-      "title": "Vendor applications",
-      "empty": "No vendors in this state.",
-      "reason": "Reason (sent to the applicant)",
-      "approve": "Approve",
-      "reject": "Reject",
-      "suspend": "Suspend",
+      "title": "Vendor Applications",
+      "subtitle": "Review new store applications and decide on them.",
+      "searchLabel": "Search",
+      "searchPlaceholder": "Search store, contact, e-mail or tax number...",
+      "statusFilter": "Status filter",
       "filters": {
         "PENDING": "Pending",
         "APPROVED": "Approved",
         "REJECTED": "Rejected",
         "SUSPENDED": "Suspended"
       },
-      "reasonRequired": "Write a reason first."
+      "listTitle": {
+        "PENDING": "Pending Applications",
+        "APPROVED": "Active Vendors",
+        "REJECTED": "Rejected Applications",
+        "SUSPENDED": "Suspended Vendors"
+      },
+      "status": {
+        "PENDING": "To review",
+        "APPROVED": "Active",
+        "REJECTED": "Rejected",
+        "SUSPENDED": "Suspended"
+      },
+      "columns": {
+        "store": "Store",
+        "contact": "Contact",
+        "applied": "Applied",
+        "decided": "Last action",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "actions": {
+        "approve": "Approve",
+        "reject": "Reject",
+        "suspend": "Suspend",
+        "reinstate": "Lift suspension",
+        "reopen": "Reopen"
+      },
+      "empty": "No vendors match this filter",
+      "emptyHint": "Clear the filters or try a different search.",
+      "clearFilters": "Clear filters",
+      "modal": {
+        "noteLabel": "Note for the vendor",
+        "approve": {
+          "title": "Approve {{name}}",
+          "body": "The store can go live; the vendor is notified by e-mail."
+        },
+        "reject": {
+          "title": "Reject {{name}}",
+          "body": "The vendor sees the reason by e-mail and in the portal and may appeal within 30 days."
+        },
+        "suspend": {
+          "title": "Suspend vendor",
+          "body": "This takes the store’s products offline and makes the portal read-only.",
+          "warning": "{{name}} will lose access."
+        },
+        "reinstate": {
+          "title": "Lift the suspension of {{name}}",
+          "body": "The store goes live again; the vendor is notified by e-mail."
+        },
+        "reopen": {
+          "title": "Reopen {{name}}",
+          "body": "The application returns to the pending queue for another review."
+        }
+      }
     }
   },
   "common": {

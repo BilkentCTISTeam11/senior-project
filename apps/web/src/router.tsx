@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
 import { RequireAuth, RequireRole } from './auth/RequireAuth';
 import { EditorPage } from './editor/EditorPage';
 import { EmbedHost } from './embed/EmbedHost';
@@ -321,7 +321,8 @@ export const router = createBrowserRouter([
       </RequireRole>
     ),
     children: [
-      { index: true, Component: AdminVendorsPage },
+      // The overview (A09) ships in Faz 6; until then the console opens on the vendor queue.
+      { index: true, element: <Navigate to="/admin/vendors" replace /> },
       { path: 'vendors', Component: AdminVendorsPage },
     ],
   },

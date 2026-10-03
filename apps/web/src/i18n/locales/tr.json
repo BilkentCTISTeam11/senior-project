@@ -391,20 +391,126 @@
     }
   },
   "admin": {
+    "badge": "ADMIN",
+    "nav": {
+      "quick": "Hızlı bağlantılar",
+      "sections": "Yönetim bölümleri",
+      "overview": "Özet",
+      "vendors": "Vendorlar",
+      "products": "Ürünler",
+      "moderation": "Moderasyon",
+      "categories": "Kategoriler",
+      "showcase": "Vitrin",
+      "users": "Kullanıcılar",
+      "settings": "Ayarlar",
+      "auditLog": "İşlem Geçmişi"
+    },
+    "table": {
+      "records": "{{count}} kayıt",
+      "loadMore": "Daha fazla göster ({{shown}} / {{total}})"
+    },
+    "state": {
+      "errorTitle": "Liste yüklenemedi",
+      "errorHint": "Bağlantını kontrol edip tekrar dene.",
+      "forbiddenTitle": "Bu ekrana erişim yetkin yok",
+      "forbiddenHint": "Yönetici yetkin kaldırılmış olabilir. Yetki her istekte yeniden kontrol edilir; gerekiyorsa bir süper adminle görüş."
+    },
+    "decision": {
+      "reasonLabel": "Karar gerekçesi",
+      "reasonPlaceholder": "Gerekçe seçin",
+      "reasonRequired": "Bir gerekçe seç.",
+      "noteLabel": "Admin notu",
+      "notePlaceholder": "Karar detayını yazın",
+      "noteRequired": "En az 3 karakterlik bir açıklama yaz.",
+      "optional": "isteğe bağlı",
+      "logged": "Her işlem admin kimliği, tarih ve gerekçeyle işlem geçmişine kaydedilir.",
+      "conflict": "Bu kayıt az önce başka bir admin tarafından karara bağlandı. Listeyi yenileyip tekrar bak.",
+      "failed": "Karar kaydedilemedi. Tekrar dene."
+    },
+    "reasons": {
+      "DOCUMENTS_MISSING": "Eksik belge",
+      "DOCUMENTS_INVALID": "Geçersiz veya güncel olmayan belge",
+      "INFO_MISMATCH": "Bilgiler uyuşmuyor",
+      "LOCATION_UNVERIFIED": "Konum doğrulanamadı",
+      "FRAUD_SUSPECTED": "Dolandırıcılık şüphesi",
+      "CUSTOMER_COMPLAINTS": "Müşteri şikâyetleri",
+      "MISLEADING": "Yanıltıcı içerik",
+      "SPAM": "Spam",
+      "ABUSIVE": "Taciz / uygunsuz dil",
+      "PERSONAL_DATA": "Kişisel veri içeriyor",
+      "OFF_TOPIC": "Konu dışı",
+      "COPYRIGHT": "Telif ihlali",
+      "QUALITY": "Kalite standardının altında",
+      "POLICY_VIOLATION": "Politika ihlali",
+      "RESOLVED": "Sorun giderildi",
+      "OTHER": "Diğer"
+    },
     "vendors": {
-      "title": "Satıcı başvuruları",
-      "empty": "Bu durumda satıcı yok.",
-      "reason": "Gerekçe (başvurana iletilir)",
-      "approve": "Onayla",
-      "reject": "Reddet",
-      "suspend": "Askıya al",
+      "title": "Vendor Başvuruları",
+      "subtitle": "Yeni mağaza başvurularını inceleyin ve karara bağlayın.",
+      "searchLabel": "Ara",
+      "searchPlaceholder": "Mağaza, yetkili, e-posta veya vergi no ara...",
+      "statusFilter": "Durum filtresi",
       "filters": {
         "PENDING": "Bekleyen",
         "APPROVED": "Onaylı",
         "REJECTED": "Reddedilen",
-        "SUSPENDED": "Askıya alınan"
+        "SUSPENDED": "Askıda"
       },
-      "reasonRequired": "Önce gerekçe yaz."
+      "listTitle": {
+        "PENDING": "Bekleyen Başvurular",
+        "APPROVED": "Aktif Vendorlar",
+        "REJECTED": "Reddedilen Başvurular",
+        "SUSPENDED": "Askıya Alınan Vendorlar"
+      },
+      "status": {
+        "PENDING": "İncelenecek",
+        "APPROVED": "Aktif",
+        "REJECTED": "Reddedildi",
+        "SUSPENDED": "Askıya alındı"
+      },
+      "columns": {
+        "store": "Mağaza",
+        "contact": "İletişim",
+        "applied": "Başvuru",
+        "decided": "Son işlem",
+        "status": "Durum",
+        "actions": "İşlemler"
+      },
+      "actions": {
+        "approve": "Onayla",
+        "reject": "Reddet",
+        "suspend": "Askıya al",
+        "reinstate": "Askıyı kaldır",
+        "reopen": "Yeniden aç"
+      },
+      "empty": "Bu filtrede vendor bulunamadı",
+      "emptyHint": "Filtreleri temizleyin veya farklı bir arama yapın.",
+      "clearFilters": "Filtreleri temizle",
+      "modal": {
+        "noteLabel": "Vendor’a iletilecek açıklama",
+        "approve": {
+          "title": "{{name}} başvurusunu onayla",
+          "body": "Mağaza yayına çıkabilir; vendor e-posta ile bilgilendirilir."
+        },
+        "reject": {
+          "title": "{{name}} başvurusunu reddet",
+          "body": "Vendor gerekçeyi e-posta ve portal üzerinden görür, 30 gün içinde itiraz edebilir."
+        },
+        "suspend": {
+          "title": "Vendorı askıya al",
+          "body": "Bu işlem mağazanın ürünlerini yayından kaldırır ve portalı salt okunur yapar.",
+          "warning": "{{name}} erişimini kaybedecek."
+        },
+        "reinstate": {
+          "title": "{{name}} askısını kaldır",
+          "body": "Mağaza yeniden yayına çıkar; vendor e-posta ile bilgilendirilir."
+        },
+        "reopen": {
+          "title": "{{name}} başvurusunu yeniden aç",
+          "body": "Başvuru bekleyen kuyruğa döner ve yeniden incelenir."
+        }
+      }
     }
   },
   "common": {

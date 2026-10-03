@@ -18,9 +18,9 @@ describe('inquiry messaging', () => {
     const v = await registerVendor(t, `Mesaj Mobilya ${stamp}`);
     const o = await registerVendor(t, `Diğer Mobilya ${stamp}`);
     vendorEmail = v.email;
-    const pending = await t.http().get('/api/v1/admin/vendors?status=PENDING').set(bearer(admin));
     for (const email of [v.email, o.email]) {
-      const row = pending.body.find((x: { user: { email: string } }) => x.user.email === email);
+      const pending = await t.http().get('/api/v1/admin/vendors').query({ status: 'PENDING', q: email }).set(bearer(admin));
+      const row = pending.body.items.find((x: { user: { email: string } }) => x.user.email === email);
       await t.http().post(`/api/v1/admin/vendors/${row.id}/approve`).set(bearer(admin)).send({}).expect(201);
     }
     vendorToken = await loginAs(t, v.email, v.password);
