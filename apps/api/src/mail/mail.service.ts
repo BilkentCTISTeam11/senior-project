@@ -58,6 +58,15 @@ export class MailService {
     });
   }
 
+  /** A18 notify.newAppeal: a vendor appealed an account decision (A15 queue). */
+  async sendAppealToAdmin(companyName: string): Promise<void> {
+    await this.safeSend({
+      to: this.config.get('ADMIN_EMAIL'),
+      subject: `Keyif — yeni itiraz: ${companyName}`,
+      text: `${companyName} hesap kararına itiraz etti. İtiraz kuyruğu: ${this.config.webUrl}/admin/moderation`,
+    });
+  }
+
   /** V02: the account was suspended; listings are hidden and the portal is read-only until a decision changes. */
   async sendVendorSuspended(to: string, companyName: string, reason?: string): Promise<void> {
     await this.safeSend({

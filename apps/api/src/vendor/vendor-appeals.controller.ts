@@ -25,7 +25,9 @@ import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { AppealStatus, Role, type VendorAppeal, VendorStatus } from '../generated/prisma/client';
 import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 
@@ -62,6 +64,8 @@ export class VendorAppealsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly mail: MailService,
+    private readonly settings: SettingsService,
   ) {}
 
   @Get()
@@ -171,8 +175,12 @@ export class VendorAppealsController {
     const updated = await this.prisma.vendorAppeal.update({
       where: { id: appeal.id },
       data: { status: AppealStatus.SUBMITTED, submittedAt: new Date() },
+      include: { vendor: { select: { companyName: true } } },
     });
-    return this.present(updated);
+    // A18 "Yeni itiraz": the team mailbox hears about it unless the setting is off.
+    if ((await this.settings.get('notify.newAppeal')) === 'email') void this.mail.sendAppealToAdmin(updated.vendor.companyName);
+    const { vendor: _vendor, ...row } = updated;
+    return this.present(row);
   }
 
   /** The appeal being written: reuses the open draft, or opens one when the decision still allows an appeal. */
