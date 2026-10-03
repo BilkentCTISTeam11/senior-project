@@ -73,6 +73,8 @@ export interface VendorProduct extends ProductInput {
   variants: ProductVariant[];
   createdAt: string;
   updatedAt: string;
+  takenDownAt: string | null;
+  takedownReason: string | null;
 }
 
 export interface VendorProductListItem {
@@ -93,6 +95,9 @@ export interface VendorProductListItem {
   viewCount: number;
   placeCount: number;
   updatedAt: string;
+  /** A11: taken down by the Keyif team; hidden from customers until the team restores it. */
+  takenDownAt: string | null;
+  takedownReason: string | null;
 }
 
 export type AssetTier = 'TIER1_MISSING' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';

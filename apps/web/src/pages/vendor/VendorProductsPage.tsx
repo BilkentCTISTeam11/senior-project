@@ -331,6 +331,11 @@ function ProductRow({
             {t(`vendorProducts.status.${product.status}`)}
             {product.status !== 'DRAFT' && ` · ${t('vendorProducts.list.views', { views })}`}
           </span>
+          {product.takenDownAt && (
+            <span className="rounded-full bg-danger-600/10 px-2 py-0.5 text-xs font-semibold text-danger-600" title={product.takedownReason ?? undefined}>
+              {t('vendorProducts.takenDown.badge')}
+            </span>
+          )}
           <AssetChip product={product} />
           <div className="flex gap-1">
             <Link

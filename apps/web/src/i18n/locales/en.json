@@ -388,6 +388,10 @@
     "preview": {
       "untitled": "Untitled product",
       "size": "{{w}} × {{d}} × {{h}} cm"
+    },
+    "takenDown": {
+      "badge": "Taken down",
+      "banner": "The Keyif team took this product down; customers do not see it. Publishing it does not make it visible until the team restores it."
     }
   },
   "admin": {

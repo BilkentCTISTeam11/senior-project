@@ -19,6 +19,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card, SectionLabel } from '../../components/ui/Card';
 import { ChipsInput } from '../../components/ui/ChipsInput';
+import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
 import { formatPrice } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
@@ -502,6 +503,16 @@ export function VendorProductEditPage() {
 
   return (
     <section className="pb-4">
+      {product.data?.takenDownAt && (
+        <NoticeBanner tone="danger" className="mb-5">
+          {t('vendorProducts.takenDown.banner')}
+          {product.data.takedownReason && (
+            <span className="mt-0.5 block font-normal">
+              {t('vendor.reason')}: {product.data.takedownReason}
+            </span>
+          )}
+        </NoticeBanner>
+      )}
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
           <Link

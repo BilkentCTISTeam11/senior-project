@@ -388,6 +388,10 @@
     "preview": {
       "untitled": "Adsız ürün",
       "size": "{{w}} × {{d}} × {{h}} cm"
+    },
+    "takenDown": {
+      "badge": "Yayından kaldırıldı",
+      "banner": "Bu ürün Keyif ekibi tarafından yayından kaldırıldı ve müşterilere gösterilmiyor. Ekip geri açana kadar yayınlamak onu görünür yapmaz."
     }
   },
   "admin": {
