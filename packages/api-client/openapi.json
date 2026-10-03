@@ -416,6 +416,31 @@
         ],
         "type": "object"
       },
+      "CreateCategoryDto": {
+        "properties": {
+          "name": {
+            "maxLength": 60,
+            "minLength": 2,
+            "type": "string"
+          },
+          "parentId": {
+            "description": "Parent category; omitted or null for a top-level category",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "Generated from the name when omitted",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateDesignDto": {
         "properties": {
           "name": {
@@ -453,6 +478,69 @@
         },
         "required": [
           "templateKey"
+        ],
+        "type": "object"
+      },
+      "CreateModuleDto": {
+        "properties": {
+          "config": {
+            "description": "Type-specific content, validated per type",
+            "type": "object"
+          },
+          "subtitle": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 2,
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "HERO",
+              "FEATURED_VENDORS",
+              "EDITORS_PICK",
+              "NEW_ARRIVALS",
+              "BY_ROOM"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CreatePolicyDto": {
+        "properties": {
+          "key": {
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDto"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 400,
+            "minLength": 3,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "rules",
+          "key",
+          "title"
         ],
         "type": "object"
       },
@@ -936,6 +1024,50 @@
         },
         "required": [
           "favorited"
+        ],
+        "type": "object"
+      },
+      "FieldDto": {
+        "properties": {
+          "key": {
+            "pattern": "^[a-z][a-z0-9_]{1,39}$",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "description": "Choices for SELECT and MULTI_SELECT",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "maximum": 999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "SELECT",
+              "MULTI_SELECT",
+              "NUMBER_UNIT",
+              "TEXT"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "type"
         ],
         "type": "object"
       },
@@ -2487,6 +2619,20 @@
         ],
         "type": "object"
       },
+      "ReorderDto": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "ReorderImagesDto": {
         "properties": {
           "imageIds": {
@@ -3037,6 +3183,90 @@
         ],
         "type": "object"
       },
+      "UpdateCategoryDto": {
+        "properties": {
+          "name": {
+            "maxLength": 60,
+            "minLength": 2,
+            "type": "string"
+          },
+          "parentId": {
+            "description": "Parent category; omitted or null for a top-level category",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "Generated from the name when omitted",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateDraftDto": {
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDto"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 400,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateFieldDto": {
+        "properties": {
+          "key": {
+            "pattern": "^[a-z][a-z0-9_]{1,39}$",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "description": "Choices for SELECT and MULTI_SELECT",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "maximum": 999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "SELECT",
+              "MULTI_SELECT",
+              "NUMBER_UNIT",
+              "TEXT"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "UpdateMeDto": {
         "properties": {
           "locale": {
@@ -3105,6 +3335,47 @@
         "required": [
           "status"
         ],
+        "type": "object"
+      },
+      "UpdateModuleDto": {
+        "properties": {
+          "config": {
+            "type": "object"
+          },
+          "endsAt": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "startsAt": {
+            "description": "\"Yayını planla\": the module shows from this moment",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "type": "string"
+          },
+          "subtitle": {
+            "maxLength": 160,
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 2,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "UpdateProductDto": {
@@ -4226,6 +4497,435 @@
         ]
       }
     },
+    "/api/v1/admin/categories": {
+      "get": {
+        "operationId": "AdminCategoriesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every category (hidden ones included) with product and field counts, tree order",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminCategoriesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCategoryDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a category at the end of its siblings",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/categories/reorder": {
+      "post": {
+        "operationId": "AdminCategoriesController_reorder_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the order of siblings (all ids must share one parent)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/categories/{id}": {
+      "delete": {
+        "operationId": "AdminCategoriesController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an empty category (no products, no children); otherwise hide it",
+        "tags": [
+          "admin"
+        ]
+      },
+      "get": {
+        "operationId": "AdminCategoriesController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One category with its parent and expected fields",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminCategoriesController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCategoryDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename, change the URL key, move under another parent, or hide / show",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/categories/{id}/fields": {
+      "post": {
+        "operationId": "AdminCategoriesController_addField_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add an expected product field to a category",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/categories/{id}/fields/{fieldId}": {
+      "delete": {
+        "operationId": "AdminCategoriesController_removeField_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a field",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminCategoriesController_updateField_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFieldDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change a field (label, type, required, options, order)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/home-modules": {
+      "get": {
+        "operationId": "AdminHomeController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Modules (archived last) with their live state and the publication checks",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminHomeController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateModuleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a module as a draft at the end",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/home-modules/preview": {
+      "get": {
+        "operationId": "AdminHomeController_preview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The page as it would look with drafts included (archived and expired modules left out)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/home-modules/reorder": {
+      "post": {
+        "operationId": "AdminHomeController_reorder_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the order of the modules (\"Sürükleyerek sırala\")",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/home-modules/{id}": {
+      "patch": {
+        "operationId": "AdminHomeController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModuleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit, publish (ACTIVE), schedule (startsAt/endsAt), unpublish (DRAFT) or archive",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/model-requests": {
       "get": {
         "operationId": "AdminModelRequestsController_list_v1",
@@ -4499,6 +5199,180 @@
           }
         ],
         "summary": "Rename a placement type; for fixtures, set the anchors it fits",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies": {
+      "get": {
+        "operationId": "AdminPoliciesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Policies with their live version and open draft",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminPoliciesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePolicyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A new policy with its first draft (v1.0)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies/versions/{versionId}": {
+      "patch": {
+        "operationId": "AdminPoliciesController_editDraft_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDraftDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a draft (published versions never change)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies/versions/{versionId}/publish": {
+      "post": {
+        "operationId": "AdminPoliciesController_publish_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Publish a draft: it becomes ACTIVE and the previous version is archived",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies/{id}": {
+      "get": {
+        "operationId": "AdminPoliciesController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A policy with every version, newest first (\"Değişiklik geçmişi\")",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies/{id}/versions": {
+      "post": {
+        "operationId": "AdminPoliciesController_newDraft_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start a draft from the live version (one open draft per policy)",
         "tags": [
           "admin"
         ]
@@ -5335,7 +6209,7 @@
             }
           },
           {
-            "description": "Open longer than 24 hours (A06 \"Yüksek öncelik\")",
+            "description": "Open longer than the sla.reportHours setting (A06 \"Yüksek öncelik\")",
             "in": "query",
             "name": "priority",
             "required": false,
@@ -5559,6 +6433,78 @@
           }
         ],
         "summary": "Show a hidden review again; the rating counters follow",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/settings": {
+      "get": {
+        "operationId": "AdminSettingsController_get_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every setting with its current value and allowed range",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminSettingsController_put_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "example": {
+                  "sla.reportHours": 12
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change some settings; each key and value is validated; the change is logged",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/system/status": {
+      "get": {
+        "operationId": "AdminSettingsController_status_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live checks: database, job queue and worker, file storage, e-mail, search index",
         "tags": [
           "admin"
         ]
@@ -7511,6 +8457,21 @@
         "summary": "Readiness probe (database reachable)",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/home": {
+      "get": {
+        "operationId": "HomeController_modules_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Live home modules in order (hero, featured vendors, picks, new arrivals, rooms)",
+        "tags": [
+          "catalog"
         ]
       }
     },

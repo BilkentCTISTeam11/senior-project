@@ -157,6 +157,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every category (hidden ones included) with product and field counts, tree order */
+        get: operations["AdminCategoriesController_list_v1"];
+        put?: never;
+        /** Create a category at the end of its siblings */
+        post: operations["AdminCategoriesController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/categories/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set the order of siblings (all ids must share one parent) */
+        post: operations["AdminCategoriesController_reorder_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One category with its parent and expected fields */
+        get: operations["AdminCategoriesController_detail_v1"];
+        put?: never;
+        post?: never;
+        /** Delete an empty category (no products, no children); otherwise hide it */
+        delete: operations["AdminCategoriesController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Rename, change the URL key, move under another parent, or hide / show */
+        patch: operations["AdminCategoriesController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/categories/{id}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add an expected product field to a category */
+        post: operations["AdminCategoriesController_addField_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/categories/{id}/fields/{fieldId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a field */
+        delete: operations["AdminCategoriesController_removeField_v1"];
+        options?: never;
+        head?: never;
+        /** Change a field (label, type, required, options, order) */
+        patch: operations["AdminCategoriesController_updateField_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/home-modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Modules (archived last) with their live state and the publication checks */
+        get: operations["AdminHomeController_list_v1"];
+        put?: never;
+        /** Add a module as a draft at the end */
+        post: operations["AdminHomeController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/home-modules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The page as it would look with drafts included (archived and expired modules left out) */
+        get: operations["AdminHomeController_preview_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/home-modules/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set the order of the modules ("Sürükleyerek sırala") */
+        post: operations["AdminHomeController_reorder_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/home-modules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit, publish (ACTIVE), schedule (startsAt/endsAt), unpublish (DRAFT) or archive */
+        patch: operations["AdminHomeController_update_v1"];
+        trace?: never;
+    };
     "/api/v1/admin/model-requests": {
         parameters: {
             query?: never;
@@ -258,6 +416,92 @@ export interface paths {
         head?: never;
         /** Rename a placement type; for fixtures, set the anchors it fits */
         patch: operations["AdminPlacementController_updateType_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Policies with their live version and open draft */
+        get: operations["AdminPoliciesController_list_v1"];
+        put?: never;
+        /** A new policy with its first draft (v1.0) */
+        post: operations["AdminPoliciesController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/policies/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a draft (published versions never change) */
+        patch: operations["AdminPoliciesController_editDraft_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/policies/versions/{versionId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish a draft: it becomes ACTIVE and the previous version is archived */
+        post: operations["AdminPoliciesController_publish_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/policies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A policy with every version, newest first ("Değişiklik geçmişi") */
+        get: operations["AdminPoliciesController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/policies/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a draft from the live version (one open draft per policy) */
+        post: operations["AdminPoliciesController_newDraft_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/products/moderation": {
@@ -663,6 +907,41 @@ export interface paths {
         put?: never;
         /** Show a hidden review again; the rating counters follow */
         post: operations["AdminReviewsController_restore_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every setting with its current value and allowed range */
+        get: operations["AdminSettingsController_get_v1"];
+        /** Change some settings; each key and value is validated; the change is logged */
+        put: operations["AdminSettingsController_put_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live checks: database, job queue and worker, file storage, e-mail, search index */
+        get: operations["AdminSettingsController_status_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1414,6 +1693,23 @@ export interface paths {
         };
         /** Readiness probe (database reachable) */
         get: operations["HealthController_ready_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live home modules in order (hero, featured vendors, picks, new arrivals, rooms) */
+        get: operations["HomeController_modules_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3083,6 +3379,13 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        CreateCategoryDto: {
+            name: string;
+            /** @description Parent category; omitted or null for a top-level category */
+            parentId?: Record<string, never> | null;
+            /** @description Generated from the name when omitted */
+            slug?: string;
+        };
         CreateDesignDto: {
             /** @example İlk deneme */
             name: string;
@@ -3097,6 +3400,20 @@ export interface components {
             originClass: "A" | "B" | "C";
             /** @example bedroom-small */
             templateKey: string;
+        };
+        CreateModuleDto: {
+            /** @description Type-specific content, validated per type */
+            config?: Record<string, never>;
+            subtitle?: string;
+            title: string;
+            /** @enum {string} */
+            type: "HERO" | "FEATURED_VENDORS" | "EDITORS_PICK" | "NEW_ARRIVALS" | "BY_ROOM";
+        };
+        CreatePolicyDto: {
+            key: string;
+            rules: components["schemas"]["RuleDto"][];
+            summary: string;
+            title: string;
         };
         CreatePolygonRoomDto: {
             /**
@@ -3289,6 +3606,17 @@ export interface components {
         FavoriteAddedResponse: {
             /** @enum {boolean} */
             favorited: true;
+        };
+        FieldDto: {
+            key: string;
+            label: string;
+            /** @description Choices for SELECT and MULTI_SELECT */
+            options?: string[];
+            /** @default false */
+            required: boolean;
+            sortOrder?: number;
+            /** @enum {string} */
+            type: "SELECT" | "MULTI_SELECT" | "NUMBER_UNIT" | "TEXT";
         };
         ForgotPasswordDto: {
             /** @example ayse@example.com */
@@ -3666,6 +3994,9 @@ export interface components {
         RenameDto: {
             name: string;
         };
+        ReorderDto: {
+            ids: string[];
+        };
         ReorderImagesDto: {
             /** @description Image ids in display order */
             imageIds: string[];
@@ -3804,6 +4135,30 @@ export interface components {
             expiresIn: number;
             refreshToken: string;
         };
+        UpdateCategoryDto: {
+            name?: string;
+            /** @description Parent category; omitted or null for a top-level category */
+            parentId?: Record<string, never> | null;
+            /** @description Generated from the name when omitted */
+            slug?: string;
+            /** @enum {string} */
+            status?: "ACTIVE" | "HIDDEN";
+        };
+        UpdateDraftDto: {
+            rules?: components["schemas"]["RuleDto"][];
+            summary?: string;
+        };
+        UpdateFieldDto: {
+            key?: string;
+            label?: string;
+            /** @description Choices for SELECT and MULTI_SELECT */
+            options?: string[];
+            /** @default false */
+            required: boolean;
+            sortOrder?: number;
+            /** @enum {string} */
+            type?: "SELECT" | "MULTI_SELECT" | "NUMBER_UNIT" | "TEXT";
+        };
         UpdateMeDto: {
             /** @enum {string} */
             locale?: "tr" | "en";
@@ -3819,6 +4174,16 @@ export interface components {
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
             /** @enum {string} */
             status: "IN_PROGRESS" | "REJECTED";
+        };
+        UpdateModuleDto: {
+            config?: Record<string, never>;
+            endsAt?: Record<string, never> | null;
+            /** @description "Yayını planla": the module shows from this moment */
+            startsAt?: Record<string, never> | null;
+            /** @enum {string} */
+            status?: "DRAFT" | "ACTIVE" | "ARCHIVED";
+            subtitle?: Record<string, never> | null;
+            title?: string;
         };
         UpdateProductDto: {
             /**
@@ -4257,6 +4622,292 @@ export interface operations {
             };
         };
     };
+    AdminCategoriesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCategoriesController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCategoryDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCategoriesController_reorder_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCategoriesController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCategoriesController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCategoriesController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCategoryDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCategoriesController_addField_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FieldDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCategoriesController_removeField_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                fieldId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCategoriesController_updateField_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                fieldId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFieldDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminHomeController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminHomeController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateModuleDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminHomeController_preview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminHomeController_reorder_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminHomeController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateModuleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminModelRequestsController_list_v1: {
         parameters: {
             query?: {
@@ -4405,6 +5056,124 @@ export interface operations {
         };
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPoliciesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPoliciesController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePolicyDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPoliciesController_editDraft_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                versionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDraftDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPoliciesController_publish_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                versionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPoliciesController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPoliciesController_newDraft_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4835,7 +5604,7 @@ export interface operations {
                 vendorId?: string;
                 status?: "OPEN" | "UPHELD" | "DISMISSED";
                 type?: "product" | "store";
-                /** @description Open longer than 24 hours (A06 "Yüksek öncelik") */
+                /** @description Open longer than the sla.reportHours setting (A06 "Yüksek öncelik") */
                 priority?: "high";
             };
             header?: never;
@@ -4958,6 +5727,63 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminSettingsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminSettingsController_put_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminSettingsController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6191,6 +7017,23 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
+            };
+        };
+    };
+    HomeController_modules_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
