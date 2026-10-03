@@ -68,9 +68,13 @@ env:
     direction: DOWN
 - tapOn:
     id: "register-submit"
-- extendedWaitUntil:
-    visible: "Sign out|Çıkış yap"
+- scrollUntilVisible:
+    element: "Sign out|Çıkış yap"
+    direction: DOWN
     timeout: 15000
+- scrollUntilVisible:
+    element: "Settings|Ayarlar"
+    direction: UP
 - tapOn: "Settings|Ayarlar"
 - tapOn: "Language|Dil"
 - tapOn: "Türkçe"
@@ -80,9 +84,5 @@ env:
     element:
       text: "Sign out|Çıkış yap"
     direction: DOWN
-- swipe:
-    from:
-      text: "Settings|Ayarlar"
-    direction: UP
 - tapOn: "Çıkış yap"
 - assertVisible: "Giriş yap"

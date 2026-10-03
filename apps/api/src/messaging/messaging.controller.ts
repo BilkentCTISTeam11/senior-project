@@ -74,7 +74,7 @@ export class InquiriesController {
 @ApiTags('vendor')
 @ApiBearerAuth()
 @Roles(Role.VENDOR_USER)
-@VendorScoped({ approvedOnly: true })
+@VendorScoped({ access: 'draft' })
 @Controller('vendor/inquiries')
 export class VendorInquiriesController {
   constructor(private readonly messaging: MessagingService) {}

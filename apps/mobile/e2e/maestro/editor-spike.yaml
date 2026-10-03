@@ -4,7 +4,7 @@ appId: com.keyif.app
 env:
   EMAIL: spike@keyif.local
   PASSWORD: spike12345
-  SPIKE_DESIGN: "Spike — budget"
+  SPIKE_DESIGN: "${typeof SPIKE_DESIGN === 'undefined' ? 'Spike — budget' : SPIKE_DESIGN}"
 ---
 - launchApp:
     stopApp: true
@@ -16,16 +16,17 @@ env:
 - extendedWaitUntil:
     visible: "Keyif"
     timeout: 60000
-- tapOn: ".*Profile.*"
-- extendedWaitUntil:
-    visible: "Sign (in|out)"
+- tapOn: ".*(Profile|Profil).*"
+- scrollUntilVisible:
+    element: "Sign (in|out)|Giriş yap|Çıkış yap"
+    direction: DOWN
     timeout: 15000
 - runFlow:
     when:
-      visible: "Sign out"
+      visible: "Sign out|Çıkış yap"
     commands:
-      - tapOn: "Sign out"
-- tapOn: "Sign in"
+      - tapOn: "Sign out|Çıkış yap"
+- tapOn: "Sign in|Giriş yap"
 - tapOn:
     id: "login-email"
 - inputText: ${EMAIL}
@@ -39,14 +40,23 @@ env:
       visible: "Save sign-in info.*"
     commands:
       - tapOn: "Cancel"
-- extendedWaitUntil:
-    visible: "Sign out"
+- scrollUntilVisible:
+    element: "Sign out|Çıkış yap"
+    direction: DOWN
     timeout: 15000
-- tapOn: ".*My Rooms.*"
-- extendedWaitUntil:
-    visible: ".*${SPIKE_DESIGN}.*"
+- tapOn: ".*(My Rooms|Odalarım).*"
+- runFlow:
+    when:
+      visible:
+        id: "rooms-onboarding-skip"
+    commands:
+      - tapOn:
+          id: "rooms-onboarding-skip"
+- scrollUntilVisible:
+    element: "Open ${SPIKE_DESIGN}|${SPIKE_DESIGN} odasını aç"
+    direction: DOWN
     timeout: 20000
-- tapOn: ".*Open in editor: ${SPIKE_DESIGN}.*"
+- tapOn: "Open ${SPIKE_DESIGN}|${SPIKE_DESIGN} odasını aç"
 - waitForAnimationToEnd:
     timeout: 30000
 - takeScreenshot: editor-loaded

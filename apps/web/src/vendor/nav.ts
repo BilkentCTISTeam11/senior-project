@@ -1,0 +1,26 @@
+/**
+ * Vendor portal navigation (Figma "Header — Vendor · Fixed" + "Vendor Module Navigation").
+ * Module tabs are switched on (`ready`) as their phase ships, so the bar never links to a missing screen.
+ */
+export interface PortalNavItem {
+  to: string;
+  key: string;
+  end?: boolean;
+  ready: boolean;
+}
+
+export const primaryNav: PortalNavItem[] = [
+  { to: '/vendor', key: 'vendorPortal.nav.overview', end: true, ready: true },
+  { to: '/vendor/products', key: 'vendorPortal.nav.products', ready: true },
+  { to: '/vendor/inbox', key: 'vendorPortal.nav.inbox', ready: true },
+];
+
+export const moduleNav: PortalNavItem[] = [
+  { to: '/vendor/inquiries', key: 'vendorPortal.module.inquiries', ready: true },
+  { to: '/vendor/stock', key: 'vendorPortal.module.stock', ready: true },
+  { to: '/vendor/reviews', key: 'vendorPortal.module.reviews', ready: true },
+  { to: '/vendor/analytics', key: 'vendorPortal.module.analytics', ready: true },
+  { to: '/vendor/campaigns', key: 'vendorPortal.module.campaigns', ready: true },
+  { to: '/vendor/store', key: 'vendorPortal.module.store', ready: true },
+  { to: '/vendor/settings', key: 'vendorPortal.module.settings', ready: true },
+];

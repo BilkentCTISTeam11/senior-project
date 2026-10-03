@@ -8,11 +8,13 @@ import { adminToken, bearer, createTestApp, loginAs, registerVendor, type TestAp
  * FR-AST-01/02/03 end to end. Requires the worker to be running (`pnpm --filter @keyif/worker dev`)
  * because conversion and validation happen out of process.
  */
-describe('3D asset pipeline (vendor upload → worker → validated)', () => {
+describe('3D asset pipeline (vendor upload → worker → admin review → validated)', () => {
   let t: TestApp;
+  let admin: string;
   let token: string;
   let productId: string;
   const stamp = unique('ast');
+  let okReviewId = '';
 
   const poll = async (assetId: string, timeoutMs = 30_000) => {
     const started = Date.now();
@@ -26,7 +28,7 @@ describe('3D asset pipeline (vendor upload → worker → validated)', () => {
 
   beforeAll(async () => {
     t = await createTestApp();
-    const admin = await adminToken(t);
+    admin = await adminToken(t);
     const v = await registerVendor(t, `Asset Vendor ${stamp}`);
     const pending = await t.http().get('/api/v1/admin/vendors?status=PENDING').set(bearer(admin));
     const row = pending.body.find((x: { user: { email: string } }) => x.user.email === v.email);
@@ -64,12 +66,27 @@ describe('3D asset pipeline (vendor upload → worker → validated)', () => {
     const res = await t.http().post(`/api/v1/vendor/products/${productId}/assets/upload`).set(bearer(token)).attach('file', glb, 'sofa.glb').expect(202);
     expect(res.body.status).toBe('PENDING');
     expect(res.body.sourceFormat).toBe('GLB');
-    const done = await poll(res.body.id);
-    expect(done.status, done.rejectionReason).toBe('VALIDATED');
-    expect(done.glbUrl).toMatch(/^http/);
-    expect(done.triangleCount).toBeGreaterThan(0);
-    expect(done.isCurrent).toBe(true);
-    expect(done.processingMs).toBeLessThan(30_000); // NFR-PERF-05
+    const reviewed = await poll(res.body.id);
+    // A vendor scan that passes the automatic checks waits for an admin (V26); it is not live yet.
+    expect(reviewed.status, reviewed.rejectionReason).toBe('ADMIN_REVIEW');
+    expect(reviewed.glbUrl).toMatch(/^http/);
+    expect(reviewed.triangleCount).toBeGreaterThan(0);
+    expect(reviewed.isCurrent).toBe(false);
+    expect(reviewed.processingMs).toBeLessThan(30_000); // NFR-PERF-05
+    const pubBefore = await t.prisma.product.findUniqueOrThrow({ where: { id: productId } });
+    await t.http().get(`/api/v1/products/${pubBefore.slug}`).expect(404); // still a draft
+
+    // The publish lock: the listing stays a draft while its model waits for approval.
+    const locked = await t.http().post(`/api/v1/vendor/products/${productId}/activate`).set(bearer(token)).expect(409);
+    expect(locked.body.code).toBe('ASSET_IN_REVIEW');
+    const queue = await t.http().get('/api/v1/admin/assets').set(bearer(admin)).expect(200);
+    expect(queue.body.map((a: { id: string }) => a.id)).toContain(reviewed.id);
+
+    const approved = await t.http().post(`/api/v1/admin/assets/${reviewed.id}/approve`).set(bearer(admin)).expect(201);
+    expect(approved.body).toMatchObject({ status: 'VALIDATED', isCurrent: true });
+    expect(approved.body.reviewedAt).toBeTruthy();
+    const done = await poll(reviewed.id);
+    expect(done.status).toBe('VALIDATED');
 
     await t.http().post(`/api/v1/vendor/products/${productId}/activate`).set(bearer(token)).expect(201);
     const product = await t.prisma.product.findUniqueOrThrow({ where: { id: productId } });
@@ -91,7 +108,8 @@ describe('3D asset pipeline (vendor upload → worker → validated)', () => {
     const ok = await t.http().post(`/api/v1/vendor/products/${productId}/assets/upload`).set(bearer(token)).attach('file', Buffer.from(box(1.9, 0.85, 0.8)), 'scan.obj').expect(202);
     expect(ok.body.sourceFormat).toBe('OBJ');
     const okDone = await poll(ok.body.id);
-    expect(okDone.status, okDone.rejectionReason).toBe('VALIDATED');
+    expect(okDone.status, okDone.rejectionReason).toBe('ADMIN_REVIEW');
+    okReviewId = okDone.id;
     expect(okDone.triangleCount).toBe(12);
     expect(Math.abs(okDone.boundsWidth - 1.9)).toBeLessThan(0.02);
 
@@ -112,6 +130,19 @@ describe('3D asset pipeline (vendor upload → worker → validated)', () => {
     expect(Math.abs(done.boundsDepth - 0.85)).toBeLessThan(0.01);
     expect(Math.abs(done.boundsHeight - 0.8)).toBeLessThan(0.01);
     expect(done.isCurrent).toBe(true);
+  });
+
+  it('an admin can reject a version under review with a reason, and only versions in review can be decided', async () => {
+    const rejected = await t.http().post(`/api/v1/admin/assets/${okReviewId}/reject`).set(bearer(admin)).send({ reason: 'Ölçek ürün ölçüleriyle uyuşmuyor.' }).expect(201);
+    expect(rejected.body).toMatchObject({ status: 'REJECTED', isCurrent: false, rejectionReason: 'Ölçek ürün ölçüleriyle uyuşmuyor.' });
+    const seen = await t.http().get(`/api/v1/vendor/products/${productId}/assets/${okReviewId}`).set(bearer(token)).expect(200);
+    expect(seen.body.rejectionReason).toBe('Ölçek ürün ölçüleriyle uyuşmuyor.');
+    const again = await t.http().post(`/api/v1/admin/assets/${okReviewId}/approve`).set(bearer(admin)).expect(409);
+    expect(again.body.code).toBe('ASSET_NOT_IN_REVIEW');
+    await t.http().post(`/api/v1/admin/assets/${okReviewId}/reject`).set(bearer(admin)).send({ reason: 'x' }).expect(400);
+    // Vendors cannot decide their own scans.
+    await t.http().post(`/api/v1/admin/assets/${okReviewId}/approve`).set(bearer(token)).expect(403);
+    await t.http().get('/api/v1/admin/assets').set(bearer(token)).expect(403);
   });
 
   it('another vendor cannot see or upload assets for the listing (FR-ACC-13)', async () => {

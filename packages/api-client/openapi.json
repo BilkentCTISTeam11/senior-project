@@ -1,6 +1,36 @@
 {
   "components": {
     "schemas": {
+      "AcceptVendorInviteDto": {
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ],
+        "type": "object"
+      },
+      "AnswerDto": {
+        "properties": {
+          "body": {
+            "maxLength": 1000,
+            "minLength": 2,
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "type": "object"
+      },
       "ApiErrorDto": {
         "properties": {
           "code": {
@@ -22,6 +52,28 @@
           "code",
           "message"
         ],
+        "type": "object"
+      },
+      "AppealDecisionDto": {
+        "properties": {
+          "note": {
+            "description": "Shown to the vendor.",
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
+      "ApproveReplyDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "AssetVersionResponse": {
@@ -120,6 +172,42 @@
           "value",
           "priceDelta",
           "available"
+        ],
+        "type": "object"
+      },
+      "CampaignDto": {
+        "properties": {
+          "endsAt": {
+            "description": "ISO date; empty = runs until cancelled",
+            "type": "string"
+          },
+          "name": {
+            "example": "Sonbahar Koleksiyonu",
+            "type": "string"
+          },
+          "productIds": {
+            "description": "Products to promote (not used by store promotions)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "startsAt": {
+            "description": "ISO date; a campaign starts immediately when empty",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "COLLECTION",
+              "STORE_PROMO",
+              "EDITORS_PICK"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
         ],
         "type": "object"
       },
@@ -225,6 +313,48 @@
         ],
         "type": "object"
       },
+      "CostResponse": {
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "lines": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unpriced": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "vendors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "currency",
+          "lines",
+          "vendors",
+          "total",
+          "itemCount",
+          "unpriced"
+        ],
+        "type": "object"
+      },
       "CreateDesignDto": {
         "properties": {
           "name": {
@@ -244,6 +374,15 @@
       "CreateFromTemplateDto": {
         "properties": {
           "name": {
+            "type": "string"
+          },
+          "originClass": {
+            "default": "C",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ],
             "type": "string"
           },
           "templateKey": {
@@ -364,6 +503,11 @@
             ],
             "type": "string"
           },
+          "brand": {
+            "description": "Brand or collection line",
+            "maxLength": 120,
+            "type": "string"
+          },
           "categoryId": {
             "description": "Leaf category id",
             "type": "string"
@@ -426,6 +570,11 @@
           "price": {
             "example": 18999.9,
             "type": "number"
+          },
+          "sku": {
+            "description": "Vendor stock code, unique among your products",
+            "maxLength": 64,
+            "type": "string"
           },
           "styleTags": {
             "example": [
@@ -550,6 +699,127 @@
         },
         "type": "object"
       },
+      "DesignCheckResponse": {
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/CostResponse"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/ValidationResponse"
+          }
+        },
+        "required": [
+          "validation",
+          "cost"
+        ],
+        "type": "object"
+      },
+      "DesignResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "roomId",
+          "name",
+          "version",
+          "itemCount",
+          "thumbnailUrl",
+          "scene",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "DesignSaveResponse": {
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/CostResponse"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/ValidationResponse"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "roomId",
+          "name",
+          "version",
+          "itemCount",
+          "thumbnailUrl",
+          "scene",
+          "createdAt",
+          "updatedAt",
+          "validation",
+          "cost"
+        ],
+        "type": "object"
+      },
       "EntitlementPlanResponse": {
         "properties": {
           "code": {
@@ -615,6 +885,27 @@
         "required": [
           "status",
           "time"
+        ],
+        "type": "object"
+      },
+      "InviteDto": {
+        "properties": {
+          "email": {
+            "example": "emre@magaza.com",
+            "type": "string"
+          },
+          "jobTitle": {
+            "example": "Ürün yöneticisi",
+            "type": "string"
+          },
+          "name": {
+            "example": "Emre Aydın",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
         ],
         "type": "object"
       },
@@ -731,6 +1022,9 @@
           "onboardingSeen": {
             "type": "boolean"
           },
+          "onboardingSeenMobile": {
+            "type": "boolean"
+          },
           "role": {
             "enum": [
               "END_USER",
@@ -757,6 +1051,7 @@
           "role",
           "emailVerified",
           "onboardingSeen",
+          "onboardingSeenMobile",
           "locale",
           "createdAt",
           "vendor",
@@ -788,8 +1083,41 @@
         ],
         "type": "object"
       },
+      "NoteDto": {
+        "properties": {
+          "note": {
+            "description": "Empty clears the note",
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
+      "NotificationPrefsDto": {
+        "properties": {
+          "prefs": {
+            "description": "Channel per event: newInquiry, newMessage, criticalStock, newReview, weeklyReport",
+            "type": "object"
+          }
+        },
+        "required": [
+          "prefs"
+        ],
+        "type": "object"
+      },
       "OnboardingDto": {
         "properties": {
+          "client": {
+            "default": "web",
+            "enum": [
+              "web",
+              "mobile"
+            ],
+            "type": "string"
+          },
           "seen": {
             "type": "boolean"
           }
@@ -1637,6 +1965,25 @@
         ],
         "type": "object"
       },
+      "ProductReviewDto": {
+        "properties": {
+          "body": {
+            "maxLength": 1500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "rating": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "rating",
+          "body"
+        ],
+        "type": "object"
+      },
       "ProductVendorResponse": {
         "properties": {
           "companyName": {
@@ -1707,6 +2054,19 @@
           "longitude",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "QuestionDto": {
+        "properties": {
+          "body": {
+            "maxLength": 500,
+            "minLength": 5,
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
         ],
         "type": "object"
       },
@@ -1829,6 +2189,20 @@
         ],
         "type": "object"
       },
+      "RejectAssetDto": {
+        "properties": {
+          "reason": {
+            "description": "Shown to the vendor.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "RejectDto": {
         "properties": {
           "reason": {
@@ -1839,6 +2213,19 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "RejectReplyDto": {
+        "properties": {
+          "note": {
+            "description": "Shown to the vendor so the reply can be rewritten",
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
         ],
         "type": "object"
       },
@@ -1871,16 +2258,27 @@
       "ReplyDto": {
         "properties": {
           "body": {
-            "maxLength": 4000,
-            "minLength": 1,
-            "type": "string"
-          },
-          "designId": {
+            "description": "The single public reply; goes live after admin moderation",
+            "maxLength": 500,
+            "minLength": 10,
             "type": "string"
           }
         },
         "required": [
           "body"
+        ],
+        "type": "object"
+      },
+      "ReportDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -1919,6 +2317,114 @@
         "required": [
           "city",
           "district"
+        ],
+        "type": "object"
+      },
+      "ReviewNoteDto": {
+        "properties": {
+          "note": {
+            "description": "Shown to the vendor; required when rejecting.",
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
+      "RoomResponse": {
+        "properties": {
+          "area": {
+            "type": "number"
+          },
+          "ceilingHeight": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "designCount": {
+            "type": "number"
+          },
+          "document": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isTemplate": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "originClass": {
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "CONFIGURATOR_RECT",
+              "CONFIGURATOR_POLYGON",
+              "TEMPLATE",
+              "CAPTURE"
+            ],
+            "type": "string"
+          },
+          "templateKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "originClass",
+          "isTemplate",
+          "templateKey",
+          "area",
+          "ceilingHeight",
+          "document",
+          "designCount",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "RouteDto": {
+        "properties": {
+          "routed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "routed"
+        ],
+        "type": "object"
+      },
+      "SaveAppealDto": {
+        "properties": {
+          "message": {
+            "maxLength": 4000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
         ],
         "type": "object"
       },
@@ -1982,6 +2488,54 @@
         ],
         "type": "object"
       },
+      "StockUpdateDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockUpdateItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "StockUpdateItemDto": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "leadTimeDays": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "minStock": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "productId": {
+            "description": "Product without variants to update (exclusive with variantId)",
+            "type": "string"
+          },
+          "stock": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "variantId": {
+            "description": "Variant to update (exclusive with productId)",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "StoreLocationInputDto": {
         "properties": {
           "address": {
@@ -2012,6 +2566,40 @@
           "name",
           "address",
           "city"
+        ],
+        "type": "object"
+      },
+      "StoreReviewDto": {
+        "properties": {
+          "accuracy": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "body": {
+            "maxLength": 1500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "communication": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "rating": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "responseSpeed": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "rating",
+          "body"
         ],
         "type": "object"
       },
@@ -2075,6 +2663,39 @@
         },
         "type": "object"
       },
+      "UpdateMemberDto": {
+        "properties": {
+          "jobTitle": {
+            "maxLength": 60,
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobTitle"
+        ],
+        "type": "object"
+      },
+      "UpdateModelRequestDto": {
+        "properties": {
+          "adminNote": {
+            "description": "Shown to the vendor; required when rejecting.",
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "IN_PROGRESS",
+              "DELIVERED",
+              "REJECTED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "UpdateProductDto": {
         "properties": {
           "anchorType": {
@@ -2085,6 +2706,11 @@
               "CEILING",
               "SURFACE"
             ],
+            "type": "string"
+          },
+          "brand": {
+            "description": "Brand or collection line",
+            "maxLength": 120,
             "type": "string"
           },
           "categoryId": {
@@ -2149,6 +2775,11 @@
           "price": {
             "example": 18999.9,
             "type": "number"
+          },
+          "sku": {
+            "description": "Vendor stock code, unique among your products",
+            "maxLength": 64,
+            "type": "string"
           },
           "styleTags": {
             "example": [
@@ -2265,6 +2896,47 @@
         },
         "type": "object"
       },
+      "UpdateStoreProfileDto": {
+        "properties": {
+          "companyName": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "contactEmail": {
+            "type": "string"
+          },
+          "contactPhone": {
+            "type": "string"
+          },
+          "contactPrefs": {
+            "description": "{ inquiry, directions, website }: which contact options customers see",
+            "type": "object"
+          },
+          "deliveryRegions": {
+            "example": "Türkiye geneli",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "prepTime": {
+            "example": "2–5 iş günü",
+            "type": "string"
+          },
+          "returnPeriod": {
+            "example": "14 gün",
+            "type": "string"
+          },
+          "returnTerms": {
+            "type": "string"
+          },
+          "websiteUrl": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "UserEntitlementsResponse": {
         "properties": {
           "aiAllowanceRemaining": {
@@ -2304,6 +2976,49 @@
         ],
         "type": "object"
       },
+      "ValidateImportDto": {
+        "properties": {
+          "mapping": {
+            "description": "field → CSV header",
+            "example": {
+              "name": "Ürün adı",
+              "sku": "SKU"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "mapping"
+        ],
+        "type": "object"
+      },
+      "ValidationResponse": {
+        "properties": {
+          "clearances": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "issues",
+          "clearances"
+        ],
+        "type": "object"
+      },
       "VariantInputDto": {
         "properties": {
           "available": {
@@ -2314,12 +3029,28 @@
             "description": "Omit to create; include to update an existing variant",
             "type": "string"
           },
+          "leadTimeDays": {
+            "description": "Made-to-order preparation time in days",
+            "type": "number"
+          },
+          "minStock": {
+            "description": "Low-stock threshold",
+            "type": "number"
+          },
           "name": {
             "example": "Antrasit kadife",
             "type": "string"
           },
           "priceDelta": {
             "default": 0,
+            "type": "number"
+          },
+          "sku": {
+            "description": "Vendor stock code for this combination",
+            "type": "string"
+          },
+          "stock": {
+            "description": "Units on hand; omit to leave untracked",
             "type": "number"
           },
           "type": {
@@ -2481,6 +3212,610 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/assets": {
+      "get": {
+        "operationId": "AdminAssetsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "PENDING",
+                "CONVERTING",
+                "VALIDATING",
+                "ADMIN_REVIEW",
+                "VALIDATED",
+                "REJECTED",
+                "FAILED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Asset versions by status (default: waiting for admin review), oldest first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/approve": {
+      "post": {
+        "operationId": "AdminAssetsController_approve_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve a version under review: it becomes VALIDATED and the product’s current model",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/reject": {
+      "post": {
+        "operationId": "AdminAssetsController_reject_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectAssetDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject a version under review with a reason shown to the vendor",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/campaigns": {
+      "get": {
+        "operationId": "AdminCampaignsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Campaigns waiting for review, oldest first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/campaigns/{id}/approve": {
+      "post": {
+        "operationId": "AdminCampaignsController_approve_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve: the campaign is scheduled",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/campaigns/{id}/reject": {
+      "post": {
+        "operationId": "AdminCampaignsController_reject_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewNoteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject with a note; the vendor can edit and resubmit",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/model-requests": {
+      "get": {
+        "operationId": "AdminModelRequestsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "SUBMITTED",
+                "IN_PROGRESS",
+                "DELIVERED",
+                "REJECTED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Model requests, oldest first (default: open ones)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/model-requests/{id}/status": {
+      "post": {
+        "operationId": "AdminModelRequestsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModelRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move a request forward: SUBMITTED → IN_PROGRESS → DELIVERED, or reject it with a note",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/moderation": {
+      "get": {
+        "operationId": "AdminReviewsController_queue_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pending vendor replies and open reports, oldest first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/replies/{id}/approve": {
+      "post": {
+        "operationId": "AdminReviewsController_approve_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveReplyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Publish a vendor reply",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/replies/{id}/reject": {
+      "post": {
+        "operationId": "AdminReviewsController_reject_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectReplyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject a vendor reply with a note; the vendor may rewrite it",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/reports/{id}/dismiss": {
+      "post": {
+        "operationId": "AdminReviewsController_dismiss_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dismiss a report: the review stays published",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/reports/{id}/uphold": {
+      "post": {
+        "operationId": "AdminReviewsController_uphold_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Uphold a report: the review is hidden and the rating counters are recomputed",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-appeals": {
+      "get": {
+        "operationId": "AdminVendorAppealsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "DRAFT",
+                "SUBMITTED",
+                "IN_REVIEW",
+                "ACCEPTED",
+                "REJECTED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Appeals, oldest first (default: waiting for a decision)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-appeals/{id}/accept": {
+      "post": {
+        "operationId": "AdminVendorAppealsController_accept_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppealDecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Accept the appeal: the vendor account is approved again",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-appeals/{id}/documents/{index}": {
+      "get": {
+        "operationId": "AdminVendorAppealsController_documentLink_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A short-lived link to one of the appeal documents",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-appeals/{id}/reject": {
+      "post": {
+        "operationId": "AdminVendorAppealsController_reject_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppealDecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject the appeal; the account decision stands",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendor-appeals/{id}/review": {
+      "post": {
+        "operationId": "AdminVendorAppealsController_review_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pick an appeal up: SUBMITTED → IN_REVIEW",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/vendors": {
       "get": {
         "operationId": "AdminVendorsController_list_v1",
@@ -3045,6 +4380,82 @@
         ]
       }
     },
+    "/api/v1/auth/vendor-invites/accept": {
+      "post": {
+        "operationId": "AuthController_acceptVendorInvite_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptVendorInviteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Accept a vendor team invitation: creates the account and signs it in (V19)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/vendor-invites/{token}": {
+      "get": {
+        "operationId": "AuthController_vendorInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Who a vendor team invitation is for (V19)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/verify-email": {
       "post": {
         "operationId": "AuthController_verifyEmail_v1",
@@ -3130,6 +4541,16 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DesignResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3158,6 +4579,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3214,6 +4642,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignSaveResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3251,6 +4686,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3288,6 +4730,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignSaveResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3327,6 +4776,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignCheckResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -3356,6 +4812,13 @@
         ],
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4120,6 +5583,106 @@
         ]
       }
     },
+    "/api/v1/products/{id}/questions": {
+      "post": {
+        "operationId": "ReviewsPublicController_ask_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask the vendor a public question about a product",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/products/{id}/reviews": {
+      "get": {
+        "operationId": "ReviewsPublicController_productReviews_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Published reviews of a product (vendor replies only once approved)",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "post": {
+        "operationId": "ReviewsPublicController_reviewProduct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductReviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Review a product you placed in a design or asked about (one review per product)",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
     "/api/v1/products/{slug}": {
       "get": {
         "operationId": "ProductsController_detail_v1",
@@ -4167,6 +5730,16 @@
         "parameters": [],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoomResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4197,6 +5770,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4227,6 +5807,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4257,6 +5844,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4277,6 +5871,16 @@
         "parameters": [],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoomResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4328,6 +5932,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4365,6 +5976,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -4548,6 +6166,654 @@
         ]
       }
     },
+    "/api/v1/vendor/analytics": {
+      "get": {
+        "operationId": "VendorAnalyticsController_overview_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "enum": [
+                7,
+                30,
+                90
+              ],
+              "type": "number"
+            }
+          },
+          {
+            "description": "Limit everything to one of the vendor's products",
+            "in": "query",
+            "name": "productId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Trend bucket; defaults to day up to 30 days, week above",
+            "in": "query",
+            "name": "bucket",
+            "required": false,
+            "schema": {
+              "enum": [
+                "day",
+                "week"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Overview: totals with change, trend, most viewed products and the conversion funnel",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/analytics/performance": {
+      "get": {
+        "operationId": "VendorAnalyticsController_performance_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "enum": [
+                7,
+                30,
+                90
+              ],
+              "type": "number"
+            }
+          },
+          {
+            "description": "Limit everything to one of the vendor's products",
+            "in": "query",
+            "name": "productId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Trend bucket; defaults to day up to 30 days, week above",
+            "in": "query",
+            "name": "bucket",
+            "required": false,
+            "schema": {
+              "enum": [
+                "day",
+                "week"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Placement and inquiry performance: totals, trend, funnel to answered inquiries, top placed products",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/appeal": {
+      "get": {
+        "operationId": "VendorAppealsController_overview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Account decision, appeal deadline, the current appeal and the decision history",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "put": {
+        "operationId": "VendorAppealsController_save_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAppealDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save the appeal text as a draft (creates the draft on first save)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/appeal/documents": {
+      "post": {
+        "operationId": "VendorAppealsController_upload_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Attach a PDF or JPG/PNG (max 5 MB) to the draft appeal",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/appeal/documents/{appealId}/{index}": {
+      "get": {
+        "operationId": "VendorAppealsController_documentLink_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appealId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A short-lived link to one of my appeal documents (the files are private)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/appeal/documents/{index}": {
+      "delete": {
+        "operationId": "VendorAppealsController_removeDocument_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove an attached document from the draft",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/appeal/submit": {
+      "post": {
+        "operationId": "VendorAppealsController_submit_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send the appeal to the Keyif team",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/campaigns": {
+      "get": {
+        "operationId": "VendorCampaignsController_overview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Campaigns with their visibility, this month's numbers and the visibility rules",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorCampaignsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a campaign as a draft",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/campaigns/{id}": {
+      "delete": {
+        "operationId": "VendorCampaignsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a draft, rejected or cancelled campaign",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "get": {
+        "operationId": "VendorCampaignsController_one_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One campaign with its products",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "put": {
+        "operationId": "VendorCampaignsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a draft or rejected campaign",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/campaigns/{id}/cancel": {
+      "post": {
+        "operationId": "VendorCampaignsController_cancel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stop a scheduled, active or pending campaign",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/campaigns/{id}/publish": {
+      "post": {
+        "operationId": "VendorCampaignsController_publish_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Schedule the campaign; an Editor's Pick goes to the Keyif team for review first",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/imports": {
+      "get": {
+        "operationId": "VendorImportsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Recent imports",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorImportsController_upload_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Step 1: upload a CSV; returns its columns and a suggested mapping",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/imports/columns": {
+      "get": {
+        "operationId": "VendorImportsController_columns_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Importable fields and which of them are required",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/imports/template": {
+      "get": {
+        "operationId": "VendorImportsController_template_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Example CSV with the expected columns",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/imports/{id}/commit": {
+      "post": {
+        "operationId": "VendorImportsController_commit_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Step 4: apply the valid rows (new SKUs become drafts, existing SKUs are updated)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/imports/{id}/validate": {
+      "post": {
+        "operationId": "VendorImportsController_validate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateImportDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Steps 2–3: apply a column mapping and validate every row without changing data",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/inquiries": {
       "get": {
         "operationId": "VendorInquiriesController_list_v1",
@@ -4563,6 +6829,249 @@
           }
         ],
         "summary": "Threads addressed to my store, newest first",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries/overview": {
+      "get": {
+        "operationId": "VendorInboxController_overview_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "unread",
+                "awaiting",
+                "closed",
+                "routed",
+                "priority"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Customer, product or request number",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many threads to return (newest first); ask for more to page further",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Threads with status flags plus inbox metrics; metrics cover every thread, filter, search and limit shape the items",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries/read-all": {
+      "post": {
+        "operationId": "VendorInboxController_readAll_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark every unread customer message as read",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries/{id}/close": {
+      "post": {
+        "operationId": "VendorInboxController_close_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Close a conversation (the customer can no longer reply until it is reopened)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries/{id}/context": {
+      "get": {
+        "operationId": "VendorInboxController_context_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Customer, product and design context of a thread",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries/{id}/note": {
+      "patch": {
+        "operationId": "VendorInboxController_note_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the private team note of a thread",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries/{id}/reopen": {
+      "post": {
+        "operationId": "VendorInboxController_reopen_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reopen a closed conversation",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/inquiries/{id}/route": {
+      "post": {
+        "operationId": "VendorInboxController_route_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record (or undo) that the customer was handed over to the vendor’s own store",
         "tags": [
           "vendor"
         ]
@@ -4709,6 +7218,64 @@
         ]
       }
     },
+    "/api/v1/vendor/locations/{id}/hours": {
+      "put": {
+        "operationId": "VendorLocationsController_setHours_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the weekly opening hours and whether visits are by appointment only",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/locations/{id}/verify": {
+      "post": {
+        "operationId": "VendorLocationsController_verify_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Check the pin against the geocoded address; close enough marks the location verified",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/me": {
       "get": {
         "operationId": "VendorMeController_me_v1",
@@ -4754,6 +7321,123 @@
           }
         ],
         "summary": "Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/model-requests": {
+      "get": {
+        "operationId": "VendorModelRequestsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My model requests (newest first) with the remaining quota",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorModelRequestsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "note": {
+                    "type": "string"
+                  },
+                  "photos": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "productId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "productId",
+                  "photos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open a Tier 1 model request with 2–10 reference photos",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/model-requests/{id}": {
+      "get": {
+        "operationId": "VendorModelRequestsController_one_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One request with its photos",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/plan": {
+      "get": {
+        "operationId": "VendorPlanController_overview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Vendor plans, the current plan and this month's quota usage",
         "tags": [
           "vendor"
         ]
@@ -5298,6 +7982,804 @@
         ]
       }
     },
+    "/api/v1/vendor/profile": {
+      "get": {
+        "operationId": "VendorProfileController_profile_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own store profile",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "patch": {
+        "operationId": "VendorProfileController_update_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStoreProfileDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update the store profile (empty text clears an optional field)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/profile/images/{kind}": {
+      "post": {
+        "operationId": "VendorProfileController_image_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload the store logo (400×400) or cover (1600×480); re-encoded to JPEG",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/questions": {
+      "get": {
+        "operationId": "VendorQuestionsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "unanswered",
+              "enum": [
+                "all",
+                "unanswered"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Questions about my products (default: unanswered) with counts",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/questions/{id}/answer": {
+      "post": {
+        "operationId": "VendorQuestionsController_answer_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Answer a question publicly",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/reviews/analytics": {
+      "get": {
+        "operationId": "VendorReviewsController_analytics_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "enum": [
+                30,
+                90,
+                365
+              ],
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "productId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rating trend, response performance, recurring topics and per-product ratings",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/reviews/overview": {
+      "get": {
+        "operationId": "VendorReviewsController_overview_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "awaiting",
+                "five",
+                "low",
+                "reported"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "productId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reviews with flags, metrics, rating distribution and the most reviewed products",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/reviews/{id}": {
+      "get": {
+        "operationId": "VendorReviewsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One review with product and customer context and the neighbouring review ids",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/reviews/{id}/reply": {
+      "post": {
+        "operationId": "VendorReviewsController_reply_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Write the single public reply (PENDING until an admin approves it; a rejected reply can be rewritten)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/reviews/{id}/report": {
+      "post": {
+        "operationId": "VendorReviewsController_report_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a review that breaks the community rules to admin review",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/stock": {
+      "get": {
+        "operationId": "VendorStockController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "OUT",
+                "CRITICAL",
+                "LIMIT",
+                "OK",
+                "UNTRACKED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Matches product name, product SKU, variant name or variant SKU",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stock rows and inventory metrics for own products",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "patch": {
+        "operationId": "VendorStockController_update_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update stock, minimum, preparation time and availability in bulk",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/store-reviews/overview": {
+      "get": {
+        "operationId": "VendorStoreReviewsController_overview_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "awaiting",
+                "reported"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Store rating, distribution, sub-scores and reviews",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/store-reviews/{id}/reply": {
+      "post": {
+        "operationId": "VendorStoreReviewsController_reply_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Write the single public reply to a store review",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/store-reviews/{id}/report": {
+      "post": {
+        "operationId": "VendorStoreReviewsController_report_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Report a store review to the admins",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/team": {
+      "get": {
+        "operationId": "VendorTeamController_overview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Team members and pending invitations",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/team/invites": {
+      "post": {
+        "operationId": "VendorTeamController_invite_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Invite a colleague by e-mail; the link lets them create their account",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/team/invites/{id}": {
+      "delete": {
+        "operationId": "VendorTeamController_revoke_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw a pending invitation",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/team/invites/{id}/resend": {
+      "post": {
+        "operationId": "VendorTeamController_resend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a pending invitation again with a fresh link and expiry",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/team/members/{id}": {
+      "delete": {
+        "operationId": "VendorTeamController_removeMember_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a member; their sessions end immediately",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "patch": {
+        "operationId": "VendorTeamController_updateMember_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemberDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change a member's job title",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/team/notifications": {
+      "get": {
+        "operationId": "VendorTeamController_notifications_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My notification preferences (defaults filled in)",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "put": {
+        "operationId": "VendorTeamController_saveNotifications_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPrefsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save my notification preferences",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendors/{slug}": {
       "get": {
         "operationId": "VendorsPublicController_profile_v1",
@@ -5336,6 +8818,67 @@
         "summary": "Vendor profile with locations and listings",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/vendors/{slug}/reviews": {
+      "get": {
+        "operationId": "ReviewsPublicController_storeReviews_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Published store reviews with sub-scores",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "post": {
+        "operationId": "ReviewsPublicController_reviewStore_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreReviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rate a store you have talked to (one rating per store)",
+        "tags": [
+          "reviews"
         ]
       }
     }

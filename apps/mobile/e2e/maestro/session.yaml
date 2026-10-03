@@ -16,8 +16,9 @@ env:
     visible: "Keyif"
     timeout: 60000
 - tapOn: ".*Profile.*"
-- extendedWaitUntil:
-    visible: "Sign (in|out)"
+- scrollUntilVisible:
+    element: "Sign (in|out)"
+    direction: DOWN
     timeout: 15000
 - runFlow:
     when:
@@ -35,6 +36,9 @@ env:
 - extendedWaitUntil:
     visible: "Platform Admin"
     timeout: 15000
+- scrollUntilVisible:
+    element: "Sign out"
+    direction: DOWN
 - assertVisible: "Sign out"
 - takeScreenshot: session-signed-in
 - stopApp
@@ -46,5 +50,8 @@ env:
 - extendedWaitUntil:
     visible: "Platform Admin"
     timeout: 15000
+- scrollUntilVisible:
+    element: "Sign out"
+    direction: DOWN
 - tapOn: "Sign out"
 - assertVisible: "Sign in"

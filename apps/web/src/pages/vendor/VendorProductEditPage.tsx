@@ -10,7 +10,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, type DragEvent, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../../api/client';
@@ -20,8 +20,9 @@ import { Button } from '../../components/ui/Button';
 import { Card, SectionLabel } from '../../components/ui/Card';
 import { ChipsInput } from '../../components/ui/ChipsInput';
 import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
-import { PageHeader } from '../../components/ui/PageHeader';
+import { formatPrice } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
+import { useVendorAccess } from '../../vendor/access';
 import {
   type AnchorType,
   type FixtureType,
@@ -57,8 +58,18 @@ interface ProductFormState {
   colours: string[];
   styleTags: string[];
   externalUrl: string;
+  brand: string;
+  sku: string;
   variants: ProductVariantInput[];
 }
+
+type EditorTab = 'basic' | 'media' | 'variants' | 'ai' | 'preview';
+const TABS: EditorTab[] = ['basic', 'media', 'variants', 'ai', 'preview'];
+/** Which tab holds each field, to bring the user to the first tab with a validation error. */
+const FIELD_TAB: Partial<Record<keyof ProductFormState | 'form', EditorTab>> = {
+  variants: 'variants',
+};
+const TabContext = createContext<EditorTab>('basic');
 
 type FormErrors = Partial<Record<keyof ProductFormState | 'form' | `variant-${number}`, string>>;
 type UploadState = 'uploading' | 'done' | 'error';
@@ -100,6 +111,8 @@ const emptyForm = (): ProductFormState => ({
   colours: [],
   styleTags: [],
   externalUrl: '',
+  brand: '',
+  sku: '',
   variants: [],
 });
 
@@ -148,12 +161,19 @@ function inputFromForm(form: ProductFormState): ProductInput {
     colours: form.colours,
     styleTags: form.styleTags,
     externalUrl: form.externalUrl.trim() || undefined,
+    brand: form.brand.trim() || undefined,
+    sku: form.sku.trim() || undefined,
     variants: form.variants.map((variant) => ({
-      ...variant,
+      id: variant.id,
       name: variant.name.trim(),
+      type: variant.type,
       value: variant.value.trim(),
       priceDelta: Number(variant.priceDelta ?? 0),
       available: variant.available ?? true,
+      sku: variant.sku?.trim() || undefined,
+      stock: variant.stock ?? undefined,
+      minStock: variant.minStock ?? undefined,
+      leadTimeDays: variant.leadTimeDays ?? undefined,
     })),
   };
 }
@@ -167,6 +187,7 @@ export function VendorProductEditPage() {
   const product = useVendorProduct(id);
   const create = useCreateProduct();
   const update = useUpdateProduct();
+  const { canWrite, canPublish } = useVendorAccess();
   const activate = useActivateProduct();
   const upload = useUploadProductImage();
   const reorder = useReorderImages();
@@ -178,6 +199,7 @@ export function VendorProductEditPage() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [serverError, setServerError] = useState<unknown>();
   const [saveStatus, setSaveStatus] = useState('');
+  const [tab, setTab] = useState<EditorTab>('basic');
   const [uploadStates, setUploadStates] = useState<Record<string, UploadState>>({});
   const [assetUploadState, setAssetUploadState] = useState<UploadState | null>(null);
   const [assetError, setAssetError] = useState<unknown>();
@@ -201,6 +223,8 @@ export function VendorProductEditPage() {
       colours: value.colours ?? [],
       styleTags: value.styleTags ?? [],
       externalUrl: value.externalUrl ?? '',
+      brand: value.brand ?? '',
+      sku: value.sku ?? '',
       variants: value.variants.map((variant) => ({ ...variant })),
     });
     hydratedId.current = id;
@@ -255,6 +279,11 @@ export function VendorProductEditPage() {
       }
     });
     setErrors(next);
+    const firstError = Object.keys(next)[0];
+    if (firstError) {
+      const key = firstError.startsWith('variant-') ? 'variants' : (firstError as keyof ProductFormState);
+      setTab(FIELD_TAB[key] ?? 'basic');
+    }
     return Object.keys(next).length === 0;
   };
 
@@ -275,6 +304,8 @@ export function VendorProductEditPage() {
       'colours',
       'styleTags',
       'externalUrl',
+      'brand',
+      'sku',
       'variants',
     ];
     const aliases: Partial<Record<keyof ProductFormState, string>> = {
@@ -471,16 +502,89 @@ export function VendorProductEditPage() {
 
   return (
     <section className="pb-4">
-      <PageHeader
-        title={editing ? t('vendorProducts.form.editTitle') : t('vendorProducts.form.newTitle')}
-        back="/vendor/products"
-      />
+      <div className="mb-5 flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1">
+          <Link
+            to="/vendor/products"
+            className="mb-1 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-950"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+            {t('common.back')}
+          </Link>
+          <h1 className="text-2xl font-bold tracking-tight text-ink-950">
+            {editing ? t('vendorProducts.form.editTitle') : t('vendorProducts.form.newTitle')}
+          </h1>
+          <p className="text-sm text-ink-500">{t(`vendorProducts.tabs.${tab}Hint`)}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={!canWrite}
+            loading={busy && !activate.isPending}
+            onClick={() => void save(false)}
+          >
+            {t('vendorProducts.form.saveDraft')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            loading={busy && activate.isPending}
+            disabled={!canPublish}
+            title={canPublish ? undefined : t('vendorPortal.blocked.PENDING')}
+            onClick={() => void save(true)}
+          >
+            {t('vendorProducts.form.publish')}
+          </Button>
+        </div>
+      </div>
 
-      <form className="space-y-6" onSubmit={(event) => event.preventDefault()}>
+      <div
+        role="tablist"
+        aria-label={t('vendorProducts.tabs.label')}
+        className="mb-5 flex gap-2 overflow-x-auto rounded-xl border border-ink-200 bg-white p-2"
+      >
+        {TABS.map((value) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={tab === value}
+            onClick={() => setTab(value)}
+            className={cn(
+              'min-w-[7.5rem] flex-1 whitespace-nowrap rounded-[9px] px-4 py-2.5 text-left text-[13px] font-semibold transition-colors',
+              tab === value ? 'bg-emerald-100 text-emerald-600' : 'bg-white text-ink-700 hover:bg-ink-100',
+            )}
+          >
+            {t(`vendorProducts.tabs.${value}`)}
+          </button>
+        ))}
+      </div>
+      <p className="mb-3 min-h-5 text-sm text-ink-500" role="status">
+        {saveStatus}
+      </p>
+
+      <TabContext.Provider value={tab}>
+
+      <form
+        className={cn(
+          'space-y-6',
+          tab !== 'variants' && 'lg:columns-2 lg:gap-6 lg:space-y-0',
+          !canWrite && 'opacity-60',
+        )}
+        inert={!canWrite}
+        onSubmit={(event) => event.preventDefault()}
+      >
         {(Boolean(serverError) || errors.form) && (
-          <Alert tone="danger">
+          <Alert tone="danger" className="mb-6 lg:[column-span:all]">
             <p>
-              {errors.form ?? (isApiError(serverError) ? serverError.message : t('common.error'))}
+              {errors.form ??
+                (isApiError(serverError)
+                  ? serverError.code === 'ASSET_IN_REVIEW'
+                    ? t('vendorProducts.errors.assetInReview')
+                    : serverError.message
+                  : t('common.error'))}
             </p>
             {isApiError(serverError) &&
               serverError.code === 'VALIDATION_FAILED' &&
@@ -499,7 +603,7 @@ export function VendorProductEditPage() {
           </Alert>
         )}
 
-        <FormSection title={t('vendorProducts.form.sections.basics')}>
+        <FormSection tab="basic" title={t('vendorProducts.form.sections.basics')}>
           <div className="grid gap-4 md:grid-cols-2">
             <Field
               className="md:col-span-2"
@@ -528,6 +632,20 @@ export function VendorProductEditPage() {
               onValueChange={(value) => setField('price', value)}
             />
             <Field
+              label={t('vendorProducts.fields.sku')}
+              value={form.sku}
+              maxLength={64}
+              error={errors.sku}
+              onChange={(event) => setField('sku', event.target.value)}
+            />
+            <Field
+              label={t('vendorProducts.fields.brand')}
+              value={form.brand}
+              maxLength={120}
+              error={errors.brand}
+              onChange={(event) => setField('brand', event.target.value)}
+            />
+            <Field
               label={t('vendorProducts.fields.externalUrl')}
               type="url"
               value={form.externalUrl}
@@ -539,7 +657,7 @@ export function VendorProductEditPage() {
           </div>
         </FormSection>
 
-        <FormSection title={t('vendorProducts.form.sections.category')}>
+        <FormSection tab="basic" title={t('vendorProducts.form.sections.category')}>
           <div className="grid gap-4 md:grid-cols-3">
             {[0, 1, 2].map((level) => {
               const options = categories.data
@@ -570,6 +688,7 @@ export function VendorProductEditPage() {
         </FormSection>
 
         <FormSection
+          tab="basic"
           title={t('vendorProducts.form.sections.dimensions')}
           description={t('vendorProducts.form.dimensionsShared')}
         >
@@ -598,7 +717,7 @@ export function VendorProductEditPage() {
           </div>
         </FormSection>
 
-        <FormSection title={t('vendorProducts.form.sections.placement')}>
+        <FormSection tab="basic" title={t('vendorProducts.form.sections.placement')}>
           <fieldset>
             <legend className="mb-2 text-sm font-medium text-ink-700">
               {t('vendorProducts.fields.anchorType')}
@@ -648,7 +767,7 @@ export function VendorProductEditPage() {
           )}
         </FormSection>
 
-        <FormSection title={t('vendorProducts.form.sections.attributes')}>
+        <FormSection tab="basic" title={t('vendorProducts.form.sections.attributes')}>
           <div className="grid gap-4 lg:grid-cols-3">
             <ChipsInput
               label={t('vendorProducts.fields.materials')}
@@ -680,7 +799,10 @@ export function VendorProductEditPage() {
           </div>
         </FormSection>
 
+        <VariantSummary form={form} />
+
         <FormSection
+          tab="variants"
           title={t('vendorProducts.form.sections.variants')}
           description={t('vendorProducts.form.dimensionsShared')}
           action={
@@ -800,6 +922,41 @@ export function VendorProductEditPage() {
                       </button>
                     </div>
                   </div>
+                  <div className="mt-3 grid gap-3 md:grid-cols-3">
+                    <Field
+                      label={t('vendorProducts.variants.sku')}
+                      value={variant.sku ?? ''}
+                      maxLength={64}
+                      onChange={(event) => updateVariant(index, { sku: event.target.value })}
+                    />
+                    <Field
+                      label={t('vendorProducts.variants.stock')}
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      step={1}
+                      value={variant.stock ?? ''}
+                      onChange={(event) =>
+                        updateVariant(index, {
+                          stock: event.target.value === '' ? null : Math.max(0, Math.trunc(Number(event.target.value))),
+                        })
+                      }
+                    />
+                    <Field
+                      label={t('vendorProducts.variants.leadTime')}
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={365}
+                      step={1}
+                      value={variant.leadTimeDays ?? ''}
+                      onChange={(event) =>
+                        updateVariant(index, {
+                          leadTimeDays: event.target.value === '' ? null : Math.max(0, Math.trunc(Number(event.target.value))),
+                        })
+                      }
+                    />
+                  </div>
                   {errors[`variant-${index}`] && (
                     <p className="mt-2 text-sm text-danger-600">{errors[`variant-${index}`]}</p>
                   )}
@@ -811,6 +968,7 @@ export function VendorProductEditPage() {
         </FormSection>
 
         <FormSection
+          tab="media"
           title={t('vendorProducts.form.sections.photos')}
           description={
             editing ? t('vendorProducts.photos.publishHint') : t('vendorProducts.photos.saveFirst')
@@ -872,8 +1030,19 @@ export function VendorProductEditPage() {
         </FormSection>
 
         <FormSection
+          tab="media"
           title={t('vendorProducts.form.sections.asset')}
           description={editing ? t('vendorProducts.asset.hint') : t('vendorProducts.photos.saveFirst')}
+          action={
+            editing ? (
+              <Link
+                to={`/vendor/products/${id}/model`}
+                className="text-sm font-semibold text-emerald-600 hover:underline"
+              >
+                {t('vendorProducts.asset.lifecycle')}
+              </Link>
+            ) : undefined
+          }
         >
           {editing ? (
             <>
@@ -930,44 +1099,43 @@ export function VendorProductEditPage() {
           )}
         </FormSection>
 
-        <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-2xl border border-ink-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center">
-          <p className="min-h-5 flex-1 text-sm text-ink-500" role="status">
-            {saveStatus || t('vendorProducts.form.statusHint')}
-          </p>
-          <Button
-            type="button"
-            variant="secondary"
-            loading={busy && !activate.isPending}
-            onClick={() => void save(false)}
-          >
-            {t('vendorProducts.form.saveDraft')}
-          </Button>
-          <Button
-            type="button"
-            loading={busy && activate.isPending}
-            onClick={() => void save(true)}
-          >
-            {t('vendorProducts.form.publish')}
-          </Button>
-        </div>
+        {tab === 'ai' && <AiPlaceholder />}
+        {tab === 'preview' && (
+          <ProductPreview
+            form={form}
+            imageUrl={product.data?.images[0]?.url}
+            categoryNames={
+              categories.data
+                ? form.categoryPath.map(
+                    (_, level) => nodeAtPath(categories.data!, form.categoryPath, level)?.name ?? '',
+                  )
+                : []
+            }
+          />
+        )}
       </form>
+      </TabContext.Provider>
     </section>
   );
 }
 
 function FormSection({
+  tab,
   title,
   description,
   action,
   children,
 }: {
+  tab: EditorTab;
   title: string;
   description?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const active = useContext(TabContext);
+  if (active !== tab) return null;
   return (
-    <section>
+    <section className="mb-6 break-inside-avoid">
       <div className="mb-2 flex items-end justify-between gap-3">
         <div>
           <SectionLabel>{title}</SectionLabel>
@@ -1121,5 +1289,95 @@ function AssetList({
         </Card>
       ))}
     </div>
+  );
+}
+
+/** V07 header strip: how many options and active SKUs the product has. */
+function VariantSummary({ form }: { form: ProductFormState }) {
+  const { t } = useTranslation();
+  const active = useContext(TabContext);
+  if (active !== 'variants') return null;
+  const enabled = form.variants.filter((variant) => variant.available ?? true).length;
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-ink-200 bg-white p-3">
+      <span className="rounded-[9px] bg-emerald-100 px-4 py-2 text-[13px] font-semibold text-emerald-600">
+        {form.variants.length > 0
+          ? t('vendorProducts.variants.hasVariants')
+          : t('vendorProducts.variants.noVariants')}
+      </span>
+      <span className="text-[13px] font-medium text-ink-700">
+        {t('vendorProducts.variants.summary', { count: form.variants.length, active: enabled })}
+      </span>
+    </div>
+  );
+}
+
+/** V10 lands in Faz 5; the tab exists now so the editor matches the Figma navigation. */
+function AiPlaceholder() {
+  const { t } = useTranslation();
+  return (
+    <Card className="border-dashed bg-ink-50 p-6 text-sm text-ink-500 lg:[column-span:all]">
+      <p className="font-semibold text-ink-700">{t('vendorProducts.tabs.ai')}</p>
+      <p className="mt-1">{t('vendorProducts.ai.soon')}</p>
+    </Card>
+  );
+}
+
+/** Önizleme tab: the listing as customers will see it, from the unsaved form values. */
+function ProductPreview({
+  form,
+  imageUrl,
+  categoryNames,
+}: {
+  form: ProductFormState;
+  imageUrl?: string;
+  categoryNames: string[];
+}) {
+  const { t } = useTranslation();
+  const price = Number(form.price);
+  return (
+    <Card className="grid gap-6 p-5 md:grid-cols-[minmax(0,320px)_1fr] lg:[column-span:all]">
+      <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl bg-ink-100">
+        {imageUrl ? (
+          <img src={imageUrl} alt="" className="size-full object-cover" />
+        ) : (
+          <Box className="size-8 text-ink-300" aria-hidden />
+        )}
+      </div>
+      <div className="min-w-0 space-y-3">
+        <p className="text-xs text-ink-500">{categoryNames.filter(Boolean).join(' / ')}</p>
+        <h2 className="text-xl font-semibold">{form.name || t('vendorProducts.preview.untitled')}</h2>
+        {form.brand && <p className="text-sm text-ink-500">{form.brand}</p>}
+        <p className="text-lg font-semibold">
+          {Number.isFinite(price) && form.price ? formatPrice(price, 'TRY') : '—'}
+        </p>
+        {form.description && (
+          <p className="whitespace-pre-line text-sm text-ink-700">{form.description}</p>
+        )}
+        <p className="text-xs text-ink-500">
+          {t('vendorProducts.preview.size', {
+            w: form.widthCm || '–',
+            d: form.depthCm || '–',
+            h: form.heightCm || '–',
+          })}
+          {form.sku ? ` · ${form.sku}` : ''}
+        </p>
+        {form.variants.length > 0 && (
+          <ul className="flex flex-wrap gap-2">
+            {form.variants.map((variant, index) => (
+              <li
+                key={variant.id ?? index}
+                className="rounded-full border border-ink-200 px-3 py-1 text-xs text-ink-700"
+              >
+                {variant.name || '—'}
+                {variant.priceDelta
+                  ? ` (${variant.priceDelta > 0 ? '+' : ''}${variant.priceDelta})`
+                  : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Card>
   );
 }

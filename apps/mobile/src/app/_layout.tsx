@@ -9,6 +9,7 @@ import { ToastViewport, toast } from '../ui';
 import { restoreLanguage } from '../i18n';
 import i18n from '../i18n';
 import { colors } from '../theme';
+import '../capabilities';
 import { queryClient } from '../api/queryClient';
 import { onSessionExpired, useSession } from '../auth/session';
 
@@ -41,6 +42,10 @@ export default function RootLayout() {
           <Stack.Screen name="settings/password" />
           <Stack.Screen name="settings/language" />
           <Stack.Screen name="plans" />
+          <Stack.Screen name="rooms/onboarding" />
+          <Stack.Screen name="rooms/new" />
+          <Stack.Screen name="rooms/templates" />
+          <Stack.Screen name="rooms/configurator" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="search/index" />
           <Stack.Screen name="search/results" />

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResp
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsString, Length } from 'class-validator';
-import { IsIn, ValidateIf } from 'class-validator';
+import { IsIn, IsOptional, ValidateIf } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
@@ -16,6 +16,8 @@ class OnboardingDto {
   @ApiProperty()
   @IsBoolean()
   seen!: boolean;
+  @ApiPropertyOptional({ enum: ['web', 'mobile'], default: 'web' })
+  @IsOptional() @IsIn(['web', 'mobile']) client?: 'web' | 'mobile';
 }
 
 class SwitchPlanDto {
@@ -46,6 +48,7 @@ export interface MeResponse {
   role: AuthUser['role'];
   emailVerified: boolean;
   onboardingSeen: boolean;
+  onboardingSeenMobile: boolean;
   locale: string;
   createdAt: string;
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
@@ -93,7 +96,9 @@ export class UsersController {
       this.prisma.user.findUniqueOrThrow({
         where: { id: userId },
         include: {
-          vendorProfile: { select: { id: true, status: true, companyName: true, slug: true } },
+          vendorMembership: {
+            select: { vendor: { select: { id: true, status: true, companyName: true, slug: true } } },
+          },
           consents: { orderBy: { grantedAt: 'desc' } },
         },
       }),
@@ -106,9 +111,10 @@ export class UsersController {
       role: row.role,
       emailVerified: row.emailVerified,
       onboardingSeen: row.onboardingSeen,
+      onboardingSeenMobile: row.onboardingSeenMobile,
       locale: row.locale,
       createdAt: row.createdAt.toISOString(),
-      vendor: row.vendorProfile,
+      vendor: row.vendorMembership?.vendor ?? null,
       entitlements,
       consents: row.consents.map((c) => ({
         type: c.type,
@@ -123,7 +129,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Persist the first-run onboarding flag (FR-ACC-10)' })
   @ApiNoContentResponse()
   async onboarding(@CurrentUser() user: AuthUser, @Body() dto: OnboardingDto): Promise<void> {
-    await this.prisma.user.update({ where: { id: user.id }, data: { onboardingSeen: dto.seen } });
+    await this.prisma.user.update({ where: { id: user.id }, data: dto.client === 'mobile' ? { onboardingSeenMobile: dto.seen } : { onboardingSeen: dto.seen } });
   }
 
   @Post('me/plan')

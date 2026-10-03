@@ -8,47 +8,101 @@ import {
 import { Reflector } from '@nestjs/core';
 import { type Request } from 'express';
 import { type AuthUser } from '../auth/auth.types';
-import { Role, VendorStatus } from '../generated/prisma/client';
+import { Role, VendorMemberRole, VendorStatus } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
 
 export const VENDOR_SCOPED_KEY = 'keyif:vendorScoped';
 
+/**
+ * What the vendor's account status must allow:
+ *  - `approved`: APPROVED only (publishing, assets, inbox writes).
+ *  - `draft`: PENDING and APPROVED may read and write (applicants prepare drafts); REJECTED and
+ *    SUSPENDED keep read-only access (V02 "portal salt okunur").
+ *  - `any`: every status, every method (own profile and status).
+ */
+export type VendorAccess = 'approved' | 'draft' | 'any';
+
 export interface VendorScopeOptions {
-  /** Require an APPROVED vendor (writes, publishing). Reads of own status allow PENDING. */
+  /** Legacy switch: true = `approved`, false = `any`. `access` wins when both are set. */
   approvedOnly?: boolean;
+  access?: VendorAccess;
+  /** Restrict to the vendor OWNER; invited MEMBERs answer 403 VENDOR_OWNER_ONLY. */
+  ownerOnly?: boolean;
 }
 
 /**
  * Marks a controller/route as operating inside a vendor tenant (FR-ACC-13).
- * The guard resolves `req.vendorId` from the token; handlers must scope every
+ * The guard resolves `req.vendorId` from the caller's membership; handlers must scope every
  * query with it via TenantService, never with a client-supplied vendor id.
  */
-export const VendorScoped = (options: VendorScopeOptions = { approvedOnly: true }) =>
+export const VendorScoped = (options: VendorScopeOptions = { access: 'approved' }) =>
   SetMetadata(VENDOR_SCOPED_KEY, options);
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+const accessOf = (o: VendorScopeOptions): VendorAccess =>
+  o.access ?? (o.approvedOnly === false ? 'any' : 'approved');
 
 @Injectable()
 export class TenantGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly prisma: PrismaService,
+  ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const options = this.reflector.getAllAndOverride<VendorScopeOptions | undefined>(VENDOR_SCOPED_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
     if (!options) return true;
 
-    const req = context.switchToHttp().getRequest<Request & { user?: AuthUser; vendorId?: string }>();
+    const req = context
+      .switchToHttp()
+      .getRequest<Request & { user?: AuthUser; vendorId?: string; vendorRole?: VendorMemberRole }>();
     const user = req.user;
-    if (!user || user.role !== Role.VENDOR_USER || !user.vendorId) {
+    if (!user || user.role !== Role.VENDOR_USER) {
       throw new ForbiddenException({ code: 'VENDOR_ONLY', message: 'Vendor account required.' });
     }
-    if (options.approvedOnly && user.vendorStatus !== VendorStatus.APPROVED) {
+
+    // Live lookup: a status decision or a removed member takes effect immediately, not at token expiry.
+    const membership = await this.prisma.vendorMember.findUnique({
+      where: { userId: user.id },
+      select: { vendorId: true, role: true, vendor: { select: { status: true } } },
+    });
+    if (!membership) {
+      throw new ForbiddenException({ code: 'VENDOR_ONLY', message: 'Vendor account required.' });
+    }
+    const status = membership.vendor.status;
+
+    const access = accessOf(options);
+    if (access === 'approved' && status !== VendorStatus.APPROVED) {
       throw new ForbiddenException({
         code: 'VENDOR_NOT_APPROVED',
-        status: user.vendorStatus,
+        status,
         message: 'Your vendor application has not been approved yet.',
       });
     }
-    req.vendorId = user.vendorId;
+    if (
+      access === 'draft' &&
+      (status === VendorStatus.REJECTED || status === VendorStatus.SUSPENDED) &&
+      !READ_METHODS.has(req.method)
+    ) {
+      throw new ForbiddenException({
+        code: 'VENDOR_READ_ONLY',
+        status,
+        message: 'Your account is read-only.',
+      });
+    }
+    if (options.ownerOnly && membership.role !== VendorMemberRole.OWNER) {
+      throw new ForbiddenException({
+        code: 'VENDOR_OWNER_ONLY',
+        message: 'Only the store owner can do this.',
+      });
+    }
+
+    req.vendorId = membership.vendorId;
+    req.vendorRole = membership.role;
     return true;
   }
 }

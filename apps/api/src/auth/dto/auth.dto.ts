@@ -178,6 +178,18 @@ export class ResetPasswordDto {
   password!: string;
 }
 
+export class AcceptVendorInviteDto {
+  @ApiProperty()
+  @IsString()
+  token!: string;
+
+  @ApiProperty({ minLength: 8, maxLength: 128 })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  password!: string;
+}
+
 export class ChangePasswordDto {
   @ApiProperty({ maxLength: 128 })
   @IsString()

@@ -12,6 +12,7 @@ import {
   useThread,
 } from '../../messaging/messaging.api';
 import { useQuery } from '@tanstack/react-query';
+import { useOptionalVendorAccess } from '../../vendor/access';
 
 /**
  * Screen 14 — Inquiry thread [FR-MSG-01/02/04/05], rendered inside the MessagingShell; the same
@@ -23,6 +24,9 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
   const thread = useThread(id);
   const reply = useReply(id);
   const markRead = useMarkRead();
+  const vendorAccess = useOptionalVendorAccess();
+  // Suspended and rejected vendors may read but not write (the API enforces the same rule).
+  const readOnly = scope === 'vendor' && vendorAccess !== null && !vendorAccess.canPublish;
   const [body, setBody] = useState('');
   const [attachDesignId, setAttachDesignId] = useState<string | null>(null);
   const [showDesigns, setShowDesigns] = useState(false);
@@ -163,8 +167,9 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
             value={body}
             onChange={(e) => setBody(e.target.value)}
             rows={1}
-            placeholder={t('messages.placeholder')}
+            placeholder={readOnly ? t('vendorPortal.readOnlyReply') : t('messages.placeholder')}
             aria-label={t('messages.placeholder')}
+            disabled={readOnly}
             className="max-h-32 min-h-10 flex-1 resize-y rounded-lg border border-ink-200 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -175,7 +180,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
           />
           <button
             type="submit"
-            disabled={!body.trim() || reply.isPending}
+            disabled={readOnly || !body.trim() || reply.isPending}
             aria-label={t('messages.send')}
             className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white transition-colors hover:bg-emerald-600 disabled:bg-ink-300"
           >
@@ -188,7 +193,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
 }
 
 /** FR-MSG-04: the attached design snapshot — "these products, at this price, from these vendors". */
-function DesignCard({
+export function DesignCard({
   design,
   mine,
   scope,

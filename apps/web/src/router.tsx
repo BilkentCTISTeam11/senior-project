@@ -41,7 +41,28 @@ import { RoomsPage } from './pages/RoomsPage';
 import { RoomTemplatesPage } from './pages/RoomTemplatesPage';
 import { VendorHomePage } from './pages/vendor/VendorHomePage';
 import { VendorProductEditPage } from './pages/vendor/VendorProductEditPage';
+import { Vendor3dSupportPage } from './pages/vendor/Vendor3dSupportPage';
+import { VendorImportPage } from './pages/vendor/VendorImportPage';
+import { VendorInquiriesPage } from './pages/vendor/VendorInquiriesPage';
+import { VendorInquiryDetailPage } from './pages/vendor/VendorInquiryDetailPage';
+import { VendorModelPage } from './pages/vendor/VendorModelPage';
+import { VendorProductReviewsPage } from './pages/vendor/VendorProductReviewsPage';
 import { VendorProductsPage } from './pages/vendor/VendorProductsPage';
+import { VendorReviewAnalyticsPage } from './pages/vendor/VendorReviewAnalyticsPage';
+import { VendorReviewDetailPage } from './pages/vendor/VendorReviewDetailPage';
+import { VendorReviewsPage } from './pages/vendor/VendorReviewsPage';
+import { VendorStoreRatingPage } from './pages/vendor/VendorStoreRatingPage';
+import { VendorAnalyticsPage } from './pages/vendor/VendorAnalyticsPage';
+import { VendorAppealPage } from './pages/vendor/VendorAppealPage';
+import { VendorPerformancePage } from './pages/vendor/VendorPerformancePage';
+import { VendorCampaignsPage } from './pages/vendor/VendorCampaignsPage';
+import { VendorPlanPage } from './pages/vendor/VendorPlanPage';
+import { VendorLocationsPage } from './pages/vendor/VendorLocationsPage';
+import { VendorStorePage } from './pages/vendor/VendorStorePage';
+import { VendorSettingsPage } from './pages/vendor/VendorSettingsPage';
+import { VendorInvitePage } from './pages/auth/VendorInvitePage';
+import { VendorStockPage } from './pages/vendor/VendorStockPage';
+import { VendorRoute } from './vendor/components/VendorRoute';
 
 /**
  * One web deployable, three experiences separated by route and role (CON-17):
@@ -170,6 +191,7 @@ export const router = createBrowserRouter([
       { path: 'forgot-password', Component: ForgotPasswordPage },
       { path: 'forgot-password/sent', Component: ForgotPasswordSentPage },
       { path: 'reset-password', Component: ResetPasswordPage },
+      { path: 'vendor-invite', Component: VendorInvitePage },
     ],
   },
   {
@@ -185,9 +207,109 @@ export const router = createBrowserRouter([
       { path: 'products/new', Component: VendorProductEditPage },
       { path: 'products/:id', Component: VendorProductEditPage },
       {
+        path: 'products/:id/model',
+        element: (
+          <VendorRoute statuses={['APPROVED']}>
+            <VendorModelPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: '3d-support',
+        element: (
+          <VendorRoute statuses={['APPROVED']}>
+            <Vendor3dSupportPage />
+          </VendorRoute>
+        ),
+      },
+      { path: 'stock', Component: VendorStockPage },
+      { path: 'stock/import', Component: VendorImportPage },
+      {
         path: 'inbox',
-        Component: VendorInboxPage,
-        children: [{ path: ':id', element: <ThreadPage scope="vendor" /> }],
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorInboxPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'inbox/:id',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorInboxPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'reviews',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorReviewsPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'reviews/products',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorProductReviewsPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'reviews/analytics',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorReviewAnalyticsPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'reviews/:id',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorReviewDetailPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'store-rating',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorStoreRatingPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'campaigns',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorCampaignsPage />
+          </VendorRoute>
+        ),
+      },
+      { path: 'plan', Component: VendorPlanPage },
+      { path: 'analytics', Component: VendorAnalyticsPage },
+      { path: 'analytics/performance', Component: VendorPerformancePage },
+      { path: 'store', Component: VendorStorePage },
+      { path: 'store/locations', Component: VendorLocationsPage },
+      { path: 'settings', Component: VendorSettingsPage },
+      { path: 'appeal', Component: VendorAppealPage },
+      {
+        path: 'inquiries',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorInquiriesPage />
+          </VendorRoute>
+        ),
+      },
+      {
+        path: 'inquiries/:id',
+        element: (
+          <VendorRoute statuses={['APPROVED', 'SUSPENDED']}>
+            <VendorInquiryDetailPage />
+          </VendorRoute>
+        ),
       },
     ],
   },

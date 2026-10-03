@@ -1,4 +1,14 @@
-import { Compass, Heart, Mail, MessageSquare, Search, Shield, Sofa, User } from 'lucide-react';
+import {
+  Compass,
+  Heart,
+  Mail,
+  MessageSquare,
+  Search,
+  Shield,
+  Sofa,
+  Store,
+  User,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
 import { useIsAuthenticated, usePrincipal } from '../auth/auth.store';
@@ -23,7 +33,9 @@ const tabs = [
 export function AppLayout() {
   const { t } = useTranslation();
   const isAuthenticated = useIsAuthenticated();
-  const isAdmin = usePrincipal()?.role === 'ADMIN';
+  const role = usePrincipal()?.role;
+  const isAdmin = role === 'ADMIN';
+  const isVendor = role === 'VENDOR_USER';
   const unread = useUnreadCount().data?.unread ?? 0;
   const pill =
     'flex h-10 shrink-0 items-center rounded-full border border-ink-200 bg-ink-50 px-3.5 text-sm font-semibold text-ink-950 transition-colors hover:bg-ink-100';
@@ -32,15 +44,12 @@ export function AppLayout() {
       <header className="sticky top-0 z-20 hidden border-b border-ink-200 bg-ink-50/95 backdrop-blur md:block">
         <div className="mx-auto flex h-[72px] w-full max-w-[1920px] items-center gap-8 px-8">
           <div className="flex flex-1 items-center gap-3">
-            <NavLink
-              to="/"
-              className="shrink-0 text-3xl font-bold tracking-tight text-emerald-500"
-            >
+            <NavLink to="/" className="shrink-0 text-3xl font-bold tracking-tight text-emerald-500">
               {t('app.name')}
             </NavLink>
             <LocationPicker />
           </div>
-          <SearchBar className="w-full max-w-xl shrink-0" size="sm" />
+          <SearchBar className="w-full min-w-0 max-w-lg shrink" size="sm" />
           <div className="flex flex-1 shrink-0 items-center justify-end gap-4">
             {!isAuthenticated && (
               <NavLink
@@ -53,6 +62,15 @@ export function AppLayout() {
             <NavLink to="/rooms" className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}>
               {t('nav.rooms')}
             </NavLink>
+            {isVendor && (
+              <NavLink
+                to="/vendor"
+                className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}
+              >
+                <Store className="mr-1.5 size-4" aria-hidden />
+                {t('nav.vendorPortal')}
+              </NavLink>
+            )}
             {isAdmin && (
               <NavLink to="/admin" className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}>
                 <Shield className="mr-1.5 size-4" aria-hidden />
@@ -108,6 +126,16 @@ export function AppLayout() {
             >
               <Heart className="size-[18px]" aria-hidden />
             </NavLink>
+            {isVendor && (
+              <NavLink
+                to="/vendor"
+                aria-label={t('nav.vendorPortal')}
+                title={t('nav.vendorPortal')}
+                className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
+              >
+                <Store className="size-[18px]" aria-hidden />
+              </NavLink>
+            )}
             {isAdmin && (
               <NavLink
                 to="/admin"
