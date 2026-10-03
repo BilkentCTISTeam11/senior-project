@@ -307,9 +307,78 @@ model Category {
   parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
   children Category[] @relation("CategoryTree")
   products Product[]
+  placementRule CategoryPlacementRule?
+  proxyMeshes   ProxyMeshTemplate[]
 
   @@index([parentId])
   @@map("categories")
+}
+
+/// A22: display names of the placement types. The types themselves are code (AnchorType/FixtureType drive the
+/// editor and the scene engine); the team edits how they are called and which anchors a fixture fits.
+model PlacementType {
+  kind              String       // "anchor" | "fixture"
+  code              String
+  label             String
+  compatibleAnchors AnchorType[] @default([]) @map("compatible_anchors")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  @@id([kind, code])
+  @@map("placement_types")
+}
+
+/// A22 "Kategori eşleşmeleri": the expected placement for a category; A11 flags products that do not match.
+model CategoryPlacementRule {
+  categoryId     String       @id @map("category_id")
+  defaultAnchor  AnchorType   @map("default_anchor")
+  defaultFixture FixtureType  @default(NONE) @map("default_fixture")
+  allowedAnchors AnchorType[] @map("allowed_anchors")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@map("category_placement_rules")
+}
+
+enum ProxyMeshStatus {
+  ACTIVE
+  INVALID
+  ARCHIVED
+}
+
+/// A23: placeholder mesh templates the team curates (listing and upload only; no automatic generation).
+model ProxyMeshTemplate {
+  id            String          @id @default(uuid(7))
+  code          String          @unique
+  name          String
+  categoryId    String?         @map("category_id")
+  glbKey        String          @unique @map("glb_key")
+  fileSize      Int             @map("file_size")
+  triangleCount Int             @map("triangle_count")
+  /// Measured bounding box of the mesh in metres.
+  boundsWidth   Float           @map("bounds_width")
+  boundsDepth   Float           @map("bounds_depth")
+  boundsHeight  Float           @map("bounds_height")
+  /// The product sizes the template is meant for, in centimetres.
+  widthMinCm    Int             @map("width_min_cm")
+  widthMaxCm    Int             @map("width_max_cm")
+  depthMinCm    Int             @map("depth_min_cm")
+  depthMaxCm    Int             @map("depth_max_cm")
+  heightMinCm   Int             @map("height_min_cm")
+  heightMaxCm   Int             @map("height_max_cm")
+  anchorType    AnchorType      @map("anchor_type")
+  fixtureType   FixtureType     @default(NONE) @map("fixture_type")
+  status        ProxyMeshStatus @default(ACTIVE)
+  /// { normals, pivot, bounds, mobile: boolean } from the upload check.
+  checks        Json
+  createdById   String          @map("created_by_id")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([status, categoryId])
+  @@map("proxy_mesh_templates")
 }
 
 enum ProductStatus {
@@ -375,6 +444,21 @@ model Product {
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
   deletedAt    DateTime?     @map("deleted_at")
+  /// Last change to what customers see (name, text, price, size, category, placement, images). Kept by a
+  /// trigger (migration 20261003180000) so view/rating counters do not count as edits.
+  contentUpdatedAt DateTime  @default(now()) @map("content_updated_at")
+  /// Bumped by the same trigger on every content change; clock-independent, unlike the timestamps.
+  contentVersion   Int       @default(1) @map("content_version")
+  /// A10/A11 post-publication review: the content version the team last reviewed. The product is queued while
+  /// this is NULL (never reviewed) or behind contentVersion (changed since).
+  moderatedVersion Int?      @map("moderated_version")
+  moderatedAt      DateTime? @map("moderated_at")
+  moderatedById    String?   @map("moderated_by_id")
+  /// A11 "Yayından kaldır": hidden from every public surface until an admin restores it; the vendor's own
+  /// status (ACTIVE/INACTIVE) is left as it is.
+  takenDownAt      DateTime? @map("taken_down_at")
+  takedownReason   String?   @map("takedown_reason")
+  takenDownById    String?   @map("taken_down_by_id")
 
   vendor       VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category     Category           @relation(fields: [categoryId], references: [id])
@@ -393,6 +477,7 @@ model Product {
   @@index([vendorId, sku])
   @@index([categoryId, status])
   @@index([status, createdAt])
+  @@index([status, contentUpdatedAt])
   @@map("products")
 }
 
@@ -654,6 +739,8 @@ model ModelRequest {
   /// [{ key, url }] reference photos (2–10).
   photos      Json
   adminNote   String?            @map("admin_note")
+  /// Tier 1 delivery: the team's GLB for this request; approving that version marks the request DELIVERED.
+  deliveredAssetId String?       @unique @map("delivered_asset_id")
   resolvedAt  DateTime?          @map("resolved_at")
   createdAt   DateTime           @default(now()) @map("created_at")
   updatedAt   DateTime           @updatedAt @map("updated_at")

@@ -12,8 +12,8 @@ export interface AdminNavItem {
 export const adminTabs: AdminNavItem[] = [
   { to: '/admin', key: 'admin.nav.overview', end: true, ready: false },
   { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true },
-  { to: '/admin/products', key: 'admin.nav.products', ready: false },
-  { to: '/admin/moderation', key: 'admin.nav.moderation', ready: false },
+  { to: '/admin/products', key: 'admin.nav.products', ready: true },
+  { to: '/admin/moderation', key: 'admin.nav.moderation', ready: true },
   { to: '/admin/categories', key: 'admin.nav.categories', ready: false },
   { to: '/admin/showcase', key: 'admin.nav.showcase', ready: false },
   { to: '/admin/users', key: 'admin.nav.users', ready: false },
@@ -22,6 +22,21 @@ export const adminTabs: AdminNavItem[] = [
 
 export const adminQuickLinks: AdminNavItem[] = [
   { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true },
-  { to: '/admin/moderation', key: 'admin.nav.moderation', ready: false },
-  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: false },
+  { to: '/admin/moderation', key: 'admin.nav.moderation', ready: true },
+  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true },
+];
+
+/** Moderasyon: reported reviews (A06/A07), reply pre-approval (A21), the activity log (A08). */
+export const moderationNav: AdminNavItem[] = [
+  { to: '/admin/moderation', key: 'admin.nav.reports', end: true, ready: true },
+  { to: '/admin/moderation/replies', key: 'admin.nav.replies', ready: true },
+  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true },
+];
+
+/** Ürünler: listing review (A10/A11), 3D models and Tier 1 (A20), placement (A22), proxy meshes (A23). */
+export const productsNav: AdminNavItem[] = [
+  { to: '/admin/products', key: 'admin.nav.productQueue', end: true, ready: true },
+  { to: '/admin/products/models', key: 'admin.nav.models', ready: true },
+  { to: '/admin/products/placement', key: 'admin.nav.placement', ready: true },
+  { to: '/admin/products/proxy-meshes', key: 'admin.nav.proxyMeshes', ready: true },
 ];

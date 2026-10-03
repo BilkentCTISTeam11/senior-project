@@ -9,10 +9,10 @@ import { type Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 class AuditFilterQuery {
-  @ApiPropertyOptional({ description: 'Exact action (vendor.suspend) or a prefix ending with a dot (vendor.)' })
+  @ApiPropertyOptional({ description: 'Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated' })
   @IsOptional()
   @IsString()
-  @MaxLength(60)
+  @MaxLength(200)
   action?: string;
 
   @ApiPropertyOptional({ description: 'vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report' })
@@ -110,8 +110,11 @@ export class AdminAuditLogController {
     const actorIds = q
       ? (await this.prisma.user.findMany({ where: { role: Role.ADMIN, name: { contains: q, mode: 'insensitive' } }, select: { id: true }, take: 50 })).map((u) => u.id)
       : [];
+    const actions = (query.action ?? '').split(',').map((a) => a.trim()).filter(Boolean);
     return {
-      ...(query.action ? { action: query.action.endsWith('.') ? { startsWith: query.action } : query.action } : {}),
+      ...(actions.length
+        ? { AND: [{ OR: actions.map((a) => ({ action: a.endsWith('.') ? { startsWith: a } : a })) }] }
+        : {}),
       ...(query.targetType ? { targetType: query.targetType } : {}),
       ...(query.targetId ? { targetId: query.targetId } : {}),
       ...(query.actorId ? { actorId: query.actorId } : {}),

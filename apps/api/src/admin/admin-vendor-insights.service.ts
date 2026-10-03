@@ -33,14 +33,14 @@ export class AdminVendorInsightsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * A vendor counts as active when its profile, a product or a message from one of its members changed within
+   * A vendor counts as active when its profile, a product's content or a message from one of its members changed within
    * the window. Used both as a list filter (SQL) and for the "Son aktivite" column.
    */
   activeWhere(since: Date): Prisma.VendorProfileWhereInput {
     return {
       OR: [
         { updatedAt: { gte: since } },
-        { products: { some: { updatedAt: { gte: since } } } },
+        { products: { some: { contentUpdatedAt: { gte: since } } } },
         { members: { some: { user: { messages: { some: { sentAt: { gte: since } } } } } } },
       ],
     };
@@ -52,7 +52,7 @@ export class AdminVendorInsightsService {
     const result = new Map(vendors.map((v) => [v.id, v.updatedAt]));
     if (ids.length === 0) return result;
     const [products, messages] = await Promise.all([
-      this.prisma.product.groupBy({ by: ['vendorId'], where: { vendorId: { in: ids } }, _max: { updatedAt: true } }),
+      this.prisma.product.groupBy({ by: ['vendorId'], where: { vendorId: { in: ids } }, _max: { contentUpdatedAt: true } }),
       this.prisma.$queryRaw<{ vendor_id: string; at: Date }[]>`
         SELECT vm.vendor_id, MAX(m.sent_at) AS at
           FROM messages m JOIN vendor_members vm ON vm.user_id = m.sender_id
@@ -62,7 +62,7 @@ export class AdminVendorInsightsService {
     const bump = (id: string, at: Date | null | undefined) => {
       if (at && at > (result.get(id) ?? new Date(0))) result.set(id, at);
     };
-    for (const p of products) bump(p.vendorId, p._max.updatedAt);
+    for (const p of products) bump(p.vendorId, p._max.contentUpdatedAt);
     for (const m of messages) bump(m.vendor_id, m.at);
     return result;
   }
@@ -179,9 +179,9 @@ export class AdminVendorInsightsService {
     const [products, assets, documents, appeals, locations, decisions] = await Promise.all([
       this.prisma.product.findMany({
         where: { vendorId },
-        orderBy: { updatedAt: 'desc' },
+        orderBy: { contentUpdatedAt: 'desc' },
         take,
-        select: { name: true, createdAt: true, updatedAt: true },
+        select: { name: true, createdAt: true, contentUpdatedAt: true },
       }),
       this.prisma.asset3D.findMany({
         where: { product: { vendorId } },
@@ -211,8 +211,8 @@ export class AdminVendorInsightsService {
     ]);
     const items: ActivityItem[] = [
       ...products.map((p) => ({
-        at: p.updatedAt,
-        kind: p.updatedAt.getTime() - p.createdAt.getTime() < 1000 ? 'product_created' : 'product_updated',
+        at: p.contentUpdatedAt,
+        kind: p.contentUpdatedAt.getTime() - p.createdAt.getTime() < 1000 ? 'product_created' : 'product_updated',
         label: p.name,
       })),
       ...assets.map((a) => ({ at: a.createdAt, kind: 'asset_uploaded', label: `${a.product.name} · v${a.version}` })),

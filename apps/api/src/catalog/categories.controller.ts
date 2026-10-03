@@ -30,7 +30,7 @@ export class CategoriesController {
       this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),
       this.prisma.product.groupBy({
         by: ['categoryId'],
-        where: { status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+        where: { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
         _count: { _all: true },
       }),
     ]);

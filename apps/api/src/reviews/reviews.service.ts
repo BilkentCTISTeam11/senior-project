@@ -52,7 +52,7 @@ export class ReviewsService {
 
   private async livePublicProduct(productId: string) {
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, deletedAt: null, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      where: { id: productId, deletedAt: null, takenDownAt: null, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
       select: { id: true, vendorId: true },
     });
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });

@@ -403,7 +403,13 @@
       "showcase": "Showcase",
       "users": "Users",
       "settings": "Settings",
-      "auditLog": "Activity log"
+      "auditLog": "Activity log",
+      "reports": "Reports",
+      "replies": "Reply pre-approval",
+      "productQueue": "Review queue",
+      "models": "3D models",
+      "placement": "Anchors and fixtures",
+      "proxyMeshes": "Proxy meshes"
     },
     "table": {
       "records": "{{count}} records",
@@ -702,6 +708,488 @@
         "requestTitle": "Request documents from {{name}}",
         "requestBody": "The vendor sees the note by e-mail and in the portal; the application stays pending."
       }
+    },
+    "moderation": {
+      "title": "Moderation Queue",
+      "subtitle": "Review reported reviews and decide with a reason.",
+      "columns": {
+        "content": "Content",
+        "source": "Source",
+        "reason": "Report reason",
+        "date": "Date",
+        "actions": "Actions"
+      },
+      "source": {
+        "product": "Review of {{name}}",
+        "store": "Store review of {{name}}"
+      },
+      "actions": {
+        "review": "Review",
+        "hide": "Hide"
+      },
+      "stats": {
+        "open": "Open reports",
+        "reviews": "Reviews",
+        "ai": "AI output",
+        "resolvedToday": "Resolved today"
+      },
+      "aiOff": "The AI assistant is not live yet",
+      "filters": {
+        "label": "Report filter",
+        "all": "All",
+        "product": "Product reviews",
+        "store": "Store reviews",
+        "ai": "AI output",
+        "high": "High priority ({{hours}} h+)"
+      },
+      "listTitle": "Waiting for review",
+      "oldestFirst": "Oldest reports first",
+      "empty": "No open reports",
+      "emptyHint": "Reviews reported by vendors show up here.",
+      "aiEmpty": "No AI output moderation",
+      "aiEmptyHint": "The AI assistant (V10/V11) is not live, so there is no AI output to report.",
+      "hideModal": {
+        "title": "Hide review",
+        "body": "You uphold the report for {{name}}: the review is hidden and the rating recomputed. Hiding can be undone."
+      },
+      "eligibility": {
+        "placed": "Placed it in a design",
+        "inquired": "Asked the store"
+      },
+      "hidden": "Hidden",
+      "replyStatus": {
+        "PENDING": "waiting for approval",
+        "PUBLISHED": "published",
+        "REJECTED": "rejected"
+      },
+      "reportStatus": {
+        "OPEN": "Open",
+        "UPHELD": "Upheld",
+        "DISMISSED": "Dismissed"
+      },
+      "detail": {
+        "title": "Review Moderation · Detail",
+        "subtitle": "Read the report in context, decide and record the reason.",
+        "review": "Reported Review",
+        "reviewGone": "The review was deleted.",
+        "reportCount_one": "{{count}} report",
+        "reportCount_other": "{{count}} reports",
+        "reply": "Reply by {{vendor}}",
+        "reasons": "Report reasons",
+        "decision": "Decision",
+        "logged": "Every action is recorded with the admin, the date and the reason.",
+        "decided": "This report is decided: {{status}}.",
+        "action": "Action",
+        "actions": {
+          "uphold": "Uphold and hide",
+          "dismiss": "Dismiss, keep the review",
+          "hide": "Hide review",
+          "restore": "Restore review"
+        },
+        "rulePlaceholder": "Choose a community rule",
+        "notePlaceholder": "Add an internal note",
+        "apply": "Apply decision",
+        "confirm": {
+          "uphold": "The review is hidden and not counted; hiding can be undone.",
+          "dismiss": "The review stays published.",
+          "hide": "The review is hidden and not counted; this can be undone.",
+          "restore": "The review is published again and counted."
+        }
+      }
+    },
+    "replies": {
+      "title": "Review and Reply Pre-approval",
+      "subtitle": "Vendor replies are approved before they go live: queue, context and a reasoned decision.",
+      "empty": "No replies waiting",
+      "emptyHint": "Customer reviews go live at once; only vendor replies wait here.",
+      "queue": "Queue · {{count}}",
+      "queueLabel": "Replies waiting for approval",
+      "preview": "Content preview",
+      "vendorReply": "Reply by {{vendor}}",
+      "previous_one": "Earlier rejected reply · {{count}}",
+      "previous_other": "Earlier rejected replies · {{count}}",
+      "eligibility": "Review author eligibility",
+      "eligible": "Verified",
+      "notEligible": "No record found",
+      "decision": "Decision",
+      "noteLabel": "Explanation (shown to the vendor)",
+      "notePlaceholder": "Explanation for the vendor…",
+      "rejectNeeds": "Rejecting needs a reason and at least 3 characters of explanation.",
+      "approve": "Approve",
+      "reject": "Reject",
+      "recordTitle": "Record",
+      "record1": "A decision record is created",
+      "record2": "The vendor sees the reason in the portal",
+      "record3": "The vendor may rewrite the reply"
+    },
+    "audit": {
+      "title": "Activity Log",
+      "subtitle": "Who did what, when, on which record and why.",
+      "export": "Export CSV",
+      "searchPlaceholder": "Search content, note or admin…",
+      "groupLabel": "Action type",
+      "groups": {
+        "all": "Action: All",
+        "moderation": "Moderation",
+        "products": "Products and 3D",
+        "vendors": "Vendors",
+        "campaigns": "Campaigns"
+      },
+      "listTitle": "Records",
+      "immutable": "Records cannot be changed.",
+      "empty": "No records for this filter",
+      "columns": {
+        "action": "Action",
+        "target": "Content",
+        "admin": "Admin",
+        "date": "Date",
+        "reason": "Reason"
+      },
+      "actions": {
+        "vendor_approve": "Application approved",
+        "vendor_reject": "Application rejected",
+        "vendor_suspend": "Suspended",
+        "vendor_reinstate": "Suspension lifted",
+        "vendor_reopen": "Application reopened",
+        "vendor_checklist": "Checklist",
+        "vendor_request_documents": "Documents requested",
+        "vendor_document_view": "Document viewed",
+        "appeal_review": "Appeal picked up",
+        "appeal_accept": "Appeal accepted",
+        "appeal_reject": "Appeal rejected",
+        "review_hide": "Hidden",
+        "review_restore": "Restored",
+        "review_report_uphold": "Report upheld (hidden)",
+        "review_report_dismiss": "Report dismissed",
+        "review_reply_approve": "Reply published",
+        "review_reply_reject": "Reply rejected",
+        "product_review": "Product reviewed",
+        "product_request_changes": "Changes requested",
+        "product_take_down": "Taken down",
+        "product_restore": "Back online",
+        "asset_approve": "3D model approved",
+        "asset_reject": "3D model rejected",
+        "model_request_in_progress": "Model request started",
+        "model_request_rejected": "Model request rejected",
+        "model_request_deliver": "Model uploaded",
+        "campaign_approve": "Campaign approved",
+        "campaign_reject": "Campaign rejected",
+        "proxy_mesh_create": "Proxy mesh added",
+        "proxy_mesh_update": "Proxy mesh updated",
+        "proxy_mesh_archive": "Proxy mesh archived",
+        "proxy_mesh_file": "Proxy mesh file replaced",
+        "placement_type_update": "Placement type updated",
+        "placement_rule_set": "Category rule saved",
+        "placement_rule_delete": "Category rule removed"
+      },
+      "types": {
+        "vendor": "vendor",
+        "vendor_appeal": "appeal",
+        "asset": "3D model",
+        "model_request": "model request",
+        "campaign": "campaign",
+        "review_reply": "review reply",
+        "review_report": "review report",
+        "product": "product",
+        "product_review": "product review",
+        "store_review": "store review",
+        "proxy_mesh": "proxy mesh",
+        "placement_type": "placement type",
+        "category": "category"
+      }
+    },
+    "products": {
+      "title": "Product Review Queue",
+      "subtitle": "Review new and changed live listings for quality, category and policy.",
+      "allChecksPass": "All checks pass",
+      "selectAll": "Select all shown",
+      "select": "Select {{name}}",
+      "columns": {
+        "product": "Product / Vendor",
+        "category": "Category",
+        "checks": "Checks",
+        "takedownReason": "Take-down reason",
+        "risk": "Risk",
+        "submitted": "Changed",
+        "takenDown": "Taken down"
+      },
+      "risk": {
+        "LOW": "Low",
+        "MEDIUM": "Medium",
+        "HIGH": "High"
+      },
+      "review": "Review",
+      "filters": {
+        "label": "Queue filter",
+        "all": "All",
+        "new": "New",
+        "update": "Updated",
+        "high": "High risk",
+        "taken_down": "Taken down"
+      },
+      "bulk": "Bulk review ({{count}})",
+      "bulkSkipped": "{{count}} products were no longer queued and were skipped.",
+      "listTitle": "Products waiting for review",
+      "takenDownTitle": "Taken-down products",
+      "oldestFirst": "Oldest change first",
+      "empty": "No products waiting",
+      "takenDownEmpty": "No taken-down products",
+      "checks": {
+        "images": "Images (3+)",
+        "description": "Description (120+ chars)",
+        "dimensions": "Dimensions",
+        "materials": "Materials",
+        "category": "Category match",
+        "placement": "Placement fit"
+      },
+      "detail": {
+        "loading": "Product Review",
+        "title": "Product Review · {{name}}",
+        "subtitle": "Review the listing published by {{vendor}}.",
+        "preview": "Open preview",
+        "next": "Next product",
+        "queueEmpty": "No other product in the queue.",
+        "vendor": "Vendor",
+        "openProfile": "Open profile",
+        "store": "Store",
+        "activeProducts": "Live products",
+        "previousTakedowns": "Earlier take-downs",
+        "rejectedAssets": "Rejected 3D",
+        "previewTitle": "Product preview",
+        "vendorPage": "Open vendor page",
+        "noImage": "No image",
+        "noDescription": "No description.",
+        "takenDown": "Taken down",
+        "model": "3D v{{version}}",
+        "noModel": "No 3D model",
+        "sku": "SKU",
+        "size": "{{w}} × {{d}} × {{h}} cm",
+        "takedownReason": "Taken down on {{date}}: {{reason}}",
+        "checklist": "Quality checklist",
+        "passed": "{{passed}} / {{total}} passed",
+        "values": {
+          "images_one": "{{count}} image",
+          "images_other": "{{count}} images",
+          "description": "{{count}} characters",
+          "placement": "{{anchor}}",
+          "noRule": "No category rule"
+        },
+        "missing": "Missing",
+        "ok": "OK",
+        "checksNote": "Checks are automatic; placement fit uses the category rule in the anchor and fixture dictionary.",
+        "decision": "Decision",
+        "isTakenDown": "Hidden from customers; publishing by the vendor does not show it until it is restored.",
+        "notInQueue": "Reviewed; it returns to the queue after its next content change.",
+        "actions": {
+          "reviewed": "Approve product",
+          "request-changes": "Request changes",
+          "take-down": "Take down",
+          "restore": "Put back online"
+        },
+        "confirm": {
+          "request-changes": "{{name}} stays live; the vendor gets an e-mail with the reason and the product leaves the queue.",
+          "take-down": "{{name}} is removed from every public surface; the vendor is notified by e-mail.",
+          "restore": "{{name}} becomes visible again (if the vendor keeps it active).",
+          "takeDownWarning": "The product disappears from search, the store page, the editor and campaigns at once."
+        }
+      }
+    },
+    "placement": {
+      "anchors": {
+        "FLOOR": "Floor",
+        "WALL": "Wall",
+        "CEILING": "Ceiling",
+        "SURFACE": "Surface"
+      },
+      "fixtures": {
+        "NONE": "No lighting",
+        "CHANDELIER": "Chandelier",
+        "PENDANT": "Pendant",
+        "SPOT": "Spot",
+        "LED_STRIP": "LED strip",
+        "FLOOR_LAMP": "Floor lamp",
+        "TABLE_LAMP": "Table lamp",
+        "SCONCE": "Sconce"
+      },
+      "title": "Anchor and Fixture Dictionary",
+      "subtitle": "Manage placement type names and category rules.",
+      "tabsLabel": "Dictionary sections",
+      "tabs": {
+        "anchor": "Anchor types",
+        "fixture": "Fixture types",
+        "rules": "Category rules"
+      },
+      "columns": {
+        "name": "Name",
+        "code": "Code",
+        "products": "Products",
+        "meshes": "Proxy meshes",
+        "category": "Category",
+        "default": "Default anchor",
+        "allowed": "Allowed anchors",
+        "mismatched": "Mismatched"
+      },
+      "edit": "Edit · {{name}}",
+      "label": "Display name",
+      "compatible": "Compatible anchors",
+      "impact": "Impact",
+      "impactValue": "{{products}} products · {{meshes}} proxy meshes",
+      "codeNote": "Types are defined in code (the editor and scene engine use them); they are not added or archived here.",
+      "saved": "Saved.",
+      "rulesHint": "Products that break the rule are flagged in the product review.",
+      "noRules": "No category rules yet",
+      "ruleEditor": "Category rule",
+      "defaultFixture": "Default fixture",
+      "defaultMustBeAllowed": "The default anchor must be allowed.",
+      "removeRule": "Remove rule"
+    },
+    "models": {
+      "title": "3D Model Review",
+      "subtitle": "Models that passed validation and Tier 1 model requests.",
+      "tabsLabel": "3D sections",
+      "tabs": {
+        "review": "Models in review",
+        "requests": "Model requests (Tier 1)"
+      },
+      "columns": {
+        "version": "Version",
+        "file": "File",
+        "uploaded": "Uploaded",
+        "note": "Vendor note",
+        "photos": "References",
+        "requested": "Requested"
+      },
+      "tier": {
+        "TIER1_TEAM": "Team model",
+        "TIER2_PARAMETRIC": "Parametric",
+        "TIER3_VENDOR_SCAN": "Vendor scan"
+      },
+      "triangles": "triangles",
+      "reviewTitle": "Models waiting for review",
+      "reviewEmpty": "No models waiting",
+      "errors": {
+        "ASSET_FORMAT": "Only .glb files can be uploaded.",
+        "DELIVERY_IN_PROGRESS": "The previous model is still processing or in review.",
+        "REQUEST_TRANSITION": "This request no longer accepts a model."
+      },
+      "photoCount_one": "{{count}} photo",
+      "photoCount_other": "{{count}} photos",
+      "requestStatus": {
+        "SUBMITTED": "New",
+        "IN_PROGRESS": "In progress",
+        "DELIVERED": "Delivered",
+        "REJECTED": "Rejected"
+      },
+      "assetStatus": {
+        "PENDING": "Queued",
+        "CONVERTING": "Converting",
+        "VALIDATING": "Validating",
+        "ADMIN_REVIEW": "In review",
+        "VALIDATED": "Approved",
+        "REJECTED": "Rejected",
+        "FAILED": "Failed"
+      },
+      "start": "Start",
+      "reviewDelivery": "Review model",
+      "upload": "Upload GLB",
+      "reject": "Reject",
+      "uploaded": "Model uploaded; it joins the review queue after validation.",
+      "requestsTitle": "Open model requests",
+      "requestsHint": "Approving the model delivers the request; a rejected request does not count against the quota.",
+      "requestsEmpty": "No open requests",
+      "rejectTitle": "Reject the request for {{name}}",
+      "rejectBody": "The vendor sees the note; a rejected request does not count against the quota.",
+      "next": "Next model",
+      "detailTitle": "3D Model Review",
+      "detailSubtitle": "Model viewer, technical report and a reasoned decision.",
+      "noGlb": "No GLB for this version.",
+      "toolbar": {
+        "orbit": "Orbit: drag",
+        "wireframe": "Wireframe",
+        "reset": "Reset"
+      },
+      "toolbarNote": "No measure or section tools; read the sizes from the report.",
+      "report": "Validation report",
+      "triangleRow_one": "Triangles · {{count}}",
+      "triangleRow_other": "Triangles · {{count}}",
+      "tierRow": "Source · {{tier}}",
+      "anchorRow": "Anchor · {{anchor}}",
+      "fixtureRow": "Fixture · {{fixture}}",
+      "requestRow": "Model request · {{status}}",
+      "sizeCheck": "Size check",
+      "declared": "Declared {{w}} × {{d}} × {{h}} cm",
+      "measured": "Model {{w}} × {{d}} × {{h}} cm · {{pct}}% off",
+      "withinTolerance": "Within tolerance",
+      "outOfTolerance": "Out of tolerance (35%)",
+      "rotated": "Width and depth are treated as swapped.",
+      "noBounds": "No measurements for this version.",
+      "versions": "Versions",
+      "current": "live",
+      "decided": "This version is decided: {{status}}.",
+      "notePlaceholder": "Add a review note…",
+      "approve": "Approve model",
+      "rejectVersion": "Reject",
+      "approveDelivers": "Approval also delivers the Tier 1 request waiting for this model.",
+      "rejectHint": "The vendor sees the reason for a rejected version and can upload a new one.",
+      "rejectVersionTitle": "Reject {{name}} · v{{version}}"
+    },
+    "proxy": {
+      "title": "Proxy Mesh Library",
+      "subtitle": "Upload and manage placeholder templates.",
+      "add": "Add mesh",
+      "search": "Search: mesh name, code or category",
+      "statusFilter": "Status filter",
+      "status": {
+        "all": "All",
+        "ACTIVE": "Active",
+        "INVALID": "Failing",
+        "ARCHIVED": "Archived"
+      },
+      "catalog": "Mesh catalogue",
+      "empty": "No templates",
+      "emptyHint": "Upload a GLB with “Add mesh”.",
+      "usage_one": "{{count}} listing",
+      "usage_other": "{{count}} listings",
+      "cannotActivate": "A template that fails a check cannot be activated.",
+      "ranges": {
+        "widthMinCm": "Width min (cm)",
+        "widthMaxCm": "Width max (cm)",
+        "depthMinCm": "Depth min (cm)",
+        "depthMaxCm": "Depth max (cm)",
+        "heightMinCm": "Height min (cm)",
+        "heightMaxCm": "Height max (cm)"
+      },
+      "width": "Width · {{min}}–{{max}} cm",
+      "depth": "Depth · {{min}}–{{max}} cm",
+      "height": "Height · {{min}}–{{max}} cm",
+      "anchor": "Anchor · {{value}}",
+      "fixture": "Fixture · {{value}}",
+      "checks": "Quality checks",
+      "check": {
+        "normals": "Normals",
+        "pivot": "Pivot",
+        "bounds": "Bounding box",
+        "mobile": "Mobile performance"
+      },
+      "edit": "Edit",
+      "replace": "Replace file",
+      "activate": "Activate",
+      "archive": "Archive",
+      "noGeneration": "No automatic mesh generation; templates are uploaded by the team.",
+      "code": "Code",
+      "name": "Name",
+      "noCategory": "No category",
+      "file": "GLB file (up to 10 MB)",
+      "checksHint": "After upload, normals, pivot, size range and mobile weight are checked; a failing template is marked “Failing”.",
+      "errors": {
+        "PROXY_CODE_TAKEN": "Another template uses this code.",
+        "GLB_FORMAT": "The file is not a .glb.",
+        "GLB_VERSION": "Only glTF 2.0 is supported.",
+        "GLB_JSON": "The GLB content could not be read.",
+        "GLB_EMPTY": "The file has no measurable mesh.",
+        "PROXY_RANGES": "Each minimum must not exceed its maximum."
+      },
+      "upload": "Upload"
     }
   },
   "common": {

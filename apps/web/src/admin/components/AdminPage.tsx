@@ -32,16 +32,18 @@ export function AdminTabs() {
   );
 }
 
-/** Page frame of every admin screen: 28 px title, subtitle, actions on the right, then the tab bar. */
+/** Page frame of every admin screen: 28 px title, subtitle, actions on the right, the tab bar, a section sub-nav. */
 export function AdminPage({
   title,
   description,
   actions,
+  subNav,
   children,
 }: {
   title: string;
   description?: string;
   actions?: ReactNode;
+  subNav?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -54,6 +56,7 @@ export function AdminPage({
         {actions && <div className="flex flex-wrap gap-2.5">{actions}</div>}
       </header>
       <AdminTabs />
+      {subNav}
       {children}
     </div>
   );

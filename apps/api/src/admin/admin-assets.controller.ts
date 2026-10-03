@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
@@ -8,7 +8,7 @@ import { claimLost } from '../common/claim';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
-import { AssetStatus, type Prisma, Role } from '../generated/prisma/client';
+import { AssetStatus, ModelRequestStatus, type Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 class RejectAssetDto {
@@ -33,6 +33,30 @@ class ListAssetsQuery extends PageQueryDto {
   @IsOptional()
   @IsUUID()
   vendorId?: string;
+}
+
+/** A20 "Ölçü karşılaştırması": the worker's scale rule — 35 % tolerance, width and depth may be swapped. */
+export const SCALE_TOLERANCE = 1.35;
+
+type Size = { width: number; depth: number; height: number };
+
+export function compareSize(
+  asset: { boundsWidth: number | null; boundsDepth: number | null; boundsHeight: number | null },
+  declared: Size,
+) {
+  if (asset.boundsWidth === null || asset.boundsDepth === null || asset.boundsHeight === null) return null;
+  const model: Size = { width: asset.boundsWidth, depth: asset.boundsDepth, height: asset.boundsHeight };
+  const ratio = (a: number, b: number) => Math.max(a, b) / Math.max(1e-6, Math.min(a, b));
+  const direct = Math.max(ratio(model.width, declared.width), ratio(model.depth, declared.depth), ratio(model.height, declared.height));
+  const rotated = Math.max(ratio(model.width, declared.depth), ratio(model.depth, declared.width), ratio(model.height, declared.height));
+  const worst = Math.min(direct, rotated);
+  return {
+    declared: { width: declared.width, depth: declared.depth, height: declared.height },
+    model,
+    rotated: rotated < direct,
+    deviationPercent: Math.round((worst - 1) * 1000) / 10,
+    withinTolerance: worst <= SCALE_TOLERANCE,
+  };
 }
 
 const NOT_IN_REVIEW = { code: 'ASSET_NOT_IN_REVIEW', message: 'This version is not waiting for review.' };
@@ -89,13 +113,59 @@ export class AdminAssetsController {
       await this.claim(tx, id, { status: AssetStatus.VALIDATED, isCurrent: true, rejectionReason: null, reviewedAt: new Date(), reviewedById: admin.id });
       const asset = await tx.asset3D.findUniqueOrThrow({ where: { id }, include: { product: { select: { name: true } } } });
       await tx.asset3D.updateMany({ where: { productId: asset.productId, id: { not: id } }, data: { isCurrent: false } });
+      // A team-made model for a Tier 1 request delivers the request with the approval (V31).
+      const delivered = await tx.modelRequest.updateMany({
+        where: { deliveredAssetId: id, status: ModelRequestStatus.IN_PROGRESS },
+        data: { status: ModelRequestStatus.DELIVERED, resolvedAt: new Date() },
+      });
       await this.audit.record(
-        { actorId: admin.id, action: 'asset.approve', targetType: 'asset', targetId: id, targetLabel: `${asset.product.name} · v${asset.version}`, metadata: { productId: asset.productId } },
+        {
+          actorId: admin.id,
+          action: 'asset.approve',
+          targetType: 'asset',
+          targetId: id,
+          targetLabel: `${asset.product.name} · v${asset.version}`,
+          metadata: { productId: asset.productId, deliveredRequest: delivered.count > 0 },
+        },
         tx,
       );
       const { product: _product, ...row } = asset;
       return row;
     });
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'A20: one version with its validation figures, the listing size and the version history' })
+  async detail(@Param('id', ParseUUIDPipe) id: string) {
+    const asset = await this.prisma.asset3D.findUnique({
+      where: { id },
+      include: {
+        product: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            width: true,
+            depth: true,
+            height: true,
+            anchorType: true,
+            fixtureType: true,
+            vendor: { select: { id: true, companyName: true } },
+          },
+        },
+      },
+    });
+    if (!asset) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Asset not found.' });
+    const [versions, request] = await Promise.all([
+      this.prisma.asset3D.findMany({
+        where: { productId: asset.productId },
+        orderBy: { version: 'desc' },
+        select: { id: true, version: true, tier: true, status: true, isCurrent: true, rejectionReason: true, createdAt: true },
+      }),
+      this.prisma.modelRequest.findUnique({ where: { deliveredAssetId: id }, select: { id: true, status: true } }),
+    ]);
+    const { rawObjectKey: _raw, glbObjectKey: _glb, ...rest } = asset;
+    return { ...rest, versions, modelRequest: request, comparison: compareSize(asset, asset.product) };
   }
 
   @Post(':id/reject')

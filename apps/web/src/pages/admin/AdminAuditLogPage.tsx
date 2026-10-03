@@ -1,0 +1,143 @@
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { apiDownload } from '../../api/client';
+import { type ListParams, useAdminList } from '../../admin/api';
+import { AdminPage } from '../../admin/components/AdminPage';
+import { AdminTable, type Column } from '../../admin/components/AdminTable';
+import { EmptyState } from '../../admin/components/StateViews';
+import { SubNav } from '../../admin/components/SubNav';
+import { formatDayTime } from '../../admin/format';
+import { moderationNav } from '../../admin/nav';
+import { adminButton, adminControl } from '../../admin/styles';
+import { Button } from '../../components/ui/Button';
+import { cn } from '../../lib/cn';
+
+interface AuditRow {
+  id: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  targetLabel: string | null;
+  reasonCode: string | null;
+  note: string | null;
+  createdAt: string;
+  actor: { id: string; name: string | null };
+}
+
+/** Action groups for the "İşlem" filter; prefixes end with a dot (see GET /admin/audit-log). */
+const GROUPS: Record<string, string> = {
+  all: '',
+  moderation: 'review.,review_report.,review_reply.',
+  products: 'product.,asset.,model_request.,proxy_mesh.,placement.',
+  vendors: 'vendor.,appeal.',
+  campaigns: 'campaign.',
+};
+
+const PERIOD_DAYS = 30;
+
+const thirtyDaysAgo = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - PERIOD_DAYS);
+  return d.toISOString();
+};
+
+/** A08 İşlem Geçmişi [FR-ADM-07]: who did what, when, on which record and why. Read-only; records cannot change. */
+export function AdminAuditLogPage() {
+  const { t } = useTranslation();
+  const [search, setSearch] = useState('');
+  const [group, setGroup] = useState('moderation');
+  const [recent, setRecent] = useState(true);
+  const q = search.trim().length >= 2 ? search.trim() : undefined;
+  const params: ListParams = useMemo(
+    () => ({ action: GROUPS[group] || undefined, q, from: recent ? thirtyDaysAgo() : undefined }),
+    [group, q, recent],
+  );
+  const list = useAdminList<AuditRow>(['audit'], '/admin/audit-log', params);
+
+  const exportCsv = () => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v);
+    void apiDownload(`/admin/audit-log/export.csv?${qs.toString()}`, 'keyif-islem-gecmisi.csv');
+  };
+
+  const columns: Column<AuditRow>[] = [
+    {
+      key: 'action',
+      header: t('admin.audit.columns.action'),
+      className: 'w-[200px]',
+      render: (r) => (
+        <span className="font-semibold text-ink-950">
+          {t(`admin.audit.actions.${r.action.replace(/\./g, '_')}`, { defaultValue: r.action })}
+        </span>
+      ),
+    },
+    {
+      key: 'target',
+      header: t('admin.audit.columns.target'),
+      className: 'w-[280px]',
+      render: (r) => (
+        <span>
+          {r.targetLabel ?? r.targetId.slice(0, 8)}
+          <span className="text-ink-500"> · {t(`admin.audit.types.${r.targetType}`, { defaultValue: r.targetType })}</span>
+        </span>
+      ),
+    },
+    { key: 'admin', header: t('admin.audit.columns.admin'), className: 'w-[180px]', render: (r) => r.actor.name ?? t('admin.vendorReview.notes.formerAdmin') },
+    { key: 'date', header: t('admin.audit.columns.date'), className: 'w-[150px]', render: (r) => formatDayTime(r.createdAt) },
+    {
+      key: 'reason',
+      header: t('admin.audit.columns.reason'),
+      render: (r) => (
+        <span>
+          {r.reasonCode && <span className="font-medium text-ink-950">{t(`admin.reasons.${r.reasonCode}`, { defaultValue: r.reasonCode })}</span>}
+          {r.reasonCode && r.note && ' · '}
+          {r.note}
+        </span>
+      ),
+    },
+  ];
+
+  const chip = (active: boolean) =>
+    cn('whitespace-nowrap rounded-full px-3 py-[7px] text-xs font-semibold transition-colors', active ? 'bg-copper-100 text-ink-900' : 'bg-white text-ink-700 hover:bg-ink-100');
+
+  return (
+    <AdminPage
+      title={t('admin.audit.title')}
+      description={t('admin.audit.subtitle')}
+      subNav={<SubNav items={moderationNav} label={t('admin.nav.moderation')} />}
+      actions={
+        <Button variant="secondary" className={adminButton.secondary} onClick={exportCsv}>
+          {t('admin.audit.export')}
+        </Button>
+      }
+    >
+      <div className="flex flex-wrap items-end gap-3 rounded-xl bg-white p-2.5">
+        <div className="w-full max-w-[520px] space-y-[7px]">
+          <label htmlFor="audit-search" className="block text-xs font-semibold text-ink-700">
+            {t('admin.vendors.searchLabel')}
+          </label>
+          <input id="audit-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('admin.audit.searchPlaceholder')} className={adminControl} />
+        </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('admin.audit.groupLabel')}>
+          {Object.keys(GROUPS).map((g) => (
+            <button key={g} type="button" aria-pressed={group === g} onClick={() => setGroup(g)} className={chip(group === g)}>
+              {t(`admin.audit.groups.${g}`)}
+            </button>
+          ))}
+          <button type="button" aria-pressed={recent} onClick={() => setRecent((r) => !r)} className={chip(recent)}>
+            {t('admin.vendors.lastDays', { days: PERIOD_DAYS })}
+          </button>
+        </div>
+      </div>
+      <AdminTable
+        title={t('admin.audit.listTitle')}
+        list={list}
+        columns={columns}
+        rowKey={(r) => r.id}
+        actions={<span className="text-[13px] text-ink-500">{t('admin.audit.immutable')}</span>}
+        empty={<EmptyState title={t('admin.audit.empty')} hint={q || recent ? t('admin.vendors.emptyHint') : undefined} />}
+      />
+    </AdminPage>
+  );
+}

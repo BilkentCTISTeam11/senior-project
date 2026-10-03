@@ -403,7 +403,13 @@
       "showcase": "Vitrin",
       "users": "Kullanıcılar",
       "settings": "Ayarlar",
-      "auditLog": "İşlem Geçmişi"
+      "auditLog": "İşlem Geçmişi",
+      "reports": "Raporlar",
+      "replies": "Cevap ön onayı",
+      "productQueue": "İnceleme kuyruğu",
+      "models": "3D modeller",
+      "placement": "Anchor ve fixture",
+      "proxyMeshes": "Proxy mesh"
     },
     "table": {
       "records": "{{count}} kayıt",
@@ -702,6 +708,488 @@
         "requestTitle": "{{name}} için belge iste",
         "requestBody": "Vendor açıklamayı e-posta ve satıcı panelinde görür; başvuru beklemede kalır."
       }
+    },
+    "moderation": {
+      "title": "Moderasyon Kuyruğu",
+      "subtitle": "Raporlanan yorumları inceleyin ve gerekçeli karar verin.",
+      "columns": {
+        "content": "İçerik",
+        "source": "Kaynak",
+        "reason": "Rapor nedeni",
+        "date": "Tarih",
+        "actions": "İşlemler"
+      },
+      "source": {
+        "product": "{{name}} yorumu",
+        "store": "{{name}} mağaza yorumu"
+      },
+      "actions": {
+        "review": "İncele",
+        "hide": "Gizle"
+      },
+      "stats": {
+        "open": "Açık rapor",
+        "reviews": "Yorum",
+        "ai": "AI çıktısı",
+        "resolvedToday": "Bugün çözülen"
+      },
+      "aiOff": "AI asistanı henüz devrede değil",
+      "filters": {
+        "label": "Rapor filtresi",
+        "all": "Tümü",
+        "product": "Ürün yorumları",
+        "store": "Mağaza yorumları",
+        "ai": "AI çıktıları",
+        "high": "Yüksek öncelik ({{hours}} sa+)"
+      },
+      "listTitle": "İnceleme Bekleyenler",
+      "oldestFirst": "En eski raporlar önce",
+      "empty": "Açık rapor yok",
+      "emptyHint": "Vendorların raporladığı yorumlar burada görünür.",
+      "aiEmpty": "AI çıktısı moderasyonu yok",
+      "aiEmptyHint": "AI asistanı (V10/V11) henüz devrede olmadığı için raporlanacak AI çıktısı oluşmuyor.",
+      "hideModal": {
+        "title": "Yorumu gizle",
+        "body": "{{name}} için raporu kabul edersiniz: yorum gizlenir ve puan yeniden hesaplanır. Gizleme geri alınabilir."
+      },
+      "eligibility": {
+        "placed": "Ürünü tasarımına yerleştirdi",
+        "inquired": "Mağazaya soru sordu"
+      },
+      "hidden": "Gizli",
+      "replyStatus": {
+        "PENDING": "onay bekliyor",
+        "PUBLISHED": "yayında",
+        "REJECTED": "reddedildi"
+      },
+      "reportStatus": {
+        "OPEN": "Açık",
+        "UPHELD": "Kabul edildi",
+        "DISMISSED": "Reddedildi"
+      },
+      "detail": {
+        "title": "Yorum Moderasyonu · Detay",
+        "subtitle": "Rapor bağlamını inceleyin, karar verin ve gerekçeyi kaydedin.",
+        "review": "Raporlanan Yorum",
+        "reviewGone": "Yorum silinmiş.",
+        "reportCount_one": "{{count}} rapor",
+        "reportCount_other": "{{count}} rapor",
+        "reply": "{{vendor}} cevabı",
+        "reasons": "Rapor nedenleri",
+        "decision": "İnceleme kararı",
+        "logged": "Her işlem admin kimliği, tarih ve gerekçeyle kaydedilir.",
+        "decided": "Bu rapor karara bağlandı: {{status}}.",
+        "action": "Uygulanacak işlem",
+        "actions": {
+          "uphold": "Raporu kabul et ve gizle",
+          "dismiss": "Raporu reddet, yorum kalsın",
+          "hide": "Yorumu gizle",
+          "restore": "Yorumu geri aç"
+        },
+        "rulePlaceholder": "Topluluk kuralı seçin",
+        "notePlaceholder": "İç not ekleyin",
+        "apply": "Kararı uygula",
+        "confirm": {
+          "uphold": "Yorum gizlenir, puana dahil edilmez; gizleme geri alınabilir.",
+          "dismiss": "Yorum yayında kalır.",
+          "hide": "Yorum gizlenir, puana dahil edilmez; geri alınabilir.",
+          "restore": "Yorum yeniden yayına alınır ve puana dahil edilir."
+        }
+      }
+    },
+    "replies": {
+      "title": "Yorum ve Cevap Ön Onayı",
+      "subtitle": "Vendor cevapları yayından önce onaylanır: kuyruk, bağlam ve gerekçeli karar.",
+      "empty": "Onay bekleyen cevap yok",
+      "emptyHint": "Kullanıcı yorumları anında yayınlanır; burada yalnızca vendor cevapları beklenir.",
+      "queue": "Kuyruk · {{count}}",
+      "queueLabel": "Onay bekleyen cevaplar",
+      "preview": "İçerik önizleme",
+      "vendorReply": "{{vendor}} cevabı",
+      "previous_one": "Önceki reddedilen cevap · {{count}}",
+      "previous_other": "Önceki reddedilen cevap · {{count}}",
+      "eligibility": "Yorum yazarının uygunluğu",
+      "eligible": "Doğrulandı",
+      "notEligible": "Kayıt bulunamadı",
+      "decision": "Karar",
+      "noteLabel": "Açıklama (vendor görür)",
+      "notePlaceholder": "Vendor’a gönderilecek açıklama…",
+      "rejectNeeds": "Reddetmek için gerekçe ve en az 3 karakterlik açıklama gerekir.",
+      "approve": "Onayla",
+      "reject": "Reddet",
+      "recordTitle": "Kayıt",
+      "record1": "Karar kaydı oluşturulur",
+      "record2": "Vendor gerekçeyi portalında görür",
+      "record3": "Vendor cevabı yeniden yazabilir"
+    },
+    "audit": {
+      "title": "İşlem Geçmişi",
+      "subtitle": "Kim, ne zaman, hangi kayıtta ve neden işlem yaptı.",
+      "export": "CSV dışa aktar",
+      "searchPlaceholder": "İçerik, not veya admin ara…",
+      "groupLabel": "İşlem türü",
+      "groups": {
+        "all": "İşlem: Tümü",
+        "moderation": "Moderasyon",
+        "products": "Ürün ve 3D",
+        "vendors": "Vendor",
+        "campaigns": "Kampanya"
+      },
+      "listTitle": "İşlem Kayıtları",
+      "immutable": "Kayıtlar değiştirilemez.",
+      "empty": "Bu filtrede kayıt yok",
+      "columns": {
+        "action": "İşlem",
+        "target": "İçerik",
+        "admin": "Admin",
+        "date": "Tarih",
+        "reason": "Gerekçe"
+      },
+      "actions": {
+        "vendor_approve": "Başvuru onaylandı",
+        "vendor_reject": "Başvuru reddedildi",
+        "vendor_suspend": "Askıya alındı",
+        "vendor_reinstate": "Askı kaldırıldı",
+        "vendor_reopen": "Başvuru yeniden açıldı",
+        "vendor_checklist": "Kontrol listesi",
+        "vendor_request_documents": "Belge istendi",
+        "vendor_document_view": "Belge görüntülendi",
+        "appeal_review": "İtiraz incelemeye alındı",
+        "appeal_accept": "İtiraz kabul edildi",
+        "appeal_reject": "İtiraz reddedildi",
+        "review_hide": "Gizlendi",
+        "review_restore": "Geri açıldı",
+        "review_report_uphold": "Rapor kabul edildi (gizlendi)",
+        "review_report_dismiss": "Rapor reddedildi",
+        "review_reply_approve": "Cevap yayınlandı",
+        "review_reply_reject": "Cevap reddedildi",
+        "product_review": "Ürün incelendi",
+        "product_request_changes": "Düzeltme istendi",
+        "product_take_down": "Yayından kaldırıldı",
+        "product_restore": "Yeniden yayında",
+        "asset_approve": "3D model onaylandı",
+        "asset_reject": "3D model reddedildi",
+        "model_request_in_progress": "Model talebi başladı",
+        "model_request_rejected": "Model talebi reddedildi",
+        "model_request_deliver": "Model yüklendi",
+        "campaign_approve": "Kampanya onaylandı",
+        "campaign_reject": "Kampanya reddedildi",
+        "proxy_mesh_create": "Proxy mesh eklendi",
+        "proxy_mesh_update": "Proxy mesh güncellendi",
+        "proxy_mesh_archive": "Proxy mesh arşivlendi",
+        "proxy_mesh_file": "Proxy mesh dosyası değişti",
+        "placement_type_update": "Yerleşim türü güncellendi",
+        "placement_rule_set": "Kategori eşleşmesi kaydedildi",
+        "placement_rule_delete": "Kategori eşleşmesi kaldırıldı"
+      },
+      "types": {
+        "vendor": "vendor",
+        "vendor_appeal": "itiraz",
+        "asset": "3D model",
+        "model_request": "model talebi",
+        "campaign": "kampanya",
+        "review_reply": "yorum cevabı",
+        "review_report": "yorum raporu",
+        "product": "ürün",
+        "product_review": "ürün yorumu",
+        "store_review": "mağaza yorumu",
+        "proxy_mesh": "proxy mesh",
+        "placement_type": "yerleşim türü",
+        "category": "kategori"
+      }
+    },
+    "products": {
+      "title": "Ürün İnceleme Kuyruğu",
+      "subtitle": "Yayındaki yeni ve güncellenen ürünleri kalite, kategori ve politika açısından inceleyin.",
+      "allChecksPass": "Tüm kontroller tamam",
+      "selectAll": "Görünenlerin hepsini seç",
+      "select": "{{name}} seç",
+      "columns": {
+        "product": "Ürün / Vendor",
+        "category": "Kategori",
+        "checks": "Kontrol",
+        "takedownReason": "Kaldırma gerekçesi",
+        "risk": "Risk",
+        "submitted": "Değişiklik",
+        "takenDown": "Kaldırılma"
+      },
+      "risk": {
+        "LOW": "Düşük",
+        "MEDIUM": "Orta",
+        "HIGH": "Yüksek"
+      },
+      "review": "İncele",
+      "filters": {
+        "label": "Kuyruk filtresi",
+        "all": "Tümü",
+        "new": "Yeni ürün",
+        "update": "Güncelleme",
+        "high": "Yüksek risk",
+        "taken_down": "Kaldırılanlar"
+      },
+      "bulk": "Toplu incele ({{count}})",
+      "bulkSkipped": "{{count}} ürün artık kuyrukta değildi, atlandı.",
+      "listTitle": "İnceleme bekleyen ürünler",
+      "takenDownTitle": "Yayından kaldırılan ürünler",
+      "oldestFirst": "En eski değişiklik önce",
+      "empty": "İnceleme bekleyen ürün yok",
+      "takenDownEmpty": "Yayından kaldırılmış ürün yok",
+      "checks": {
+        "images": "Görsel (en az 3)",
+        "description": "Açıklama (120+ karakter)",
+        "dimensions": "Ürün ölçüleri",
+        "materials": "Materyal bilgisi",
+        "category": "Kategori eşleşmesi",
+        "placement": "Yerleşim uyumu"
+      },
+      "detail": {
+        "loading": "Ürün İncelemesi",
+        "title": "Ürün İncelemesi · {{name}}",
+        "subtitle": "{{vendor}} tarafından yayınlanan ürün kaydını değerlendirin.",
+        "preview": "Önizlemeyi aç",
+        "next": "Sıradaki ürüne geç",
+        "queueEmpty": "Kuyrukta başka ürün yok.",
+        "vendor": "Vendor",
+        "openProfile": "Profili aç",
+        "store": "Mağaza",
+        "activeProducts": "Yayındaki ürün",
+        "previousTakedowns": "Önceki kaldırma",
+        "rejectedAssets": "Reddedilen 3D",
+        "previewTitle": "Ürün önizlemesi",
+        "vendorPage": "Vendor sayfasını aç",
+        "noImage": "Görsel yok",
+        "noDescription": "Açıklama yok.",
+        "takenDown": "Yayından kaldırıldı",
+        "model": "3D v{{version}}",
+        "noModel": "3D model yok",
+        "sku": "Ürün kodu (SKU)",
+        "size": "{{w}} × {{d}} × {{h}} cm",
+        "takedownReason": "{{date}} tarihinde kaldırıldı: {{reason}}",
+        "checklist": "Kalite kontrol listesi",
+        "passed": "{{passed}} / {{total}} tamamlandı",
+        "values": {
+          "images_one": "{{count}} görsel",
+          "images_other": "{{count}} görsel",
+          "description": "{{count}} karakter",
+          "placement": "{{anchor}}",
+          "noRule": "Kategori kuralı yok"
+        },
+        "missing": "Eksik",
+        "ok": "Uygun",
+        "checksNote": "Kontroller otomatik hesaplanır; yerleşim uyumu Anchor ve Fixture sözlüğündeki kategori kuralına bakar.",
+        "decision": "İnceleme kararı",
+        "isTakenDown": "Ürün müşterilere gösterilmiyor; geri açana kadar vendor’ın yayınlaması da görünür yapmaz.",
+        "notInQueue": "Ürün incelendi; bir sonraki içerik değişikliğinde kuyruğa döner.",
+        "actions": {
+          "reviewed": "Ürünü onayla",
+          "request-changes": "Değişiklik iste",
+          "take-down": "Yayından kaldır",
+          "restore": "Yeniden yayına al"
+        },
+        "confirm": {
+          "request-changes": "{{name}} yayında kalır; vendor’a gerekçeli e-posta gider ve ürün kuyruktan çıkar.",
+          "take-down": "{{name}} tüm herkese açık yüzeylerden kaldırılır; vendor e-posta ile bilgilendirilir.",
+          "restore": "{{name}} yeniden görünür olur (vendor’ın kendi durumu aktifse).",
+          "takeDownWarning": "Ürün arama, mağaza sayfası, editör ve kampanyalardan anında kaybolur."
+        }
+      }
+    },
+    "placement": {
+      "anchors": {
+        "FLOOR": "Zemin",
+        "WALL": "Duvar",
+        "CEILING": "Tavan",
+        "SURFACE": "Yüzey"
+      },
+      "fixtures": {
+        "NONE": "Aydınlatma yok",
+        "CHANDELIER": "Avize",
+        "PENDANT": "Sarkıt",
+        "SPOT": "Spot",
+        "LED_STRIP": "LED şerit",
+        "FLOOR_LAMP": "Lambader",
+        "TABLE_LAMP": "Masa lambası",
+        "SCONCE": "Aplik"
+      },
+      "title": "Anchor ve Fixture Sözlüğü",
+      "subtitle": "Yerleştirme türlerinin adlarını ve kategori kurallarını yönetin.",
+      "tabsLabel": "Sözlük bölümleri",
+      "tabs": {
+        "anchor": "Anchor türleri",
+        "fixture": "Fixture türleri",
+        "rules": "Kategori eşleşmeleri"
+      },
+      "columns": {
+        "name": "Ad",
+        "code": "Kod",
+        "products": "Bağlı ürün",
+        "meshes": "Proxy mesh",
+        "category": "Kategori",
+        "default": "Varsayılan anchor",
+        "allowed": "İzin verilen anchor türleri",
+        "mismatched": "Uyumsuz"
+      },
+      "edit": "Düzenle · {{name}}",
+      "label": "Görünen ad",
+      "compatible": "Uyumlu anchor türleri",
+      "impact": "Etki analizi",
+      "impactValue": "{{products}} ürün · {{meshes}} proxy mesh",
+      "codeNote": "Türler kodda tanımlıdır (editör ve sahne motoru kullanır); burada yeni tür eklenmez ve arşivlenmez.",
+      "saved": "Kaydedildi.",
+      "rulesHint": "Kurala uymayan ürünler ürün incelemesinde işaretlenir.",
+      "noRules": "Henüz kategori kuralı yok",
+      "ruleEditor": "Kategori kuralı",
+      "defaultFixture": "Varsayılan fixture",
+      "defaultMustBeAllowed": "Varsayılan anchor izin verilenler arasında olmalı.",
+      "removeRule": "Kuralı kaldır"
+    },
+    "models": {
+      "title": "3D Model İncelemesi",
+      "subtitle": "Doğrulamadan geçen modeller ve Tier 1 model talepleri.",
+      "tabsLabel": "3D bölümleri",
+      "tabs": {
+        "review": "İncelemedeki modeller",
+        "requests": "Model talepleri (Tier 1)"
+      },
+      "columns": {
+        "version": "Sürüm",
+        "file": "Dosya",
+        "uploaded": "Yükleme",
+        "note": "Vendor notu",
+        "photos": "Referans",
+        "requested": "Talep"
+      },
+      "tier": {
+        "TIER1_TEAM": "Ekip modeli",
+        "TIER2_PARAMETRIC": "Parametrik",
+        "TIER3_VENDOR_SCAN": "Vendor taraması"
+      },
+      "triangles": "üçgen",
+      "reviewTitle": "İnceleme bekleyen modeller",
+      "reviewEmpty": "İnceleme bekleyen model yok",
+      "errors": {
+        "ASSET_FORMAT": "Yalnızca .glb yükleyebilirsiniz.",
+        "DELIVERY_IN_PROGRESS": "Önceki model hâlâ işleniyor veya incelemede.",
+        "REQUEST_TRANSITION": "Bu talep artık model kabul etmiyor."
+      },
+      "photoCount_one": "{{count}} fotoğraf",
+      "photoCount_other": "{{count}} fotoğraf",
+      "requestStatus": {
+        "SUBMITTED": "Yeni",
+        "IN_PROGRESS": "Hazırlanıyor",
+        "DELIVERED": "Teslim edildi",
+        "REJECTED": "Reddedildi"
+      },
+      "assetStatus": {
+        "PENDING": "Sırada",
+        "CONVERTING": "Dönüştürülüyor",
+        "VALIDATING": "Doğrulanıyor",
+        "ADMIN_REVIEW": "İncelemede",
+        "VALIDATED": "Onaylandı",
+        "REJECTED": "Reddedildi",
+        "FAILED": "İşlenemedi"
+      },
+      "start": "Başlat",
+      "reviewDelivery": "Modeli incele",
+      "upload": "GLB yükle",
+      "reject": "Reddet",
+      "uploaded": "Model yüklendi; doğrulamadan sonra inceleme kuyruğuna düşecek.",
+      "requestsTitle": "Açık model talepleri",
+      "requestsHint": "Onaylanan model talebi teslim eder; reddedilen talep kotadan düşmez.",
+      "requestsEmpty": "Açık talep yok",
+      "rejectTitle": "{{name}} talebini reddet",
+      "rejectBody": "Vendor notu portalında görür; reddedilen talep kotasından düşmez.",
+      "next": "Sonraki model",
+      "detailTitle": "3D Model İncelemesi",
+      "detailSubtitle": "Model görüntüleyici, teknik rapor ve gerekçeli karar.",
+      "noGlb": "Bu sürüm için GLB yok.",
+      "toolbar": {
+        "orbit": "Döndür: sürükle",
+        "wireframe": "Tel kafes",
+        "reset": "Sıfırla"
+      },
+      "toolbarNote": "Ölçüm ve kesit araçları yok; ölçüler sağdaki rapordan okunur.",
+      "report": "Doğrulama raporu",
+      "triangleRow_one": "Üçgen · {{count}}",
+      "triangleRow_other": "Üçgen · {{count}}",
+      "tierRow": "Kaynak · {{tier}}",
+      "anchorRow": "Anchor · {{anchor}}",
+      "fixtureRow": "Fixture · {{fixture}}",
+      "requestRow": "Model talebi · {{status}}",
+      "sizeCheck": "Ölçü karşılaştırması",
+      "declared": "Beyan {{w}} × {{d}} × {{h}} cm",
+      "measured": "Model {{w}} × {{d}} × {{h}} cm · fark %{{pct}}",
+      "withinTolerance": "Tolerans içinde",
+      "outOfTolerance": "Tolerans dışında (%35)",
+      "rotated": "Genişlik ve derinlik yer değiştirmiş kabul edildi.",
+      "noBounds": "Bu sürüm için ölçü yok.",
+      "versions": "Sürümler",
+      "current": "yayında",
+      "decided": "Bu sürüm karara bağlandı: {{status}}.",
+      "notePlaceholder": "İnceleme notu ekleyin…",
+      "approve": "Modeli onayla",
+      "rejectVersion": "Reddet",
+      "approveDelivers": "Onay, bu modeli bekleyen Tier 1 talebini de teslim eder.",
+      "rejectHint": "Reddedilen sürüm için vendor gerekçeyi görür ve yeni sürüm yükleyebilir.",
+      "rejectVersionTitle": "{{name}} · v{{version}} reddet"
+    },
+    "proxy": {
+      "title": "Proxy Mesh Kütüphanesi",
+      "subtitle": "Yer tutucu şablonlarını yükleyin ve yönetin.",
+      "add": "Mesh ekle",
+      "search": "Ara: mesh adı, kod veya kategori",
+      "statusFilter": "Durum filtresi",
+      "status": {
+        "all": "Tümü",
+        "ACTIVE": "Aktif",
+        "INVALID": "Hatalı",
+        "ARCHIVED": "Arşiv"
+      },
+      "catalog": "Mesh kataloğu",
+      "empty": "Şablon yok",
+      "emptyHint": "“Mesh ekle” ile bir GLB yükleyin.",
+      "usage_one": "{{count}} ilan",
+      "usage_other": "{{count}} ilan",
+      "cannotActivate": "Kontrollerden geçmeyen şablon etkinleştirilemez.",
+      "ranges": {
+        "widthMinCm": "Genişlik min (cm)",
+        "widthMaxCm": "Genişlik max (cm)",
+        "depthMinCm": "Derinlik min (cm)",
+        "depthMaxCm": "Derinlik max (cm)",
+        "heightMinCm": "Yükseklik min (cm)",
+        "heightMaxCm": "Yükseklik max (cm)"
+      },
+      "width": "Genişlik · {{min}}–{{max}} cm",
+      "depth": "Derinlik · {{min}}–{{max}} cm",
+      "height": "Yükseklik · {{min}}–{{max}} cm",
+      "anchor": "Anchor · {{value}}",
+      "fixture": "Fixture · {{value}}",
+      "checks": "Kalite testleri",
+      "check": {
+        "normals": "Normals",
+        "pivot": "Pivot",
+        "bounds": "Bounding box",
+        "mobile": "Mobil performans"
+      },
+      "edit": "Düzenle",
+      "replace": "Dosyayı değiştir",
+      "activate": "Etkinleştir",
+      "archive": "Arşivle",
+      "noGeneration": "Otomatik mesh üretimi yok; şablonlar ekip tarafından yüklenir.",
+      "code": "Kod",
+      "name": "Ad",
+      "noCategory": "Kategori yok",
+      "file": "GLB dosyası (en fazla 10 MB)",
+      "checksHint": "Yükleme sonrası normals, pivot, boyut aralığı ve mobil ağırlık kontrol edilir; geçmeyen şablon “Hatalı” olur.",
+      "errors": {
+        "PROXY_CODE_TAKEN": "Bu kod başka bir şablonda kullanılıyor.",
+        "GLB_FORMAT": "Dosya bir .glb değil.",
+        "GLB_VERSION": "Yalnızca glTF 2.0 desteklenir.",
+        "GLB_JSON": "GLB içeriği okunamadı.",
+        "GLB_EMPTY": "Dosyada ölçülebilir bir mesh yok.",
+        "PROXY_RANGES": "Her minimum kendi maksimumundan küçük olmalı."
+      },
+      "upload": "Yükle"
     }
   },
   "common": {

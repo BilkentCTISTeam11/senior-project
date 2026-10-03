@@ -8,7 +8,7 @@ import { ErrorState } from './StateViews';
 
 export interface Column<T> {
   key: string;
-  header: string;
+  header: ReactNode;
   /** Tailwind width class, e.g. `w-[250px]`; the last column takes the rest. */
   className?: string;
   render: (row: T) => ReactNode;

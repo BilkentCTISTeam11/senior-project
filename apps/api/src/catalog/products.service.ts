@@ -31,7 +31,8 @@ export interface ProductPage {
   facets: { colours: string[]; materials: string[]; styles: string[]; cities: string[] };
 }
 
-const PUBLIC_WHERE = Prisma.sql`p.status = 'ACTIVE' AND p.deleted_at IS NULL AND v.status = 'APPROVED'`;
+// A product an admin took down (A11) is hidden everywhere public, whatever its own status is.
+const PUBLIC_WHERE = Prisma.sql`p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
 
 @Injectable()
 export class ProductsService {
@@ -177,7 +178,7 @@ export class ProductsService {
         fixtureType: p.fixtureType,
         categorySlug: p.category.slug,
         thumbnailUrl: p.images[0]?.url ?? null,
-        available: p.status === 'ACTIVE' && !p.deletedAt && p.vendor.status === 'APPROVED',
+        available: p.status === 'ACTIVE' && !p.deletedAt && !p.takenDownAt && p.vendor.status === 'APPROVED',
         vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
         variants: p.variants.map((v) => ({
           id: v.id,
@@ -199,7 +200,7 @@ export class ProductsService {
   /** FR-CAT-03: product detail incl. media, variants, current asset, vendor block + locations, vendor's other listings. */
   async detailBySlug(slug: string, viewerUserId?: string) {
     const p = await this.prisma.product.findFirst({
-      where: { slug, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+      where: { slug, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
       include: {
         vendor: {
           select: {
@@ -239,7 +240,7 @@ export class ProductsService {
     if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
 
     const others = await this.prisma.product.findMany({
-      where: { vendorId: p.vendorId, id: { not: p.id }, status: 'ACTIVE', deletedAt: null },
+      where: { vendorId: p.vendorId, id: { not: p.id }, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
       orderBy: { placeCount: 'desc' },
       take: 6,
       select: { id: true },

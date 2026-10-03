@@ -49,7 +49,7 @@ export class MessagingService {
     let vendorId = input.vendorId;
     let productId: string | null = null;
     if (input.productId) {
-      const product = await this.prisma.product.findFirst({ where: { id: input.productId, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } } });
+      const product = await this.prisma.product.findFirst({ where: { id: input.productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } });
       if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
       vendorId = product.vendorId;
       productId = product.id;

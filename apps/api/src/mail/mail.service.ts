@@ -89,6 +89,32 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
     });
   }
 
+  /** A11 "Düzeltme iste": the listing stays live; the team asks the vendor to fix it. */
+  async sendProductChangesRequested(to: string, productName: string, note: string): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: `Keyif — ${productName} için düzeltme isteği`,
+      text: `Ekibimiz ${productName} ilanında düzeltme istiyor. Ürün yayında kalıyor.\n\nNot: ${note}\n\nÜrünü satıcı panelinden düzenleyebilirsin: ${this.config.webUrl}/vendor/products`,
+    });
+  }
+
+  /** A11 "Yayından kaldır": hidden from customers until the team restores it. */
+  async sendProductTakenDown(to: string, productName: string, reason: string): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: `Keyif — ${productName} yayından kaldırıldı`,
+      text: `${productName} ilanı ekibimiz tarafından yayından kaldırıldı ve müşterilere gösterilmiyor.\n\nGerekçe: ${reason}\n\nSorunu giderdiğinde destek ekibimize yazabilirsin; ürün yeniden incelenir.`,
+    });
+  }
+
+  async sendProductRestored(to: string, productName: string): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: `Keyif — ${productName} yeniden yayında`,
+      text: `${productName} ilanı yeniden müşterilere açıldı.`,
+    });
+  }
+
   /** V19: invitation for a colleague to join a vendor team; the link is single-use and expires in 7 days. */
   async sendVendorInvite(to: string, name: string, companyName: string, inviterName: string, token: string): Promise<void> {
     const url = `${this.config.webUrl}/vendor-invite?token=${encodeURIComponent(token)}`;

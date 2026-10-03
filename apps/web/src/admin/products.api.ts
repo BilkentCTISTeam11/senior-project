@@ -1,0 +1,248 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, apiUpload, isApiError } from '../api/client';
+import { type ReasonCode } from './api';
+
+export type ProductCheck = 'images' | 'description' | 'dimensions' | 'materials' | 'category' | 'placement';
+export const PRODUCT_CHECKS: ProductCheck[] = ['images', 'description', 'dimensions', 'materials', 'category', 'placement'];
+export type Risk = 'LOW' | 'MEDIUM' | 'HIGH';
+export type Anchor = 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+export const ANCHORS: Anchor[] = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
+export type Fixture = 'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
+export const FIXTURES: Fixture[] = ['NONE', 'CHANDELIER', 'PENDANT', 'SPOT', 'LED_STRIP', 'FLOOR_LAMP', 'TABLE_LAMP', 'SCONCE'];
+
+export interface ProductQueueRow {
+  id: string;
+  name: string;
+  slug: string;
+  vendor: { id: string; companyName: string };
+  category: { id: string; name: string };
+  kind: 'NEW' | 'UPDATE';
+  risk: Risk;
+  failedChecks: ProductCheck[];
+  hasModel: boolean;
+  contentUpdatedAt: string;
+  takenDownAt: string | null;
+  takedownReason: string | null;
+}
+
+export interface ProductDetail {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  price: number;
+  currency: string;
+  width: number;
+  depth: number;
+  height: number;
+  materials: string[];
+  colours: string[];
+  sku: string | null;
+  brand: string | null;
+  status: 'DRAFT' | 'ACTIVE' | 'INACTIVE';
+  anchorType: Anchor;
+  fixtureType: Fixture;
+  takenDownAt: string | null;
+  takedownReason: string | null;
+  contentUpdatedAt: string;
+  category: { id: string; name: string; depth: number; placementRule: { allowedAnchors: Anchor[]; defaultAnchor: Anchor } | null };
+  images: { id: string; url: string }[];
+  vendor: { id: string; companyName: string; slug: string; status: string };
+  model: { id: string; status: string; tier: string; glbUrl: string | null; version: number } | null;
+  checks: { failed: ProductCheck[]; risk: Risk; kind: 'NEW' | 'UPDATE'; hasModel: boolean } | null;
+  inQueue: boolean;
+  vendorSummary: { activeProducts: number; previousTakedowns: number; rejectedAssets: number };
+}
+
+export interface AssetRow {
+  id: string;
+  version: number;
+  tier: 'TIER1_TEAM' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';
+  status: string;
+  fileSize: number | null;
+  triangleCount: number | null;
+  createdAt: string;
+  product: { id: string; name: string; slug: string; width: number; depth: number; height: number; vendor: { id: string; companyName: string } };
+}
+
+export interface AssetDetail extends Omit<AssetRow, 'product'> {
+  glbUrl: string | null;
+  boundsWidth: number | null;
+  boundsDepth: number | null;
+  boundsHeight: number | null;
+  rejectionReason: string | null;
+  product: AssetRow['product'] & { anchorType: Anchor; fixtureType: Fixture };
+  versions: { id: string; version: number; tier: string; status: string; isCurrent: boolean; rejectionReason: string | null; createdAt: string }[];
+  modelRequest: { id: string; status: string } | null;
+  comparison: {
+    declared: { width: number; depth: number; height: number };
+    model: { width: number; depth: number; height: number };
+    rotated: boolean;
+    deviationPercent: number;
+    withinTolerance: boolean;
+  } | null;
+}
+
+export interface ModelRequestRow {
+  id: string;
+  status: 'SUBMITTED' | 'IN_PROGRESS' | 'DELIVERED' | 'REJECTED';
+  note: string;
+  photos: { key: string; url: string }[];
+  adminNote: string | null;
+  createdAt: string;
+  product: { id: string; name: string; width: number; depth: number; height: number };
+  vendor: { id: string; companyName: string };
+  deliveredAsset: { id: string; status: string; version: number; rejectionReason: string | null } | null;
+}
+
+export interface PlacementType {
+  kind: 'anchor' | 'fixture';
+  code: string;
+  label: string;
+  compatibleAnchors: Anchor[];
+  products: number;
+  proxyMeshes: number;
+}
+
+export interface PlacementOverview {
+  anchors: PlacementType[];
+  fixtures: PlacementType[];
+  rules: {
+    categoryId: string;
+    defaultAnchor: Anchor;
+    defaultFixture: Fixture;
+    allowedAnchors: Anchor[];
+    products: number;
+    mismatched: number;
+    category: { id: string; name: string; depth: number };
+  }[];
+  categories: { id: string; name: string; depth: number; parentId: string | null }[];
+}
+
+export interface ProxyMesh {
+  id: string;
+  code: string;
+  name: string;
+  categoryId: string | null;
+  category: { id: string; name: string } | null;
+  fileSize: number;
+  triangleCount: number;
+  boundsWidth: number;
+  boundsDepth: number;
+  boundsHeight: number;
+  widthMinCm: number;
+  widthMaxCm: number;
+  depthMinCm: number;
+  depthMaxCm: number;
+  heightMinCm: number;
+  heightMaxCm: number;
+  anchorType: Anchor;
+  fixtureType: Fixture;
+  status: 'ACTIVE' | 'INVALID' | 'ARCHIVED';
+  checks: { normals: boolean; pivot: boolean; bounds: boolean; mobile: boolean };
+  usage: number;
+}
+
+const key = ['admin', 'catalog'] as const;
+
+export const useProductCounts = () =>
+  useQuery({
+    queryKey: [...key, 'counts'],
+    queryFn: () => api<{ queue: number; new: number; update: number; highRisk: number; takenDown: number }>('/admin/products/moderation/counts'),
+  });
+
+export const useProductDetail = (id: string | undefined) =>
+  useQuery({ queryKey: [...key, 'product', id], queryFn: () => api<ProductDetail>(`/admin/products/${id}`), enabled: Boolean(id) });
+
+export const useAssetDetail = (id: string | undefined) =>
+  useQuery({ queryKey: [...key, 'asset', id], queryFn: () => api<AssetDetail>(`/admin/assets/${id}`), enabled: Boolean(id) });
+
+export const usePlacement = () => useQuery({ queryKey: [...key, 'placement'], queryFn: () => api<PlacementOverview>('/admin/placement') });
+
+function useCatalogMutation<T, R = unknown>(fn: (vars: T) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+    onError: (error) => {
+      if (isApiError(error) && error.statusCode === 409) void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+}
+
+export type ProductAction = 'reviewed' | 'request-changes' | 'take-down' | 'restore';
+
+export const useProductDecision = () =>
+  useCatalogMutation(({ id, action, reasonCode, note }: { id: string; action: ProductAction; reasonCode?: ReasonCode; note?: string }) =>
+    api(`/admin/products/${id}/${action}`, { method: 'POST', body: { reasonCode, note: note || undefined } }),
+  );
+
+export const useBulkReviewed = () =>
+  useCatalogMutation((ids: string[]) => api<{ reviewed: string[]; skipped: string[] }>('/admin/products/reviewed', { method: 'POST', body: { ids } }));
+
+export const fetchNextProduct = (after?: string) =>
+  api<{ id: string | null }>(`/admin/products/moderation/next${after ? `?after=${after}` : ''}`);
+
+export const useAssetDecision = () =>
+  useCatalogMutation(({ id, action, reason, reasonCode }: { id: string; action: 'approve' | 'reject'; reason?: string; reasonCode?: ReasonCode }) =>
+    api(`/admin/assets/${id}/${action}`, { method: 'POST', body: action === 'reject' ? { reason, reasonCode } : undefined }),
+  );
+
+export const useModelRequestStatus = () =>
+  useCatalogMutation(({ id, status, adminNote, reasonCode }: { id: string; status: 'IN_PROGRESS' | 'REJECTED'; adminNote?: string; reasonCode?: ReasonCode }) =>
+    api(`/admin/model-requests/${id}/status`, { method: 'POST', body: { status, adminNote, reasonCode } }),
+  );
+
+export const useDeliverModel = () =>
+  useCatalogMutation(({ id, file }: { id: string; file: File }) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiUpload<{ asset: { id: string } }>(`/admin/model-requests/${id}/deliver`, form);
+  });
+
+export const useUpdatePlacementType = () =>
+  useCatalogMutation(({ kind, code, label, compatibleAnchors }: { kind: 'anchor' | 'fixture'; code: string; label?: string; compatibleAnchors?: Anchor[] }) =>
+    api(`/admin/placement/types/${kind}/${code}`, { method: 'PATCH', body: { label, compatibleAnchors } }),
+  );
+
+export const useSetPlacementRule = () =>
+  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[] }) =>
+    api(`/admin/placement/rules/${categoryId}`, { method: 'PUT', body }),
+  );
+
+export const useDeletePlacementRule = () =>
+  useCatalogMutation((categoryId: string) => api(`/admin/placement/rules/${categoryId}`, { method: 'DELETE' }));
+
+export type ProxyFields = Pick<ProxyMesh, 'code' | 'name' | 'widthMinCm' | 'widthMaxCm' | 'depthMinCm' | 'depthMaxCm' | 'heightMinCm' | 'heightMaxCm' | 'anchorType' | 'fixtureType'> & {
+  categoryId: string | null;
+};
+
+export const useCreateProxyMesh = () =>
+  useCatalogMutation(({ fields, file }: { fields: ProxyFields; file: File }) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) if (v !== null && v !== '') form.append(k, String(v));
+    form.append('file', file);
+    return apiUpload<ProxyMesh>('/admin/proxy-meshes', form);
+  });
+
+export const useUpdateProxyMesh = () =>
+  useCatalogMutation(({ id, ...body }: Partial<Omit<ProxyFields, 'code'>> & { id: string; status?: 'ACTIVE' | 'ARCHIVED' }) =>
+    api<ProxyMesh>(`/admin/proxy-meshes/${id}`, { method: 'PATCH', body }),
+  );
+
+export const useReplaceProxyFile = () =>
+  useCatalogMutation(({ id, file }: { id: string; file: File }) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiUpload<ProxyMesh>(`/admin/proxy-meshes/${id}/file`, form);
+  });
+
+export const fetchProxyLink = (id: string) => api<{ url: string }>(`/admin/proxy-meshes/${id}/link`);
+
+export const formatSize = (m: number) => `${Math.round(m * 100)}`;
+export const formatMb = (bytes: number | null) =>
+  bytes === null
+    ? '—'
+    : bytes < 1048576
+      ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+      : `${(bytes / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;

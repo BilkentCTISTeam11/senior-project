@@ -1,0 +1,284 @@
+import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
+import { AuditService } from '../audit/audit.service';
+import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
+import { type AuthUser } from '../auth/auth.types';
+import { claimLost } from '../common/claim';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { PageQueryDto, pageArgs, paged } from '../common/pagination';
+import { AssetStatus, type Prisma, Role } from '../generated/prisma/client';
+import { MailService } from '../mail/mail.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { AdminProductModerationService, type QueueView } from './admin-product-moderation.service';
+
+class ProductQueueQuery extends PageQueryDto {
+  @ApiPropertyOptional({ enum: ['queue', 'taken_down'], default: 'queue' })
+  @IsOptional()
+  @IsIn(['queue', 'taken_down'])
+  view?: QueueView;
+
+  @ApiPropertyOptional({ enum: ['new', 'update'] })
+  @IsOptional()
+  @IsIn(['new', 'update'])
+  kind?: 'new' | 'update';
+
+  @ApiPropertyOptional({ enum: ['high'] })
+  @IsOptional()
+  @IsIn(['high'])
+  risk?: 'high';
+
+  @ApiPropertyOptional({ maxLength: 100, description: 'Product name, store or SKU' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  vendorId?: string;
+}
+
+class ReviewedDto {
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+class BulkReviewedDto {
+  @ApiProperty({ type: [String], minItems: 1, maxItems: 100 })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @IsUUID('all', { each: true })
+  ids!: string[];
+}
+
+class ProductDecisionDto {
+  @ApiProperty({ enum: REASON_CODES })
+  @IsIn(REASON_CODES)
+  reasonCode!: ReasonCode;
+
+  @ApiProperty({ minLength: 3, maxLength: 500, description: 'Shown to the vendor.' })
+  @IsString()
+  @Length(3, 500)
+  note!: string;
+}
+
+class RestoreDto {
+  @ApiProperty({ minLength: 3, maxLength: 500 })
+  @IsString()
+  @Length(3, 500)
+  note!: string;
+
+  @ApiPropertyOptional({ enum: REASON_CODES })
+  @IsOptional()
+  @IsIn(REASON_CODES)
+  reasonCode?: ReasonCode;
+}
+
+class NextQuery {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  after?: string;
+}
+
+const ALREADY_REVIEWED = { code: 'PRODUCT_NOT_IN_QUEUE', message: 'This product is not waiting for review.' };
+
+/**
+ * A10 Ürün Moderasyon Kuyruğu / A11 Ürün Moderasyonu Detay [FR-AST-08] — post-publication review (K2): products
+ * stay live while waiting; the team marks them reviewed, asks for changes (e-mail) or takes them down (hidden
+ * from every public surface until restored). The vendor's publishing, CSV import and quota flows are untouched.
+ */
+@ApiTags('admin')
+@ApiBearerAuth()
+@Roles(Role.ADMIN)
+@Controller('admin/products')
+export class AdminProductsController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly moderation: AdminProductModerationService,
+    private readonly audit: AuditService,
+    private readonly mail: MailService,
+  ) {}
+
+  @Get('moderation')
+  @ApiOperation({ summary: 'Products waiting for review (or taken down), oldest change first, with checks and risk' })
+  async queue(@Query() query: ProductQueueQuery) {
+    const { take, skip } = pageArgs(query);
+    const { items, total } = await this.moderation.list(
+      { view: query.view ?? 'queue', kind: query.kind, risk: query.risk, q: query.q, vendorId: query.vendorId },
+      take,
+      skip,
+    );
+    return paged(items, total, query);
+  }
+
+  @Get('moderation/counts')
+  @ApiOperation({ summary: 'Counters for the queue filters' })
+  counts() {
+    return this.moderation.counts();
+  }
+
+  @Get('moderation/next')
+  @ApiOperation({ summary: 'The next product to review after the given one (A11 "Sıradaki ürüne geç")' })
+  async next(@Query() query: NextQuery): Promise<{ id: string | null }> {
+    const queue = (await this.moderation.list({ view: 'queue' }, 200, 0)).items;
+    const index = query.after ? queue.findIndex((p) => p.id === query.after) : -1;
+    const next = queue[index + 1] ?? (index === -1 ? queue[0] : undefined);
+    return { id: next?.id ?? null };
+  }
+
+  @Post('reviewed')
+  @ApiOperation({ summary: 'Mark several queued products reviewed at once (A10 "Toplu incele")' })
+  async bulkReviewed(@Body() dto: BulkReviewedDto, @CurrentUser() admin: AuthUser) {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string; name: string }[]>`
+        UPDATE products SET moderated_version = content_version, moderated_at = now(), moderated_by_id = ${admin.id}
+         WHERE id = ANY (${dto.ids}::text[]) AND deleted_at IS NULL AND taken_down_at IS NULL
+           AND (moderated_version IS NULL OR moderated_version < content_version)
+     RETURNING id, name`;
+      for (const row of rows) {
+        await this.audit.record({ actorId: admin.id, action: 'product.review', targetType: 'product', targetId: row.id, targetLabel: row.name, metadata: { bulk: true } }, tx);
+      }
+      return { reviewed: rows.map((r) => r.id), skipped: dto.ids.filter((id) => !rows.some((r) => r.id === id)) };
+    });
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'A11: the product as customers see it, its checks, its 3D model and the vendor' })
+  async detail(@Param('id', ParseUUIDPipe) id: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        category: { select: { id: true, name: true, slug: true, depth: true, placementRule: true } },
+        images: { orderBy: { sortOrder: 'asc' }, select: { id: true, url: true, width: true, height: true } },
+        assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, glbUrl: true, version: true } },
+        vendor: { select: { id: true, companyName: true, slug: true, status: true } },
+        _count: { select: { variants: true } },
+      },
+    });
+    if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    const [checks, activeProducts, takedowns, rejectedAssets] = await Promise.all([
+      this.moderation.checks(id),
+      this.prisma.product.count({ where: { vendorId: product.vendorId, status: 'ACTIVE', deletedAt: null, takenDownAt: null } }),
+      this.prisma.adminAuditLog.count({ where: { action: 'product.take_down', metadata: { path: ['vendorId'], equals: product.vendorId } } }),
+      this.prisma.asset3D.count({ where: { product: { vendorId: product.vendorId }, status: AssetStatus.REJECTED } }),
+    ]);
+    const { searchVector: _sv, moderatedById: _mb, takenDownById: _tb, ...rest } = product as typeof product & { searchVector?: unknown };
+    return {
+      ...rest,
+      price: Number(product.price),
+      averageScore: Number(product.averageScore),
+      model: product.assets[0] ?? null,
+      checks: checks ? { failed: checks.failedChecks, risk: checks.risk, kind: checks.kind, hasModel: checks.hasModel } : null,
+      inQueue: Boolean(
+        !product.takenDownAt && product.status === 'ACTIVE' && (product.moderatedVersion === null || product.moderatedVersion < product.contentVersion),
+      ),
+      vendorSummary: { activeProducts, previousTakedowns: takedowns, rejectedAssets },
+    };
+  }
+
+  @Post(':id/reviewed')
+  @ApiOperation({ summary: 'Mark a queued product reviewed; it returns to the queue after its next content change' })
+  reviewed(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReviewedDto, @CurrentUser() admin: AuthUser) {
+    return this.prisma.$transaction(async (tx) => {
+      const product = await this.claimReview(tx, id, admin);
+      await this.audit.record({ actorId: admin.id, action: 'product.review', targetType: 'product', targetId: id, targetLabel: product.name, note: dto.note, metadata: { vendorId: product.vendor_id } }, tx);
+      return { id, moderated: true };
+    });
+  }
+
+  @Post(':id/request-changes')
+  @ApiOperation({ summary: 'Ask the vendor to fix the listing (e-mail); the product stays live and leaves the queue' })
+  async requestChanges(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ProductDecisionDto, @CurrentUser() admin: AuthUser) {
+    const note = dto.note.trim();
+    const product = await this.prisma.$transaction(async (tx) => {
+      const row = await this.claimReview(tx, id, admin);
+      await this.audit.record(
+        { actorId: admin.id, action: 'product.request_changes', targetType: 'product', targetId: id, targetLabel: row.name, reasonCode: dto.reasonCode, note, metadata: { vendorId: row.vendor_id } },
+        tx,
+      );
+      return row;
+    });
+    const to = await this.vendorEmail(product.vendor_id);
+    if (to) void this.mail.sendProductChangesRequested(to, product.name, note);
+    return { id, moderated: true };
+  }
+
+  @Post(':id/take-down')
+  @ApiOperation({ summary: 'Take a product down: hidden from customers until restored; reason required, vendor notified' })
+  async takeDown(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ProductDecisionDto, @CurrentUser() admin: AuthUser) {
+    const note = dto.note.trim();
+    const product = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.$executeRaw`
+        UPDATE products SET taken_down_at = now(), takedown_reason = ${note}, taken_down_by_id = ${admin.id},
+               moderated_version = content_version, moderated_at = now(), moderated_by_id = ${admin.id}
+         WHERE id = ${id} AND deleted_at IS NULL AND taken_down_at IS NULL`;
+      if (claimed === 0) {
+        const exists = (await tx.product.count({ where: { id, deletedAt: null } })) > 0;
+        throw claimLost(exists, { code: 'PRODUCT_ALREADY_TAKEN_DOWN', message: 'This product is already taken down.' }, 'Product not found.');
+      }
+      const row = await tx.product.findUniqueOrThrow({ where: { id }, select: { name: true, vendorId: true } });
+      await this.audit.record(
+        { actorId: admin.id, action: 'product.take_down', targetType: 'product', targetId: id, targetLabel: row.name, reasonCode: dto.reasonCode, note, metadata: { vendorId: row.vendorId } },
+        tx,
+      );
+      return row;
+    });
+    const to = await this.vendorEmail(product.vendorId);
+    if (to) void this.mail.sendProductTakenDown(to, product.name, note);
+    return { id, takenDown: true };
+  }
+
+  @Post(':id/restore')
+  @ApiOperation({ summary: 'Put a taken-down product back (its own status decides whether it is public)' })
+  async restore(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RestoreDto, @CurrentUser() admin: AuthUser) {
+    const note = dto.note.trim();
+    const product = await this.prisma.$transaction(async (tx) => {
+      // Restoring counts as a review of the current content.
+      const claimed = await tx.$executeRaw`
+        UPDATE products SET taken_down_at = NULL, takedown_reason = NULL, taken_down_by_id = NULL,
+               moderated_version = content_version, moderated_at = now(), moderated_by_id = ${admin.id}
+         WHERE id = ${id} AND deleted_at IS NULL AND taken_down_at IS NOT NULL`;
+      if (claimed === 0) {
+        const exists = (await tx.product.count({ where: { id, deletedAt: null } })) > 0;
+        throw claimLost(exists, { code: 'PRODUCT_NOT_TAKEN_DOWN', message: 'This product is not taken down.' }, 'Product not found.');
+      }
+      const row = await tx.product.findUniqueOrThrow({ where: { id }, select: { name: true, vendorId: true } });
+      await this.audit.record(
+        { actorId: admin.id, action: 'product.restore', targetType: 'product', targetId: id, targetLabel: row.name, reasonCode: dto.reasonCode, note, metadata: { vendorId: row.vendorId } },
+        tx,
+      );
+      return row;
+    });
+    const to = await this.vendorEmail(product.vendorId);
+    if (to) void this.mail.sendProductRestored(to, product.name);
+    return { id, takenDown: false };
+  }
+
+  /** Claims a queued product: of two concurrent decisions one wins, the other answers 409. */
+  private async claimReview(tx: Prisma.TransactionClient, id: string, admin: AuthUser) {
+    const rows = await tx.$queryRaw<{ name: string; vendor_id: string }[]>`
+      UPDATE products SET moderated_version = content_version, moderated_at = now(), moderated_by_id = ${admin.id}
+       WHERE id = ${id} AND deleted_at IS NULL AND taken_down_at IS NULL
+         AND (moderated_version IS NULL OR moderated_version < content_version)
+   RETURNING name, vendor_id`;
+    if (!rows[0]) {
+      const exists = (await tx.product.count({ where: { id, deletedAt: null } })) > 0;
+      throw claimLost(exists, ALREADY_REVIEWED, 'Product not found.');
+    }
+    return rows[0];
+  }
+
+  /** The store's contact for listing decisions: the owner's account e-mail. */
+  private async vendorEmail(vendorId: string): Promise<string | null> {
+    const vendor = await this.prisma.vendorProfile.findUnique({ where: { id: vendorId }, select: { user: { select: { email: true } } } });
+    return vendor?.user.email ?? null;
+  }
+}
