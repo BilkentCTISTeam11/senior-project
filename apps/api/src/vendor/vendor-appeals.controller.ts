@@ -23,6 +23,7 @@ import { IsString, MaxLength } from 'class-validator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { AppealStatus, Role, type VendorAppeal, VendorStatus } from '../generated/prisma/client';
+import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -31,7 +32,6 @@ import { VendorScoped } from '../tenancy/tenant.guard';
 export const APPEAL_WINDOW_DAYS = 30;
 export const APPEAL_MIN_MESSAGE = 20;
 export const APPEAL_MAX_DOCUMENTS = 5;
-const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const OPEN: AppealStatus[] = [AppealStatus.DRAFT, AppealStatus.SUBMITTED, AppealStatus.IN_REVIEW];
 
 export interface AppealDocument {
@@ -47,14 +47,6 @@ class SaveAppealDto {
   @IsString()
   @MaxLength(4000)
   message!: string;
-}
-
-/** Only PDF, JPEG and PNG are accepted; the content is checked, not the file name. */
-function sniff(buffer: Buffer): { contentType: string; ext: string } | null {
-  if (buffer.subarray(0, 4).toString('latin1') === '%PDF') return { contentType: 'application/pdf', ext: 'pdf' };
-  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return { contentType: 'image/jpeg', ext: 'jpg' };
-  if (buffer.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) return { contentType: 'image/png', ext: 'png' };
-  return null;
 }
 
 /**
@@ -126,7 +118,7 @@ export class VendorAppealsController {
   @ApiOperation({ summary: 'Attach a PDF or JPG/PNG (max 5 MB) to the draft appeal' })
   async upload(@VendorId() vendorId: string, @UploadedFile() file: Express.Multer.File | undefined) {
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach a PDF or image.' });
-    const kind = sniff(file.buffer);
+    const kind = sniffDocument(file.buffer);
     if (!kind) throw new BadRequestException({ code: 'FILE_TYPE', message: 'Only PDF, JPG or PNG files are accepted.' });
     const appeal = await this.draft(vendorId);
     const documents = appeal.documents as unknown as AppealDocument[];

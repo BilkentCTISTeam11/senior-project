@@ -2335,5 +2335,31 @@
     "noPlaced": "Bu dönemde yerleştirilen ürün yok.",
     "placementsCount": "{{value}} yerleştirme",
     "inquiriesCount": "{{value}} talep"
+  },
+  "vendorDocuments": {
+    "title": "Başvuru belgeleri",
+    "hint": "Ekibimizin başvurunu doğrulayabilmesi için vergi levhası, imza sirküsü ve yetkili kimliğini yükle.",
+    "frozen": "Başvurun karara bağlandı; belgeler artık değiştirilemez.",
+    "requested": "Ekibimiz başvurun için belge istedi.",
+    "kindLabel": "Belge türü",
+    "kinds": {
+      "TAX_CERTIFICATE": "Vergi levhası",
+      "SIGNATURE_CIRCULAR": "İmza sirküsü",
+      "AUTHORIZED_ID": "Yetkili kimliği",
+      "OTHER": "Diğer"
+    },
+    "choose": "Dosya seç",
+    "limits": "PDF, JPG veya PNG · en fazla 5 MB · en fazla {{max}} belge",
+    "empty": "Henüz belge yüklemedin.",
+    "remove": "Kaldır",
+    "removeDoc": "{{name}} belgesini kaldır",
+    "loadError": "Belgeler yüklenemedi.",
+    "errors": {
+      "FILE_TYPE": "Yalnızca PDF, JPG veya PNG yükleyebilirsin.",
+      "FILE_TOO_LARGE": "Dosya 5 MB’tan büyük olamaz.",
+      "DOCUMENTS_LIMIT": "Belge sınırına ulaştın; yenisini eklemek için birini kaldır.",
+      "VENDOR_NOT_PENDING": "Başvurun karara bağlandığı için belgeler değiştirilemez.",
+      "generic": "Belge yüklenemedi. Tekrar dene."
+    }
   }
 }

@@ -8,6 +8,7 @@ import { StatCard } from '../../components/ui/StatCard';
 import { type AccountStatus } from '../../components/ui/StatusBadge';
 import { useUnreadCount } from '../../messaging/messaging.api';
 import { useVendorAccess } from '../../vendor/access';
+import { VendorDocumentsCard } from '../../vendor/components/VendorDocumentsCard';
 
 const bannerTone: Record<AccountStatus, NoticeTone> = {
   APPROVED: 'success',
@@ -18,7 +19,8 @@ const bannerTone: Record<AccountStatus, NoticeTone> = {
 
 /**
  * V01 Genel Bakış · Onaylı [FR-VND-04] and V02 Hesap Durumları [FR-VND-01]: account-status banner,
- * three stat cards, "Sonraki adımlar" for accounts that are not approved, and the store locations.
+ * three stat cards, "Sonraki adımlar" for accounts that are not approved, the verification documents while
+ * the application is pending, and the store locations.
  */
 export function VendorHomePage() {
   const { t } = useTranslation();
@@ -85,6 +87,9 @@ export function VendorHomePage() {
           </div>
         </section>
       )}
+
+      {/* Verification documents for the team (A27); owners only, the API refuses members. */}
+      {status === 'PENDING' && v.memberRole === 'OWNER' && <VendorDocumentsCard />}
 
       <section
         className="space-y-3 rounded-[var(--radius-card)] border border-ink-200 bg-white p-5"

@@ -2335,5 +2335,31 @@
     "noPlaced": "No products were placed in this period.",
     "placementsCount": "{{value}} placements",
     "inquiriesCount": "{{value}} inquiries"
+  },
+  "vendorDocuments": {
+    "title": "Application documents",
+    "hint": "Upload the tax certificate, signature circular and the authorised person’s ID so the team can verify your application.",
+    "frozen": "Your application is decided; the documents can no longer change.",
+    "requested": "The Keyif team asked for documents for your application.",
+    "kindLabel": "Document type",
+    "kinds": {
+      "TAX_CERTIFICATE": "Tax certificate",
+      "SIGNATURE_CIRCULAR": "Signature circular",
+      "AUTHORIZED_ID": "Authorised person ID",
+      "OTHER": "Other"
+    },
+    "choose": "Choose file",
+    "limits": "PDF, JPG or PNG · up to 5 MB · at most {{max}} documents",
+    "empty": "You have not uploaded any documents yet.",
+    "remove": "Remove",
+    "removeDoc": "Remove {{name}}",
+    "loadError": "The documents could not be loaded.",
+    "errors": {
+      "FILE_TYPE": "Only PDF, JPG or PNG files can be uploaded.",
+      "FILE_TOO_LARGE": "The file cannot be larger than 5 MB.",
+      "DOCUMENTS_LIMIT": "You reached the document limit; remove one to add another.",
+      "VENDOR_NOT_PENDING": "Your application is decided, so the documents cannot change.",
+      "generic": "The document could not be uploaded. Try again."
+    }
   }
 }
