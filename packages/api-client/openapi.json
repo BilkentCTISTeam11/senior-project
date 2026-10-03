@@ -313,6 +313,27 @@
         ],
         "type": "object"
       },
+      "ChecklistDto": {
+        "properties": {
+          "checked": {
+            "type": "boolean"
+          },
+          "item": {
+            "enum": [
+              "contact",
+              "tax",
+              "location",
+              "catalog"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "checked"
+        ],
+        "type": "object"
+      },
       "ConsentResponse": {
         "properties": {
           "grantedAt": {
@@ -2456,6 +2477,41 @@
         ],
         "type": "object"
       },
+      "RequestDocumentsDto": {
+        "properties": {
+          "note": {
+            "description": "Shown to the applicant on V02 and by e-mail.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
       "ResetPasswordDto": {
         "properties": {
           "password": {
@@ -4491,17 +4547,21 @@
             }
           },
           {
+            "description": "One status or a comma-separated list",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "enum": [
-                "PENDING",
-                "APPROVED",
-                "REJECTED",
-                "SUSPENDED"
-              ],
-              "type": "string"
+              "items": {
+                "enum": [
+                  "PENDING",
+                  "APPROVED",
+                  "REJECTED",
+                  "SUSPENDED"
+                ],
+                "type": "string"
+              },
+              "type": "array"
             }
           },
           {
@@ -4515,6 +4575,28 @@
             }
           },
           {
+            "description": "Only accounts decided on or after this date (A04 \"Son 90 gün\")",
+            "in": "query",
+            "name": "decidedSince",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Activity in the last 30 days (A03)",
+            "in": "query",
+            "name": "activity",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "idle"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "sort",
             "required": false,
@@ -4522,7 +4604,8 @@
               "default": "newest",
               "enum": [
                 "newest",
-                "oldest"
+                "oldest",
+                "decided"
               ],
               "type": "string"
             }
@@ -4539,6 +4622,127 @@
           }
         ],
         "summary": "Vendor applications/accounts: filter, search and page in SQL",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/counts": {
+      "get": {
+        "operationId": "AdminVendorsController_counts_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "How many vendors are in each status (A01 summary cards)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/export.csv": {
+      "get": {
+        "operationId": "AdminVendorsController_export_v1",
+        "parameters": [
+          {
+            "description": "One status or a comma-separated list",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "PENDING",
+                  "APPROVED",
+                  "REJECTED",
+                  "SUSPENDED"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Store name, contact name, e-mail or tax number",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only accounts decided on or after this date (A04 \"Son 90 gün\")",
+            "in": "query",
+            "name": "decidedSince",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Activity in the last 30 days (A03)",
+            "in": "query",
+            "name": "activity",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "idle"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every vendor matching the filters as CSV (A01 \"Dışa Aktar\"; streamed, never truncated)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/next": {
+      "get": {
+        "operationId": "AdminVendorsController_next_v1",
+        "parameters": [
+          {
+            "description": "The application currently open; the next one is the oldest after it",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The next pending application to review, oldest first (A27 \"Sonraki başvuru\")",
         "tags": [
           "admin"
         ]
@@ -4567,7 +4771,7 @@
             "bearer": []
           }
         ],
-        "summary": "Vendor application detail",
+        "summary": "Application detail (A02/A27): declared details, locations, documents, checklist, notes",
         "tags": [
           "admin"
         ]
@@ -4607,6 +4811,150 @@
           }
         ],
         "summary": "Approve a pending application (PENDING → APPROVED); the applicant is notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/checklist": {
+      "patch": {
+        "operationId": "AdminVendorReviewController_checklist_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChecklistDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tick or untick one review check (one atomic JSON update; concurrent ticks do not overwrite)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/documents/{documentId}/link": {
+      "get": {
+        "operationId": "AdminVendorReviewController_documentLink_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A 5-minute link to an applicant document; every opening is written to the audit log",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/notes": {
+      "post": {
+        "operationId": "AdminVendorReviewController_addNote_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add an internal note (admins only)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/overview": {
+      "get": {
+        "operationId": "AdminVendorReviewController_overview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A25: activity, quotas, response time, violations and account health",
         "tags": [
           "admin"
         ]
@@ -4724,6 +5072,45 @@
           }
         ],
         "summary": "Send a rejected application back to review (REJECTED → PENDING) with a reason",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/request-documents": {
+      "post": {
+        "operationId": "AdminVendorReviewController_requestDocuments_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestDocumentsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A27 \"Belge iste\": ask a pending applicant for (more) documents; shown on V02 and e-mailed",
         "tags": [
           "admin"
         ]
@@ -7418,6 +7805,131 @@
           }
         ],
         "summary": "Schedule the campaign; an Editor's Pick goes to the Keyif team for review first",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/documents": {
+      "get": {
+        "operationId": "VendorDocumentsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My verification documents and whether the team asked for more",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorDocumentsController_upload_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "TAX_CERTIFICATE",
+                      "SIGNATURE_CIRCULAR",
+                      "AUTHORIZED_ID",
+                      "OTHER"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "kind"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload a PDF or JPG/PNG (max 5 MB, at most 5) while the application is pending",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/documents/{id}": {
+      "delete": {
+        "operationId": "VendorDocumentsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a document while the application is pending",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/documents/{id}/link": {
+      "get": {
+        "operationId": "VendorDocumentsController_link_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A short-lived link to one of my documents",
         "tags": [
           "vendor"
         ]

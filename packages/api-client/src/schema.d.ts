@@ -378,6 +378,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/vendors/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many vendors are in each status (A01 summary cards) */
+        get: operations["AdminVendorsController_counts_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every vendor matching the filters as CSV (A01 "Dışa Aktar"; streamed, never truncated) */
+        get: operations["AdminVendorsController_export_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The next pending application to review, oldest first (A27 "Sonraki başvuru") */
+        get: operations["AdminVendorsController_next_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/vendors/{id}": {
         parameters: {
             query?: never;
@@ -385,7 +436,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Vendor application detail */
+        /** Application detail (A02/A27): declared details, locations, documents, checklist, notes */
         get: operations["AdminVendorsController_detail_v1"];
         put?: never;
         post?: never;
@@ -406,6 +457,74 @@ export interface paths {
         put?: never;
         /** Approve a pending application (PENDING → APPROVED); the applicant is notified */
         post: operations["AdminVendorsController_approve_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Tick or untick one review check (one atomic JSON update; concurrent ticks do not overwrite) */
+        patch: operations["AdminVendorReviewController_checklist_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/documents/{documentId}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A 5-minute link to an applicant document; every opening is written to the audit log */
+        get: operations["AdminVendorReviewController_documentLink_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add an internal note (admins only) */
+        post: operations["AdminVendorReviewController_addNote_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A25: activity, quotas, response time, violations and account health */
+        get: operations["AdminVendorReviewController_overview_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -457,6 +576,23 @@ export interface paths {
         put?: never;
         /** Send a rejected application back to review (REJECTED → PENDING) with a reason */
         post: operations["AdminVendorsController_reopen_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vendors/{id}/request-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A27 "Belge iste": ask a pending applicant for (more) documents; shown on V02 and e-mailed */
+        post: operations["AdminVendorReviewController_requestDocuments_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1440,6 +1576,58 @@ export interface paths {
         put?: never;
         /** Schedule the campaign; an Editor's Pick goes to the Keyif team for review first */
         post: operations["VendorCampaignsController_publish_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My verification documents and whether the team asked for more */
+        get: operations["VendorDocumentsController_list_v1"];
+        put?: never;
+        /** Upload a PDF or JPG/PNG (max 5 MB, at most 5) while the application is pending */
+        post: operations["VendorDocumentsController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a document while the application is pending */
+        delete: operations["VendorDocumentsController_remove_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/documents/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A short-lived link to one of my documents */
+        get: operations["VendorDocumentsController_link_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2475,6 +2663,11 @@ export interface components {
         CheckDesignDto: {
             scene: Record<string, never>;
         };
+        ChecklistDto: {
+            checked: boolean;
+            /** @enum {string} */
+            item: "contact" | "tax" | "location" | "catalog";
+        };
         ConsentResponse: {
             /** Format: date-time */
             grantedAt: string;
@@ -3081,6 +3274,12 @@ export interface components {
         };
         ReportDto: {
             reason: string;
+        };
+        RequestDocumentsDto: {
+            /** @description Shown to the applicant on V02 and by e-mail. */
+            note: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         ResetPasswordDto: {
             password: string;
@@ -3886,10 +4085,78 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
-                status?: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+                /** @description One status or a comma-separated list */
+                status?: ("PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED")[];
                 /** @description Store name, contact name, e-mail or tax number */
                 q?: string;
-                sort?: "newest" | "oldest";
+                /** @description Only accounts decided on or after this date (A04 "Son 90 gün") */
+                decidedSince?: string;
+                /** @description Activity in the last 30 days (A03) */
+                activity?: "active" | "idle";
+                sort?: "newest" | "oldest" | "decided";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminVendorsController_counts_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminVendorsController_export_v1: {
+        parameters: {
+            query?: {
+                /** @description One status or a comma-separated list */
+                status?: ("PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED")[];
+                /** @description Store name, contact name, e-mail or tax number */
+                q?: string;
+                /** @description Only accounts decided on or after this date (A04 "Son 90 gün") */
+                decidedSince?: string;
+                /** @description Activity in the last 30 days (A03) */
+                activity?: "active" | "idle";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminVendorsController_next_v1: {
+        parameters: {
+            query?: {
+                /** @description The application currently open; the next one is the oldest after it */
+                after?: string;
             };
             header?: never;
             path?: never;
@@ -3940,6 +4207,91 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminVendorReviewController_checklist_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChecklistDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminVendorReviewController_documentLink_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminVendorReviewController_addNote_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminVendorReviewController_overview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4005,6 +4357,29 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RejectDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminVendorReviewController_requestDocuments_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestDocumentsDto"];
             };
         };
         responses: {
@@ -5747,6 +6122,87 @@ export interface operations {
         };
     };
     VendorCampaignsController_publish_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorDocumentsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorDocumentsController_upload_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** @enum {string} */
+                    kind: "TAX_CERTIFICATE" | "SIGNATURE_CIRCULAR" | "AUTHORIZED_ID" | "OTHER";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorDocumentsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorDocumentsController_link_v1: {
         parameters: {
             query?: never;
             header?: never;
