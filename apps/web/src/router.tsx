@@ -10,6 +10,8 @@ import { AdminLayout } from './layouts/AdminLayout';
 import { AppLayout } from './layouts/AppLayout';
 import { AuthLayout } from './layouts/AuthLayout';
 import { VendorLayout } from './layouts/VendorLayout';
+import { AdminVendorDetailPage } from './pages/admin/AdminVendorDetailPage';
+import { AdminVendorReviewPage } from './pages/admin/AdminVendorReviewPage';
 import { AdminVendorsPage } from './pages/admin/AdminVendorsPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterChoicePage } from './pages/auth/RegisterChoicePage';
@@ -324,6 +326,8 @@ export const router = createBrowserRouter([
       // The overview (A09) ships in Faz 6; until then the console opens on the vendor queue.
       { index: true, element: <Navigate to="/admin/vendors" replace /> },
       { path: 'vendors', Component: AdminVendorsPage },
+      { path: 'vendors/:id', Component: AdminVendorDetailPage },
+      { path: 'vendors/:id/review', Component: AdminVendorReviewPage },
     ],
   },
 ]);

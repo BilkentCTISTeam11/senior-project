@@ -76,6 +76,19 @@ export class MailService {
     });
   }
 
+  /** A27 "Belge iste": the team needs (more) documents before deciding on the application. */
+  async sendVendorDocumentsRequested(to: string, companyName: string, note: string): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: `Keyif — ${companyName} başvurun için belge gerekiyor`,
+      text: `${companyName} başvurunu değerlendirebilmemiz için belge yüklemen gerekiyor.
+
+Not: ${note}
+
+Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
+    });
+  }
+
   /** V19: invitation for a colleague to join a vendor team; the link is single-use and expires in 7 days. */
   async sendVendorInvite(to: string, name: string, companyName: string, inviterName: string, token: string): Promise<void> {
     const url = `${this.config.webUrl}/vendor-invite?token=${encodeURIComponent(token)}`;

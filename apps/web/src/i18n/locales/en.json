@@ -446,28 +446,20 @@
       "OTHER": "Other"
     },
     "vendors": {
-      "title": "Vendor Applications",
-      "subtitle": "Review new store applications and decide on them.",
       "searchLabel": "Search",
       "searchPlaceholder": "Search store, contact, e-mail or tax number...",
-      "statusFilter": "Status filter",
       "filters": {
         "PENDING": "Pending",
         "APPROVED": "Approved",
         "REJECTED": "Rejected",
         "SUSPENDED": "Suspended"
       },
-      "listTitle": {
-        "PENDING": "Pending Applications",
-        "APPROVED": "Active Vendors",
-        "REJECTED": "Rejected Applications",
-        "SUSPENDED": "Suspended Vendors"
-      },
       "status": {
         "PENDING": "To review",
         "APPROVED": "Active",
         "REJECTED": "Rejected",
-        "SUSPENDED": "Suspended"
+        "SUSPENDED": "Suspended",
+        "documentsRequested": "Documents requested"
       },
       "columns": {
         "store": "Store",
@@ -475,14 +467,18 @@
         "applied": "Applied",
         "decided": "Last action",
         "status": "Status",
-        "actions": "Actions"
+        "actions": "Actions",
+        "approved": "Approved on"
       },
       "actions": {
         "approve": "Approve",
         "reject": "Reject",
         "suspend": "Suspend",
         "reinstate": "Lift suspension",
-        "reopen": "Reopen"
+        "reopen": "Reopen",
+        "review": "Review",
+        "view": "View",
+        "details": "Details"
       },
       "empty": "No vendors match this filter",
       "emptyHint": "Clear the filters or try a different search.",
@@ -510,6 +506,201 @@
           "title": "Reopen {{name}}",
           "body": "The application returns to the pending queue for another review."
         }
+      },
+      "views": {
+        "pending": {
+          "title": "Vendor Applications",
+          "subtitle": "Review new store applications and decide on them.",
+          "listTitle": "Pending Applications"
+        },
+        "approved": {
+          "title": "Approved Vendors",
+          "subtitle": "Follow active stores, their products and recent activity.",
+          "listTitle": "Active Vendors"
+        },
+        "decided": {
+          "title": "Rejected and Suspended",
+          "subtitle": "Manage the decision history and requests for another review.",
+          "listTitle": "Records that need action"
+        }
+      },
+      "export": "Export",
+      "summary": "Status summary",
+      "filtersLabel": "Filters",
+      "sort": {
+        "newest": "Newest",
+        "oldest": "Oldest"
+      },
+      "activityFilter": {
+        "all": "Activity: All",
+        "active": "Active",
+        "idle": "Idle"
+      },
+      "decidedFilter": {
+        "all": "All",
+        "REJECTED": "Rejected · {{count}}",
+        "SUSPENDED": "Suspended · {{count}}"
+      },
+      "lastDays": "Last {{days}} days",
+      "lastActivity": "Last activity: {{date}}",
+      "activity": {
+        "active": "Active",
+        "idle": "Idle"
+      }
+    },
+    "vendorReview": {
+      "loadingTitle": "Vendor",
+      "application": {
+        "title": "Vendor Application · {{name}}",
+        "subtitle": "Application details, store location and catalogue readiness.",
+        "openReview": "Documents and location",
+        "submitted": "Application completed {{ago}}.",
+        "documentsRequested": "Documents were requested on {{date}}; waiting for the vendor to upload them.",
+        "noDocuments": "No documents uploaded yet.",
+        "documentsWaiting_one": "{{count}} document waits for verification.",
+        "documentsWaiting_other": "{{count}} documents wait for verification."
+      },
+      "business": {
+        "title": "Business Details",
+        "subtitle": "What the applicant declared.",
+        "store": "Store name",
+        "taxId": "Tax number",
+        "contact": "Contact person",
+        "city": "City",
+        "email": "E-mail",
+        "verified": "verified",
+        "website": "Website",
+        "phone": "Phone",
+        "plan": "Plan",
+        "note": "Application note"
+      },
+      "checklist": {
+        "title": "Review Checklist",
+        "subtitle": "Checks required before a decision.",
+        "short": "Checklist",
+        "contact": "Contact details verified",
+        "tax": "Tax document reviewed",
+        "location": "Store location verified",
+        "catalog": "First catalogue ready"
+      },
+      "notes": {
+        "label": "Internal note",
+        "placeholder": "Only admins see this",
+        "add": "Add note",
+        "formerAdmin": "Former admin"
+      },
+      "account": {
+        "title": "Vendor Detail and Account Health",
+        "subtitle": "Review plan, quotas, locations, performance and violations together.",
+        "application": "Application and documents",
+        "openProfile": "Open profile",
+        "status": {
+          "PENDING": "Pending vendor",
+          "APPROVED": "Approved vendor",
+          "REJECTED": "Rejected vendor",
+          "SUSPENDED": "Suspended vendor"
+        },
+        "plan": "{{name}} plan",
+        "lastActivity": "Last activity {{ago}}",
+        "reason": "Decision reason",
+        "general": "General",
+        "activeProducts_one": "{{count}} active product",
+        "activeProducts_other": "{{count}} active products",
+        "averageReply": "Average reply",
+        "rating": "Average rating",
+        "openInquiries_one": "Open inquiries · {{count}}",
+        "openInquiries_other": "Open inquiries · {{count}}",
+        "locations": "Locations",
+        "noLocations": "No locations saved.",
+        "quotas": "Quotas",
+        "quotaOff": "Not in plan",
+        "aiNote": "AI usage is read from real records; it is 0 while the AI assistant is not live.",
+        "violations": "Violations",
+        "violationWindow": "Last {{days}} days",
+        "activity": "Recent activity",
+        "noActivity": "No activity yet."
+      },
+      "health": {
+        "label": "Account health: {{value}}",
+        "GOOD": "Good",
+        "ATTENTION": "Attention",
+        "RISK": "At risk",
+        "reasons": {
+          "SUSPENDED": "Account suspended",
+          "MANY_VIOLATIONS": "3+ violations in 90 days",
+          "VIOLATIONS": "Violations in the last 90 days",
+          "OPEN_APPEAL": "Open appeal",
+          "DOCUMENTS_REQUESTED": "Documents pending",
+          "SLOW_REPLIES": "Average reply over 48 hours",
+          "LOW_RATING": "Average rating below 3.5"
+        }
+      },
+      "quota": {
+        "products": "Products",
+        "ai": "AI",
+        "models": "3D model requests",
+        "visualSearch": "Visual search"
+      },
+      "violation": {
+        "rejectedAssets_one": "Rejected 3D model · {{count}}",
+        "rejectedAssets_other": "Rejected 3D models · {{count}}",
+        "rejectedReplies_one": "Rejected review reply · {{count}}",
+        "rejectedReplies_other": "Rejected review replies · {{count}}",
+        "decidedAppeals_one": "Decided appeal · {{count}}",
+        "decidedAppeals_other": "Decided appeals · {{count}}"
+      },
+      "activity": {
+        "product_created": "{{label}} added",
+        "product_updated": "{{label}} updated",
+        "asset_uploaded": "{{label}} 3D uploaded",
+        "document_uploaded": "{{label}} document uploaded",
+        "appeal_submitted": "Decision appealed",
+        "location_verified": "{{label}} location verified",
+        "vendor_approve": "Application approved",
+        "vendor_reject": "Application rejected",
+        "vendor_suspend": "Account suspended",
+        "vendor_reinstate": "Suspension lifted",
+        "vendor_reopen": "Application reopened",
+        "vendor_checklist": "Review checklist updated",
+        "vendor_request_documents": "Documents requested"
+      },
+      "documents": {
+        "title": "Application Documents and Location",
+        "subtitle": "Document viewer, map check and decision panel.",
+        "next": "Next application",
+        "queueEmpty": "No other application is waiting.",
+        "viewer": "Document viewer",
+        "none": "No documents uploaded yet",
+        "noneHint": "Vendors upload documents in their portal; you can remind them with “Request documents”.",
+        "maskOn": "Masking on",
+        "maskOff": "Masking off",
+        "pick": "Pick a document to review.",
+        "openTab": "Open in new tab",
+        "logged": "Each document opens through a 5-minute link and is recorded in the activity log."
+      },
+      "documentKind": {
+        "TAX_CERTIFICATE": "Tax certificate",
+        "SIGNATURE_CIRCULAR": "Signature circular",
+        "AUTHORIZED_ID": "Authorised person ID",
+        "OTHER": "Other"
+      },
+      "location": {
+        "title": "Location check",
+        "deviation": "pin–address distance {{m}} m",
+        "verified": "Verified",
+        "unverified": "Not verified",
+        "openMap": "Open in map"
+      },
+      "decision": {
+        "title": "Decision",
+        "decided": "This application is decided: {{status}} ({{date}}).",
+        "notePlaceholder": "Explanation for the vendor…",
+        "lastRequest": "Last document request {{date}}: {{note}}",
+        "requested": "The request was sent to the vendor.",
+        "request": "Request documents",
+        "reject": "Reject application",
+        "requestTitle": "Request documents from {{name}}",
+        "requestBody": "The vendor sees the note by e-mail and in the portal; the application stays pending."
       }
     }
   },

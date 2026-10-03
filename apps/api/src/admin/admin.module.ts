@@ -4,6 +4,8 @@ import { AdminAuditLogController } from './admin-audit-log.controller';
 import { AdminCampaignsController } from './admin-campaigns.controller';
 import { AdminModelRequestsController } from './admin-model-requests.controller';
 import { AdminVendorAppealsController } from './admin-vendor-appeals.controller';
+import { AdminVendorInsightsService } from './admin-vendor-insights.service';
+import { AdminVendorReviewController } from './admin-vendor-review.controller';
 import { AdminVendorsController } from './admin-vendors.controller';
 
 @Module({
@@ -14,6 +16,8 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminCampaignsController,
     AdminVendorAppealsController,
     AdminAuditLogController,
+    AdminVendorReviewController,
   ],
+  providers: [AdminVendorInsightsService],
 })
 export class AdminModule {}

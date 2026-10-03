@@ -1,92 +1,126 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, isApiError } from '../../api/client';
-import { useAdminList, VENDOR_REASONS } from '../../admin/api';
+import { Link, useSearchParams } from 'react-router';
+import { apiDownload } from '../../api/client';
+import { type ListParams, useAdminList } from '../../admin/api';
 import { AdminPage } from '../../admin/components/AdminPage';
 import { AdminTable, type Column } from '../../admin/components/AdminTable';
-import { DecisionModal, type Decision } from '../../admin/components/DecisionModal';
 import { EmptyState } from '../../admin/components/StateViews';
 import { type ChipTone, StatusChip } from '../../admin/components/StatusChip';
-import { adminButton, adminControl } from '../../admin/styles';
+import { VendorDecisionModal } from '../../admin/components/VendorDecision';
+import { formatDate } from '../../admin/format';
+import { adminButton, adminControl, adminLinkButton } from '../../admin/styles';
+import {
+  type AdminVendorRow,
+  useVendorCounts,
+  VENDOR_ACTIONS,
+  type VendorAction,
+  type VendorStatus,
+} from '../../admin/vendors.api';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 
-type Status = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
-type Action = 'approve' | 'reject' | 'suspend' | 'reinstate' | 'reopen';
+type View = 'pending' | 'approved' | 'decided';
+type DecidedKind = 'all' | 'REJECTED' | 'SUSPENDED';
 
-interface AdminVendor {
-  id: string;
-  companyName: string;
-  status: Status;
-  decisionReason: string | null;
-  decidedAt: string | null;
-  createdAt: string;
-  user: { email: string; name: string; emailVerified: boolean };
-}
+const ACTIVE_DAYS = 30;
+const DECIDED_WINDOW_DAYS = 90;
 
-const STATUSES: Status[] = ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'];
+/** Midnight N days ago, so the query key stays the same for the whole day. */
+const daysAgo = (days: number) => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - days);
+  return d.toISOString();
+};
 
-const STATUS_TONE: Record<Status, ChipTone> = {
+const isActive = (row: AdminVendorRow) => Date.now() - new Date(row.lastActivityAt).getTime() < ACTIVE_DAYS * 86_400_000;
+
+const STATUS_TONE: Record<VendorStatus, ChipTone> = {
   PENDING: 'warning',
   APPROVED: 'success',
   REJECTED: 'danger',
   SUSPENDED: 'neutral',
 };
 
-/** Which decisions each status offers; the server enforces the same table (409 VENDOR_TRANSITION otherwise). */
-const ACTIONS: Record<Status, Action[]> = {
-  PENDING: ['reject', 'approve'],
-  APPROVED: ['suspend'],
-  REJECTED: ['reopen'],
-  SUSPENDED: ['reinstate'],
+const STAT_TONE: Record<VendorStatus, string> = {
+  PENDING: 'text-[#b86e14]',
+  APPROVED: 'text-[#1a8552]',
+  REJECTED: 'text-danger-600',
+  SUSPENDED: 'text-ink-700',
 };
 
-const formatDate = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString('tr-TR', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+const filterChip = (active: boolean) =>
+  cn(
+    'whitespace-nowrap rounded-full px-3 py-[7px] text-xs font-semibold transition-colors',
+    active ? 'bg-[#fcf0cc] text-[#b86e14]' : 'bg-white text-ink-700 hover:bg-ink-100',
+  );
 
 /**
- * A01/A03/A04 [FR-ADM-01] — vendor applications and accounts by status, searched and paged on the server.
- * Every decision goes through the decision modal (reason + note) and lands in the audit log.
- * Faz 2 adds the status counters, the detail page (A02/A25/A27) and the CSV export.
+ * A01 Vendor Başvuruları · A03 Onaylı Vendorlar · A04 Reddedilen ve Askıya Alınanlar [FR-ADM-01].
+ * One screen with three views chosen by the summary cards; filters, search, counts and paging run on the server.
  */
 export function AdminVendorsPage() {
   const { t } = useTranslation();
-  const qc = useQueryClient();
-  const [status, setStatus] = useState<Status>('PENDING');
+  const [params, setParams] = useSearchParams();
+  const view = (['pending', 'approved', 'decided'] as const).find((v) => v === params.get('view')) ?? 'pending';
+  const decidedKind = (params.get('kind') as DecidedKind | null) ?? 'all';
   const [search, setSearch] = useState('');
-  const [target, setTarget] = useState<{ vendor: AdminVendor; action: Action } | null>(null);
+  const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
+  const [activity, setActivity] = useState<'' | 'active' | 'idle'>('');
+  const [recentOnly, setRecentOnly] = useState(true);
+  const [target, setTarget] = useState<{ vendor: AdminVendorRow; action: VendorAction } | null>(null);
+  const counts = useVendorCounts();
   const q = search.trim().length >= 2 ? search.trim() : undefined;
 
-  const list = useAdminList<AdminVendor>(['vendors'], '/admin/vendors', { status, q });
+  const listParams: ListParams = useMemo(() => {
+    if (view === 'pending') return { status: 'PENDING', q, sort };
+    if (view === 'approved') return { status: 'APPROVED', q, activity: activity || undefined };
+    return {
+      status: decidedKind === 'all' ? 'REJECTED,SUSPENDED' : decidedKind,
+      q,
+      sort: 'decided',
+      decidedSince: recentOnly ? daysAgo(DECIDED_WINDOW_DAYS) : undefined,
+    };
+  }, [view, q, sort, activity, decidedKind, recentOnly]);
 
-  const decide = useMutation({
-    mutationFn: ({ id, action, decision }: { id: string; action: Action; decision: Decision }) =>
-      api(`/admin/vendors/${id}/${action}`, {
-        method: 'POST',
-        body: { reason: decision.note || undefined, reasonCode: decision.reasonCode },
-      }),
-    onSuccess: () => {
-      setTarget(null);
-      void qc.invalidateQueries({ queryKey: ['admin', 'vendors'] });
-    },
-    // 409: another admin decided first; refresh so the row shows its current status.
-    onError: (error) => {
-      if (isApiError(error) && error.statusCode === 409) void qc.invalidateQueries({ queryKey: ['admin', 'vendors'] });
-    },
-  });
+  const list = useAdminList<AdminVendorRow>(['vendors', view], '/admin/vendors', listParams);
 
-  const open = (vendor: AdminVendor, action: Action) => {
-    decide.reset();
-    setTarget({ vendor, action });
+  const go = (next: View, kind?: DecidedKind) => {
+    setParams(next === 'pending' ? {} : { view: next, ...(kind && kind !== 'all' ? { kind } : {}) }, { replace: true });
   };
 
-  const columns: Column<AdminVendor>[] = [
+  const exportCsv = () => {
+    const qs = new URLSearchParams();
+    for (const [key, value] of Object.entries(listParams)) if (value && key !== 'sort') qs.set(key, value);
+    void apiDownload(`/admin/vendors/export.csv?${qs.toString()}`, 'keyif-vendorlar.csv');
+  };
+
+  const actionButton = (v: AdminVendorRow, action: VendorAction) => {
+    const primary = action === 'approve' || action === 'reinstate';
+    return (
+      <Button
+        key={action}
+        variant={primary ? 'primary' : 'secondary'}
+        className={primary ? adminButton.primary : adminButton.secondary}
+        onClick={() => setTarget({ vendor: v, action })}
+      >
+        {t(`admin.vendors.actions.${action}`)}
+      </Button>
+    );
+  };
+
+  const openLabel = view === 'pending' ? 'review' : view === 'approved' ? 'view' : 'details';
+  const columns: Column<AdminVendorRow>[] = [
     {
       key: 'store',
       header: t('admin.vendors.columns.store'),
       className: 'w-[250px]',
-      render: (v) => <span className="font-semibold text-ink-950">{v.companyName}</span>,
+      render: (v) => (
+        <Link to={`/admin/vendors/${v.id}`} className="font-semibold text-ink-950 hover:underline">
+          {v.companyName}
+        </Link>
+      ),
     },
     {
       key: 'contact',
@@ -96,40 +130,79 @@ export function AdminVendorsPage() {
     },
     {
       key: 'date',
-      header: t(status === 'PENDING' ? 'admin.vendors.columns.applied' : 'admin.vendors.columns.decided'),
+      header: t(`admin.vendors.columns.${view === 'pending' ? 'applied' : view === 'approved' ? 'approved' : 'decided'}`),
       className: 'w-[170px]',
-      render: (v) => formatDate(status === 'PENDING' ? v.createdAt : v.decidedAt),
+      render: (v) => formatDate(view === 'pending' ? v.createdAt : v.decidedAt),
     },
     {
       key: 'status',
       header: t('admin.vendors.columns.status'),
       className: 'w-[180px]',
-      render: (v) => <StatusChip tone={STATUS_TONE[v.status]}>{t(`admin.vendors.status.${v.status}`)}</StatusChip>,
+      render: (v) =>
+        view === 'approved' ? (
+          <StatusChip tone={isActive(v) ? 'success' : 'neutral'} className="cursor-help">
+            <span title={t('admin.vendors.lastActivity', { date: formatDate(v.lastActivityAt) })}>
+              {t(isActive(v) ? 'admin.vendors.activity.active' : 'admin.vendors.activity.idle')}
+            </span>
+          </StatusChip>
+        ) : v.status === 'PENDING' && v.documentsRequestedAt ? (
+          <StatusChip tone="info">{t('admin.vendors.status.documentsRequested')}</StatusChip>
+        ) : (
+          <StatusChip tone={STATUS_TONE[v.status]}>{t(`admin.vendors.status.${v.status}`)}</StatusChip>
+        ),
     },
     {
       key: 'actions',
       header: t('admin.vendors.columns.actions'),
       render: (v) => (
         <div className="flex flex-wrap gap-2">
-          {ACTIONS[v.status].map((action) => (
-            <Button
-              key={action}
-              variant={action === 'approve' || action === 'reinstate' ? 'primary' : 'secondary'}
-              className={action === 'approve' || action === 'reinstate' ? adminButton.primary : adminButton.secondary}
-              onClick={() => open(v, action)}
-            >
-              {t(`admin.vendors.actions.${action}`)}
-            </Button>
-          ))}
+          <Link to={`/admin/vendors/${v.id}`} className={adminLinkButton}>
+            {t(`admin.vendors.actions.${openLabel}`)}
+          </Link>
+          {VENDOR_ACTIONS[v.status].filter((a) => a !== 'reject').map((a) => actionButton(v, a))}
         </div>
       ),
     },
   ];
 
-  const positive = target?.action === 'approve' || target?.action === 'reinstate';
+  const statuses: VendorStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'];
+  const statView = (s: VendorStatus): [View, DecidedKind] =>
+    s === 'PENDING' ? ['pending', 'all'] : s === 'APPROVED' ? ['approved', 'all'] : ['decided', s];
 
   return (
-    <AdminPage title={t('admin.vendors.title')} description={t('admin.vendors.subtitle')}>
+    <AdminPage
+      title={t(`admin.vendors.views.${view}.title`)}
+      description={t(`admin.vendors.views.${view}.subtitle`)}
+      actions={
+        <Button variant="secondary" className={adminButton.secondary} onClick={exportCsv}>
+          {t('admin.vendors.export')}
+        </Button>
+      }
+    >
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" role="group" aria-label={t('admin.vendors.summary')}>
+        {statuses.map((s) => {
+          const [targetView, kind] = statView(s);
+          const selected = view === targetView && (view !== 'decided' || decidedKind === kind || decidedKind === 'all');
+          return (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => go(targetView, kind)}
+              className={cn(
+                'flex flex-col items-start gap-2 rounded-xl border bg-white p-[18px] text-left transition-colors hover:border-ink-300',
+                selected ? 'border-copper-500' : 'border-ink-200',
+              )}
+            >
+              <span className="text-xs font-semibold text-ink-500">{t(`admin.vendors.filters.${s}`)}</span>
+              <span className={cn('text-[28px] font-bold leading-none', STAT_TONE[s])}>
+                {counts.data ? counts.data[s] : '–'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="flex flex-wrap items-end gap-3 rounded-xl bg-white p-2.5">
         <div className="w-full max-w-[520px] space-y-[7px]">
           <label htmlFor="admin-vendor-search" className="block text-xs font-semibold text-ink-700">
@@ -144,33 +217,45 @@ export function AdminVendorsPage() {
             className={adminControl}
           />
         </div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label={t('admin.vendors.statusFilter')}>
-          {STATUSES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={s === status}
-              onClick={() => setStatus(s)}
-              className={cn(
-                'rounded-full px-3 py-[7px] text-xs font-semibold transition-colors',
-                s === status ? 'bg-[#fcf0cc] text-[#b86e14]' : 'bg-white text-ink-700 hover:bg-ink-100',
-              )}
-            >
-              {t(`admin.vendors.filters.${s}`)}
-            </button>
-          ))}
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('admin.vendors.filtersLabel')}>
+          {view === 'pending' &&
+            (['newest', 'oldest'] as const).map((s) => (
+              <button key={s} type="button" aria-pressed={sort === s} onClick={() => setSort(s)} className={filterChip(sort === s)}>
+                {t(`admin.vendors.sort.${s}`)}
+              </button>
+            ))}
+          {view === 'approved' &&
+            (['', 'active', 'idle'] as const).map((a) => (
+              <button key={a || 'all'} type="button" aria-pressed={activity === a} onClick={() => setActivity(a)} className={filterChip(activity === a)}>
+                {t(`admin.vendors.activityFilter.${a || 'all'}`)}
+              </button>
+            ))}
+          {view === 'decided' && (
+            <>
+              {(['all', 'REJECTED', 'SUSPENDED'] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={decidedKind === k} onClick={() => go('decided', k)} className={filterChip(decidedKind === k)}>
+                  {k === 'all'
+                    ? t('admin.vendors.decidedFilter.all')
+                    : t(`admin.vendors.decidedFilter.${k}`, { count: counts.data?.[k] ?? 0 })}
+                </button>
+              ))}
+              <button type="button" aria-pressed={recentOnly} onClick={() => setRecentOnly((r) => !r)} className={filterChip(recentOnly)}>
+                {t('admin.vendors.lastDays', { days: DECIDED_WINDOW_DAYS })}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       <AdminTable
-        title={t(`admin.vendors.listTitle.${status}`)}
+        title={t(`admin.vendors.views.${view}.listTitle`)}
         list={list}
         columns={columns}
         rowKey={(v) => v.id}
         empty={
           <EmptyState
             title={t('admin.vendors.empty')}
-            hint={q ? t('admin.vendors.emptyHint') : undefined}
+            hint={q || activity || view === 'decided' ? t('admin.vendors.emptyHint') : undefined}
             action={
               q ? (
                 <Button variant="secondary" className={adminButton.secondary} onClick={() => setSearch('')}>
@@ -183,26 +268,7 @@ export function AdminVendorsPage() {
       />
 
       {target && (
-        <DecisionModal
-          title={t(`admin.vendors.modal.${target.action}.title`, { name: target.vendor.companyName })}
-          description={t(`admin.vendors.modal.${target.action}.body`)}
-          warning={
-            target.action === 'suspend'
-              ? t('admin.vendors.modal.suspend.warning', { name: target.vendor.companyName })
-              : undefined
-          }
-          confirmLabel={t(`admin.vendors.actions.${target.action}`)}
-          tone={positive ? 'primary' : 'danger'}
-          optional={target.action === 'approve'}
-          noteLabel={t('admin.vendors.modal.noteLabel')}
-          reasons={VENDOR_REASONS}
-          pending={decide.isPending}
-          error={decide.error}
-          onClose={() => setTarget(null)}
-          onConfirm={(decision) =>
-            decide.mutate({ id: target.vendor.id, action: target.action, decision })
-          }
-        />
+        <VendorDecisionModal vendor={target.vendor} action={target.action} onClose={() => setTarget(null)} />
       )}
     </AdminPage>
   );

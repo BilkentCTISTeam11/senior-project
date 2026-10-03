@@ -212,6 +212,11 @@ model VendorProfile {
   decisionReason String?      @map("decision_reason")
   decidedAt      DateTime?    @map("decided_at")
   decidedById    String?      @map("decided_by_id")
+  /// A02 admin review checklist: { contact | tax | location | catalog: { checked, byId, at } }.
+  reviewChecklist Json?       @map("review_checklist")
+  /// A27 "Belge iste": set when the team asks a PENDING applicant for documents (shown on V02).
+  documentsRequestedAt DateTime? @map("documents_requested_at")
+  documentsRequestNote String?   @map("documents_request_note")
   planId         String       @map("plan_id")
   averageRating  Decimal      @default(0) @map("average_rating") @db.Decimal(3, 2)
   ratingCount    Int          @default(0) @map("rating_count")
@@ -232,6 +237,7 @@ model VendorProfile {
   campaigns    Campaign[]
   appeals      VendorAppeal[]
   aiUsage      VendorAiUsage[]
+  documents    VendorDocument[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -904,6 +910,45 @@ model TenantAccessLog {
 
   @@index([actorUserId, createdAt])
   @@map("tenant_access_logs")
+}
+
+enum VendorDocumentKind {
+  TAX_CERTIFICATE
+  SIGNATURE_CIRCULAR
+  AUTHORIZED_ID
+  OTHER
+}
+
+/// V02 / A27: verification documents an applicant uploads while PENDING. Private objects: lists never carry a URL,
+/// a 5-minute presigned link is issued per request (and logged when an admin opens one).
+model VendorDocument {
+  id           String             @id @default(uuid(7))
+  vendorId     String             @map("vendor_id")
+  kind         VendorDocumentKind
+  key          String             @unique
+  name         String
+  size         Int
+  contentType  String             @map("content_type")
+  uploadedById String             @map("uploaded_by_id")
+  createdAt    DateTime           @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@map("vendor_documents")
+}
+
+/// A02 "İç not": admin-only notes on a record (vendor today; products and reports later). Never shown to the vendor.
+model AdminNote {
+  id         String   @id @default(uuid(7))
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  authorId   String   @map("author_id")
+  body       String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([targetType, targetId, createdAt])
+  @@map("admin_notes")
 }
 
 /// FR-ADM-07 (A08): who did what, to which record, when and why. Append-only: a trigger rejects UPDATE and

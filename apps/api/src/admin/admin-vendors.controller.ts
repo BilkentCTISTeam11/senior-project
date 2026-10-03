@@ -1,16 +1,20 @@
-import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsEnum, IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProduces, ApiProperty, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import { IsDateString, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
+import { type Response } from 'express';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
 import { claimLost } from '../common/claim';
+import { CSV_BOM, csvLine } from '../common/csv-write';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { type Prisma, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
 
 class DecisionDto {
   @ApiPropertyOptional({ maxLength: 500, description: 'Shown to the applicant.' })
@@ -37,11 +41,15 @@ class RejectDto {
   reasonCode?: ReasonCode;
 }
 
-class ListVendorsQuery extends PageQueryDto {
-  @ApiPropertyOptional({ enum: VendorStatus })
+const csvList = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.split(',').map((v) => v.trim()).filter(Boolean) : value;
+
+class VendorFilterQuery {
+  @ApiPropertyOptional({ enum: VendorStatus, isArray: true, description: 'One status or a comma-separated list' })
   @IsOptional()
-  @IsEnum(VendorStatus)
-  status?: VendorStatus;
+  @Transform(csvList)
+  @IsEnum(VendorStatus, { each: true })
+  status?: VendorStatus[];
 
   @ApiPropertyOptional({ maxLength: 100, description: 'Store name, contact name, e-mail or tax number' })
   @IsOptional()
@@ -49,10 +57,30 @@ class ListVendorsQuery extends PageQueryDto {
   @MaxLength(100)
   q?: string;
 
-  @ApiPropertyOptional({ enum: ['newest', 'oldest'], default: 'newest' })
+  @ApiPropertyOptional({ description: 'Only accounts decided on or after this date (A04 "Son 90 gün")' })
   @IsOptional()
-  @IsIn(['newest', 'oldest'])
-  sort?: 'newest' | 'oldest';
+  @IsDateString()
+  decidedSince?: string;
+
+  @ApiPropertyOptional({ enum: ['active', 'idle'], description: `Activity in the last ${ACTIVE_WINDOW_DAYS} days (A03)` })
+  @IsOptional()
+  @IsIn(['active', 'idle'])
+  activity?: 'active' | 'idle';
+}
+
+/** The filters (shared with the CSV export) plus the page; IntersectionType keeps both sets of validators. */
+class ListVendorsQuery extends IntersectionType(PageQueryDto, VendorFilterQuery) {
+  @ApiPropertyOptional({ enum: ['newest', 'oldest', 'decided'], default: 'newest' })
+  @IsOptional()
+  @IsIn(['newest', 'oldest', 'decided'])
+  sort?: 'newest' | 'oldest' | 'decided';
+}
+
+class NextQuery {
+  @ApiPropertyOptional({ description: 'The application currently open; the next one is the oldest after it' })
+  @IsOptional()
+  @IsUUID()
+  after?: string;
 }
 
 type VendorAction = 'approve' | 'reject' | 'suspend' | 'reinstate' | 'reopen';
@@ -67,7 +95,9 @@ const TRANSITIONS: Record<VendorAction, { from: VendorStatus; to: VendorStatus }
   reopen: { from: VendorStatus.REJECTED, to: VendorStatus.PENDING },
 };
 
-/** FR-ADM-01 — vendor applications and accounts (A01–A05). */
+const CSV_BATCH = 500;
+
+/** FR-ADM-01 — vendor applications and accounts (A01–A05). The record-level review lives in AdminVendorReviewController. */
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN)
@@ -77,60 +107,132 @@ export class AdminVendorsController {
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly audit: AuditService,
+    private readonly insights: AdminVendorInsightsService,
   ) {}
 
   @Get()
   @ApiOperation({ summary: 'Vendor applications/accounts: filter, search and page in SQL' })
   async list(@Query() query: ListVendorsQuery) {
-    const q = query.q?.trim();
-    const where: Prisma.VendorProfileWhereInput = {
-      ...(query.status ? { status: query.status } : {}),
-      ...(q
-        ? {
-            OR: [
-              { companyName: { contains: q, mode: 'insensitive' } },
-              { taxId: { contains: q } },
-              { user: { email: { contains: q, mode: 'insensitive' } } },
-              { user: { name: { contains: q, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
-    };
+    const where = this.where(query);
+    const orderBy: Prisma.VendorProfileOrderByWithRelationInput[] =
+      query.sort === 'decided'
+        ? [{ decidedAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }]
+        : [{ createdAt: query.sort === 'oldest' ? 'asc' : 'desc' }, { id: 'asc' }];
     const [rows, total] = await Promise.all([
       this.prisma.vendorProfile.findMany({
         where,
-        orderBy: [{ createdAt: query.sort === 'oldest' ? 'asc' : 'desc' }, { id: 'asc' }],
+        orderBy,
         ...pageArgs(query),
         include: {
           user: { select: { email: true, name: true, emailVerified: true } },
-          locations: true,
+          locations: { select: { id: true, name: true, city: true, district: true } },
           plan: { select: { code: true, name: true, listingQuota: true } },
-          _count: { select: { products: true } },
+          _count: { select: { products: true, documents: true } },
         },
       }),
       this.prisma.vendorProfile.count({ where }),
     ]);
+    const last = await this.insights.lastActivity(rows);
     return paged(
-      rows.map((v) => ({ ...v, averageRating: Number(v.averageRating) })),
+      rows.map((v) => ({ ...v, averageRating: Number(v.averageRating), lastActivityAt: last.get(v.id) ?? v.updatedAt })),
       total,
       query,
     );
   }
 
+  @Get('counts')
+  @ApiOperation({ summary: 'How many vendors are in each status (A01 summary cards)' })
+  async counts(): Promise<Record<VendorStatus, number>> {
+    const groups = await this.prisma.vendorProfile.groupBy({ by: ['status'], _count: { _all: true } });
+    const out = { PENDING: 0, APPROVED: 0, REJECTED: 0, SUSPENDED: 0 } as Record<VendorStatus, number>;
+    for (const g of groups) out[g.status] = g._count._all;
+    return out;
+  }
+
+  @Get('export.csv')
+  @ApiOperation({ summary: 'Every vendor matching the filters as CSV (A01 "Dışa Aktar"; streamed, never truncated)' })
+  @ApiProduces('text/csv')
+  async export(@Query() query: VendorFilterQuery, @Res() res: Response): Promise<void> {
+    const where = this.where(query);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="keyif-vendorlar-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.write(CSV_BOM + csvLine(['company', 'status', 'contact_name', 'contact_email', 'tax_id', 'city', 'plan', 'products', 'applied_at', 'decided_at', 'decision_reason']));
+    let cursor: string | undefined;
+    for (;;) {
+      const rows = await this.prisma.vendorProfile.findMany({
+        where,
+        orderBy: { id: 'asc' },
+        take: CSV_BATCH,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        include: {
+          user: { select: { email: true, name: true } },
+          locations: { select: { city: true }, take: 1, orderBy: { createdAt: 'asc' } },
+          plan: { select: { name: true } },
+          _count: { select: { products: true } },
+        },
+      });
+      for (const v of rows) {
+        res.write(
+          csvLine([v.companyName, v.status, v.user.name, v.user.email, v.taxId, v.locations[0]?.city, v.plan.name, v._count.products, v.createdAt.toISOString(), v.decidedAt?.toISOString(), v.decisionReason]),
+        );
+      }
+      if (rows.length < CSV_BATCH) break;
+      cursor = rows[rows.length - 1]!.id;
+    }
+    res.end();
+  }
+
+  @Get('next')
+  @ApiOperation({ summary: 'The next pending application to review, oldest first (A27 "Sonraki başvuru")' })
+  async next(@Query() query: NextQuery): Promise<{ id: string | null }> {
+    const current = query.after
+      ? await this.prisma.vendorProfile.findUnique({ where: { id: query.after }, select: { id: true, createdAt: true } })
+      : null;
+    const next = await this.prisma.vendorProfile.findFirst({
+      where: {
+        status: VendorStatus.PENDING,
+        ...(current
+          ? { OR: [{ createdAt: { gt: current.createdAt } }, { createdAt: current.createdAt, id: { gt: current.id } }] }
+          : {}),
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    return { id: next?.id ?? null };
+  }
+
   @Get(':id')
-  @ApiOperation({ summary: 'Vendor application detail' })
+  @ApiOperation({ summary: 'Application detail (A02/A27): declared details, locations, documents, checklist, notes' })
   async detail(@Param('id', ParseUUIDPipe) id: string) {
     const vendor = await this.prisma.vendorProfile.findUnique({
       where: { id },
       include: {
         user: { select: { email: true, name: true, emailVerified: true, createdAt: true } },
-        locations: true,
+        locations: { orderBy: { createdAt: 'asc' } },
         plan: true,
         decidedBy: { select: { id: true, name: true } },
+        // Metadata only: a document is opened through a short-lived link (and the opening is logged).
+        documents: { orderBy: { createdAt: 'asc' }, select: { id: true, kind: true, name: true, size: true, contentType: true, createdAt: true } },
+        appeals: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, submittedAt: true } },
+        _count: { select: { products: true } },
       },
     });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
-    return { ...vendor, averageRating: Number(vendor.averageRating), plan: { ...vendor.plan, price: Number(vendor.plan.price) } };
+    const notes = await this.prisma.adminNote.findMany({
+      where: { targetType: 'vendor', targetId: id },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    const authors = await this.prisma.user.findMany({ where: { id: { in: [...new Set(notes.map((n) => n.authorId))] } }, select: { id: true, name: true } });
+    const authorName = new Map(authors.map((a) => [a.id, a.name]));
+    const { appeals, ...rest } = vendor;
+    return {
+      ...rest,
+      averageRating: Number(vendor.averageRating),
+      plan: { ...vendor.plan, price: Number(vendor.plan.price) },
+      latestAppeal: appeals[0] ?? null,
+      notes: notes.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt, author: { id: n.authorId, name: authorName.get(n.authorId) ?? null } })),
+    };
   }
 
   @Post(':id/approve')
@@ -161,6 +263,27 @@ export class AdminVendorsController {
   @ApiOperation({ summary: 'Send a rejected application back to review (REJECTED → PENDING) with a reason' })
   reopen(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectDto, @CurrentUser() admin: AuthUser) {
     return this.decide(id, 'reopen', admin, dto.reason, dto.reasonCode);
+  }
+
+  private where(query: VendorFilterQuery): Prisma.VendorProfileWhereInput {
+    const q = query.q?.trim();
+    const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86_400_000);
+    const and: Prisma.VendorProfileWhereInput[] = [];
+    if (query.status?.length) and.push({ status: { in: query.status } });
+    if (query.decidedSince) and.push({ decidedAt: { gte: new Date(query.decidedSince) } });
+    if (query.activity === 'active') and.push(this.insights.activeWhere(since));
+    if (query.activity === 'idle') and.push({ NOT: this.insights.activeWhere(since) });
+    if (q) {
+      and.push({
+        OR: [
+          { companyName: { contains: q, mode: 'insensitive' } },
+          { taxId: { contains: q } },
+          { user: { email: { contains: q, mode: 'insensitive' } } },
+          { user: { name: { contains: q, mode: 'insensitive' } } },
+        ],
+      });
+    }
+    return and.length ? { AND: and } : {};
   }
 
   private async decide(id: string, action: VendorAction, admin: AuthUser, reason?: string, reasonCode?: ReasonCode) {

@@ -142,4 +142,35 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
   return data as T;
 }
 
+/**
+ * Authenticated file download (admin CSV exports): the request needs the bearer header, so a plain link cannot
+ * be used. The browser saves the response under the server's file name.
+ */
+export async function apiDownload(path: string, fallbackName: string): Promise<void> {
+  const run = (): Promise<Response> => {
+    const token = useAuthStore.getState().accessToken;
+    return fetch(`${API_BASE}${path}`, {
+      credentials: 'include',
+      headers: token ? { authorization: `Bearer ${token}` } : undefined,
+    });
+  };
+  let res = await run();
+  if (res.status === 401 && (await tryRefresh())) res = await run();
+  if (!res.ok) {
+    const b = ((await res.json().catch(() => ({}))) ?? {}) as Partial<ApiErrorBody>;
+    throw new ApiError({
+      statusCode: b.statusCode ?? res.status,
+      code: b.code ?? 'ERROR',
+      message: b.message ?? res.statusText,
+    });
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;

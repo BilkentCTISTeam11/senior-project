@@ -25,6 +25,7 @@ export function DecisionModal({
   reasons,
   optional = false,
   noteLabel,
+  initial,
   pending,
   error,
   onConfirm,
@@ -38,6 +39,8 @@ export function DecisionModal({
   reasons: readonly ReasonCode[];
   optional?: boolean;
   noteLabel?: string;
+  /** Prefill (A27: the inline decision panel hands its draft to the confirmation). */
+  initial?: Partial<Decision>;
   pending?: boolean;
   error?: unknown;
   onConfirm: (decision: Decision) => void;
@@ -45,8 +48,8 @@ export function DecisionModal({
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const [reasonCode, setReasonCode] = useState<ReasonCode | ''>('');
-  const [note, setNote] = useState('');
+  const [reasonCode, setReasonCode] = useState<ReasonCode | ''>(initial?.reasonCode ?? '');
+  const [note, setNote] = useState(initial?.note ?? '');
   const [touched, setTouched] = useState(false);
   const firstField = useRef<HTMLSelectElement>(null);
 

@@ -446,28 +446,20 @@
       "OTHER": "Diğer"
     },
     "vendors": {
-      "title": "Vendor Başvuruları",
-      "subtitle": "Yeni mağaza başvurularını inceleyin ve karara bağlayın.",
       "searchLabel": "Ara",
       "searchPlaceholder": "Mağaza, yetkili, e-posta veya vergi no ara...",
-      "statusFilter": "Durum filtresi",
       "filters": {
         "PENDING": "Bekleyen",
         "APPROVED": "Onaylı",
         "REJECTED": "Reddedilen",
         "SUSPENDED": "Askıda"
       },
-      "listTitle": {
-        "PENDING": "Bekleyen Başvurular",
-        "APPROVED": "Aktif Vendorlar",
-        "REJECTED": "Reddedilen Başvurular",
-        "SUSPENDED": "Askıya Alınan Vendorlar"
-      },
       "status": {
         "PENDING": "İncelenecek",
         "APPROVED": "Aktif",
         "REJECTED": "Reddedildi",
-        "SUSPENDED": "Askıya alındı"
+        "SUSPENDED": "Askıya alındı",
+        "documentsRequested": "Belge istendi"
       },
       "columns": {
         "store": "Mağaza",
@@ -475,14 +467,18 @@
         "applied": "Başvuru",
         "decided": "Son işlem",
         "status": "Durum",
-        "actions": "İşlemler"
+        "actions": "İşlemler",
+        "approved": "Onay tarihi"
       },
       "actions": {
         "approve": "Onayla",
         "reject": "Reddet",
         "suspend": "Askıya al",
         "reinstate": "Askıyı kaldır",
-        "reopen": "Yeniden aç"
+        "reopen": "Yeniden aç",
+        "review": "İncele",
+        "view": "Görüntüle",
+        "details": "Detay"
       },
       "empty": "Bu filtrede vendor bulunamadı",
       "emptyHint": "Filtreleri temizleyin veya farklı bir arama yapın.",
@@ -510,6 +506,201 @@
           "title": "{{name}} başvurusunu yeniden aç",
           "body": "Başvuru bekleyen kuyruğa döner ve yeniden incelenir."
         }
+      },
+      "views": {
+        "pending": {
+          "title": "Vendor Başvuruları",
+          "subtitle": "Yeni mağaza başvurularını inceleyin ve karara bağlayın.",
+          "listTitle": "Bekleyen Başvurular"
+        },
+        "approved": {
+          "title": "Onaylı Vendorlar",
+          "subtitle": "Aktif mağazaları, ürün sayılarını ve son aktiviteleri izleyin.",
+          "listTitle": "Aktif Vendorlar"
+        },
+        "decided": {
+          "title": "Reddedilen ve Askıya Alınanlar",
+          "subtitle": "Karar geçmişini ve yeniden değerlendirme taleplerini yönetin.",
+          "listTitle": "İşlem Gerektiren Kayıtlar"
+        }
+      },
+      "export": "Dışa Aktar",
+      "summary": "Durum özeti",
+      "filtersLabel": "Filtreler",
+      "sort": {
+        "newest": "En yeni",
+        "oldest": "En eski"
+      },
+      "activityFilter": {
+        "all": "Aktiflik: Tümü",
+        "active": "Aktif",
+        "idle": "Pasif"
+      },
+      "decidedFilter": {
+        "all": "Tümü",
+        "REJECTED": "Reddedilen · {{count}}",
+        "SUSPENDED": "Askıya alınan · {{count}}"
+      },
+      "lastDays": "Son {{days}} gün",
+      "lastActivity": "Son aktivite: {{date}}",
+      "activity": {
+        "active": "Aktif",
+        "idle": "Pasif"
+      }
+    },
+    "vendorReview": {
+      "loadingTitle": "Vendor",
+      "application": {
+        "title": "Vendor Başvurusu · {{name}}",
+        "subtitle": "Başvuru bilgileri, mağaza konumu ve katalog hazırlığı.",
+        "openReview": "Belge ve konum incelemesi",
+        "submitted": "Başvuru {{ago}} tamamlandı.",
+        "documentsRequested": "{{date}} tarihinde belge istendi; vendor’ın yüklemesi bekleniyor.",
+        "noDocuments": "Henüz belge yüklenmedi.",
+        "documentsWaiting_one": "{{count}} belge doğrulama bekliyor.",
+        "documentsWaiting_other": "{{count}} belge doğrulama bekliyor."
+      },
+      "business": {
+        "title": "İşletme Bilgileri",
+        "subtitle": "Başvuruda beyan edilen bilgiler.",
+        "store": "Mağaza adı",
+        "taxId": "Vergi no",
+        "contact": "Yetkili",
+        "city": "Şehir",
+        "email": "E-posta",
+        "verified": "doğrulandı",
+        "website": "Web sitesi",
+        "phone": "Telefon",
+        "plan": "Plan",
+        "note": "Başvuru notu"
+      },
+      "checklist": {
+        "title": "İnceleme Kontrolü",
+        "subtitle": "Karar öncesi zorunlu kontroller.",
+        "short": "Kontrol listesi",
+        "contact": "İletişim bilgileri doğrulandı",
+        "tax": "Vergi belgesi incelendi",
+        "location": "Mağaza konumu doğrulandı",
+        "catalog": "İlk katalog hazır"
+      },
+      "notes": {
+        "label": "İç not",
+        "placeholder": "Yalnızca adminler görür",
+        "add": "Not ekle",
+        "formerAdmin": "Eski admin"
+      },
+      "account": {
+        "title": "Vendor Detayı ve Hesap Sağlığı",
+        "subtitle": "Plan, kota, konum, performans ve ihlal geçmişini birlikte inceleyin.",
+        "application": "Başvuru ve belgeler",
+        "openProfile": "Profili aç",
+        "status": {
+          "PENDING": "Onay bekleyen vendor",
+          "APPROVED": "Onaylı vendor",
+          "REJECTED": "Reddedilen vendor",
+          "SUSPENDED": "Askıdaki vendor"
+        },
+        "plan": "{{name}} plan",
+        "lastActivity": "Son aktivite {{ago}}",
+        "reason": "Karar gerekçesi",
+        "general": "Genel bilgiler",
+        "activeProducts_one": "{{count}} aktif ürün",
+        "activeProducts_other": "{{count}} aktif ürün",
+        "averageReply": "Ortalama yanıt",
+        "rating": "Ortalama puan",
+        "openInquiries_one": "Açık inquiry · {{count}}",
+        "openInquiries_other": "Açık inquiry · {{count}}",
+        "locations": "Konumlar",
+        "noLocations": "Kayıtlı konum yok.",
+        "quotas": "Kotalar",
+        "quotaOff": "Planda yok",
+        "aiNote": "AI kullanımı gerçek kayıtlardan okunur; AI asistanı henüz devrede olmadığı için şimdilik 0.",
+        "violations": "İhlal özeti",
+        "violationWindow": "Son {{days}} gün",
+        "activity": "Son aktiviteler",
+        "noActivity": "Henüz aktivite yok."
+      },
+      "health": {
+        "label": "Hesap sağlığı: {{value}}",
+        "GOOD": "İyi",
+        "ATTENTION": "Dikkat",
+        "RISK": "Riskli",
+        "reasons": {
+          "SUSPENDED": "Hesap askıda",
+          "MANY_VIOLATIONS": "Son 90 günde 3+ ihlal",
+          "VIOLATIONS": "Son 90 günde ihlal var",
+          "OPEN_APPEAL": "Açık itiraz var",
+          "DOCUMENTS_REQUESTED": "Belge bekleniyor",
+          "SLOW_REPLIES": "Ortalama yanıt 48 saati aşıyor",
+          "LOW_RATING": "Ortalama puan 3,5’in altında"
+        }
+      },
+      "quota": {
+        "products": "Ürün",
+        "ai": "AI",
+        "models": "3D model talebi",
+        "visualSearch": "Görsel arama"
+      },
+      "violation": {
+        "rejectedAssets_one": "Reddedilen 3D model · {{count}}",
+        "rejectedAssets_other": "Reddedilen 3D model · {{count}}",
+        "rejectedReplies_one": "Reddedilen yorum cevabı · {{count}}",
+        "rejectedReplies_other": "Reddedilen yorum cevabı · {{count}}",
+        "decidedAppeals_one": "Sonuçlanmış itiraz · {{count}}",
+        "decidedAppeals_other": "Sonuçlanmış itiraz · {{count}}"
+      },
+      "activity": {
+        "product_created": "{{label}} eklendi",
+        "product_updated": "{{label}} güncellendi",
+        "asset_uploaded": "{{label}} 3D yüklendi",
+        "document_uploaded": "{{label}} belgesi yüklendi",
+        "appeal_submitted": "Karara itiraz edildi",
+        "location_verified": "{{label}} konumu doğrulandı",
+        "vendor_approve": "Başvuru onaylandı",
+        "vendor_reject": "Başvuru reddedildi",
+        "vendor_suspend": "Hesap askıya alındı",
+        "vendor_reinstate": "Askı kaldırıldı",
+        "vendor_reopen": "Başvuru yeniden açıldı",
+        "vendor_checklist": "İnceleme kontrolü güncellendi",
+        "vendor_request_documents": "Belge istendi"
+      },
+      "documents": {
+        "title": "Başvuru Belge ve Konum İncelemesi",
+        "subtitle": "Belge görüntüleyici, harita doğrulaması ve karar paneli.",
+        "next": "Sonraki başvuru",
+        "queueEmpty": "Sırada bekleyen başka başvuru yok.",
+        "viewer": "Belge görüntüleyici",
+        "none": "Henüz belge yüklenmedi",
+        "noneHint": "Vendor belgeleri satıcı panelinden yükler; “Belge iste” ile hatırlatabilirsiniz.",
+        "maskOn": "Maskeleme açık",
+        "maskOff": "Maskeleme kapalı",
+        "pick": "İncelemek için bir belge seçin.",
+        "openTab": "Yeni sekmede aç",
+        "logged": "Her belge açılışı 5 dakikalık bağlantıyla yapılır ve işlem geçmişine kaydedilir."
+      },
+      "documentKind": {
+        "TAX_CERTIFICATE": "Vergi levhası",
+        "SIGNATURE_CIRCULAR": "İmza sirküsü",
+        "AUTHORIZED_ID": "Yetkili kimliği",
+        "OTHER": "Diğer"
+      },
+      "location": {
+        "title": "Konum doğrulama",
+        "deviation": "pin-adres farkı {{m}} m",
+        "verified": "Doğrulandı",
+        "unverified": "Doğrulanmadı",
+        "openMap": "Haritada aç"
+      },
+      "decision": {
+        "title": "Karar",
+        "decided": "Bu başvuru karara bağlandı: {{status}} ({{date}}).",
+        "notePlaceholder": "Vendor’a gönderilecek açıklama…",
+        "lastRequest": "Son belge talebi {{date}}: {{note}}",
+        "requested": "Belge talebi vendor’a iletildi.",
+        "request": "Belge iste",
+        "reject": "Başvuruyu reddet",
+        "requestTitle": "{{name}} için belge iste",
+        "requestBody": "Vendor açıklamayı e-posta ve satıcı panelinde görür; başvuru beklemede kalır."
       }
     }
   },
