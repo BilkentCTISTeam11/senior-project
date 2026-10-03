@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/assets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A20: one version with its validation figures, the listing size and the version history */
+        get: operations["AdminAssetsController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/assets/{id}/approve": {
         parameters: {
             query?: never;
@@ -157,6 +174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/model-requests/{id}/deliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload the team-made GLB for a request; it is validated and waits in the 3D review (A20) */
+        post: operations["AdminModelRequestsController_deliver_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/model-requests/{id}/status": {
         parameters: {
             query?: never;
@@ -166,8 +200,299 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Move a request forward: SUBMITTED → IN_PROGRESS → DELIVERED, or reject it with a note */
+        /** Start a request (SUBMITTED → IN_PROGRESS) or reject it with a note */
         post: operations["AdminModelRequestsController_update_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Types with their listing and template counts, category rules with mismatches, categories */
+        get: operations["AdminPlacementController_overview_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/placement/rules/{categoryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the expected placement of a category (the default must be one of the allowed anchors) */
+        put: operations["AdminPlacementController_setRule_v1"];
+        post?: never;
+        /** Remove the expected placement of a category */
+        delete: operations["AdminPlacementController_deleteRule_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/placement/types/{kind}/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename a placement type; for fixtures, set the anchors it fits */
+        patch: operations["AdminPlacementController_updateType_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/products/moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Products waiting for review (or taken down), oldest change first, with checks and risk */
+        get: operations["AdminProductsController_queue_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/moderation/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counters for the queue filters */
+        get: operations["AdminProductsController_counts_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/moderation/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The next product to review after the given one (A11 "Sıradaki ürüne geç") */
+        get: operations["AdminProductsController_next_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark several queued products reviewed at once (A10 "Toplu incele") */
+        post: operations["AdminProductsController_bulkReviewed_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A11: the product as customers see it, its checks, its 3D model and the vendor */
+        get: operations["AdminProductsController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{id}/request-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the vendor to fix the listing (e-mail); the product stays live and leaves the queue */
+        post: operations["AdminProductsController_requestChanges_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put a taken-down product back (its own status decides whether it is public) */
+        post: operations["AdminProductsController_restore_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{id}/reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a queued product reviewed; it returns to the queue after its next content change */
+        post: operations["AdminProductsController_reviewed_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{id}/take-down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a product down: hidden from customers until restored; reason required, vendor notified */
+        post: operations["AdminProductsController_takeDown_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/proxy-meshes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Templates with counts per status and how many listings would use each one */
+        get: operations["AdminProxyMeshesController_list_v1"];
+        put?: never;
+        /** Add a template: GLB (≤ 10 MB) plus its fields as form fields; checks decide ACTIVE/INVALID */
+        post: operations["AdminProxyMeshesController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/proxy-meshes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit fields, archive, or reactivate (only when every check passes) */
+        patch: operations["AdminProxyMeshesController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/proxy-meshes/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace the template GLB; the checks run again */
+        post: operations["AdminProxyMeshesController_replaceFile_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/proxy-meshes/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A 5-minute link to the template GLB for the preview */
+        get: operations["AdminProxyMeshesController_link_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A06 summary: open reports, high priority, pending replies, decided today */
+        get: operations["AdminReviewsController_counts_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -183,6 +508,23 @@ export interface paths {
         };
         /** Vendor replies by status (default: waiting for approval), oldest first */
         get: operations["AdminReviewsController_replies_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/replies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A21: a vendor reply with the review it answers and the author eligibility */
+        get: operations["AdminReviewsController_reply_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -242,6 +584,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reviews/reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A07: the reported review in context, every report on it, the vendor reply */
+        get: operations["AdminReviewsController_report_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reviews/reports/{id}/dismiss": {
         parameters: {
             query?: never;
@@ -270,6 +629,40 @@ export interface paths {
         put?: never;
         /** Uphold a report: the review is hidden and the rating counters are recomputed */
         post: operations["AdminReviewsController_uphold_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{kind}/{id}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hide a published review (reversible): not shown, not counted; reason required */
+        post: operations["AdminReviewsController_hide_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{kind}/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show a hidden review again; the rating counters follow */
+        post: operations["AdminReviewsController_restore_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2632,6 +3025,9 @@ export interface components {
             type: "MATERIAL" | "COLOUR" | "FINISH";
             value: string;
         };
+        BulkReviewedDto: {
+            ids: string[];
+        };
         CampaignDto: {
             /** @description ISO date; empty = runs until cancelled */
             endsAt?: string;
@@ -3077,6 +3473,12 @@ export interface components {
             name: string;
             slug: string;
         };
+        ProductDecisionDto: {
+            /** @description Shown to the vendor. */
+            note: string;
+            /** @enum {string} */
+            reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
         ProductDetailAssetResponse: {
             glbUrl: string | null;
             id: string;
@@ -3285,9 +3687,22 @@ export interface components {
             password: string;
             token: string;
         };
+        RestoreDto: {
+            note: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
         ReverseGeocodeResponse: {
             city: string | null;
             district: string | null;
+        };
+        ReviewDecisionDto: {
+            note: string;
+            /** @enum {string} */
+            reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        ReviewedDto: {
+            note?: string;
         };
         RoomResponse: {
             area: number;
@@ -3311,6 +3726,16 @@ export interface components {
         };
         RouteDto: {
             routed: boolean;
+        };
+        RuleDto: {
+            allowedAnchors: ("FLOOR" | "WALL" | "CEILING" | "SURFACE")[];
+            /** @enum {string} */
+            defaultAnchor: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
         };
         SaveAppealDto: {
             message: string;
@@ -3393,7 +3818,7 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
             /** @enum {string} */
-            status: "IN_PROGRESS" | "DELIVERED" | "REJECTED";
+            status: "IN_PROGRESS" | "REJECTED";
         };
         UpdateProductDto: {
             /**
@@ -3456,6 +3881,28 @@ export interface components {
              */
             width?: number;
         };
+        UpdateProxyMeshDto: {
+            /** @enum {string} */
+            anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            categoryId?: Record<string, never> | null;
+            /** @description Stable code, e.g. "koltuk-box-soft" */
+            code?: string;
+            depthMaxCm?: number;
+            depthMinCm?: number;
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            heightMaxCm?: number;
+            heightMinCm?: number;
+            /** @description Shown in the library, e.g. "Koltuk / Box-soft" */
+            name?: string;
+            /** @enum {string} */
+            status?: "ACTIVE" | "ARCHIVED";
+            widthMaxCm?: number;
+            widthMinCm?: number;
+        };
         UpdateRoomDto: {
             /** @description metres */
             ceilingHeight?: number;
@@ -3501,6 +3948,11 @@ export interface components {
             returnPeriod?: string;
             returnTerms?: string;
             websiteUrl?: string;
+        };
+        UpdateTypeDto: {
+            /** @description Fixtures only: the anchors a fixture fits */
+            compatibleAnchors?: ("FLOOR" | "WALL" | "CEILING" | "SURFACE")[];
+            label?: string;
         };
         UserEntitlementsResponse: {
             aiAllowanceRemaining: number;
@@ -3613,6 +4065,25 @@ export interface operations {
             };
         };
     };
+    AdminAssetsController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminAssetsController_approve_v1: {
         parameters: {
             query?: never;
@@ -3660,7 +4131,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
-                /** @description Exact action (vendor.suspend) or a prefix ending with a dot (vendor.) */
+                /** @description Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated */
                 action?: string;
                 /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report */
                 targetType?: string;
@@ -3690,7 +4161,7 @@ export interface operations {
     AdminAuditLogController_export_v1: {
         parameters: {
             query?: {
-                /** @description Exact action (vendor.suspend) or a prefix ending with a dot (vendor.) */
+                /** @description Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated */
                 action?: string;
                 /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report */
                 targetType?: string;
@@ -3810,6 +4281,32 @@ export interface operations {
             };
         };
     };
+    AdminModelRequestsController_deliver_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminModelRequestsController_update_v1: {
         parameters: {
             query?: never;
@@ -3833,6 +4330,414 @@ export interface operations {
             };
         };
     };
+    AdminPlacementController_overview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPlacementController_setRule_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                categoryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPlacementController_deleteRule_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                categoryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPlacementController_updateType_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTypeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_queue_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                view?: "queue" | "taken_down";
+                kind?: "new" | "update";
+                risk?: "high";
+                /** @description Product name, store or SKU */
+                q?: string;
+                vendorId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_counts_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_next_v1: {
+        parameters: {
+            query?: {
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_bulkReviewed_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkReviewedDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_requestChanges_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductDecisionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_restore_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_reviewed_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewedDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProductsController_takeDown_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductDecisionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProxyMeshesController_list_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                status?: "ACTIVE" | "INVALID" | "ARCHIVED";
+                /** @description Name, code or category */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProxyMeshesController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProxyMeshesController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProxyMeshDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProxyMeshesController_replaceFile_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProxyMeshesController_link_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminReviewsController_counts_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminReviewsController_replies_v1: {
         parameters: {
             query?: {
@@ -3844,6 +4749,25 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminReviewsController_reply_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3910,9 +4834,31 @@ export interface operations {
                 /** @description Only this vendor's records */
                 vendorId?: string;
                 status?: "OPEN" | "UPHELD" | "DISMISSED";
+                type?: "product" | "store";
+                /** @description Open longer than 24 hours (A06 "Yüksek öncelik") */
+                priority?: "high";
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminReviewsController_report_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3960,6 +4906,54 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ModerationNoteDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminReviewsController_hide_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDecisionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminReviewsController_restore_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDecisionDto"];
             };
         };
         responses: {
