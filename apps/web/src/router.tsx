@@ -11,15 +11,19 @@ import { AppLayout } from './layouts/AppLayout';
 import { AuthLayout } from './layouts/AuthLayout';
 import { VendorLayout } from './layouts/VendorLayout';
 import { AdminAuditLogPage } from './pages/admin/AdminAuditLogPage';
+import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
 import { AdminModelDetailPage } from './pages/admin/AdminModelDetailPage';
 import { AdminModelsPage } from './pages/admin/AdminModelsPage';
 import { AdminModerationPage } from './pages/admin/AdminModerationPage';
 import { AdminPlacementPage } from './pages/admin/AdminPlacementPage';
+import { AdminPoliciesPage } from './pages/admin/AdminPoliciesPage';
 import { AdminProductDetailPage } from './pages/admin/AdminProductDetailPage';
 import { AdminProductsPage } from './pages/admin/AdminProductsPage';
 import { AdminProxyMeshesPage } from './pages/admin/AdminProxyMeshesPage';
 import { AdminReplyQueuePage } from './pages/admin/AdminReplyQueuePage';
 import { AdminReportDetailPage } from './pages/admin/AdminReportDetailPage';
+import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
+import { AdminShowcasePage } from './pages/admin/AdminShowcasePage';
 import { AdminVendorDetailPage } from './pages/admin/AdminVendorDetailPage';
 import { AdminVendorReviewPage } from './pages/admin/AdminVendorReviewPage';
 import { AdminVendorsPage } from './pages/admin/AdminVendorsPage';
@@ -348,6 +352,10 @@ export const router = createBrowserRouter([
       { path: 'products/placement', Component: AdminPlacementPage },
       { path: 'products/proxy-meshes', Component: AdminProxyMeshesPage },
       { path: 'products/:id', Component: AdminProductDetailPage },
+      { path: 'categories', Component: AdminCategoriesPage },
+      { path: 'showcase', Component: AdminShowcasePage },
+      { path: 'settings', Component: AdminSettingsPage },
+      { path: 'settings/policies', Component: AdminPoliciesPage },
     ],
   },
 ]);

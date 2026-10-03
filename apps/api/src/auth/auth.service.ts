@@ -20,6 +20,7 @@ import {
   VendorStatus,
 } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
+import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   type AccessTokenPayload,
@@ -67,6 +68,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: AppConfigService,
     private readonly mail: MailService,
+    private readonly settings: SettingsService,
   ) {}
 
   // ───────────────────────── registration ─────────────────────────
@@ -84,6 +86,7 @@ export class AuthService {
         passwordHash,
         name: dto.name.trim(),
         role: Role.END_USER,
+        locale: await this.settings.get('locale.default'),
         subscriptions: { create: { planId: plan.id, aiAllowanceRemaining: plan.aiAllowance } },
         consents: {
           create: [
@@ -112,6 +115,7 @@ export class AuthService {
         passwordHash,
         name: dto.name.trim(),
         role: Role.VENDOR_USER,
+        locale: await this.settings.get('locale.default'),
         consents: { create: [{ type: ConsentType.PRIVACY }] },
         vendorProfile: {
           create: {
@@ -145,7 +149,9 @@ export class AuthService {
     });
     await this.issueEmailVerification(user.id, user.email, user.name);
     void this.mail.sendVendorApplicationReceived(email, dto.companyName);
-    void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
+    if ((await this.settings.get('notify.newVendorApplication')) === 'email') {
+      void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
+    }
     return this.issueTokens(await this.principal(user.id), userAgent);
   }
 

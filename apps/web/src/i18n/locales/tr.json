@@ -413,7 +413,9 @@
       "productQueue": "İnceleme kuyruğu",
       "models": "3D modeller",
       "placement": "Anchor ve fixture",
-      "proxyMeshes": "Proxy mesh"
+      "proxyMeshes": "Proxy mesh",
+      "systemSettings": "Sistem ayarları",
+      "policies": "Politikalar"
     },
     "table": {
       "records": "{{count}} kayıt",
@@ -837,7 +839,10 @@
         "moderation": "Moderasyon",
         "products": "Ürün ve 3D",
         "vendors": "Vendor",
-        "campaigns": "Kampanya"
+        "campaigns": "Kampanya",
+        "categories": "Kategoriler",
+        "showcase": "Vitrin",
+        "platform": "Politika ve ayarlar"
       },
       "listTitle": "İşlem Kayıtları",
       "immutable": "Kayıtlar değiştirilemez.",
@@ -884,7 +889,29 @@
         "proxy_mesh_file": "Proxy mesh dosyası değişti",
         "placement_type_update": "Yerleşim türü güncellendi",
         "placement_rule_set": "Kategori eşleşmesi kaydedildi",
-        "placement_rule_delete": "Kategori eşleşmesi kaldırıldı"
+        "placement_rule_delete": "Kategori eşleşmesi kaldırıldı",
+        "category_create": "Kategori oluşturuldu",
+        "category_update": "Kategori güncellendi",
+        "category_move": "Kategori taşındı",
+        "category_hide": "Kategori gizlendi",
+        "category_show": "Kategori yeniden gösterildi",
+        "category_reorder": "Kategoriler sıralandı",
+        "category_delete": "Kategori silindi",
+        "category_field_create": "Ürün alanı eklendi",
+        "category_field_update": "Ürün alanı güncellendi",
+        "category_field_delete": "Ürün alanı kaldırıldı",
+        "home_create": "Vitrin modülü eklendi",
+        "home_update": "Vitrin modülü güncellendi",
+        "home_schedule": "Yayın planlandı",
+        "home_active": "Modül yayına alındı",
+        "home_draft": "Modül taslağa alındı",
+        "home_archived": "Modül arşivlendi",
+        "home_reorder": "Vitrin sıralandı",
+        "policy_create": "Politika oluşturuldu",
+        "policy_draft": "Yeni taslak sürüm",
+        "policy_edit": "Taslak düzenlendi",
+        "policy_publish": "Sürüm yayınlandı",
+        "settings_update": "Ayarlar değişti"
       },
       "types": {
         "vendor": "vendor",
@@ -899,7 +926,10 @@
         "store_review": "mağaza yorumu",
         "proxy_mesh": "proxy mesh",
         "placement_type": "yerleşim türü",
-        "category": "kategori"
+        "category": "kategori",
+        "home_module": "vitrin modülü",
+        "policy": "politika",
+        "settings": "ayarlar"
       }
     },
     "products": {
@@ -1194,6 +1224,320 @@
         "PROXY_RANGES": "Her minimum kendi maksimumundan küçük olmalı."
       },
       "upload": "Yükle"
+    },
+    "errors": {
+      "CATEGORY_SLUG_TAKEN": "Bu URL anahtarı başka bir kategoride kullanılıyor.",
+      "CATEGORY_DEPTH": "Kategoriler en fazla üç seviye olabilir.",
+      "CATEGORY_CYCLE": "Bir kategori kendi altına taşınamaz.",
+      "CATEGORY_PARENT": "Seçilen üst kategori bulunamadı.",
+      "CATEGORY_IN_USE": "Bu kategoride ürün veya alt kategori var; silmek yerine gizleyin.",
+      "CATEGORY_SIBLINGS": "Yalnızca aynı üst kategorideki kategoriler birlikte sıralanabilir.",
+      "FIELD_KEY_TAKEN": "Bu kategoride aynı anahtarla bir alan zaten var.",
+      "FIELD_OPTIONS": "Seçim alanlarında en az bir seçenek olmalı.",
+      "HOME_CONFIG": "Modül içeriği geçersiz; alanları kontrol edin.",
+      "HOME_WINDOW": "Bitiş zamanı başlangıçtan sonra olmalı.",
+      "HOME_REORDER": "Sıralama güncel değil; sayfayı yenileyin.",
+      "POLICY_KEY_TAKEN": "Bu adla bir politika zaten var.",
+      "POLICY_DRAFT_OPEN": "Bu politikanın açık bir taslağı zaten var.",
+      "POLICY_NOT_DRAFT": "Bu sürüm artık taslak değil; yayınlanan sürümler değiştirilemez.",
+      "SETTING_INVALID": "Bir ayarın değeri izin verilen aralığın dışında.",
+      "SETTING_UNKNOWN": "Bilinmeyen ayar."
+    },
+    "categories": {
+      "title": "Kategoriler & Taksonomi",
+      "subtitle": "Kategori ağacını, zorunlu ürün alanlarını ve kategori görünürlüğünü yönetin.",
+      "history": "Kategori geçmişi",
+      "new": "Yeni kategori",
+      "create": "Oluştur",
+      "newHint": "URL anahtarı addan üretilir; kategori kardeşlerinin sonuna eklenir.",
+      "empty": "Henüz kategori yok",
+      "tree": "Kategori ağacı",
+      "roots_one": "{{count}} ana kategori",
+      "roots_other": "{{count}} ana kategori",
+      "productCount_one": "{{count}} ürün",
+      "productCount_other": "{{count}} ürün",
+      "info": "Kategori bilgileri",
+      "name": "Kategori adı",
+      "slug": "URL anahtarı",
+      "slugHint": "Küçük harf, rakam ve tire kullanın (ör. masa-lambasi).",
+      "parent": "Üst kategori",
+      "root": "— Ana kategori",
+      "statusLabel": "Durum",
+      "status": {
+        "ACTIVE": "Yayında",
+        "HIDDEN": "Gizli"
+      },
+      "hiddenHint": "Gizli kategori ve alt kategorileri müşterilerin kategori listesinden çıkar; ürünleri aramada görünmeye devam eder.",
+      "counts": "Ürünler",
+      "countsValue": "Alt kategorilerle {{products}} ürün · {{live}} yayında · {{children}} alt kategori",
+      "saved": "Kategori kaydedildi.",
+      "moveUp": "Yukarı taşı",
+      "moveDown": "Aşağı taşı",
+      "orderHint": "Kardeşleri arasındaki sıra",
+      "delete": "Sil",
+      "deleteBlocked": "Ürün veya alt kategori içeren kategori silinemez; durumunu \"Gizli\" yapın.",
+      "deleteTitle": "\"{{name}}\" silinsin mi?",
+      "deleteBody": "Kategori boş; silindiğinde geri alınamaz. İşlem geçmişine kaydedilir.",
+      "fields": "Zorunlu ürün alanları",
+      "fieldsHint": "Bu kategorideki ürünlerden beklenen bilgiler. Ekip incelemesinde gösterilir; satıcı editöründe zorlanmaz.",
+      "addField": "Alan ekle",
+      "noFields": "Bu kategori için alan tanımlanmadı",
+      "edit": "Düzenle",
+      "remove": "Kaldır",
+      "removeField": "{{name}} alanını kaldır",
+      "required": "Zorunlu",
+      "optional": "Opsiyonel",
+      "fieldLabel": "Alan adı",
+      "fieldKey": "Anahtar",
+      "fieldType": "Tür",
+      "fieldOptions": "Seçenekler",
+      "fieldOptionsPlaceholder": "Virgülle ayırın: Meşe, Ceviz, Dişbudak",
+      "fieldTypes": {
+        "SELECT": "Seçim",
+        "MULTI_SELECT": "Çoklu seçim",
+        "NUMBER_UNIT": "Sayı + birim",
+        "TEXT": "Metin"
+      }
+    },
+    "showcase": {
+      "title": "Vitrin Kürasyonu",
+      "subtitle": "Keşfet sayfasında gösterilecek bölümleri sıralayın, planlayın ve önizleyin.",
+      "preview": "Önizle",
+      "add": "Modül ekle",
+      "lastSaved": "Son değişiklik {{time}}",
+      "nothingSaved": "Henüz modül yok; Keşfet sayfası bugünkü haliyle görünür.",
+      "nextStart": "Sıradaki yayın: {{time}}",
+      "modules": "Ana sayfa modülleri",
+      "orderHint": "Oklarla sıralayın",
+      "empty": "Henüz vitrin modülü yok",
+      "emptyHint": "\"Modül ekle\" ile ilk bölümü oluşturun; taslak olarak başlar.",
+      "archived_one": "Arşivlenmiş {{count}} modül",
+      "archived_other": "Arşivlenmiş {{count}} modül",
+      "moveUp": "{{name}} yukarı",
+      "moveDown": "{{name}} aşağı",
+      "edit": "Düzenle",
+      "editTitle": "{{name}} modülünü düzenle",
+      "from": "{{time}} itibarıyla",
+      "until": "{{time}} tarihine kadar",
+      "types": {
+        "HERO": "Ana vitrin",
+        "FEATURED_VENDORS": "Öne çıkan vendorlar",
+        "EDITORS_PICK": "Editörün seçimi",
+        "NEW_ARRIVALS": "Yeni eklenenler",
+        "BY_ROOM": "Mekâna göre keşfet"
+      },
+      "typeHints": {
+        "HERO": "Sayfanın üstündeki büyük alan: başlık, alt başlık ve isteğe bağlı bir bağlantı.",
+        "FEATURED_VENDORS": "Seçilen onaylı mağazalar, seçtiğiniz sırayla (en fazla 12).",
+        "EDITORS_PICK": "Seçilen ürünler (en fazla 24). Boş bırakılırsa onaylı \"Editörün seçimi\" kampanyalarının ürünleri gösterilir.",
+        "NEW_ARRIVALS": "Son günlerde eklenen yayındaki ürünler; otomatik dolar.",
+        "BY_ROOM": "Mekân bağlantıları; her biri bir arama sorgusuna gider."
+      },
+      "summary": {
+        "products_one": "{{count}} ürün",
+        "products_other": "{{count}} ürün",
+        "fromCampaigns": "Onaylı kampanyalardan",
+        "newArrivals": "Otomatik · son {{days}} gün · en fazla {{limit}} ürün"
+      },
+      "states": {
+        "LIVE": "Yayında",
+        "SCHEDULED": "Planlandı",
+        "EXPIRED": "Süresi bitti",
+        "DRAFT": "Taslak",
+        "ARCHIVED": "Arşivde"
+      },
+      "statuses": {
+        "DRAFT": "Taslak",
+        "ACTIVE": "Yayında",
+        "ARCHIVED": "Arşivde"
+      },
+      "previewTitle": "Önizleme",
+      "fullScreen": "Tam ekran",
+      "previewEmpty": "Gösterilecek modül yok.",
+      "previewHint": "Taslaklar dahil; yalnızca müşterilerin görebileceği ürün ve mağazalar listelenir.",
+      "checks": {
+        "title": "Yayın kontrolleri",
+        "missingImages": "Eksik görsel",
+        "offlineProducts": "Pasif ürün veya mağaza",
+        "expiredModules": "Süresi biten modül",
+        "warnings_one": "{{count}} uyarı",
+        "warnings_other": "{{count}} uyarı",
+        "clear": "Sorun yok",
+        "hint": "Pasif ürünler ve mağazalar Keşfet sayfasında kendiliğinden gizlenir."
+      },
+      "type": "Modül türü",
+      "moduleTitle": "Başlık",
+      "moduleSubtitle": "Alt başlık",
+      "linkUrl": "Bağlantı (site içi yol)",
+      "linkLabel": "Bağlantı metni",
+      "days": "Kaç günlük",
+      "limit": "En fazla ürün",
+      "roomLabel": "Mekân adı",
+      "roomQuery": "Arama sorgusu",
+      "addRoom": "Mekân ekle",
+      "removeRoom": "Mekânı kaldır",
+      "pickVendors": "Mağazalar",
+      "searchVendors": "Onaylı mağaza ara",
+      "pickProducts": "Ürünler",
+      "searchProducts": "Yayındaki ürünlerde ara",
+      "picksFromCampaigns": "Ürün seçilmezse onaylı \"Editörün seçimi\" kampanyalarının ürünleri gösterilir.",
+      "pick": "Ekle",
+      "unpick": "{{name}} çıkar",
+      "noResults": "Sonuç yok",
+      "publishing": "Yayın",
+      "status": "Durum",
+      "startsAt": "Başlangıç",
+      "endsAt": "Bitiş",
+      "scheduleHint": "\"Yayında\" durumundaki modül bu aralıkta görünür; boş bırakılırsa süresiz.",
+      "createsDraft": "Modül taslak olarak eklenir; yayına almak için düzenleyip durumunu \"Yayında\" yapın.",
+      "archive": "Arşivle",
+      "archiveTitle": "\"{{name}}\" arşivlensin mi?",
+      "archiveBody": "Modül Keşfet sayfasından kalkar; arşivden yeniden düzenlenebilir."
+    },
+    "policies": {
+      "title": "Politikalar & Kurallar",
+      "subtitle": "Moderasyon, vendor ve ürün yayın kurallarını sürümleyerek yönetin.",
+      "history": "Değişiklik geçmişi",
+      "new": "Yeni politika",
+      "create": "Taslak oluştur",
+      "createsDraft": "Politika v1.0 taslağı olarak oluşturulur; yayınlayana kadar geçerli olmaz.",
+      "empty": "Henüz politika yok",
+      "sets": "Politika setleri",
+      "count_one": "{{count}} politika",
+      "count_other": "{{count}} politika",
+      "status": {
+        "ACTIVE": "Aktif",
+        "DRAFT": "Taslak",
+        "ARCHIVED": "Arşiv"
+      },
+      "draftOpen": "v{{version}} taslak",
+      "updated": "Son güncelleme · {{date}}",
+      "newVersion": "Yeni sürüm",
+      "openDraft": "v{{version}} taslağını aç",
+      "versions": "Sürümler",
+      "publishedAt": "{{time}} yayınlandı",
+      "createdAt": "{{time}} oluşturuldu",
+      "rules": "Kurallar",
+      "noRules": "Bu sürümde kural yok",
+      "enforcementNote": "Kurallar ekibin kontrol ettiği ölçütlerdir; satıcı editöründe otomatik olarak zorlanmaz.",
+      "ruleTitle": "Kural",
+      "ruleDetail": "Açıklama",
+      "addRule": "Kural ekle",
+      "removeRule": "{{name}} kuralını kaldır",
+      "summary": "Özet",
+      "policyTitle": "Politika adı",
+      "draftNote": "Taslak — yayınlanana kadar mevcut sürüm geçerlidir.",
+      "saveDraft": "Taslağı kaydet",
+      "draftSaved": "Taslak kaydedildi.",
+      "saveBeforePublish": "Yayınlamadan önce taslağı kaydedin.",
+      "publish": "Yayınla",
+      "publishTitle": "v{{version}} yayınlansın mı?",
+      "publishBody": "Bu sürüm geçerli olur, önceki sürüm arşive alınır. Yayınlanan sürüm değiştirilemez."
+    },
+    "settings": {
+      "title": "Sistem Ayarları",
+      "subtitle": "Hedef süreleri, bildirimleri ve platform bağlantılarının durumunu yönetin.",
+      "history": "Değişiklik geçmişi",
+      "lastUpdate": "Son değişiklik {{time}}",
+      "defaults": "Tüm ayarlar varsayılan değerlerinde",
+      "saved": "Ayarlar kaydedildi.",
+      "operations": "Operasyon varsayılanları",
+      "notifications": "Admin bildirimleri",
+      "notificationsHint": "E-postalar ekip adresine (ADMIN_EMAIL) gider.",
+      "range": "{{min}}–{{max}} arasında bir tam sayı girin.",
+      "keys": {
+        "sla": {
+          "vendorApplicationHours": "Vendor başvurusu · hedef süre",
+          "productReviewHours": "Ürün inceleme · hedef süre",
+          "reportHours": "Rapor çözümü · hedef süre"
+        },
+        "risk": {
+          "highFailedChecks": "Yüksek risk eşiği"
+        },
+        "locale": {
+          "default": "Varsayılan dil"
+        },
+        "notify": {
+          "newVendorApplication": "Yeni vendor başvurusu",
+          "newAppeal": "Yeni itiraz"
+        }
+      },
+      "hints": {
+        "sla": {
+          "vendorApplicationHours": "Genel bakış ve vendor kuyruğundaki hedef.",
+          "productReviewHours": "Ürün inceleme kuyruğundaki hedef.",
+          "reportHours": "Bu süreden uzun açık kalan raporlar \"Yüksek öncelik\" olur."
+        },
+        "risk": {
+          "highFailedChecks": "Kalite kontrolünde bu kadar madde başarısız olan ürün yüksek risklidir."
+        },
+        "locale": {
+          "default": "Yeni hesapların dili."
+        },
+        "notify": {
+          "newVendorApplication": "Yeni satıcı başvurusunda ekibe e-posta.",
+          "newAppeal": "Satıcı bir hesap kararına itiraz ettiğinde ekibe e-posta."
+        }
+      },
+      "units": {
+        "sla": {
+          "vendorApplicationHours": "saat",
+          "productReviewHours": "saat",
+          "reportHours": "saat"
+        },
+        "risk": {
+          "highFailedChecks": "/ 6 kontrol"
+        }
+      },
+      "options": {
+        "locale": {
+          "default": {
+            "tr": "Türkçe",
+            "en": "English"
+          }
+        },
+        "notify": {
+          "newVendorApplication": {
+            "email": "E-posta",
+            "off": "Kapalı"
+          },
+          "newAppeal": {
+            "email": "E-posta",
+            "off": "Kapalı"
+          }
+        }
+      },
+      "integrations": "Entegrasyonlar",
+      "integrationsHint": "Keyif'te olmayan servisler \"Yapılandırılmadı\" olarak gösterilir.",
+      "system": "Sistem durumu",
+      "recheck": "Yeniden kontrol et",
+      "checkedAt": "Son kontrol {{time}}",
+      "services": {
+        "api": "API",
+        "database": "Veritabanı",
+        "worker": "3D işleme",
+        "storage": "Dosya depolama",
+        "mail": "E-posta servisi",
+        "search": "Arama indeksi",
+        "webhook": "Webhook",
+        "backup": "Otomatik yedek",
+        "analytics": "Analitik servisi"
+      },
+      "states": {
+        "ok": "Çalışıyor",
+        "degraded": "Sorunlu",
+        "down": "Erişilemiyor",
+        "not_configured": "Yapılandırılmadı",
+        "configured": "Yapılandırıldı"
+      },
+      "details": {
+        "api": "{{minutes}} dakikadır açık",
+        "database": "Yanıt {{ms}} ms",
+        "worker": "{{workers}} işleyici · {{waiting}} bekleyen · {{active}} işlenen · {{failed}} hatalı iş",
+        "storage": "Kova: {{bucket}}",
+        "mail": "{{provider}} · gönderim denetlenmez",
+        "search": "{{missing}} ürün indekste eksik"
+      }
     }
   },
   "common": {
@@ -1215,7 +1559,10 @@
   },
   "discover": {
     "signInTitle": "Odalarını kaydet, satıcılara yaz",
-    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar."
+    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
+    "home": {
+      "explore": "Keşfet"
+    }
   },
   "catalog": {
     "searchPlaceholder": "Ürün, satıcı ya da malzeme ara",

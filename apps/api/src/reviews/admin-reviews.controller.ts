@@ -10,10 +10,8 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { InteractionType, type Prisma, ReplyStatus, ReportStatus, ReviewStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { ReviewsService } from './reviews.service';
-
-/** A06 "Yüksek öncelik": a report open longer than this. (Becomes a setting with A18.) */
-const PRIORITY_HOURS = 24;
 
 const REVIEW_KINDS = { product: 'product', store: 'store' } as const;
 
@@ -67,7 +65,7 @@ class ListReportsQuery extends VendorPageQuery {
   @IsIn(['product', 'store'])
   type?: 'product' | 'store';
 
-  @ApiPropertyOptional({ enum: ['high'], description: `Open longer than ${PRIORITY_HOURS} hours (A06 "Yüksek öncelik")` })
+  @ApiPropertyOptional({ enum: ['high'], description: 'Open longer than the sla.reportHours setting (A06 "Yüksek öncelik")' })
   @IsOptional()
   @IsIn(['high'])
   priority?: 'high';
@@ -102,7 +100,14 @@ export class AdminReviewsController {
     private readonly prisma: PrismaService,
     private readonly reviews: ReviewsService,
     private readonly audit: AuditService,
+    private readonly settings: SettingsService,
   ) {}
+
+  /** A06 "Yüksek öncelik": reports open longer than the A18 target time. */
+  private async priorityCutoff(): Promise<{ hours: number; before: Date }> {
+    const hours = await this.settings.get('sla.reportHours');
+    return { hours, before: new Date(Date.now() - hours * 3_600_000) };
+  }
 
   @Get('replies')
   @ApiOperation({ summary: 'Vendor replies by status (default: waiting for approval), oldest first' })
@@ -121,12 +126,13 @@ export class AdminReviewsController {
   @Get('reports')
   @ApiOperation({ summary: 'Review reports by status (default: open), oldest first' })
   async reports(@Query() query: ListReportsQuery) {
+    const cutoff = await this.priorityCutoff();
     const where: Prisma.ReviewReportWhereInput = {
       status: query.status ?? ReportStatus.OPEN,
       ...(query.vendorId ? { vendorId: query.vendorId } : {}),
       ...(query.type === 'product' ? { productReviewId: { not: null } } : {}),
       ...(query.type === 'store' ? { storeReviewId: { not: null } } : {}),
-      ...(query.priority === 'high' ? { createdAt: { lt: new Date(Date.now() - PRIORITY_HOURS * 3_600_000) } } : {}),
+      ...(query.priority === 'high' ? { createdAt: { lt: cutoff.before } } : {}),
     };
     const [items, total] = await Promise.all([
       this.prisma.reviewReport.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], ...pageArgs(query), include: reviewContext }),
@@ -140,16 +146,17 @@ export class AdminReviewsController {
   async counts() {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
+    const cutoff = await this.priorityCutoff();
     const [openReports, highPriority, productReports, storeReports, pendingReplies, reportsToday, repliesToday] = await Promise.all([
       this.prisma.reviewReport.count({ where: { status: ReportStatus.OPEN } }),
-      this.prisma.reviewReport.count({ where: { status: ReportStatus.OPEN, createdAt: { lt: new Date(Date.now() - PRIORITY_HOURS * 3_600_000) } } }),
+      this.prisma.reviewReport.count({ where: { status: ReportStatus.OPEN, createdAt: { lt: cutoff.before } } }),
       this.prisma.reviewReport.count({ where: { status: ReportStatus.OPEN, productReviewId: { not: null } } }),
       this.prisma.reviewReport.count({ where: { status: ReportStatus.OPEN, storeReviewId: { not: null } } }),
       this.prisma.reviewReply.count({ where: { status: ReplyStatus.PENDING } }),
       this.prisma.reviewReport.count({ where: { decidedAt: { gte: startOfDay } } }),
       this.prisma.reviewReply.count({ where: { decidedAt: { gte: startOfDay } } }),
     ]);
-    return { openReports, highPriority, productReports, storeReports, pendingReplies, resolvedToday: reportsToday + repliesToday, priorityHours: PRIORITY_HOURS };
+    return { openReports, highPriority, productReports, storeReports, pendingReplies, resolvedToday: reportsToday + repliesToday, priorityHours: cutoff.hours };
   }
 
   @Get('reports/:id')

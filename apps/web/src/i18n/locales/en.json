@@ -413,7 +413,9 @@
       "productQueue": "Review queue",
       "models": "3D models",
       "placement": "Anchors and fixtures",
-      "proxyMeshes": "Proxy meshes"
+      "proxyMeshes": "Proxy meshes",
+      "systemSettings": "System settings",
+      "policies": "Policies"
     },
     "table": {
       "records": "{{count}} records",
@@ -837,7 +839,10 @@
         "moderation": "Moderation",
         "products": "Products and 3D",
         "vendors": "Vendors",
-        "campaigns": "Campaigns"
+        "campaigns": "Campaigns",
+        "categories": "Categories",
+        "showcase": "Showcase",
+        "platform": "Policies & settings"
       },
       "listTitle": "Records",
       "immutable": "Records cannot be changed.",
@@ -884,7 +889,29 @@
         "proxy_mesh_file": "Proxy mesh file replaced",
         "placement_type_update": "Placement type updated",
         "placement_rule_set": "Category rule saved",
-        "placement_rule_delete": "Category rule removed"
+        "placement_rule_delete": "Category rule removed",
+        "category_create": "Category created",
+        "category_update": "Category updated",
+        "category_move": "Category moved",
+        "category_hide": "Category hidden",
+        "category_show": "Category shown again",
+        "category_reorder": "Categories reordered",
+        "category_delete": "Category deleted",
+        "category_field_create": "Product field added",
+        "category_field_update": "Product field updated",
+        "category_field_delete": "Product field removed",
+        "home_create": "Showcase module added",
+        "home_update": "Showcase module updated",
+        "home_schedule": "Publication scheduled",
+        "home_active": "Module published",
+        "home_draft": "Module set to draft",
+        "home_archived": "Module archived",
+        "home_reorder": "Showcase reordered",
+        "policy_create": "Policy created",
+        "policy_draft": "New draft version",
+        "policy_edit": "Draft edited",
+        "policy_publish": "Version published",
+        "settings_update": "Settings changed"
       },
       "types": {
         "vendor": "vendor",
@@ -899,7 +926,10 @@
         "store_review": "store review",
         "proxy_mesh": "proxy mesh",
         "placement_type": "placement type",
-        "category": "category"
+        "category": "category",
+        "home_module": "showcase module",
+        "policy": "policy",
+        "settings": "settings"
       }
     },
     "products": {
@@ -1194,6 +1224,320 @@
         "PROXY_RANGES": "Each minimum must not exceed its maximum."
       },
       "upload": "Upload"
+    },
+    "errors": {
+      "CATEGORY_SLUG_TAKEN": "Another category uses this URL key.",
+      "CATEGORY_DEPTH": "Categories have at most three levels.",
+      "CATEGORY_CYCLE": "A category cannot move under itself.",
+      "CATEGORY_PARENT": "The chosen parent category no longer exists.",
+      "CATEGORY_IN_USE": "This category holds products or subcategories; hide it instead.",
+      "CATEGORY_SIBLINGS": "Only categories under the same parent can be ordered together.",
+      "FIELD_KEY_TAKEN": "This category already has a field with this key.",
+      "FIELD_OPTIONS": "Choice fields need at least one option.",
+      "HOME_CONFIG": "The module content is not valid; check the fields.",
+      "HOME_WINDOW": "The end must be after the start.",
+      "HOME_REORDER": "The order is out of date; reload the page.",
+      "POLICY_KEY_TAKEN": "A policy with this name already exists.",
+      "POLICY_DRAFT_OPEN": "This policy already has an open draft.",
+      "POLICY_NOT_DRAFT": "This version is no longer a draft; published versions cannot change.",
+      "SETTING_INVALID": "A setting is outside its allowed range.",
+      "SETTING_UNKNOWN": "Unknown setting."
+    },
+    "categories": {
+      "title": "Categories & Taxonomy",
+      "subtitle": "Manage the category tree, required product fields and category visibility.",
+      "history": "Category history",
+      "new": "New category",
+      "create": "Create",
+      "newHint": "The URL key is made from the name; the category is added after its siblings.",
+      "empty": "No categories yet",
+      "tree": "Category tree",
+      "roots_one": "{{count}} top-level category",
+      "roots_other": "{{count}} top-level categories",
+      "productCount_one": "{{count}} product",
+      "productCount_other": "{{count}} products",
+      "info": "Category details",
+      "name": "Category name",
+      "slug": "URL key",
+      "slugHint": "Use lowercase letters, digits and hyphens (e.g. table-lamp).",
+      "parent": "Parent category",
+      "root": "— Top level",
+      "statusLabel": "Status",
+      "status": {
+        "ACTIVE": "Live",
+        "HIDDEN": "Hidden"
+      },
+      "hiddenHint": "A hidden category and its subcategories leave the customer category list; their products stay searchable.",
+      "counts": "Products",
+      "countsValue": "{{products}} products incl. subcategories · {{live}} live · {{children}} subcategories",
+      "saved": "Category saved.",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "orderHint": "Order among its siblings",
+      "delete": "Delete",
+      "deleteBlocked": "A category with products or subcategories cannot be deleted; set it to \"Hidden\".",
+      "deleteTitle": "Delete \"{{name}}\"?",
+      "deleteBody": "The category is empty; deleting it cannot be undone. The change is logged.",
+      "fields": "Required product fields",
+      "fieldsHint": "What products in this category are expected to state. Shown in the team review; not enforced in the vendor editor.",
+      "addField": "Add field",
+      "noFields": "No fields defined for this category",
+      "edit": "Edit",
+      "remove": "Remove",
+      "removeField": "Remove the {{name}} field",
+      "required": "Required",
+      "optional": "Optional",
+      "fieldLabel": "Field name",
+      "fieldKey": "Key",
+      "fieldType": "Type",
+      "fieldOptions": "Options",
+      "fieldOptionsPlaceholder": "Comma separated: Oak, Walnut, Ash",
+      "fieldTypes": {
+        "SELECT": "Choice",
+        "MULTI_SELECT": "Multiple choice",
+        "NUMBER_UNIT": "Number + unit",
+        "TEXT": "Text"
+      }
+    },
+    "showcase": {
+      "title": "Showcase Curation",
+      "subtitle": "Order, schedule and preview the sections shown on the Discover page.",
+      "preview": "Preview",
+      "add": "Add module",
+      "lastSaved": "Last change {{time}}",
+      "nothingSaved": "No modules yet; the Discover page shows as it does today.",
+      "nextStart": "Next publication: {{time}}",
+      "modules": "Home page modules",
+      "orderHint": "Order with the arrows",
+      "empty": "No showcase modules yet",
+      "emptyHint": "Create the first section with \"Add module\"; it starts as a draft.",
+      "archived_one": "{{count}} archived module",
+      "archived_other": "{{count}} archived modules",
+      "moveUp": "Move {{name}} up",
+      "moveDown": "Move {{name}} down",
+      "edit": "Edit",
+      "editTitle": "Edit {{name}}",
+      "from": "from {{time}}",
+      "until": "until {{time}}",
+      "types": {
+        "HERO": "Hero",
+        "FEATURED_VENDORS": "Featured vendors",
+        "EDITORS_PICK": "Editor's pick",
+        "NEW_ARRIVALS": "New arrivals",
+        "BY_ROOM": "Explore by room"
+      },
+      "typeHints": {
+        "HERO": "The large area at the top: title, subtitle and an optional link.",
+        "FEATURED_VENDORS": "Chosen approved stores, in your order (up to 12).",
+        "EDITORS_PICK": "Chosen products (up to 24). Left empty, it shows the products of approved Editor's Pick campaigns.",
+        "NEW_ARRIVALS": "Live products added in recent days; fills itself.",
+        "BY_ROOM": "Room links; each opens a search."
+      },
+      "summary": {
+        "products_one": "{{count}} product",
+        "products_other": "{{count}} products",
+        "fromCampaigns": "From approved campaigns",
+        "newArrivals": "Automatic · last {{days}} days · up to {{limit}} products"
+      },
+      "states": {
+        "LIVE": "Live",
+        "SCHEDULED": "Scheduled",
+        "EXPIRED": "Expired",
+        "DRAFT": "Draft",
+        "ARCHIVED": "Archived"
+      },
+      "statuses": {
+        "DRAFT": "Draft",
+        "ACTIVE": "Live",
+        "ARCHIVED": "Archived"
+      },
+      "previewTitle": "Preview",
+      "fullScreen": "Full screen",
+      "previewEmpty": "No modules to show.",
+      "previewHint": "Drafts included; only products and stores customers can see are listed.",
+      "checks": {
+        "title": "Publication checks",
+        "missingImages": "Missing images",
+        "offlineProducts": "Inactive product or store",
+        "expiredModules": "Expired modules",
+        "warnings_one": "{{count}} warning",
+        "warnings_other": "{{count}} warnings",
+        "clear": "All clear",
+        "hint": "Inactive products and stores drop out of the Discover page by themselves."
+      },
+      "type": "Module type",
+      "moduleTitle": "Title",
+      "moduleSubtitle": "Subtitle",
+      "linkUrl": "Link (path inside Keyif)",
+      "linkLabel": "Link text",
+      "days": "Days",
+      "limit": "Maximum products",
+      "roomLabel": "Room name",
+      "roomQuery": "Search query",
+      "addRoom": "Add room",
+      "removeRoom": "Remove room",
+      "pickVendors": "Stores",
+      "searchVendors": "Search approved stores",
+      "pickProducts": "Products",
+      "searchProducts": "Search live products",
+      "picksFromCampaigns": "With no products chosen, the products of approved Editor's Pick campaigns are shown.",
+      "pick": "Add",
+      "unpick": "Remove {{name}}",
+      "noResults": "No results",
+      "publishing": "Publication",
+      "status": "Status",
+      "startsAt": "Starts",
+      "endsAt": "Ends",
+      "scheduleHint": "A live module shows within this window; empty means no limit.",
+      "createsDraft": "The module is added as a draft; edit it and set it to \"Live\" to publish.",
+      "archive": "Archive",
+      "archiveTitle": "Archive \"{{name}}\"?",
+      "archiveBody": "The module leaves the Discover page; it can be edited again from the archive."
+    },
+    "policies": {
+      "title": "Policies & Rules",
+      "subtitle": "Manage moderation, vendor and product publishing rules with versions.",
+      "history": "Change history",
+      "new": "New policy",
+      "create": "Create draft",
+      "createsDraft": "The policy is created as a v1.0 draft; it applies once published.",
+      "empty": "No policies yet",
+      "sets": "Policy sets",
+      "count_one": "{{count}} policy",
+      "count_other": "{{count}} policies",
+      "status": {
+        "ACTIVE": "Active",
+        "DRAFT": "Draft",
+        "ARCHIVED": "Archived"
+      },
+      "draftOpen": "v{{version}} draft",
+      "updated": "Last updated · {{date}}",
+      "newVersion": "New version",
+      "openDraft": "Open the v{{version}} draft",
+      "versions": "Versions",
+      "publishedAt": "Published {{time}}",
+      "createdAt": "Created {{time}}",
+      "rules": "Rules",
+      "noRules": "No rules in this version",
+      "enforcementNote": "Rules are what the team checks; the vendor editor does not enforce them automatically.",
+      "ruleTitle": "Rule",
+      "ruleDetail": "Description",
+      "addRule": "Add rule",
+      "removeRule": "Remove rule {{name}}",
+      "summary": "Summary",
+      "policyTitle": "Policy name",
+      "draftNote": "Draft — the current version applies until this one is published.",
+      "saveDraft": "Save draft",
+      "draftSaved": "Draft saved.",
+      "saveBeforePublish": "Save the draft before publishing.",
+      "publish": "Publish",
+      "publishTitle": "Publish v{{version}}?",
+      "publishBody": "This version takes effect and the previous one is archived. A published version cannot change."
+    },
+    "settings": {
+      "title": "System Settings",
+      "subtitle": "Manage target times, notifications and the state of platform connections.",
+      "history": "Change history",
+      "lastUpdate": "Last change {{time}}",
+      "defaults": "All settings are at their defaults",
+      "saved": "Settings saved.",
+      "operations": "Operational defaults",
+      "notifications": "Admin notifications",
+      "notificationsHint": "E-mails go to the team address (ADMIN_EMAIL).",
+      "range": "Enter a whole number from {{min}} to {{max}}.",
+      "keys": {
+        "sla": {
+          "vendorApplicationHours": "Vendor application · target",
+          "productReviewHours": "Product review · target",
+          "reportHours": "Report resolution · target"
+        },
+        "risk": {
+          "highFailedChecks": "High risk threshold"
+        },
+        "locale": {
+          "default": "Default language"
+        },
+        "notify": {
+          "newVendorApplication": "New vendor application",
+          "newAppeal": "New appeal"
+        }
+      },
+      "hints": {
+        "sla": {
+          "vendorApplicationHours": "Target on the overview and the vendor queue.",
+          "productReviewHours": "Target on the product review queue.",
+          "reportHours": "Reports open longer than this become \"High priority\"."
+        },
+        "risk": {
+          "highFailedChecks": "A product failing this many quality checks is high risk."
+        },
+        "locale": {
+          "default": "Language of new accounts."
+        },
+        "notify": {
+          "newVendorApplication": "E-mail the team about a new vendor application.",
+          "newAppeal": "E-mail the team when a vendor appeals an account decision."
+        }
+      },
+      "units": {
+        "sla": {
+          "vendorApplicationHours": "hours",
+          "productReviewHours": "hours",
+          "reportHours": "hours"
+        },
+        "risk": {
+          "highFailedChecks": "/ 6 checks"
+        }
+      },
+      "options": {
+        "locale": {
+          "default": {
+            "tr": "Türkçe",
+            "en": "English"
+          }
+        },
+        "notify": {
+          "newVendorApplication": {
+            "email": "E-mail",
+            "off": "Off"
+          },
+          "newAppeal": {
+            "email": "E-mail",
+            "off": "Off"
+          }
+        }
+      },
+      "integrations": "Integrations",
+      "integrationsHint": "Services Keyif does not have are shown as \"Not configured\".",
+      "system": "System status",
+      "recheck": "Check again",
+      "checkedAt": "Checked {{time}}",
+      "services": {
+        "api": "API",
+        "database": "Database",
+        "worker": "3D processing",
+        "storage": "File storage",
+        "mail": "E-mail service",
+        "search": "Search index",
+        "webhook": "Webhook",
+        "backup": "Automatic backup",
+        "analytics": "Analytics service"
+      },
+      "states": {
+        "ok": "Running",
+        "degraded": "Degraded",
+        "down": "Unreachable",
+        "not_configured": "Not configured",
+        "configured": "Configured"
+      },
+      "details": {
+        "api": "Up for {{minutes}} min",
+        "database": "Responds in {{ms}} ms",
+        "worker": "{{workers}} workers · {{waiting}} waiting · {{active}} active · {{failed}} failed jobs",
+        "storage": "Bucket: {{bucket}}",
+        "mail": "{{provider}} · delivery not probed",
+        "search": "{{missing}} products missing from the index"
+      }
     }
   },
   "common": {
@@ -1215,7 +1559,10 @@
   },
   "discover": {
     "signInTitle": "Save rooms and message vendors",
-    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms."
+    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
+    "home": {
+      "explore": "Explore"
+    }
   },
   "catalog": {
     "searchPlaceholder": "Search products, vendors, materials",

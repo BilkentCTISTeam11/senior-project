@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 
 /** A11 "Kalite kontrol listesi": six automatic checks; the failed ones make the risk level. */
 export const PRODUCT_CHECKS = ['images', 'description', 'dimensions', 'materials', 'category', 'placement'] as const;
@@ -63,7 +64,8 @@ interface RawRow {
   failed: number;
 }
 
-export const riskOf = (failed: number): Risk => (failed >= 3 ? 'HIGH' : failed >= 1 ? 'MEDIUM' : 'LOW');
+/** `high`: the failed-check count that makes a listing high risk (A18 setting risk.highFailedChecks). */
+export const riskOf = (failed: number, high: number): Risk => (failed >= high ? 'HIGH' : failed >= 1 ? 'MEDIUM' : 'LOW');
 
 /**
  * A10/A11 post-publication product review (decision K2). The queue holds live products that were never
@@ -73,9 +75,12 @@ export const riskOf = (failed: number): Risk => (failed >= 3 ? 'HIGH' : failed >
  */
 @Injectable()
 export class AdminProductModerationService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+  ) {}
 
-  private base(filter: QueueFilter): Prisma.Sql {
+  private base(filter: QueueFilter, high: number): Prisma.Sql {
     const q = filter.q?.trim();
     return Prisma.sql`
       WITH checked AS (
@@ -112,22 +117,24 @@ export class AdminProductModerationService {
                    (NOT materials_ok)::int + (NOT category_ok)::int + (NOT placement_ok)::int) AS failed
           FROM checked
       )
-      SELECT * FROM scored ${filter.risk === 'high' ? Prisma.sql`WHERE failed >= 3` : Prisma.empty}`;
+      SELECT * FROM scored ${filter.risk === 'high' ? Prisma.sql`WHERE failed >= ${high}` : Prisma.empty}`;
   }
 
   async list(filter: QueueFilter, take: number, skip: number): Promise<{ items: QueueRow[]; total: number }> {
+    const high = await this.settings.get('risk.highFailedChecks');
     const order = filter.view === 'taken_down' ? Prisma.sql`taken_down_at DESC, id` : Prisma.sql`content_updated_at ASC, id`;
     const [rows, count] = await Promise.all([
-      this.prisma.$queryRaw<RawRow[]>`SELECT * FROM (${this.base(filter)}) AS q ORDER BY ${order} LIMIT ${take} OFFSET ${skip}`,
-      this.prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM (${this.base(filter)}) AS q`,
+      this.prisma.$queryRaw<RawRow[]>`SELECT * FROM (${this.base(filter, high)}) AS q ORDER BY ${order} LIMIT ${take} OFFSET ${skip}`,
+      this.prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM (${this.base(filter, high)}) AS q`,
     ]);
-    return { items: rows.map(toRow), total: count[0]?.n ?? 0 };
+    return { items: rows.map((r) => toRow(r, high)), total: count[0]?.n ?? 0 };
   }
 
   /** One product's checks (A11), using the same SQL as the queue. */
   async checks(productId: string): Promise<QueueRow | null> {
-    const rows = await this.prisma.$queryRaw<RawRow[]>`SELECT * FROM (${this.base({ view: 'any', productId })}) AS q`;
-    return rows[0] ? toRow(rows[0]) : null;
+    const high = await this.settings.get('risk.highFailedChecks');
+    const rows = await this.prisma.$queryRaw<RawRow[]>`SELECT * FROM (${this.base({ view: 'any', productId }, high)}) AS q`;
+    return rows[0] ? toRow(rows[0], high) : null;
   }
 
   /** Counters for the A10 filter chips. */
@@ -143,12 +150,13 @@ export class AdminProductModerationService {
   }
 
   private async count(filter: QueueFilter): Promise<number> {
-    const rows = await this.prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM (${this.base(filter)}) AS q`;
+    const high = await this.settings.get('risk.highFailedChecks');
+    const rows = await this.prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM (${this.base(filter, high)}) AS q`;
     return rows[0]?.n ?? 0;
   }
 }
 
-function toRow(r: RawRow): QueueRow {
+function toRow(r: RawRow, high: number): QueueRow {
   const ok: Record<ProductCheck, boolean> = {
     images: r.images_ok,
     description: r.description_ok,
@@ -165,7 +173,7 @@ function toRow(r: RawRow): QueueRow {
     vendor: { id: r.vendor_id, companyName: r.company_name },
     category: { id: r.category_id, name: r.category_name },
     kind: r.moderated_version === null ? 'NEW' : 'UPDATE',
-    risk: riskOf(failedChecks.length),
+    risk: riskOf(failedChecks.length, high),
     failedChecks,
     hasModel: r.has_model,
     contentUpdatedAt: r.content_updated_at,

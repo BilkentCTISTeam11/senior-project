@@ -303,15 +303,49 @@ model Category {
   slug      String  @unique
   depth     Int     @default(0) // 0..2 (FR-CAT-01: three levels)
   sortOrder Int     @default(0) @map("sort_order")
+  /// A12: a HIDDEN category (and everything under it) leaves the public tree; its products stay searchable.
+  status    CategoryStatus @default(ACTIVE)
 
   parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
   children Category[] @relation("CategoryTree")
   products Product[]
   placementRule CategoryPlacementRule?
   proxyMeshes   ProxyMeshTemplate[]
+  fields        CategoryField[]
 
   @@index([parentId])
   @@map("categories")
+}
+
+enum CategoryStatus {
+  ACTIVE
+  HIDDEN
+}
+
+enum CategoryFieldType {
+  SELECT
+  MULTI_SELECT
+  NUMBER_UNIT
+  TEXT
+}
+
+/// A12 "Zorunlu ürün alanları": the attributes a category expects. Defined and shown to the team (A11); the vendor
+/// editor does not enforce them (decision ?C).
+model CategoryField {
+  id         String            @id @default(uuid(7))
+  categoryId String            @map("category_id")
+  key        String
+  label      String
+  type       CategoryFieldType
+  required   Boolean           @default(false)
+  options    String[]          @default([])
+  sortOrder  Int               @default(0) @map("sort_order")
+  createdAt  DateTime          @default(now()) @map("created_at")
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, key])
+  @@map("category_fields")
 }
 
 /// A22: display names of the placement types. The types themselves are code (AnchorType/FixtureType drive the
@@ -1036,6 +1070,89 @@ model AdminNote {
 
   @@index([targetType, targetId, createdAt])
   @@map("admin_notes")
+}
+
+enum HomeModuleType {
+  HERO
+  FEATURED_VENDORS
+  EDITORS_PICK
+  NEW_ARRIVALS
+  BY_ROOM
+}
+
+enum HomeModuleStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+/// A13 Vitrin: a section of the Discover page. ACTIVE modules show between startsAt and endsAt (open ends allowed);
+/// `config` holds the type's content (hero text, vendor ids, product ids, days, room queries).
+model HomeModule {
+  id          String           @id @default(uuid(7))
+  type        HomeModuleType
+  title       String
+  subtitle    String?
+  sortOrder   Int              @default(0) @map("sort_order")
+  status      HomeModuleStatus @default(DRAFT)
+  startsAt    DateTime?        @map("starts_at")
+  endsAt      DateTime?        @map("ends_at")
+  config      Json             @default("{}")
+  updatedById String           @map("updated_by_id")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@index([status, sortOrder])
+  @@map("home_modules")
+}
+
+enum PolicyVersionStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+/// A17: a named policy set; its rules live in versions. At most one ACTIVE and one DRAFT version per policy
+/// (partial unique indexes, migration 20261003210000).
+model Policy {
+  id        String          @id @default(uuid(7))
+  key       String          @unique
+  title     String
+  createdAt DateTime        @default(now()) @map("created_at")
+  versions  PolicyVersion[]
+
+  @@map("policies")
+}
+
+model PolicyVersion {
+  id            String              @id @default(uuid(7))
+  policyId      String              @map("policy_id")
+  version       String
+  status        PolicyVersionStatus @default(DRAFT)
+  summary       String
+  /// [{ title, detail, required }]
+  rules         Json                @default("[]")
+  createdById   String?             @map("created_by_id")
+  publishedAt   DateTime?           @map("published_at")
+  publishedById String?             @map("published_by_id")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  policy Policy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@unique([policyId, version])
+  @@map("policy_versions")
+}
+
+/// A18: operation defaults and admin notification choices. Keys and value shapes are validated in SettingsService;
+/// a missing key means its default.
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedById String?  @map("updated_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
 }
 
 /// FR-ADM-07 (A08): who did what, to which record, when and why. Append-only: a trigger rejects UPDATE and

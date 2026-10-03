@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 import { apiDownload } from '../../api/client';
 import { type ListParams, useAdminList } from '../../admin/api';
 import { AdminPage } from '../../admin/components/AdminPage';
@@ -31,6 +32,9 @@ const GROUPS: Record<string, string> = {
   products: 'product.,asset.,model_request.,proxy_mesh.,placement.',
   vendors: 'vendor.,appeal.',
   campaigns: 'campaign.',
+  categories: 'category.',
+  showcase: 'home.',
+  platform: 'policy.,settings.',
 };
 
 const PERIOD_DAYS = 30;
@@ -42,11 +46,16 @@ const thirtyDaysAgo = () => {
   return d.toISOString();
 };
 
-/** A08 İşlem Geçmişi [FR-ADM-07]: who did what, when, on which record and why. Read-only; records cannot change. */
+/**
+ * A08 İşlem Geçmişi [FR-ADM-07]: who did what, when, on which record and why. Read-only; records cannot change.
+ * `?group=` opens a group directly ("Kategori geçmişi", "Değişiklik geçmişi" on A12/A17/A18).
+ */
 export function AdminAuditLogPage() {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
-  const [group, setGroup] = useState('moderation');
+  const [searchParams] = useSearchParams();
+  const initialGroup = searchParams.get('group');
+  const [group, setGroup] = useState(initialGroup && initialGroup in GROUPS ? initialGroup : 'moderation');
   const [recent, setRecent] = useState(true);
   const q = search.trim().length >= 2 ? search.trim() : undefined;
   const params: ListParams = useMemo(

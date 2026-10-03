@@ -14,10 +14,10 @@ export const adminTabs: AdminNavItem[] = [
   { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true },
   { to: '/admin/products', key: 'admin.nav.products', ready: true },
   { to: '/admin/moderation', key: 'admin.nav.moderation', ready: true },
-  { to: '/admin/categories', key: 'admin.nav.categories', ready: false },
-  { to: '/admin/showcase', key: 'admin.nav.showcase', ready: false },
+  { to: '/admin/categories', key: 'admin.nav.categories', ready: true },
+  { to: '/admin/showcase', key: 'admin.nav.showcase', ready: true },
   { to: '/admin/users', key: 'admin.nav.users', ready: false },
-  { to: '/admin/settings', key: 'admin.nav.settings', ready: false },
+  { to: '/admin/settings', key: 'admin.nav.settings', ready: true },
 ];
 
 export const adminQuickLinks: AdminNavItem[] = [
@@ -39,4 +39,10 @@ export const productsNav: AdminNavItem[] = [
   { to: '/admin/products/models', key: 'admin.nav.models', ready: true },
   { to: '/admin/products/placement', key: 'admin.nav.placement', ready: true },
   { to: '/admin/products/proxy-meshes', key: 'admin.nav.proxyMeshes', ready: true },
+];
+
+/** Ayarlar: system settings and status (A18), policies (A17); limits (A19) and costs (A26) follow in Faz 6. */
+export const settingsNav: AdminNavItem[] = [
+  { to: '/admin/settings', key: 'admin.nav.systemSettings', end: true, ready: true },
+  { to: '/admin/settings/policies', key: 'admin.nav.policies', ready: true },
 ];
