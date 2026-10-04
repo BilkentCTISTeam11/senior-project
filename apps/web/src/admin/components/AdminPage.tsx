@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import { cn } from '../../lib/cn';
 import { useAdminMe } from '../access.api';
 import { adminTabs, navTarget } from '../nav';
@@ -9,6 +9,7 @@ import { adminTabs, navTarget } from '../nav';
 export function AdminTabs() {
   const { t } = useTranslation();
   const me = useAdminMe();
+  const { pathname } = useLocation();
   const tabs = adminTabs.flatMap((tab) => {
     const to = navTarget(tab, me.data?.areas);
     return to ? [{ ...tab, to }] : [];
@@ -26,7 +27,7 @@ export function AdminTabs() {
           className={({ isActive }) =>
             cn(
               'whitespace-nowrap rounded-lg px-5 py-2 text-xs font-medium text-ink-700 transition-colors hover:bg-ink-100',
-              isActive && 'bg-copper-100 font-semibold text-ink-900 hover:bg-copper-100',
+              (isActive || tab.also?.some((p) => pathname.startsWith(p))) && 'bg-copper-100 font-semibold text-ink-900 hover:bg-copper-100',
             )
           }
         >

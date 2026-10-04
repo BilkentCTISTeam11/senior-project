@@ -111,6 +111,10 @@ export interface SettingValues {
   'locale.default': 'tr' | 'en';
   'notify.newVendorApplication': 'email' | 'off';
   'notify.newAppeal': 'email' | 'off';
+  'cost.visualSearchPer1000': number;
+  'cost.aiPer1000': number;
+  'cost.modelJob': number;
+  'budget.aiMonthly': number;
 }
 
 export type SettingDefinition = { kind: 'int'; default: number; min: number; max: number } | { kind: 'enum'; default: string; values: string[] };

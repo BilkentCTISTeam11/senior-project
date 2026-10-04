@@ -12,7 +12,9 @@ type Definition =
  *   overview (A09) and the reports queue (A15);
  * - risk.highFailedChecks: how many failed A11 checks make a listing high risk (A10);
  * - locale.default: language of new accounts;
- * - notify.*: whether the team mailbox (ADMIN_EMAIL) gets an e-mail for a new application or a new appeal.
+ * - notify.*: whether the team mailbox (ADMIN_EMAIL) gets an e-mail for a new application or a new appeal;
+ * - cost.* and budget.aiMonthly (TRY, whole numbers): unit prices the cost screen (A26) multiplies by real usage to
+ *   show an estimate; 0 means not set, and then no estimate is shown.
  */
 export const SETTINGS = {
   'sla.vendorApplicationHours': { kind: 'int', default: 48, min: 1, max: 720 },
@@ -22,6 +24,10 @@ export const SETTINGS = {
   'locale.default': { kind: 'enum', default: 'tr', values: ['tr', 'en'] },
   'notify.newVendorApplication': { kind: 'enum', default: 'email', values: ['email', 'off'] },
   'notify.newAppeal': { kind: 'enum', default: 'email', values: ['email', 'off'] },
+  'cost.visualSearchPer1000': { kind: 'int', default: 0, min: 0, max: 100_000 },
+  'cost.aiPer1000': { kind: 'int', default: 0, min: 0, max: 100_000 },
+  'cost.modelJob': { kind: 'int', default: 0, min: 0, max: 10_000 },
+  'budget.aiMonthly': { kind: 'int', default: 0, min: 0, max: 10_000_000 },
 } as const satisfies Record<string, Definition>;
 
 export type SettingKey = keyof typeof SETTINGS;

@@ -12,12 +12,14 @@ export interface AdminNavItem {
   end?: boolean;
   ready: boolean;
   areas: AdminArea[];
+  /** Other paths that belong to the tab (it stays highlighted on them). */
+  also?: string[];
   /** Where the tab leads when the role covers only some of its sub-pages. */
   alternatives?: { to: string; areas: AdminArea[] }[];
 }
 
 export const adminTabs: AdminNavItem[] = [
-  { to: '/admin', key: 'admin.nav.overview', end: true, ready: false, areas: ['audit'] },
+  { to: '/admin', key: 'admin.nav.overview', end: true, ready: true, areas: ['audit'], also: ['/admin/analytics'] },
   { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true, areas: ['vendors'] },
   { to: '/admin/products', key: 'admin.nav.products', ready: true, areas: ['catalog'] },
   {
@@ -65,10 +67,18 @@ export const productsNav: AdminNavItem[] = [
   { to: '/admin/products/proxy-meshes', key: 'admin.nav.proxyMeshes', ready: true, areas: ['catalog'] },
 ];
 
-/** Ayarlar: system settings and status (A18), policies (A17); limits (A19) and costs (A26) follow in Faz 6. */
+/** Ayarlar: system settings and status (A18), policies (A17), plans and limits (A19), costs and infrastructure (A26). */
 export const settingsNav: AdminNavItem[] = [
   { to: '/admin/settings', key: 'admin.nav.systemSettings', end: true, ready: true, areas: ['settings'] },
   { to: '/admin/settings/policies', key: 'admin.nav.policies', ready: true, areas: ['settings'] },
+  { to: '/admin/settings/plans', key: 'admin.nav.plans', ready: true, areas: ['settings'] },
+  { to: '/admin/settings/costs', key: 'admin.nav.costs', ready: true, areas: ['settings', 'catalog'] },
+];
+
+/** Özet: the overview (A09) and platform analytics (A16); every role reads both. */
+export const overviewNav: AdminNavItem[] = [
+  { to: '/admin', key: 'admin.nav.overview', end: true, ready: true, areas: ['audit'] },
+  { to: '/admin/analytics', key: 'admin.nav.analytics', ready: true, areas: ['audit'] },
 ];
 
 /** Kullanıcılar: customers (A24), the admin team and roles (A14). */

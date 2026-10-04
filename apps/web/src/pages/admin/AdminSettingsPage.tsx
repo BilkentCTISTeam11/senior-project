@@ -17,6 +17,8 @@ type Key = keyof SettingValues;
 
 const OPERATIONS: Key[] = ['sla.vendorApplicationHours', 'sla.productReviewHours', 'sla.reportHours', 'risk.highFailedChecks', 'locale.default'];
 const NOTIFICATIONS: Key[] = ['notify.newVendorApplication', 'notify.newAppeal'];
+/** A26 unit prices (TRY); 0 = not set, and the cost screen then shows usage only. */
+const COSTS: Key[] = ['cost.visualSearchPer1000', 'cost.aiPer1000', 'cost.modelJob', 'budget.aiMonthly'];
 /** Things the platform connects to (A18 "Entegrasyonlar") and its own moving parts ("Sistem durumu"). */
 const INTEGRATIONS = ['mail', 'storage', 'worker', 'analytics', 'webhook'];
 const SYSTEM = ['api', 'database', 'worker', 'search', 'backup'];
@@ -142,6 +144,9 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
           <AdminCard title={t('admin.settings.operations')}>{rows(OPERATIONS)}</AdminCard>
           <AdminCard title={t('admin.settings.notifications')} subtitle={t('admin.settings.notificationsHint')}>
             {rows(NOTIFICATIONS)}
+          </AdminCard>
+          <AdminCard title={t('admin.settings.costs')} subtitle={t('admin.settings.costsHint')}>
+            {rows(COSTS)}
           </AdminCard>
         </div>
         <StatusCards />

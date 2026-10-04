@@ -422,7 +422,10 @@
       "queue": "Raporlar & itirazlar",
       "messageReports": "Mesaj raporları",
       "customers": "Son kullanıcılar",
-      "adminTeam": "Adminler & roller"
+      "adminTeam": "Adminler & roller",
+      "analytics": "Analitik",
+      "plans": "Planlar ve limitler",
+      "costs": "Maliyet ve altyapı"
     },
     "table": {
       "records": "{{count}} kayıt",
@@ -853,7 +856,7 @@
         "campaigns": "Kampanya",
         "categories": "Kategoriler",
         "showcase": "Vitrin",
-        "platform": "Politika ve ayarlar",
+        "platform": "Politika, plan ve ayarlar",
         "people": "Kullanıcılar ve adminler"
       },
       "listTitle": "İşlem Kayıtları",
@@ -939,7 +942,9 @@
         "message_report_view": "Mesaj raporu görüntülendi",
         "message_report_no_violation": "Mesaj raporu: ihlal yok",
         "message_report_warn": "Mesaj raporu: uyarı",
-        "message_report_restrict": "Görüşme kısıtlandı"
+        "message_report_restrict": "Görüşme kısıtlandı",
+        "plan_update": "Plan limitleri değişti",
+        "asset_retry": "3D işi yeniden kuyruğa alındı"
       },
       "types": {
         "vendor": "vendor",
@@ -961,7 +966,8 @@
         "admin": "admin",
         "admin_invite": "admin daveti",
         "user": "kullanıcı",
-        "message_report": "mesaj raporu"
+        "message_report": "mesaj raporu",
+        "plan": "plan"
       }
     },
     "products": {
@@ -1285,7 +1291,13 @@
       "USER_TRANSITION": "Hesabın durumu zaten değişmiş; sayfayı yenileyin.",
       "REPORT_DECIDED": "Bu rapor başka bir admin tarafından karara bağlandı.",
       "REASON_REQUIRED": "Bir gerekçe kategorisi seçin.",
-      "APPEAL_TRANSITION": "Vendor hesabı artık reddedilmiş veya askıda değil."
+      "APPEAL_TRANSITION": "Vendor hesabı artık reddedilmiş veya askıda değil.",
+      "PLAN_CHANGED": "Plan bu arada değişti; sayfayı yenileyip yeniden deneyin.",
+      "PLAN_FIELD": "Bu limit bu plan türüne ait değil.",
+      "PLAN_EMPTY": "Değişiklik yok.",
+      "PLAN_EXPECTED": "Değişen her limitin mevcut değeri gönderilmeli.",
+      "ASSET_NOT_FAILED": "Bu iş artık hatalı değil.",
+      "ASSET_NOT_RETRYABLE": "Bu işin kaynak dosyası yok; yeni yükleme gerekiyor."
     },
     "categories": {
       "title": "Kategoriler & Taksonomi",
@@ -1504,6 +1516,14 @@
         "notify": {
           "newVendorApplication": "Yeni vendor başvurusu",
           "newAppeal": "Yeni itiraz"
+        },
+        "cost": {
+          "visualSearchPer1000": "Visual search · 1.000 arama",
+          "aiPer1000": "AI · 1.000 kullanım",
+          "modelJob": "3D işleme · iş başı"
+        },
+        "budget": {
+          "aiMonthly": "Aylık AI bütçesi"
         }
       },
       "hints": {
@@ -1521,6 +1541,14 @@
         "notify": {
           "newVendorApplication": "Yeni satıcı başvurusunda ekibe e-posta.",
           "newAppeal": "Satıcı bir hesap kararına itiraz ettiğinde ekibe e-posta."
+        },
+        "cost": {
+          "visualSearchPer1000": "Embedding ve vektör arama maliyeti.",
+          "aiPer1000": "Vendor ve kullanıcı AI kullanımları.",
+          "modelJob": "Her 3D sürümün dönüştürme ve doğrulama maliyeti."
+        },
+        "budget": {
+          "aiMonthly": "Maliyet ekranında harcamanın bütçeye oranı."
         }
       },
       "units": {
@@ -1531,6 +1559,14 @@
         },
         "risk": {
           "highFailedChecks": "/ 6 kontrol"
+        },
+        "cost": {
+          "visualSearchPer1000": "₺",
+          "aiPer1000": "₺",
+          "modelJob": "₺"
+        },
+        "budget": {
+          "aiMonthly": "₺ / ay"
         }
       },
       "options": {
@@ -1581,7 +1617,9 @@
         "storage": "Kova: {{bucket}}",
         "mail": "{{provider}} · gönderim denetlenmez",
         "search": "{{missing}} ürün indekste eksik"
-      }
+      },
+      "costs": "Birim maliyetler",
+      "costsHint": "Maliyet ekranı bu fiyatları gerçek kullanım sayılarıyla çarpar; 0 girilirse tahmin gösterilmez."
     },
     "access": {
       "readOnly": "Salt okunur erişim: bu ekranları görebilirsiniz, değişiklik yapamazsınız."
@@ -1856,6 +1894,257 @@
       "notifyBody": "Uyarı, raporlanan tarafa gerekçesiyle e-posta olarak gider. Kısıtlanan görüşmede iki taraf da yazamaz ama okuyabilir. Tüm kararlar işlem geçmişine eklenir.",
       "restrictTitle": "#TLP-{{number}} kısıtlansın mı?",
       "restrictBody": "Görüşmede iki taraf da artık mesaj yazamaz; mevcut mesajlar okunabilir kalır."
+    },
+    "overview": {
+      "title": "Admin Özeti",
+      "subtitle": "Bekleyen kararları, yanıt sürelerini ve platform sağlığını izleyin.",
+      "export": "Rapor indir",
+      "allQueues": "Tüm kuyrukları aç",
+      "hours_one": "{{count}} saat",
+      "hours_other": "{{count}} saat",
+      "days_one": "{{count}} gün",
+      "days_other": "{{count}} gün",
+      "cards": {
+        "pendingVendors": "Bekleyen vendor",
+        "oldest": "En eski: {{age}}",
+        "none": "Bekleyen yok",
+        "productReview": "Ürün inceleme",
+        "highRisk_one": "{{count}} yüksek risk",
+        "highRisk_other": "{{count}} yüksek risk",
+        "openReports": "Açık rapor",
+        "withinTarget": "Hedef içinde çözülen: %{{percent}} (30 gün)",
+        "noDecided": "Son 30 günde karar yok",
+        "activeVendors": "Aktif vendor",
+        "thisMonth_one": "Bu ay +{{count}}",
+        "thisMonth_other": "Bu ay +{{count}}"
+      },
+      "queues": "Öncelikli kuyruklar",
+      "queue": {
+        "vendors": {
+          "title": "Vendor başvuruları",
+          "count_one": "{{count}} bekleyen",
+          "count_other": "{{count}} bekleyen",
+          "hint": "Kimlik ve işletme doğrulama",
+          "action": "İncele"
+        },
+        "products": {
+          "title": "Ürün kalite kontrolü",
+          "count_one": "{{count}} bekleyen",
+          "count_other": "{{count}} bekleyen",
+          "hint": "Görsel, kategori ve bilgi kalitesi",
+          "action": "İncele"
+        },
+        "reports": {
+          "title": "Raporlanan içerikler",
+          "count_one": "{{count}} açık rapor",
+          "count_other": "{{count}} açık rapor",
+          "hint": "Yorum ve mesaj raporları",
+          "action": "Moderasyon"
+        },
+        "appeals": {
+          "title": "İtirazlar",
+          "count_one": "{{count}} açık itiraz",
+          "count_other": "{{count}} açık itiraz",
+          "hint": "Vendor hesap kararı itirazları",
+          "action": "Yanıtla"
+        }
+      },
+      "priority": {
+        "HIGH": "Yüksek",
+        "NORMAL": "Normal"
+      },
+      "responseTimes": "Yanıt süresi hedefleri",
+      "lastDays_one": "Son {{count}} gün",
+      "lastDays_other": "Son {{count}} gün",
+      "rt": {
+        "vendor": "Vendor kararı",
+        "product": "Ürün inceleme",
+        "report": "Rapor çözümü"
+      },
+      "target_one": "Hedef {{count}} saat",
+      "target_other": "Hedef {{count}} saat",
+      "noDecisions": "Karar yok",
+      "withinTargets": "Hedef içinde",
+      "overTargets": "Hedef aşıldı",
+      "medianNote": "Medyan süre: başvuru, içerik değişikliği veya rapor anından karara kadar. Hedefler Sistem ayarlarından gelir.",
+      "health": "Platform sağlığı",
+      "liveProducts": "Yayındaki ürün",
+      "incomplete": "Eksik içerikli yayındaki ürün",
+      "idleVendors_one": "Pasif vendor ({{count}} gün)",
+      "idleVendors_other": "Pasif vendor ({{count}} gün)",
+      "checkedAt": "Son hesaplama · {{time}}"
+    },
+    "analytics": {
+      "title": "Platform Analitiği",
+      "subtitle": "Ürün keşfi, tasarıma yerleştirme ve müşteri taleplerini izleyin.",
+      "save": "Görünümü kaydet",
+      "saved": "Görünüm kaydedildi",
+      "period": "Dönem",
+      "lastDays_one": "Son {{count}} gün",
+      "lastDays_other": "Son {{count}} gün",
+      "category": "Kategori",
+      "allCategories": "Tüm kategoriler",
+      "vendor": "Vendor",
+      "allVendors": "Tüm vendorlar",
+      "cards": {
+        "views": "Ürün görüntüleme",
+        "places": "Tasarıma yerleştirme",
+        "inquiries": "Müşteri talebi",
+        "activeVendors": "Aktif vendor",
+        "newlyApproved_one": "Dönemde +{{count}} onay",
+        "newlyApproved_other": "Dönemde +{{count}} onay"
+      },
+      "vsPrevious": "Önceki döneme göre {{change}}",
+      "noPrevious": "Önceki dönemde veri yok",
+      "trend": "Ürün görüntüleme trendi",
+      "bucket": {
+        "day": "Günlük",
+        "week": "Haftalık"
+      },
+      "weekOf": "{{date}} haftası",
+      "viewsCount_one": "{{count}} görüntüleme",
+      "viewsCount_other": "{{count}} görüntüleme",
+      "placesCount_one": "{{count}} tasarıma yerleştirme",
+      "placesCount_other": "{{count}} tasarıma yerleştirme",
+      "inquiriesCount_one": "{{count}} talep",
+      "inquiriesCount_other": "{{count}} talep",
+      "emptyTrend": "Bu dönemde görüntüleme kaydı yok.",
+      "trendHint": "Bir çubuğun üzerine gelin: o günün görüntüleme, yerleştirme ve talep sayıları.",
+      "categories": "En çok keşfedilen kategoriler",
+      "byViews": "Görüntülenme",
+      "noViews": "Bu dönemde görüntüleme yok.",
+      "quality": "İçerik kalitesi etkisi",
+      "qualityHint": "Ürün başına ortalama görüntüleme, karşılaştırmalı (A11 eşikleri: 3 görsel, 120 karakter açıklama, malzeme).",
+      "groups": {
+        "complete": "Tam içerikli ürünler",
+        "incomplete": "Eksik içerikli",
+        "model": "3D modeli olanlar",
+        "noModel": "3D modeli olmayan"
+      },
+      "lift": "{{change}} görüntüleme",
+      "groupLine": "{{products}} ürün · ort. {{views}}"
+    },
+    "plans": {
+      "title": "Plan, Kota ve AI Limitleri",
+      "subtitle": "Plan limitlerini ve bu ayki kullanımı tek yerden yönetin.",
+      "audienceLabel": "Plan türü",
+      "audience": {
+        "VENDOR": "Vendor planları",
+        "END_USER": "Kullanıcı planları"
+      },
+      "tabsLabel": "Görünüm",
+      "tabs": {
+        "matrix": "Plan matrisi",
+        "ai": "AI limitleri",
+        "visual": "Visual search"
+      },
+      "matrixHint": "Düzenlemek için bir plan sütunu seçin. Boş alan = sınırsız.",
+      "aiNote": "Bu ay gerçek AI kullanımı: vendor {{vendor}}, kullanıcı {{user}}. AI akışı henüz devrede değil.",
+      "feature": "Özellik",
+      "free": "Ücretsiz",
+      "members_one": "{{count}} üye",
+      "members_other": "{{count}} üye",
+      "keys": {
+        "listingQuota": "Ürün ilanı",
+        "modelQuota": "3D model talebi / ay",
+        "visualSearchQuota": "Visual search / ay",
+        "roomQuota": "Oda",
+        "designQuota": "Tasarım",
+        "placementQuota": "Tasarım başına ürün",
+        "aiEnabled": "AI",
+        "aiAllowance": "AI kullanım hakkı",
+        "captureEnabled": "Oda tarama"
+      },
+      "on": "Açık",
+      "off": "Kapalı",
+      "unlimited": "Sınırsız",
+      "usedThisMonth_one": "Bu ay: {{count}}",
+      "usedThisMonth_other": "Bu ay: {{count}}",
+      "noRows": "Bu plan türünde bu görünüme ait limit yok.",
+      "selected": "Seçili plan · {{name}}",
+      "behaviour": "Limit davranışı",
+      "behaviourText": {
+        "VENDOR": {
+          "stop": "İlan ve 3D model talebi kotası dolunca yenisi açılamaz.",
+          "keep": "Kota düşürülürse yayındaki ilanlar yayında kalır.",
+          "note": "Vendor panelinde %80'de uyarı gösterilir (e-posta gitmez). Visual search kotası şimdilik yalnızca gösterilir."
+        },
+        "END_USER": {
+          "stop": "Oda, tasarım ve AI hakkı dolunca yenisi oluşturulamaz.",
+          "keep": "Limit düşürülürse mevcut oda ve tasarımlar silinmez.",
+          "note": "AI hakkı abonelik başlarken verilir; değişiklik mevcut abonelerin kalan hakkını değiştirmez."
+        }
+      },
+      "impact": "Değişiklik etkisi",
+      "impactIdle_one": "Bu planda {{count}} üye var. Bir limiti değiştirince etkisi burada görünür.",
+      "impactIdle_other": "Bu planda {{count}} üye var. Bir limiti değiştirince etkisi burada görünür.",
+      "affected_one": "{{count}} üye etkileniyor",
+      "affected_other": "{{count}} üye etkileniyor",
+      "nobodyOver": "Yeni limitin üzerinde kalan yok.",
+      "over": {
+        "products_one": "{{count}} vendor yeni ilan limitinin üzerinde (mevcut ilanlar yayında kalır)",
+        "products_other": "{{count}} vendor yeni ilan limitinin üzerinde (mevcut ilanlar yayında kalır)",
+        "models_one": "{{count}} vendor bu ay yeni 3D limitinin üzerinde",
+        "models_other": "{{count}} vendor bu ay yeni 3D limitinin üzerinde",
+        "visualSearch_one": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
+        "visualSearch_other": "{{count}} vendor bu ay yeni visual search limitinin üzerinde",
+        "rooms_one": "{{count}} kullanıcı yeni oda limitinin üzerinde",
+        "rooms_other": "{{count}} kullanıcı yeni oda limitinin üzerinde"
+      },
+      "note": "Yayın notu",
+      "notePlaceholder": "Neden değiştiğini yazın (işlem geçmişine eklenir)…",
+      "noteRequired": "Yayınlamak için en az 3 karakterlik bir not yazın.",
+      "reset": "Vazgeç",
+      "publish": "Yayınla",
+      "saved": "Plan güncellendi.",
+      "confirmTitle": "{{name}} güncellensin mi?",
+      "confirmBody_one": "{{changes}} değişiyor; {{count}} üye etkilenir. Değişiklik hemen geçerli olur ve işlem geçmişine yazılır.",
+      "confirmBody_other": "{{changes}} değişiyor; {{count}} üye etkilenir. Değişiklik hemen geçerli olur ve işlem geçmişine yazılır."
+    },
+    "costs": {
+      "title": "Maliyet ve Altyapı",
+      "subtitle": "Visual search, AI ve 3D işleme kullanımını ve tahmini maliyetini izleyin.",
+      "period": "Dönem",
+      "cards": {
+        "visual": "Visual search",
+        "ai": "AI kullanımı",
+        "queue": "3D kuyruğu",
+        "processing": "Ortalama 3D işleme"
+      },
+      "estimated": "Tahmini {{amount}}",
+      "noUnit": "Birim fiyat girilmedi",
+      "noAiFlow": "AI akışı henüz yok",
+      "budgetUsed": "Bütçenin %{{percent}} · {{budget}}",
+      "failedThisMonth_one": "Bu ay {{count}} hatalı",
+      "failedThisMonth_other": "Bu ay {{count}} hatalı",
+      "seconds": "{{count}} sn",
+      "jobs_one": "Bu ay {{count}} iş",
+      "jobs_other": "Bu ay {{count}} iş",
+      "trendCost": "Maliyet eğilimi (tahmini)",
+      "trendCostHint": "A18 birim fiyatları × gerçek kullanım, son 6 ay.",
+      "trendUsage": "Kullanım eğilimi",
+      "trendUsageHint": "Visual search + AI + 3D işleri, son 6 ay. Birim fiyat girilince tahmini maliyet gösterilir.",
+      "operations_one": "{{count}} işlem",
+      "operations_other": "{{count}} işlem",
+      "lineVisual_one": "Visual search · {{count}}",
+      "lineVisual_other": "Visual search · {{count}}",
+      "lineAi_one": "AI · {{count}}",
+      "lineAi_other": "AI · {{count}}",
+      "lineModels_one": "3D işi · {{count}}",
+      "lineModels_other": "3D işi · {{count}}",
+      "emptyTrend": "Son 6 ayda kayıtlı kullanım yok.",
+      "setUnits": "Birim fiyatları gir",
+      "services": "Servis durumu",
+      "allServices": "Tümü",
+      "servicesHint": "Canlı kontroller. Platform P95 ve uptime ölçmediği için bu değerler gösterilmez.",
+      "queueTitle": "3D işleme kuyruğu ve hatalar",
+      "queueStatus": "Sırada {{pending}} · dönüştürülüyor {{converting}} · doğrulanıyor {{validating}} · admin incelemesinde {{review}}",
+      "noFailed": "Hatalı iş yok.",
+      "job": "{{name}} · v{{version}}",
+      "noReason": "Hata nedeni kaydedilmemiş.",
+      "retry": "Yeniden dene",
+      "inspect": "İncele",
+      "retried": "İş yeniden kuyruğa alındı."
     }
   },
   "common": {

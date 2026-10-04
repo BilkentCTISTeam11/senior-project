@@ -422,7 +422,10 @@
       "queue": "Reports & appeals",
       "messageReports": "Message reports",
       "customers": "Customers",
-      "adminTeam": "Admins & roles"
+      "adminTeam": "Admins & roles",
+      "analytics": "Analytics",
+      "plans": "Plans & limits",
+      "costs": "Costs & infrastructure"
     },
     "table": {
       "records": "{{count}} records",
@@ -853,7 +856,7 @@
         "campaigns": "Campaigns",
         "categories": "Categories",
         "showcase": "Showcase",
-        "platform": "Policies & settings",
+        "platform": "Policies, plans & settings",
         "people": "Users and admins"
       },
       "listTitle": "Records",
@@ -939,7 +942,9 @@
         "message_report_view": "Message report viewed",
         "message_report_no_violation": "Message report: no violation",
         "message_report_warn": "Message report: warning",
-        "message_report_restrict": "Conversation restricted"
+        "message_report_restrict": "Conversation restricted",
+        "plan_update": "Plan limits changed",
+        "asset_retry": "3D job queued again"
       },
       "types": {
         "vendor": "vendor",
@@ -961,7 +966,8 @@
         "admin": "admin",
         "admin_invite": "admin invitation",
         "user": "user",
-        "message_report": "message report"
+        "message_report": "message report",
+        "plan": "plan"
       }
     },
     "products": {
@@ -1285,7 +1291,13 @@
       "USER_TRANSITION": "The account's status already changed; reload the page.",
       "REPORT_DECIDED": "Another admin already decided this report.",
       "REASON_REQUIRED": "Pick a reason category.",
-      "APPEAL_TRANSITION": "The vendor account is no longer rejected or suspended."
+      "APPEAL_TRANSITION": "The vendor account is no longer rejected or suspended.",
+      "PLAN_CHANGED": "The plan changed meanwhile; reload the page and try again.",
+      "PLAN_FIELD": "This limit does not belong to this kind of plan.",
+      "PLAN_EMPTY": "Nothing to change.",
+      "PLAN_EXPECTED": "Send the current value of every changed limit.",
+      "ASSET_NOT_FAILED": "This job is no longer failed.",
+      "ASSET_NOT_RETRYABLE": "The source file of this job is gone; a new upload is needed."
     },
     "categories": {
       "title": "Categories & Taxonomy",
@@ -1504,6 +1516,14 @@
         "notify": {
           "newVendorApplication": "New vendor application",
           "newAppeal": "New appeal"
+        },
+        "cost": {
+          "visualSearchPer1000": "Visual search · 1,000 searches",
+          "aiPer1000": "AI · 1,000 uses",
+          "modelJob": "3D processing · per job"
+        },
+        "budget": {
+          "aiMonthly": "Monthly AI budget"
         }
       },
       "hints": {
@@ -1521,6 +1541,14 @@
         "notify": {
           "newVendorApplication": "E-mail the team about a new vendor application.",
           "newAppeal": "E-mail the team when a vendor appeals an account decision."
+        },
+        "cost": {
+          "visualSearchPer1000": "Embedding and vector search cost.",
+          "aiPer1000": "Vendor and customer AI uses.",
+          "modelJob": "Converting and validating one 3D version."
+        },
+        "budget": {
+          "aiMonthly": "Spending against the budget on the cost screen."
         }
       },
       "units": {
@@ -1531,6 +1559,14 @@
         },
         "risk": {
           "highFailedChecks": "/ 6 checks"
+        },
+        "cost": {
+          "visualSearchPer1000": "₺",
+          "aiPer1000": "₺",
+          "modelJob": "₺"
+        },
+        "budget": {
+          "aiMonthly": "₺ / month"
         }
       },
       "options": {
@@ -1581,7 +1617,9 @@
         "storage": "Bucket: {{bucket}}",
         "mail": "{{provider}} · delivery not probed",
         "search": "{{missing}} products missing from the index"
-      }
+      },
+      "costs": "Unit costs",
+      "costsHint": "The cost screen multiplies these prices by real usage; 0 shows no estimate."
     },
     "access": {
       "readOnly": "Read-only access: you can view these screens but not change anything."
@@ -1856,6 +1894,257 @@
       "notifyBody": "A warning goes to the reported side by e-mail with the reason. In a restricted conversation neither side can write, both can read. Every decision is logged.",
       "restrictTitle": "Restrict #TLP-{{number}}?",
       "restrictBody": "Neither side can write in the conversation any more; existing messages stay readable."
+    },
+    "overview": {
+      "title": "Admin Overview",
+      "subtitle": "Follow pending decisions, response times and platform health.",
+      "export": "Download report",
+      "allQueues": "Open all queues",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "cards": {
+        "pendingVendors": "Pending vendors",
+        "oldest": "Oldest: {{age}}",
+        "none": "None pending",
+        "productReview": "Product review",
+        "highRisk_one": "{{count}} high risk",
+        "highRisk_other": "{{count}} high risk",
+        "openReports": "Open reports",
+        "withinTarget": "Solved within target: {{percent}}% (30 days)",
+        "noDecided": "No decisions in the last 30 days",
+        "activeVendors": "Active vendors",
+        "thisMonth_one": "+{{count}} this month",
+        "thisMonth_other": "+{{count}} this month"
+      },
+      "queues": "Priority queues",
+      "queue": {
+        "vendors": {
+          "title": "Vendor applications",
+          "count_one": "{{count}} waiting",
+          "count_other": "{{count}} waiting",
+          "hint": "Identity and business verification",
+          "action": "Review"
+        },
+        "products": {
+          "title": "Product quality review",
+          "count_one": "{{count}} waiting",
+          "count_other": "{{count}} waiting",
+          "hint": "Images, category and information quality",
+          "action": "Review"
+        },
+        "reports": {
+          "title": "Reported content",
+          "count_one": "{{count}} open report",
+          "count_other": "{{count}} open reports",
+          "hint": "Review and message reports",
+          "action": "Moderation"
+        },
+        "appeals": {
+          "title": "Appeals",
+          "count_one": "{{count}} open appeal",
+          "count_other": "{{count}} open appeals",
+          "hint": "Appeals against vendor account decisions",
+          "action": "Respond"
+        }
+      },
+      "priority": {
+        "HIGH": "High",
+        "NORMAL": "Normal"
+      },
+      "responseTimes": "Response time targets",
+      "lastDays_one": "Last {{count}} day",
+      "lastDays_other": "Last {{count}} days",
+      "rt": {
+        "vendor": "Vendor decision",
+        "product": "Product review",
+        "report": "Report resolution"
+      },
+      "target_one": "Target {{count}} hour",
+      "target_other": "Target {{count}} hours",
+      "noDecisions": "No decisions",
+      "withinTargets": "Within target",
+      "overTargets": "Target exceeded",
+      "medianNote": "Median time from application, content change or report to the decision. Targets come from System settings.",
+      "health": "Platform health",
+      "liveProducts": "Live products",
+      "incomplete": "Live products with incomplete content",
+      "idleVendors_one": "Idle vendors ({{count}} day)",
+      "idleVendors_other": "Idle vendors ({{count}} days)",
+      "checkedAt": "Calculated · {{time}}"
+    },
+    "analytics": {
+      "title": "Platform Analytics",
+      "subtitle": "Follow product discovery, design placements and customer inquiries.",
+      "save": "Save view",
+      "saved": "View saved",
+      "period": "Period",
+      "lastDays_one": "Last {{count}} day",
+      "lastDays_other": "Last {{count}} days",
+      "category": "Category",
+      "allCategories": "All categories",
+      "vendor": "Vendor",
+      "allVendors": "All vendors",
+      "cards": {
+        "views": "Product views",
+        "places": "Placed in designs",
+        "inquiries": "Customer inquiries",
+        "activeVendors": "Active vendors",
+        "newlyApproved_one": "+{{count}} approved in the period",
+        "newlyApproved_other": "+{{count}} approved in the period"
+      },
+      "vsPrevious": "{{change}} vs previous period",
+      "noPrevious": "No data in the previous period",
+      "trend": "Product view trend",
+      "bucket": {
+        "day": "Daily",
+        "week": "Weekly"
+      },
+      "weekOf": "Week of {{date}}",
+      "viewsCount_one": "{{count}} view",
+      "viewsCount_other": "{{count}} views",
+      "placesCount_one": "{{count}} design placement",
+      "placesCount_other": "{{count}} design placements",
+      "inquiriesCount_one": "{{count}} inquiry",
+      "inquiriesCount_other": "{{count}} inquiries",
+      "emptyTrend": "No views recorded in this period.",
+      "trendHint": "Hover a bar for that day's views, placements and inquiries.",
+      "categories": "Most explored categories",
+      "byViews": "By views",
+      "noViews": "No views in this period.",
+      "quality": "Content quality effect",
+      "qualityHint": "Average views per product, compared (A11 thresholds: 3 images, 120-character description, materials).",
+      "groups": {
+        "complete": "Products with complete content",
+        "incomplete": "Incomplete content",
+        "model": "Products with a 3D model",
+        "noModel": "Without a 3D model"
+      },
+      "lift": "{{change}} views",
+      "groupLine": "{{products}} products · avg {{views}}"
+    },
+    "plans": {
+      "title": "Plans, Quotas & AI Limits",
+      "subtitle": "Manage plan limits and this month's use in one place.",
+      "audienceLabel": "Plan kind",
+      "audience": {
+        "VENDOR": "Vendor plans",
+        "END_USER": "Customer plans"
+      },
+      "tabsLabel": "View",
+      "tabs": {
+        "matrix": "Plan matrix",
+        "ai": "AI limits",
+        "visual": "Visual search"
+      },
+      "matrixHint": "Select a plan column to edit it. Empty = unlimited.",
+      "aiNote": "Real AI use this month: vendors {{vendor}}, customers {{user}}. The AI flow is not live yet.",
+      "feature": "Feature",
+      "free": "Free",
+      "members_one": "{{count}} member",
+      "members_other": "{{count}} members",
+      "keys": {
+        "listingQuota": "Product listings",
+        "modelQuota": "3D model requests / month",
+        "visualSearchQuota": "Visual search / month",
+        "roomQuota": "Rooms",
+        "designQuota": "Designs",
+        "placementQuota": "Products per design",
+        "aiEnabled": "AI",
+        "aiAllowance": "AI allowance",
+        "captureEnabled": "Room scan"
+      },
+      "on": "On",
+      "off": "Off",
+      "unlimited": "Unlimited",
+      "usedThisMonth_one": "This month: {{count}}",
+      "usedThisMonth_other": "This month: {{count}}",
+      "noRows": "This kind of plan has no limits in this view.",
+      "selected": "Selected plan · {{name}}",
+      "behaviour": "Limit behaviour",
+      "behaviourText": {
+        "VENDOR": {
+          "stop": "When the listing or 3D request quota is reached, no new one can be opened.",
+          "keep": "Lowering a quota keeps live listings live.",
+          "note": "The vendor portal warns at 80% (no e-mail). The visual search quota is display-only for now."
+        },
+        "END_USER": {
+          "stop": "When rooms, designs or the AI allowance run out, no new one can be created.",
+          "keep": "Lowering a limit does not delete existing rooms or designs.",
+          "note": "The AI allowance is granted when a subscription starts; a change does not alter current subscribers' remaining allowance."
+        }
+      },
+      "impact": "Effect of the change",
+      "impactIdle_one": "This plan has {{count}} member. Change a limit to see its effect here.",
+      "impactIdle_other": "This plan has {{count}} members. Change a limit to see its effect here.",
+      "affected_one": "{{count}} member affected",
+      "affected_other": "{{count}} members affected",
+      "nobodyOver": "Nobody is over the new limits.",
+      "over": {
+        "products_one": "{{count}} vendor over the new listing limit (live listings stay live)",
+        "products_other": "{{count}} vendors over the new listing limit (live listings stay live)",
+        "models_one": "{{count}} vendor over the new 3D limit this month",
+        "models_other": "{{count}} vendors over the new 3D limit this month",
+        "visualSearch_one": "{{count}} vendor over the new visual search limit this month",
+        "visualSearch_other": "{{count}} vendors over the new visual search limit this month",
+        "rooms_one": "{{count}} customer over the new room limit",
+        "rooms_other": "{{count}} customers over the new room limit"
+      },
+      "note": "Release note",
+      "notePlaceholder": "Write why it changes (added to the activity log)…",
+      "noteRequired": "Write a note of at least 3 characters to publish.",
+      "reset": "Discard",
+      "publish": "Publish",
+      "saved": "Plan updated.",
+      "confirmTitle": "Update {{name}}?",
+      "confirmBody_one": "{{changes}} change; {{count}} member is affected. The change applies at once and is logged.",
+      "confirmBody_other": "{{changes}} change; {{count}} members are affected. The change applies at once and is logged."
+    },
+    "costs": {
+      "title": "Costs & Infrastructure",
+      "subtitle": "Follow visual search, AI and 3D processing usage and its estimated cost.",
+      "period": "Period",
+      "cards": {
+        "visual": "Visual search",
+        "ai": "AI usage",
+        "queue": "3D queue",
+        "processing": "Average 3D processing"
+      },
+      "estimated": "Estimated {{amount}}",
+      "noUnit": "No unit price set",
+      "noAiFlow": "No AI flow yet",
+      "budgetUsed": "{{percent}}% of budget · {{budget}}",
+      "failedThisMonth_one": "{{count}} failed this month",
+      "failedThisMonth_other": "{{count}} failed this month",
+      "seconds": "{{count}} s",
+      "jobs_one": "{{count}} job this month",
+      "jobs_other": "{{count}} jobs this month",
+      "trendCost": "Cost trend (estimated)",
+      "trendCostHint": "A18 unit prices × real usage, last 6 months.",
+      "trendUsage": "Usage trend",
+      "trendUsageHint": "Visual search + AI + 3D jobs, last 6 months. Enter unit prices to see an estimated cost.",
+      "operations_one": "{{count}} operation",
+      "operations_other": "{{count}} operations",
+      "lineVisual_one": "Visual search · {{count}}",
+      "lineVisual_other": "Visual search · {{count}}",
+      "lineAi_one": "AI · {{count}}",
+      "lineAi_other": "AI · {{count}}",
+      "lineModels_one": "3D job · {{count}}",
+      "lineModels_other": "3D jobs · {{count}}",
+      "emptyTrend": "No usage recorded in the last 6 months.",
+      "setUnits": "Enter unit prices",
+      "services": "Service status",
+      "allServices": "All",
+      "servicesHint": "Live checks. The platform does not measure P95 or uptime, so they are not shown.",
+      "queueTitle": "3D processing queue and failures",
+      "queueStatus": "Queued {{pending}} · converting {{converting}} · validating {{validating}} · in admin review {{review}}",
+      "noFailed": "No failed jobs.",
+      "job": "{{name}} · v{{version}}",
+      "noReason": "No failure reason recorded.",
+      "retry": "Retry",
+      "inspect": "Inspect",
+      "retried": "The job was queued again."
     }
   },
   "common": {

@@ -13,8 +13,11 @@ import { VendorLayout } from './layouts/VendorLayout';
 import { AdminAuditLogPage } from './pages/admin/AdminAuditLogPage';
 import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
 import { AdminCustomersPage } from './pages/admin/AdminCustomersPage';
-import { AdminIndexRedirect } from './pages/admin/AdminIndexRedirect';
+import { AdminAnalyticsPage } from './pages/admin/AdminAnalyticsPage';
+import { AdminCostsPage } from './pages/admin/AdminCostsPage';
 import { AdminMessageReportsPage } from './pages/admin/AdminMessageReportsPage';
+import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
+import { AdminPlansPage } from './pages/admin/AdminPlansPage';
 import { AdminModelDetailPage } from './pages/admin/AdminModelDetailPage';
 import { AdminModelsPage } from './pages/admin/AdminModelsPage';
 import { AdminModerationPage } from './pages/admin/AdminModerationPage';
@@ -344,8 +347,9 @@ export const router = createBrowserRouter([
       </RequireRole>
     ),
     children: [
-      // The overview (A09) ships in Faz 6; until then the console opens on the first section the role covers.
-      { index: true, Component: AdminIndexRedirect },
+      // A09: every role opens on the overview.
+      { index: true, Component: AdminOverviewPage },
+      { path: 'analytics', Component: AdminAnalyticsPage },
       { path: 'vendors', Component: AdminVendorsPage },
       { path: 'vendors/:id', Component: AdminVendorDetailPage },
       { path: 'vendors/:id/review', Component: AdminVendorReviewPage },
@@ -365,6 +369,8 @@ export const router = createBrowserRouter([
       { path: 'showcase', Component: AdminShowcasePage },
       { path: 'settings', Component: AdminSettingsPage },
       { path: 'settings/policies', Component: AdminPoliciesPage },
+      { path: 'settings/plans', Component: AdminPlansPage },
+      { path: 'settings/costs', Component: AdminCostsPage },
       { path: 'users', Component: AdminCustomersPage },
       { path: 'users/admins', Component: AdminTeamPage },
     ],

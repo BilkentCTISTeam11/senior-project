@@ -6,10 +6,13 @@ import { AdminAssetsController } from './admin-assets.controller';
 import { AdminAuditLogController } from './admin-audit-log.controller';
 import { AdminCampaignsController } from './admin-campaigns.controller';
 import { AdminCategoriesController } from './admin-categories.controller';
+import { AdminCostsController } from './admin-costs.controller';
 import { AdminHomeController } from './admin-home.controller';
+import { AdminInsightsController } from './admin-insights.controller';
 import { AdminMessageReportsController } from './admin-message-reports.controller';
 import { AdminModelRequestsController } from './admin-model-requests.controller';
 import { AdminPlacementController } from './admin-placement.controller';
+import { AdminPlansController } from './admin-plans.controller';
 import { AdminPoliciesController } from './admin-policies.controller';
 import { AdminProductModerationService } from './admin-product-moderation.service';
 import { AdminProductsController } from './admin-products.controller';
@@ -45,6 +48,9 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminUsersController,
     AdminMessageReportsController,
     AdminQueueController,
+    AdminInsightsController,
+    AdminPlansController,
+    AdminCostsController,
   ],
   providers: [AdminVendorInsightsService, AdminProductModerationService],
 })

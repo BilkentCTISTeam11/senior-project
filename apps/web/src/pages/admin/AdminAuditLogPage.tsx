@@ -34,7 +34,7 @@ const GROUPS: Record<string, string> = {
   campaigns: 'campaign.',
   categories: 'category.',
   showcase: 'home.',
-  platform: 'policy.,settings.',
+  platform: 'policy.,settings.,plan.',
   people: 'admin.,user.',
 };
 
