@@ -12,7 +12,12 @@ export interface ThreadSummary {
   unreadCount: number;
   lastMessageAt: string;
   createdAt: string;
+  /** The Keyif team restricted the conversation (A28): readable, nobody can write. */
+  restricted: boolean;
 }
+
+export type ReportReason = 'SPAM' | 'MISLEADING' | 'ABUSIVE' | 'OFF_PLATFORM' | 'PERSONAL_DATA' | 'OTHER';
+export const REPORT_REASONS: ReportReason[] = ['SPAM', 'MISLEADING', 'ABUSIVE', 'OFF_PLATFORM', 'PERSONAL_DATA', 'OTHER'];
 
 export interface DesignSnapshot {
   designName: string;
@@ -79,6 +84,14 @@ export function useReply(threadId: string | undefined) {
       void qc.invalidateQueries({ queryKey: ['inquiry', threadId] });
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
     },
+  });
+}
+
+/** FR-MSG-06: either side reports the conversation to the Keyif team (one open report per person). */
+export function useReportThread(threadId: string | undefined) {
+  return useMutation({
+    mutationFn: (body: { reason: ReportReason; note?: string }) =>
+      api<{ id: string; number: number }>(`/inquiries/${threadId}/report`, { method: 'POST', body }),
   });
 }
 

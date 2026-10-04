@@ -1,14 +1,17 @@
-import { ChevronLeft, Paperclip, Send } from 'lucide-react';
+import { ChevronLeft, Flag, Paperclip, Send } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
-import { api } from '../../api/client';
+import { api, isApiError } from '../../api/client';
 import { formatPrice } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
 import {
   type DesignSnapshot,
+  REPORT_REASONS,
+  type ReportReason,
   useMarkRead,
   useReply,
+  useReportThread,
   useThread,
 } from '../../messaging/messaging.api';
 import { useQuery } from '@tanstack/react-query';
@@ -26,7 +29,8 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
   const markRead = useMarkRead();
   const vendorAccess = useOptionalVendorAccess();
   // Suspended and rejected vendors may read but not write (the API enforces the same rule).
-  const readOnly = scope === 'vendor' && vendorAccess !== null && !vendorAccess.canPublish;
+  const vendorReadOnly = scope === 'vendor' && vendorAccess !== null && !vendorAccess.canPublish;
+  const [reporting, setReporting] = useState(false);
   const [body, setBody] = useState('');
   const [attachDesignId, setAttachDesignId] = useState<string | null>(null);
   const [showDesigns, setShowDesigns] = useState(false);
@@ -58,6 +62,8 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
   if (thread.isError || !thread.data)
     return <p className="p-4 text-danger-600">{t('common.error')}</p>;
   const { thread: th, messages } = thread.data;
+  // A28: a conversation the team restricted stays readable; nobody can write in it.
+  const readOnly = vendorReadOnly || th.restricted;
   const counterpart = scope === 'vendor' ? th.user.name : th.vendor.companyName;
   const backTo = scope === 'vendor' ? '/vendor/inbox' : '/messages';
   const fmtTime = (iso: string) =>
@@ -87,7 +93,22 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
             </Link>
           )}
         </div>
+        <button
+          type="button"
+          onClick={() => setReporting(true)}
+          aria-label={t('messages.report.open')}
+          title={t('messages.report.open')}
+          className="flex size-9 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950"
+        >
+          <Flag className="size-4" aria-hidden />
+        </button>
       </header>
+      {reporting && id && <ReportDialog threadId={id} onClose={() => setReporting(false)} />}
+      {th.restricted && (
+        <p role="status" className="border-b border-ink-200 bg-ink-100 px-4 py-2 text-xs text-ink-700">
+          {t('messages.restricted')}
+        </p>
+      )}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-4 md:px-4">
         {messages.map((m) => (
@@ -167,7 +188,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
             value={body}
             onChange={(e) => setBody(e.target.value)}
             rows={1}
-            placeholder={readOnly ? t('vendorPortal.readOnlyReply') : t('messages.placeholder')}
+            placeholder={th.restricted ? t('messages.restrictedPlaceholder') : readOnly ? t('vendorPortal.readOnlyReply') : t('messages.placeholder')}
             aria-label={t('messages.placeholder')}
             disabled={readOnly}
             className="max-h-32 min-h-10 flex-1 resize-y rounded-lg border border-ink-200 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
@@ -186,6 +207,81 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
           >
             <Send className="size-4" aria-hidden />
           </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** FR-MSG-06 "Raporla": a reason and an optional note go to the Keyif team (A28); the other side is not told. */
+function ReportDialog({ threadId, onClose }: { threadId: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  const report = useReportThread(threadId);
+  const [reason, setReason] = useState<ReportReason | ''>('');
+  const [note, setNote] = useState('');
+  const alreadyOpen = isApiError(report.error) && report.error.code === 'REPORT_OPEN';
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/40 p-4">
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-title"
+        className="w-full max-w-[440px] space-y-4 rounded-2xl bg-white p-5 shadow-xl"
+        onKeyDown={(e) => e.key === 'Escape' && onClose()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (reason) report.mutate({ reason, note: note.trim() || undefined });
+        }}
+      >
+        <h2 id="report-title" className="text-base font-semibold text-ink-950">
+          {t('messages.report.title')}
+        </h2>
+        {report.isSuccess ? (
+          <p role="status" className="text-sm text-ink-700">
+            {t('messages.report.sent', { number: report.data.number })}
+          </p>
+        ) : (
+          <>
+            <p className="text-sm text-ink-700">{t('messages.report.intro')}</p>
+            <fieldset className="space-y-2">
+              <legend className="sr-only">{t('messages.report.reason')}</legend>
+              {REPORT_REASONS.map((r) => (
+                <label key={r} className="flex items-center gap-2 text-sm text-ink-950">
+                  <input type="radio" name="report-reason" value={r} checked={reason === r} onChange={() => setReason(r)} className="size-4 accent-emerald-500" />
+                  {t(`messages.report.reasons.${r}`)}
+                </label>
+              ))}
+            </fieldset>
+            <label className="block space-y-1 text-sm">
+              <span className="text-xs font-semibold text-ink-700">{t('messages.report.note')}</span>
+              <textarea
+                value={note}
+                maxLength={1000}
+                rows={3}
+                onChange={(e) => setNote(e.target.value)}
+                className="w-full rounded-lg border border-ink-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              />
+            </label>
+            {report.isError && (
+              <p role="alert" className="text-sm text-danger-600">
+                {alreadyOpen ? t('messages.report.alreadyOpen') : t('common.error')}
+              </p>
+            )}
+          </>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="h-10 rounded-lg border border-ink-200 px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100">
+            {report.isSuccess ? t('common.close') : t('common.cancel')}
+          </button>
+          {!report.isSuccess && (
+            <button
+              type="submit"
+              disabled={!reason || report.isPending}
+              className="h-10 rounded-lg bg-emerald-500 px-4 text-sm font-semibold text-white hover:bg-emerald-600 disabled:bg-ink-300"
+            >
+              {t('messages.report.send')}
+            </button>
+          )}
         </div>
       </form>
     </div>
