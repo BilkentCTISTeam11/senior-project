@@ -157,6 +157,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A16: views, design placements and inquiries with the previous period, trend, top categories, content-quality effect */
+        get: operations["AdminInsightsController_analytics_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/analytics/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** "Rapor indir": the analytics trend and cards as CSV */
+        get: operations["AdminInsightsController_exportAnalytics_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/assets": {
         parameters: {
             query?: never;
@@ -399,6 +433,40 @@ export interface paths {
         patch: operations["AdminCategoriesController_updateField_v1"];
         trace?: never;
     };
+    "/api/v1/admin/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Usage of one month with the previous months, estimates from the A18 unit prices, the 3D queue */
+        get: operations["AdminCostsController_overview_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/costs/assets/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Yeniden dene": a failed 3D job goes back to the queue (same version, same source file) */
+        post: operations["AdminCostsController_retry_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/home-modules": {
         parameters: {
             query?: never;
@@ -604,6 +672,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A09: pending work, response times against the A18 targets (last 7 days) and platform health */
+        get: operations["AdminInsightsController_overview_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/overview/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** "Rapor indir": the overview figures as CSV */
+        get: operations["AdminInsightsController_exportOverview_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/placement": {
         parameters: {
             query?: never;
@@ -654,6 +756,57 @@ export interface paths {
         head?: never;
         /** Rename a placement type; for fixtures, set the anchors it fits */
         patch: operations["AdminPlacementController_updateType_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plans by audience with members and this month's use */
+        get: operations["AdminPlansController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change a plan's limits (compare-and-set against `expected`, note required, audited) */
+        patch: operations["AdminPlansController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Değişiklik etkisi": who is on the plan and who would be over the proposed limits */
+        post: operations["AdminPlansController_preview_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/policies": {
@@ -4178,6 +4331,22 @@ export interface components {
              */
             usePhoto: boolean;
         };
+        PlanLimitsDto: {
+            /** @description AI uses per period */
+            aiAllowance?: number;
+            aiEnabled?: boolean;
+            captureEnabled?: boolean;
+            designQuota?: Record<string, never> | null;
+            /** @description Vendor: live listings; null = unlimited */
+            listingQuota?: Record<string, never> | null;
+            /** @description Vendor: Tier 1 model requests per month; null = unlimited */
+            modelQuota?: Record<string, never> | null;
+            placementQuota?: Record<string, never> | null;
+            /** @description End user: rooms; null = unlimited */
+            roomQuota?: Record<string, never> | null;
+            /** @description Vendor: visual searches per month; null = unlimited */
+            visualSearchQuota?: Record<string, never> | null;
+        };
         PlanResponse: {
             aiAllowance: number;
             aiEnabled: boolean;
@@ -4200,6 +4369,9 @@ export interface components {
             roomQuota: number | null;
             sortOrder: number;
             variantsEnabled: boolean;
+        };
+        PreviewDto: {
+            limits: components["schemas"]["PlanLimitsDto"];
         };
         ProductBatchResponse: {
             /** @enum {string} */
@@ -4653,6 +4825,14 @@ export interface components {
             subtitle?: Record<string, never> | null;
             title?: string;
         };
+        UpdatePlanDto: {
+            /** @description The values the change was made from (compare-and-set: 409 when they changed meanwhile) */
+            expected: components["schemas"]["PlanLimitsDto"];
+            /** @description New values */
+            limits: components["schemas"]["PlanLimitsDto"];
+            /** @description "Yayın notu" */
+            note: string;
+        };
         UpdateProductDto: {
             /**
              * @description Drives placement behaviour (FR-CAT-10)
@@ -5050,6 +5230,50 @@ export interface operations {
             path: {
                 userId: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminInsightsController_analytics_v1: {
+        parameters: {
+            query?: {
+                days?: "7" | "30" | "90";
+                /** @description A category and everything under it */
+                categoryId?: string;
+                vendorId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminInsightsController_exportAnalytics_v1: {
+        parameters: {
+            query?: {
+                days?: "7" | "30" | "90";
+                /** @description A category and everything under it */
+                categoryId?: string;
+                vendorId?: string;
+            };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -5464,6 +5688,45 @@ export interface operations {
             };
         };
     };
+    AdminCostsController_overview_v1: {
+        parameters: {
+            query?: {
+                /** @description Month (UTC); default the current one */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCostsController_retry_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminHomeController_list_v1: {
         parameters: {
             query?: never;
@@ -5734,6 +5997,40 @@ export interface operations {
             };
         };
     };
+    AdminInsightsController_overview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminInsightsController_exportOverview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminPlacementController_overview_v1: {
         parameters: {
             query?: never;
@@ -5809,6 +6106,69 @@ export interface operations {
         };
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPlansController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPlansController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePlanDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPlansController_preview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewDto"];
+            };
+        };
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

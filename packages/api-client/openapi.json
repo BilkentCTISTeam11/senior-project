@@ -1569,6 +1569,61 @@
         },
         "type": "object"
       },
+      "PlanLimitsDto": {
+        "properties": {
+          "aiAllowance": {
+            "description": "AI uses per period",
+            "type": "number"
+          },
+          "aiEnabled": {
+            "type": "boolean"
+          },
+          "captureEnabled": {
+            "type": "boolean"
+          },
+          "designQuota": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "listingQuota": {
+            "description": "Vendor: live listings; null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "modelQuota": {
+            "description": "Vendor: Tier 1 model requests per month; null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "placementQuota": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "roomQuota": {
+            "description": "End user: rooms; null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "visualSearchQuota": {
+            "description": "Vendor: visual searches per month; null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "PlanResponse": {
         "properties": {
           "aiAllowance": {
@@ -1667,6 +1722,17 @@
           "isDefault",
           "sortOrder",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "PreviewDto": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/PlanLimitsDto"
+          }
+        },
+        "required": [
+          "limits"
         ],
         "type": "object"
       },
@@ -3586,6 +3652,38 @@
         },
         "type": "object"
       },
+      "UpdatePlanDto": {
+        "properties": {
+          "expected": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlanLimitsDto"
+              }
+            ],
+            "description": "The values the change was made from (compare-and-set: 409 when they changed meanwhile)"
+          },
+          "limits": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlanLimitsDto"
+              }
+            ],
+            "description": "New values"
+          },
+          "note": {
+            "description": "\"Yayın notu\"",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "limits",
+          "expected",
+          "note"
+        ],
+        "type": "object"
+      },
       "UpdateProductDto": {
         "properties": {
           "anchorType": {
@@ -4517,6 +4615,110 @@
         ]
       }
     },
+    "/api/v1/admin/analytics": {
+      "get": {
+        "operationId": "AdminInsightsController_analytics_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": "30",
+              "enum": [
+                "7",
+                "30",
+                "90"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A category and everything under it",
+            "in": "query",
+            "name": "categoryId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A16: views, design placements and inquiries with the previous period, trend, top categories, content-quality effect",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/analytics/export.csv": {
+      "get": {
+        "operationId": "AdminInsightsController_exportAnalytics_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": "30",
+              "enum": [
+                "7",
+                "30",
+                "90"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A category and everything under it",
+            "in": "query",
+            "name": "categoryId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Rapor indir\": the analytics trend and cards as CSV",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/assets": {
       "get": {
         "operationId": "AdminAssetsController_list_v1",
@@ -5307,6 +5509,66 @@
         ]
       }
     },
+    "/api/v1/admin/costs": {
+      "get": {
+        "operationId": "AdminCostsController_overview_v1",
+        "parameters": [
+          {
+            "description": "Month (UTC); default the current one",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "example": "2026-10",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Usage of one month with the previous months, estimates from the A18 unit prices, the 3D queue",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/costs/assets/{id}/retry": {
+      "post": {
+        "operationId": "AdminCostsController_retry_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Yeniden dene\": a failed 3D job goes back to the queue (same version, same source file)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/home-modules": {
       "get": {
         "operationId": "AdminHomeController_list_v1",
@@ -5762,6 +6024,46 @@
         ]
       }
     },
+    "/api/v1/admin/overview": {
+      "get": {
+        "operationId": "AdminInsightsController_overview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A09: pending work, response times against the A18 targets (last 7 days) and platform health",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/overview/export.csv": {
+      "get": {
+        "operationId": "AdminInsightsController_exportOverview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Rapor indir\": the overview figures as CSV",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/placement": {
       "get": {
         "operationId": "AdminPlacementController_overview_v1",
@@ -5882,6 +6184,104 @@
           }
         ],
         "summary": "Rename a placement type; for fixtures, set the anchors it fits",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans": {
+      "get": {
+        "operationId": "AdminPlansController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Plans by audience with members and this month's use",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{id}": {
+      "patch": {
+        "operationId": "AdminPlansController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change a plan's limits (compare-and-set against `expected`, note required, audited)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{id}/preview": {
+      "post": {
+        "operationId": "AdminPlansController_preview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Değişiklik etkisi\": who is on the plan and who would be over the proposed limits",
         "tags": [
           "admin"
         ]
