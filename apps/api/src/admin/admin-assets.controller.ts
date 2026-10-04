@@ -1,6 +1,7 @@
 import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
@@ -68,6 +69,7 @@ const NOT_IN_REVIEW = { code: 'ASSET_NOT_IN_REVIEW', message: 'This version is n
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN)
+@AdminAreas('catalog')
 @Controller('admin/assets')
 export class AdminAssetsController {
   constructor(

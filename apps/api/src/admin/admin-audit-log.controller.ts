@@ -2,6 +2,7 @@ import { Controller, Get, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
 import { IsDateString, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { type Response } from 'express';
+import { AdminAreas } from './admin-access';
 import { CSV_BOM, csvLine } from '../common/csv-write';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
@@ -58,6 +59,7 @@ const CSV_BATCH = 1000;
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN)
+@AdminAreas('audit')
 @Controller('admin/audit-log')
 export class AdminAuditLogController {
   constructor(private readonly prisma: PrismaService) {}

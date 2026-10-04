@@ -124,15 +124,17 @@ describe('admin foundation', () => {
     it('admin rights are read live: a demoted admin is refused with the same token', async () => {
       const staff = await registerUser(t);
       userEmails.push(staff.email);
-      await t.prisma.user.update({ where: { email: staff.email }, data: { role: 'ADMIN' } });
+      const promoted = await t.prisma.user.update({ where: { email: staff.email }, data: { role: 'ADMIN' } });
+      await t.prisma.adminMember.create({ data: { userId: promoted.id, role: 'VENDOR_OPS' } });
       const token = await loginAs(t, staff.email, staff.password);
       await t.http().get('/api/v1/admin/vendors').set(bearer(token)).expect(200);
 
       await t.prisma.user.update({ where: { email: staff.email }, data: { role: 'END_USER' } });
       await t.http().get('/api/v1/admin/vendors').set(bearer(token)).expect(403);
 
+      // A deleted account is no session at all (the bearer guard reads the account on every request).
       await t.prisma.user.update({ where: { email: staff.email }, data: { role: 'ADMIN', deletedAt: new Date() } });
-      await t.http().get('/api/v1/admin/vendors').set(bearer(token)).expect(403);
+      await t.http().get('/api/v1/admin/vendors').set(bearer(token)).expect(401);
     });
   });
 

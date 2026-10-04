@@ -1,12 +1,12 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
-import { Role } from '../generated/prisma/client';
+import { MessageReportReason, Role } from '../generated/prisma/client';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { MessagingService } from './messaging.service';
 
@@ -20,6 +20,12 @@ class OpenThreadDto {
 class ReplyDto {
   @ApiProperty({ minLength: 1, maxLength: 4000 }) @IsString() @Length(1, 4000) body!: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() designId?: string;
+}
+
+class ReportThreadDto {
+  @ApiProperty({ enum: MessageReportReason }) @IsEnum(MessageReportReason) reason!: MessageReportReason;
+  @ApiPropertyOptional({ maxLength: 1000 }) @IsOptional() @IsString() @MaxLength(1000) note?: string;
+  @ApiPropertyOptional({ description: 'One message of the other side' }) @IsOptional() @IsUUID() messageId?: string;
 }
 
 /** End-user side (FR-MSG-01/02/04/05). */
@@ -60,6 +66,13 @@ export class InquiriesController {
   @ApiOperation({ summary: 'Reply (both parties)' })
   reply(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReplyDto) {
     return this.messaging.reply(user, id, dto);
+  }
+
+  @Post(':id/report')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({ summary: '"Raporla": report the conversation or one message to the Keyif team (FR-MSG-06, both parties)' })
+  report(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReportThreadDto) {
+    return this.messaging.report(user, id, dto);
   }
 
   @Post(':id/read')

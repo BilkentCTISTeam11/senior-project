@@ -280,6 +280,8 @@ function AccountView({
             <ul className="divide-y divide-ink-200 text-[13px] text-ink-700">
               <li className="pb-3">{t('admin.vendorReview.violation.rejectedAssets', { count: o.violations.rejectedAssets })}</li>
               <li className="py-3">{t('admin.vendorReview.violation.rejectedReplies', { count: o.violations.rejectedReplies })}</li>
+              <li className="py-3">{t('admin.vendorReview.violation.takenDownProducts', { count: o.violations.takenDownProducts })}</li>
+              <li className="py-3">{t('admin.vendorReview.violation.messageViolations', { count: o.violations.messageViolations })}</li>
               <li className="pt-3">{t('admin.vendorReview.violation.decidedAppeals', { count: o.violations.decidedAppeals })}</li>
             </ul>
           </AdminCard>

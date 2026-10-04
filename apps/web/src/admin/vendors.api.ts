@@ -118,7 +118,7 @@ export interface AdminVendorOverview {
   };
   locations: AdminLocation[];
   quotas: { key: 'products' | 'ai' | 'models' | 'visualSearch'; used: number; limit: number | null }[];
-  violations: { rejectedAssets: number; rejectedReplies: number; decidedAppeals: number; windowDays: number };
+  violations: { rejectedAssets: number; rejectedReplies: number; takenDownProducts: number; messageViolations: number; decidedAppeals: number; windowDays: number };
   openAppeals: number;
   activity: { at: string; kind: string; label: string | null }[];
 }

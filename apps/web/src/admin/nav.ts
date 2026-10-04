@@ -1,48 +1,91 @@
 /**
  * Admin console navigation (Figma "04 Admin Wireframes"): quick links in the dark header and the tab bar under
  * each page title. Tabs switch on (`ready`) as their phase ships, so the bar never links to a missing screen.
+ * `areas` mirrors the API's console areas (apps/api/src/admin/admin-access.ts): an item shows when the signed-in
+ * admin's role covers one of them (A14). The API enforces the same rule on every request.
  */
+export type AdminArea = 'vendors' | 'catalog' | 'moderation' | 'content' | 'users' | 'settings' | 'admins' | 'audit';
+
 export interface AdminNavItem {
   to: string;
   key: string;
   end?: boolean;
   ready: boolean;
+  areas: AdminArea[];
+  /** Where the tab leads when the role covers only some of its sub-pages. */
+  alternatives?: { to: string; areas: AdminArea[] }[];
 }
 
 export const adminTabs: AdminNavItem[] = [
-  { to: '/admin', key: 'admin.nav.overview', end: true, ready: false },
-  { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true },
-  { to: '/admin/products', key: 'admin.nav.products', ready: true },
-  { to: '/admin/moderation', key: 'admin.nav.moderation', ready: true },
-  { to: '/admin/categories', key: 'admin.nav.categories', ready: true },
-  { to: '/admin/showcase', key: 'admin.nav.showcase', ready: true },
-  { to: '/admin/users', key: 'admin.nav.users', ready: false },
-  { to: '/admin/settings', key: 'admin.nav.settings', ready: true },
+  { to: '/admin', key: 'admin.nav.overview', end: true, ready: false, areas: ['audit'] },
+  { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true, areas: ['vendors'] },
+  { to: '/admin/products', key: 'admin.nav.products', ready: true, areas: ['catalog'] },
+  {
+    to: '/admin/moderation',
+    key: 'admin.nav.moderation',
+    ready: true,
+    areas: ['moderation', 'vendors'],
+    alternatives: [{ to: '/admin/moderation/queue', areas: ['vendors'] }],
+  },
+  { to: '/admin/categories', key: 'admin.nav.categories', ready: true, areas: ['content'] },
+  { to: '/admin/showcase', key: 'admin.nav.showcase', ready: true, areas: ['content'] },
+  {
+    to: '/admin/users',
+    key: 'admin.nav.users',
+    ready: true,
+    areas: ['users', 'admins'],
+    alternatives: [{ to: '/admin/users/admins', areas: ['admins'] }],
+  },
+  { to: '/admin/settings', key: 'admin.nav.settings', ready: true, areas: ['settings'] },
 ];
 
 export const adminQuickLinks: AdminNavItem[] = [
-  { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true },
-  { to: '/admin/moderation', key: 'admin.nav.moderation', ready: true },
-  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true },
+  { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true, areas: ['vendors'] },
+  { to: '/admin/moderation', key: 'admin.nav.moderation', ready: true, areas: ['moderation'] },
+  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true, areas: ['audit'] },
 ];
 
-/** Moderasyon: reported reviews (A06/A07), reply pre-approval (A21), the activity log (A08). */
+/**
+ * Moderasyon: reported reviews (A06/A07), reply pre-approval (A21), the reports & appeals queue (A15), message
+ * reports (A28), the activity log (A08).
+ */
 export const moderationNav: AdminNavItem[] = [
-  { to: '/admin/moderation', key: 'admin.nav.reports', end: true, ready: true },
-  { to: '/admin/moderation/replies', key: 'admin.nav.replies', ready: true },
-  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true },
+  { to: '/admin/moderation', key: 'admin.nav.reports', end: true, ready: true, areas: ['moderation'] },
+  { to: '/admin/moderation/replies', key: 'admin.nav.replies', ready: true, areas: ['moderation'] },
+  { to: '/admin/moderation/queue', key: 'admin.nav.queue', ready: true, areas: ['moderation', 'vendors'] },
+  { to: '/admin/moderation/messages', key: 'admin.nav.messageReports', ready: true, areas: ['moderation'] },
+  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true, areas: ['audit'] },
 ];
 
 /** Ürünler: listing review (A10/A11), 3D models and Tier 1 (A20), placement (A22), proxy meshes (A23). */
 export const productsNav: AdminNavItem[] = [
-  { to: '/admin/products', key: 'admin.nav.productQueue', end: true, ready: true },
-  { to: '/admin/products/models', key: 'admin.nav.models', ready: true },
-  { to: '/admin/products/placement', key: 'admin.nav.placement', ready: true },
-  { to: '/admin/products/proxy-meshes', key: 'admin.nav.proxyMeshes', ready: true },
+  { to: '/admin/products', key: 'admin.nav.productQueue', end: true, ready: true, areas: ['catalog'] },
+  { to: '/admin/products/models', key: 'admin.nav.models', ready: true, areas: ['catalog'] },
+  { to: '/admin/products/placement', key: 'admin.nav.placement', ready: true, areas: ['catalog'] },
+  { to: '/admin/products/proxy-meshes', key: 'admin.nav.proxyMeshes', ready: true, areas: ['catalog'] },
 ];
 
 /** Ayarlar: system settings and status (A18), policies (A17); limits (A19) and costs (A26) follow in Faz 6. */
 export const settingsNav: AdminNavItem[] = [
-  { to: '/admin/settings', key: 'admin.nav.systemSettings', end: true, ready: true },
-  { to: '/admin/settings/policies', key: 'admin.nav.policies', ready: true },
+  { to: '/admin/settings', key: 'admin.nav.systemSettings', end: true, ready: true, areas: ['settings'] },
+  { to: '/admin/settings/policies', key: 'admin.nav.policies', ready: true, areas: ['settings'] },
 ];
+
+/** Kullanıcılar: customers (A24), the admin team and roles (A14). */
+export const usersNav: AdminNavItem[] = [
+  { to: '/admin/users', key: 'admin.nav.customers', end: true, ready: true, areas: ['users'] },
+  { to: '/admin/users/admins', key: 'admin.nav.adminTeam', ready: true, areas: ['admins'] },
+];
+
+/** The link an item leads to for this admin, or null when the role covers none of it. */
+export function navTarget(item: AdminNavItem, areas: readonly AdminArea[] | undefined): string | null {
+  if (!item.ready) return null;
+  // Until /admin/me has answered, show everything (the API still refuses what the role does not cover).
+  if (!areas) return item.to;
+  if (item.areas.some((a) => areas.includes(a))) {
+    const primary = item.alternatives ? item.areas.filter((a) => !item.alternatives!.some((alt) => alt.areas.includes(a))) : item.areas;
+    if (primary.some((a) => areas.includes(a))) return item.to;
+    return item.alternatives?.find((alt) => alt.areas.some((a) => areas.includes(a)))?.to ?? item.to;
+  }
+  return null;
+}

@@ -79,6 +79,29 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get('admin-invites/:token')
+  @ApiOperation({ summary: 'Who an admin team invitation is for (A14)' })
+  adminInvite(@Param('token') token: string) {
+    return this.auth.adminInviteInfo(token);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('admin-invites/accept')
+  @ApiOperation({ summary: 'Accept an admin team invitation: creates the admin account and signs it in (A14)' })
+  @ApiCreatedResponse({ type: TokenPairResponse })
+  async acceptAdminInvite(
+    @Body() dto: AcceptVendorInviteDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const tokens = await this.auth.acceptAdminInvite(dto.token, dto.password, req.headers['user-agent']);
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
+  }
+
+  @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(200)
   @Post('login')

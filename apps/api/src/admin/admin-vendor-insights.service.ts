@@ -80,7 +80,7 @@ export class AdminVendorInsightsService {
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
     const since = new Date(now.getTime() - VIOLATION_WINDOW_DAYS * DAY);
 
-    const [activeProducts, openInquiries, response, quotas, rejectedAssets, rejectedReplies, appeals, last, activity] =
+    const [activeProducts, openInquiries, response, quotas, rejectedAssets, rejectedReplies, appeals, last, activity, takenDown, messageViolations] =
       await Promise.all([
         this.prisma.product.count({ where: { vendorId, status: ProductStatus.ACTIVE, deletedAt: null } }),
         this.prisma.inquiryThread.count({ where: { vendorId, status: InquiryStatus.OPEN } }),
@@ -91,6 +91,11 @@ export class AdminVendorInsightsService {
         this.prisma.vendorAppeal.groupBy({ by: ['status'], where: { vendorId }, _count: { _all: true } }),
         this.lastActivity([{ id: vendor.id, updatedAt: vendor.updatedAt }]),
         this.activity(vendorId),
+        this.prisma.product.count({ where: { vendorId, takenDownAt: { gte: since } } }),
+        // A28: customers' reports about this store's messages that ended in a warning or a restriction.
+        this.prisma.messageReport.count({
+          where: { reporterSide: 'USER', status: { in: ['WARNED', 'RESTRICTED'] }, decidedAt: { gte: since }, thread: { vendorId } },
+        }),
       ]);
 
     const appealCount = (statuses: AppealStatus[]) =>
@@ -98,7 +103,8 @@ export class AdminVendorInsightsService {
     const violations = {
       rejectedAssets,
       rejectedReplies,
-      // Product take-downs (Faz 3) and message reports (Faz 5) join this summary when those flows exist.
+      takenDownProducts: takenDown,
+      messageViolations,
       decidedAppeals: appealCount([AppealStatus.ACCEPTED, AppealStatus.REJECTED]),
     };
     const openAppeals = appealCount([AppealStatus.SUBMITTED, AppealStatus.IN_REVIEW]);
@@ -107,7 +113,7 @@ export class AdminVendorInsightsService {
     const reasons: string[] = [];
     if (vendor.status === VendorStatus.SUSPENDED) reasons.push('SUSPENDED');
     // Upheld review reports are not counted: they are about customer reviews the vendor flagged, not the vendor.
-    const recentViolations = rejectedAssets + rejectedReplies;
+    const recentViolations = rejectedAssets + rejectedReplies + takenDown + messageViolations;
     if (recentViolations >= 3) reasons.push('MANY_VIOLATIONS');
     else if (recentViolations > 0) reasons.push('VIOLATIONS');
     if (openAppeals > 0) reasons.push('OPEN_APPEAL');

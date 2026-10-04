@@ -3,6 +3,7 @@ import { Body, Controller, Get, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ASSET_QUEUE, type AssetJob } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
+import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -36,6 +37,7 @@ const withTimeout = <T>(p: Promise<T>, ms = 2_000): Promise<T> =>
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN)
+@AdminAreas('settings')
 @Controller('admin')
 export class AdminSettingsController {
   constructor(

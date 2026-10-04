@@ -8,6 +8,19 @@ import { BrandMark } from '../../components/ui/BrandMark';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 
+/** A suspended account (A24) or a disabled admin (A14) is told why, in the page's language. */
+function loginError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
+  if (!isApiError(error)) return t('common.error');
+  if (error.code === 'ACCOUNT_SUSPENDED') {
+    const until = (error.details as { until?: string | null } | undefined)?.until;
+    return until
+      ? t('login.suspendedUntil', { date: new Date(until).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' }) })
+      : t('login.suspended');
+  }
+  if (error.code === 'ADMIN_DISABLED') return t('login.adminDisabled');
+  return error.message;
+}
+
 /** Screen 01 — Login [FR-ACC-03]. Order on screen: Log in · Create account · Forgot password. */
 export function LoginPage() {
   const { t } = useTranslation();
@@ -38,7 +51,7 @@ export function LoginPage() {
       </div>
       {login.isError && (
         <Alert tone="danger">
-          {isApiError(login.error) ? login.error.message : t('common.error')}
+          {loginError(login.error, t)}
         </Alert>
       )}
       <Field

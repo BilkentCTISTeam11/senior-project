@@ -2,6 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, Get, NotFound
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, Length, Matches, ValidateNested } from 'class-validator';
+import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { claimLost } from '../common/claim';
@@ -90,6 +91,7 @@ const versionOrder = (a: { version: string }, b: { version: string }) => {
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN)
+@AdminAreas('settings')
 @Controller('admin/policies')
 export class AdminPoliciesController {
   constructor(

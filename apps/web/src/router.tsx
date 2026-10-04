@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from 'react-router';
+import { createBrowserRouter } from 'react-router';
 import { RequireAuth, RequireRole } from './auth/RequireAuth';
 import { EditorPage } from './editor/EditorPage';
 import { EmbedHost } from './embed/EmbedHost';
@@ -12,11 +12,15 @@ import { AuthLayout } from './layouts/AuthLayout';
 import { VendorLayout } from './layouts/VendorLayout';
 import { AdminAuditLogPage } from './pages/admin/AdminAuditLogPage';
 import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
+import { AdminCustomersPage } from './pages/admin/AdminCustomersPage';
+import { AdminIndexRedirect } from './pages/admin/AdminIndexRedirect';
+import { AdminMessageReportsPage } from './pages/admin/AdminMessageReportsPage';
 import { AdminModelDetailPage } from './pages/admin/AdminModelDetailPage';
 import { AdminModelsPage } from './pages/admin/AdminModelsPage';
 import { AdminModerationPage } from './pages/admin/AdminModerationPage';
 import { AdminPlacementPage } from './pages/admin/AdminPlacementPage';
 import { AdminPoliciesPage } from './pages/admin/AdminPoliciesPage';
+import { AdminQueuePage } from './pages/admin/AdminQueuePage';
 import { AdminProductDetailPage } from './pages/admin/AdminProductDetailPage';
 import { AdminProductsPage } from './pages/admin/AdminProductsPage';
 import { AdminProxyMeshesPage } from './pages/admin/AdminProxyMeshesPage';
@@ -24,6 +28,7 @@ import { AdminReplyQueuePage } from './pages/admin/AdminReplyQueuePage';
 import { AdminReportDetailPage } from './pages/admin/AdminReportDetailPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
 import { AdminShowcasePage } from './pages/admin/AdminShowcasePage';
+import { AdminTeamPage } from './pages/admin/AdminTeamPage';
 import { AdminVendorDetailPage } from './pages/admin/AdminVendorDetailPage';
 import { AdminVendorReviewPage } from './pages/admin/AdminVendorReviewPage';
 import { AdminVendorsPage } from './pages/admin/AdminVendorsPage';
@@ -77,6 +82,7 @@ import { VendorLocationsPage } from './pages/vendor/VendorLocationsPage';
 import { VendorStorePage } from './pages/vendor/VendorStorePage';
 import { VendorSettingsPage } from './pages/vendor/VendorSettingsPage';
 import { VendorInvitePage } from './pages/auth/VendorInvitePage';
+import { AdminInvitePage } from './pages/auth/AdminInvitePage';
 import { VendorStockPage } from './pages/vendor/VendorStockPage';
 import { VendorRoute } from './vendor/components/VendorRoute';
 
@@ -208,6 +214,7 @@ export const router = createBrowserRouter([
       { path: 'forgot-password/sent', Component: ForgotPasswordSentPage },
       { path: 'reset-password', Component: ResetPasswordPage },
       { path: 'vendor-invite', Component: VendorInvitePage },
+      { path: 'admin-invite', Component: AdminInvitePage },
     ],
   },
   {
@@ -337,14 +344,16 @@ export const router = createBrowserRouter([
       </RequireRole>
     ),
     children: [
-      // The overview (A09) ships in Faz 6; until then the console opens on the vendor queue.
-      { index: true, element: <Navigate to="/admin/vendors" replace /> },
+      // The overview (A09) ships in Faz 6; until then the console opens on the first section the role covers.
+      { index: true, Component: AdminIndexRedirect },
       { path: 'vendors', Component: AdminVendorsPage },
       { path: 'vendors/:id', Component: AdminVendorDetailPage },
       { path: 'vendors/:id/review', Component: AdminVendorReviewPage },
       { path: 'moderation', Component: AdminModerationPage },
       { path: 'moderation/reports/:id', Component: AdminReportDetailPage },
       { path: 'moderation/replies', Component: AdminReplyQueuePage },
+      { path: 'moderation/queue', Component: AdminQueuePage },
+      { path: 'moderation/messages', Component: AdminMessageReportsPage },
       { path: 'audit-log', Component: AdminAuditLogPage },
       { path: 'products', Component: AdminProductsPage },
       { path: 'products/models', Component: AdminModelsPage },
@@ -356,6 +365,8 @@ export const router = createBrowserRouter([
       { path: 'showcase', Component: AdminShowcasePage },
       { path: 'settings', Component: AdminSettingsPage },
       { path: 'settings/policies', Component: AdminPoliciesPage },
+      { path: 'users', Component: AdminCustomersPage },
+      { path: 'users/admins', Component: AdminTeamPage },
     ],
   },
 ]);

@@ -28,13 +28,14 @@ interface AuditRow {
 /** Action groups for the "İşlem" filter; prefixes end with a dot (see GET /admin/audit-log). */
 const GROUPS: Record<string, string> = {
   all: '',
-  moderation: 'review.,review_report.,review_reply.',
+  moderation: 'review.,review_report.,review_reply.,message_report.',
   products: 'product.,asset.,model_request.,proxy_mesh.,placement.',
   vendors: 'vendor.,appeal.',
   campaigns: 'campaign.',
   categories: 'category.',
   showcase: 'home.',
   platform: 'policy.,settings.',
+  people: 'admin.,user.',
 };
 
 const PERIOD_DAYS = 30;

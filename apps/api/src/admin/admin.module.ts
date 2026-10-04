@@ -7,13 +7,17 @@ import { AdminAuditLogController } from './admin-audit-log.controller';
 import { AdminCampaignsController } from './admin-campaigns.controller';
 import { AdminCategoriesController } from './admin-categories.controller';
 import { AdminHomeController } from './admin-home.controller';
+import { AdminMessageReportsController } from './admin-message-reports.controller';
 import { AdminModelRequestsController } from './admin-model-requests.controller';
 import { AdminPlacementController } from './admin-placement.controller';
 import { AdminPoliciesController } from './admin-policies.controller';
 import { AdminProductModerationService } from './admin-product-moderation.service';
 import { AdminProductsController } from './admin-products.controller';
 import { AdminProxyMeshesController } from './admin-proxy-meshes.controller';
+import { AdminQueueController } from './admin-queue.controller';
 import { AdminSettingsController } from './admin-settings.controller';
+import { AdminTeamController } from './admin-team.controller';
+import { AdminUsersController } from './admin-users.controller';
 import { AdminVendorAppealsController } from './admin-vendor-appeals.controller';
 import { AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { AdminVendorReviewController } from './admin-vendor-review.controller';
@@ -37,6 +41,10 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminHomeController,
     AdminPoliciesController,
     AdminSettingsController,
+    AdminTeamController,
+    AdminUsersController,
+    AdminMessageReportsController,
+    AdminQueueController,
   ],
   providers: [AdminVendorInsightsService, AdminProductModerationService],
 })

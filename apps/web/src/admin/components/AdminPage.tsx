@@ -2,12 +2,17 @@ import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router';
 import { cn } from '../../lib/cn';
-import { adminTabs } from '../nav';
+import { useAdminMe } from '../access.api';
+import { adminTabs, navTarget } from '../nav';
 
 /** Figma admin tab bar: a white strip of section tabs under the page title, the current one copper-tinted. */
 export function AdminTabs() {
   const { t } = useTranslation();
-  const tabs = adminTabs.filter((tab) => tab.ready);
+  const me = useAdminMe();
+  const tabs = adminTabs.flatMap((tab) => {
+    const to = navTarget(tab, me.data?.areas);
+    return to ? [{ ...tab, to }] : [];
+  });
   return (
     <nav
       aria-label={t('admin.nav.sections')}
@@ -46,6 +51,8 @@ export function AdminPage({
   subNav?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const me = useAdminMe();
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center gap-4">
@@ -56,6 +63,11 @@ export function AdminPage({
         {actions && <div className="flex flex-wrap gap-2.5">{actions}</div>}
       </header>
       <AdminTabs />
+      {me.data?.readOnly && (
+        <p role="status" className="rounded-xl border border-ink-200 bg-white px-4 py-3 text-[13px] text-ink-700">
+          {t('admin.access.readOnly')}
+        </p>
+      )}
       {subNav}
       {children}
     </div>

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
-import { adminQuickLinks } from '../admin/nav';
+import { useAdminMe } from '../admin/access.api';
+import { adminQuickLinks, navTarget } from '../admin/nav';
 import { useMe } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
 import { cn } from '../lib/cn';
@@ -28,7 +29,8 @@ export function AdminLayout() {
   const { t } = useTranslation();
   const principal = usePrincipal();
   const me = useMe();
-  const links = adminQuickLinks.filter((item) => item.ready);
+  const adminMe = useAdminMe();
+  const links = adminQuickLinks.filter((item) => navTarget(item, adminMe.data?.areas) !== null);
 
   return (
     <div className="flex min-h-full flex-col bg-ink-50">

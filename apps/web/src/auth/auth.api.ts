@@ -142,6 +142,17 @@ export const useRegisterVendor = () =>
 export const useAcceptVendorInvite = () =>
   useTokenMutation<{ token: string; password: string }>('/auth/vendor-invites/accept');
 
+/** A14: an invitation to the admin team (new account only; an existing e-mail is refused). */
+export const useAcceptAdminInvite = () => useTokenMutation<{ token: string; password: string }>('/auth/admin-invites/accept');
+
+export const useAdminInviteInfo = (token: string | null) =>
+  useQuery({
+    queryKey: ['admin-invite', token],
+    queryFn: () => api<{ email: string; name: string; role: string }>(`/auth/admin-invites/${encodeURIComponent(token ?? '')}`, { anonymous: true }),
+    enabled: Boolean(token),
+    retry: false,
+  });
+
 export const useVendorInviteInfo = (token: string | null) =>
   useQuery({
     queryKey: ['vendor-invite', token],

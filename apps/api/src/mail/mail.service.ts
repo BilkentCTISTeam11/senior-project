@@ -134,6 +134,67 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
     });
   }
 
+  /** A14: an invitation to the admin team (7 days, single use). */
+  async sendAdminInvite(to: string, name: string, roleLabel: string, inviterName: string, token: string): Promise<void> {
+    const url = `${this.config.webUrl}/admin-invite?token=${encodeURIComponent(token)}`;
+    await this.safeSend({
+      to,
+      subject: 'Keyif — yönetim paneline davet edildin',
+      text: `Merhaba ${name},
+
+${inviterName}, seni Keyif yönetim ekibine "${roleLabel}" rolüyle davet etti. Hesabını oluşturmak için bağlantıya tıkla (7 gün geçerli, tek kullanımlık):
+${url}
+
+Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.`,
+    });
+  }
+
+  /** A24 "Uyarı gönder": a written warning about the account's behaviour. */
+  async sendAccountWarning(to: string, name: string, note: string): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: 'Keyif — hesabınla ilgili uyarı',
+      text: `Merhaba ${name},
+
+Hesabının kullanımıyla ilgili bir uyarı aldın:
+
+${note}
+
+Tekrarlanması hâlinde hesabın geçici olarak askıya alınabilir. Sorularınız için bize yazabilirsiniz.`,
+    });
+  }
+
+  /** A24 "Geçici askı": sign-in is blocked until the date (or until lifted). */
+  async sendAccountSuspended(to: string, name: string, note: string, until: Date | null): Promise<void> {
+    const end = until ? until.toLocaleString('tr-TR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Istanbul' }) : null;
+    await this.safeSend({
+      to,
+      subject: 'Keyif — hesabın askıya alındı',
+      text: `Merhaba ${name},
+
+Hesabın ${end ? `${end} tarihine kadar` : 'bir sonraki karara kadar'} askıya alındı.
+
+Gerekçe: ${note}
+
+Bu sürede giriş yapamazsın. Sorularınız için bize yazabilirsiniz.`,
+    });
+  }
+
+  /** A28 "Uyarı": the reported side of an inquiry thread is warned. */
+  async sendMessageWarning(to: string, name: string, threadNumber: number, note: string): Promise<void> {
+    await this.safeSend({
+      to,
+      subject: `Keyif — #TLP-${String(threadNumber).padStart(5, '0')} görüşmesiyle ilgili uyarı`,
+      text: `Merhaba ${name},
+
+Bir görüşmedeki mesajların topluluk kurallarımıza uymadığı için uyarı aldın:
+
+${note}
+
+Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya alınabilir.`,
+    });
+  }
+
   async sendPasswordReset(to: string, name: string, token: string): Promise<void> {
     const url = `${this.config.webUrl}/reset-password?token=${encodeURIComponent(token)}`;
     await this.safeSend({

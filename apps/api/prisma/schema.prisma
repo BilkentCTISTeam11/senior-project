@@ -34,6 +34,11 @@ model User {
   onboardingSeen Boolean  @default(false) @map("onboarding_seen") // FR-ACC-10
   onboardingSeenMobile Boolean @default(false) @map("onboarding_seen_mobile")
   locale         String   @default("tr")
+  /// A24 (?F): SUSPENDED blocks sign-in, refresh and every request until `suspendedUntil` (null = until lifted).
+  status         UserStatus @default(ACTIVE)
+  suspendedUntil DateTime? @map("suspended_until")
+  statusReason   String?   @map("status_reason")
+  statusChangedAt DateTime? @map("status_changed_at")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
   deletedAt      DateTime? @map("deleted_at")
@@ -54,8 +59,62 @@ model User {
   productQuestions ProductQuestion[]
   vendorDecisions VendorProfile[] @relation("VendorDecidedBy")
   vendorMembership VendorMember?
+  adminMember   AdminMember?
+  messageReports MessageReport[] @relation("MessageReportReporter")
 
   @@map("users")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+/// A14: what an admin may do. Areas per role live in code (src/admin/admin-access.ts); ANALYST only reads.
+enum AdminRole {
+  SUPER_ADMIN
+  MODERATOR
+  VENDOR_OPS
+  CONTENT_EDITOR
+  ANALYST
+}
+
+enum AdminMemberStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// A14: every ADMIN account has one row; a DISABLED member is refused on every admin request.
+model AdminMember {
+  userId      String            @id @map("user_id")
+  role        AdminRole
+  status      AdminMemberStatus @default(ACTIVE)
+  invitedById String?           @map("invited_by_id")
+  disabledAt  DateTime?         @map("disabled_at")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([role, status])
+  @@map("admin_members")
+}
+
+/// A14: a hashed, single-use, 7-day invitation; one open invitation per e-mail (partial unique index).
+model AdminInvite {
+  id          String    @id @default(uuid(7))
+  email       String
+  name        String
+  role        AdminRole
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at")
+  invitedById String    @map("invited_by_id")
+  acceptedAt  DateTime? @map("accepted_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([email])
+  @@map("admin_invites")
 }
 
 enum UserTokenType {
@@ -709,6 +768,8 @@ model ReviewReply {
 /// A vendor flags a review for admin review ("Yorumu raporla").
 model ReviewReport {
   id              String       @id @default(uuid(7))
+  /// A15: shown as #RPT-2841.
+  number          Int          @unique @default(autoincrement())
   productReviewId String?      @map("product_review_id")
   storeReviewId   String?      @map("store_review_id")
   vendorId        String       @map("vendor_id")
@@ -954,11 +1015,14 @@ model InquiryThread {
   routedAt      DateTime?     @map("routed_at")
   /// Private note of the vendor team; never shown to the customer.
   vendorNote    String?       @map("vendor_note")
+  /// A28 "Thread'i kısıtla": nobody can write any more; both sides still read it.
+  restrictedAt  DateTime?     @map("restricted_at")
 
   user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   vendor   VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   product  Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
   messages Message[]
+  reports  MessageReport[]
 
   @@index([userId, lastMessageAt])
   @@index([vendorId, lastMessageAt])
@@ -979,9 +1043,58 @@ model Message {
   thread         InquiryThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
   sender         User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
   attachedDesign Design?       @relation(fields: [attachedDesignId], references: [id], onDelete: SetNull)
+  reports        MessageReport[]
 
   @@index([threadId, sentAt])
   @@map("messages")
+}
+
+enum MessageReportReason {
+  SPAM
+  MISLEADING
+  ABUSIVE
+  OFF_PLATFORM
+  PERSONAL_DATA
+  OTHER
+}
+
+enum MessageReportStatus {
+  OPEN
+  NO_VIOLATION
+  WARNED
+  RESTRICTED
+}
+
+/// Which side of the thread reported; the other side is the one reported.
+enum ReportSide {
+  USER
+  VENDOR
+}
+
+/// A28 (FR-MSG-06, ?G): a party reports an inquiry thread (optionally one message). One open report per reporter
+/// and thread (partial unique index). Decisions are claimed atomically and audited.
+model MessageReport {
+  id           String              @id @default(uuid(7))
+  /// Shown as #MSG-482.
+  number       Int                 @unique @default(autoincrement())
+  threadId     String              @map("thread_id")
+  messageId    String?             @map("message_id")
+  reporterId   String              @map("reporter_id")
+  reporterSide ReportSide          @map("reporter_side")
+  reason       MessageReportReason
+  note         String              @default("")
+  status       MessageReportStatus @default(OPEN)
+  decidedAt    DateTime?           @map("decided_at")
+  decidedById  String?             @map("decided_by_id")
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  thread   InquiryThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  message  Message?      @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  reporter User          @relation("MessageReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([threadId])
+  @@map("message_reports")
 }
 
 // ───────────────────────────── Interaction log (REC) ─────────────────────────────
@@ -1266,6 +1379,8 @@ enum AppealStatus {
 /// V30: a vendor's appeal against a rejection or suspension, with supporting documents. One open appeal at a time.
 model VendorAppeal {
   id           String       @id @default(uuid(7))
+  /// A15: shown as #APL-1098.
+  number       Int          @unique @default(autoincrement())
   vendorId     String       @map("vendor_id")
   status       AppealStatus @default(DRAFT)
   message      String       @default("")

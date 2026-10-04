@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../api/client';
 import { Button } from '../../components/ui/Button';
@@ -26,6 +26,7 @@ export function DecisionModal({
   optional = false,
   noteLabel,
   initial,
+  extra,
   pending,
   error,
   onConfirm,
@@ -41,6 +42,8 @@ export function DecisionModal({
   noteLabel?: string;
   /** Prefill (A27: the inline decision panel hands its draft to the confirmation). */
   initial?: Partial<Decision>;
+  /** Fields of the decision itself (e.g. a suspension's length), shown above the reason. */
+  extra?: ReactNode;
   pending?: boolean;
   error?: unknown;
   onConfirm: (decision: Decision) => void;
@@ -99,6 +102,8 @@ export function DecisionModal({
         {warning && (
           <p className="rounded-[10px] bg-[#fde6e3] p-3.5 text-[13px] font-semibold text-danger-600">{warning}</p>
         )}
+
+        {extra}
 
         <div className="space-y-[7px]">
           <label htmlFor={`${id}-reason`} className="block text-xs font-semibold text-ink-700">

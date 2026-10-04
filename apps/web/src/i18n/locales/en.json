@@ -29,7 +29,10 @@
   "login": {
     "title": "Welcome back",
     "subtitle": "Log in to manage your rooms, designs and messages.",
-    "forgot": "Forgot password?"
+    "forgot": "Forgot password?",
+    "suspended": "Your account is suspended. Write to us if you have questions.",
+    "suspendedUntil": "Your account is suspended until {{date}}.",
+    "adminDisabled": "This admin account has been disabled."
   },
   "register": {
     "choose": "How would you like to join?",
@@ -415,7 +418,11 @@
       "placement": "Anchors and fixtures",
       "proxyMeshes": "Proxy meshes",
       "systemSettings": "System settings",
-      "policies": "Policies"
+      "policies": "Policies",
+      "queue": "Reports & appeals",
+      "messageReports": "Message reports",
+      "customers": "Customers",
+      "adminTeam": "Admins & roles"
     },
     "table": {
       "records": "{{count}} records",
@@ -659,7 +666,11 @@
         "rejectedReplies_one": "Rejected review reply · {{count}}",
         "rejectedReplies_other": "Rejected review replies · {{count}}",
         "decidedAppeals_one": "Decided appeal · {{count}}",
-        "decidedAppeals_other": "Decided appeals · {{count}}"
+        "decidedAppeals_other": "Decided appeals · {{count}}",
+        "takenDownProducts_one": "Listing taken down · {{count}}",
+        "takenDownProducts_other": "Listings taken down · {{count}}",
+        "messageViolations_one": "Message violation · {{count}}",
+        "messageViolations_other": "Message violations · {{count}}"
       },
       "activity": {
         "product_created": "{{label}} added",
@@ -842,7 +853,8 @@
         "campaigns": "Campaigns",
         "categories": "Categories",
         "showcase": "Showcase",
-        "platform": "Policies & settings"
+        "platform": "Policies & settings",
+        "people": "Users and admins"
       },
       "listTitle": "Records",
       "immutable": "Records cannot be changed.",
@@ -911,7 +923,23 @@
         "policy_draft": "New draft version",
         "policy_edit": "Draft edited",
         "policy_publish": "Version published",
-        "settings_update": "Settings changed"
+        "settings_update": "Settings changed",
+        "admin_join": "Joined the admin team",
+        "admin_invite": "Admin invited",
+        "admin_invite_revoke": "Invitation withdrawn",
+        "admin_invite_resend": "Invitation sent again",
+        "admin_role": "Admin role changed",
+        "admin_disable": "Admin disabled",
+        "admin_enable": "Admin enabled again",
+        "admin_sessions_revoke": "Sessions closed",
+        "admin_export": "Permissions exported",
+        "user_warn": "User warned",
+        "user_suspend": "User suspended",
+        "user_unsuspend": "Suspension lifted",
+        "message_report_view": "Message report viewed",
+        "message_report_no_violation": "Message report: no violation",
+        "message_report_warn": "Message report: warning",
+        "message_report_restrict": "Conversation restricted"
       },
       "types": {
         "vendor": "vendor",
@@ -929,7 +957,11 @@
         "category": "category",
         "home_module": "showcase module",
         "policy": "policy",
-        "settings": "settings"
+        "settings": "settings",
+        "admin": "admin",
+        "admin_invite": "admin invitation",
+        "user": "user",
+        "message_report": "message report"
       }
     },
     "products": {
@@ -1241,7 +1273,19 @@
       "POLICY_DRAFT_OPEN": "This policy already has an open draft.",
       "POLICY_NOT_DRAFT": "This version is no longer a draft; published versions cannot change.",
       "SETTING_INVALID": "A setting is outside its allowed range.",
-      "SETTING_UNKNOWN": "Unknown setting."
+      "SETTING_UNKNOWN": "Unknown setting.",
+      "ADMIN_AREA_FORBIDDEN": "Your role does not cover this area.",
+      "ADMIN_DISABLED": "This admin account is disabled.",
+      "ADMIN_SELF": "Another super admin has to change your own account.",
+      "ADMIN_LAST_SUPER": "The last active super admin cannot be demoted or disabled.",
+      "ADMIN_TRANSITION": "This member's status already changed; reload the page.",
+      "ADMIN_INVITE_OPEN": "This e-mail already has an open invitation.",
+      "ADMIN_INVITE_EMAIL_TAKEN": "This e-mail already has a Keyif account; an invitation only creates new accounts.",
+      "ADMIN_INVITE_CLOSED": "This invitation is no longer open.",
+      "USER_TRANSITION": "The account's status already changed; reload the page.",
+      "REPORT_DECIDED": "Another admin already decided this report.",
+      "REASON_REQUIRED": "Pick a reason category.",
+      "APPEAL_TRANSITION": "The vendor account is no longer rejected or suspended."
     },
     "categories": {
       "title": "Categories & Taxonomy",
@@ -1538,6 +1582,280 @@
         "mail": "{{provider}} · delivery not probed",
         "search": "{{missing}} products missing from the index"
       }
+    },
+    "access": {
+      "readOnly": "Read-only access: you can view these screens but not change anything."
+    },
+    "roles": {
+      "SUPER_ADMIN": "Super admin",
+      "MODERATOR": "Moderation",
+      "VENDOR_OPS": "Vendor operations",
+      "CONTENT_EDITOR": "Content editor",
+      "ANALYST": "Analyst"
+    },
+    "customers": {
+      "title": "Customer Management",
+      "subtitle": "Account status, risky behaviour signals and account actions.",
+      "cards": {
+        "active": "Active customers",
+        "new_one": "+{{count}} in the last 30 days",
+        "new_other": "+{{count}} in the last 30 days",
+        "risky": "High-risk accounts",
+        "suspended": "Suspended accounts",
+        "reports": "Open message reports",
+        "reportsHint": "Moderation › Message reports"
+      },
+      "search": "Search customers",
+      "searchPlaceholder": "Name or e-mail",
+      "filterLabel": "Customer filter",
+      "filters": {
+        "all": "All",
+        "high": "High risk",
+        "medium": "Medium risk",
+        "suspended": "Suspended"
+      },
+      "listTitle": "Customers",
+      "empty": "No customers found",
+      "columns": {
+        "user": "Customer",
+        "status": "Status",
+        "lastActive": "Last activity",
+        "risk": "Risk"
+      },
+      "status": {
+        "ACTIVE": "Active",
+        "SUSPENDED": "Suspended"
+      },
+      "risk": {
+        "HIGH": "High",
+        "MEDIUM": "Medium",
+        "LOW": "Low"
+      },
+      "riskChip": {
+        "HIGH": "High risk",
+        "MEDIUM": "Medium risk",
+        "LOW": "Low risk"
+      },
+      "memberSince": "Member since {{date}}",
+      "signals": "Risk signals",
+      "signal": {
+        "repeated_one": "Sent the same message up to {{count}} time (30 days)",
+        "repeated_other": "Sent the same message up to {{count}} times (30 days)",
+        "vendors_one": "Wrote to {{count}} store (7 days)",
+        "vendors_other": "Wrote to {{count}} stores (7 days)",
+        "reports_one": "{{count}} report by stores",
+        "reports_other": "{{count}} reports by stores"
+      },
+      "activity": "{{threads}} conversations · {{messages}} messages · {{reviews}} reviews · {{rooms}} rooms",
+      "suspendedUntil": "Suspended until {{date}}.",
+      "suspendedOpen": "Suspended until lifted.",
+      "actions": "Account action",
+      "warn": "Send a warning",
+      "suspend": "Suspend",
+      "unsuspend": "Lift suspension",
+      "privacyTitle": "Privacy",
+      "privacyBody": "E-mail addresses are masked on this screen. Conversations open only through a report, and every opening is logged. Data-protection requests are not handled on this platform.",
+      "history": "Account history",
+      "warnTitle": "Warn {{name}}?",
+      "warnBody": "A written warning goes by e-mail; the account stays open.",
+      "noteToUser": "Explanation sent to the person",
+      "suspendTitle": "Suspend {{name}}?",
+      "suspendBody": "Sign-in, session refresh and every request are refused at once; open sessions are closed. The person is e-mailed.",
+      "suspendWarning": "The account opens again by itself when the period ends.",
+      "suspendDays_one": "Suspend for {{count}} day",
+      "suspendDays_other": "Suspend for {{count}} days",
+      "suspendOpen": "Suspend until lifted",
+      "duration": "Duration",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "untilLifted": "Until lifted",
+      "unsuspendTitle": "Lift the suspension of {{name}}?",
+      "liftedNote": "Suspension lifted"
+    },
+    "team": {
+      "title": "Users & Roles",
+      "subtitle": "Manage admin access, areas of responsibility and sessions.",
+      "export": "Export permissions",
+      "invite": "Invite an admin",
+      "cards": {
+        "active": "Active admins",
+        "superAdmins_one": "{{count}} super admin",
+        "superAdmins_other": "{{count}} super admins",
+        "invites": "Pending invitations",
+        "invitesWeek_one": "Last 7 days · {{count}}",
+        "invitesWeek_other": "Last 7 days · {{count}}",
+        "disabled": "Disabled admins",
+        "sessions": "Active sessions",
+        "sessionsHint": "Open refresh sessions"
+      },
+      "members": "Admin users",
+      "membersHint": "Role · Status",
+      "noMembers": "No admins",
+      "you": "you",
+      "sessions_one": "{{count}} open session",
+      "sessions_other": "{{count}} open sessions",
+      "noSession": "No open session",
+      "lastSignIn": "Last sign-in {{time}}",
+      "status": {
+        "ACTIVE": "Active",
+        "DISABLED": "Disabled"
+      },
+      "manage": "Manage",
+      "openInvites": "Open invitations",
+      "inviteExpired": "Expired",
+      "inviteUntil": "Until {{date}}",
+      "resend": "Invite again",
+      "revoke": "Withdraw",
+      "inviteUpdated": "Invitation updated.",
+      "roles": "Roles",
+      "rolesHint": "Roles are fixed; the areas each covers are listed below.",
+      "people_one": "{{count}} person",
+      "people_other": "{{count}} people",
+      "roleScope": {
+        "SUPER_ADMIN": "Every area and the admin team",
+        "MODERATOR": "Moderation, reports, product review and customers",
+        "VENDOR_OPS": "Vendor applications, accounts, appeals and products",
+        "CONTENT_EDITOR": "Categories and the showcase",
+        "ANALYST": "Sees every area, changes nothing"
+      },
+      "security": "Security",
+      "sessionTtl": "Session length",
+      "accessTtl": "Access token length",
+      "securityHint": "Role changes and disabling apply on the next request. \"Close sessions\" ends refresh sessions at once.",
+      "inviteName": "Full name",
+      "inviteEmail": "E-mail",
+      "role": "Role",
+      "inviteHint": "The invitation link is valid for 7 days and works once; it cannot be sent to an existing account.",
+      "sendInvite": "Send invitation",
+      "closeSessions": "Close sessions",
+      "closeSessionsTitle": "Close the sessions of {{name}}?",
+      "closeSessionsBody": "They will have to sign in again on every device.",
+      "disable": "Disable",
+      "disableTitle": "Disable {{name}}?",
+      "disableBody": "Console access ends at once and sessions are closed. It can be enabled again.",
+      "enable": "Enable again",
+      "enableTitle": "Enable {{name}} again?",
+      "enabledNote": "Enabled again"
+    },
+    "queue": {
+      "title": "Reports & Appeals",
+      "subtitle": "Vendor appeals, review reports and message reports in one queue.",
+      "policies": "Open policies",
+      "next": "Go to next record",
+      "filterLabel": "Record type",
+      "filters": {
+        "all_one": "All · {{count}}",
+        "all_other": "All · {{count}}",
+        "APPEAL_one": "Vendor appeal · {{count}}",
+        "APPEAL_other": "Vendor appeals · {{count}}",
+        "REVIEW_one": "Review report · {{count}}",
+        "REVIEW_other": "Review reports · {{count}}",
+        "MESSAGE_one": "Message report · {{count}}",
+        "MESSAGE_other": "Message reports · {{count}}",
+        "high_one": "High priority · {{count}}",
+        "high_other": "High priority · {{count}}"
+      },
+      "target": "Target response time: {{hours}} hours",
+      "listTitle": "Open records",
+      "empty": "No open records",
+      "columns": {
+        "number": "No",
+        "subject": "Party",
+        "summary": "Subject",
+        "age": "Opened",
+        "priority": "Priority"
+      },
+      "priority": {
+        "HIGH": "High",
+        "MEDIUM": "Medium",
+        "LOW": "Low"
+      },
+      "appealOf": {
+        "SUSPENDED": "Appeal against a suspension",
+        "REJECTED": "Appeal against a rejection"
+      },
+      "selected": {
+        "APPEAL": "Selected appeal",
+        "REVIEW": "Selected review report",
+        "MESSAGE": "Selected message report"
+      },
+      "noMessage": "No appeal text.",
+      "firstDecision": "First decision",
+      "appealDate": "Appealed on",
+      "document": "Document {{n}}",
+      "reason": "Reason",
+      "reportedAt": "Reported on",
+      "reportedBy": "Reported by",
+      "reporter": "Reporting side",
+      "review": "Review",
+      "reviewHint": "Weigh the reason for the decision together with the documents the vendor added.",
+      "reviewReportHint": "A review report is decided on its own screen, with the review in context.",
+      "messageReportHint": "A message report is decided with the conversation in context; opening it is logged.",
+      "openReport": "Open report",
+      "keep": "Keep the first decision",
+      "change": "Change the decision",
+      "keepTitle": "Keep the first decision for {{name}}?",
+      "keepBody": "The appeal is rejected; the account decision stands. The vendor sees the reason.",
+      "changeTitle": "Change the decision for {{name}}?",
+      "changeBody": "The appeal is accepted and the vendor account is approved again.",
+      "noteToVendor": "Explanation sent to the vendor",
+      "decisionOf": {
+        "SUSPENDED": "Account suspended",
+        "REJECTED": "Application rejected"
+      }
+    },
+    "messageReports": {
+      "title": "Inquiry & Message Reports",
+      "subtitle": "The report queue, the conversation and the moderation decision in three panels.",
+      "statusLabel": "Report status",
+      "status": {
+        "OPEN": "Open",
+        "NO_VIOLATION": "No violation",
+        "WARNED": "Warned",
+        "RESTRICTED": "Restricted"
+      },
+      "empty": "No reports",
+      "emptyHint": "Customers and vendors report with \"Report\" on the conversation screen.",
+      "queue_one": "Reports · {{count}}",
+      "queue_other": "Reports · {{count}}",
+      "queueLabel": "Report queue",
+      "side": {
+        "USER": "Customer",
+        "VENDOR": "Vendor"
+      },
+      "hasDesign": "Design attached",
+      "reasons": {
+        "SPAM": "Spam",
+        "MISLEADING": "Misleading information",
+        "ABUSIVE": "Harassment / abuse",
+        "OFF_PLATFORM": "Taking it off the platform",
+        "PERSONAL_DATA": "Personal data",
+        "OTHER": "Other"
+      },
+      "thread": "Conversation · {{number}}",
+      "masked": "Contact details hidden",
+      "restrictedSince": "Restricted since {{time}}",
+      "reportedMessage": "Reported message",
+      "design_one": "Design attached · {{name}} · {{count}} product",
+      "design_other": "Design attached · {{name}} · {{count}} products",
+      "auditNote": "Opening this conversation was written to the activity log.",
+      "decision": "Moderation decision",
+      "reason": "Report reason",
+      "reasonValue": "Report reason · {{reason}}",
+      "risk": "Risk",
+      "prior_one": "Previous violations ({{name}}) · {{count}}",
+      "prior_other": "Previous violations ({{name}}) · {{count}}",
+      "reasonForAction": "required for a warning or restriction",
+      "note": "Reason",
+      "notePlaceholder": "Write the reason for the action…",
+      "noViolation": "No violation",
+      "warn": "Warn",
+      "restrict": "Restrict thread",
+      "requirements": "The reason needs at least 3 characters; pick a category for a warning or a restriction.",
+      "notifyTitle": "Notification",
+      "notifyBody": "A warning goes to the reported side by e-mail with the reason. In a restricted conversation neither side can write, both can read. Every decision is logged.",
+      "restrictTitle": "Restrict #TLP-{{number}}?",
+      "restrictBody": "Neither side can write in the conversation any more; existing messages stay readable."
     }
   },
   "common": {
@@ -2006,7 +2324,27 @@
     "designAttachedNote": "The product list and prices will be attached; a separate conversation opens with each vendor.",
     "to": "Your message to {{name}}",
     "selectThread": "Pick a conversation or message a vendor from a product page.",
-    "total": "Total"
+    "total": "Total",
+    "restricted": "The Keyif team restricted this conversation; messages stay readable but no new ones can be written.",
+    "restrictedPlaceholder": "This conversation is restricted",
+    "report": {
+      "open": "Report",
+      "title": "Report this conversation",
+      "intro": "The report goes to the Keyif team; the other side is not told.",
+      "reason": "Reason",
+      "reasons": {
+        "SPAM": "Spam or repeated messages",
+        "MISLEADING": "Misleading information",
+        "ABUSIVE": "Harassment or abuse",
+        "OFF_PLATFORM": "Taking it off the platform",
+        "PERSONAL_DATA": "Sharing personal data",
+        "OTHER": "Other"
+      },
+      "note": "Details (optional)",
+      "send": "Send report",
+      "sent": "Your report was received (#MSG-{{number}}). Our team will look at it.",
+      "alreadyOpen": "You already have an open report for this conversation; our team is looking at it."
+    }
   },
   "forgot": {
     "title": "Forgot your password",
@@ -2746,6 +3084,14 @@
     "invalidHint": "Ask the account owner to send you a new invitation.",
     "introExisting": "Hi {{name}}, you already have an account with {{email}}. Enter your current password to join the team again.",
     "currentPassword": "Your current password"
+  },
+  "adminInvite": {
+    "title": "Welcome to the Keyif console",
+    "intro": "{{name}}, you were invited as \"{{role}}\" with {{email}}. Choose a password for your account.",
+    "join": "Create account",
+    "invalid": "This invitation link is invalid or has expired.",
+    "invalidHint": "Ask the super admin who invited you for a new link.",
+    "emailTaken": "This e-mail already has a Keyif account; an invitation only creates new accounts."
   },
   "vendorPlan": {
     "title": "Plan and quota",
