@@ -838,6 +838,51 @@
         ],
         "type": "object"
       },
+      "DecideDto": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "NO_VIOLATION",
+              "WARN",
+              "RESTRICT"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "description": "Gerekçe; sent to the warned party.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "description": "Required for WARN and RESTRICT",
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "note"
+        ],
+        "type": "object"
+      },
       "DecisionDto": {
         "properties": {
           "reason": {
@@ -990,6 +1035,54 @@
         ],
         "type": "object"
       },
+      "DisableDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reasonCode",
+          "note"
+        ],
+        "type": "object"
+      },
+      "EnableDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
       "EntitlementPlanResponse": {
         "properties": {
           "code": {
@@ -1105,21 +1198,41 @@
       "InviteDto": {
         "properties": {
           "email": {
-            "example": "emre@magaza.com",
-            "type": "string"
-          },
-          "jobTitle": {
-            "example": "Ürün yöneticisi",
             "type": "string"
           },
           "name": {
-            "example": "Emre Aydın",
+            "maxLength": 80,
+            "minLength": 2,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "SUPER_ADMIN",
+              "MODERATOR",
+              "VENDOR_OPS",
+              "CONTENT_EDITOR",
+              "ANALYST"
+            ],
             "type": "string"
           }
         },
         "required": [
+          "email",
           "name",
-          "email"
+          "role"
+        ],
+        "type": "object"
+      },
+      "LiftDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
         ],
         "type": "object"
       },
@@ -2675,6 +2788,33 @@
         ],
         "type": "object"
       },
+      "ReportThreadDto": {
+        "properties": {
+          "messageId": {
+            "description": "One message of the other side",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "SPAM",
+              "MISLEADING",
+              "ABUSIVE",
+              "OFF_PLATFORM",
+              "PERSONAL_DATA",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "RequestDocumentsDto": {
         "properties": {
           "note": {
@@ -2824,6 +2964,28 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RoleDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "SUPER_ADMIN",
+              "MODERATOR",
+              "VENDOR_OPS",
+              "CONTENT_EDITOR",
+              "ANALYST"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
         "type": "object"
       },
       "RoomResponse": {
@@ -3137,6 +3299,52 @@
         "required": [
           "rating",
           "body"
+        ],
+        "type": "object"
+      },
+      "SuspendDto": {
+        "properties": {
+          "days": {
+            "description": "Days; omitted = until lifted",
+            "enum": [
+              1,
+              3,
+              7,
+              30
+            ],
+            "type": "number"
+          },
+          "note": {
+            "description": "Sent to the person.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reasonCode",
+          "note"
         ],
         "type": "object"
       },
@@ -3981,6 +4189,42 @@
           "token"
         ],
         "type": "object"
+      },
+      "WarnDto": {
+        "properties": {
+          "note": {
+            "description": "Sent to the person.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reasonCode",
+          "note"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -3999,6 +4243,280 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/admins": {
+      "get": {
+        "operationId": "AdminTeamController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Members with role, status and open sessions; open invitations; role counts",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/export.csv": {
+      "get": {
+        "operationId": "AdminTeamController_export_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Yetkileri dışa aktar\": members, roles and the areas each role covers",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/invites": {
+      "post": {
+        "operationId": "AdminTeamController_invite_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Invite someone to the admin team with a role (e-mail with a 7-day single-use link)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/invites/{id}/resend": {
+      "post": {
+        "operationId": "AdminTeamController_resendInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Yeniden davet et\": a new link and 7 more days; the old link stops working",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/invites/{id}/revoke": {
+      "post": {
+        "operationId": "AdminTeamController_revokeInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw an open invitation; its link stops working",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/disable": {
+      "post": {
+        "operationId": "AdminTeamController_disable_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisableDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Disable a member: refused on every admin request at once; sessions are closed",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/enable": {
+      "post": {
+        "operationId": "AdminTeamController_enable_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnableDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enable a disabled member again",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/role": {
+      "patch": {
+        "operationId": "AdminTeamController_changeRole_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change a member's role (not your own; the last super admin stays one)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/sessions/revoke": {
+      "post": {
+        "operationId": "AdminTeamController_revokeSessions_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Oturumları kapat\": every refresh token of the member is revoked (access tokens end within their TTL)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/assets": {
       "get": {
         "operationId": "AdminAssetsController_list_v1",
@@ -4921,6 +5439,171 @@
           }
         ],
         "summary": "Edit, publish (ACTIVE), schedule (startsAt/endsAt), unpublish (DRAFT) or archive",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/me": {
+      "get": {
+        "operationId": "AdminTeamController_me_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The signed-in admin: role, the console areas it covers, read-only or not",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/message-reports": {
+      "get": {
+        "operationId": "AdminMessageReportsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Default OPEN",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "OPEN",
+                "NO_VIOLATION",
+                "WARNED",
+                "RESTRICTED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reports, oldest first (default OPEN); no message content in the list",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/message-reports/counts/open": {
+      "get": {
+        "operationId": "AdminMessageReportsController_open_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open reports (badge)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/message-reports/{id}": {
+      "get": {
+        "operationId": "AdminMessageReportsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The report with its conversation (contacts masked); every opening is written to the audit log",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/message-reports/{id}/decide": {
+      "post": {
+        "operationId": "AdminMessageReportsController_decide_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "İhlal yok / Uyarı (e-mail to the reported side) / Thread'i kısıtla",
         "tags": [
           "admin"
         ]
@@ -5956,6 +6639,93 @@
         ]
       }
     },
+    "/api/v1/admin/queue": {
+      "get": {
+        "operationId": "AdminQueueController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "APPEAL",
+                "REVIEW",
+                "MESSAGE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Open longer than the A18 report target time",
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "enum": [
+                "high"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open appeals and reports in one queue, oldest first, paged in SQL",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/queue/counts": {
+      "get": {
+        "operationId": "AdminQueueController_counts_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open items per kind and over the target time",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/reviews/counts": {
       "get": {
         "operationId": "AdminReviewsController_counts_v1",
@@ -6505,6 +7275,249 @@
           }
         ],
         "summary": "Live checks: database, job queue and worker, file storage, e-mail, search index",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "operationId": "AdminUsersController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Name or e-mail contains",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 2,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Effective status (an ended suspension counts as active)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "suspended"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk",
+            "required": false,
+            "schema": {
+              "enum": [
+                "high",
+                "medium"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Customers with status, last activity and risk; filtered and paged in SQL",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/counts": {
+      "get": {
+        "operationId": "AdminUsersController_counts_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A24 cards: active customers (+ new in 30 days), high-risk, suspended, open message reports",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}": {
+      "get": {
+        "operationId": "AdminUsersController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One customer: status, signals, activity counts and the account history",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/suspend": {
+      "post": {
+        "operationId": "AdminUsersController_suspend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Geçici askı\": blocks sign-in and every request until the date (or until lifted); sessions are closed",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/unsuspend": {
+      "post": {
+        "operationId": "AdminUsersController_unsuspend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lift a suspension before its end",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/warn": {
+      "post": {
+        "operationId": "AdminUsersController_warn_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarnDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Uyarı gönder\": an e-mail to the person and an audit record; nothing else changes",
         "tags": [
           "admin"
         ]
@@ -7352,6 +8365,82 @@
         "summary": "Suspend an approved vendor (APPROVED → SUSPENDED): listings hidden, portal read-only",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/auth/admin-invites/accept": {
+      "post": {
+        "operationId": "AuthController_acceptAdminInvite_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptVendorInviteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Accept an admin team invitation: creates the admin account and signs it in (A14)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/admin-invites/{token}": {
+      "get": {
+        "operationId": "AuthController_adminInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Who an admin team invitation is for (A14)",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -8635,6 +9724,45 @@
           }
         ],
         "summary": "Mark the other party’s messages as read",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/inquiries/{id}/report": {
+      "post": {
+        "operationId": "InquiriesController_report_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportThreadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Raporla\": report the conversation or one message to the Keyif team (FR-MSG-06, both parties)",
         "tags": [
           "messaging"
         ]

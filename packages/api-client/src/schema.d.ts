@@ -4,6 +4,159 @@
  */
 
 export interface paths {
+    "/api/v1/admin/admins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Members with role, status and open sessions; open invitations; role counts */
+        get: operations["AdminTeamController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/admins/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** "Yetkileri dışa aktar": members, roles and the areas each role covers */
+        get: operations["AdminTeamController_export_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/admins/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Invite someone to the admin team with a role (e-mail with a 7-day single-use link) */
+        post: operations["AdminTeamController_invite_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/admins/invites/{id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Yeniden davet et": a new link and 7 more days; the old link stops working */
+        post: operations["AdminTeamController_resendInvite_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/admins/invites/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw an open invitation; its link stops working */
+        post: operations["AdminTeamController_revokeInvite_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/admins/{userId}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable a member: refused on every admin request at once; sessions are closed */
+        post: operations["AdminTeamController_disable_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/admins/{userId}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enable a disabled member again */
+        post: operations["AdminTeamController_enable_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/admins/{userId}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change a member's role (not your own; the last super admin stays one) */
+        patch: operations["AdminTeamController_changeRole_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/admins/{userId}/sessions/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Oturumları kapat": every refresh token of the member is revoked (access tokens end within their TTL) */
+        post: operations["AdminTeamController_revokeSessions_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/assets": {
         parameters: {
             query?: never;
@@ -313,6 +466,91 @@ export interface paths {
         head?: never;
         /** Edit, publish (ACTIVE), schedule (startsAt/endsAt), unpublish (DRAFT) or archive */
         patch: operations["AdminHomeController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in admin: role, the console areas it covers, read-only or not */
+        get: operations["AdminTeamController_me_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/message-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reports, oldest first (default OPEN); no message content in the list */
+        get: operations["AdminMessageReportsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/message-reports/counts/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open reports (badge) */
+        get: operations["AdminMessageReportsController_open_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/message-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The report with its conversation (contacts masked); every opening is written to the audit log */
+        get: operations["AdminMessageReportsController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/message-reports/{id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** İhlal yok / Uyarı (e-mail to the reported side) / Thread'i kısıtla */
+        post: operations["AdminMessageReportsController_decide_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/model-requests": {
@@ -726,6 +964,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open appeals and reports in one queue, oldest first, paged in SQL */
+        get: operations["AdminQueueController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/queue/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open items per kind and over the target time */
+        get: operations["AdminQueueController_counts_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reviews/counts": {
         parameters: {
             query?: never;
@@ -942,6 +1214,108 @@ export interface paths {
         get: operations["AdminSettingsController_status_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customers with status, last activity and risk; filtered and paged in SQL */
+        get: operations["AdminUsersController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A24 cards: active customers (+ new in 30 days), high-risk, suspended, open message reports */
+        get: operations["AdminUsersController_counts_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One customer: status, signals, activity counts and the account history */
+        get: operations["AdminUsersController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Geçici askı": blocks sign-in and every request until the date (or until lifted); sessions are closed */
+        post: operations["AdminUsersController_suspend_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/unsuspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lift a suspension before its end */
+        post: operations["AdminUsersController_unsuspend_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/warn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Uyarı gönder": an e-mail to the person and an audit record; nothing else changes */
+        post: operations["AdminUsersController_warn_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1282,6 +1656,40 @@ export interface paths {
         put?: never;
         /** Suspend an approved vendor (APPROVED → SUSPENDED): listings hidden, portal read-only */
         post: operations["AdminVendorsController_suspend_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/admin-invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept an admin team invitation: creates the admin account and signs it in (A14) */
+        post: operations["AuthController_acceptAdminInvite_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/admin-invites/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who an admin team invitation is for (A14) */
+        get: operations["AuthController_adminInvite_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1798,6 +2206,23 @@ export interface paths {
         put?: never;
         /** Mark the other party’s messages as read */
         post: operations["InquiriesController_read_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inquiries/{id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Raporla": report the conversation or one message to the Keyif team (FR-MSG-06, both parties) */
+        post: operations["InquiriesController_report_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3555,6 +3980,17 @@ export interface components {
              */
             width: number;
         };
+        DecideDto: {
+            /** @enum {string} */
+            decision: "NO_VIOLATION" | "WARN" | "RESTRICT";
+            /** @description Gerekçe; sent to the warned party. */
+            note: string;
+            /**
+             * @description Required for WARN and RESTRICT
+             * @enum {string}
+             */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
         DecisionDto: {
             /** @description Shown to the applicant. */
             reason?: string;
@@ -3597,6 +4033,14 @@ export interface components {
             validation: components["schemas"]["ValidationResponse"];
             version: number;
         };
+        DisableDto: {
+            note: string;
+            /** @enum {string} */
+            reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        EnableDto: {
+            note: string;
+        };
         EntitlementPlanResponse: {
             code: string;
             id: string;
@@ -3629,12 +4073,13 @@ export interface components {
             time: string;
         };
         InviteDto: {
-            /** @example emre@magaza.com */
             email: string;
-            /** @example Ürün yöneticisi */
-            jobTitle?: string;
-            /** @example Emre Aydın */
             name: string;
+            /** @enum {string} */
+            role: "SUPER_ADMIN" | "MODERATOR" | "VENDOR_OPS" | "CONTENT_EDITOR" | "ANALYST";
+        };
+        LiftDto: {
+            note: string;
         };
         LoginDto: {
             email: string;
@@ -4008,6 +4453,13 @@ export interface components {
         ReportDto: {
             reason: string;
         };
+        ReportThreadDto: {
+            /** @description One message of the other side */
+            messageId?: string;
+            note?: string;
+            /** @enum {string} */
+            reason: "SPAM" | "MISLEADING" | "ABUSIVE" | "OFF_PLATFORM" | "PERSONAL_DATA" | "OTHER";
+        };
         RequestDocumentsDto: {
             /** @description Shown to the applicant on V02 and by e-mail. */
             note: string;
@@ -4034,6 +4486,11 @@ export interface components {
         };
         ReviewedDto: {
             note?: string;
+        };
+        RoleDto: {
+            note?: string;
+            /** @enum {string} */
+            role: "SUPER_ADMIN" | "MODERATOR" | "VENDOR_OPS" | "CONTENT_EDITOR" | "ANALYST";
         };
         RoomResponse: {
             area: number;
@@ -4121,6 +4578,17 @@ export interface components {
             communication?: number;
             rating: number;
             responseSpeed?: number;
+        };
+        SuspendDto: {
+            /**
+             * @description Days; omitted = until lifted
+             * @enum {number}
+             */
+            days?: 1 | 3 | 7 | 30;
+            /** @description Sent to the person. */
+            note: string;
+            /** @enum {string} */
+            reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         SwitchPlanDto: {
             /** @example user_premium_monthly */
@@ -4398,6 +4866,12 @@ export interface components {
         VerifyEmailDto: {
             token: string;
         };
+        WarnDto: {
+            /** @description Sent to the person. */
+            note: string;
+            /** @enum {string} */
+            reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
     };
     responses: never;
     parameters: never;
@@ -4407,6 +4881,187 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    AdminTeamController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_export_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_invite_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_resendInvite_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_revokeInvite_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_disable_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisableDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_enable_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnableDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_changeRole_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_revokeSessions_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminAssetsController_list_v1: {
         parameters: {
             query?: {
@@ -4901,6 +5556,104 @@ export interface operations {
         };
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminTeamController_me_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminMessageReportsController_list_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Default OPEN */
+                status?: "OPEN" | "NO_VIOLATION" | "WARNED" | "RESTRICTED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminMessageReportsController_open_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminMessageReportsController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminMessageReportsController_decide_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideDto"];
+            };
+        };
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5490,6 +6243,46 @@ export interface operations {
             };
         };
     };
+    AdminQueueController_list_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                kind?: "APPEAL" | "REVIEW" | "MESSAGE";
+                /** @description Open longer than the A18 report target time */
+                priority?: "high";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminQueueController_counts_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminReviewsController_counts_v1: {
         parameters: {
             query?: never;
@@ -5784,6 +6577,136 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminUsersController_list_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Name or e-mail contains */
+                q?: string;
+                /** @description Effective status (an ended suspension counts as active) */
+                status?: "active" | "suspended";
+                risk?: "high" | "medium";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminUsersController_counts_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminUsersController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminUsersController_suspend_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuspendDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminUsersController_unsuspend_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiftDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminUsersController_warn_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WarnDto"];
+            };
+        };
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6231,6 +7154,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AuthController_acceptAdminInvite_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptVendorInviteDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPairResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AuthController_adminInvite_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -7146,6 +8127,29 @@ export interface operations {
         requestBody?: never;
         responses: {
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    InquiriesController_report_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportThreadDto"];
+            };
+        };
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
