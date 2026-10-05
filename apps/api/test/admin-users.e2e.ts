@@ -144,8 +144,9 @@ describe('admin users and reports', () => {
     it('the last super admin stays: two super admins demoting each other cannot both win', async () => {
       const a = await staff('SUPER_ADMIN', 'super-a');
       const b = await staff('SUPER_ADMIN', 'super-b');
-      // Leave a and b as the only active super admins besides the seed admin, then take the seed admin out of the count.
-      await t.prisma.$executeRaw`UPDATE admin_members SET role = 'ANALYST' WHERE user_id = ${adminId}`;
+      // Leave a and b as the only super admins: every other one (the e2e admin, the seed admin) is taken out of the count.
+      const others = (await t.prisma.adminMember.findMany({ where: { role: 'SUPER_ADMIN', userId: { notIn: [a.id, b.id] } }, select: { userId: true } })).map((m) => m.userId);
+      await t.prisma.adminMember.updateMany({ where: { userId: { in: others } }, data: { role: 'ANALYST' } });
       try {
         const statuses = await race([
           t.http().patch(`/api/v1/admin/admins/${b.id}/role`).set(bearer(a.token)).send({ role: 'ANALYST' }),
@@ -159,7 +160,7 @@ describe('admin users and reports', () => {
         const left = (await t.prisma.adminMember.findFirstOrThrow({ where: { userId: { in: [a.id, b.id] }, role: 'SUPER_ADMIN' } })).userId;
         await expect(t.prisma.adminMember.update({ where: { userId: left }, data: { role: 'ANALYST' } })).rejects.toThrow(/super admin/);
       } finally {
-        await t.prisma.$executeRaw`UPDATE admin_members SET role = 'SUPER_ADMIN' WHERE user_id = ${adminId}`;
+        await t.prisma.adminMember.updateMany({ where: { userId: { in: others } }, data: { role: 'SUPER_ADMIN' } });
       }
     });
 
@@ -275,6 +276,8 @@ describe('admin users and reports', () => {
       const outsider = await customer();
       await t.http().post(`/api/v1/inquiries/${threadId}/report`).set(bearer(outsider.token)).send({ reason: 'SPAM' }).expect(404);
 
+      // The badge count is a static path declared before ':id', so it is not read as a report id.
+      expect((await t.http().get('/api/v1/admin/message-reports/counts/open').set(bearer(admin)).expect(200)).body.open).toBeGreaterThanOrEqual(2);
       const list = (await t.http().get('/api/v1/admin/message-reports').set(bearer(admin)).expect(200)).body;
       const row = list.items.find((r: { id: string }) => r.id === userReport.id);
       expect(row).toMatchObject({ number: userReport.number, reason: 'OFF_PLATFORM', reporterSide: 'USER' });
@@ -328,6 +331,16 @@ describe('admin users and reports', () => {
       const counts = (await t.http().get('/api/v1/admin/queue/counts').set(bearer(admin)).expect(200)).body;
       expect(counts.appeals).toBeGreaterThanOrEqual(1);
       expect(counts.total).toBe(counts.appeals + counts.reviews + counts.messages);
+
+      // Vendor operations covers vendors, not moderation: it sees the appeals but none of the reports (customer names,
+      // report reasons), in the list, by kind or in the counts.
+      const ops = await staff('VENDOR_OPS', 'queue-ops');
+      const opsAll = (await t.http().get('/api/v1/admin/queue').query({ limit: 200 }).set(bearer(ops.token)).expect(200)).body;
+      expect(opsAll.items.every((i: { kind: string }) => i.kind === 'APPEAL')).toBe(true);
+      expect(opsAll.items.some((i: { id: string }) => i.id === appeal.id)).toBe(true);
+      expect((await t.http().get('/api/v1/admin/queue').query({ kind: 'MESSAGE' }).set(bearer(ops.token)).expect(200)).body.items).toEqual([]);
+      const opsCounts = (await t.http().get('/api/v1/admin/queue/counts').set(bearer(ops.token)).expect(200)).body;
+      expect(opsCounts).toMatchObject({ reviews: 0, messages: 0, total: opsCounts.appeals });
 
       // Deciding the appeal from the queue uses the appeal's own rule (V30).
       await t.http().post(`/api/v1/admin/vendor-appeals/${appeal.id}/accept`).set(bearer(admin)).send({ note: 'Belgeler yeterli' }).expect(201);

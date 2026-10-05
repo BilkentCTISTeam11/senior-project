@@ -10,6 +10,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  ServiceUnavailableException,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -220,18 +221,34 @@ export class AdminModelRequestsController {
       throw err;
     }
 
-    await this.queue.add(
-      'process-asset',
-      {
-        type: 'process-asset',
-        assetId: asset.id,
-        productId: request.productId,
-        rawObjectKey: rawKey,
-        sourceFormat: 'GLB',
-        declared: { width: request.product.width, depth: request.product.depth, height: request.product.height },
-      },
-      { ...ASSET_JOB_OPTIONS, jobId: `asset-${asset.id}` },
-    );
+    try {
+      await this.queue.add(
+        'process-asset',
+        {
+          type: 'process-asset',
+          assetId: asset.id,
+          productId: request.productId,
+          rawObjectKey: rawKey,
+          sourceFormat: 'GLB',
+          declared: { width: request.product.width, depth: request.product.depth, height: request.product.height },
+        },
+        { ...ASSET_JOB_OPTIONS, jobId: `asset-${asset.id}` },
+      );
+    } catch {
+      // Committed but never queued: fail the new model so the request is not stuck behind it. DELIVERY_OPEN does not
+      // include FAILED, so the team can deliver again, and the job can also be retried from A26.
+      await this.prisma.$transaction(async (tx) => {
+        await tx.asset3D.updateMany({
+          where: { id: asset.id, status: AssetStatus.PENDING },
+          data: { status: AssetStatus.FAILED, rejectionReason: 'Kuyruğa eklenemedi; yeniden deneyin.' },
+        });
+        await this.audit.record(
+          { actorId: admin.id, action: 'model_request.deliver_failed', targetType: 'model_request', targetId: id, targetLabel: request.product.name, metadata: { assetId: asset.id } },
+          tx,
+        );
+      });
+      throw new ServiceUnavailableException({ code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; the model was not queued. Try again later.' });
+    }
     return { request: { id, status: ModelRequestStatus.IN_PROGRESS, deliveredAssetId: asset.id }, asset };
   }
 }

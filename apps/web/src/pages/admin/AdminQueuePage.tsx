@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { useAdminMe } from '../../admin/access.api';
 import { type ListParams, useAdminList, VENDOR_REASONS } from '../../admin/api';
 import { AdminCard, Fact } from '../../admin/components/AdminCard';
 import { AdminPage } from '../../admin/components/AdminPage';
@@ -30,6 +31,9 @@ const PREFIX: Record<QueueKind, 'APL' | 'RPT' | 'MSG'> = { APPEAL: 'APL', REVIEW
 export function AdminQueuePage() {
   const { t, i18n } = useTranslation();
   const counts = useQueueCounts();
+  // Roles without the moderation area (vendor operations) only get the appeals from the API; offer only those.
+  const me = useAdminMe();
+  const reportsVisible = me.data?.areas.includes('moderation') ?? true;
   const [filter, setFilter] = useState<Filter>('all');
   const [selectedId, setSelectedId] = useState<string>();
   const params: ListParams = useMemo(() => ({ kind: filter === 'all' || filter === 'high' ? undefined : filter, priority: filter === 'high' ? 'high' : undefined }), [filter]);
@@ -83,7 +87,7 @@ export function AdminQueuePage() {
             setFilter(f);
             setSelectedId(undefined);
           }}
-          options={(['all', 'APPEAL', 'REVIEW', 'MESSAGE', 'high'] as const).map((value) => ({
+          options={(['all', 'APPEAL', 'REVIEW', 'MESSAGE', 'high'] as const).filter((value) => reportsVisible || (value !== 'REVIEW' && value !== 'MESSAGE')).map((value) => ({
             value,
             label: t(`admin.queue.filters.${value}`, { count: counts.data ? { all: counts.data.total, APPEAL: counts.data.appeals, REVIEW: counts.data.reviews, MESSAGE: counts.data.messages, high: counts.data.high }[value] : 0 }),
           }))}

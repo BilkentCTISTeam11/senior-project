@@ -116,6 +116,13 @@ export class AdminMessageReportsController {
     );
   }
 
+  // Static path before ':id': Express matches routes in order, so "counts" would otherwise be parsed as an id.
+  @Get('counts/open')
+  @ApiOperation({ summary: 'Open reports (badge)' })
+  async open() {
+    return { open: await this.prisma.messageReport.count({ where: { status: MessageReportStatus.OPEN } }) };
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'The report with its conversation (contacts masked); every opening is written to the audit log' })
   async detail(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
@@ -183,12 +190,6 @@ export class AdminMessageReportsController {
       thread: { id: thread.id, number: thread.number, vendor: thread.vendor, user: thread.user, product: thread.product, restrictedAt: thread.restrictedAt, status: thread.status },
       messages,
     };
-  }
-
-  @Get('counts/open')
-  @ApiOperation({ summary: 'Open reports (badge)' })
-  async open() {
-    return { open: await this.prisma.messageReport.count({ where: { status: MessageReportStatus.OPEN } }) };
   }
 
   @Post(':id/decide')

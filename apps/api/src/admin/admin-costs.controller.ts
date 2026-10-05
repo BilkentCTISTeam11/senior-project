@@ -1,5 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, ServiceUnavailableException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob, type AssetSourceFormat } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
@@ -148,8 +148,18 @@ export class AdminCostsController {
     const job: AssetJob = generated
       ? { type: 'generate-parametric', assetId: id, productId: asset.product.id, declared, anchorType: asset.product.anchorType, photoUrl: asset.product.images[0]?.url }
       : { type: 'process-asset', assetId: id, productId: asset.product.id, rawObjectKey: asset.rawObjectKey!, sourceFormat: asset.sourceFormat as Exclude<AssetSourceFormat, 'GENERATED'>, declared };
-    // A new job id: the failed job may still be kept by the queue for a week.
-    await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId: `asset-${id}-retry-${Date.now()}` });
+    try {
+      // A new job id: the failed job may still be kept by the queue for a week.
+      await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId: `asset-${id}-retry-${Date.now()}` });
+    } catch {
+      // The claim committed but no job exists: put the asset back to FAILED (with its old reason) so it stays visible
+      // in the failed list and can be retried again, and record that this retry did not reach the queue.
+      await this.prisma.$transaction(async (tx) => {
+        await tx.asset3D.updateMany({ where: { id, status: AssetStatus.PENDING }, data: { status: AssetStatus.FAILED, rejectionReason: asset.rejectionReason } });
+        await this.audit.record({ actorId: admin.id, action: 'asset.retry_failed', targetType: 'asset', targetId: id, targetLabel: asset.product.name, metadata: { version: asset.version } }, tx);
+      });
+      throw new ServiceUnavailableException({ code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; the job is still failed. Try again later.' });
+    }
     return { id, status: AssetStatus.PENDING };
   }
 }

@@ -1,5 +1,6 @@
 import argon2 from 'argon2';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Queue } from 'bullmq';
 import { type AdminRole } from '../src/generated/prisma/client';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 
@@ -191,6 +192,17 @@ describe('admin insights', () => {
     const retry = () => t.http().post(`/api/v1/admin/costs/assets/${asset.id}/retry`).set(bearer(admin));
     expect(await race([retry(), retry()])).toEqual([200, 409]);
     expect(await t.prisma.adminAuditLog.count({ where: { action: 'asset.retry', targetId: asset.id } })).toBe(1);
+
+    // The queue refuses the job: the asset goes back to FAILED with its reason, so it can be retried again later.
+    const stuck = await t.prisma.asset3D.create({
+      data: { productId: product.id, tier: 'TIER3_VENDOR_SCAN', sourceFormat: 'GLB', status: 'FAILED', rawObjectKey: `missing/${stamp}-2.glb`, rejectionReason: 'Texture timeout', version: 2 },
+    });
+    const add = vi.spyOn(Queue.prototype, 'add').mockRejectedValueOnce(new Error('queue down'));
+    const refused = await t.http().post(`/api/v1/admin/costs/assets/${stuck.id}/retry`).set(bearer(admin)).expect(503);
+    add.mockRestore();
+    expect(refused.body.code).toBe('QUEUE_UNAVAILABLE');
+    expect(await t.prisma.asset3D.findUniqueOrThrow({ where: { id: stuck.id } })).toMatchObject({ status: 'FAILED', rejectionReason: 'Texture timeout' });
+    expect(await t.prisma.adminAuditLog.count({ where: { action: 'asset.retry_failed', targetId: stuck.id } })).toBe(1);
     await t.http().get('/api/v1/admin/costs').query({ month: '2026-13' }).set(bearer(admin)).expect(400);
   });
 });

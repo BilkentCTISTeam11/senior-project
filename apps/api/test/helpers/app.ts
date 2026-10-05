@@ -9,6 +9,7 @@ import { HttpExceptionFilter } from '../../src/common/http-exception.filter';
 import { NoopMailer } from '../../src/mail/adapters';
 import { MailerPort } from '../../src/mail/mailer.port';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD } from './e2e-admin';
 
 loadEnv({ path: [resolve(__dirname, '../../.env'), resolve(__dirname, '../../../../.env')], quiet: true });
 process.env.NODE_ENV = 'test';
@@ -93,8 +94,9 @@ export async function loginAs(t: TestApp, email: string, password: string): Prom
   return res.body.accessToken as string;
 }
 
+/** The dedicated e2e super admin (created by global-setup.ts), never the seed admin. */
 export async function adminToken(t: TestApp): Promise<string> {
-  return loginAs(t, process.env.ADMIN_EMAIL ?? 'admin@keyif.local', process.env.ADMIN_PASSWORD ?? 'admin12345');
+  return loginAs(t, E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD);
 }
 
 export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });

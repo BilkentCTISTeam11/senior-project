@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Queue } from 'bullmq';
 import { StorageService } from '../src/storage/storage.service';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
 
@@ -259,6 +260,16 @@ describe('admin moderation', () => {
       await t.http().post(`/api/v1/admin/model-requests/${request.id}/status`).set(bearer(admin)).send({ status: 'DELIVERED' }).expect(409);
       const notGlb = await t.http().post(`/api/v1/admin/model-requests/${request.id}/deliver`).set(bearer(admin)).attach('file', Buffer.from('hello'), 'x.glb').expect(400);
       expect(notGlb.body.code).toBe('ASSET_FORMAT');
+
+      // The queue refuses the job: the new model is failed at once, so it does not hold the request and the team can
+      // deliver again (below).
+      const add = vi.spyOn(Queue.prototype, 'add').mockRejectedValueOnce(new Error('queue down'));
+      const refused = await t.http().post(`/api/v1/admin/model-requests/${request.id}/deliver`).set(bearer(admin)).attach('file', sofa, 'sofa.glb').expect(503);
+      add.mockRestore();
+      expect(refused.body.code).toBe('QUEUE_UNAVAILABLE');
+      const orphan = await t.prisma.modelRequest.findUniqueOrThrow({ where: { id: request.id } });
+      expect((await t.prisma.asset3D.findUniqueOrThrow({ where: { id: orphan.deliveredAssetId! } })).status).toBe('FAILED');
+      expect(await t.prisma.adminAuditLog.count({ where: { action: 'model_request.deliver_failed', targetId: request.id } })).toBe(1);
 
       const deliveries = await Promise.all([0, 1].map(() => t.http().post(`/api/v1/admin/model-requests/${request.id}/deliver`).set(bearer(admin)).attach('file', sofa, 'sofa.glb')));
       expect(deliveries.map((r) => r.status).sort()).toEqual([201, 409]);

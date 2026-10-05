@@ -12,7 +12,8 @@ import { ProductGrid } from './ProductCard';
  */
 export function HomeModules({ modules, preview = false }: { modules: ResolvedModule[]; preview?: boolean }) {
   return (
-    <div className="space-y-8">
+    // The preview is a picture of the page: nothing in it can be clicked or reached with the keyboard.
+    <div className={cn('space-y-8', preview && 'pointer-events-none select-none')} inert={preview}>
       {modules.map((m) => (
         <HomeModuleView key={m.id} module={m} preview={preview} />
       ))}
