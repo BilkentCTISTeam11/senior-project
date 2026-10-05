@@ -4,7 +4,7 @@ Platform ekibinin vendor başvurularını, ürün ve 3D model kalitesini, yorum 
 
 > **İsim:** Ürünün adı **Renoda** oldu (eski adı Keyif). Kodda, paket adlarında (`@keyif/*`), altyapıda ve ekran görüntülerindeki logoda hâlâ "keyif" geçiyor; kullanıcıya görünen markanın değişmesi ayrı bir PR'ın konusu.
 
-> **Bağımlılık:** Bu branch vendor portalını (#10) içerir (`52856a9` merge). Diff yalnızca admin işini gösterir; #10 merge edildikten sonra `origin/main` bu branch'e merge edilir.
+> **Bağımlılık:** Bu branch vendor portalını (#10) içerir: `feature/vendor-portal`, PR #10'un manuel test düzeltmeleriyle birlikte merge edildi. Bu yüzden PR'ın base'i `feature/vendor-portal`; diff yalnızca admin işini gösterir. #10 merge edildikten sonra base `main` olarak değiştirilir ve `origin/main` bu branch'e merge edilir.
 
 ## İçindekiler
 
@@ -27,7 +27,7 @@ Platform ekibinin vendor başvurularını, ürün ve 3D model kalitesini, yorum 
 | Kapsam | 28 ekran (A01–A28) + admin davet kabul sayfası + müşteri/vendor görüşme ekranında "Raporla" |
 | Değişiklik | ~150 dosya, ~19 bin satır ekleme (üretilmiş `api-client` hariç); 5 migration |
 | Katmanlar | NestJS API, React web, BullMQ worker (3D hattı yeniden kullanıldı), `api-client` |
-| Testler | 60 yeni API e2e testi, 4 yeni birim testi; web testleri 83/83 |
+| Testler | 60 yeni API e2e testi, 4 yeni birim testi; web testleri 96/96 |
 
 Faz sırası: **1** temel (canlı yetki, audit log, atomik kararlar, kabuk) → **2** vendor yönetimi → **3** moderasyon → **4** içerik ve platform → **5** kullanıcılar, roller ve raporlar → **6** özet, analitik, planlar, maliyet.
 
@@ -233,8 +233,8 @@ pnpm typecheck
 | Paket | Sonuç |
 |---|---|
 | API birim | 15/15 (yeni: `glb-inspect.spec.ts` 4) |
-| API e2e | 171/173: yalnızca aşağıdaki iki bilinen hata |
-| Web birim | 83/83 |
+| API e2e | 172/174: yalnızca aşağıdaki iki bilinen hata |
+| Web birim | 96/96 |
 | Typecheck | tüm paketler temiz |
 
 Yeni e2e dosyaları (toplam 60 test): `admin-foundation` (15), `admin-vendors` (9), `vendor-documents` (3), `admin-moderation` (10), `admin-content` (9), `admin-users` (9), `admin-insights` (5). Kapsam: her admin controller için anonim 401 / müşteri 403 / vendor 403; rol alanları ve analistin salt okunurluğu; her karar türünde yarış testi `[201, 409]`; audit log'un değiştirilemezliği; son Süper Admin koruması; askıya alınan hesabın oturumunun hemen düşmesi; A28 görüşme açılışının audit'e yazılması ve maskeleme; plan düzenlemede karşılaştır-ve-yaz.
