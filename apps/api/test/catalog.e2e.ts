@@ -10,12 +10,14 @@ describe('catalog: vendor listings and public discovery', () => {
   let leafId: string;
   let rootSlug: string;
   const stamp = unique('cat');
+  const emails: string[] = []; // every account this run opens (vendors and the customer)
 
   beforeAll(async () => {
     t = await createTestApp();
     const admin = await adminToken(t);
     const a = await registerVendor(t, `Kırmızı Koltuk Evi ${stamp}`);
     const b = await registerVendor(t, `Other Vendor ${stamp}`);
+    emails.push(a.email, b.email);
     for (const email of [a.email, b.email]) {
       const pending = await t.http().get('/api/v1/admin/vendors').query({ status: 'PENDING', q: email }).set(bearer(admin));
       const row = pending.body.items.find((v: { user: { email: string } }) => v.user.email === email);
@@ -33,7 +35,18 @@ describe('catalog: vendor listings and public discovery', () => {
   });
 
   afterAll(async () => {
-    await t.close();
+    // The suites share the dev database: remove what this run created (its accounts with their listings, the
+    // category tree, the one-listing plan), so nothing shows up in the catalog or on the plan cards afterwards.
+    try {
+      await t.prisma.product.deleteMany({ where: { vendor: { user: { email: { in: emails } } } } });
+      await t.prisma.user.deleteMany({ where: { email: { in: emails } } });
+      for (const slug of [`koltuk-${stamp}`, `oturma-${stamp}`, `mobilya-${stamp}`]) {
+        await t.prisma.category.deleteMany({ where: { slug } });
+      }
+      await t.prisma.planDefinition.deleteMany({ where: { code: `vendor_tiny_${stamp}` } });
+    } finally {
+      await t.close();
+    }
   });
 
   const baseProduct = () => ({
@@ -131,6 +144,7 @@ describe('catalog: vendor listings and public discovery', () => {
     await t.http().patch(`/api/v1/vendor/products/${id}`).set(bearer(otherVendorToken)).send({ price: 1 }).expect(404);
     await t.http().post(`/api/v1/vendor/products/${id}/deactivate`).set(bearer(otherVendorToken)).expect(404);
     const u = await registerUser(t);
+    emails.push(u.email);
     await t.http().get('/api/v1/vendor/products').set(bearer(u.accessToken)).expect(403);
   });
 

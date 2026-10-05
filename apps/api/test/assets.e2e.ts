@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Queue } from 'bullmq';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { adminToken, bearer, createTestApp, loginAs, registerVendor, type TestApp, unique } from './helpers/app';
 
 /**
@@ -61,6 +62,16 @@ describe('3D asset pipeline (vendor upload → worker → admin review → valid
       .attach('file', Buffer.from('hello world'), 'model.txt')
       .expect(400);
     expect(res.body.code).toBe('ASSET_FORMAT');
+  });
+
+  it('a job the queue refuses fails the new version with a reason instead of leaving it pending', async () => {
+    const glb = await readFile(resolve(__dirname, '../../../seed/assets/models/sofa.glb'));
+    const add = vi.spyOn(Queue.prototype, 'add').mockRejectedValueOnce(new Error('queue down'));
+    const res = await t.http().post(`/api/v1/vendor/products/${productId}/assets/upload`).set(bearer(token)).attach('file', glb, 'sofa.glb').expect(503);
+    add.mockRestore();
+    expect(res.body.code).toBe('QUEUE_UNAVAILABLE');
+    const latest = await t.prisma.asset3D.findFirstOrThrow({ where: { productId }, orderBy: { version: 'desc' } });
+    expect(latest).toMatchObject({ status: 'FAILED', rejectionReason: expect.stringContaining('Kuyruğa eklenemedi') });
   });
 
   it('accepts a conforming GLB, the worker validates it and the product gains has3d (Tier 3)', async () => {

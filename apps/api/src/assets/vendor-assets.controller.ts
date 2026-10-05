@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Post,
   Req,
+  ServiceUnavailableException,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -117,18 +118,14 @@ export class VendorAssetsController {
       },
     });
 
-    await this.queue.add(
-      'process-asset',
-      {
-        type: 'process-asset',
-        assetId: asset.id,
-        productId: product.id,
-        rawObjectKey: rawKey,
-        sourceFormat: format as Exclude<AssetSourceFormat, 'GENERATED'>,
-        declared: { width: product.width, depth: product.depth, height: product.height },
-      },
-      { ...ASSET_JOB_OPTIONS, jobId: `asset-${asset.id}` },
-    );
+    await this.enqueue(asset.id, {
+      type: 'process-asset',
+      assetId: asset.id,
+      productId: product.id,
+      rawObjectKey: rawKey,
+      sourceFormat: format as Exclude<AssetSourceFormat, 'GENERATED'>,
+      declared: { width: product.width, depth: product.depth, height: product.height },
+    });
 
     req.res?.status(202);
     return asset;
@@ -150,18 +147,14 @@ export class VendorAssetsController {
     const asset = await this.prisma.asset3D.create({
       data: { productId: product.id, tier: AssetTier.TIER2_PARAMETRIC, sourceFormat: AssetSourceFormat.GENERATED, status: AssetStatus.PENDING, version },
     });
-    await this.queue.add(
-      'generate-parametric',
-      {
-        type: 'generate-parametric',
-        assetId: asset.id,
-        productId: product.id,
-        declared: { width: product.width, depth: product.depth, height: product.height },
-        anchorType: product.anchorType,
-        photoUrl: photo?.url,
-      },
-      { ...ASSET_JOB_OPTIONS, jobId: `asset-${asset.id}` },
-    );
+    await this.enqueue(asset.id, {
+      type: 'generate-parametric',
+      assetId: asset.id,
+      productId: product.id,
+      declared: { width: product.width, depth: product.depth, height: product.height },
+      anchorType: product.anchorType,
+      photoUrl: photo?.url,
+    });
     req.res?.status(202);
     return asset;
   }
@@ -198,6 +191,22 @@ export class VendorAssetsController {
       this.prisma.asset3D.update({ where: { id: asset.id }, data: { isCurrent: true } }),
     ]);
     return { ...asset, isCurrent: true };
+  }
+
+  /**
+   * Queues the processing job. The asset row is already committed, so if the queue refuses the job the asset is failed
+   * with a readable reason (the vendor sees it and uploads again) instead of waiting forever in PENDING.
+   */
+  private async enqueue(assetId: string, job: AssetJob) {
+    try {
+      await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId: `asset-${assetId}` });
+    } catch {
+      await this.prisma.asset3D.updateMany({
+        where: { id: assetId, status: AssetStatus.PENDING },
+        data: { status: AssetStatus.FAILED, rejectionReason: 'Kuyruğa eklenemedi; dosyayı yeniden yükleyin.' },
+      });
+      throw new ServiceUnavailableException({ code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; upload the file again later.' });
+    }
   }
 
   private async owned(productId: string, vendorId: string, user: AuthUser, req: Request) {
