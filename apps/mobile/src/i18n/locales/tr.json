@@ -499,7 +499,14 @@
     "vendorItems_other": "{{count}} ürün",
     "done": "Tamam",
     "vendorPermanent": "{{name}} satıcısına gönderilemiyor. Satıcı veya tasarım kullanılamıyor; yeniden denenemez.",
-    "designNotFound": "Tasarım bulunamadı."
+    "designNotFound": "Tasarım bulunamadı.",
+    "newIncoming": "{{sender}} adlı kişiden yeni mesaj",
+    "sendBusyHint": "Geçerli mesajın gönderilmesini bekleyin.",
+    "sendEmptyHint": "Göndermek için bir mesaj yazın.",
+    "sendLimitHint": "Mesajınızı 4000 karakter veya daha az olacak şekilde kısaltın.",
+    "selectVendorHint": "Mesaj göndermek için en az bir satıcı seçin.",
+    "attachBusyHint": "Tasarım eklemek için geçerli mesajın gönderilmesini bekleyin.",
+    "readReceipt": "Okundu"
   },
   "forgot": {
     "title": "Şifreni mi unuttun",

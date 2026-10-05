@@ -1,5 +1,7 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AccessibilityInfo } from 'react-native';
+import type * as ReactNative from 'react-native';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ApiError, type ThreadDetail, type ThreadSummary } from '@keyif/api-client';
@@ -25,7 +27,7 @@ jest.mock('../api/client', () => ({ client: {}, useMe: () => ({ data: mockMe }) 
 let mockMe: { role: string; vendor: { status: string } | null } | undefined = { role: 'END_USER', vendor: null };
 jest.mock('../rooms/rooms.api', () => ({ useDesigns: () => ({ data: [{ id: 'saved', name: 'Saved room' }] }) }));
 let mockParams: { id: string; product?: string; design?: string } = { id: 'thread', product: 'chair' };
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useLocalSearchParams: () => mockParams }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: (callback: () => void) => jest.requireActual('react').useEffect(callback, [callback]), useLocalSearchParams: () => mockParams }));
 jest.mock('../catalog/queries', () => ({ useProduct: () => ({ data: { id: 'product', name: 'Chair', price: 500, currency: 'TRY', vendor: { id: 'vendor', companyName: 'Vendor' }, images: [] } }) }));
 jest.mock('../messaging/messaging.api', () => ({
   useInquiries: () => ({ data: mockInquiries, isError: mockListError, isRefetching: false, refetch: jest.fn() }),
@@ -218,4 +220,47 @@ it.each([
   const screen = await render(wrap(<MessagesScreen />));
   expect(screen.getByTestId('inquiry-thread').props.accessibilityLabel).toContain(subject);
   expect(screen.getByText(subject)).toBeTruthy();
+});
+
+
+it('announces a send failure, exposes live text, focuses retry and includes its visible label', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const focus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+  const frames: FrameRequestCallback[] = [];
+  const raf = jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => { frames.push(callback); return frames.length; });
+  const handle = jest.spyOn(jest.requireActual<typeof ReactNative>('react-native'), 'findNodeHandle').mockReturnValue(42);
+  const screen = await render(wrap(<ThreadScreen />));
+  mockLocalMessages = [{ ...mockDetail!.messages[0]!, mine: true, body: 'Quote please', delivery: 'failed', attachedDesign: null }];
+  await screen.rerender(wrap(<ThreadScreen />));
+  const label = i18n.t('messages.failed');
+  expect(screen.getByRole('alert').props.accessibilityLiveRegion).toBe('polite');
+  expect(announce).toHaveBeenCalledWith(label);
+  await act(() => { frames[frames.length - 1]!(0); });
+  expect(focus).toHaveBeenCalledWith(42);
+  const retry = screen.getByTestId('retry-incoming');
+  expect(retry.props.accessibilityLabel).toBe(`${label}: Quote please`);
+  await fireEvent.press(retry);
+  expect(mockReply).toHaveBeenCalledWith({ body: 'Quote please', localId: 'incoming' });
+  announce.mockRestore(); focus.mockRestore(); handle.mockRestore(); raf.mockRestore();
+});
+
+it('announces incoming count increases without announcing initial loads, own replies or background updates', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(announce).not.toHaveBeenCalled();
+  mockDetail = { ...mockDetail!, messages: [...mockDetail!.messages, { ...mockDetail!.messages[0]!, id: 'own', mine: true }] };
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(announce).not.toHaveBeenCalled();
+  mockDetail = { ...mockDetail!, messages: [...mockDetail!.messages, { ...mockDetail!.messages[0]!, id: 'new' }] };
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(announce).toHaveBeenCalledWith('New message from Vendor');
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(announce).toHaveBeenCalledTimes(1);
+  mockVisible = false;
+  mockDetail = { ...mockDetail!, messages: [...mockDetail!.messages, { ...mockDetail!.messages[0]!, id: 'background' }] };
+  await screen.rerender(wrap(<ThreadScreen />));
+  mockVisible = true;
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(announce).toHaveBeenCalledTimes(1);
+  announce.mockRestore();
 });

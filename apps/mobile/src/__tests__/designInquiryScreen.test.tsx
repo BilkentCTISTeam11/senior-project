@@ -2,6 +2,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type * as React from 'react';
 import { ApiError } from '@keyif/api-client';
+import { colors } from '../theme';
 import { router } from 'expo-router';
 import { DesignInquiry } from '../messaging/DesignInquiry';
 import { toast } from '../ui/Toast';
@@ -53,6 +54,7 @@ it('lists failed vendors and retries them, then returns to Messages with a count
   await fireEvent.press(view.getByTestId('message-send'));
   await waitFor(() => expect(view.getByText('Could not send to Store B. Retry below.')).toBeTruthy());
   expect(view.getByText('Sent to Store A')).toBeTruthy();
+  expect(view.getByRole('alert').props.style.color).toBe(colors.danger);
   expect(router.replace).not.toHaveBeenCalled();
   await fireEvent.press(view.getByText('Retry failed vendors'));
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/messages'));
@@ -119,6 +121,23 @@ it('counts only successful vendors in retry progress', async () => {
   await fireEvent.press(view.getByTestId('message-send'));
   await waitFor(() => expect(view.getByText('Retry failed vendors')).toBeTruthy());
   await fireEvent.press(view.getByText('Retry failed vendors'));
-  expect(view.getByText('Sent to 1 of 2 vendors')).toBeTruthy();
+  expect(view.getByText(/Sent to 1 of 2 vendors/)).toBeTruthy();
   await act(async () => { resolve({ thread: { id: 'second' } }); });
+});
+
+
+it('keeps one progress live region mounted while its text changes between vendors', async () => {
+  const pending: ((value: unknown) => void)[] = [];
+  mockOpen.mockImplementation(() => new Promise((resolve) => pending.push(resolve)));
+  const view = await render(screen());
+  const region = view.getByTestId('inquiry-progress');
+  expect(region.props.accessibilityLiveRegion).toBe('polite');
+  await fireEvent.press(view.getByTestId('message-send'));
+  expect(view.getByTestId('inquiry-progress')).toBe(region);
+  expect(view.getByText(/Sending to Store A/)).toBeTruthy();
+  await act(async () => { pending[0]!({ thread: { id: 'a' } }); });
+  expect(view.getByTestId('inquiry-progress')).toBe(region);
+  expect(view.getByText(/Sending to Store B/)).toBeTruthy();
+  expect(view.getAllByTestId('inquiry-progress')).toHaveLength(1);
+  await act(async () => { pending[1]!({ thread: { id: 'b' } }); });
 });

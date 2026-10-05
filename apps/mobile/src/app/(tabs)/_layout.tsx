@@ -14,7 +14,7 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const unread = useUnreadCount();
   return (
-    <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.emerald[600], tabBarInactiveTintColor: colors.ink[500], tabBarStyle: { backgroundColor: colors.white, borderTopColor: colors.ink[200], borderTopWidth: 1, height: 60 + insets.bottom, paddingBottom: insets.bottom }, tabBarLabelStyle: { fontSize: typography.sizes[11], fontWeight: typography.weights.medium }, tabBarItemStyle: { minHeight: 44 } }}>
+    <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.emerald[600], tabBarInactiveTintColor: colors.ink[500], tabBarStyle: { backgroundColor: colors.white, borderTopColor: colors.ink[200], borderTopWidth: 1, minHeight: 60 + insets.bottom, paddingBottom: insets.bottom }, tabBarLabelStyle: { fontSize: typography.sizes[11], fontWeight: typography.weights.medium }, tabBarItemStyle: { minHeight: 44 } }}>
       <Tabs.Screen
         name="index"
         options={{
@@ -33,6 +33,7 @@ export default function TabsLayout() {
         name="messages"
         options={{
           title: t('nav.messages'),
+          tabBarBadgeStyle: { backgroundColor: colors.emerald[600], color: colors.white },
           tabBarBadge: badgeLabel(unread.data?.unread ?? 0),
           tabBarAccessibilityLabel: unread.data?.unread ? `${t('nav.messages')}, ${t('messages.unread', { count: unread.data.unread })}` : t('nav.messages'),
           tabBarIcon: ({ color }) => <MessageSquare color={color} size={iconSize} />,

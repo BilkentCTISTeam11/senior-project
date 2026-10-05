@@ -2,13 +2,14 @@ import { unwrap, type Design } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { client } from '../api/client';
 import { formatPrice } from '../catalog/catalog';
 import { useRooms } from '../rooms/rooms.api';
 import { AppBar, Button, Card, Checkbox, Screen, Spinner, toast } from '../ui';
-import { spacing } from '../theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, spacing } from '../theme';
 import { Composer } from './Composer';
 import { parseSnapshot, sendDesignInquiries, toggleVendor, type SendResult } from './designs';
 import { useOpenThread } from './messaging.api';
@@ -59,18 +60,25 @@ export function DesignInquiry({ id }: { id: string }) {
       if (mounted.current) { setBusy(false); setActiveVendor(null); }
     }
   }
+  const scroll = useRef<ScrollView>(null);
+  const insets = useSafeAreaInsets();
+  useEffect(() => {
+    const listener = Keyboard.addListener('keyboardDidShow', () => scroll.current?.scrollToEnd({ animated: true }));
+    return () => listener.remove();
+  }, []);
+  const progress = busy ? t('messages.vendorProgress', { count: results.filter((r) => r.threadId).length, total: selected.length }) : '';
+  const activeName = cost?.vendors.find((v) => v.vendorId === activeVendor)?.companyName;
   const started = results.length > 0 || busy;
-  return <Screen padded={false}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[3] }}>
+  return <Screen padded={false}><KeyboardAvoidingView style={{ flex: 1 }} keyboardVerticalOffset={insets.top + spacing[4]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView ref={scroll} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[3] }}>
     <AppBar title={t('messages.askDesign')} back safeArea={false} />
+    <Text testID="inquiry-progress" accessibilityLiveRegion="polite">{[activeName ? t('messages.sendingVendor', { name: activeName }) : '', progress].filter(Boolean).join('. ')}</Text>
     {query.isPending ? <Spinner /> : query.isError || !cost ? <><Text accessibilityRole="alert">{t('messages.designUnavailable')}</Text><Button onPress={() => { void query.refetch(); }}>{t('common.retry')}</Button></> : <>
       <Card><Text>{query.data?.name}</Text><Text>{rooms.data?.find((r) => r.id === query.data?.roomId)?.name}</Text><Text>{formatPrice(cost.total, cost.currency, i18n.language)}</Text></Card>
       {!cost.vendors.length ? <Text>{t('messages.noVendors')}</Text> : <>
         {cost.vendors.map((v) => <View key={v.vendorId}><Checkbox testID={`select-vendor-${v.vendorId}`} disabled={busy || !!results.find((r) => r.vendorId === v.vendorId)?.threadId} checked={selected.includes(v.vendorId)} label={`${v.companyName} · ${t('messages.vendorItems', { count: v.itemCount })} · ${formatPrice(v.subtotal, cost.currency, i18n.language)}`} onChange={() => { if (!busy && !results.find((r) => r.vendorId === v.vendorId)?.threadId) setSelection(toggleVendor(selected, v.vendorId)); }} />
-          {activeVendor === v.vendorId && <Text accessibilityLiveRegion="polite">{t('messages.sendingVendor', { name: v.companyName })}</Text>}
-          {activeVendor !== v.vendorId && started && results.find((r) => r.vendorId === v.vendorId) && <Text accessibilityLiveRegion="polite">{t(results.find((r) => r.vendorId === v.vendorId)?.permanent ? 'messages.vendorPermanent' : results.find((r) => r.vendorId === v.vendorId)?.failed ? 'messages.vendorFailed' : 'messages.vendorSent', { name: v.companyName })}</Text>}
+          {activeVendor !== v.vendorId && started && results.find((r) => r.vendorId === v.vendorId) && <Text accessibilityRole={results.find((r) => r.vendorId === v.vendorId)?.failed ? 'alert' : undefined} style={{ color: results.find((r) => r.vendorId === v.vendorId)?.failed ? colors.danger : colors.ink[700] }}>{t(results.find((r) => r.vendorId === v.vendorId)?.permanent ? 'messages.vendorPermanent' : results.find((r) => r.vendorId === v.vendorId)?.failed ? 'messages.vendorFailed' : 'messages.vendorSent', { name: v.companyName })}</Text>}
         </View>)}
-        {busy && <Text accessibilityLiveRegion="polite">{t('messages.vendorProgress', { count: results.filter((r) => r.threadId).length, total: selected.length })}</Text>}
-        {!started ? <Composer body={body} onChange={setDraft} sending={busy} disabled={!selected.length} onSend={() => { void send(); }} /> : selected.some((id) => !results.some((r) => r.vendorId === id && (r.threadId || r.permanent))) && <Button loading={busy} onPress={() => { void send(); }}>{t(results.some((r) => r.failed && selected.includes(r.vendorId)) ? 'messages.retryVendors' : 'messages.send')}</Button>}
+        {!started ? <Composer body={body} onChange={setDraft} sending={busy} disabled={!selected.length} disabledHint={t('messages.selectVendorHint')} onSend={() => { void send(); }} /> : selected.some((id) => !results.some((r) => r.vendorId === id && (r.threadId || r.permanent))) && <Button loading={busy} accessibilityHint={busy ? t('messages.sendBusyHint') : undefined} onPress={() => { void send(); }}>{t(results.some((r) => r.failed && selected.includes(r.vendorId)) ? 'messages.retryVendors' : 'messages.send')}</Button>}
         {results.some((r) => r.threadId) && <Button testID="inquiry-done" disabled={busy} variant="secondary" onPress={() => finish()}>{t('messages.done')}</Button>}
       </>}
     </>}

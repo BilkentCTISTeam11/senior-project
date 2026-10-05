@@ -502,7 +502,14 @@
     "vendorItems_other": "{{count}} products",
     "done": "Done",
     "vendorPermanent": "Cannot send to {{name}}. This vendor or design is unavailable; retry is not available.",
-    "designNotFound": "Design not found."
+    "designNotFound": "Design not found.",
+    "newIncoming": "New message from {{sender}}",
+    "sendBusyHint": "Wait until the current message has finished sending.",
+    "sendEmptyHint": "Enter a message to send.",
+    "sendLimitHint": "Shorten your message to 4000 characters or fewer.",
+    "selectVendorHint": "Select at least one vendor to send a message.",
+    "attachBusyHint": "Wait until the current message has finished sending to attach a design.",
+    "readReceipt": "Read"
   },
   "forgot": {
     "title": "Forgot your password",

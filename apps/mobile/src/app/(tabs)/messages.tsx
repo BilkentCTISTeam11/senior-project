@@ -43,7 +43,7 @@ function InquiryRow({ item, vendor }: { item: ThreadSummary; vendor: boolean }) 
   const party = vendor ? item.user.name : item.vendor.companyName;
   const subject = item.product?.name ?? (item.designName ? t('messages.designSubject', { name: item.designName }) : t('messages.general'));
   return <Pressable testID={`inquiry-${item.id}`} accessibilityRole="button"
-        accessibilityLabel={`${party}, ${subject}, ${excerpt(item, t('messages.you'))}, ${relativeTime(item.lastMessageAt, t)}${item.unreadCount ? `, ${t('messages.unread', { count: item.unreadCount })}` : ''}`}
+        accessibilityLabel={`${item.unreadCount ? `${t('messages.unread', { count: item.unreadCount })}, ` : ''}${party}, ${subject}, ${excerpt(item, t('messages.you'))}, ${relativeTime(item.lastMessageAt, t)}`}
         onPress={() => router.push({ pathname: '/messages/[id]', params: { id: item.id } })}
         style={{ minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: spacing[3], padding: spacing[3], marginBottom: spacing[2], borderRadius: radii.card, backgroundColor: colors.white }}>
         {!!item.product?.thumbnailUrl && <Image source={{ uri: item.product.thumbnailUrl }} style={{ width: 52, height: 52, borderRadius: radii.md }} />}
