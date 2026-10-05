@@ -25,7 +25,7 @@ Satıcı portalı: bir satıcının ürünlerini, stokunu, 3D modellerini, müş
 | Kapsam | 29 ekran (V01–V09, V12–V31) + davet kabul sayfası |
 | Değişiklik | ~160 dosya, ~20 bin satır ekleme; 9 migration |
 | Katmanlar | NestJS API, React web, BullMQ worker (3D hattı), paylaşılan paketler |
-| Testler | 65 yeni API e2e testi, 11 birim testi; mevcut web testleri 83/83 |
+| Testler | 66 yeni API e2e testi, 11 birim testi; API e2e 115/115, web 96/96 |
 
 Faz sırası: **1** temel (erişim, roller) → **2** ürünler → **3** gelen kutusu → **4** yorumlar → **5** AI (ertelendi) → **6** mağaza ve hesap → **7** analitik.
 
@@ -226,11 +226,13 @@ cd apps/web && pnpm test && pnpm exec tsc --noEmit -p tsconfig.app.json
 cd apps/web && pnpm exec playwright test e2e/vendor-products.spec.ts e2e/messaging.spec.ts
 ```
 
-Yeni e2e dosyaları (toplam 65 test): `vendor-access` (7), `vendor-stock-import` (10), `vendor-model-requests` (4), `vendor-inbox` (7), `vendor-reviews` (9), `vendor-account` (15), `vendor-store` (7), `vendor-analytics` (5); `assets.e2e` ADMIN_REVIEW akışına göre güncellendi.
+Yeni e2e dosyaları (toplam 66 test): `vendor-access` (8), `vendor-stock-import` (10), `vendor-model-requests` (4), `vendor-inbox` (7), `vendor-reviews` (9), `vendor-account` (15), `vendor-store` (7), `vendor-analytics` (5); `assets.e2e` ADMIN_REVIEW akışına göre güncellendi ve kuyruk hatası testi eklendi.
 
-**Bu PR'dan bağımsız bilinenler:** `rooms.e2e` "saves a design with versioning…" benim yerel ortamımda kırıktı, incelemede temiz ortamda geçti (ortama bağlı). Playwright `first-increment.spec` editör "Kaydet" adımı `main`'de de kırık. `catalog.e2e.ts` her çalışmada `vendor_tiny_*` plan satırı bırakıyor (V27 plan kartlarını kirletir; test sonrası silinmeli). `auth.e2e` "verifies the e-mail…" `main`'deki yeni onboarding testinin `/auth/register` hız sınırını aşmasından 429 alıyor (#9'dan geliyor).
+**Sonuç:** API birim 11/11, API e2e 115/115 (worker açık), web 96/96. Daha önce "bilinen" diye geçen iki e2e hatası bu PR'da giderildi:
+- `auth.e2e` "verifies the e-mail…": dosya `/auth/register` dakika sınırından (10) fazla hesap açıyordu; bu dosyada hız sınırı kapatıldı (hız sınırını test eden bir test yok).
+- `rooms.e2e` "saves a design…": kanepe olarak en geniş zemin ürününü seçiyordu; paylaşılan geliştirme veritabanında birkaç metre derinliğinde bir set olunca yerleştirme reddediliyordu. Artık tek parça (derinliği ≤ 1,2 m) en geniş ürün seçiliyor.
 
-Elle test için ayrıntılı senaryo listesi: `.claude/vendor-portal-test-prompt.md` (yerel; depoda değil).
+`catalog.e2e` artık açtığı hesapları, kategori ağacını ve `vendor_tiny_*` planını sonunda siliyor. Bu PR'dan bağımsız kalan tek şey: Playwright `first-increment.spec` editör "Kaydet" adımı `main`'de de kırık.
 
 ## Yerelde çalıştırma
 

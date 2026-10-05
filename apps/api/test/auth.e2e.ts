@@ -1,5 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
+
+// This file registers more accounts than /auth/register allows per minute (10); no test here is about rate limits.
+// The switch is read when AppModule loads, so it is set before the imports run.
+vi.hoisted(() => {
+  process.env.RATE_LIMIT_ENABLED = 'false';
+});
 
 describe('auth (FR-ACC-01/03/04/07/08/10)', () => {
   let t: TestApp;
