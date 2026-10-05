@@ -1,9 +1,10 @@
-import { Link, NavLink, Outlet, useMatch } from 'react-router';
+import { LogOut } from 'lucide-react';
+import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../components/ui/Button';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { usePrincipal } from '../auth/auth.store';
-import { useMe } from '../auth/auth.api';
+import { useLogout, useMe } from '../auth/auth.api';
 import { cn } from '../lib/cn';
 import { VendorAccessProvider } from '../vendor/access';
 import { moduleNav, primaryNav, type PortalNavItem } from '../vendor/nav';
@@ -47,6 +48,8 @@ export function VendorLayout() {
   const { t } = useTranslation();
   const principal = usePrincipal();
   const me = useMe();
+  const logout = useLogout();
+  const navigate = useNavigate();
   const vendor = useVendorMe();
   const onHome = useMatch({ path: '/vendor', end: true }) !== null;
   const onAppeal = useMatch('/vendor/appeal') !== null;
@@ -56,7 +59,7 @@ export function VendorLayout() {
     <div className="flex min-h-full flex-col bg-ink-50">
       <header className="sticky top-0 z-20 border-b border-ink-200 bg-white">
         <div className="mx-auto flex min-h-[72px] w-full max-w-[1920px] flex-wrap items-center gap-x-7 gap-y-2 px-4 py-3 md:px-8">
-          <NavLink to="/" className="text-2xl font-bold tracking-tight text-ink-900">
+          <NavLink to="/vendor" className="text-2xl font-bold tracking-tight text-ink-900">
             {t('app.name').toLowerCase()}
           </NavLink>
           <div className="hidden flex-1 md:block" />
@@ -77,13 +80,23 @@ export function VendorLayout() {
               {t('vendorPortal.account')}
             </span>
             <NavLink
-              to="/profile"
-              aria-label={t('nav.profile')}
-              title={t('nav.profile')}
+              to="/vendor/settings"
+              aria-label={t('vendorPortal.accountSettings')}
+              title={t('vendorPortal.accountSettings')}
               className="flex size-9 items-center justify-center rounded-full bg-emerald-500 text-[13px] font-bold text-white hover:bg-emerald-600"
             >
               {initialsOf(me.data?.name, principal?.email.slice(0, 1).toUpperCase())}
             </NavLink>
+            <button
+              type="button"
+              aria-label={t('auth.signOut')}
+              title={t('auth.signOut')}
+              disabled={logout.isPending}
+              onClick={() => void logout.mutateAsync().finally(() => navigate('/'))}
+              className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-700 hover:bg-ink-100 disabled:opacity-50"
+            >
+              <LogOut className="size-4" aria-hidden />
+            </button>
           </div>
         </div>
         {modules.length > 0 && <ModuleNav items={modules} />}

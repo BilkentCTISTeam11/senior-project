@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   adminToken,
   bearer,
@@ -9,6 +9,11 @@ import {
   unique,
   type TestApp,
 } from './helpers/app';
+
+// This suite opens more accounts than the per-minute registration limit allows (read when AppModule loads).
+vi.hoisted(() => {
+  process.env.RATE_LIMIT_ENABLED = 'false';
+});
 
 /**
  * Vendor portal access model (V01/V02/V19): the account status and the membership role are read
@@ -171,5 +176,63 @@ describe('vendor account status and membership role', () => {
     memberUserEmails.push(u.email);
     await t.http().get('/api/v1/vendor/me').set(bearer(u.accessToken)).expect(403);
     await t.http().get('/api/v1/vendor/me').expect(401);
+  });
+
+  it('vendor accounts have no customer side, whatever the vendor status or team role', async () => {
+    const pending = await newVendor();
+    const approved = await newVendor();
+    await t.http().post(`/api/v1/admin/vendors/${approved.id}/approve`).set(bearer(admin)).send({}).expect(201);
+    const suspended = await newVendor();
+    await t.http().post(`/api/v1/admin/vendors/${suspended.id}/approve`).set(bearer(admin)).send({}).expect(201);
+    await t.http().post(`/api/v1/admin/vendors/${suspended.id}/suspend`).set(bearer(admin)).send({ reason: 'Politika' }).expect(201);
+    const staff = await registerUser(t);
+    memberUserEmails.push(staff.email);
+    const staffRow = await t.prisma.user.update({ where: { email: staff.email }, data: { role: 'VENDOR_USER' } });
+    await t.prisma.vendorMember.create({ data: { vendorId: approved.id, userId: staffRow.id, role: 'MEMBER' } });
+    const tokens = [
+      pending.token,
+      await loginAs(t, approved.email, approved.password),
+      await loginAs(t, suspended.email, suspended.password),
+      await loginAs(t, staff.email, staff.password),
+    ];
+    const productId = (await t.http().get('/api/v1/products').expect(200)).body.items[0]?.id ?? '00000000-0000-4000-8000-000000000000';
+
+    const customerCalls: [string, string, Record<string, unknown>?][] = [
+      ['get', '/api/v1/rooms'],
+      ['post', '/api/v1/rooms/rect', { name: 'Oda', ceilingHeight: 2.6, width: 4, depth: 4 }],
+      ['get', '/api/v1/designs'],
+      ['get', '/api/v1/favorites'],
+      ['post', `/api/v1/favorites/${productId}`, {}],
+      ['get', '/api/v1/inquiries'],
+      ['post', '/api/v1/inquiries', { vendorId: approved.id, body: 'Kendi mağazama soru' }],
+      ['post', '/api/v1/users/me/plan', { planCode: 'user_free' }],
+      ['patch', '/api/v1/users/me/onboarding', { seen: true }],
+    ];
+    for (const token of tokens) {
+      for (const [method, path, body] of customerCalls) {
+        const req = method === 'get' ? t.http().get(path) : method === 'post' ? t.http().post(path) : t.http().patch(path);
+        const res = await req.set(bearer(token)).send(body ?? {});
+        expect(res.status, `${method.toUpperCase()} ${path}`).toBe(403);
+        expect(res.body.code).toBe('ROLE_FORBIDDEN');
+      }
+      // The vendor side, the shared thread routes and the public catalog keep working.
+      await t.http().get('/api/v1/vendor/me').set(bearer(token)).expect(200);
+      await t.http().get('/api/v1/inquiries/unread-count').set(bearer(token)).expect(200);
+      await t.http().get('/api/v1/rooms/templates').set(bearer(token)).expect(200);
+      await t.http().get('/api/v1/products').set(bearer(token)).expect(200);
+      // Reading the account no longer subscribes a vendor to an end-user plan (the MEMBER keeps the one from its customer days).
+      const me = await t.http().get('/api/v1/users/me').set(bearer(token)).expect(200);
+      const subscriptions = await t.prisma.userSubscription.count({ where: { userId: me.body.id } });
+      expect(subscriptions).toBe(token === tokens[3] ? 1 : 0);
+    }
+
+    // Customers and guests are unaffected.
+    const customer = await registerUser(t);
+    memberUserEmails.push(customer.email);
+    await t.http().get('/api/v1/rooms').set(bearer(customer.accessToken)).expect(200);
+    await t.http().get('/api/v1/favorites').set(bearer(customer.accessToken)).expect(200);
+    await t.http().get('/api/v1/inquiries').set(bearer(customer.accessToken)).expect(200);
+    await t.http().get('/api/v1/rooms/templates').expect(200);
+    await t.http().get('/api/v1/rooms').expect(401);
   });
 });

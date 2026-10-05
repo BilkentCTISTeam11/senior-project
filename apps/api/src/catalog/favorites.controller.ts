@@ -2,6 +2,7 @@ import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@
 import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { FavoriteAddedResponse } from './dto/favorite.response';
 import { ProductCardResponse } from './dto/product.response';
@@ -11,6 +12,7 @@ import { FavoritesService } from './favorites.service';
 @ApiTags('favorites')
 @ApiBearerAuth()
 @ApiDefaultResponse({ type: ApiErrorDto })
+@CustomerOnly()
 @Controller('favorites')
 export class FavoritesController {
   constructor(private readonly favorites: FavoritesService) {}

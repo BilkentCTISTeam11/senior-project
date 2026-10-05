@@ -19,7 +19,6 @@
     "favorites": "Favorilerim",
     "messages": "Mesajlar",
     "profile": "Profil",
-    "vendorPortal": "Satıcı Paneli",
     "admin": "Yönetim"
   },
   "location": {
@@ -927,6 +926,7 @@
     "now": "şimdi"
   },
   "vendorPortal": {
+    "accountSettings": "Hesap ve ekip ayarları",
     "readOnlyReply": "Hesabınız salt okunur — yanıt yazamazsınız.",
     "account": "Satıcı",
     "loadError": "Satıcı bilgileri yüklenemedi.",
@@ -1868,7 +1868,6 @@
     "imageSaved": "Görsel güncellendi.",
     "ownerOnly": "Mağaza profilini yalnızca hesap sahibi düzenleyebilir.",
     "identity": "Mağaza kimliği",
-    "preview": "Önizle",
     "coverHint": "Kapak görseli · 1600×480",
     "changeCover": "Kapağı değiştir",
     "changeLogo": "Logoyu değiştir",

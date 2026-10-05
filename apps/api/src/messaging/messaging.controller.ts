@@ -4,7 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Roles } from '../common/decorators/roles.decorator';
+import { CustomerOnly, Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { Role } from '../generated/prisma/client';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -31,7 +31,8 @@ export class InquiriesController {
   constructor(private readonly messaging: MessagingService) {}
 
   @Get()
-  @ApiOperation({ summary: 'My inquiry threads with unread counts' })
+  @CustomerOnly()
+  @ApiOperation({ summary: 'My inquiry threads with unread counts (customer side; vendors use vendor/inquiries)' })
   list(@CurrentUser() user: AuthUser) {
     return this.messaging.listForUser(user.id);
   }
@@ -43,6 +44,7 @@ export class InquiriesController {
   }
 
   @Post()
+  @CustomerOnly()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @ApiOperation({ summary: 'Open a thread about a product (or vendor), optionally attaching a design' })
   open(@CurrentUser() user: AuthUser, @Body() dto: OpenThreadDto) {

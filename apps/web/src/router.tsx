@@ -1,5 +1,5 @@
 import { createBrowserRouter } from 'react-router';
-import { RequireAuth, RequireRole } from './auth/RequireAuth';
+import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
 import { EditorPage } from './editor/EditorPage';
 import { EmbedHost } from './embed/EmbedHost';
 import { MessagesPage } from './pages/messages/MessagesPage';
@@ -66,7 +66,7 @@ import { VendorRoute } from './vendor/components/VendorRoute';
 
 /**
  * One web deployable, three experiences separated by route and role (CON-17):
- *   /          end-user (guest-browsable, FR-ACC-07)
+ *   /          end-user (guest-browsable, FR-ACC-07; vendor accounts are sent to /vendor)
  *   /vendor    vendor portal (VENDOR_USER)
  *   /admin     admin console (ADMIN)
  */
@@ -77,7 +77,11 @@ export const router = createBrowserRouter([
   },
   {
     path: '/',
-    Component: AppLayout,
+    element: (
+      <CommerceOnly>
+        <AppLayout />
+      </CommerceOnly>
+    ),
     children: [
       { index: true, Component: DiscoverPage },
       { path: 'search', Component: SearchPage },
@@ -177,9 +181,11 @@ export const router = createBrowserRouter([
     path: '/editor/:designId',
     element: (
       <EmbedHost>
-        <RequireAuth feature="rooms">
-          <EditorPage />
-        </RequireAuth>
+        <CommerceOnly>
+          <RequireAuth feature="rooms">
+            <EditorPage />
+          </RequireAuth>
+        </CommerceOnly>
       </EmbedHost>
     ),
   },
@@ -298,6 +304,7 @@ export const router = createBrowserRouter([
       { path: 'store', Component: VendorStorePage },
       { path: 'store/locations', Component: VendorLocationsPage },
       { path: 'settings', Component: VendorSettingsPage },
+      { path: 'settings/password', element: <ChangePasswordPage backTo="/vendor/settings" /> },
       { path: 'appeal', Component: VendorAppealPage },
       {
         path: 'inquiries',

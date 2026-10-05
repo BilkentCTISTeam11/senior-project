@@ -19,7 +19,6 @@
     "favorites": "Favorites",
     "messages": "Messages",
     "profile": "Profile",
-    "vendorPortal": "Vendor Portal",
     "admin": "Admin"
   },
   "location": {
@@ -927,6 +926,7 @@
     "now": "now"
   },
   "vendorPortal": {
+    "accountSettings": "Account and team settings",
     "readOnlyReply": "Your account is read-only — you cannot reply.",
     "account": "Vendor",
     "loadError": "Vendor details could not be loaded.",
@@ -1868,7 +1868,6 @@
     "imageSaved": "Image updated.",
     "ownerOnly": "Only the account owner can edit the store profile.",
     "identity": "Store identity",
-    "preview": "Preview",
     "coverHint": "Cover image · 1600×480",
     "changeCover": "Change cover",
     "changeLogo": "Change logo",
