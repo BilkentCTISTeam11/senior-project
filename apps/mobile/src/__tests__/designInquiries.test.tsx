@@ -47,7 +47,10 @@ it('highlights only the recipient store, expands snapshot products and preserves
   ], lines: [{ productId: 'chair', name: 'Chair', variantName: 'Oak', unitPrice: 100, vendorId: 'a' }] };
   const screen = await render(<DesignSnapshotCard design={{ id: 'd', name: 'Design', summary }} recipientVendorId="a" />);
   expect(screen.getByText('Your store')).toBeTruthy();
-  expect(screen.getByText('Version 3')).toBeTruthy();
+  expect(screen.getByRole('header').props.style.fontWeight).toBe('600');
+  expect(screen.getByText('₺200 · 2 products')).toBeTruthy();
+  expect(screen.queryByText(/Sent to Store/)).toBeNull();
+  expect(screen.getByText(/Living room · v3 ·/)).toBeTruthy();
   expect(screen.getByTestId('snapshot-vendor-a').props.style.backgroundColor).not.toBe(screen.getByTestId('snapshot-vendor-b').props.style.backgroundColor);
   expect(screen.queryByText(/Chair · Oak/)).toBeNull();
   await fireEvent.press(screen.getByText('Show products'));
@@ -95,4 +98,13 @@ it.each([
 it.each([undefined, 0])('keeps old or single-vendor snapshot cards unchanged (%s)', async (otherVendorCount) => {
   const screen = await render(<DesignSnapshotCard design={{ id: 'd', name: 'Design', summary: { total: 100, currency: 'TRY', vendors: [], otherVendorCount } }} />);
   expect(screen.queryByText(/other vendors? in this design/)).toBeNull();
+});
+
+
+it('labels the vendor portion on the customer side', async () => {
+  const summary = { total: 100, currency: 'TRY', vendors: [{ vendorId: 'a', companyName: 'Store A', itemCount: 1, subtotal: 100 }] };
+  const screen = await render(<DesignSnapshotCard design={{ id: 'd', name: 'Bedroom', summary }} />);
+  expect(screen.getByText('Design · Bedroom')).toBeTruthy();
+  expect(screen.getByText('Sent to Store A')).toBeTruthy();
+  expect(screen.getByText('₺100 · 1 product')).toBeTruthy();
 });

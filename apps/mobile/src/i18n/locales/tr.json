@@ -506,7 +506,14 @@
     "sendLimitHint": "Mesajınızı 4000 karakter veya daha az olacak şekilde kısaltın.",
     "selectVendorHint": "Mesaj göndermek için en az bir satıcı seçin.",
     "attachBusyHint": "Tasarım eklemek için geçerli mesajın gönderilmesini bekleyin.",
-    "readReceipt": "Okundu"
+    "readReceipt": "Okundu",
+    "vendorWaitingTitle": "Satıcı gelen kutunuz henüz açık değil",
+    "attachShort": "Ekle",
+    "snapshotHeading": "Tasarım · {{name}}",
+    "snapshotVersionShort": "v{{version}}",
+    "snapshotTotal_one": "{{total}} · {{count}} ürün",
+    "snapshotTotal_other": "{{total}} · {{count}} ürün",
+    "sentToVendor": "{{name}} satıcısına gönderildi"
   },
   "forgot": {
     "title": "Şifreni mi unuttun",

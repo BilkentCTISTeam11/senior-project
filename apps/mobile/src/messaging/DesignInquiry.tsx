@@ -69,8 +69,9 @@ export function DesignInquiry({ id }: { id: string }) {
   const progress = busy ? t('messages.vendorProgress', { count: results.filter((r) => r.threadId).length, total: selected.length }) : '';
   const activeName = cost?.vendors.find((v) => v.vendorId === activeVendor)?.companyName;
   const started = results.length > 0 || busy;
-  return <Screen padded={false}><KeyboardAvoidingView style={{ flex: 1 }} keyboardVerticalOffset={insets.top + spacing[4]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView ref={scroll} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[3] }}>
+  return <Screen padded={false}><KeyboardAvoidingView style={{ flex: 1 }} keyboardVerticalOffset={insets.top + spacing[4]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <AppBar title={t('messages.askDesign')} back safeArea={false} />
+    <ScrollView ref={scroll} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[3] }}>
     <Text testID="inquiry-progress" accessibilityLiveRegion="polite">{[activeName ? t('messages.sendingVendor', { name: activeName }) : '', progress].filter(Boolean).join('. ')}</Text>
     {query.isPending ? <Spinner /> : query.isError || !cost ? <><Text accessibilityRole="alert">{t('messages.designUnavailable')}</Text><Button onPress={() => { void query.refetch(); }}>{t('common.retry')}</Button></> : <>
       <Card><Text>{query.data?.name}</Text><Text>{rooms.data?.find((r) => r.id === query.data?.roomId)?.name}</Text><Text>{formatPrice(cost.total, cost.currency, i18n.language)}</Text></Card>

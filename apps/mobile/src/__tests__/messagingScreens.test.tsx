@@ -1,6 +1,6 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import type * as ReactNative from 'react-native';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
@@ -9,6 +9,7 @@ import ThreadScreen from '../app/messages/[id]';
 import NewInquiryScreen from '../app/messages/new';
 import MessagesScreen from '../app/(tabs)/messages';
 import type { LocalMessage } from '../messaging/model';
+import { colors } from '../theme';
 import { Composer } from '../messaging/Composer';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
@@ -50,7 +51,7 @@ beforeEach(async () => {
   mockListError = false;
   mockInquiries = [];
   mockDetail = { thread: { id: 'thread', designName: null, status: 'OPEN', product: { id: 'product', slug: 'chair', name: 'Chair', thumbnailUrl: null }, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 1, lastMessage: null, lastMessageAt: '', createdAt: '' },
-    messages: [{ id: 'incoming', body: 'Hello', mine: false, senderId: 'vendor', senderName: 'Vendor', sentAt: '2026-10-01T10:15:00', readAt: null, attachedDesign: { id: 'design', name: 'Living room', summary: { total: 500, currency: 'TRY', vendors: [{}] } } }] };
+    messages: [{ id: 'incoming', body: 'Hello', mine: false, senderId: 'vendor', senderName: 'Vendor', sentAt: '2026-10-01T10:15:00', readAt: null, attachedDesign: { id: 'design', name: 'Living room', summary: { total: 500, currency: 'TRY', vendors: [{ vendorId: 'vendor', companyName: 'Vendor', itemCount: 1, subtotal: 500 }] } } }] };
 });
 it('marks read on opening and each new incoming result, only while visible', async () => {
   const screen = await render(wrap(<ThreadScreen />));
@@ -69,8 +70,8 @@ it('marks read on opening and each new incoming result, only while visible', asy
 it('renders attributed accessible bubbles, design totals and the product subject link', async () => {
   const screen = await render(wrap(<ThreadScreen />));
   expect(screen.getByLabelText('Vendor, 10:15: Hello')).toBeTruthy();
-  expect(screen.getByText('Attached design: Living room')).toBeTruthy();
-  expect(screen.getByText(/1 vendor/)).toBeTruthy();
+  expect(screen.getByText('Design · Living room')).toBeTruthy();
+  expect(screen.getByText('₺500 · 1 product')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('thread-subject'));
   expect(router.push).toHaveBeenCalledWith({ pathname: '/product/[slug]', params: { slug: 'chair' } });
 });
@@ -93,6 +94,7 @@ it('limits the multiline composer and shows a counter near 4000 characters', asy
   expect(screen.getByTestId('message-body').props.maxLength).toBe(4000);
   await screen.rerender(<Composer body="   " onChange={jest.fn()} onSend={jest.fn()} />);
   expect(screen.getByTestId('message-send').props.accessibilityState.disabled).toBe(true);
+  expect(StyleSheet.flatten(screen.getByTestId('message-send').props.style).backgroundColor).toBe(colors.ink[100]);
 });
 
 it.each([[404, 'NOT_FOUND'], [400, 'VALIDATION_ERROR']] as const)('shows a missing conversation without retry for HTTP %i', async (status, code) => {
@@ -175,6 +177,8 @@ it('selects, removes and sends a design attachment with the next reply only', as
   mockMe = { role: 'VENDOR_USER', vendor: { status } };
   const screen = await render(wrap(<MessagesScreen />));
   expect(screen.getByTestId('vendor-inbox-waiting')).toBeTruthy();
+  expect(screen.getByText('Your vendor inbox is not open yet')).toBeTruthy();
+  expect(screen.getByRole('header').props.style.fontSize).toBe(24);
   expect(screen.queryByTestId('inquiry-thread')).toBeNull();
  });
  it('shows customer name in vendor threads and hides design attachment controls', async () => {
@@ -219,6 +223,7 @@ it.each([
   mockInquiries = [{ ...mockDetail!.thread, product, designName }];
   const screen = await render(wrap(<MessagesScreen />));
   expect(screen.getByTestId('inquiry-thread').props.accessibilityLabel).toContain(subject);
+  expect(screen.getByTestId('inquiry-placeholder-thread').props.style).toEqual(expect.objectContaining({ width: 52, height: 52 }));
   expect(screen.getByText(subject)).toBeTruthy();
 });
 

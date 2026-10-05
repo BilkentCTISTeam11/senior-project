@@ -509,7 +509,14 @@
     "sendLimitHint": "Shorten your message to 4000 characters or fewer.",
     "selectVendorHint": "Select at least one vendor to send a message.",
     "attachBusyHint": "Wait until the current message has finished sending to attach a design.",
-    "readReceipt": "Read"
+    "readReceipt": "Read",
+    "vendorWaitingTitle": "Your vendor inbox is not open yet",
+    "attachShort": "Attach",
+    "snapshotHeading": "Design · {{name}}",
+    "snapshotVersionShort": "v{{version}}",
+    "snapshotTotal_one": "{{total}} · {{count}} product",
+    "snapshotTotal_other": "{{total}} · {{count}} products",
+    "sentToVendor": "Sent to {{name}}"
   },
   "forgot": {
     "title": "Forgot your password",

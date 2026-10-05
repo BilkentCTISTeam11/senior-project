@@ -1,7 +1,7 @@
 import type { ThreadSummary } from '@keyif/api-client';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { MessageSquare } from 'lucide-react-native';
+import { MessageSquare, PencilRuler } from 'lucide-react-native';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useMe } from '../../api/client';
@@ -26,15 +26,16 @@ function InquiryList() {
   const vendor = access === 'vendor';
   const inquiries = useInquiries(vendor ? 'vendor' : 'user', access === 'vendor' || access === 'user');
   if (access === 'loading') return <Screen>{me.isError ? <><Text>{t('common.error')}</Text><Button onPress={() => { void me.refetch(); }}>{t('common.retry')}</Button></> : <Spinner />}</Screen>;
-  if (access === 'waiting') return <Screen><Text accessibilityRole="header">{t('nav.messages')}</Text><Text testID="vendor-inbox-waiting">{t('messages.vendorWaiting')}</Text></Screen>;
   return <Screen>
     <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold, marginBottom: spacing[4] }}>{t('nav.messages')}</Text>
+    {access === 'waiting' ? <View testID="vendor-inbox-waiting" style={{ flex: 1 }}><EmptyState icon={<MessageSquare size={40} color={colors.emerald[600]} />} title={t('messages.vendorWaitingTitle')} body={t('messages.vendorWaiting')} /></View> : <>
     {inquiries.isError && <View style={{ gap: spacing[2], marginBottom: spacing[3] }}><Text accessibilityRole="alert">{t('common.error')}</Text><Button onPress={() => { void inquiries.refetch(); }}>{t('common.retry')}</Button></View>}
     {inquiries.isPending ? <Spinner /> : <FlatList data={inquiries.data ?? []} keyExtractor={(item) => item.id}
       refreshing={inquiries.isRefetching} onRefresh={() => { void inquiries.refetch(); }}
       contentContainerStyle={{ flexGrow: 1, paddingBottom: spacing[4] }}
       ListEmptyComponent={!inquiries.isError ? <EmptyState icon={<MessageSquare size={40} color={colors.emerald[600]} />} title={t('messages.emptyTitle')} body={t('messages.emptyBody')} /> : null}
       renderItem={({ item }) => <InquiryRow item={item} vendor={vendor} />} />}
+    </>}
   </Screen>;
 }
 
@@ -46,7 +47,7 @@ function InquiryRow({ item, vendor }: { item: ThreadSummary; vendor: boolean }) 
         accessibilityLabel={`${item.unreadCount ? `${t('messages.unread', { count: item.unreadCount })}, ` : ''}${party}, ${subject}, ${excerpt(item, t('messages.you'))}, ${relativeTime(item.lastMessageAt, t)}`}
         onPress={() => router.push({ pathname: '/messages/[id]', params: { id: item.id } })}
         style={{ minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: spacing[3], padding: spacing[3], marginBottom: spacing[2], borderRadius: radii.card, backgroundColor: colors.white }}>
-        {!!item.product?.thumbnailUrl && <Image source={{ uri: item.product.thumbnailUrl }} style={{ width: 52, height: 52, borderRadius: radii.md }} />}
+        {item.product?.thumbnailUrl ? <Image source={{ uri: item.product.thumbnailUrl }} style={{ width: 52, height: 52, borderRadius: radii.md }} /> : <View testID={`inquiry-placeholder-${item.id}`} accessible={false} style={{ width: 52, height: 52, borderRadius: radii.md, backgroundColor: colors.emerald[100], alignItems: 'center', justifyContent: 'center' }}><PencilRuler size={24} color={colors.emerald[600]} /></View>}
         <View style={{ flex: 1, gap: spacing[1] }}><Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{party}</Text>
           <Text numberOfLines={1} style={{ color: colors.ink[700] }}>{subject}</Text>
           <Text numberOfLines={2} style={{ color: colors.ink[500] }}>{excerpt(item, t('messages.you'))}</Text></View>

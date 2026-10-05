@@ -48,7 +48,11 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
   await page.getByTestId('message-send').click();
   await expect(page).toHaveURL(/\/messages\/[0-9a-f-]+$/);
   const id = page.url().split('/').pop()!;
-  await expect(page.getByText('Attached design: Vendor inbox design')).toBeVisible();
+  await expect(page.getByText('Design · Vendor inbox design')).toBeVisible();
+  await expect(page.getByText(`Sent to ${product.vendor.companyName}`, { exact: true })).toBeVisible();
+  await expect(page.getByTestId('message-send')).toBeDisabled();
+  await expect(page.getByTestId('attach-design')).toHaveAccessibleName('Attach design');
+  await page.screenshot({ path: testInfo.outputPath('customer-thread.png') });
   await page.getByRole('button', { name: 'Show products', exact: true }).click();
   await expect(page.getByRole('button', { name: new RegExp(product.name) })).toBeVisible();
 
@@ -82,7 +86,7 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
   await expect(page).toHaveURL('http://localhost:8081/product/ince-ahsap-sandalye');
 });
 
-test('pending vendor sees the waiting state without requesting the forbidden store inbox', async ({ page, request }) => {
+test('pending vendor sees the waiting state without requesting the forbidden store inbox', async ({ page, request }, testInfo) => {
   const email = `pending-inbox-${Date.now()}@test.local`;
   const response = await request.post(`${api}/auth/register-vendor`, { data: { name: 'Pending Vendor', email, password: 'password123', companyName: 'Pending Inbox Store', taxId: `${Date.now()}`.slice(-10), privacyConsent: true, location: { name: 'Store', address: 'Test street 1', city: 'İstanbul' } } });
   expect(response.ok(), await response.text()).toBeTruthy();
@@ -90,7 +94,10 @@ test('pending vendor sees the waiting state without requesting the forbidden sto
   page.on('request', (req) => { if (req.url().endsWith('/vendor/inquiries')) inboxCalls.push(req.url()); });
   await signIn(page, email, 'password123');
   await page.goto('http://localhost:8081/messages');
-  await expect(page.getByTestId('vendor-inbox-waiting')).toHaveText('Your inbox opens once your vendor account is approved');
+  await expect(page.getByTestId('vendor-inbox-waiting')).toContainText('Your inbox opens once your vendor account is approved');
+  await expect(page.getByText('Your vendor inbox is not open yet', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('vendor-waiting.png') });
   expect(inboxCalls).toEqual([]);
 });
 

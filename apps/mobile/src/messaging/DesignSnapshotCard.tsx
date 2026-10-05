@@ -5,9 +5,8 @@ import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { client } from '../api/client';
 import { formatPrice } from '../catalog/catalog';
-import { colors, spacing } from '../theme';
+import { colors, spacing, typography } from '../theme';
 import { Button, Card, toast } from '../ui';
-import { designSummary } from './model';
 import { parseSnapshot } from './designs';
 
 export function DesignSnapshotCard({ design, recipientVendorId }: { design: { id: string; name: string; summary: unknown }; recipientVendorId?: string }) {
@@ -15,7 +14,11 @@ export function DesignSnapshotCard({ design, recipientVendorId }: { design: { id
   const [expanded, setExpanded] = useState(false);
   const [opening, setOpening] = useState(false);
   const snapshot = parseSnapshot(design.summary);
-  const summary = designSummary(design.summary);
+  const metadata = snapshot ? [snapshot.roomName,
+    snapshot.version !== undefined ? t('messages.snapshotVersionShort', { version: snapshot.version }) : undefined,
+    snapshot.capturedAt && Number.isFinite(Date.parse(snapshot.capturedAt)) ? new Date(snapshot.capturedAt).toLocaleDateString(i18n.language) : undefined,
+  ].filter(Boolean).join(' · ') : '';
+  const muted = { color: colors.ink[700], fontSize: typography.sizes[12] };
   async function openProduct(id: string) {
     if (opening) return;
     setOpening(true);
@@ -27,16 +30,16 @@ export function DesignSnapshotCard({ design, recipientVendorId }: { design: { id
     } catch { toast.show(t('common.error')); }
     finally { setOpening(false); }
   }
-  return <Card style={{ gap: spacing[2] }}><Text>{t('messages.design', { name: design.name })}</Text>
-    {summary ? <Text>{t('messages.designSummary', { total: formatPrice(summary.total, summary.currency, i18n.language), count: summary.vendorCount })}</Text> : <Text>{t('messages.designUnavailable')}</Text>}
+  return <Card style={{ gap: spacing[2] }}>
+    <Text accessibilityRole="header" style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{t('messages.snapshotHeading', { name: design.name })}</Text>
+    {!!metadata && <Text style={muted}>{metadata}</Text>}
+    {snapshot ? <Text style={{ color: colors.ink[950] }}>{t('messages.snapshotTotal', { total: formatPrice(snapshot.total, snapshot.currency, i18n.language), count: snapshot.vendors.reduce((count, vendor) => count + vendor.itemCount, 0) })}</Text> : <Text>{t('messages.designUnavailable')}</Text>}
     {snapshot && <>
-      {!!snapshot.otherVendorCount && <Text>{t('messages.otherVendors', { count: snapshot.otherVendorCount })}</Text>}
-      {!!snapshot.roomName && <Text>{snapshot.roomName}</Text>}
-      {snapshot.version !== undefined && <Text>{t('messages.snapshotVersion', { version: snapshot.version })}</Text>}
-      {!!snapshot.capturedAt && Number.isFinite(Date.parse(snapshot.capturedAt)) && <Text>{t('messages.captured', { date: new Date(snapshot.capturedAt).toLocaleDateString(i18n.language) })}</Text>}
+      {!!snapshot.otherVendorCount && <Text style={muted}>{t('messages.otherVendors', { count: snapshot.otherVendorCount })}</Text>}
+      {!recipientVendorId && snapshot.vendors.map((vendor) => <Text key={vendor.vendorId} style={muted}>{t('messages.sentToVendor', { name: vendor.companyName })}</Text>)}
       {snapshot.vendors.map((vendor) => <View key={vendor.vendorId} testID={`snapshot-vendor-${vendor.vendorId}`} style={{ padding: spacing[2], backgroundColor: recipientVendorId === vendor.vendorId ? colors.emerald[100] : colors.white }}><Text>{vendor.companyName} · {t('messages.vendorItems', { count: vendor.itemCount })} · {formatPrice(vendor.subtotal, snapshot.currency, i18n.language)}</Text>{recipientVendorId === vendor.vendorId && <Text>{t('messages.yourStore')}</Text>}</View>)}
-      {!!snapshot.lines.length && <Button variant="ghost" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}>{t(expanded ? 'messages.hideProducts' : 'messages.showProducts')}</Button>}
-      {expanded && snapshot.lines.map((line, index) => <View key={`${line.productId}-${index}`} style={{ backgroundColor: !!recipientVendorId && recipientVendorId === line.vendorId ? colors.emerald[100] : colors.white }}><Button variant="ghost" disabled={opening} onPress={() => { void openProduct(line.productId); }}>{`${line.name}${line.variantName ? ` · ${line.variantName}` : ''} · ${formatPrice(line.unitPrice, snapshot.currency, i18n.language)}`}</Button></View>)}
+      {!!snapshot.lines.length && <Button variant="ghost" style={{ paddingHorizontal: 0 }} accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}>{t(expanded ? 'messages.hideProducts' : 'messages.showProducts')}</Button>}
+      {expanded && snapshot.lines.map((line, index) => <View key={`${line.productId}-${index}`} style={{ backgroundColor: !!recipientVendorId && recipientVendorId === line.vendorId ? colors.emerald[100] : colors.white }}><Button variant="ghost" style={{ paddingHorizontal: 0 }} disabled={opening} onPress={() => { void openProduct(line.productId); }}>{`${line.name}${line.variantName ? ` · ${line.variantName}` : ''} · ${formatPrice(line.unitPrice, snapshot.currency, i18n.language)}`}</Button></View>)}
     </>}
   </Card>;
 }

@@ -103,8 +103,8 @@ function Conversation({ id }: { id: string }) {
     </ScrollView>}
     {read.isError && <Button variant="ghost" onPress={() => markRead(id)}>{t('messages.retryRead')}</Button>}
     {!!thread && <View style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing[2], paddingBottom: keyboardOpen ? spacing[3] : Math.max(insets.bottom, spacing[3]), borderTopWidth: 1, borderColor: colors.ink[200], gap: spacing[2] }}>
-      {!closed && me.data?.role === 'END_USER' && <><Button testID="attach-design" disabled={reply.isPending} accessibilityHint={reply.isPending ? t('messages.attachBusyHint') : undefined} variant="ghost" onPress={() => setChoosingDesign(true)}>{t('messages.attachDesign')}</Button>{attachment && <View testID="attached-design-chip" style={{ padding: spacing[2], borderRadius: radii.pill, backgroundColor: colors.emerald[100], flexDirection: 'row', alignItems: 'center', gap: spacing[1] }}><Text style={{ flex: 1 }}>{attachment.name}</Text><Button variant="ghost" accessibilityLabel={t('messages.removeDesign', { name: attachment.name })} onPress={() => setAttachment(null)}>{t('messages.removeAttachment')}</Button></View>}</>}
-      {closed ? <Text accessibilityRole="alert">{t('messages.closed')}</Text> : <Composer body={body} onChange={setBody} sending={reply.isPending} onSend={() => {
+      {!closed && me.data?.role === 'END_USER' && <>{attachment && <View testID="attached-design-chip" style={{ padding: spacing[2], borderRadius: radii.pill, backgroundColor: colors.emerald[100], flexDirection: 'row', alignItems: 'center', gap: spacing[1] }}><Text style={{ flex: 1 }}>{attachment.name}</Text><Button variant="ghost" accessibilityLabel={t('messages.removeDesign', { name: attachment.name })} onPress={() => setAttachment(null)}>{t('messages.removeAttachment')}</Button></View>}</>}
+      {closed ? <Text accessibilityRole="alert">{t('messages.closed')}</Text> : <Composer onAttach={me.data?.role === 'END_USER' ? () => setChoosingDesign(true) : undefined} body={body} onChange={setBody} sending={reply.isPending} onSend={() => {
         const text = body.trim();
         if (!text || reply.isPending) return;
         nearBottom.current = true;
