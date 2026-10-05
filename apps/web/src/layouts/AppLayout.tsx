@@ -6,7 +6,6 @@ import {
   Search,
   Shield,
   Sofa,
-  Store,
   User,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -35,7 +34,6 @@ export function AppLayout() {
   const isAuthenticated = useIsAuthenticated();
   const role = usePrincipal()?.role;
   const isAdmin = role === 'ADMIN';
-  const isVendor = role === 'VENDOR_USER';
   const unread = useUnreadCount().data?.unread ?? 0;
   const pill =
     'flex h-10 shrink-0 items-center rounded-full border border-ink-200 bg-ink-50 px-3.5 text-sm font-semibold text-ink-950 transition-colors hover:bg-ink-100';
@@ -62,15 +60,6 @@ export function AppLayout() {
             <NavLink to="/rooms" className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}>
               {t('nav.rooms')}
             </NavLink>
-            {isVendor && (
-              <NavLink
-                to="/vendor"
-                className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}
-              >
-                <Store className="mr-1.5 size-4" aria-hidden />
-                {t('nav.vendorPortal')}
-              </NavLink>
-            )}
             {isAdmin && (
               <NavLink to="/admin" className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}>
                 <Shield className="mr-1.5 size-4" aria-hidden />
@@ -126,16 +115,6 @@ export function AppLayout() {
             >
               <Heart className="size-[18px]" aria-hidden />
             </NavLink>
-            {isVendor && (
-              <NavLink
-                to="/vendor"
-                aria-label={t('nav.vendorPortal')}
-                title={t('nav.vendorPortal')}
-                className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
-              >
-                <Store className="size-[18px]" aria-hidden />
-              </NavLink>
-            )}
             {isAdmin && (
               <NavLink
                 to="/admin"

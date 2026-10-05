@@ -158,19 +158,7 @@ export function VendorStorePage() {
       {profile && form && (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <div className="space-y-4">
-            <Panel
-              title={t('vendorStore.identity')}
-              action={
-                <a
-                  href={`/v/${profile.slug}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-semibold text-emerald-600 hover:underline"
-                >
-                  {t('vendorStore.preview')}
-                </a>
-              }
-            >
+            <Panel title={t('vendorStore.identity')}>
               <div
                 className="relative h-[120px] overflow-hidden rounded-[10px] bg-emerald-100"
                 data-testid="store-cover"

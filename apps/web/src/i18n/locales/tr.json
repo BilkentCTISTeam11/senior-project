@@ -1,4 +1,12 @@
 {
+  "placement": {
+    "choose": "{{name}} için bir oda seç",
+    "product": "bu ürün",
+    "here": "Buraya yerleştir",
+    "viewPlans": "Planları gör",
+    "savedRoom": "Kayıtlı bir odaya yerleştir",
+    "createRoom": "Oda oluştur"
+  },
   "app": {
     "name": "Keyif",
     "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
@@ -11,7 +19,6 @@
     "favorites": "Favorilerim",
     "messages": "Mesajlar",
     "profile": "Profil",
-    "vendorPortal": "Satıcı Paneli",
     "admin": "Yönetim"
   },
   "location": {
@@ -198,6 +205,7 @@
       "lifecycle": "Model yaşam döngüsü"
     },
     "list": {
+      "approvalRequired": "Yeni ürün ve CSV ile ürün ekleme, hesabınız onaylandıktan sonra açılır.",
       "title": "Ürünler",
       "new": "Yeni ürün",
       "quota": "{{used}} / {{limit}} aktif ürün",
@@ -2682,6 +2690,7 @@
     "now": "şimdi"
   },
   "vendorPortal": {
+    "accountSettings": "Hesap ve ekip ayarları",
     "readOnlyReply": "Hesabınız salt okunur — yanıt yazamazsınız.",
     "account": "Satıcı",
     "loadError": "Satıcı bilgileri yüklenemedi.",
@@ -2692,7 +2701,6 @@
       "inbox": "Gelen Kutusu"
     },
     "module": {
-      "label": "Satıcı modülleri",
       "inquiries": "Talepler",
       "stock": "Stok",
       "reviews": "Yorumlar",
@@ -2703,7 +2711,7 @@
     },
     "banner": {
       "APPROVED": "Hesabınız onaylandı — ürünlerinizi yayınlayabilirsiniz.",
-      "PENDING": "Başvurunuz inceleniyor — bu sırada taslak ürün oluşturabilirsiniz.",
+      "PENDING": "Başvurunuz inceleniyor — hesabınız onaylandıktan sonra ürün ekleyebilirsiniz.",
       "REJECTED": "Başvurunuz reddedildi — portal salt okunur.",
       "SUSPENDED": "Hesabınız askıya alındı — ilanlar gizlendi, portal salt okunur.",
       "appeal": "İtirazı incele"
@@ -3631,7 +3639,6 @@
     "imageSaved": "Görsel güncellendi.",
     "ownerOnly": "Mağaza profilini yalnızca hesap sahibi düzenleyebilir.",
     "identity": "Mağaza kimliği",
-    "preview": "Önizle",
     "coverHint": "Kapak görseli · 1600×480",
     "changeCover": "Kapağı değiştir",
     "changeLogo": "Logoyu değiştir",
@@ -3835,5 +3842,10 @@
       "VENDOR_NOT_PENDING": "Başvurun karara bağlandığı için belgeler değiştirilemez.",
       "generic": "Belge yüklenemedi. Tekrar dene."
     }
+  },
+  "productPreview": {
+    "loading": "3D model yükleniyor…",
+    "error": "3D önizleme yüklenemedi.",
+    "dimensions": "Genişlik × derinlik × yükseklik, santimetre"
   }
 }

@@ -1,5 +1,5 @@
 import { createBrowserRouter } from 'react-router';
-import { RequireAuth, RequireRole } from './auth/RequireAuth';
+import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
 import { EditorPage } from './editor/EditorPage';
 import { EmbedHost } from './embed/EmbedHost';
 import { MessagesPage } from './pages/messages/MessagesPage';
@@ -91,14 +91,22 @@ import { VendorRoute } from './vendor/components/VendorRoute';
 
 /**
  * One web deployable, three experiences separated by route and role (CON-17):
- *   /          end-user (guest-browsable, FR-ACC-07)
+ *   /          end-user (guest-browsable, FR-ACC-07; vendor accounts are sent to /vendor)
  *   /vendor    vendor portal (VENDOR_USER)
  *   /admin     admin console (ADMIN)
  */
 export const router = createBrowserRouter([
   {
+    path: '/embed/product/:slug',
+    lazy: async () => ({ Component: (await import('./pages/ProductPreviewPage')).ProductPreviewPage }),
+  },
+  {
     path: '/',
-    Component: AppLayout,
+    element: (
+      <CommerceOnly>
+        <AppLayout />
+      </CommerceOnly>
+    ),
     children: [
       { index: true, Component: DiscoverPage },
       { path: 'search', Component: SearchPage },
@@ -198,9 +206,11 @@ export const router = createBrowserRouter([
     path: '/editor/:designId',
     element: (
       <EmbedHost>
-        <RequireAuth feature="rooms">
-          <EditorPage />
-        </RequireAuth>
+        <CommerceOnly>
+          <RequireAuth feature="rooms">
+            <EditorPage />
+          </RequireAuth>
+        </CommerceOnly>
       </EmbedHost>
     ),
   },
@@ -230,7 +240,15 @@ export const router = createBrowserRouter([
     children: [
       { index: true, Component: VendorHomePage },
       { path: 'products', Component: VendorProductsPage },
-      { path: 'products/new', Component: VendorProductEditPage },
+      {
+        // A new listing (one by one or from CSV) waits for the approval; existing drafts stay editable.
+        path: 'products/new',
+        element: (
+          <VendorRoute statuses={['APPROVED']}>
+            <VendorProductEditPage />
+          </VendorRoute>
+        ),
+      },
       { path: 'products/:id', Component: VendorProductEditPage },
       {
         path: 'products/:id/model',
@@ -249,7 +267,14 @@ export const router = createBrowserRouter([
         ),
       },
       { path: 'stock', Component: VendorStockPage },
-      { path: 'stock/import', Component: VendorImportPage },
+      {
+        path: 'stock/import',
+        element: (
+          <VendorRoute statuses={['APPROVED']}>
+            <VendorImportPage />
+          </VendorRoute>
+        ),
+      },
       {
         path: 'inbox',
         element: (
@@ -320,6 +345,7 @@ export const router = createBrowserRouter([
       { path: 'store', Component: VendorStorePage },
       { path: 'store/locations', Component: VendorLocationsPage },
       { path: 'settings', Component: VendorSettingsPage },
+      { path: 'settings/password', element: <ChangePasswordPage backTo="/vendor/settings" /> },
       { path: 'appeal', Component: VendorAppealPage },
       {
         path: 'inquiries',

@@ -1,0 +1,36 @@
+# Fresh account and template room; use a unique EMAIL like the rooms flow.
+# maestro --device <simulator-udid> test -e EMAIL=place-<unique>@test.local apps/mobile/e2e/maestro/place.yaml
+appId: com.keyif.app
+---
+- runFlow: rooms.yaml
+- tapOn: ".*(Discover|Keşfet).*"
+- extendedWaitUntil:
+    visible:
+      id: "product-card-ince-ahsap-sandalye"
+    timeout: 15000
+- tapOn:
+    id: "product-card-ince-ahsap-sandalye"
+- extendedWaitUntil:
+    visible:
+      id: "place-in-saved-room"
+    timeout: 15000
+- tapOn:
+    id: "place-in-saved-room"
+- extendedWaitUntil:
+    visible:
+      id: "place-room-picker"
+    timeout: 15000
+- tapOn:
+    id: "place-design-.*"
+- extendedWaitUntil:
+    visible: "Menu|Menü"
+    timeout: 30000
+- tapOn: "Summary|Özet"
+- extendedWaitUntil:
+    visible: "İnce Ahşap Sandalye"
+    timeout: 15000
+- takeScreenshot: place-summary
+- tapOn: "Cancel|Vazgeç"
+- takeScreenshot: place-editor
+- tapOn: "Save|Kaydet"
+- takeScreenshot: place-saved

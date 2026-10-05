@@ -73,7 +73,7 @@ export function VendorHomePage() {
           </h2>
           <p className="text-sm text-ink-700">{t(`vendorPortal.nextSteps.${status}`)}</p>
           <div className="flex flex-wrap gap-3">
-            <Button variant="secondary" size="sm" onClick={() => navigate('/profile')}>
+            <Button variant="secondary" size="sm" onClick={() => navigate('/vendor/store')}>
               {t('vendorPortal.nextSteps.checkProfile')}
             </Button>
             {(status === 'REJECTED' || status === 'SUSPENDED') && (

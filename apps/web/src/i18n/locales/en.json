@@ -1,4 +1,12 @@
 {
+  "placement": {
+    "choose": "Choose where to place {{name}}",
+    "product": "this product",
+    "here": "Place here",
+    "viewPlans": "View plans",
+    "savedRoom": "Place in a saved room",
+    "createRoom": "Create a room"
+  },
   "app": {
     "name": "Keyif",
     "tagline": "See local vendors' products in your own room.",
@@ -11,7 +19,6 @@
     "favorites": "Favorites",
     "messages": "Messages",
     "profile": "Profile",
-    "vendorPortal": "Vendor Portal",
     "admin": "Admin"
   },
   "location": {
@@ -198,6 +205,7 @@
       "lifecycle": "Model lifecycle"
     },
     "list": {
+      "approvalRequired": "Adding products, one by one or from CSV, opens once your account is approved.",
       "title": "Products",
       "new": "New product",
       "quota": "{{used}} / {{limit}} active products",
@@ -2682,6 +2690,7 @@
     "now": "now"
   },
   "vendorPortal": {
+    "accountSettings": "Account and team settings",
     "readOnlyReply": "Your account is read-only — you cannot reply.",
     "account": "Vendor",
     "loadError": "Vendor details could not be loaded.",
@@ -2692,7 +2701,6 @@
       "inbox": "Inbox"
     },
     "module": {
-      "label": "Vendor modules",
       "inquiries": "Inquiries",
       "stock": "Stock",
       "reviews": "Reviews",
@@ -2703,7 +2711,7 @@
     },
     "banner": {
       "APPROVED": "Your account is approved — you can publish your products.",
-      "PENDING": "Your application is under review — you can prepare draft products meanwhile.",
+      "PENDING": "Your application is under review — you can add products once your account is approved.",
       "REJECTED": "Your application was rejected — the portal is read-only.",
       "SUSPENDED": "Your account is suspended — listings are hidden and the portal is read-only.",
       "appeal": "Review the appeal"
@@ -3631,7 +3639,6 @@
     "imageSaved": "Image updated.",
     "ownerOnly": "Only the account owner can edit the store profile.",
     "identity": "Store identity",
-    "preview": "Preview",
     "coverHint": "Cover image · 1600×480",
     "changeCover": "Change cover",
     "changeLogo": "Change logo",
@@ -3835,5 +3842,10 @@
       "VENDOR_NOT_PENDING": "Your application is decided, so the documents cannot change.",
       "generic": "The document could not be uploaded. Try again."
     }
+  },
+  "productPreview": {
+    "loading": "Loading 3D model…",
+    "error": "The 3D preview could not be loaded.",
+    "dimensions": "Width × depth × height in centimetres"
   }
 }

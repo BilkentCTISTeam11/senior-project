@@ -73,6 +73,8 @@ export class VendorImportsController {
     return { fields: IMPORT_FIELDS, required: REQUIRED_FIELDS, requiredForNewProducts: NEW_PRODUCT_FIELDS };
   }
 
+  // A CSV import creates listings, so like a new product it waits for the approval.
+  @VendorScoped({ access: 'approved' })
   @Post()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: IMPORT_MAX_BYTES } }))
@@ -84,6 +86,7 @@ export class VendorImportsController {
     return this.imports.upload(vendorId, user.id, file);
   }
 
+  @VendorScoped({ access: 'approved' })
   @Post(':id/validate')
   @ApiOperation({ summary: 'Steps 2–3: apply a column mapping and validate every row without changing data' })
   async validate(
@@ -97,6 +100,7 @@ export class VendorImportsController {
     return this.imports.validate(vendorId, row, dto.mapping);
   }
 
+  @VendorScoped({ access: 'approved' })
   @Post(':id/commit')
   @ApiOperation({ summary: 'Step 4: apply the valid rows (new SKUs become drafts, existing SKUs are updated)' })
   async commit(

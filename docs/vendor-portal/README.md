@@ -36,28 +36,26 @@ Ayrı bir uygulama ya da adres yok; aynı web uygulamasının `/vendor` bölüm�
 1. `/register/vendor` ile başvuru → hesap **PENDING** başlar.
 2. Admin `/admin/vendors` ekranından onaylar (ya da reddeder / askıya alır).
 3. `/login` sonrası satıcı hesabı otomatik `/vendor`'a düşer.
-4. Ana sitede satıcılara özel **"Satıcı Paneli"** kısayolu başlıkta (masaüstünde "Odalarım"ın yanında, mobilde üst çubukta) ve Profil sayfasında.
+4. **Vendor hesabının müşteri tarafı yoktur.** Vitrin, arama, ürün/mağaza/harita sayfaları, favoriler, müşteri mesajları, Odalarım ve müşteri editörü (`/editor/:id`) vendor oturumunda açılmaz. Bu adreslere menüden, doğrudan ya da eski bir bağlantıyla gelen vendor `/vendor`'a yönlenir. Kural hesap durumundan (PENDING, APPROVED, REJECTED, SUSPENDED) ve ekip rolünden (OWNER, MEMBER) bağımsızdır. Çıkış başlıktaki düğmede, şifre değiştirme `/vendor/settings/password` adresinde.
 
-![Başlıkta Satıcı Paneli kısayolu](screenshots/baslik-satici-paneli-kisayolu.jpg)
-
-Giriş yapmamış biri `/vendor` açarsa `/login`'e, müşteri hesabı ana sayfaya yönlenir; API tarafında `/vendor/*` müşteri için `403 VENDOR_ONLY`.
+Giriş yapmamış biri `/vendor` açarsa `/login`'e, müşteri hesabı ana sayfaya yönlenir; API tarafında `/vendor/*` müşteri için `403 VENDOR_ONLY`. Tersi de geçerli: müşteriye özel uçlar (`rooms`, `designs`, `favorites`, talep açma ve listeleme `POST/GET /inquiries`, `users/me/plan`, `users/me/onboarding`) vendor token'ına `403 ROLE_FORBIDDEN` döner. Herkese açık katalog uçları herkese açık kalır.
 
 ## Ekranlar
 
 ### Genel bakış ve hesap durumu (V01, V02)
 
-Onay durumuna göre banner, "sonraki adımlar" ve modül sekmeleri. Durum değişince (admin askıya alırsa) **token yenilemeden** etkili olur.
+Onay durumuna göre banner ve "sonraki adımlar". Tüm bölümler (Genel Bakış, Ürünler, Gelen Kutusu, Talepler, Stok, Yorumlar, Analitik, Kampanyalar, Mağaza, Ayarlar) ekranın altındaki sabit menü çubuğunda; aktif bölüm dolu renkle gösterilir, dar ekranda çubuk yana kayar. Başlıkta yalnızca logo, hesap rozeti, avatar ve çıkış var. Durum değişince (admin askıya alırsa) **token yenilemeden** etkili olur.
 
 | Onaylı | Onay bekleyen | Askıya alınmış |
 |---|---|---|
 | ![V01](screenshots/v01-genel-bakis.jpg) | ![V02 bekleyen](screenshots/v02-hesap-durumu-bekleyen.jpg) | ![V02 askıda](screenshots/v02-hesap-durumu-askida.jpg) |
 
-| Durum | Okuma | Taslak yazma | Yayınlama / asset / gelen kutusu yazma | Sahip ayarları |
-|---|---|---|---|---|
-| PENDING | ✓ | ✓ | ✗ | ✓ (sahip) |
-| APPROVED | ✓ | ✓ | ✓ | ✓ (sahip) |
-| REJECTED / SUSPENDED | ✓ | ✗ (salt okunur) | ✗ | ✗ |
-| MEMBER rolü | ✓ | duruma göre | duruma göre | ✗ (`VENDOR_OWNER_ONLY`) |
+| Durum | Okuma | Yeni ürün / CSV ile ekleme | Mevcut taslağı düzenleme | Yayınlama / asset / gelen kutusu yazma | Sahip ayarları |
+|---|---|---|---|---|---|
+| PENDING | ✓ | ✗ (`VENDOR_NOT_APPROVED`; buton disabled) | ✓ | ✗ | ✓ (sahip) |
+| APPROVED | ✓ | ✓ | ✓ | ✓ | ✓ (sahip) |
+| REJECTED / SUSPENDED | ✓ | ✗ | ✗ (salt okunur) | ✗ | ✗ |
+| MEMBER rolü | ✓ | duruma göre | duruma göre | duruma göre | ✗ (`VENDOR_OWNER_ONLY`) |
 
 ### Ürünler (V03–V07) ve stok (V14), CSV içe aktarma (V20)
 
@@ -253,6 +251,7 @@ Admin (seed): `admin@keyif.local`. Satıcı hesabı için `/register/vendor` ile
 - **V10 / V11 (AI önerileri):** AI sağlayıcısı ve bağlamı henüz yok; editördeki "AI Yardımcısı" sekmesi yer tutucu. `feature/editor-ai-assistant` branch'inde AI kodu bulunmadığı için yeniden kullanılacak bir şey çıkmadı. V27'deki AI sayacı `VendorAiUsage` tablosunu okuyor (şimdilik 0); AI akışı geldiğinde oraya yazacak.
 
 **Figma'dan sapmalar**
+- Gezinme: Figma'daki üst başlık sekmeleri ve modül sekme çubuğu yerine tek bir alt menü çubuğu (PR #10 manuel test geri bildirimi).
 - V07: seçenek matrisi ve "Paket" kartı yok (paketler kapsam dışı bırakıldı); V05: "Yerden yükseklik" alanı yok.
 - V16: "Tüm kanallar" filtresi, "Mağaza profili tıklaması" adımı ve "Görünümü kaydet" yok (kanal ve mağaza tıklaması verisi toplanmıyor). V28: "Maliyet özeti" adımı yok.
 - V17: "En iyi trafik kaynakları" yerine etkileşim dökümü; "Önizle" yok.
@@ -267,7 +266,7 @@ Admin (seed): `admin@keyif.local`. Satıcı hesabı için `/register/vendor` ile
 - `packages/api-client` bu PR'da yeniden üretilmedi. `main` ile birleşince tek seferde `pnpm --filter @keyif/api openapi:export && pnpm --filter @keyif/api-client generate` çalıştırılmalı (iki taraf da aynı üretilmiş dosyaya dokunduğu için şimdi üretmek birleştirmede çakışma çıkarırdı).
 - Yerel depo yalnızca `products/*` yolunu anonim açıyor; bu yüzden mağaza logo/kapak görselleri `products/_stores/<satıcı>/` altında. Kalıcı çözüm depo politikasına `vendors/*` eklemek.
 - Pin doğrulaması MapTiler anahtarı ister; anahtar yoksa "Adres şu an doğrulanamadı" gösterir. Mesafe hesabı birim testle doğrulandı, canlı geocode ile denenmedi.
-- Bu PR'da bilinçli olarak yapılan küçük yan değişiklikler: web vitest artık Playwright `e2e/` dosyalarını toplamıyor; `favorites.api.ts` mutation tipleri düzeltildi (web typecheck artık temiz); ana site başlığındaki arama çubuğu bir miktar daraldı ve satıcılar için "Satıcı Paneli" kısayolu eklendi.
+- Bu PR'da bilinçli olarak yapılan küçük yan değişiklikler: web vitest artık Playwright `e2e/` dosyalarını toplamıyor; `favorites.api.ts` mutation tipleri düzeltildi (web typecheck artık temiz); ana site başlığındaki arama çubuğu bir miktar daraldı. Vendor hesapları müşteri arayüzünden ayrıldı (yukarıda "Nasıl erişilir" madde 4). Vendor hesabına artık son kullanıcı planı aboneliği açılmıyor; `GET /users/me` aynı şekli korur ama varsayılan limitleri yalnızca gösterir. Daha önce açılmış abonelik satırları dokunulmadan kaldı. Mağaza profilindeki "Önizle" bağlantısı (herkese açık mağaza sayfası) bu yüzden kaldırıldı.
 
 ## İnceleme rehberi
 

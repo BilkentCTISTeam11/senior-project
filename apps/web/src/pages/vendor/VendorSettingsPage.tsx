@@ -357,7 +357,7 @@ function SecurityPanel() {
         </li>
       </ul>
       <Link
-        to="/settings/password"
+        to="/vendor/settings/password"
         className="mt-4 inline-flex h-10 items-center rounded-[9px] bg-emerald-500 px-4 text-sm font-semibold text-white hover:bg-emerald-600"
       >
         {t('settings.changePassword')}

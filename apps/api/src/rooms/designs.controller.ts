@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse,
 import { IsBoolean, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Min } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { DesignsService } from './designs.service';
 import { DesignCheckResponse, DesignResponse, DesignSaveResponse } from './dto/room.response';
 
@@ -28,6 +29,7 @@ class RenameDto {
 
 @ApiTags('designs')
 @ApiBearerAuth()
+@CustomerOnly()
 @Controller('designs')
 export class DesignsController {
   constructor(private readonly designs: DesignsService) {}

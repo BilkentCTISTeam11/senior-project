@@ -7,7 +7,8 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 
-export function ChangePasswordPage() {
+/** `backTo`: where "Back" goes — the customer settings, or the vendor portal settings for vendor accounts. */
+export function ChangePasswordPage({ backTo = '/settings' }: { backTo?: string }) {
   const { t } = useTranslation();
   const change = useChangePassword();
   const [currentPassword, setCurrentPassword] = useState('');
@@ -76,7 +77,7 @@ export function ChangePasswordPage() {
       <Button type="submit" block loading={change.isPending} disabled={mismatch}>
         {t('reset.save')}
       </Button>
-      <Link to="/settings" className="text-sm text-ink-700 underline-offset-2 hover:underline">
+      <Link to={backTo} className="text-sm text-ink-700 underline-offset-2 hover:underline">
         {t('common.back')}
       </Link>
     </form>
