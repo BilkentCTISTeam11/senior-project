@@ -233,15 +233,13 @@ pnpm typecheck
 | Paket | Sonuç |
 |---|---|
 | API birim | 15/15 (yeni: `glb-inspect.spec.ts` 4) |
-| API e2e | 172/174: yalnızca aşağıdaki iki bilinen hata |
+| API e2e | 175/175 (worker açık) |
 | Web birim | 96/96 |
 | Typecheck | tüm paketler temiz |
 
-Yeni e2e dosyaları (toplam 60 test): `admin-foundation` (15), `admin-vendors` (9), `vendor-documents` (3), `admin-moderation` (10), `admin-content` (9), `admin-users` (9), `admin-insights` (5). Kapsam: her admin controller için anonim 401 / müşteri 403 / vendor 403; rol alanları ve analistin salt okunurluğu; her karar türünde yarış testi `[201, 409]`; audit log'un değiştirilemezliği; son Süper Admin koruması; askıya alınan hesabın oturumunun hemen düşmesi; A28 görüşme açılışının audit'e yazılması ve maskeleme; plan düzenlemede karşılaştır-ve-yaz.
+Yeni e2e dosyaları (toplam 60 test): `admin-foundation` (15), `admin-vendors` (9), `vendor-documents` (3), `admin-moderation` (10), `admin-content` (9), `admin-users` (9), `admin-insights` (5). Kapsam: her admin controller için anonim 401 / müşteri 403 / vendor 403; rol alanları ve analistin salt okunurluğu; her karar türünde yarış testi `[201, 409]`; audit log'un değiştirilemezliği; son Süper Admin koruması; askıya alınan hesabın oturumunun hemen düşmesi; A28 görüşme açılışının audit'e yazılması ve maskeleme; plan düzenlemede karşılaştır-ve-yaz; Vendor Operasyonu rolünün kuyrukta yalnızca itirazları görmesi; kuyruk hatasında 3D işinin ve Tier 1 teslimatının geri alınması.
 
-**Bu PR'dan bağımsız bilinenler:** `auth.e2e` "verifies the e-mail…" testi, `main`'deki onboarding testi `/auth/register` hız sınırını aştığı için 429 alıyor. `rooms.e2e` "saves a design with versioning…" yerel ortama bağlı olarak kırık; ikisi de #10'da da belirtildi. API e2e'leri ayrı bir test DB'si kullanmıyor ve `@test.local` kayıtları bırakıyor: çalıştırmadan sonra temizlenmeli.
-
-Elle test için ayrıntılı senaryo listesi: `.claude/admin-panel-test-prompt.md` (yerel; depoda değil).
+**Test altyapısı:** e2e paketleri seed admin yerine her çalışmada açılan ayrı bir süper admin (`e2e-admin@test.local`) ile çalışır; sonunda yalnızca o hesabın işlem kayıtları ve hesabın kendisi silinir, seed admin ile yapılan gerçek kararlar korunur. Test uygulaması tek bir yerel portta dinler (eşzamanlı isteklerde `ECONNRESET` olmaz). `auth.e2e` ve `rooms.e2e`'deki eski kırıklar #10'da giderildi. Testler paylaşılan geliştirme veritabanını kullanır; birkaç paket `@test.local` kaydı bırakır, çalıştırmadan sonra temizlenmeli.
 
 ## Yerelde çalıştırma
 
