@@ -815,7 +815,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My inquiry threads with unread counts */
+        /** My inquiry threads with unread counts (customer side; vendors use vendor/inquiries) */
         get: operations["InquiriesController_list_v1"];
         put?: never;
         /** Open a thread about a product (or vendor), optionally attaching a design */

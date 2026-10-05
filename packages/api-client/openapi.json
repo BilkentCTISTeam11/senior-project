@@ -5116,7 +5116,7 @@
             "bearer": []
           }
         ],
-        "summary": "My inquiry threads with unread counts",
+        "summary": "My inquiry threads with unread counts (customer side; vendors use vendor/inquiries)",
         "tags": [
           "messaging"
         ]
