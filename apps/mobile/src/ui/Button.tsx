@@ -12,7 +12,7 @@ export interface ButtonProps extends Omit<PressableProps, 'children' | 'style'> 
   style?: StyleProp<ViewStyle>;
 }
 
-export function Button({ children, variant = 'primary', size = 'md', loading = false, block = false, disabled, style, ...props }: ButtonProps) {
+export function Button({ children, variant = 'primary', size = 'md', loading = false, block = false, disabled, style, accessibilityState, ...props }: ButtonProps) {
   const blocked = disabled || loading;
   const filled = variant === 'primary' || variant === 'danger';
   const foreground = blocked && !filled ? colors.ink[300] : filled ? colors.white : colors.ink[950];
@@ -21,7 +21,7 @@ export function Button({ children, variant = 'primary', size = 'md', loading = f
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!blocked, busy: loading }}
+      accessibilityState={{ ...accessibilityState, disabled: !!blocked, busy: loading }}
       disabled={blocked}
       style={({ pressed }) => [{ minHeight: height, minWidth: 44, alignSelf: block ? 'stretch' : 'flex-start', paddingHorizontal: size === 'lg' ? 24 : 16, borderRadius: radii.md, borderWidth: variant === 'secondary' ? 1 : 0, borderColor: colors.ink[200], backgroundColor, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.75 : 1 }, style]}
       {...props}

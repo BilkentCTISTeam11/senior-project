@@ -6,6 +6,7 @@ import { ApiError, type ThreadDetail, type ThreadSummary } from '@keyif/api-clie
 import ThreadScreen from '../app/messages/[id]';
 import NewInquiryScreen from '../app/messages/new';
 import MessagesScreen from '../app/(tabs)/messages';
+import type { LocalMessage } from '../messaging/model';
 import { Composer } from '../messaging/Composer';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
@@ -17,24 +18,32 @@ let mockOpenError: ApiError | null = null;
 let mockListError = false;
 let mockInquiries: ThreadSummary[] | undefined;
 let mockVisible = true;
+let mockLocalMessages: LocalMessage[] | undefined;
 let mockDetail: ThreadDetail | undefined;
 let mockError: ApiError | null = null;
-jest.mock('../api/client', () => ({ client: {} }));
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useLocalSearchParams: () => ({ id: 'thread', product: 'chair' }) }));
+jest.mock('../api/client', () => ({ client: {}, useMe: () => ({ data: mockMe }) }));
+let mockMe: { role: string; vendor: { status: string } | null } | undefined = { role: 'END_USER', vendor: null };
+jest.mock('../rooms/rooms.api', () => ({ useDesigns: () => ({ data: [{ id: 'saved', name: 'Saved room' }] }) }));
+let mockParams: { id: string; product?: string; design?: string } = { id: 'thread', product: 'chair' };
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useLocalSearchParams: () => mockParams }));
 jest.mock('../catalog/queries', () => ({ useProduct: () => ({ data: { id: 'product', name: 'Chair', price: 500, currency: 'TRY', vendor: { id: 'vendor', companyName: 'Vendor' }, images: [] } }) }));
 jest.mock('../messaging/messaging.api', () => ({
+  useInquirySubject: () => ({ data: undefined }),
   useInquiries: () => ({ data: mockInquiries, isError: mockListError, isRefetching: false, refetch: jest.fn() }),
   useOpenThread: () => ({ mutate: mockOpen, isError: !!mockOpenError, error: mockOpenError }),
-  useThread: () => ({ data: mockDetail, messages: mockDetail?.messages ?? [], error: mockError, isError: !!mockError, refetch: jest.fn() }),
+  useThread: () => ({ data: mockDetail, messages: mockLocalMessages ?? mockDetail?.messages ?? [], error: mockError, isError: !!mockError, refetch: jest.fn() }),
   useReply: () => ({ mutate: mockReply }), useMarkRead: () => ({ mutate: mockRead }),
   useMessagingVisible: () => mockVisible,
 }));
 const wrap = (children: ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{children}</SafeAreaProvider>;
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockMe = { role: 'END_USER', vendor: null };
+  mockParams = { id: 'thread', product: 'chair' };
   await i18n.changeLanguage('en');
   useSession.setState({ status: 'authenticated' });
   mockVisible = true;
+  mockLocalMessages = undefined;
   mockError = null;
   mockOpenError = null;
   mockListError = false;
@@ -144,4 +153,59 @@ it('includes the relative time in the conversation row accessibility label', asy
   mockInquiries = [{ ...mockDetail!.thread, lastMessageAt: new Date(Date.now() - 120000).toISOString() }];
   const screen = await render(wrap(<MessagesScreen />));
   expect(screen.getByTestId('inquiry-thread').props.accessibilityLabel).toContain('2 minutes ago');
+});
+
+it('selects, removes and sends a design attachment with the next reply only', async () => {
+  const screen = await render(wrap(<ThreadScreen />));
+  await fireEvent.press(screen.getByTestId('attach-design'));
+  await fireEvent.press(screen.getByTestId('attach-design-saved'));
+  expect(screen.getByTestId('attached-design-chip')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Remove attachment'));
+  expect(screen.queryByTestId('attached-design-chip')).toBeNull();
+  await fireEvent.press(screen.getByTestId('attach-design'));
+  await fireEvent.press(screen.getByTestId('attach-design-saved'));
+  await fireEvent.changeText(screen.getByTestId('message-body'), 'With design');
+  await fireEvent.press(screen.getByTestId('message-send'));
+  expect(mockReply).toHaveBeenCalledWith({ body: 'With design', designId: 'saved', design: { id: 'saved', name: 'Saved room' } });
+  expect(screen.queryByTestId('attached-design-chip')).toBeNull();
+});
+
+ it.each(['PENDING', 'REJECTED'])('shows %s vendor waiting state without a thread list', async (status) => {
+  mockMe = { role: 'VENDOR_USER', vendor: { status } };
+  const screen = await render(wrap(<MessagesScreen />));
+  expect(screen.getByTestId('vendor-inbox-waiting')).toBeTruthy();
+  expect(screen.queryByTestId('inquiry-thread')).toBeNull();
+ });
+ it('shows customer name in vendor threads and hides design attachment controls', async () => {
+  mockMe = { role: 'VENDOR_USER', vendor: { status: 'APPROVED' } };
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByText('User')).toBeTruthy();
+  expect(screen.queryByTestId('attach-design')).toBeNull();
+ });
+
+it('preserves a guest design inquiry through sign-in', async () => {
+  useSession.setState({ status: 'guest' });
+  mockParams = { id: 'thread', design: '0192f0a1-7c3e-7000-8000-000000000000' };
+  const screen = await render(wrap(<NewInquiryScreen />));
+  await fireEvent.press(screen.getByText('Sign in'));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/auth/login', params: { returnTo: '/messages/new?design=0192f0a1-7c3e-7000-8000-000000000000' } });
+});
+
+it.each(['invalid', '', '../design'])('rejects invalid design deep links (%s) before a query or guest gate', async (design) => {
+  mockParams = { id: 'thread', design };
+  const screen = await render(wrap(<NewInquiryScreen />));
+  expect(screen.getByText('Design not found.')).toBeTruthy();
+  expect(screen.queryByTestId('message-body')).toBeNull();
+  expect(mockOpen).not.toHaveBeenCalled();
+});
+
+it.each(['sending', 'failed'] as const)('labels the attached design in %s outbox bubbles', async (delivery) => {
+  mockLocalMessages = [{ ...mockDetail!.messages[0]!, mine: true, attachedDesign: null, delivery, designId: 'saved', localDesign: { id: 'saved', name: 'My attached design' } }];
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByText('Attached design: My attached design')).toBeTruthy();
+});
+it('uses Messages as the thread header until account data arrives', async () => {
+  mockMe = undefined;
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByText('Messages')).toBeTruthy();
 });

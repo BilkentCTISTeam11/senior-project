@@ -1,6 +1,6 @@
 # M5-02 — Design-attached inquiries and the vendor inbox (reply from the phone)
 
-Status: open
+Status: done (M5-02 commit)
 
 Branch `feature/mobile-m5`, after M5-01. SRS: FR-MSG-04 (attach a design snapshot and its product list — the flow
 that replaces the cart), FR-VND-12 (vendor inbox; replying from the phone is part of the §10.1 demo slice),

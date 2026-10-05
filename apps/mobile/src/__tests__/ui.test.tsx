@@ -43,3 +43,8 @@ it('shows and dismisses a toast', () => {
   expect(useToastStore.getState().items).toEqual([]);
   jest.useRealTimers();
 });
+
+it('merges expanded accessibility state with the button disabled and busy states', async () => {
+  const screen = await render(<Button loading accessibilityState={{ expanded: true }}>Expand</Button>);
+  expect(screen.getByRole('button').props.accessibilityState).toEqual({ expanded: true, disabled: true, busy: true });
+});

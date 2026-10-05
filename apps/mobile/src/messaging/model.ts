@@ -1,6 +1,6 @@
 import { ApiError, type MessageView, type ThreadSummary } from '@keyif/api-client';
 
-export type LocalMessage = MessageView & { delivery?: 'sending' | 'failed' };
+export type LocalMessage = MessageView & { delivery?: 'sending' | 'failed'; designId?: string; localDesign?: { id: string; name: string } };
 export const badgeLabel = (count: number) => count > 0 ? (count > 9 ? '9+' : String(count)) : undefined;
 export const pollingEnabled = (signedIn: boolean, focused: boolean, active: boolean) => signedIn && focused && active;
 export const excerpt = (thread: ThreadSummary, you: string) => thread.lastMessage
@@ -13,7 +13,7 @@ export const conversationNotFound = (error: unknown) => error instanceof ApiErro
   (error.code === 'NOT_FOUND' || error.statusCode === 400 || error.statusCode === 404);
 
 export function reconcileOutbox(outbox: LocalMessage[], messages: MessageView[]) {
-  return outbox.filter((local) => !messages.some((message) => message.mine && message.body === local.body &&
+  return outbox.filter((local) => !messages.some((message) => message.mine && message.body === local.body && (!local.designId || message.attachedDesign?.id === local.designId) &&
     Date.parse(message.sentAt) >= Date.parse(local.sentAt) - 5000));
 }
 
@@ -41,6 +41,6 @@ export function relativeTime(iso: string, t: (key: string, values?: { count: num
 export function designSummary(summary: unknown) {
   if (!summary || typeof summary !== 'object') return null;
   const snapshot = summary as Record<string, unknown>;
-  if (typeof snapshot.total !== 'number' || typeof snapshot.currency !== 'string' || !Array.isArray(snapshot.vendors)) return null;
+  if (typeof snapshot.total !== 'number' || typeof snapshot.currency !== 'string' || !/^[A-Z]{3}$/.test(snapshot.currency) || !Array.isArray(snapshot.vendors)) return null;
   return { total: snapshot.total, currency: snapshot.currency, vendorCount: snapshot.vendors.length };
 }

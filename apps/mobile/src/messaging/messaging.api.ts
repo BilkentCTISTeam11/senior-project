@@ -16,15 +16,42 @@ export function useMessagingVisible() {
 const threadKey = (id?: string) => ['inquiry', id] as const;
 const outboxKey = (id?: string) => ['inquiry-outbox', id] as const;
 
-export function useInquiries() {
+export function useInquiries(scope: 'user' | 'vendor' = 'user', allowed = true) {
+  const qc = useQueryClient();
   const signedIn = useSession((s) => s.status === 'authenticated');
   const visible = useMessagingVisible();
-  const enabled = pollingEnabled(signedIn, visible, true);
+  const enabled = pollingEnabled(signedIn, visible, allowed);
   return useQuery({
-    queryKey: ['inquiries', 'list'],
-    queryFn: () => unwrap<ThreadSummary[]>(client.GET('/api/v1/inquiries')),
+    queryKey: ['inquiries', 'list', scope],
+    queryFn: async () => {
+      try {
+        return await unwrap<ThreadSummary[]>(client.GET(scope === 'vendor' ? '/api/v1/vendor/inquiries' : '/api/v1/inquiries'));
+      } catch (error) {
+        if (scope === 'vendor' && error instanceof ApiError && error.statusCode === 403) {
+          await qc.invalidateQueries({ queryKey: ['me'] });
+        }
+        throw error;
+      }
+    },
     enabled, staleTime: 0, refetchOnWindowFocus: 'always',
-    refetchInterval: enabled ? 8000 : false, refetchIntervalInBackground: false,
+    retry: (count, error) => !isClientError(error) && count < 1,
+    refetchInterval: enabled ? (query) => isClientError(query.state.error) ? false : 8000 : false, refetchIntervalInBackground: false,
+  });
+}
+
+// Resolve outside the list query so slow attachments never delay rendering the inbox.
+export function useInquirySubject(id: string, enabled: boolean, lastMessageAt: string) {
+  const visible = useMessagingVisible();
+  return useQuery({
+    queryKey: ['inquiry-subject', id],
+    queryFn: async () => {
+      const detail = await unwrap<ThreadDetail>(client.GET('/api/v1/inquiries/{id}', { params: { path: { id } } }));
+      return { name: detail.messages.find((m) => m.attachedDesign)?.attachedDesign?.name ?? null, lastMessageAt };
+    },
+    enabled: enabled && visible, retry: false, gcTime: Infinity,
+    staleTime: (query) => query.state.data?.name ? Infinity : 0,
+    // A general thread may acquire its first design in a later reply.
+    refetchInterval: (query) => query.state.data?.name || isClientError(query.state.error) ? false : 8000,
   });
 }
 
@@ -75,15 +102,15 @@ let nextReply = 0;
 export function useReply(threadId?: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ body }: { body: string; localId?: string }) => unwrap<MessageView>(client.POST('/api/v1/inquiries/{id}/messages', {
-      params: { path: { id: threadId! } }, body: { body },
+    mutationFn: ({ body, designId }: { body: string; localId?: string; designId?: string; design?: { id: string; name: string } }) => unwrap<MessageView>(client.POST('/api/v1/inquiries/{id}/messages', {
+      params: { path: { id: threadId! } }, body: { body, ...(designId ? { designId } : {}) },
     })),
-    onMutate: async ({ body, localId }) => {
+    onMutate: async ({ body, localId, designId, design }) => {
       await qc.cancelQueries({ queryKey: threadKey(threadId) });
       const id = localId ?? `local-${Date.now()}-${++nextReply}`;
       const principal = useSession.getState().principal;
       const message: LocalMessage = { id, body, senderId: principal?.id ?? '', senderName: '', mine: true,
-        sentAt: new Date().toISOString(), readAt: null, attachedDesign: null, delivery: 'sending' };
+        sentAt: new Date().toISOString(), readAt: null, attachedDesign: null, designId, localDesign: design, delivery: 'sending' };
       qc.setQueryData<LocalMessage[]>(outboxKey(threadId), (old = []) =>
         localId ? old.map((item) => item.id === id ? { ...item, delivery: 'sending' } : item) : [...old, message]);
       return { id };

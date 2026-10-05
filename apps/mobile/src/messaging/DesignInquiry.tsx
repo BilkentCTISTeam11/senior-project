@@ -1,0 +1,78 @@
+import { unwrap, type Design } from '@keyif/api-client';
+import { useQuery } from '@tanstack/react-query';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { client } from '../api/client';
+import { formatPrice } from '../catalog/catalog';
+import { useRooms } from '../rooms/rooms.api';
+import { AppBar, Button, Card, Checkbox, Screen, Spinner, toast } from '../ui';
+import { spacing } from '../theme';
+import { Composer } from './Composer';
+import { parseSnapshot, sendDesignInquiries, toggleVendor, type SendResult } from './designs';
+import { useOpenThread } from './messaging.api';
+
+export function DesignInquiry({ id }: { id: string }) {
+  const { t, i18n } = useTranslation();
+  const query = useQuery({ queryKey: ['design', id], queryFn: () => unwrap<Design & { cost: unknown }>(client.GET('/api/v1/designs/{id}', { params: { path: { id } } })) });
+  const rooms = useRooms();
+  const open = useOpenThread();
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [results, setResults] = useState<SendResult[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [activeVendor, setActiveVendor] = useState<string | null>(null);
+  const mounted = useRef(false);
+  const active = useRef(true);
+  const visit = useRef(0);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useFocusEffect(useCallback(() => {
+    active.current = true;
+    return () => { active.current = false; visit.current += 1; };
+  }, []));
+  const locked = useRef(false);
+  const payload = useRef<{ body: string } | null>(null);
+  const cost = parseSnapshot(query.data?.cost);
+  const selected = selection ?? cost?.vendors.map((v) => v.vendorId) ?? [];
+  const body = draft ?? t('messages.designTemplate', { name: query.data?.name ?? '' });
+  function finish(completed = results) {
+    if (!mounted.current || !active.current) return;
+    const successes = completed.filter((r) => r.threadId);
+    if (successes.length === 1) router.replace({ pathname: '/messages/[id]', params: { id: successes[0]!.threadId! } });
+    else if (successes.length > 1) { toast.show(t('messages.sentVendors', { count: successes.length })); router.replace('/messages'); }
+  }
+  async function send() {
+    if (!mounted.current || !active.current || locked.current || !selected.length || !body.trim()) return;
+    locked.current = true; setBusy(true);
+    const sendingVisit = visit.current;
+    const canContinue = () => mounted.current && active.current && visit.current === sendingVisit;
+    payload.current ??= { body: body.trim() };
+    try {
+      const next = await sendDesignInquiries(selected, payload.current.body, id, results, open.mutateAsync,
+        (next) => { if (mounted.current) setResults(next); },
+        (vendorId) => { if (mounted.current) setActiveVendor(vendorId); },
+        canContinue);
+      if (canContinue() && selected.every((id) => next.some((r) => r.vendorId === id && r.threadId))) finish(next);
+    } finally {
+      locked.current = false;
+      if (mounted.current) { setBusy(false); setActiveVendor(null); }
+    }
+  }
+  const started = results.length > 0 || busy;
+  return <Screen padded={false}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[3] }}>
+    <AppBar title={t('messages.askDesign')} back safeArea={false} />
+    {query.isPending ? <Spinner /> : query.isError || !cost ? <><Text accessibilityRole="alert">{t('messages.designUnavailable')}</Text><Button onPress={() => { void query.refetch(); }}>{t('common.retry')}</Button></> : <>
+      <Card><Text>{query.data?.name}</Text><Text>{rooms.data?.find((r) => r.id === query.data?.roomId)?.name}</Text><Text>{formatPrice(cost.total, cost.currency, i18n.language)}</Text></Card>
+      {!cost.vendors.length ? <Text>{t('messages.noVendors')}</Text> : <>
+        {cost.vendors.map((v) => <View key={v.vendorId}><Checkbox testID={`select-vendor-${v.vendorId}`} disabled={busy || !!results.find((r) => r.vendorId === v.vendorId)?.threadId} checked={selected.includes(v.vendorId)} label={`${v.companyName} · ${t('messages.vendorItems', { count: v.itemCount })} · ${formatPrice(v.subtotal, cost.currency, i18n.language)}`} onChange={() => { if (!busy && !results.find((r) => r.vendorId === v.vendorId)?.threadId) setSelection(toggleVendor(selected, v.vendorId)); }} />
+          {activeVendor === v.vendorId && <Text accessibilityLiveRegion="polite">{t('messages.sendingVendor', { name: v.companyName })}</Text>}
+          {activeVendor !== v.vendorId && started && results.find((r) => r.vendorId === v.vendorId) && <Text accessibilityLiveRegion="polite">{t(results.find((r) => r.vendorId === v.vendorId)?.permanent ? 'messages.vendorPermanent' : results.find((r) => r.vendorId === v.vendorId)?.failed ? 'messages.vendorFailed' : 'messages.vendorSent', { name: v.companyName })}</Text>}
+        </View>)}
+        {busy && <Text accessibilityLiveRegion="polite">{t('messages.vendorProgress', { count: results.filter((r) => r.threadId).length, total: selected.length })}</Text>}
+        {!started ? <Composer body={body} onChange={setDraft} sending={busy} disabled={!selected.length} onSend={() => { void send(); }} /> : selected.some((id) => !results.some((r) => r.vendorId === id && (r.threadId || r.permanent))) && <Button loading={busy} onPress={() => { void send(); }}>{t(results.some((r) => r.failed && selected.includes(r.vendorId)) ? 'messages.retryVendors' : 'messages.send')}</Button>}
+        {results.some((r) => r.threadId) && <Button testID="inquiry-done" disabled={busy} variant="secondary" onPress={() => finish()}>{t('messages.done')}</Button>}
+      </>}
+    </>}
+  </ScrollView></KeyboardAvoidingView></Screen>;
+}

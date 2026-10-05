@@ -69,6 +69,7 @@ export default function RoomsScreen() {
     const item = target.item;
     return [
       { label: t('rooms.open'), onPress: () => openDesign(item.id) },
+      ...(me.data?.role === 'END_USER' ? [{ label: t('messages.askDesign'), onPress: () => router.push({ pathname: '/messages/new', params: { design: item.id } }) }] : []),
       { label: t('rooms.rename'), onPress: () => setDialog({ type: 'rename', selected: target }) },
       { label: t('rooms.duplicate'), onPress: () => { void run(() => duplicateDesign(item.id)); } },
       { label: t('rooms.delete'), destructive: true, onPress: () => setDialog({ type: 'delete', selected: target }) },

@@ -9,6 +9,8 @@ import { useSession } from '../../auth/session';
 import { GuestGate } from '../../auth/GuestGate';
 import { formatPrice } from '../../catalog/catalog';
 import { useProduct } from '../../catalog/queries';
+import { isValidDesignId } from '../../editor/bridge';
+import { DesignInquiry } from '../../messaging/DesignInquiry';
 import { Composer } from '../../messaging/Composer';
 import { useInquiries, useOpenThread } from '../../messaging/messaging.api';
 import { existingThread } from '../../messaging/model';
@@ -16,10 +18,12 @@ import { colors, spacing, typography } from '../../theme';
 import { AppBar, Button, Card, Screen, Spinner } from '../../ui';
 
 export default function NewInquiryScreen() {
-  const { product } = useLocalSearchParams<{ product?: string }>();
+  const { product, design } = useLocalSearchParams<{ product?: string; design?: string }>();
+  const { t } = useTranslation();
   const signedIn = useSession((s) => s.status === 'authenticated');
-  if (!signedIn) return <GuestGate feature="messages" returnTo={`/messages/new?product=${encodeURIComponent(product ?? '')}`} />;
-  return <NewInquiry slug={product} />;
+  if (design !== undefined && !isValidDesignId(design)) return <Screen><AppBar title={t('messages.askDesign')} back safeArea={false} /><Text accessibilityRole="alert">{t('messages.designNotFound')}</Text></Screen>;
+  if (!signedIn) return <GuestGate feature="messages" returnTo={`/messages/new?${design ? 'design' : 'product'}=${encodeURIComponent(design ?? product ?? '')}`} />;
+  return design ? <DesignInquiry key={design} id={design} /> : <NewInquiry slug={product} />;
 }
 
 function NewInquiry({ slug }: { slug?: string }) {

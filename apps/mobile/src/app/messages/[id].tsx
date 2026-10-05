@@ -5,12 +5,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
 import { GuestGate } from '../../auth/GuestGate';
-import { formatPrice } from '../../catalog/catalog';
+import { useMe } from '../../api/client';
+import { DesignAttachment } from '../../messaging/DesignAttachment';
+import { DesignSnapshotCard } from '../../messaging/DesignSnapshotCard';
 import { Composer } from '../../messaging/Composer';
 import { useMarkRead, useMessagingVisible, useReply, useThread } from '../../messaging/messaging.api';
-import { conversationNotFound, designSummary, groupByDay } from '../../messaging/model';
+import { conversationNotFound, groupByDay } from '../../messaging/model';
 import { colors, radii, spacing, typography } from '../../theme';
-import { AppBar, Button, Card, Screen, Spinner } from '../../ui';
+import { AppBar, Button, Screen, Spinner } from '../../ui';
 
 export default function ThreadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -22,6 +24,10 @@ export default function ThreadScreen() {
 function Conversation({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
   const query = useThread(id);
+  const me = useMe();
+  const vendor = me.data?.role === 'VENDOR_USER';
+  const [attachment, setAttachment] = useState<{ id: string; name: string } | null>(null);
+  const [choosingDesign, setChoosingDesign] = useState(false);
   const reply = useReply(id);
   const read = useMarkRead();
   const markRead = read.mutate;
@@ -55,7 +61,7 @@ function Conversation({ id }: { id: string }) {
   const time = (iso: string) => new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', hour12: false });
   if (conversationNotFound(query.error)) return <Screen><AppBar title={t('nav.messages')} back safeArea={false} /><Text accessibilityRole="alert">{t('messages.notFound')}</Text></Screen>;
   return <Screen padded={false}><KeyboardAvoidingView style={{ flex: 1 }} keyboardVerticalOffset={insets.top + spacing[4]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <AppBar title={thread?.vendor.companyName ?? t('nav.messages')} back safeArea={false} />
+    <AppBar title={(me.data ? (vendor ? thread?.user.name : thread?.vendor.companyName) : undefined) ?? t('nav.messages')} back safeArea={false} />
     {!!thread?.product && <Pressable testID="thread-subject" accessibilityRole="button" onPress={() => router.push({ pathname: '/product/[slug]', params: { slug: thread.product!.slug } })} style={{ minHeight: 44, paddingHorizontal: spacing.gutter, justifyContent: 'center' }}><Text style={{ color: colors.emerald[600] }}>{thread.product.name}</Text></Pressable>}
     {query.isError && !query.data && <View style={{ padding: spacing.gutter, gap: spacing[2] }}><Text accessibilityRole="alert">{t('messages.unavailable')}</Text><Button onPress={() => { void query.refetch(); }}>{t('common.retry')}</Button></View>}
     {query.isPending ? <Spinner /> : <ScrollView testID="thread-messages" ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled"
@@ -66,29 +72,31 @@ function Conversation({ id }: { id: string }) {
         <Text style={{ alignSelf: 'center', color: colors.ink[500], fontSize: typography.sizes[12] }}>{group.date.toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
         {group.messages.map((message) => {
           const sender = message.mine ? t('messages.you') : message.senderName;
-          const summary = designSummary(message.attachedDesign?.summary);
           return <View key={message.id} style={{ maxWidth: '88%', alignSelf: message.mine ? 'flex-end' : 'flex-start', gap: spacing[1] }}>
             <View accessible accessibilityLabel={`${sender}, ${time(message.sentAt)}: ${message.body}`} style={{ backgroundColor: message.mine ? colors.emerald[100] : colors.white, padding: spacing[3], borderRadius: radii.card, gap: spacing[2] }}>
               <Text style={{ color: colors.ink[700], fontSize: typography.sizes[12] }}>{sender} · {time(message.sentAt)}</Text><Text style={{ color: colors.ink[950] }}>{message.body}</Text>
             </View>
-            {!!message.attachedDesign && <Card style={{ gap: spacing[1] }}><Text style={{ fontWeight: typography.weights.semibold }}>{t('messages.design', { name: message.attachedDesign.name })}</Text>
-              {summary ? <Text>{t('messages.designSummary', { total: formatPrice(summary.total, summary.currency, i18n.language), count: summary.vendorCount })}</Text> : <Text>{t('messages.designUnavailable')}</Text>}</Card>}
+            {!!message.attachedDesign && <DesignSnapshotCard design={message.attachedDesign} recipientVendorId={vendor ? thread?.vendor.id : undefined} />}
+            {!!message.localDesign && <Text style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('messages.design', { name: message.localDesign.name })}</Text>}
             {message.delivery === 'sending' && <Text accessibilityLiveRegion="polite" style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('messages.sending')}</Text>}
-            {message.delivery === 'failed' && <Button size="sm" variant="ghost" disabled={closed} accessibilityLabel={t('messages.retryReply', { body: message.body })} onPress={() => reply.mutate({ body: message.body, localId: message.id })}>{t('messages.failed')}</Button>}
+            {message.delivery === 'failed' && <Button size="sm" variant="ghost" disabled={closed} accessibilityLabel={t('messages.retryReply', { body: message.body })} onPress={() => reply.mutate({ body: message.body, localId: message.id, ...(message.designId ? { designId: message.designId, design: message.localDesign } : {}) })}>{t('messages.failed')}</Button>}
           </View>;
         })}
       </View>)}
     </ScrollView>}
     {read.isError && <Button variant="ghost" onPress={() => markRead(id)}>{t('messages.retryRead')}</Button>}
     {!!thread && <View style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing[2], paddingBottom: keyboardOpen ? spacing[3] : Math.max(insets.bottom, spacing[3]), borderTopWidth: 1, borderColor: colors.ink[200], gap: spacing[2] }}>
+      {!closed && me.data?.role === 'END_USER' && <><Button testID="attach-design" variant="ghost" onPress={() => setChoosingDesign(true)}>{t('messages.attachDesign')}</Button>{attachment && <View testID="attached-design-chip" style={{ padding: spacing[2], borderRadius: radii.pill, backgroundColor: colors.emerald[100], flexDirection: 'row', alignItems: 'center', gap: spacing[1] }}><Text style={{ flex: 1 }}>{attachment.name}</Text><Button variant="ghost" accessibilityLabel={t('messages.removeDesign', { name: attachment.name })} onPress={() => setAttachment(null)}>{t('messages.removeAttachment')}</Button></View>}</>}
       {closed ? <Text accessibilityRole="alert">{t('messages.closed')}</Text> : <Composer body={body} onChange={setBody} sending={reply.isPending} onSend={() => {
         const text = body.trim();
         if (!text || reply.isPending) return;
         nearBottom.current = true;
         setBody('');
-        reply.mutate({ body: text });
+        reply.mutate({ body: text, ...(attachment && me.data?.role === 'END_USER' ? { designId: attachment.id, design: attachment } : {}) });
+        setAttachment(null);
       }} />}
       <Text style={{ color: colors.ink[500], fontSize: typography.sizes[11] }}>{t('messages.deliveryNote')}</Text>
     </View>}
+    {choosingDesign && me.data?.role === 'END_USER' && <DesignAttachment onSelect={setAttachment} onClose={() => setChoosingDesign(false)} />}
   </KeyboardAvoidingView></Screen>;
 }

@@ -1,0 +1,77 @@
+import { fireEvent, render } from '@testing-library/react-native';
+import { ApiError, type Me, type ThreadDetail } from '@keyif/api-client';
+import { DesignSnapshotCard } from '../messaging/DesignSnapshotCard';
+import { inboxAccess, parseSnapshot, sendDesignInquiries, toggleVendor } from '../messaging/designs';
+import { designSummary } from '../messaging/model';
+import i18n from '../i18n';
+
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('../api/client', () => ({ client: {} }));
+beforeEach(async () => { await i18n.changeLanguage('en'); });
+it('sends sequentially, reports partial failures and retries only failed vendors', async () => {
+  const open = jest.fn().mockResolvedValueOnce({ thread: { id: 'one' } }).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ thread: { id: 'two' } });
+  const progress = jest.fn();
+  const results = await sendDesignInquiries(['a', 'b'], 'Question', 'design', [], open, progress);
+  expect(results).toEqual([{ vendorId: 'a', threadId: 'one' }, { vendorId: 'b', failed: true }]);
+  expect(progress.mock.calls[0]?.[0]).toEqual([{ vendorId: 'a', threadId: 'one' }]);
+  expect(open.mock.calls).toEqual([[{ vendorId: 'a', body: 'Question', designId: 'design' }], [{ vendorId: 'b', body: 'Question', designId: 'design' }]]);
+  const retried = await sendDesignInquiries(['a', 'b'], 'Question', 'design', results, open, progress);
+  expect(open).toHaveBeenCalledTimes(3);
+  expect(retried).toEqual([{ vendorId: 'a', threadId: 'one' }, { vendorId: 'b', threadId: 'two' }]);
+});
+it('waits for each vendor before starting the next', async () => {
+  let resolve!: (detail: ThreadDetail) => void;
+  const open = jest.fn().mockImplementationOnce(() => new Promise<ThreadDetail>((done) => { resolve = done; })).mockResolvedValue({ thread: { id: 'two' } });
+  const sending = sendDesignInquiries(['a', 'b'], 'Question', 'design', [], open, jest.fn());
+  expect(open).toHaveBeenCalledTimes(1);
+  resolve({ thread: { id: 'one' } } as ThreadDetail);
+  await sending;
+  expect(open).toHaveBeenCalledTimes(2);
+});
+it('selects and deselects vendors without duplicates', () => {
+  expect(toggleVendor(['a', 'b'], 'a')).toEqual(['b']);
+  expect(toggleVendor(['b'], 'a')).toEqual(['b', 'a']);
+  expect(toggleVendor(['b', 'a'], 'a')).toEqual(['b']);
+});
+it.each(['PENDING', 'REJECTED', 'SUSPENDED'])('gates %s vendor inboxes', (status) => {
+  expect(inboxAccess({ role: 'VENDOR_USER', vendor: { status } } as Me)).toBe('waiting');
+});
+it('permits approved vendors and end users and waits for account data', () => {
+  expect(inboxAccess({ role: 'VENDOR_USER', vendor: { status: 'APPROVED' } } as Me)).toBe('vendor');
+  expect(inboxAccess({ role: 'END_USER', vendor: null })).toBe('user');
+  expect(inboxAccess(undefined)).toBe('loading');
+});
+it('highlights only the recipient store, expands snapshot products and preserves metadata', async () => {
+  const summary = { total: 200, currency: 'TRY', roomName: 'Living room', version: 3, capturedAt: '2026-10-01T12:00:00Z', vendors: [
+    { vendorId: 'a', companyName: 'Store A', itemCount: 1, subtotal: 100 }, { vendorId: 'b', companyName: 'Store B', itemCount: 1, subtotal: 100 },
+  ], lines: [{ productId: 'chair', name: 'Chair', variantName: 'Oak', unitPrice: 100, vendorId: 'a' }] };
+  const screen = await render(<DesignSnapshotCard design={{ id: 'd', name: 'Design', summary }} recipientVendorId="a" />);
+  expect(screen.getByText('Your store')).toBeTruthy();
+  expect(screen.getByText('Version 3')).toBeTruthy();
+  expect(screen.getByTestId('snapshot-vendor-a').props.style.backgroundColor).not.toBe(screen.getByTestId('snapshot-vendor-b').props.style.backgroundColor);
+  expect(screen.queryByText(/Chair · Oak/)).toBeNull();
+  await fireEvent.press(screen.getByText('Show products'));
+  expect(screen.getByText(/Chair · Oak/)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Hide products'));
+  expect(screen.queryByText(/Chair · Oak/)).toBeNull();
+});
+
+it.each(['', 'try', 'USDD', '$$$', 'US'])('rejects malformed currency %s before price formatting', async (currency) => {
+  const summary = { total: 100, currency, vendors: [] };
+  expect(parseSnapshot(summary)).toBeNull();
+  expect(designSummary(summary)).toBeNull();
+  const view = await render(<DesignSnapshotCard design={{ id: 'd', name: 'Bad currency', summary }} />);
+  expect(view.getByText('Design summary is unavailable.')).toBeTruthy();
+});
+it('retains snapshot lines without optional vendor ids', () => {
+  const line = { productId: 'chair', name: 'Chair', variantName: null, unitPrice: 100 };
+  expect(parseSnapshot({ total: 100, currency: 'TRY', vendors: [], lines: [line] })?.lines).toEqual([line]);
+});
+
+it.each([400, 403, 404])('does not retry permanent send errors for HTTP %i', async (status) => {
+  const open = jest.fn().mockRejectedValue(new ApiError(status, 'NOT_FOUND', 'Unavailable'));
+  const results = await sendDesignInquiries(['a'], 'Question', 'design', [], open, jest.fn());
+  expect(results).toEqual([{ vendorId: 'a', failed: true, permanent: true }]);
+  await sendDesignInquiries(['a'], 'Question', 'design', results, open, jest.fn());
+  expect(open).toHaveBeenCalledTimes(1);
+});

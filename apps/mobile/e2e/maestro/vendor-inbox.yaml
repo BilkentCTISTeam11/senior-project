@@ -1,0 +1,57 @@
+# Seeded approved store. Run with -e REPLY_BODY="Unique vendor reply".
+appId: com.keyif.app
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn: "Enter URL manually"
+      - tapOn: "http://"
+      - inputText: "http://localhost:8081"
+      - tapOn: "Connect"
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - tapOn: "Close"
+- openLink: "keyif://auth/login?returnTo=%2Fmessages"
+- extendedWaitUntil:
+    visible:
+      id: "login-email"
+    timeout: 60000
+- tapOn:
+    id: "login-email"
+- inputText: "mera-form@vendor.keyif.local"
+- tapOn:
+    id: "login-password"
+- inputText: "vendor12345"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "inquiry-.*"
+    timeout: 20000
+- tapOn:
+    id: "inquiry-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "message-body"
+    timeout: 15000
+- tapOn:
+    id: "message-body"
+- inputText: ${REPLY_BODY}
+- tapOn:
+    id: "message-send"
+- extendedWaitUntil:
+    visible: ".*${REPLY_BODY}.*"
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible: "Sending…|Gönderiliyor…"
+    timeout: 15000
