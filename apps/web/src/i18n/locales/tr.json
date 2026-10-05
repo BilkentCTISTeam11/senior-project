@@ -202,6 +202,7 @@
       "lifecycle": "Model yaşam döngüsü"
     },
     "list": {
+      "approvalRequired": "Yeni ürün ve CSV ile ürün ekleme, hesabınız onaylandıktan sonra açılır.",
       "title": "Ürünler",
       "new": "Yeni ürün",
       "quota": "{{used}} / {{limit}} aktif ürün",
@@ -937,7 +938,6 @@
       "inbox": "Gelen Kutusu"
     },
     "module": {
-      "label": "Satıcı modülleri",
       "inquiries": "Talepler",
       "stock": "Stok",
       "reviews": "Yorumlar",
@@ -948,7 +948,7 @@
     },
     "banner": {
       "APPROVED": "Hesabınız onaylandı — ürünlerinizi yayınlayabilirsiniz.",
-      "PENDING": "Başvurunuz inceleniyor — bu sırada taslak ürün oluşturabilirsiniz.",
+      "PENDING": "Başvurunuz inceleniyor — hesabınız onaylandıktan sonra ürün ekleyebilirsiniz.",
       "REJECTED": "Başvurunuz reddedildi — portal salt okunur.",
       "SUSPENDED": "Hesabınız askıya alındı — ilanlar gizlendi, portal salt okunur.",
       "appeal": "İtirazı incele"

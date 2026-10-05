@@ -214,7 +214,15 @@ export const router = createBrowserRouter([
     children: [
       { index: true, Component: VendorHomePage },
       { path: 'products', Component: VendorProductsPage },
-      { path: 'products/new', Component: VendorProductEditPage },
+      {
+        // A new listing (one by one or from CSV) waits for the approval; existing drafts stay editable.
+        path: 'products/new',
+        element: (
+          <VendorRoute statuses={['APPROVED']}>
+            <VendorProductEditPage />
+          </VendorRoute>
+        ),
+      },
       { path: 'products/:id', Component: VendorProductEditPage },
       {
         path: 'products/:id/model',
@@ -233,7 +241,14 @@ export const router = createBrowserRouter([
         ),
       },
       { path: 'stock', Component: VendorStockPage },
-      { path: 'stock/import', Component: VendorImportPage },
+      {
+        path: 'stock/import',
+        element: (
+          <VendorRoute statuses={['APPROVED']}>
+            <VendorImportPage />
+          </VendorRoute>
+        ),
+      },
       {
         path: 'inbox',
         element: (

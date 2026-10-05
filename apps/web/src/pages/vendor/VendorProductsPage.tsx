@@ -112,21 +112,34 @@ export function VendorProductsPage() {
         </div>
         {canWrite && (
           <>
-            <Button variant="secondary" size="sm" onClick={() => navigate('/vendor/stock/import')}>
+            {/* New listings (one by one or from CSV) wait for the approval; drafts already there stay editable. */}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!canPublish}
+              title={canPublish ? undefined : t('vendorProducts.list.approvalRequired')}
+              onClick={() => navigate('/vendor/stock/import')}
+            >
               <Upload className="size-4" aria-hidden />
               <span className="hidden sm:inline">{t('vendorProducts.list.bulk')}</span>
             </Button>
-            <Link
-              to="/vendor/products/new"
+            <Button
+              size="sm"
+              disabled={!canPublish}
               aria-label={t('vendorProducts.list.new')}
-              className="inline-flex h-9 items-center gap-1 rounded-xl bg-emerald-500 px-3 text-sm font-semibold text-white hover:bg-emerald-600"
+              title={canPublish ? undefined : t('vendorProducts.list.approvalRequired')}
+              onClick={() => navigate('/vendor/products/new')}
             >
               <Plus className="size-4" aria-hidden />
               <span className="hidden sm:inline">{t('vendorProducts.list.new')}</span>
-            </Link>
+            </Button>
           </>
         )}
       </div>
+
+      {canWrite && !canPublish && (
+        <NoticeBanner tone="warning">{t('vendorProducts.list.approvalRequired')}</NoticeBanner>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         {STATUSES.map((value) => (
@@ -191,7 +204,7 @@ export function VendorProductsPage() {
               : t('vendorProducts.list.emptyHint')}
           </p>
           {catalogueEmpty && canWrite && (
-            <Button onClick={() => navigate('/vendor/products/new')}>
+            <Button disabled={!canPublish} onClick={() => navigate('/vendor/products/new')}>
               {t('vendorProducts.list.createFirst')}
             </Button>
           )}

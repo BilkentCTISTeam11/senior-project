@@ -129,6 +129,8 @@ export class VendorProductsController {
     };
   }
 
+  // New listings wait for the approval (PENDING applicants keep editing the drafts they already have).
+  @VendorScoped({ access: 'approved' })
   @Post()
   @ApiOperation({ summary: 'Create a listing (stays DRAFT until activated; FR-VND-01)' })
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {

@@ -82,16 +82,18 @@ describe('vendor account status and membership role', () => {
     expect(members).toHaveLength(1);
   });
 
-  it('a PENDING applicant can prepare a draft product but cannot publish it', async () => {
+  it('a PENDING applicant cannot add products, one by one or from CSV, until it is approved', async () => {
     const v = vendors[0]!;
-    const created = await t.http().post('/api/v1/vendor/products').set(bearer(v.token)).send(product()).expect(201);
+    const created = await t.http().post('/api/v1/vendor/products').set(bearer(v.token)).send(product()).expect(403);
+    expect(created.body.code).toBe('VENDOR_NOT_APPROVED');
+    const csv = await t.http().post('/api/v1/vendor/imports').set(bearer(v.token)).attach('file', Buffer.from('name\nKoltuk\n'), 'urunler.csv').expect(403);
+    expect(csv.body.code).toBe('VENDOR_NOT_APPROVED');
     await t.http().get('/api/v1/vendor/products').set(bearer(v.token)).expect(200);
-    const res = await t
-      .http()
-      .post(`/api/v1/vendor/products/${created.body.id}/activate`)
-      .set(bearer(v.token))
-      .expect(403);
-    expect(res.body.code ?? res.body.message?.code).toBe('VENDOR_NOT_APPROVED');
+    await t.http().get('/api/v1/vendor/imports').set(bearer(v.token)).expect(200);
+
+    // Once approved, the same account (same token) adds and publishes products.
+    await t.http().post(`/api/v1/admin/vendors/${v.id}/approve`).set(bearer(admin)).send({}).expect(201);
+    await t.http().post('/api/v1/vendor/products').set(bearer(v.token)).send(product()).expect(201);
   });
 
   it('a REJECTED vendor is read-only; the decision is visible immediately with the old token', async () => {
@@ -102,7 +104,9 @@ describe('vendor account status and membership role', () => {
     expect(me.body.status).toBe('REJECTED');
     expect(me.body.decisionReason).toBe('Eksik belge');
     await t.http().get('/api/v1/vendor/products').set(bearer(v.token)).expect(200);
-    const write = await t.http().post('/api/v1/vendor/products').set(bearer(v.token)).send(product()).expect(403);
+    const create = await t.http().post('/api/v1/vendor/products').set(bearer(v.token)).send(product()).expect(403);
+    expect(create.body.code).toBe('VENDOR_NOT_APPROVED');
+    const write = await t.http().post('/api/v1/vendor/locations').set(bearer(v.token)).send({ name: 'Yeni', address: 'Adres 1', city: 'İstanbul' }).expect(403);
     expect(write.body.code ?? write.body.message?.code).toBe('VENDOR_READ_ONLY');
   });
 

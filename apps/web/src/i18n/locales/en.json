@@ -202,6 +202,7 @@
       "lifecycle": "Model lifecycle"
     },
     "list": {
+      "approvalRequired": "Adding products, one by one or from CSV, opens once your account is approved.",
       "title": "Products",
       "new": "New product",
       "quota": "{{used}} / {{limit}} active products",
@@ -937,7 +938,6 @@
       "inbox": "Inbox"
     },
     "module": {
-      "label": "Vendor modules",
       "inquiries": "Inquiries",
       "stock": "Stock",
       "reviews": "Reviews",
@@ -948,7 +948,7 @@
     },
     "banner": {
       "APPROVED": "Your account is approved — you can publish your products.",
-      "PENDING": "Your application is under review — you can prepare draft products meanwhile.",
+      "PENDING": "Your application is under review — you can add products once your account is approved.",
       "REJECTED": "Your application was rejected — the portal is read-only.",
       "SUSPENDED": "Your account is suspended — listings are hidden and the portal is read-only.",
       "appeal": "Review the appeal"
