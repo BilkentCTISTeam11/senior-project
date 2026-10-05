@@ -1,0 +1,23 @@
+import { fireEvent, render, within } from '@testing-library/react-native';
+import { Linking } from 'react-native';
+import { PrivacyConsent } from '../account/PrivacyConsent';
+import '../i18n';
+
+describe('PrivacyConsent', () => {
+  it('keeps the privacy-notice link reachable as its own control, outside the checkbox', async () => {
+    const onChange = jest.fn();
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const screen = await render(<PrivacyConsent checked={false} onChange={onChange} />);
+
+    const checkbox = screen.getByRole('checkbox');
+    // The link must not live inside the single accessible checkbox row, or screen readers cannot reach it.
+    expect(within(checkbox).queryByRole('link')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('link'));
+    expect(openURL).toHaveBeenCalledWith(expect.stringMatching(/\/privacy$/));
+    expect(onChange).not.toHaveBeenCalled();
+
+    await fireEvent.press(checkbox);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+});

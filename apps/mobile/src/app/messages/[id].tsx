@@ -88,7 +88,8 @@ function Conversation({ id }: { id: string }) {
       {groupByDay(query.messages).map((group) => <View key={group.day} style={{ gap: spacing[3] }}>
         <Text accessibilityRole="header" style={{ alignSelf: 'center', color: colors.ink[700], fontSize: typography.sizes[12] }}>{group.date.toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
         {group.messages.map((message) => {
-          const sender = message.mine ? t('messages.you') : message.senderName;
+          // Customers talk to the store: show its name, not the staff member's (vendors still see the customer's name).
+          const sender = message.mine ? t('messages.you') : (!vendor && thread ? thread.vendor.companyName : message.senderName);
           return <View key={message.id} style={{ maxWidth: '88%', alignSelf: message.mine ? 'flex-end' : 'flex-start', gap: spacing[1] }}>
             <View accessible accessibilityLabel={`${sender}, ${time(message.sentAt)}: ${message.body}${message.delivery === 'sending' ? `, ${t('messages.sending')}` : message.mine && message.readAt ? `, ${t('messages.readReceipt')}` : ''}`} style={{ backgroundColor: message.mine ? colors.emerald[100] : colors.white, padding: spacing[3], borderRadius: radii.card, gap: spacing[2] }}>
               <Text style={{ color: colors.ink[700], fontSize: typography.sizes[12] }}>{sender} · {time(message.sentAt)}</Text><Text style={{ color: colors.ink[950] }}>{message.body}</Text>
