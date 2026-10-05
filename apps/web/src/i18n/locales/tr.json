@@ -1,4 +1,12 @@
 {
+  "placement": {
+    "choose": "{{name}} için bir oda seç",
+    "product": "bu ürün",
+    "here": "Buraya yerleştir",
+    "viewPlans": "Planları gör",
+    "savedRoom": "Kayıtlı bir odaya yerleştir",
+    "createRoom": "Oda oluştur"
+  },
   "app": {
     "name": "Keyif",
     "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
@@ -2038,5 +2046,10 @@
     "noPlaced": "Bu dönemde yerleştirilen ürün yok.",
     "placementsCount": "{{value}} yerleştirme",
     "inquiriesCount": "{{value}} talep"
+  },
+  "productPreview": {
+    "loading": "3D model yükleniyor…",
+    "error": "3D önizleme yüklenemedi.",
+    "dimensions": "Genişlik × derinlik × yükseklik, santimetre"
   }
 }

@@ -14,10 +14,10 @@ export type NavTarget =
   | { kind: 'route'; href: string; action: PlannedAction; param?: string };
 
 /**
- * TEMPORARY (M0-05): none of these app screens exist yet. Until an action is listed here the editor closes
- * and a toast names the planned action; add each action as its screen lands (M1–M3), then drop this set.
+ * Until an action is listed here the editor closes and a toast names the planned action.
+ * Plans is enabled for placement-quota notices (M4-01).
  */
-export const BUILT_ACTIONS: ReadonlySet<PlannedAction> = new Set<PlannedAction>();
+export const BUILT_ACTIONS: ReadonlySet<PlannedAction> = new Set<PlannedAction>(['plans']);
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/;
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -37,10 +37,13 @@ function queryParam(query: string, name: string): string | undefined {
 }
 
 /** Maps a web path the editor tried to navigate to onto an app route. Unknown paths close the editor. */
-export function mapWebPathToRoute(path: string): NavTarget {
+export function mapWebPathToRoute(path: string, state?: unknown): NavTarget {
   const [rawPath = '', query = ''] = path.split('#')[0]!.split('?');
   const pathname = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
-  if (pathname === '/plans') return { kind: 'route', href: '/plans', action: 'plans' };
+  if (pathname === '/plans') {
+    const quota = queryParam(query, 'reason') === 'quota' || (state !== null && typeof state === 'object' && 'reason' in state && state.reason === 'quota');
+    return { kind: 'route', href: quota ? '/plans?reason=quota' : '/plans', action: 'plans' };
+  }
   const product = /^\/p\/([^/]+)$/.exec(pathname)?.[1];
   if (product && SLUG.test(product)) {
     return { kind: 'route', href: `/product/${product}`, action: 'product', param: product };
@@ -60,7 +63,7 @@ export function mapWebPathToRoute(path: string): NavTarget {
 }
 
 export function isValidDesignId(value: unknown): value is string {
-  return typeof value === 'string' && ID.test(value);
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
 /** `scheme://host[:port]` of an absolute http(s) URL, lower-cased; null otherwise. */
@@ -108,10 +111,10 @@ export function createWebViewTrust(allowedOrigin: string) {
 export function editorUrl(
   webUrl: string,
   designId: string,
-  options: { perf: boolean; appWeb?: boolean },
+  options: { perf: boolean; appWeb?: boolean; place?: string },
 ): string {
   const base = webUrl.replace(/\/+$/, '');
-  const query = `perf=${options.perf ? 1 : 0}${options.appWeb ? '&host=app-web' : ''}`;
+  const query = `perf=${options.perf ? 1 : 0}${options.appWeb ? '&host=app-web' : ''}${isValidDesignId(options.place) ? `&place=${options.place}` : ''}`;
   return `${base}/editor/${encodeURIComponent(designId)}?${query}`;
 }
 

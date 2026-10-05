@@ -1,7 +1,8 @@
 import { DoorOpen, LayoutTemplate, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
+import { placementSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -20,6 +21,7 @@ import {
 export function RoomTemplatesPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const [search] = useSearchParams();
   const templates = useTemplates();
   const createRoom = useCreateFromTemplate();
   const createDesign = useCreateDesign();
@@ -42,7 +44,7 @@ export function RoomTemplatesPage() {
         name: name.trim(),
       });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
-      navigate(`/editor/${design.id}`);
+      navigate(`/editor/${design.id}${placementSearch(search.get('place'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });

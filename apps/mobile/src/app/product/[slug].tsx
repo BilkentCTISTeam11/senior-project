@@ -12,6 +12,7 @@ import { dimensions, productShareUrl, rating, variantPrice } from '../../catalog
 import { useFavoriteIds, useToggleFavorite } from '../../catalog/favorites';
 import { useProduct } from '../../catalog/queries';
 import { cardFromDetail, recordRecentlyViewed } from '../../catalog/searchState';
+import { hasProduct3d } from '../../product/viewer';
 import { colors, radii, spacing, typography } from '../../theme';
 import { AppBar, Button, Chip, IconButton, Screen } from '../../ui';
 
@@ -49,6 +50,7 @@ export default function ProductScreen() {
       : <>
         <ScrollView testID="product-detail" contentContainerStyle={{ paddingBottom: spacing[8] }}>
           <View onLayout={(event) => setPhotoWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.ink[100] }}>
+            {hasProduct3d(p) && <Pressable testID="product-3d-badge" accessibilityRole="button" accessibilityLabel={t('productPreview.open')} onPress={() => router.push({ pathname: '/product/[slug]/media', params: { slug: p.slug, mode: '3d', variant: selectedVariant ?? '' } })} style={{ position: 'absolute', zIndex: 2, top: spacing[3], right: spacing[3], minHeight: 44, minWidth: 44, paddingHorizontal: spacing[3], alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white, borderRadius: radii.pill }}><Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{t('productPreview.mode')}</Text></Pressable>}
             {p.images.length && photoWidth ? <ScrollView horizontal pagingEnabled style={{ width: photoWidth, height: photoWidth * 3 / 4 }} contentContainerStyle={{ height: photoWidth * 3 / 4 }} showsHorizontalScrollIndicator={false} onMomentumScrollEnd={onPage} onScroll={onPage} scrollEventThrottle={32}>{p.images.map((item, index) => <Pressable key={item.id} testID={`product-photo-${index}`} accessibilityRole="button" accessibilityLabel={t('mobile.productPhoto', { index: index + 1, count: p.images.length, name: p.name })} onPress={() => router.push({ pathname: '/product/[slug]/media', params: { slug: p.slug, index: String(index), variant: selectedVariant ?? '' } })} style={{ width: photoWidth, height: photoWidth * 3 / 4 }}><Image source={{ uri: item.url }} contentFit="cover" style={{ width: photoWidth, height: photoWidth * 3 / 4 }} /></Pressable>)}</ScrollView> : <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}><Text>{t('catalog.noPhoto')}</Text></View>}
             {p.images.length > 1 && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[3], alignSelf: 'center', flexDirection: 'row', gap: spacing[2] }}>{p.images.map((image, index) => <View key={image.id} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: index === photoIndex ? colors.emerald[500] : colors.white }} />)}</View>}
           </View>
@@ -62,7 +64,10 @@ export default function ProductScreen() {
             <Text style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('app.notASeller')}</Text>
           </View>
         </ScrollView>
-        {!!p.externalUrl && <View style={{ padding: spacing.gutter, borderTopWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}><Button testID="visit-vendor-store" block onPress={() => { void WebBrowser.openBrowserAsync(p.externalUrl!); }}>{t('mobile.visitVendorStore')}</Button></View>}
+        {(p.asset?.glbUrl || p.externalUrl) && <View style={{ padding: spacing.gutter, gap: spacing[2], borderTopWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}>
+          {!!p.asset?.glbUrl && <Button testID="place-in-saved-room" block onPress={() => { if (requireAuth('rooms', `/product/${p.slug}`)) router.push({ pathname: '/product/[slug]/place', params: { slug: p.slug } }); }}>{t('placement.savedRoom')}</Button>}
+          {!!p.externalUrl && <Button testID="visit-vendor-store" variant={p.asset?.glbUrl ? 'secondary' : 'primary'} block onPress={() => { void WebBrowser.openBrowserAsync(p.externalUrl!); }}>{t('mobile.visitVendorStore')}</Button>}
+        </View>}
       </>}
   </Screen>;
 }

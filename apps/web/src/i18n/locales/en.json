@@ -1,4 +1,12 @@
 {
+  "placement": {
+    "choose": "Choose where to place {{name}}",
+    "product": "this product",
+    "here": "Place here",
+    "viewPlans": "View plans",
+    "savedRoom": "Place in a saved room",
+    "createRoom": "Create a room"
+  },
   "app": {
     "name": "Keyif",
     "tagline": "See local vendors' products in your own room.",
@@ -2038,5 +2046,10 @@
     "noPlaced": "No products were placed in this period.",
     "placementsCount": "{{value}} placements",
     "inquiriesCount": "{{value}} inquiries"
+  },
+  "productPreview": {
+    "loading": "Loading 3D model…",
+    "error": "The 3D preview could not be loaded.",
+    "dimensions": "Width × depth × height in centimetres"
   }
 }

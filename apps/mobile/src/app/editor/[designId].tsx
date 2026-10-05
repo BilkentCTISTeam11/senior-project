@@ -26,16 +26,17 @@ function closeEditor() {
 }
 
 export default function EditorScreen() {
-  const { designId } = useLocalSearchParams<{ designId: string }>();
+  const { designId, place: rawPlace } = useLocalSearchParams<{ designId: string; place?: string }>();
+  const place = isValidDesignId(rawPlace) ? rawPlace : undefined;
   const status = useSession((state) => state.status);
   if (status === 'guest') {
-    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}` } }} />;
+    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}${place ? `?place=${place}` : ''}` } }} />;
   }
   if (!isValidDesignId(designId)) return <Redirect href="/rooms" />;
-  return <EditorWebView designId={designId} booting={status === 'booting'} />;
+  return <EditorWebView place={place} designId={designId} booting={status === 'booting'} />;
 }
 
-function EditorWebView({ designId, booting }: { designId: string; booting: boolean }) {
+function EditorWebView({ designId, booting, place }: { designId: string; booting: boolean; place?: string }) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView>(null);
@@ -106,7 +107,7 @@ function EditorWebView({ designId, booting }: { designId: string; booting: boole
     {token && !error && <WebView
       key={mount}
       ref={webRef}
-      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__ }) }}
+      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place }) }}
       injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr' })}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly
       onMessage={onMessage}

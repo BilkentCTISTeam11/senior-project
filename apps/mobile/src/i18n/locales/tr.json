@@ -1,4 +1,12 @@
 {
+  "placement": {
+    "choose": "{{name}} için bir oda seç",
+    "product": "bu ürün",
+    "here": "Buraya yerleştir",
+    "viewPlans": "Planları gör",
+    "savedRoom": "Kayıtlı bir odaya yerleştir",
+    "createRoom": "Oda oluştur"
+  },
   "app": {
     "name": "Keyif",
     "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
@@ -629,5 +637,14 @@
       "OUTWARD_LEFT": "Dışa, sol menteşe",
       "OUTWARD_RIGHT": "Dışa, sağ menteşe"
     }
+  },
+  "productPreview": {
+    "loading": "3D model yükleniyor…",
+    "error": "3D önizleme yüklenemedi.",
+    "dimensions": "Genişlik × derinlik × yükseklik, santimetre",
+    "photos": "Fotoğraflar",
+    "mode": "3D",
+    "open": "3D görüntüle",
+    "frameTitle": "3D ürün önizlemesi"
   }
 }
