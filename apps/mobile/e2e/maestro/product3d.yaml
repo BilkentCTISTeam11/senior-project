@@ -1,0 +1,37 @@
+appId: com.keyif.app
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: 'product-card-ince-ahsap-sandalye'
+    timeout: 60000
+- tapOn:
+    id: 'product-card-ince-ahsap-sandalye'
+- extendedWaitUntil:
+    visible:
+      id: 'product-3d-badge'
+    timeout: 15000
+- tapOn:
+    id: 'product-3d-badge'
+- assertVisible:
+    id: 'media-mode-3d'
+- extendedWaitUntil:
+    notVisible:
+      id: 'product-3d-loading'
+    timeout: 45000
+- assertNotVisible:
+    id: 'product-3d-error'
+- assertVisible:
+    id: 'product-3d-webview'
+- swipe:
+    start: 65%, 50%
+    end: 35%, 55%
+- tapOn:
+    id: 'media-mode-photos'
+- assertVisible:
+    id: 'media-photos'
+- tapOn:
+    id: 'close-media'
+- assertVisible:
+    id: 'product-detail'

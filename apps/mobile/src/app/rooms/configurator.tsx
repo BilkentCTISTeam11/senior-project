@@ -1,13 +1,14 @@
 import { ApiError, type Room } from '@keyif/api-client';
 import { ensureCounterClockwise, signedArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
 import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
-import { Redirect, router, useNavigation } from 'expo-router';
+import { Redirect, router, useNavigation, useLocalSearchParams } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMe } from '../../api/client';
+import { placementSearch } from '../../rooms/placement';
 import { useSession } from '../../auth/session';
 import { getCapabilityClass } from '../../capabilities';
 import { addCorner, applyWallLength, defaultOpening, formatLength, invalidEdges, MAX_OPENINGS, parseLength, rectangle, roomDocument, serverInvalidEdges, shortWalls, validateOpenings } from '../../rooms/configurator';
@@ -19,6 +20,7 @@ import { AppBar, Button, Card, Chip, Field, Screen } from '../../ui';
 
 type Mode = 'quick' | 'freeform';
 export default function RoomConfigurator() {
+  const { place } = useLocalSearchParams<{ place?: string }>();
   const { t, i18n } = useTranslation();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -107,7 +109,7 @@ export default function RoomConfigurator() {
       // A design failure can be retried without creating a second room or consuming quota twice.
       setCreatedRoom(room);
       const design = await createDesign(room.id, room.name);
-      setDestination(`/editor/${design.id}`);
+      setDestination(`/editor/${design.id}${placementSearch(place)}`);
     } catch (value) {
       if (value instanceof ApiError && value.code === 'QUOTA_EXCEEDED') { setDestination('/plans?reason=quota'); return; }
       if (value instanceof ApiError && value.code === 'POLYGON_INVALID') {
@@ -125,7 +127,7 @@ export default function RoomConfigurator() {
     if (!createdRoom && warnings.length) setConfirm({ message: t('configurator.shortWalls', { walls: warnings.map((i) => i + 1).join(', ') }), action: () => { void save(); } });
     else void save();
   }
-  if (status !== 'authenticated') return <Redirect href="/rooms" />;
+  if (status !== 'authenticated') return <Redirect href={{ pathname: '/auth/gate', params: { feature: 'rooms', returnTo: `/rooms/configurator${placementSearch(place)}` } }} />;
   return <Screen padded={false}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
     <AppBar title={t('rooms.buildRoom')} back safeArea={false} />
     <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>

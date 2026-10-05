@@ -1,4 +1,12 @@
 {
+  "placement": {
+    "choose": "Choose where to place {{name}}",
+    "product": "this product",
+    "here": "Place here",
+    "viewPlans": "View plans",
+    "savedRoom": "Place in a saved room",
+    "createRoom": "Create a room"
+  },
   "app": {
     "name": "Keyif",
     "tagline": "See local vendors' products in your own room.",
@@ -872,5 +880,10 @@
     "verify": "Your e-mail address is not verified yet",
     "plan": "Your plan: {{name}}",
     "now": "now"
+  },
+  "productPreview": {
+    "loading": "Loading 3D model…",
+    "error": "The 3D preview could not be loaded.",
+    "dimensions": "Width × depth × height in centimetres"
   }
 }

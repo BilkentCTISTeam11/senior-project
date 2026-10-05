@@ -51,6 +51,10 @@ import { VendorProductsPage } from './pages/vendor/VendorProductsPage';
  */
 export const router = createBrowserRouter([
   {
+    path: '/embed/product/:slug',
+    lazy: async () => ({ Component: (await import('./pages/ProductPreviewPage')).ProductPreviewPage }),
+  },
+  {
     path: '/',
     Component: AppLayout,
     children: [

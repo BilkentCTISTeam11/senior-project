@@ -1,6 +1,7 @@
 import { LayoutTemplate, PencilRuler } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { placementSearch } from '../editor/usePlaceProduct';
 import { useMe } from '../auth/auth.api';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
@@ -9,6 +10,7 @@ import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboard
 export function RoomNewPage() {
   const { t } = useTranslation();
   const location = useLocation();
+  const place = placementSearch(new URLSearchParams(location.search).get('place'));
   const navigate = useNavigate();
   const me = useMe();
   const forced = (location.state as { showOnboarding?: boolean } | null)?.showOnboarding === true;
@@ -16,7 +18,7 @@ export function RoomNewPage() {
   const showOnboarding = forced || (me.data?.onboardingSeen === false && !dismissed);
 
   if (showOnboarding) {
-    return <RoomsOnboarding onComplete={() => navigate('/rooms/new', { replace: true })} />;
+    return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${place}`, { replace: true })} />;
   }
 
   return (
@@ -25,13 +27,13 @@ export function RoomNewPage() {
       <p className="-mt-2 text-sm text-ink-500">{t('rooms.new.body')}</p>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <RouteCard
-          to="/rooms/new/configurator"
+          to={`/rooms/new/configurator${place}`}
           icon={<PencilRuler className="size-5" aria-hidden />}
           title={t('rooms.routes.configurator.title')}
           body={t('rooms.routes.configurator.body')}
         />
         <RouteCard
-          to="/rooms/new/templates"
+          to={`/rooms/new/templates${place}`}
           icon={<LayoutTemplate className="size-5" aria-hidden />}
           title={t('rooms.routes.templates.title')}
           body={t('rooms.routes.templates.body')}

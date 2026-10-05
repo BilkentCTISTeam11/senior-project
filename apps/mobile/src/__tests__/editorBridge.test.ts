@@ -39,8 +39,10 @@ describe('mapWebPathToRoute', () => {
     });
   });
 
-  it('has no built destinations yet (temporary: close + toast)', () => {
-    expect(BUILT_ACTIONS.size).toBe(0);
+  it('opens the implemented plans screen and preserves quota reasons', () => {
+    expect(BUILT_ACTIONS.has('plans')).toBe(true);
+    expect(mapWebPathToRoute('/plans', { reason: 'quota' })).toEqual({ kind: 'route', href: '/plans?reason=quota', action: 'plans' });
+    expect(mapWebPathToRoute('/plans?reason=quota')).toEqual({ kind: 'route', href: '/plans?reason=quota', action: 'plans' });
   });
 });
 
@@ -113,4 +115,13 @@ describe('helpers', () => {
     trust.loaded('blob:https://editor.example/id');
     expect(trust.canSend()).toBe(false);
   });
+});
+
+it('forwards only UUID placement parameters into the embedded editor', () => {
+  const place = '0192f0a1-7c3e-7000-8000-000000000000';
+  expect(editorUrl('http://h:5173', 'abc', { perf: false, place })).toBe(`http://h:5173/editor/abc?perf=0&place=${place}`);
+  for (const invalid of ['abc', '../x', 'a&place=b', '', undefined]) {
+    expect(editorUrl('http://h:5173', 'abc', { perf: false, place: invalid })).toBe('http://h:5173/editor/abc?perf=0');
+  }
+  expect(isValidDesignId('abc')).toBe(false);
 });

@@ -1,7 +1,7 @@
 import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import { type MouseEvent, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
   ensureCounterClockwise,
   polygonArea,
@@ -16,6 +16,7 @@ import {
   type SwingDirection,
   type Vec2,
 } from '@keyif/scene-schema';
+import { placementSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -63,6 +64,7 @@ function openingInput(opening: RoomOpening): OpeningInput {
 export function RoomConfiguratorPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const [search] = useSearchParams();
   const createRect = useCreateRectRoom();
   const createPolygon = useCreatePolygonRoom();
   const createDesign = useCreateDesign();
@@ -284,7 +286,7 @@ export function RoomConfiguratorPage() {
               openings: freeformOpenings.map(openingInput),
             });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
-      navigate(`/editor/${design.id}`);
+      navigate(`/editor/${design.id}${placementSearch(search.get('place'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });
