@@ -29,7 +29,7 @@ function BottomNav({ items }: { items: PortalNavItem[] }) {
       aria-label={t('vendorPortal.nav.label')}
       className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
     >
-      <ul className="mx-auto flex w-full max-w-[1920px] gap-1 overflow-x-auto px-2 py-2 md:justify-center md:px-8 [scrollbar-width:none]">
+      <ul className="mx-auto flex w-full max-w-[1920px] justify-center-safe gap-1 overflow-x-auto px-2 py-2 md:px-8 [scrollbar-width:none]">
         {items.map(({ to, key, end, Icon }) => (
           <li key={to} className="shrink-0">
             <NavLink

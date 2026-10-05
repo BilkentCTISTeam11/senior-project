@@ -325,6 +325,7 @@ function ProductRow({
   return (
     <DataRow
       data-testid="vendor-product-row"
+      stackTrailing
       thumbnail={
         product.thumbnailUrl ? (
           <img src={product.thumbnailUrl} alt="" className="size-full object-cover" />
@@ -339,7 +340,7 @@ function ProductRow({
       }
       meta={meta}
       trailing={
-        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 max-md:justify-start">
           <span className={cn('font-medium', statusTone[product.status])}>
             {t(`vendorProducts.status.${product.status}`)}
             {product.status !== 'DRAFT' && ` · ${t('vendorProducts.list.views', { views })}`}
