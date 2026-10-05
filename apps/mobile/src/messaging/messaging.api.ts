@@ -39,22 +39,6 @@ export function useInquiries(scope: 'user' | 'vendor' = 'user', allowed = true) 
   });
 }
 
-// Resolve outside the list query so slow attachments never delay rendering the inbox.
-export function useInquirySubject(id: string, enabled: boolean, lastMessageAt: string) {
-  const visible = useMessagingVisible();
-  return useQuery({
-    queryKey: ['inquiry-subject', id],
-    queryFn: async () => {
-      const detail = await unwrap<ThreadDetail>(client.GET('/api/v1/inquiries/{id}', { params: { path: { id } } }));
-      return { name: detail.messages.find((m) => m.attachedDesign)?.attachedDesign?.name ?? null, lastMessageAt };
-    },
-    enabled: enabled && visible, retry: false, gcTime: Infinity,
-    staleTime: (query) => query.state.data?.name ? Infinity : 0,
-    // A general thread may acquire its first design in a later reply.
-    refetchInterval: (query) => query.state.data?.name || isClientError(query.state.error) ? false : 8000,
-  });
-}
-
 export function useThread(id?: string) {
   const qc = useQueryClient();
   const signedIn = useSession((s) => s.status === 'authenticated');

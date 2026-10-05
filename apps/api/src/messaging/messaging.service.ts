@@ -1,15 +1,28 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { SceneDocumentSchema } from '@keyif/scene-schema';
-import { summarizeCost } from '@keyif/scene-engine';
+import { summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
 import { type AuthUser } from '../auth/auth.types';
 import { InquiryStatus, InteractionType, type Prisma, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
 
+export interface DesignSnapshot {
+  designName: string;
+  roomName: string;
+  version: number;
+  capturedAt: string;
+  currency: string;
+  total: number;
+  vendors: VendorSubtotal[];
+  lines: Omit<CostLine, 'itemId'>[];
+  otherVendorCount: number;
+}
+
 export interface ThreadSummary {
   id: string;
   status: InquiryStatus;
+  designName: string | null;
   product: { id: string; slug: string; name: string; thumbnailUrl: string | null } | null;
   vendor: { id: string; slug: string; companyName: string };
   user: { id: string; name: string };
@@ -79,18 +92,20 @@ export class MessagingService {
       orderBy: { lastMessageAt: 'desc' },
       include: this.summaryInclude(),
     });
-    return Promise.all(threads.map((t) => this.summarize(t, userId)));
+    const designNames = await this.listDesignNames(threads);
+    return Promise.all(threads.map((t) => this.summarize(t, userId, designNames.get(t.id) ?? null)));
   }
 
   // ───────────────────────── vendor ─────────────────────────
 
   async listForVendor(vendorId: string, userId: string): Promise<ThreadSummary[]> {
     const threads = await this.prisma.inquiryThread.findMany({
-      where: { vendorId },
+      where: { vendorId, vendor: { status: 'APPROVED' } },
       orderBy: { lastMessageAt: 'desc' },
       include: this.summaryInclude(),
     });
-    return Promise.all(threads.map((t) => this.summarize(t, userId)));
+    const designNames = await this.listDesignNames(threads);
+    return Promise.all(threads.map((t) => this.summarize(t, userId, designNames.get(t.id) ?? null)));
   }
 
   // ───────────────────────── shared ─────────────────────────
@@ -101,11 +116,13 @@ export class MessagingService {
     if (!thread || !this.canAccess(user, thread)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
     const messages = await this.prisma.message.findMany({
       where: { threadId },
-      orderBy: { sentAt: 'asc' },
+      orderBy: [{ sentAt: 'asc' }, { id: 'asc' }],
       include: { sender: { select: { id: true, name: true } }, attachedDesign: { select: { id: true, name: true } } },
     });
+    const firstSnapshot = messages.find((m) => m.attachedSummary !== null)?.attachedSummary;
+    const designName = firstSnapshot && typeof firstSnapshot === 'object' && !Array.isArray(firstSnapshot) && typeof firstSnapshot.designName === 'string' ? firstSnapshot.designName : null;
     return {
-      thread: await this.summarize(thread, user.id),
+      thread: await this.summarize(thread, user.id, designName),
       messages: messages.map((m) => ({
         id: m.id,
         body: m.body,
@@ -150,45 +167,51 @@ export class MessagingService {
 
   /** Marks every message from the other party as read (FR-MSG-05 unread indicators). */
   async markRead(user: AuthUser, threadId: string): Promise<void> {
-    const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId } });
+    const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId },
+      include: { vendor: { select: { status: true } } },
+    });
     if (!thread || !this.canAccess(user, thread)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
     await this.prisma.message.updateMany({ where: { threadId, senderId: { not: user.id }, readAt: null }, data: { readAt: new Date() } });
   }
 
   async unreadCount(user: AuthUser): Promise<number> {
+    if (user.role === Role.VENDOR_USER && !user.vendorId) return 0;
     return this.prisma.message.count({
       where: {
         readAt: null,
         senderId: { not: user.id },
-        thread: user.role === Role.VENDOR_USER && user.vendorId ? { vendorId: user.vendorId } : { userId: user.id },
+        thread: user.role === Role.VENDOR_USER && user.vendorId ? { vendorId: user.vendorId, vendor: { status: 'APPROVED' } } : { userId: user.id },
       },
     });
   }
 
   // ───────────────────────── internals ─────────────────────────
 
-  private canAccess(user: AuthUser, thread: { userId: string; vendorId: string }): boolean {
+  private canAccess(user: AuthUser, thread: { userId: string; vendorId: string; vendor: { status: string } }): boolean {
     if (user.role === Role.ADMIN) return true;
-    if (user.role === Role.VENDOR_USER) return user.vendorId === thread.vendorId;
+    if (user.role === Role.VENDOR_USER) return user.vendorId === thread.vendorId && thread.vendor.status === 'APPROVED';
     return thread.userId === user.id;
   }
 
   /** FR-MSG-04: snapshot of the design's product list and prices, restricted to the design owner. */
-  private async designAttachment(userId: string, designId: string, _vendorId: string) {
+  private async designAttachment(userId: string, designId: string, recipientVendorId: string) {
     const design = await this.prisma.design.findFirst({ where: { id: designId, userId, deletedAt: null }, include: { room: { select: { name: true } } } });
     if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
     const scene = SceneDocumentSchema.parse(design.scene);
     const { priced } = await this.designs.catalogFor(scene);
     const cost = summarizeCost(scene, priced);
-    const snapshot = {
+    const vendors = cost.vendors.filter((v) => v.vendorId === recipientVendorId);
+    const lines = cost.lines.filter((l) => l.vendorId === recipientVendorId);
+    const snapshot: DesignSnapshot = {
       designName: design.name,
       roomName: design.room.name,
       version: design.version,
       capturedAt: new Date().toISOString(),
-      currency: cost.currency,
-      total: cost.total,
-      vendors: cost.vendors,
-      lines: cost.lines.map((l) => ({ productId: l.productId, name: l.name, variantName: l.variantName, unitPrice: l.unitPrice, vendorId: l.vendorId })),
+      currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,
+      total: vendors[0]?.subtotal ?? 0,
+      otherVendorCount: cost.vendors.length - vendors.length,
+      vendors,
+      lines: lines.map((l) => ({ productId: l.productId, name: l.name, variantName: l.variantName, unitPrice: l.unitPrice, vendorId: l.vendorId })),
     };
     // Plain JSON for the Json column (Prisma's InputJsonValue rejects typed arrays of interfaces).
     const summary = JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonObject;
@@ -198,10 +221,23 @@ export class MessagingService {
   private summaryInclude() {
     return {
       product: { select: { id: true, slug: true, name: true, images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } } } },
-      vendor: { select: { id: true, slug: true, companyName: true } },
+      vendor: { select: { id: true, slug: true, companyName: true, status: true } },
       user: { select: { id: true, name: true } },
       messages: { orderBy: { sentAt: 'desc' as const }, take: 1, select: { body: true, sentAt: true, senderId: true } },
     };
+  }
+
+  private async listDesignNames(threads: { id: string; product: unknown }[]): Promise<Map<string, string | null>> {
+    const ids = threads.filter((t) => !t.product).map((t) => t.id);
+    if (!ids.length) return new Map();
+    // IDs are text in schema.prisma. Select only the earliest attachment's name per thread.
+    const rows = await this.prisma.$queryRaw<{ thread_id: string; designName: string | null }[]>`
+      SELECT DISTINCT ON (thread_id) thread_id, attached_summary->>'designName' AS "designName"
+      FROM messages
+      WHERE thread_id = ANY(${ids}::text[]) AND attached_summary IS NOT NULL
+      ORDER BY thread_id, sent_at, id
+    `;
+    return new Map(rows.map((row) => [row.thread_id, row.designName]));
   }
 
   private async summarize(
@@ -216,14 +252,16 @@ export class MessagingService {
       messages: { body: string; sentAt: Date; senderId: string }[];
     },
     viewerId: string,
+    designName: string | null = null,
   ): Promise<ThreadSummary> {
     const unreadCount = await this.prisma.message.count({ where: { threadId: t.id, readAt: null, senderId: { not: viewerId } } });
     const last = t.messages[0];
     return {
       id: t.id,
       status: t.status,
+      designName: t.product ? null : designName,
       product: t.product ? { id: t.product.id, slug: t.product.slug, name: t.product.name, thumbnailUrl: t.product.images[0]?.url ?? null } : null,
-      vendor: t.vendor,
+      vendor: { id: t.vendor.id, slug: t.vendor.slug, companyName: t.vendor.companyName },
       user: t.user,
       lastMessage: last ? { body: last.body, sentAt: last.sentAt.toISOString(), mine: last.senderId === viewerId } : null,
       unreadCount,

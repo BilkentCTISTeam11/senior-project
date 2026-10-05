@@ -1126,9 +1126,7 @@ export interface components {
         AttachedDesignResponse: {
             id: string;
             name: string;
-            summary: {
-                [key: string]: unknown;
-            } | null;
+            summary: components["schemas"]["DesignSnapshotResponse"] | null;
         };
         BatchAssetResponse: {
             glbUrl: string | null;
@@ -1375,6 +1373,33 @@ export interface components {
             updatedAt: string;
             validation: components["schemas"]["ValidationResponse"];
             version: number;
+        };
+        DesignSnapshotLineResponse: {
+            name?: string;
+            productId?: string;
+            unitPrice?: number;
+            variantName?: string | null;
+            vendorId?: string;
+        };
+        DesignSnapshotResponse: {
+            /** Format: date-time */
+            capturedAt?: string;
+            currency?: string;
+            designName?: string;
+            lines?: components["schemas"]["DesignSnapshotLineResponse"][];
+            /** @description Number of other vendors in the design; their identities and products are excluded. */
+            otherVendorCount?: number;
+            roomName?: string;
+            total?: number;
+            vendors?: components["schemas"]["DesignSnapshotVendorResponse"][];
+            version?: number;
+        };
+        DesignSnapshotVendorResponse: {
+            companyName?: string;
+            itemCount?: number;
+            subtotal?: number;
+            vendorId?: string;
+            vendorSlug?: string;
         };
         EntitlementPlanResponse: {
             code: string;
@@ -1826,6 +1851,7 @@ export interface components {
         ThreadSummaryResponse: {
             /** Format: date-time */
             createdAt: string;
+            designName: string | null;
             id: string;
             lastMessage: components["schemas"]["InquiryLastMessageResponse"] | null;
             /** Format: date-time */

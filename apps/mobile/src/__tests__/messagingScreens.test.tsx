@@ -28,7 +28,6 @@ let mockParams: { id: string; product?: string; design?: string } = { id: 'threa
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useLocalSearchParams: () => mockParams }));
 jest.mock('../catalog/queries', () => ({ useProduct: () => ({ data: { id: 'product', name: 'Chair', price: 500, currency: 'TRY', vendor: { id: 'vendor', companyName: 'Vendor' }, images: [] } }) }));
 jest.mock('../messaging/messaging.api', () => ({
-  useInquirySubject: () => ({ data: undefined }),
   useInquiries: () => ({ data: mockInquiries, isError: mockListError, isRefetching: false, refetch: jest.fn() }),
   useOpenThread: () => ({ mutate: mockOpen, isError: !!mockOpenError, error: mockOpenError }),
   useThread: () => ({ data: mockDetail, messages: mockLocalMessages ?? mockDetail?.messages ?? [], error: mockError, isError: !!mockError, refetch: jest.fn() }),
@@ -48,7 +47,7 @@ beforeEach(async () => {
   mockOpenError = null;
   mockListError = false;
   mockInquiries = [];
-  mockDetail = { thread: { id: 'thread', status: 'OPEN', product: { id: 'product', slug: 'chair', name: 'Chair', thumbnailUrl: null }, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 1, lastMessage: null, lastMessageAt: '', createdAt: '' },
+  mockDetail = { thread: { id: 'thread', designName: null, status: 'OPEN', product: { id: 'product', slug: 'chair', name: 'Chair', thumbnailUrl: null }, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 1, lastMessage: null, lastMessageAt: '', createdAt: '' },
     messages: [{ id: 'incoming', body: 'Hello', mine: false, senderId: 'vendor', senderName: 'Vendor', sentAt: '2026-10-01T10:15:00', readAt: null, attachedDesign: { id: 'design', name: 'Living room', summary: { total: 500, currency: 'TRY', vendors: [{}] } } }] };
 });
 it('marks read on opening and each new incoming result, only while visible', async () => {
@@ -208,4 +207,15 @@ it('uses Messages as the thread header until account data arrives', async () => 
   mockMe = undefined;
   const screen = await render(wrap(<ThreadScreen />));
   expect(screen.getByText('Messages')).toBeTruthy();
+});
+
+it.each([
+  [null, 'Living room', 'Design: Living room'],
+  [null, null, 'General inquiry'],
+  [{ id: 'product', slug: 'chair', name: 'Chair', thumbnailUrl: null }, 'Living room', 'Chair'],
+] as const)('uses the list designName for the row subject with product %j and design %s', async (product, designName, subject) => {
+  mockInquiries = [{ ...mockDetail!.thread, product, designName }];
+  const screen = await render(wrap(<MessagesScreen />));
+  expect(screen.getByTestId('inquiry-thread').props.accessibilityLabel).toContain(subject);
+  expect(screen.getByText(subject)).toBeTruthy();
 });

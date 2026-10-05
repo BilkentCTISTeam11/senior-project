@@ -486,6 +486,8 @@
     "vendorFailed": "Could not send to {{name}}. Retry below.",
     "vendorProgress": "Sent to {{count}} of {{total}} vendors",
     "retryVendors": "Retry failed vendors",
+    "otherVendors_one": "+{{count}} other vendor in this design",
+    "otherVendors_other": "+{{count}} other vendors in this design",
     "snapshotVersion": "Version {{version}}",
     "captured": "Captured {{date}}",
     "yourStore": "Your store",

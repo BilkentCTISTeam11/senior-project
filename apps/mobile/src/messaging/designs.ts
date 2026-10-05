@@ -2,7 +2,7 @@ import { ApiError, type Me, type OpenThreadInput, type ThreadDetail } from '@key
 
 export type DesignVendor = { vendorId: string; companyName: string; itemCount: number; subtotal: number };
 export type DesignLine = { productId: string; name: string; variantName: string | null; unitPrice: number; vendorId?: string };
-export type Snapshot = { total: number; currency: string; vendors: DesignVendor[]; lines: DesignLine[]; roomName?: string; version?: number; capturedAt?: string };
+export type Snapshot = { total: number; currency: string; vendors: DesignVendor[]; lines: DesignLine[]; roomName?: string; version?: number; capturedAt?: string; otherVendorCount?: number };
 export function parseSnapshot(value: unknown): Snapshot | null {
   if (!value || typeof value !== 'object') return null;
   const s = value as Record<string, unknown>;
@@ -11,6 +11,7 @@ export function parseSnapshot(value: unknown): Snapshot | null {
     total: s.total, currency: s.currency,
     vendors: s.vendors.filter((v): v is DesignVendor => !!v && typeof v.vendorId === 'string' && typeof v.companyName === 'string' && typeof v.itemCount === 'number' && typeof v.subtotal === 'number'),
     lines: Array.isArray(s.lines) ? s.lines.filter((l): l is DesignLine => !!l && typeof l.productId === 'string' && typeof l.name === 'string' && typeof l.unitPrice === 'number' && (l.vendorId === undefined || typeof l.vendorId === 'string')) : [],
+    otherVendorCount: typeof s.otherVendorCount === 'number' && Number.isSafeInteger(s.otherVendorCount) && s.otherVendorCount >= 0 ? s.otherVendorCount : undefined,
     roomName: typeof s.roomName === 'string' ? s.roomName : undefined,
     version: typeof s.version === 'number' ? s.version : undefined,
     capturedAt: typeof s.capturedAt === 'string' ? s.capturedAt : undefined,

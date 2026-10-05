@@ -10,11 +10,11 @@ import i18n from '../i18n';
 import { inboxAccess } from '../messaging/designs';
 import { notificationsFor } from '../account/model';
 import { badgeLabel, designSummary, excerpt, existingThread, groupByDay, reconcileOutbox, relativeTime } from '../messaging/model';
-import { useInquiries, useInquirySubject, useMarkRead, useReply, useThread, useUnreadCount } from '../messaging/messaging.api';
+import { useInquiries, useMarkRead, useReply, useThread, useUnreadCount } from '../messaging/messaging.api';
 
 jest.mock('expo-router', () => ({ useIsFocused: jest.fn(() => true) }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn() } }));
-const thread: ThreadSummary = { id: 'thread', status: 'OPEN', product: { id: 'product', name: 'Chair', slug: 'chair', thumbnailUrl: null },
+const thread: ThreadSummary = { id: 'thread', designName: null, status: 'OPEN', product: { id: 'product', name: 'Chair', slug: 'chair', thumbnailUrl: null },
   vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 0,
   lastMessage: { body: 'Hello', mine: true, sentAt: '2026-10-01T10:00:00Z' }, lastMessageAt: '2026-10-01T10:00:00Z', createdAt: '2026-10-01T10:00:00Z' };
 const detail: ThreadDetail = { thread, messages: [] };
@@ -214,24 +214,14 @@ it('retains the attached design id when retrying an optimistic failed reply', as
   expect(client.POST).toHaveBeenLastCalledWith('/api/v1/inquiries/{id}/messages', { params: { path: { id: 'thread' } }, body: { body: 'With design', designId: 'design' } });
 });
 
-it('caches a found design name outside inbox invalidations', async () => {
-  const designThread = { ...thread, product: null };
-  (client.GET as jest.Mock).mockImplementation((path) => Promise.resolve({ data: path.endsWith('{id}')
-    ? { thread: designThread, messages: [{ ...message, attachedDesign: { id: 'design', name: 'Snapshot name', summary: null } }] }
-    : [designThread], response: { ok: true } }));
-  const { result, rerender } = await renderHook(() => ({ list: useInquiries('vendor'), subject: useInquirySubject('thread', true, thread.lastMessageAt) }), { wrapper });
-  await waitFor(() => expect(result.current.subject.data?.name).toBe('Snapshot name'));
+it('gets design subjects directly from the inbox without fetching details or caching subjects', async () => {
+  const designThread = { ...thread, product: null, designName: 'Snapshot name' };
+  (client.GET as jest.Mock).mockResolvedValue({ data: [designThread], response: { ok: true } });
+  const { result } = await renderHook(() => useInquiries('vendor'), { wrapper });
+  await waitFor(() => expect(result.current.data?.[0]?.designName).toBe('Snapshot name'));
   await act(async () => { await qc.invalidateQueries({ queryKey: ['inquiries'] }); });
-  await rerender({});
-  expect(qc.getQueryData(['inquiry-subject', 'thread'])).toMatchObject({ name: 'Snapshot name' });
-  expect((client.GET as jest.Mock).mock.calls.filter(([path]) => path === '/api/v1/inquiries/{id}')).toHaveLength(1);
-});
-it('renders the inbox while a design subject lookup remains pending', async () => {
-  (client.GET as jest.Mock).mockImplementation((path) => path.endsWith('{id}') ? new Promise(() => {}) : Promise.resolve({ data: [{ ...thread, product: null }], response: { ok: true } }));
-  const { result } = await renderHook(() => ({ list: useInquiries('vendor'), subject: useInquirySubject('thread', true, thread.lastMessageAt) }), { wrapper });
-  await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
-  expect(result.current.list.data).toHaveLength(1);
-  expect(result.current.subject.isPending).toBe(true);
+  expect((client.GET as jest.Mock).mock.calls.map(([path]) => path)).toEqual(['/api/v1/vendor/inquiries', '/api/v1/vendor/inquiries']);
+  expect(qc.getQueryCache().getAll().map((query) => query.queryKey)).toEqual([['inquiries', 'list', 'vendor']]);
 });
 it.each([400, 403, 404])('stops vendor polling and automatic retry on HTTP %i', async (status) => {
   (client.GET as jest.Mock).mockResolvedValue({ error: { code: 'NOT_FOUND', message: 'Unavailable' }, response: { ok: false, status } });

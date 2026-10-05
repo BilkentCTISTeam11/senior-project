@@ -1,6 +1,6 @@
 # M5-03 — Inquiry API hardening: per-vendor design snapshots, approved-vendor access, design name in thread lists
 
-Status: open
+Status: done (M5-03 commit)
 
 Branch `feature/mobile-m5`, after M5-02. Findings from the M5-02 security and code reviews; decisions by the product
 owner. SRS: FR-MSG-04, FR-VND-12, FR-ACC-04.

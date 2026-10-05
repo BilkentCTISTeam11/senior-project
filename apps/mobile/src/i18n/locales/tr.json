@@ -483,6 +483,8 @@
     "vendorFailed": "{{name}} satıcısına gönderilemedi. Aşağıdan tekrar deneyin.",
     "vendorProgress": "{{total}} satıcıdan {{count}} tanesine gönderildi",
     "retryVendors": "Başarısız gönderimleri yeniden dene",
+    "otherVendors_one": "Bu tasarımda +{{count}} başka satıcı",
+    "otherVendors_other": "Bu tasarımda +{{count}} başka satıcı",
     "snapshotVersion": "Sürüm {{version}}",
     "captured": "Kaydedilme tarihi {{date}}",
     "yourStore": "Mağazanız",

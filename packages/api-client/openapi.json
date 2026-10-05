@@ -58,10 +58,13 @@
             "type": "string"
           },
           "summary": {
-            "additionalProperties": true,
-            "type": [
-              "object",
-              "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesignSnapshotResponse"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -743,6 +746,91 @@
           "validation",
           "cost"
         ],
+        "type": "object"
+      },
+      "DesignSnapshotLineResponse": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DesignSnapshotResponse": {
+        "properties": {
+          "capturedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "designName": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DesignSnapshotLineResponse"
+            },
+            "type": "array"
+          },
+          "otherVendorCount": {
+            "description": "Number of other vendors in the design; their identities and products are excluded.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "roomName": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "vendors": {
+            "items": {
+              "$ref": "#/components/schemas/DesignSnapshotVendorResponse"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "DesignSnapshotVendorResponse": {
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "itemCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "subtotal": {
+            "type": "number"
+          },
+          "vendorId": {
+            "type": "string"
+          },
+          "vendorSlug": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "EntitlementPlanResponse": {
@@ -2484,6 +2572,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "designName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -2531,6 +2625,7 @@
         "required": [
           "id",
           "status",
+          "designName",
           "product",
           "vendor",
           "user",

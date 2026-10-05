@@ -30,6 +30,7 @@ export function DesignSnapshotCard({ design, recipientVendorId }: { design: { id
   return <Card style={{ gap: spacing[2] }}><Text>{t('messages.design', { name: design.name })}</Text>
     {summary ? <Text>{t('messages.designSummary', { total: formatPrice(summary.total, summary.currency, i18n.language), count: summary.vendorCount })}</Text> : <Text>{t('messages.designUnavailable')}</Text>}
     {snapshot && <>
+      {!!snapshot.otherVendorCount && <Text>{t('messages.otherVendors', { count: snapshot.otherVendorCount })}</Text>}
       {!!snapshot.roomName && <Text>{snapshot.roomName}</Text>}
       {snapshot.version !== undefined && <Text>{t('messages.snapshotVersion', { version: snapshot.version })}</Text>}
       {!!snapshot.capturedAt && Number.isFinite(Date.parse(snapshot.capturedAt)) && <Text>{t('messages.captured', { date: new Date(snapshot.capturedAt).toLocaleDateString(i18n.language) })}</Text>}

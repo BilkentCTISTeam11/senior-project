@@ -75,3 +75,24 @@ it.each([400, 403, 404])('does not retry permanent send errors for HTTP %i', asy
   await sendDesignInquiries(['a'], 'Question', 'design', results, open, jest.fn());
   expect(open).toHaveBeenCalledTimes(1);
 });
+
+it.each([0, 1, 2])('parses the optional otherVendorCount %i', (otherVendorCount) => {
+  expect(parseSnapshot({ total: 100, currency: 'TRY', vendors: [], otherVendorCount })?.otherVendorCount).toBe(otherVendorCount);
+});
+it.each([undefined, null, '2', -1, 1.5, NaN, Infinity])('ignores absent or invalid otherVendorCount %s', (otherVendorCount) => {
+  expect(parseSnapshot({ total: 100, currency: 'TRY', vendors: [], otherVendorCount })?.otherVendorCount).toBeUndefined();
+});
+it.each([
+  ['en', 1, '+1 other vendor in this design'],
+  ['en', 2, '+2 other vendors in this design'],
+  ['tr', 1, 'Bu tasarımda +1 başka satıcı'],
+  ['tr', 2, 'Bu tasarımda +2 başka satıcı'],
+] as const)('renders the anonymous vendor count in %s for %i', async (language, count, label) => {
+  await i18n.changeLanguage(language);
+  const screen = await render(<DesignSnapshotCard design={{ id: 'd', name: 'Design', summary: { total: 100, currency: 'TRY', vendors: [], otherVendorCount: count } }} />);
+  expect(screen.getByText(label)).toBeTruthy();
+});
+it.each([undefined, 0])('keeps old or single-vendor snapshot cards unchanged (%s)', async (otherVendorCount) => {
+  const screen = await render(<DesignSnapshotCard design={{ id: 'd', name: 'Design', summary: { total: 100, currency: 'TRY', vendors: [], otherVendorCount } }} />);
+  expect(screen.queryByText(/other vendors? in this design/)).toBeNull();
+});

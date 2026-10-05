@@ -22,7 +22,9 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
   expect(created.ok()).toBeTruthy();
   const design = await created.json();
   const product = await (await request.get(`${api}/products/ince-ahsap-sandalye`)).json();
-  const save = await request.put(`${api}/designs/${design.id}`, { headers, data: { baseVersion: design.version, scene: { ...design.scene, items: [{ id: 'inbox-chair', productId: product.id, variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' }] } } });
+  const otherProduct = await (await request.get(`${api}/products/doruk-dosemeli-sandalye`)).json();
+  expect(otherProduct.vendor.id).not.toBe(product.vendor.id);
+  const save = await request.put(`${api}/designs/${design.id}`, { headers, data: { baseVersion: design.version, scene: { ...design.scene, items: [product, otherProduct].map((item, index) => ({ id: `inbox-chair-${index}`, productId: item.id, variantId: null, assetVersion: 1, position: { x: index + 1, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' })) } } });
   expect(save.ok(), await save.text()).toBeTruthy();
   await request.patch(`${api}/users/me/onboarding`, { headers, data: { seen: true, client: 'mobile' } });
 
@@ -31,7 +33,8 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
   await page.getByRole('button', { name: 'Actions for Vendor inbox design', exact: true }).click();
   await page.getByRole('button', { name: 'Ask vendors about this design', exact: true }).click();
   await expect(page).toHaveURL(`http://localhost:8081/messages/new?design=${design.id}`);
-  await expect(page.getByRole('checkbox')).toBeChecked();
+  await expect(page.getByTestId(`select-vendor-${product.vendor.id}`)).toBeChecked();
+  await expect(page.getByTestId(`select-vendor-${otherProduct.vendor.id}`)).toBeChecked();
   await page.screenshot({ path: testInfo.outputPath('design-inquiry.png') });
   // The embedded editor cost sheet must exit into the same native inquiry route.
   await page.goto(`http://localhost:8081/editor/${design.id}`);
@@ -39,6 +42,8 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
   await editor.getByTestId('running-total').click();
   await editor.getByRole('button', { name: /^(Ask vendors|Satıcılara sor)$/ }).click();
   await expect(page).toHaveURL(`http://localhost:8081/messages/new?design=${design.id}`);
+  await page.getByTestId(`select-vendor-${otherProduct.vendor.id}`).click();
+  await expect(page.getByTestId(`select-vendor-${otherProduct.vendor.id}`)).not.toBeChecked();
   await page.getByTestId('message-body').fill('Please quote this design');
   await page.getByTestId('message-send').click();
   await expect(page).toHaveURL(/\/messages\/[0-9a-f-]+$/);
@@ -58,6 +63,12 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
     await expect(row).toHaveAccessibleName(/1 unread message/);
     await row.click();
     await expect(vendor.getByText('Your store', { exact: true })).toBeVisible();
+    await expect(vendor.getByText('+1 other vendor in this design', { exact: true })).toBeVisible();
+    await expect(vendor.getByTestId(`snapshot-vendor-${otherProduct.vendor.id}`)).toHaveCount(0);
+    await vendor.getByRole('button', { name: 'Show products', exact: true }).click();
+    await expect(vendor.getByRole('button', { name: new RegExp(product.name) })).toBeVisible();
+    await expect(vendor.getByRole('button', { name: new RegExp(otherProduct.name) })).toHaveCount(0);
+    await expect(vendor.getByText(otherProduct.vendor.companyName, { exact: false })).toHaveCount(0);
     await expect(vendor.getByTestId('attach-design')).toHaveCount(0);
     await vendor.screenshot({ path: testInfo.outputPath('vendor-thread.png') });
     await vendor.getByTestId('message-body').fill('The store can supply this design');

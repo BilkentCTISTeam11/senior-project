@@ -8,7 +8,7 @@ import { useMe } from '../../api/client';
 import { inboxAccess } from '../../messaging/designs';
 import { useSession } from '../../auth/session';
 import { GuestGate } from '../../auth/GuestGate';
-import { useInquiries, useInquirySubject } from '../../messaging/messaging.api';
+import { useInquiries } from '../../messaging/messaging.api';
 import { badgeLabel, excerpt, relativeTime } from '../../messaging/model';
 import { colors, radii, spacing, typography } from '../../theme';
 import { Button, EmptyState, Screen, Spinner } from '../../ui';
@@ -40,9 +40,8 @@ function InquiryList() {
 
 function InquiryRow({ item, vendor }: { item: ThreadSummary; vendor: boolean }) {
   const { t } = useTranslation();
-  const design = useInquirySubject(item.id, !item.product, item.lastMessageAt);
   const party = vendor ? item.user.name : item.vendor.companyName;
-  const subject = item.product?.name ?? (design.data?.name ? t('messages.designSubject', { name: design.data.name }) : t('messages.general'));
+  const subject = item.product?.name ?? (item.designName ? t('messages.designSubject', { name: item.designName }) : t('messages.general'));
   return <Pressable testID={`inquiry-${item.id}`} accessibilityRole="button"
         accessibilityLabel={`${party}, ${subject}, ${excerpt(item, t('messages.you'))}, ${relativeTime(item.lastMessageAt, t)}${item.unreadCount ? `, ${t('messages.unread', { count: item.unreadCount })}` : ''}`}
         onPress={() => router.push({ pathname: '/messages/[id]', params: { id: item.id } })}
