@@ -41,14 +41,17 @@ export async function createTestApp(): Promise<TestApp> {
       transformOptions: { enableImplicitConversion: true },
     }),
   );
-  await app.init();
+  // Listen once (on a free local port). Without it supertest opens and closes an ephemeral listener for every request,
+  // and concurrent requests (Promise.all, race tests) can then hit a closing socket: "read ECONNRESET" on Windows.
+  await app.listen(0, '127.0.0.1');
+  const server = app.getHttpServer();
   const prisma = app.get(PrismaService);
   const mail = app.get(MailerPort) as NoopMailer;
   return {
     app,
     prisma,
     mail,
-    http: () => request(app.getHttpServer()),
+    http: () => request(server),
     close: () => app.close(),
   };
 }
