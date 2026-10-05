@@ -1,0 +1,147 @@
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import type { ReactNode } from 'react';
+import { ApiError, type ThreadDetail, type ThreadSummary } from '@keyif/api-client';
+import ThreadScreen from '../app/messages/[id]';
+import NewInquiryScreen from '../app/messages/new';
+import MessagesScreen from '../app/(tabs)/messages';
+import { Composer } from '../messaging/Composer';
+import { useSession } from '../auth/session';
+import i18n from '../i18n';
+
+const mockRead = jest.fn();
+const mockReply = jest.fn();
+const mockOpen = jest.fn();
+let mockOpenError: ApiError | null = null;
+let mockListError = false;
+let mockInquiries: ThreadSummary[] | undefined;
+let mockVisible = true;
+let mockDetail: ThreadDetail | undefined;
+let mockError: ApiError | null = null;
+jest.mock('../api/client', () => ({ client: {} }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useLocalSearchParams: () => ({ id: 'thread', product: 'chair' }) }));
+jest.mock('../catalog/queries', () => ({ useProduct: () => ({ data: { id: 'product', name: 'Chair', price: 500, currency: 'TRY', vendor: { id: 'vendor', companyName: 'Vendor' }, images: [] } }) }));
+jest.mock('../messaging/messaging.api', () => ({
+  useInquiries: () => ({ data: mockInquiries, isError: mockListError, isRefetching: false, refetch: jest.fn() }),
+  useOpenThread: () => ({ mutate: mockOpen, isError: !!mockOpenError, error: mockOpenError }),
+  useThread: () => ({ data: mockDetail, messages: mockDetail?.messages ?? [], error: mockError, isError: !!mockError, refetch: jest.fn() }),
+  useReply: () => ({ mutate: mockReply }), useMarkRead: () => ({ mutate: mockRead }),
+  useMessagingVisible: () => mockVisible,
+}));
+const wrap = (children: ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{children}</SafeAreaProvider>;
+beforeEach(async () => {
+  jest.clearAllMocks();
+  await i18n.changeLanguage('en');
+  useSession.setState({ status: 'authenticated' });
+  mockVisible = true;
+  mockError = null;
+  mockOpenError = null;
+  mockListError = false;
+  mockInquiries = [];
+  mockDetail = { thread: { id: 'thread', status: 'OPEN', product: { id: 'product', slug: 'chair', name: 'Chair', thumbnailUrl: null }, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 1, lastMessage: null, lastMessageAt: '', createdAt: '' },
+    messages: [{ id: 'incoming', body: 'Hello', mine: false, senderId: 'vendor', senderName: 'Vendor', sentAt: '2026-10-01T10:15:00', readAt: null, attachedDesign: { id: 'design', name: 'Living room', summary: { total: 500, currency: 'TRY', vendors: [{}] } } }] };
+});
+it('marks read on opening and each new incoming result, only while visible', async () => {
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  mockDetail = { ...mockDetail!, messages: [...mockDetail!.messages, { ...mockDetail!.messages[0]!, id: 'new', body: 'New reply' }] };
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  mockVisible = false;
+  mockDetail = { ...mockDetail!, messages: [...mockDetail!.messages, { ...mockDetail!.messages[0]!, id: 'background' }] };
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  mockVisible = true;
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(mockRead).toHaveBeenCalledTimes(3);
+});
+it('renders attributed accessible bubbles, design totals and the product subject link', async () => {
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByLabelText('Vendor, 10:15: Hello')).toBeTruthy();
+  expect(screen.getByText('Attached design: Living room')).toBeTruthy();
+  expect(screen.getByText(/1 vendor/)).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('thread-subject'));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/product/[slug]', params: { slug: 'chair' } });
+});
+it('replaces the composer for closed threads', async () => {
+  mockDetail = { ...mockDetail!, thread: { ...mockDetail!.thread, status: 'CLOSED' } };
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByText('This conversation is closed')).toBeTruthy();
+  expect(screen.queryByTestId('message-body')).toBeNull();
+});
+it('sends a trimmed reply and clears the composer', async () => {
+  const screen = await render(wrap(<ThreadScreen />));
+  await fireEvent.changeText(screen.getByTestId('message-body'), '  Thank you  ');
+  await fireEvent.press(screen.getByTestId('message-send'));
+  expect(mockReply).toHaveBeenCalledWith({ body: 'Thank you' });
+  await waitFor(() => expect(screen.getByTestId('message-body').props.value).toBe(''));
+});
+it('limits the multiline composer and shows a counter near 4000 characters', async () => {
+  const screen = await render(<Composer body={'a'.repeat(3900)} onChange={jest.fn()} onSend={jest.fn()} />);
+  expect(screen.getByText('3900 / 4000 characters')).toBeTruthy();
+  expect(screen.getByTestId('message-body').props.maxLength).toBe(4000);
+  await screen.rerender(<Composer body="   " onChange={jest.fn()} onSend={jest.fn()} />);
+  expect(screen.getByTestId('message-send').props.accessibilityState.disabled).toBe(true);
+});
+
+it.each([[404, 'NOT_FOUND'], [400, 'VALIDATION_ERROR']] as const)('shows a missing conversation without retry for HTTP %i', async (status, code) => {
+  mockDetail = undefined;
+  mockError = new ApiError(status, code, 'Error');
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByText('Conversation not found.')).toBeTruthy();
+  expect(screen.queryByText(i18n.t('common.retry'))).toBeNull();
+  expect(screen.queryByTestId('message-body')).toBeNull();
+  expect(mockRead).not.toHaveBeenCalled();
+});
+
+it('shows the load failure banner only before the first successful result', async () => {
+  mockError = new ApiError(500, 'INTERNAL_ERROR', 'Error');
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.queryByText('Could not load this conversation.')).toBeNull();
+  expect(screen.getByLabelText('Vendor, 10:15: Hello')).toBeTruthy();
+  mockDetail = undefined;
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(screen.getByText('Could not load this conversation.')).toBeTruthy();
+  expect(screen.getByText(i18n.t('common.retry'))).toBeTruthy();
+});
+
+it('does not mark read again when cached read timestamps change or the next poll returns the same incoming messages', async () => {
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  const original = mockDetail!;
+  mockDetail = { ...original, messages: original.messages.map((message) => ({ ...message, readAt: '2026-10-01T10:16:00Z' })) };
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  mockDetail = { ...mockDetail, messages: [...mockDetail.messages] };
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  // A GET started before /read may still return the old unread snapshot.
+  mockDetail = original;
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(mockRead).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the new inquiry composer available when the conversation list fails', async () => {
+  mockListError = true;
+  mockInquiries = undefined;
+  const screen = await render(wrap(<NewInquiryScreen />));
+  expect(screen.getByTestId('message-body')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('message-send'));
+  expect(mockOpen).toHaveBeenCalledWith({ productId: 'product', body: 'Hello, I would like to learn more about Chair. Could you help me?' }, expect.any(Object));
+});
+
+it.each([
+  [404, 'NOT_FOUND', 'This product or vendor is no longer available for inquiries.'],
+  [429, 'RATE_LIMITED', 'Too many messages. Please wait a minute and try again.'],
+] as const)('maps inquiry creation HTTP %i to a specific translated message', async (status, code, label) => {
+  mockOpenError = new ApiError(status, code, 'Error');
+  const screen = await render(wrap(<NewInquiryScreen />));
+  expect(screen.getByText(label)).toBeTruthy();
+});
+
+it('includes the relative time in the conversation row accessibility label', async () => {
+  mockInquiries = [{ ...mockDetail!.thread, lastMessageAt: new Date(Date.now() - 120000).toISOString() }];
+  const screen = await render(wrap(<MessagesScreen />));
+  expect(screen.getByTestId('inquiry-thread').props.accessibilityLabel).toContain('2 minutes ago');
+});

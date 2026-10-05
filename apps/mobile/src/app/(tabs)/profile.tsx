@@ -7,6 +7,7 @@ import { resendVerification } from '../../account/account.api';
 import { notificationsFor, profileRows } from '../../account/model';
 import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
+import { useUnreadCount } from '../../messaging/messaging.api';
 import { colors, radii, spacing, typography } from '../../theme';
 import { Button, Card, ListGroup, ListRow, Screen, toast } from '../../ui';
 
@@ -16,6 +17,7 @@ export default function ProfileScreen() {
   const principal = useSession((state) => state.principal);
   const logout = useSession((state) => state.logout);
   const me = useMe();
+  const unread = useUnreadCount();
   const refetchMe = me.refetch;
   const [resendSeconds, setResendSeconds] = useState(0);
   const [resending, setResending] = useState(false);
@@ -43,7 +45,7 @@ export default function ProfileScreen() {
   }
   const role = me.data?.role ?? principal?.role ?? 'GUEST';
   const rows: readonly string[] = profileRows(role);
-  const notifications = notificationsFor(me.data);
+  const notifications = notificationsFor(me.data, unread.data?.unread ?? 0);
   const rooms = me.data?.entitlements.rooms;
   return <Screen scroll><View style={{ gap: spacing[5], paddingBottom: spacing[12] + 76 }}>
     <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold }}>{t('nav.profile')}</Text>

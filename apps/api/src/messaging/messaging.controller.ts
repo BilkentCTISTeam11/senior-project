@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
@@ -9,6 +9,7 @@ import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { Role } from '../generated/prisma/client';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { MessagingService } from './messaging.service';
+import { InquiryUnreadResponse, MessageResponse, ThreadDetailResponse, ThreadSummaryResponse } from './messaging.response';
 
 class OpenThreadDto {
   @ApiPropertyOptional({ description: 'Product the question is about (FR-MSG-01)' }) @IsOptional() @IsUUID() productId?: string;
@@ -31,18 +32,21 @@ export class InquiriesController {
   constructor(private readonly messaging: MessagingService) {}
 
   @Get()
+  @ApiOkResponse({ type: [ThreadSummaryResponse] })
   @ApiOperation({ summary: 'My inquiry threads with unread counts' })
   list(@CurrentUser() user: AuthUser) {
     return this.messaging.listForUser(user.id);
   }
 
   @Get('unread-count')
+  @ApiOkResponse({ type: InquiryUnreadResponse })
   @ApiOperation({ summary: 'Unread messages addressed to me (badge)' })
   async unread(@CurrentUser() user: AuthUser) {
     return { unread: await this.messaging.unreadCount(user) };
   }
 
   @Post()
+  @ApiCreatedResponse({ type: ThreadDetailResponse })
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @ApiOperation({ summary: 'Open a thread about a product (or vendor), optionally attaching a design' })
   open(@CurrentUser() user: AuthUser, @Body() dto: OpenThreadDto) {
@@ -50,12 +54,14 @@ export class InquiriesController {
   }
 
   @Get(':id')
+  @ApiOkResponse({ type: ThreadDetailResponse })
   @ApiOperation({ summary: 'Thread with messages (both parties)' })
   detail(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.messaging.threadDetail(user, id);
   }
 
   @Post(':id/messages')
+  @ApiCreatedResponse({ type: MessageResponse })
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiOperation({ summary: 'Reply (both parties)' })
   reply(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReplyDto) {
@@ -64,6 +70,7 @@ export class InquiriesController {
 
   @Post(':id/read')
   @HttpCode(204)
+  @ApiNoContentResponse()
   @ApiOperation({ summary: 'Mark the other party’s messages as read' })
   read(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.messaging.markRead(user, id);
@@ -80,6 +87,7 @@ export class VendorInquiriesController {
   constructor(private readonly messaging: MessagingService) {}
 
   @Get()
+  @ApiOkResponse({ type: [ThreadSummaryResponse] })
   @ApiOperation({ summary: 'Threads addressed to my store, newest first' })
   list(@VendorId() vendorId: string, @CurrentUser() user: AuthUser) {
     return this.messaging.listForVendor(vendorId, user.id);

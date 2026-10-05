@@ -1,6 +1,6 @@
 # M5-01 — Inquiry messaging for end users: Messages tab, thread, "Ask the vendor", unread badges
 
-Status: open
+Status: done (M5-01 commit)
 
 Branch `feature/mobile-m5` (from `main` after PR #11). SRS: FR-MSG-01 (an authenticated end user opens a thread about
 a product), FR-MSG-02 (both parties exchange ordered, timestamped, attributed text messages), FR-MSG-03 (in-app

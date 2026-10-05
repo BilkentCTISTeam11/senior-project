@@ -4,11 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, typography } from '../../theme';
 
+import { useUnreadCount } from '../../messaging/messaging.api';
+import { badgeLabel } from '../../messaging/model';
+
 const iconSize = 24;
 
 export default function TabsLayout() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const unread = useUnreadCount();
   return (
     <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.emerald[600], tabBarInactiveTintColor: colors.ink[500], tabBarStyle: { backgroundColor: colors.white, borderTopColor: colors.ink[200], borderTopWidth: 1, height: 60 + insets.bottom, paddingBottom: insets.bottom }, tabBarLabelStyle: { fontSize: typography.sizes[11], fontWeight: typography.weights.medium }, tabBarItemStyle: { minHeight: 44 } }}>
       <Tabs.Screen
@@ -29,6 +33,8 @@ export default function TabsLayout() {
         name="messages"
         options={{
           title: t('nav.messages'),
+          tabBarBadge: badgeLabel(unread.data?.unread ?? 0),
+          tabBarAccessibilityLabel: unread.data?.unread ? `${t('nav.messages')}, ${t('messages.unread', { count: unread.data.unread })}` : t('nav.messages'),
           tabBarIcon: ({ color }) => <MessageSquare color={color} size={iconSize} />,
         }}
       />

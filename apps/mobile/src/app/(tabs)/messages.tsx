@@ -1,15 +1,41 @@
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { MessageSquare } from 'lucide-react-native';
-import { Text } from 'react-native';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
 import { GuestGate } from '../../auth/GuestGate';
-import { colors, typography } from '../../theme';
-import { EmptyState, Screen } from '../../ui';
+import { useInquiries } from '../../messaging/messaging.api';
+import { badgeLabel, excerpt, relativeTime } from '../../messaging/model';
+import { colors, radii, spacing, typography } from '../../theme';
+import { Button, EmptyState, Screen, Spinner } from '../../ui';
 
-const heading = { color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold } as const;
 export default function MessagesScreen() {
-  const { t } = useTranslation();
   const signedIn = useSession((state) => state.status === 'authenticated');
   if (!signedIn) return <GuestGate feature="messages" returnTo="/messages" />;
-  return <Screen><Text accessibilityRole="header" style={heading}>{t('nav.messages')}</Text><EmptyState icon={<MessageSquare size={40} color={colors.emerald[600]} />} title={t('nav.messages')} body={t('mobile.sectionComing')} /></Screen>;
+  return <InquiryList />;
+}
+
+function InquiryList() {
+  const { t } = useTranslation();
+  const inquiries = useInquiries();
+  return <Screen>
+    <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold, marginBottom: spacing[4] }}>{t('nav.messages')}</Text>
+    {inquiries.isError && <View style={{ gap: spacing[2], marginBottom: spacing[3] }}><Text accessibilityRole="alert">{t('common.error')}</Text><Button onPress={() => { void inquiries.refetch(); }}>{t('common.retry')}</Button></View>}
+    {inquiries.isPending ? <Spinner /> : <FlatList data={inquiries.data ?? []} keyExtractor={(item) => item.id}
+      refreshing={inquiries.isRefetching} onRefresh={() => { void inquiries.refetch(); }}
+      contentContainerStyle={{ flexGrow: 1, paddingBottom: spacing[4] }}
+      ListEmptyComponent={!inquiries.isError ? <EmptyState icon={<MessageSquare size={40} color={colors.emerald[600]} />} title={t('messages.emptyTitle')} body={t('messages.emptyBody')} /> : null}
+      renderItem={({ item }) => <Pressable testID={`inquiry-${item.id}`} accessibilityRole="button"
+        accessibilityLabel={`${item.vendor.companyName}, ${item.product?.name ?? t('messages.general')}, ${excerpt(item, t('messages.you'))}, ${relativeTime(item.lastMessageAt, t)}${item.unreadCount ? `, ${t('messages.unread', { count: item.unreadCount })}` : ''}`}
+        onPress={() => router.push({ pathname: '/messages/[id]', params: { id: item.id } })}
+        style={{ minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: spacing[3], padding: spacing[3], marginBottom: spacing[2], borderRadius: radii.card, backgroundColor: colors.white }}>
+        {!!item.product?.thumbnailUrl && <Image source={{ uri: item.product.thumbnailUrl }} style={{ width: 52, height: 52, borderRadius: radii.md }} />}
+        <View style={{ flex: 1, gap: spacing[1] }}><Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{item.vendor.companyName}</Text>
+          <Text numberOfLines={1} style={{ color: colors.ink[700] }}>{item.product?.name ?? t('messages.general')}</Text>
+          <Text numberOfLines={2} style={{ color: colors.ink[500] }}>{excerpt(item, t('messages.you'))}</Text></View>
+        <View style={{ alignItems: 'flex-end', gap: spacing[2] }}><Text style={{ fontSize: typography.sizes[11], color: colors.ink[500] }}>{relativeTime(item.lastMessageAt, t)}</Text>
+          {!!item.unreadCount && <Text style={{ color: colors.white, backgroundColor: colors.emerald[600], paddingHorizontal: spacing[2], borderRadius: radii.pill }}>{badgeLabel(item.unreadCount)}</Text>}</View>
+      </Pressable>} />}
+  </Screen>;
 }

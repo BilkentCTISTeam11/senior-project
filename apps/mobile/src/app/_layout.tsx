@@ -47,6 +47,8 @@ export default function RootLayout() {
           <Stack.Screen name="rooms/templates" />
           <Stack.Screen name="rooms/configurator" />
           <Stack.Screen name="notifications" />
+          <Stack.Screen name="messages/new" />
+          <Stack.Screen name="messages/[id]" />
           <Stack.Screen name="search/index" />
           <Stack.Screen name="search/results" />
           <Stack.Screen name="search/filters" options={{ presentation: 'modal' }} />
