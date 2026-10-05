@@ -1,6 +1,8 @@
-# Keyif Admin Paneli (A01–A28)
+# Renoda Admin Paneli (A01–A28)
 
 Platform ekibinin vendor başvurularını, ürün ve 3D model kalitesini, yorum ve mesaj raporlarını, kategorileri, ana sayfa vitrinini, politikaları, kullanıcıları, admin ekibini, planları ve maliyetleri yönettiği bölüm. Figma dosyasındaki **04 Admin Wireframes** ekranlarının (A01–A28) tamamı çalışır halde. Figma'dan bilinçli sapmalar [aşağıda](#bilinen-sapmalar-ve-eksikler) listelenmiştir.
+
+> **İsim:** Ürünün adı **Renoda** oldu (eski adı Keyif). Kodda, paket adlarında (`@keyif/*`), altyapıda ve ekran görüntülerindeki logoda hâlâ "keyif" geçiyor; kullanıcıya görünen markanın değişmesi ayrı bir PR'ın konusu.
 
 > **Bağımlılık:** Bu branch vendor portalını (#10) içerir (`52856a9` merge). Diff yalnızca admin işini gösterir; #10 merge edildikten sonra `origin/main` bu branch'e merge edilir.
 
