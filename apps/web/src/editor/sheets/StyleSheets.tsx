@@ -514,8 +514,9 @@ function OpeningsTab() {
                 active={wallIndex === w.index}
                 disabled={w.length < 0.3}
                 onClick={() => setWallIndex(w.index)}
+                title={`${w.length.toFixed(1)} m`}
               >
-                {t('editor.wallN', { n: w.index + 1 })} · {w.length.toFixed(1)} m
+                {t('editor.wallN', { n: w.index + 1 })}
               </Chip>
             ))}
           </ChipRow>
