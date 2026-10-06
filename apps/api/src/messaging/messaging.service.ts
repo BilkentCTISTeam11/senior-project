@@ -71,7 +71,9 @@ export class MessagingService {
       await tx.interactionEvent.create({ data: { userId: user.id, productId, type: InteractionType.INQUIRY, metadata: { threadId: t.id, vendorId } } });
       return t;
     });
-    void this.mail.sendInquiryNotification(vendor.user.email, vendor.companyName, input.body, thread.id, 'vendor');
+    // The vendor is the recipient; the mail names the customer who wrote.
+    const sender = await this.prisma.user.findUnique({ where: { id: user.id }, select: { name: true } });
+    void this.mail.sendInquiryNotification(vendor.user.email, sender?.name ?? user.email, input.body, thread.id, 'vendor');
     return this.threadDetail(user, thread.id);
   }
 
