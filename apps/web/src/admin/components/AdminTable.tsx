@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { openRowLink, rowLinkClass } from '../../lib/rowLink';
 import { type useAdminList } from '../api';
 import { adminButton } from '../styles';
 import { ErrorState } from './StateViews';
@@ -81,7 +82,12 @@ export function AdminTable<T>({
             </thead>
             <tbody>
               {items.map((row) => (
-                <tr key={rowKey(row)} className="[&:not(:last-child)>td]:border-b [&>td]:border-ink-200">
+                <tr
+                  key={rowKey(row)}
+                  onClick={openRowLink}
+                  onAuxClick={openRowLink}
+                  className={cn('[&:not(:last-child)>td]:border-b [&>td]:border-ink-200', rowLinkClass)}
+                >
                   {columns.map((c) => (
                     <td key={c.key} className={cn('h-[68px] px-3 align-middle text-ink-700', c.className)}>
                       {c.render(row)}

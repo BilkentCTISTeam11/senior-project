@@ -17,6 +17,7 @@ import { appealDocumentLink, type QueueItem, type QueueKind, reportNumber, type 
 import { adminButton, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { ROW_PRIMARY } from '../../lib/rowLink';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 
 type Filter = 'all' | QueueKind | 'high';
@@ -53,7 +54,7 @@ export function AdminQueuePage() {
       header: t('admin.queue.columns.number'),
       className: 'w-[120px]',
       render: (r) => (
-        <button type="button" onClick={() => setSelectedId(r.id)} aria-pressed={r.id === current?.id} className={cn('font-semibold', r.id === current?.id ? 'text-copper-600' : 'text-ink-950')}>
+        <button type="button" {...ROW_PRIMARY} onClick={() => setSelectedId(r.id)} aria-pressed={r.id === current?.id} className={cn('font-semibold', r.id === current?.id ? 'text-copper-600' : 'text-ink-950')}>
           {reportNumber(PREFIX[r.kind], r.number)}
         </button>
       ),

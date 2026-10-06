@@ -15,6 +15,7 @@ import { type CustomerRow, type Risk, useCustomer, useCustomerAction, useCustome
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { ROW_PRIMARY } from '../../lib/rowLink';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const RISK_TONE: Record<Risk, ChipTone> = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'neutral' };
@@ -47,7 +48,7 @@ export function AdminCustomersPage() {
       header: t('admin.customers.columns.user'),
       className: 'w-[260px]',
       render: (r) => (
-        <button type="button" onClick={() => setSelectedId(r.id)} className="text-left" aria-pressed={r.id === current}>
+        <button type="button" {...ROW_PRIMARY} onClick={() => setSelectedId(r.id)} className="text-left" aria-pressed={r.id === current}>
           <span className={cn('block font-semibold text-ink-950', r.id === current && 'text-copper-600')}>{r.name}</span>
           <span className="block text-xs text-ink-500">{r.email}</span>
         </button>
