@@ -61,14 +61,13 @@ export const adminTabs: AdminNavItem[] = [
 
 /**
  * Moderasyon: reported reviews (A06/A07), reply pre-approval (A21), the reports & appeals queue (A15), message
- * reports (A28), the activity log (A08).
+ * reports (A28). The activity log (A08) is its own section in the bottom bar.
  */
 export const moderationNav: AdminNavItem[] = [
   { to: '/admin/moderation', key: 'admin.nav.reports', end: true, ready: true, areas: ['moderation'] },
   { to: '/admin/moderation/replies', key: 'admin.nav.replies', ready: true, areas: ['moderation'] },
   { to: '/admin/moderation/queue', key: 'admin.nav.queue', ready: true, areas: ['moderation', 'vendors'] },
   { to: '/admin/moderation/messages', key: 'admin.nav.messageReports', ready: true, areas: ['moderation'] },
-  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true, areas: ['audit'] },
 ];
 
 /** Ürünler: listing review (A10/A11), 3D models and Tier 1 (A20), placement (A22), proxy meshes (A23). */

@@ -6,9 +6,7 @@ import { type ListParams, useAdminList } from '../../admin/api';
 import { AdminPage } from '../../admin/components/AdminPage';
 import { AdminTable, type Column } from '../../admin/components/AdminTable';
 import { EmptyState } from '../../admin/components/StateViews';
-import { SubNav } from '../../admin/components/SubNav';
 import { formatDayTime } from '../../admin/format';
-import { moderationNav } from '../../admin/nav';
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
@@ -115,7 +113,6 @@ export function AdminAuditLogPage() {
     <AdminPage
       title={t('admin.audit.title')}
       description={t('admin.audit.subtitle')}
-      subNav={<SubNav items={moderationNav} label={t('admin.nav.moderation')} />}
       actions={
         <Button variant="secondary" className={adminButton.secondary} onClick={exportCsv}>
           {t('admin.audit.export')}
