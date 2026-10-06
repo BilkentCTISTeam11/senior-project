@@ -5,8 +5,12 @@ import { cn } from '../../lib/cn';
 import { useAdminMe } from '../access.api';
 import { adminTabs, navTarget } from '../nav';
 
-/** Figma admin tab bar: a white strip of section tabs under the page title, the current one copper-tinted. */
-export function AdminTabs() {
+/**
+ * Admin sections as a row of buttons fixed to the bottom of the screen (the vendor portal's pattern); the current
+ * section is filled. Only sections the admin's role covers are shown. It scrolls sideways when it does not fit, and
+ * the page keeps bottom padding so nothing sits under it.
+ */
+export function AdminBottomNav() {
   const { t } = useTranslation();
   const me = useAdminMe();
   const { pathname } = useLocation();
@@ -17,28 +21,34 @@ export function AdminTabs() {
   return (
     <nav
       aria-label={t('admin.nav.sections')}
-      className="flex gap-1 overflow-x-auto rounded-xl border border-ink-200 bg-white p-1.5 [scrollbar-width:none]"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
     >
-      {tabs.map((tab) => (
-        <NavLink
-          key={tab.to}
-          to={tab.to}
-          end={tab.end}
-          className={({ isActive }) =>
-            cn(
-              'whitespace-nowrap rounded-lg px-5 py-2 text-xs font-medium text-ink-700 transition-colors hover:bg-ink-100',
-              (isActive || tab.also?.some((p) => pathname.startsWith(p))) && 'bg-copper-100 font-semibold text-ink-900 hover:bg-copper-100',
-            )
-          }
-        >
-          {t(tab.key)}
-        </NavLink>
-      ))}
+      <ul className="mx-auto flex w-full max-w-[1920px] justify-center-safe gap-1 overflow-x-auto px-2 py-2 md:px-8 [scrollbar-width:none]">
+        {tabs.map(({ to, key, end, also, Icon }) => (
+          <li key={to} className="shrink-0">
+            <NavLink
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                cn(
+                  'flex min-w-[84px] flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-semibold transition-colors',
+                  isActive || also?.some((p) => pathname.startsWith(p))
+                    ? 'bg-copper-500 text-white'
+                    : 'text-ink-700 hover:bg-ink-100',
+                )
+              }
+            >
+              {Icon && <Icon className="size-5" aria-hidden />}
+              {t(key)}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
     </nav>
   );
 }
 
-/** Page frame of every admin screen: 28 px title, subtitle, actions on the right, the tab bar, a section sub-nav. */
+/** Page frame of every admin screen: 28 px title, subtitle, actions on the right, a section sub-nav. */
 export function AdminPage({
   title,
   description,
@@ -63,7 +73,6 @@ export function AdminPage({
         </div>
         {actions && <div className="flex flex-wrap gap-2.5">{actions}</div>}
       </header>
-      <AdminTabs />
       {me.data?.readOnly && (
         <p role="status" className="rounded-xl border border-ink-200 bg-white px-4 py-3 text-[13px] text-ink-700">
           {t('admin.access.readOnly')}

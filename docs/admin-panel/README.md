@@ -37,7 +37,8 @@ Ayrı bir uygulama yok; aynı web uygulamasının `/admin` bölümü.
 
 1. Seed admin hesabı (`admin@keyif.local`) migration ile **Süper Admin** olur.
 2. Yeni adminler `/admin/users/admins` ekranından e-posta ile davet edilir. Davet bağlantısı `/admin-invite?token=…` (7 gün, tek kullanımlık). Mevcut bir hesaba davet gönderilemez.
-3. Giriş yapan admin `/admin`'e (Özet) düşer. Sekmeler ve butonlar admin rolüne göre görünür.
+3. Giriş yapan admin `/admin`'e (Özet) düşer. Bölümler (Özet, Vendorlar, Ürünler, Moderasyon, Kategoriler, Vitrin, Kullanıcılar, Ayarlar, İşlem Geçmişi) vendor portalındaki gibi ekranın altındaki tek sabit çubukta; çubuk ve butonlar admin rolüne göre görünür. Başlıkta logo, avatar (şifre değiştirme: `/admin/account/password`) ve çıkış var.
+4. **Admin hesabının müşteri tarafı yoktur** (vendor hesabı gibi): vitrin, arama, ürün/mağaza/harita sayfaları, favoriler, mesajlar, Odalarım ve müşteri editörü admin oturumunda `/admin`'e yönlenir; müşteri sitesinde "Yönetim" kısayolu yok. API'de müşteriye özel uçlar (`rooms`, `designs`, `favorites`, `GET/POST /inquiries`, `users/me/plan`, `users/me/onboarding`) admin token'ına da `403 ROLE_FORBIDDEN` döner; admin hesabına son kullanıcı planı aboneliği açılmaz. Vitrini müşteri gözüyle görmek için A13 önizlemesi ya da ayrı bir müşteri hesabı kullanılır.
 
 Giriş yapmamış biri `/admin` açarsa `/login`'e, müşteri ve vendor hesapları ana sayfaya yönlenir. API tarafında tüm `/admin/*` uçları anonim için **401**, `END_USER` ve `VENDOR_USER` için **403** döner. Bu, her controller için e2e ile kanıtlanır.
 
@@ -233,7 +234,7 @@ pnpm typecheck
 | Paket | Sonuç |
 |---|---|
 | API birim | 15/15 (yeni: `glb-inspect.spec.ts` 4) |
-| API e2e | 175/175 (worker açık) |
+| API e2e | 176/176 (worker açık) |
 | Web birim | 96/96 |
 | Typecheck | tüm paketler temiz |
 
@@ -262,7 +263,7 @@ Admin (seed): `admin@keyif.local`. Davet, uyarı ve karar e-postaları Mailpit't
 - **Kullanıcı yorum raporu, kullanıcı yorum ön onayı, kalıcı kaldırma ve kullanıcı itirazı** (A06, A07, A21): yalnızca vendor raporları ve vendor cevabı ön onayı var. Yorum yalnızca **gizlenir** (geri alınabilir). Son kullanıcıya mesaj kararı itirazı da yok.
 
 **Figma'dan sapmalar**
-- Kabuk: sekme çubuğu her ekranda (Figma'da A01–A08'de yok); header hızlı linkleri sabit.
+- Kabuk: Figma'daki sayfa başlığı altı sekme şeridi yerine, vendor portalıyla aynı desende ekranın altında sabit bir bölüm çubuğu (PR inceleme geri bildirimi); header'daki hızlı bağlantılar (Vendorlar, Moderasyon, İşlem Geçmişi) kaldırıldı, hepsi bu çubukta. Ekran görüntüleri eski sekme şeridini gösterir.
 - A01–A04: "Vendor Ekle" ve başvurudaki "Kategori" beyanı yok. A27 maskeleme gerçek redaksiyon değil, açılıp kapanan bulanıklık katmanı. PDF önizlemesi tarayıcının görüntüleyicisine bağlı; "yeni sekmede aç" bağlantısı var.
 - A10/A11: "AI açıklaması" kontrolü yok. "Düzeltme iste" vendor'a e-posta gönderir; vendor portalında ayrı bir görev kutusu yok.
 - A12/A13: sürükle-bırak yerine yukarı/aşağı okları. Kategori zorunlu alanları vendor editöründe henüz zorlanmıyor. Kategori silmede gerekçe istenmez (yalnızca boş kategori silinir).

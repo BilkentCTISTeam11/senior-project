@@ -18,8 +18,7 @@
     "rooms": "My Rooms",
     "favorites": "Favorites",
     "messages": "Messages",
-    "profile": "Profile",
-    "admin": "Admin"
+    "profile": "Profile"
   },
   "location": {
     "choose": "Choose location",
@@ -408,7 +407,6 @@
   "admin": {
     "badge": "ADMIN",
     "nav": {
-      "quick": "Quick links",
       "sections": "Admin sections",
       "overview": "Overview",
       "vendors": "Vendors",
@@ -1630,7 +1628,8 @@
       "costsHint": "The cost screen multiplies these prices by real usage; 0 shows no estimate."
     },
     "access": {
-      "readOnly": "Read-only access: you can view these screens but not change anything."
+      "readOnly": "Read-only access: you can view these screens but not change anything.",
+      "readOnlyHint": "The analyst role cannot change anything."
     },
     "roles": {
       "SUPER_ADMIN": "Super admin",

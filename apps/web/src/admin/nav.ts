@@ -1,6 +1,19 @@
+import {
+  FolderTree,
+  History,
+  LayoutDashboard,
+  LayoutTemplate,
+  type LucideIcon,
+  Package,
+  Settings,
+  ShieldAlert,
+  Store,
+  Users,
+} from 'lucide-react';
+
 /**
- * Admin console navigation (Figma "04 Admin Wireframes"): quick links in the dark header and the tab bar under
- * each page title. Tabs switch on (`ready`) as their phase ships, so the bar never links to a missing screen.
+ * Admin console navigation (Figma "04 Admin Wireframes"): every section, the activity log included, in one bar fixed
+ * to the bottom of the screen (the same pattern as the vendor portal). Tabs switch on (`ready`) as their phase ships, so the bar never links to a missing screen.
  * `areas` mirrors the API's console areas (apps/api/src/admin/admin-access.ts): an item shows when the signed-in
  * admin's role covers one of them (A14). The API enforces the same rule on every request.
  */
@@ -14,37 +27,36 @@ export interface AdminNavItem {
   areas: AdminArea[];
   /** Other paths that belong to the tab (it stays highlighted on them). */
   also?: string[];
+  /** Icon of the section in the bottom bar. */
+  Icon?: LucideIcon;
   /** Where the tab leads when the role covers only some of its sub-pages. */
   alternatives?: { to: string; areas: AdminArea[] }[];
 }
 
 export const adminTabs: AdminNavItem[] = [
-  { to: '/admin', key: 'admin.nav.overview', end: true, ready: true, areas: ['audit'], also: ['/admin/analytics'] },
-  { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true, areas: ['vendors'] },
-  { to: '/admin/products', key: 'admin.nav.products', ready: true, areas: ['catalog'] },
+  { to: '/admin', key: 'admin.nav.overview', end: true, ready: true, areas: ['audit'], Icon: LayoutDashboard, also: ['/admin/analytics'] },
+  { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true, areas: ['vendors'], Icon: Store },
+  { to: '/admin/products', key: 'admin.nav.products', ready: true, areas: ['catalog'], Icon: Package },
   {
     to: '/admin/moderation',
     key: 'admin.nav.moderation',
     ready: true,
     areas: ['moderation', 'vendors'],
+    Icon: ShieldAlert,
     alternatives: [{ to: '/admin/moderation/queue', areas: ['vendors'] }],
   },
-  { to: '/admin/categories', key: 'admin.nav.categories', ready: true, areas: ['content'] },
-  { to: '/admin/showcase', key: 'admin.nav.showcase', ready: true, areas: ['content'] },
+  { to: '/admin/categories', key: 'admin.nav.categories', ready: true, areas: ['content'], Icon: FolderTree },
+  { to: '/admin/showcase', key: 'admin.nav.showcase', ready: true, areas: ['content'], Icon: LayoutTemplate },
   {
     to: '/admin/users',
     key: 'admin.nav.users',
     ready: true,
     areas: ['users', 'admins'],
+    Icon: Users,
     alternatives: [{ to: '/admin/users/admins', areas: ['admins'] }],
   },
-  { to: '/admin/settings', key: 'admin.nav.settings', ready: true, areas: ['settings'] },
-];
-
-export const adminQuickLinks: AdminNavItem[] = [
-  { to: '/admin/vendors', key: 'admin.nav.vendors', ready: true, areas: ['vendors'] },
-  { to: '/admin/moderation', key: 'admin.nav.moderation', ready: true, areas: ['moderation'] },
-  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true, areas: ['audit'] },
+  { to: '/admin/settings', key: 'admin.nav.settings', ready: true, areas: ['settings'], Icon: Settings },
+  { to: '/admin/audit-log', key: 'admin.nav.auditLog', ready: true, areas: ['audit'], Icon: History },
 ];
 
 /**

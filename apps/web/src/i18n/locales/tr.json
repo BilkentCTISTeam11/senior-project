@@ -18,8 +18,7 @@
     "rooms": "Odalarım",
     "favorites": "Favorilerim",
     "messages": "Mesajlar",
-    "profile": "Profil",
-    "admin": "Yönetim"
+    "profile": "Profil"
   },
   "location": {
     "choose": "Konum seç",
@@ -408,7 +407,6 @@
   "admin": {
     "badge": "ADMIN",
     "nav": {
-      "quick": "Hızlı bağlantılar",
       "sections": "Yönetim bölümleri",
       "overview": "Özet",
       "vendors": "Vendorlar",
@@ -1630,7 +1628,8 @@
       "costsHint": "Maliyet ekranı bu fiyatları gerçek kullanım sayılarıyla çarpar; 0 girilirse tahmin gösterilmez."
     },
     "access": {
-      "readOnly": "Salt okunur erişim: bu ekranları görebilirsiniz, değişiklik yapamazsınız."
+      "readOnly": "Salt okunur erişim: bu ekranları görebilirsiniz, değişiklik yapamazsınız.",
+      "readOnlyHint": "Analist rolü değişiklik yapamaz."
     },
     "roles": {
       "SUPER_ADMIN": "Süper Admin",

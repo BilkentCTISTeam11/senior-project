@@ -121,6 +121,29 @@ describe('admin foundation', () => {
       for (const path of LISTS) await t.http().get(path).set(bearer(admin)).expect(200);
     });
 
+    it('admin accounts have no customer side: customer routes refuse them, public catalog stays open', async () => {
+      const customerCalls: [string, string][] = [
+        ['get', '/api/v1/rooms'],
+        ['post', '/api/v1/rooms/rect'],
+        ['get', '/api/v1/designs'],
+        ['get', '/api/v1/favorites'],
+        ['get', '/api/v1/inquiries'],
+        ['post', '/api/v1/inquiries'],
+        ['post', '/api/v1/users/me/plan'],
+      ];
+      for (const [method, path] of customerCalls) {
+        const req = method === 'get' ? t.http().get(path) : t.http().post(path);
+        const res = await req.set(bearer(admin)).send({});
+        expect(res.status, `${method.toUpperCase()} ${path}`).toBe(403);
+        expect(res.body.code).toBe('ROLE_FORBIDDEN');
+      }
+      await t.http().get('/api/v1/products').set(bearer(admin)).expect(200);
+      await t.http().get('/api/v1/rooms/templates').set(bearer(admin)).expect(200);
+      // Reading the account does not subscribe the admin to an end-user plan.
+      const me = await t.http().get('/api/v1/users/me').set(bearer(admin)).expect(200);
+      expect(await t.prisma.userSubscription.count({ where: { userId: me.body.id } })).toBe(0);
+    });
+
     it('admin rights are read live: a demoted admin is refused with the same token', async () => {
       const staff = await registerUser(t);
       userEmails.push(staff.email);

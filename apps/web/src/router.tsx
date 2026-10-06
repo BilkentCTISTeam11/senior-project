@@ -397,6 +397,7 @@ export const router = createBrowserRouter([
       { path: 'settings/policies', Component: AdminPoliciesPage },
       { path: 'settings/plans', Component: AdminPlansPage },
       { path: 'settings/costs', Component: AdminCostsPage },
+      { path: 'account/password', element: <ChangePasswordPage backTo="/admin" /> },
       { path: 'users', Component: AdminCustomersPage },
       { path: 'users/admins', Component: AdminTeamPage },
     ],
