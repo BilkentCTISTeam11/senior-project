@@ -127,7 +127,7 @@ export class MessagingService {
     const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId }, include: { vendor: { include: { user: { select: { email: true } } } }, user: { select: { email: true, name: true } } } });
     if (!thread || !(await this.canAccess(user, thread))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
     if (thread.status === InquiryStatus.CLOSED) throw new ForbiddenException({ code: 'THREAD_CLOSED', message: 'This conversation is closed.' });
-    if (thread.restrictedAt) throw new ForbiddenException({ code: 'THREAD_RESTRICTED', message: 'This conversation was restricted by the Keyif team.' });
+    if (thread.restrictedAt) throw new ForbiddenException({ code: 'THREAD_RESTRICTED', message: 'This conversation was restricted by the Renoda team.' });
     const isVendorSide = user.role === Role.VENDOR_USER;
     // Suspended and rejected accounts are read-only (V02): the vendor side may only write while APPROVED.
     if (isVendorSide && (await this.actingVendor(user))?.status !== VendorStatus.APPROVED) {

@@ -66,7 +66,7 @@ export function AdminAuditLogPage() {
   const exportCsv = () => {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v);
-    void apiDownload(`/admin/audit-log/export.csv?${qs.toString()}`, 'keyif-islem-gecmisi.csv');
+    void apiDownload(`/admin/audit-log/export.csv?${qs.toString()}`, 'renoda-islem-gecmisi.csv');
   };
 
   const columns: Column<AuditRow>[] = [

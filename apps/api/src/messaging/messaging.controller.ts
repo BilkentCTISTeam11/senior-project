@@ -72,7 +72,7 @@ export class InquiriesController {
 
   @Post(':id/report')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: '"Raporla": report the conversation or one message to the Keyif team (FR-MSG-06, both parties)' })
+  @ApiOperation({ summary: '"Raporla": report the conversation or one message to the Renoda team (FR-MSG-06, both parties)' })
   report(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReportThreadDto) {
     return this.messaging.report(user, id, dto);
   }

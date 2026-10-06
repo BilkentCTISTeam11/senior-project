@@ -89,7 +89,7 @@ const WITH_PRODUCTS = {
 
 /**
  * V17 Kampanyalar & Görünürlük [FR-SUB-06]: time-boxed promotions of the vendor's own published products (or of the
- * store). An Editor's Pick is reviewed by the Keyif team first; the other types go live on their start date.
+ * store). An Editor's Pick is reviewed by the Renoda team first; the other types go live on their start date.
  */
 @ApiTags('vendor')
 @ApiBearerAuth()
@@ -206,7 +206,7 @@ export class VendorCampaignsController {
   @VendorScoped({ access: 'approved' })
   @Post(':id/publish')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Schedule the campaign; an Editor\'s Pick goes to the Keyif team for review first' })
+  @ApiOperation({ summary: 'Schedule the campaign; an Editor\'s Pick goes to the Renoda team for review first' })
   async publish(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const campaign = await this.owned(id, vendorId, user, req);
     if (campaign.status !== CampaignStatus.DRAFT) {

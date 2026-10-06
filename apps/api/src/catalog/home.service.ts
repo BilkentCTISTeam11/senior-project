@@ -47,7 +47,7 @@ export function validateConfig(type: HomeModuleType, raw: unknown): Prisma.Input
   switch (type) {
     case HomeModuleType.HERO: {
       const linkUrl = c.linkUrl === undefined || c.linkUrl === '' ? undefined : c.linkUrl;
-      if (linkUrl !== undefined && (typeof linkUrl !== 'string' || !/^\/[^\s]{0,200}$/.test(linkUrl))) throw fail('linkUrl must be a path inside Keyif, e.g. /search?q=koltuk.');
+      if (linkUrl !== undefined && (typeof linkUrl !== 'string' || !/^\/[^\s]{0,200}$/.test(linkUrl))) throw fail('linkUrl must be a path inside Renoda, e.g. /search?q=koltuk.');
       const linkLabel = typeof c.linkLabel === 'string' ? c.linkLabel.trim().slice(0, 40) : undefined;
       return { ...(linkUrl ? { linkUrl } : {}), ...(linkLabel ? { linkLabel } : {}) };
     }

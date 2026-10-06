@@ -8,9 +8,9 @@
     "createRoom": "Create a room"
   },
   "app": {
-    "name": "Keyif",
+    "name": "Renoda",
     "tagline": "See local vendors' products in your own room.",
-    "notASeller": "Keyif does not sell products. Prices are vendor-supplied and indicative."
+    "notASeller": "Renoda does not sell products. Prices are vendor-supplied and indicative."
   },
   "nav": {
     "discover": "Discover",

@@ -32,7 +32,7 @@ export const envSchema = z.object({
   ASSET_PUBLIC_URL: z.string().url(),
 
   MAIL_PROVIDER: z.enum(['smtp', 'resend', 'noop']).default('smtp'),
-  MAIL_FROM: z.string().default('Keyif <no-reply@keyif.local>'),
+  MAIL_FROM: z.string().default('Renoda <no-reply@keyif.local>'),
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().default(1025),
   RESEND_API_KEY: z.string().optional().default(''),

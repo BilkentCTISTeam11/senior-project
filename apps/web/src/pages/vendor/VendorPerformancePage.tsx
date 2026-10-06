@@ -32,7 +32,7 @@ export function VendorPerformancePage() {
   const exportCsv = () => {
     if (!data) return;
     downloadCsv(
-      'keyif-performans.csv',
+      'renoda-performans.csv',
       [
         t('vendorAnalytics.csv.date'),
         t('vendorAnalytics.series.views'),

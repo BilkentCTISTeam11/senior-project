@@ -19,16 +19,16 @@ export class MailService {
     const url = `${this.config.webUrl}/verify-email?token=${encodeURIComponent(token)}`;
     await this.safeSend({
       to,
-      subject: 'Keyif — e-posta adresini doğrula',
-      text: `Merhaba ${name},\n\nKeyif hesabını doğrulamak için bağlantıya tıkla:\n${url}\n\nBu bağlantı 24 saat geçerlidir.`,
-      html: `<p>Merhaba ${escape(name)},</p><p>Keyif hesabını doğrulamak için <a href="${url}">buraya tıkla</a>.</p><p>Bu bağlantı 24 saat geçerlidir.</p>`,
+      subject: 'Renoda — e-posta adresini doğrula',
+      text: `Merhaba ${name},\n\nRenoda hesabını doğrulamak için bağlantıya tıkla:\n${url}\n\nBu bağlantı 24 saat geçerlidir.`,
+      html: `<p>Merhaba ${escape(name)},</p><p>Renoda hesabını doğrulamak için <a href="${url}">buraya tıkla</a>.</p><p>Bu bağlantı 24 saat geçerlidir.</p>`,
     });
   }
 
   async sendVendorApplicationReceived(to: string, companyName: string): Promise<void> {
     await this.safeSend({
       to,
-      subject: 'Keyif — satıcı başvurun alındı',
+      subject: 'Renoda — satıcı başvurun alındı',
       text: `${companyName} için satıcı başvurun alındı. Ekibimiz inceledikten sonra sonucu e-posta ile bildireceğiz.`,
     });
   }
@@ -36,7 +36,7 @@ export class MailService {
   async sendVendorApplicationToAdmin(companyName: string, applicantEmail: string): Promise<void> {
     await this.safeSend({
       to: this.config.get('ADMIN_EMAIL'),
-      subject: `Keyif — yeni satıcı başvurusu: ${companyName}`,
+      subject: `Renoda — yeni satıcı başvurusu: ${companyName}`,
       text: `${companyName} (${applicantEmail}) satıcı başvurusu yaptı. Yönetim paneli: ${this.config.webUrl}/admin/vendors`,
     });
   }
@@ -50,8 +50,8 @@ export class MailService {
     await this.safeSend({
       to,
       subject: approved
-        ? `Keyif — ${companyName} satıcı hesabın onaylandı`
-        : `Keyif — ${companyName} satıcı başvurun hakkında`,
+        ? `Renoda — ${companyName} satıcı hesabın onaylandı`
+        : `Renoda — ${companyName} satıcı başvurun hakkında`,
       text: approved
         ? `Tebrikler! ${companyName} satıcı hesabın onaylandı. Satıcı paneline giriş yapıp ürünlerini ekleyebilirsin: ${this.config.webUrl}/vendor`
         : `${companyName} için satıcı başvurun onaylanmadı.${reason ? `\n\nGerekçe: ${reason}` : ''}\n\nSorularınız için bize yazabilirsiniz.`,
@@ -62,7 +62,7 @@ export class MailService {
   async sendAppealToAdmin(companyName: string): Promise<void> {
     await this.safeSend({
       to: this.config.get('ADMIN_EMAIL'),
-      subject: `Keyif — yeni itiraz: ${companyName}`,
+      subject: `Renoda — yeni itiraz: ${companyName}`,
       text: `${companyName} hesap kararına itiraz etti. İtiraz kuyruğu: ${this.config.webUrl}/admin/moderation`,
     });
   }
@@ -71,7 +71,7 @@ export class MailService {
   async sendVendorSuspended(to: string, companyName: string, reason?: string): Promise<void> {
     await this.safeSend({
       to,
-      subject: `Keyif — ${companyName} satıcı hesabın askıya alındı`,
+      subject: `Renoda — ${companyName} satıcı hesabın askıya alındı`,
       text: `${companyName} satıcı hesabın askıya alındı. Ürünlerin şu an müşterilere gösterilmiyor ve portal salt okunur.${reason ? `\n\nGerekçe: ${reason}` : ''}\n\nKarara 30 gün içinde itiraz edebilirsin: ${this.config.webUrl}/vendor/appeal`,
     });
   }
@@ -80,7 +80,7 @@ export class MailService {
   async sendVendorReopened(to: string, companyName: string): Promise<void> {
     await this.safeSend({
       to,
-      subject: `Keyif — ${companyName} başvurun yeniden incelemede`,
+      subject: `Renoda — ${companyName} başvurun yeniden incelemede`,
       text: `${companyName} için satıcı başvurun yeniden incelemeye alındı. Sonucu e-posta ile bildireceğiz. Bu sürede başvuru bilgilerini satıcı panelinden güncelleyebilirsin: ${this.config.webUrl}/vendor`,
     });
   }
@@ -89,7 +89,7 @@ export class MailService {
   async sendVendorDocumentsRequested(to: string, companyName: string, note: string): Promise<void> {
     await this.safeSend({
       to,
-      subject: `Keyif — ${companyName} başvurun için belge gerekiyor`,
+      subject: `Renoda — ${companyName} başvurun için belge gerekiyor`,
       text: `${companyName} başvurunu değerlendirebilmemiz için belge yüklemen gerekiyor.
 
 Not: ${note}
@@ -102,7 +102,7 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
   async sendProductChangesRequested(to: string, productName: string, note: string): Promise<void> {
     await this.safeSend({
       to,
-      subject: `Keyif — ${productName} için düzeltme isteği`,
+      subject: `Renoda — ${productName} için düzeltme isteği`,
       text: `Ekibimiz ${productName} ilanında düzeltme istiyor. Ürün yayında kalıyor.\n\nNot: ${note}\n\nÜrünü satıcı panelinden düzenleyebilirsin: ${this.config.webUrl}/vendor/products`,
     });
   }
@@ -111,7 +111,7 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
   async sendProductTakenDown(to: string, productName: string, reason: string): Promise<void> {
     await this.safeSend({
       to,
-      subject: `Keyif — ${productName} yayından kaldırıldı`,
+      subject: `Renoda — ${productName} yayından kaldırıldı`,
       text: `${productName} ilanı ekibimiz tarafından yayından kaldırıldı ve müşterilere gösterilmiyor.\n\nGerekçe: ${reason}\n\nSorunu giderdiğinde destek ekibimize yazabilirsin; ürün yeniden incelenir.`,
     });
   }
@@ -119,7 +119,7 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
   async sendProductRestored(to: string, productName: string): Promise<void> {
     await this.safeSend({
       to,
-      subject: `Keyif — ${productName} yeniden yayında`,
+      subject: `Renoda — ${productName} yeniden yayında`,
       text: `${productName} ilanı yeniden müşterilere açıldı.`,
     });
   }
@@ -129,7 +129,7 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
     const url = `${this.config.webUrl}/vendor-invite?token=${encodeURIComponent(token)}`;
     await this.safeSend({
       to,
-      subject: `Keyif — ${companyName} seni ekibine davet etti`,
+      subject: `Renoda — ${companyName} seni ekibine davet etti`,
       text: `Merhaba ${name},\n\n${inviterName}, seni ${companyName} satıcı ekibine davet etti. Hesabını oluşturmak için bağlantıya tıkla (7 gün geçerli, tek kullanımlık):\n${url}\n\nBu daveti beklemiyorsan bu e-postayı yok sayabilirsin.`,
     });
   }
@@ -139,10 +139,10 @@ Belgeleri satıcı panelinden yükleyebilirsin: ${this.config.webUrl}/vendor`,
     const url = `${this.config.webUrl}/admin-invite?token=${encodeURIComponent(token)}`;
     await this.safeSend({
       to,
-      subject: 'Keyif — yönetim paneline davet edildin',
+      subject: 'Renoda — yönetim paneline davet edildin',
       text: `Merhaba ${name},
 
-${inviterName}, seni Keyif yönetim ekibine "${roleLabel}" rolüyle davet etti. Hesabını oluşturmak için bağlantıya tıkla (7 gün geçerli, tek kullanımlık):
+${inviterName}, seni Renoda yönetim ekibine "${roleLabel}" rolüyle davet etti. Hesabını oluşturmak için bağlantıya tıkla (7 gün geçerli, tek kullanımlık):
 ${url}
 
 Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.`,
@@ -153,7 +153,7 @@ Bu daveti beklemiyorsan bu e-postayı yok sayabilirsin.`,
   async sendAccountWarning(to: string, name: string, note: string): Promise<void> {
     await this.safeSend({
       to,
-      subject: 'Keyif — hesabınla ilgili uyarı',
+      subject: 'Renoda — hesabınla ilgili uyarı',
       text: `Merhaba ${name},
 
 Hesabının kullanımıyla ilgili bir uyarı aldın:
@@ -169,7 +169,7 @@ Tekrarlanması hâlinde hesabın geçici olarak askıya alınabilir. Soruların�
     const end = until ? until.toLocaleString('tr-TR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Istanbul' }) : null;
     await this.safeSend({
       to,
-      subject: 'Keyif — hesabın askıya alındı',
+      subject: 'Renoda — hesabın askıya alındı',
       text: `Merhaba ${name},
 
 Hesabın ${end ? `${end} tarihine kadar` : 'bir sonraki karara kadar'} askıya alındı.
@@ -184,7 +184,7 @@ Bu sürede giriş yapamazsın. Sorularınız için bize yazabilirsiniz.`,
   async sendMessageWarning(to: string, name: string, threadNumber: number, note: string): Promise<void> {
     await this.safeSend({
       to,
-      subject: `Keyif — #TLP-${String(threadNumber).padStart(5, '0')} görüşmesiyle ilgili uyarı`,
+      subject: `Renoda — #TLP-${String(threadNumber).padStart(5, '0')} görüşmesiyle ilgili uyarı`,
       text: `Merhaba ${name},
 
 Bir görüşmedeki mesajların topluluk kurallarımıza uymadığı için uyarı aldın:
@@ -199,7 +199,7 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     const url = `${this.config.webUrl}/reset-password?token=${encodeURIComponent(token)}`;
     await this.safeSend({
       to,
-      subject: 'Keyif — şifre sıfırlama',
+      subject: 'Renoda — şifre sıfırlama',
       text: `Merhaba ${name},\n\nŞifreni sıfırlamak için bağlantıya tıkla (30 dakika geçerli, tek kullanımlık):\n${url}\n\nBu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.`,
     });
   }
@@ -209,7 +209,7 @@ Tekrarlanması hâlinde görüşmeler kısıtlanabilir veya hesabın askıya al�
     const path = recipient === 'vendor' ? `/vendor/inbox/${threadId}` : `/messages/${threadId}`;
     await this.safeSend({
       to,
-      subject: `Keyif — ${fromName} sana yazdı`,
+      subject: `Renoda — ${fromName} sana yazdı`,
       text: `${fromName}:\n\n"${excerpt.slice(0, 300)}${excerpt.length > 300 ? '…' : ''}"\n\nCevaplamak için: ${this.config.webUrl}${path}`,
     });
   }

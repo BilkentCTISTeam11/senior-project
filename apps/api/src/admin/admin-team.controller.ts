@@ -170,7 +170,7 @@ export class AdminTeamController {
   async invite(@Body() dto: InviteDto, @CurrentUser() admin: AuthUser) {
     const email = dto.email.toLowerCase().trim();
     if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
-      throw new ConflictException({ code: 'ADMIN_INVITE_EMAIL_TAKEN', message: 'This e-mail already has a Keyif account.' });
+      throw new ConflictException({ code: 'ADMIN_INVITE_EMAIL_TAKEN', message: 'This e-mail already has a Renoda account.' });
     }
     const token = randomBytes(32).toString('base64url');
     try {

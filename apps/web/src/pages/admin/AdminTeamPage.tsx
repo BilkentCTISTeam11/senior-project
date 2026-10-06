@@ -42,7 +42,7 @@ export function AdminTeamPage() {
       subNav={<SubNav items={usersNav} label={t('admin.nav.users')} />}
       actions={
         <>
-          <Button variant="secondary" className={adminButton.secondary} onClick={() => void apiDownload('/admin/admins/export.csv', 'keyif-admin-yetkileri.csv')}>
+          <Button variant="secondary" className={adminButton.secondary} onClick={() => void apiDownload('/admin/admins/export.csv', 'renoda-admin-yetkileri.csv')}>
             {t('admin.team.export')}
           </Button>
           {canManage && (

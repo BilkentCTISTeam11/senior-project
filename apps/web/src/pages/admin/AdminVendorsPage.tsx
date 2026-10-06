@@ -94,7 +94,7 @@ export function AdminVendorsPage() {
   const exportCsv = () => {
     const qs = new URLSearchParams();
     for (const [key, value] of Object.entries(listParams)) if (value && key !== 'sort') qs.set(key, value);
-    void apiDownload(`/admin/vendors/export.csv?${qs.toString()}`, 'keyif-vendorlar.csv');
+    void apiDownload(`/admin/vendors/export.csv?${qs.toString()}`, 'renoda-vendorlar.csv');
   };
 
   const actionButton = (v: AdminVendorRow, action: VendorAction) => {

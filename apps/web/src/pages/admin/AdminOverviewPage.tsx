@@ -42,7 +42,7 @@ export function AdminOverviewPage() {
       subNav={<SubNav items={overviewNav} label={t('admin.nav.overview')} />}
       actions={
         <>
-          <Button variant="secondary" className={adminButton.secondary} onClick={() => void apiDownload('/admin/overview/export.csv', 'keyif-admin-ozet.csv')}>
+          <Button variant="secondary" className={adminButton.secondary} onClick={() => void apiDownload('/admin/overview/export.csv', 'renoda-admin-ozet.csv')}>
             {t('admin.overview.export')}
           </Button>
           {can(['moderation', 'vendors']) && (

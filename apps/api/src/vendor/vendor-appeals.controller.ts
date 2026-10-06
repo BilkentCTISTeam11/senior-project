@@ -166,7 +166,7 @@ export class VendorAppealsController {
 
   @Post('submit')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Send the appeal to the Keyif team' })
+  @ApiOperation({ summary: 'Send the appeal to the Renoda team' })
   async submit(@VendorId() vendorId: string) {
     const appeal = await this.draft(vendorId);
     if (appeal.message.trim().length < APPEAL_MIN_MESSAGE) {
@@ -188,7 +188,7 @@ export class VendorAppealsController {
     const open = await this.prisma.vendorAppeal.findFirst({ where: { vendorId, status: { in: OPEN } } });
     if (open) {
       if (open.status !== AppealStatus.DRAFT) {
-        throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Keyif team.' });
+        throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Renoda team.' });
       }
       return open;
     }
