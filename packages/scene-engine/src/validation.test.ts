@@ -15,7 +15,9 @@ import {
   openingFrameFootprint,
   openingCollisionVolumes,
   OPENING_FRAME_DEPTH,
+  WINDOW_SILL_HEIGHT,
   WINDOW_SILL_INWARD_REACH,
+  windowHasSillLedge,
 } from './geometry';
 import { wallsOf } from './polygon';
 import { type ProductDims, validateScene } from './validation';
@@ -319,6 +321,20 @@ describe('geometry', () => {
     expect(Math.max(...sill.corners.map((p) => p[0])) - Math.min(...sill.corners.map((p) => p[0]))).toBeCloseTo(1.28);
     expect(sill.vMin).toBeCloseTo(0.87);
     expect(sill.vMax).toBeCloseTo(0.9);
+  });
+
+  it('a floor-to-ceiling window (sill below the ledge height) has no sill ledge volume', () => {
+    const wall = wallsOf(room.floorPolygon)[2]!;
+    const window = room.openings[1]!;
+    for (const sillHeight of [0, 0.02]) {
+      expect(windowHasSillLedge({ ...window, sillHeight })).toBe(false);
+      expect(openingCollisionVolumes(wall, { ...window, sillHeight })).toHaveLength(1);
+    }
+    expect(windowHasSillLedge({ ...window, sillHeight: WINDOW_SILL_HEIGHT })).toBe(true);
+    const atLedge = openingCollisionVolumes(wall, { ...window, sillHeight: WINDOW_SILL_HEIGHT });
+    expect(atLedge).toHaveLength(2);
+    expect(atLedge[1]!.vMin).toBeCloseTo(0);
+    expect(windowHasSillLedge({ type: 'DOOR', sillHeight: 0.9 })).toBe(false);
   });
 
   it('triangulates a concave L-shape without dropping area', () => {

@@ -1,5 +1,5 @@
 import { type RoomOpening } from '@keyif/scene-schema';
-import { OPENING_FRAME_DEPTH, WINDOW_SILL_CENTER_INSET, WINDOW_SILL_DEPTH, WINDOW_SILL_HEIGHT, WINDOW_SILL_WIDTH_OVERHANG } from '@keyif/scene-engine';
+import { OPENING_FRAME_DEPTH, WINDOW_SILL_CENTER_INSET, WINDOW_SILL_DEPTH, WINDOW_SILL_HEIGHT, WINDOW_SILL_WIDTH_OVERHANG, windowHasSillLedge } from '@keyif/scene-engine';
 import { type ResolvedOpeningFinish, shade } from '../openings';
 
 const F = 0.06; // frame width
@@ -166,7 +166,10 @@ export function OpeningMesh({
       <Part pos={[0, -(h / 2 - F / 2), D / 2]} size={[w, F, D]} color={dark} />
       <Part pos={[0, 0, 0.012]} size={[gw, gh, 0.006]} color={GLASS} base={0.35} glass />
       {mullions}
-      <Part pos={[0, -h / 2 - WINDOW_SILL_HEIGHT / 2, WINDOW_SILL_CENTER_INSET]} size={[w + WINDOW_SILL_WIDTH_OVERHANG, WINDOW_SILL_HEIGHT, WINDOW_SILL_DEPTH]} color={dark} />
+      {/* A floor-level window has no room under it for the ledge (it would sink into the floor). */}
+      {windowHasSillLedge(opening) && (
+        <Part pos={[0, -h / 2 - WINDOW_SILL_HEIGHT / 2, WINDOW_SILL_CENTER_INSET]} size={[w + WINDOW_SILL_WIDTH_OVERHANG, WINDOW_SILL_HEIGHT, WINDOW_SILL_DEPTH]} color={dark} />
+      )}
     </>
   );
 }

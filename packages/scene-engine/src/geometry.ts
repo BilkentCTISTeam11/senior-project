@@ -212,6 +212,15 @@ export const WINDOW_SILL_CENTER_INSET = 0.05;
 export const WINDOW_SILL_INWARD_REACH = WINDOW_SILL_CENTER_INSET + WINDOW_SILL_DEPTH / 2;
 
 /**
+ * A window has its interior sill ledge only when the ledge fits under the opening. Below that the
+ * window reaches the floor (sill 0 = floor-to-ceiling window / balcony door) and has no ledge, so
+ * nothing is drawn into the floor and the ledge is not a collision volume.
+ */
+export function windowHasSillLedge(opening: Pick<RoomOpening, 'type' | 'sillHeight'>): boolean {
+  return opening.type === 'WINDOW' && opening.sillHeight >= WINDOW_SILL_HEIGHT - 1e-9;
+}
+
+/**
  * World-space footprint of a door/window frame: the opening's full width along the wall,
  * protruding `frameDepth` into the room from the wall plane. v1 simplification — the whole
  * frame (glass included) as one rectangle, not just the jamb strip; see the opening-frame-
@@ -245,7 +254,7 @@ export function openingFrameFootprint(
 /** The two solid regions drawn by OpeningMesh, with their vertical bands. */
 export function openingCollisionVolumes(wall: WallSegment, opening: RoomOpening) {
   const frame = openingFrameFootprint(wall, opening);
-  if (opening.type !== 'WINDOW') return [frame];
+  if (!windowHasSillLedge(opening)) return [frame];
   const inwardStart = WINDOW_SILL_CENTER_INSET - WINDOW_SILL_DEPTH / 2;
   const sill = openingFrameFootprint(
     wall,
