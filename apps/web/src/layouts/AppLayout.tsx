@@ -14,6 +14,7 @@ import { useIsAuthenticated, usePrincipal } from '../auth/auth.store';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { LocationPicker } from '../components/LocationPicker';
 import { ToastViewport } from '../components/ui/Toast';
+import { UnreadDot } from '../components/ui/UnreadDot';
 import { cn } from '../lib/cn';
 import { useUnreadCount } from '../messaging/messaging.api';
 
@@ -80,9 +81,10 @@ export function AppLayout() {
               to="/messages"
               aria-label={unread > 0 ? `${t('nav.messages')} (${unread})` : t('nav.messages')}
               title={t('nav.messages')}
-              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-copper-600 text-copper-100 transition-colors hover:bg-copper-500"
+              className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-copper-600 text-copper-100 transition-colors hover:bg-copper-500"
             >
               <Mail className="size-[18px]" aria-hidden />
+              <UnreadDot count={unread} className="right-0 top-0" />
             </NavLink>
             {isAuthenticated && (
               <NavLink
@@ -152,14 +154,7 @@ export function AppLayout() {
               >
                 <span className="relative">
                   <Icon className="size-5" aria-hidden />
-                  {to === '/messages' && unread > 0 && (
-                    <span
-                      className="absolute -right-2 -top-1 rounded-full bg-copper-600 px-1.5 text-[10px] font-semibold text-white"
-                      aria-label={`${unread}`}
-                    >
-                      {unread}
-                    </span>
-                  )}
+                  {to === '/messages' && <UnreadDot count={unread} className="-right-1 -top-0.5" />}
                 </span>
                 {t(key)}
               </NavLink>
