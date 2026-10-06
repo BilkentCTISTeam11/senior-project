@@ -105,7 +105,8 @@ export function EditorPage() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, []);
 
-  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Escape closes the open panel.
+  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Escape closes the open panel
+  // (or, with no panel open, clears the selection).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useEditorStore.getState();
@@ -149,6 +150,14 @@ export function EditorPage() {
         // An open menu takes the Escape itself; the panel behind it stays.
 
         s.openSheet(null);
+      } else if (
+        e.key === 'Escape' &&
+        !s.sheet &&
+        s.selectedId &&
+        !document.querySelector('[role="menu"]')
+      ) {
+        // No panel to close: Escape lets go of the selected item instead.
+        s.select(null);
       }
     };
     window.addEventListener('keydown', onKey);

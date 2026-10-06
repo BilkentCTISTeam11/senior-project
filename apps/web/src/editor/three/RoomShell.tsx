@@ -1,4 +1,4 @@
-import { useFrame, useThree } from '@react-three/fiber';
+import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BufferAttribute,
@@ -22,6 +22,7 @@ import {
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
 import { resolveOpeningFinish, type ResolvedOpeningFinish } from '../openings';
+import { clickClearsSelection } from './deselect';
 import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
@@ -387,6 +388,13 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const setHoveredWall = useEditorStore((s) => s.setHoveredWall);
   const finishWallPick = useEditorStore((s) => s.finishWallPick);
   const setWallTarget = useEditorStore((s) => s.setWallTarget);
+  // A click (not an orbit/pan drag) on the floor clears the selection. A click event reaches every
+  // mesh under the ray, so only act when the floor itself is the nearest hit — clicking an item that
+  // stands on the floor must keep that item selected.
+  const deselectOnFloorClick = (e: ThreeEvent<MouseEvent>) => {
+    if (e.intersections[0]?.eventObject !== e.eventObject) return;
+    if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
+  };
   const [highlightedWall, setHighlightedWall] = useState<number | null>(null);
   const highlightTimer = useRef<number | null>(null);
   useEffect(() => () => {
@@ -583,9 +591,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         ref={floorMesh}
         geometry={floorGeo}
         receiveShadow
-        onPointerDown={(e) => {
-          if (!wallPick && e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
-        }}
+        onClick={deselectOnFloorClick}
       >
         <SurfaceMaterial materialKey={scene.floor.key} />
       </mesh>
@@ -609,9 +615,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             }}
             geometry={geo}
             receiveShadow
-            onPointerDown={(e) => {
-              if (!wallPick && e.button === 0 && !e.altKey && cameraMode !== 'WALKTHROUGH') select(null);
-            }}
+            onClick={deselectOnFloorClick}
           >
             <SurfaceMaterial materialKey={scene.floor.key} />
           </mesh>

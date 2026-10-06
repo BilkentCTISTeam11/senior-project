@@ -4,6 +4,7 @@ import { MathUtils } from 'three';
 import { sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
+import { clickClearsSelection } from './deselect';
 import { cursorFor, ORBIT_CURSOR } from './cursors';
 import { RoomMeasurements } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
@@ -178,6 +179,12 @@ export function Viewport() {
           camera.rotation.order = 'YXZ';
           camera.rotation.x = -MathUtils.degToRad(30);
           revealCanvas();
+        }}
+        // A click that hits nothing interactive — a wall, the ceiling, the background — clears the
+        // selection; R3F only fires this for a click, never for an orbit/pan drag.
+        onPointerMissed={(event) => {
+          const s = useEditorStore.getState();
+          if (s.selectedId && clickClearsSelection(event, s)) s.select(null);
         }}
       >
         <SceneContents />
