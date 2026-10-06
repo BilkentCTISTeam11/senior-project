@@ -3,6 +3,8 @@ import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../components/ui/Button';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
+import { UnreadDot } from '../components/ui/UnreadDot';
+import { useUnreadCount } from '../messaging/messaging.api';
 import { usePrincipal } from '../auth/auth.store';
 import { useLogout, useMe } from '../auth/auth.api';
 import { cn } from '../lib/cn';
@@ -24,6 +26,7 @@ function initialsOf(name?: string, fallback = 'V'): string {
  */
 function BottomNav({ items }: { items: PortalNavItem[] }) {
   const { t } = useTranslation();
+  const unread = useUnreadCount().data?.unread ?? 0;
   return (
     <nav
       aria-label={t('vendorPortal.nav.label')}
@@ -42,7 +45,10 @@ function BottomNav({ items }: { items: PortalNavItem[] }) {
                 )
               }
             >
-              <Icon className="size-5" aria-hidden />
+              <span className="relative">
+                <Icon className="size-5" aria-hidden />
+                {to === '/vendor/inbox' && <UnreadDot count={unread} className="-right-1 -top-0.5" />}
+              </span>
               {t(key)}
             </NavLink>
           </li>
