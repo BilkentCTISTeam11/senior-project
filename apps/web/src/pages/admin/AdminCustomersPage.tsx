@@ -15,6 +15,7 @@ import { type CustomerRow, type Risk, useCustomer, useCustomerAction, useCustome
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const RISK_TONE: Record<Risk, ChipTone> = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'neutral' };
 type Filter = 'all' | 'high' | 'medium' | 'suspended';
@@ -151,17 +152,23 @@ function CustomerPanel({ id, thresholds }: { id: string; thresholds?: { high: { 
 
         <h3 className="mt-5 text-xs font-semibold text-ink-500">{t('admin.customers.actions')}</h3>
         <div className="mt-2 flex flex-wrap gap-2.5">
-          <Button variant="secondary" className={adminButton.secondary} onClick={() => setModal('warn')}>
-            {t('admin.customers.warn')}
-          </Button>
+          <AdminWrite>
+            <Button variant="secondary" className={adminButton.secondary} onClick={() => setModal('warn')}>
+              {t('admin.customers.warn')}
+            </Button>
+          </AdminWrite>
           {c.status === 'SUSPENDED' ? (
-            <Button variant="primary" className={adminButton.primary} onClick={() => setModal('unsuspend')}>
-              {t('admin.customers.unsuspend')}
-            </Button>
+            <AdminWrite>
+              <Button variant="primary" className={adminButton.primary} onClick={() => setModal('unsuspend')}>
+                {t('admin.customers.unsuspend')}
+              </Button>
+            </AdminWrite>
           ) : (
-            <Button variant="primary" className={adminButton.primary} onClick={() => setModal('suspend')}>
-              {t('admin.customers.suspend')}
-            </Button>
+            <AdminWrite>
+              <Button variant="primary" className={adminButton.primary} onClick={() => setModal('suspend')}>
+                {t('admin.customers.suspend')}
+              </Button>
+            </AdminWrite>
           )}
         </div>
       </AdminCard>

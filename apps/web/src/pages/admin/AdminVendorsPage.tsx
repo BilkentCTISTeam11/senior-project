@@ -19,6 +19,7 @@ import {
 } from '../../admin/vendors.api';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 type View = 'pending' | 'approved' | 'decided';
 type DecidedKind = 'all' | 'REJECTED' | 'SUSPENDED';
@@ -99,14 +100,15 @@ export function AdminVendorsPage() {
   const actionButton = (v: AdminVendorRow, action: VendorAction) => {
     const primary = action === 'approve' || action === 'reinstate';
     return (
-      <Button
-        key={action}
-        variant={primary ? 'primary' : 'secondary'}
-        className={primary ? adminButton.primary : adminButton.secondary}
-        onClick={() => setTarget({ vendor: v, action })}
-      >
-        {t(`admin.vendors.actions.${action}`)}
-      </Button>
+      <AdminWrite key={action}>
+        <Button
+          variant={primary ? 'primary' : 'secondary'}
+          className={primary ? adminButton.primary : adminButton.secondary}
+          onClick={() => setTarget({ vendor: v, action })}
+        >
+          {t(`admin.vendors.actions.${action}`)}
+        </Button>
+      </AdminWrite>
     );
   };
 

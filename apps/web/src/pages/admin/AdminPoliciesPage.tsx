@@ -25,6 +25,7 @@ import { settingsNav } from '../../admin/nav';
 import { adminButton, adminControl, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const VERSION_TONE: Record<PolicyVersion['status'], ChipTone> = { ACTIVE: 'info', DRAFT: 'warning', ARCHIVED: 'neutral' };
 const linkAction = 'text-xs font-semibold text-copper-600 hover:underline disabled:text-ink-300 disabled:no-underline';
@@ -51,9 +52,11 @@ export function AdminPoliciesPage() {
           <Link to="/admin/audit-log?group=platform" className={adminLinkButton}>
             {t('admin.policies.history')}
           </Link>
-          <Button variant="primary" className={adminButton.primary} onClick={() => setCreating(true)}>
-            {t('admin.policies.new')}
-          </Button>
+          <AdminWrite>
+            <Button variant="primary" className={adminButton.primary} onClick={() => setCreating(true)}>
+              {t('admin.policies.new')}
+            </Button>
+          </AdminWrite>
         </>
       }
     >
@@ -163,9 +166,11 @@ function PolicyPanel({ id }: { id: string }) {
               <StatusChip tone="neutral">{t('admin.policies.updated', { date: formatDate(shown.publishedAt ?? shown.createdAt) })}</StatusChip>
               <span className="flex-1" />
               {shown.status === 'ACTIVE' && !draft && (
-                <Button variant="secondary" size="sm" className="rounded-[10px]" loading={newDraft.isPending} onClick={() => newDraft.mutate(id, { onSuccess: (v) => setShowVersion(v.id) })}>
-                  {t('admin.policies.newVersion')}
-                </Button>
+                <AdminWrite>
+                  <Button variant="secondary" size="sm" className="rounded-[10px]" loading={newDraft.isPending} onClick={() => newDraft.mutate(id, { onSuccess: (v) => setShowVersion(v.id) })}>
+                    {t('admin.policies.newVersion')}
+                  </Button>
+                </AdminWrite>
               )}
               {draft && shown.id !== draft.id && (
                 <button type="button" className={linkAction} onClick={() => setShowVersion(draft.id)}>
@@ -284,18 +289,22 @@ function DraftEditor({ version }: { version: PolicyVersion }) {
         </p>
       )}
       <div className="flex justify-end gap-2.5">
-        <Button
-          variant="secondary"
-          className={adminButton.secondary}
-          disabled={!dirty || !valid}
-          loading={edit.isPending}
-          onClick={() => edit.mutate({ versionId: version.id, summary: summary.trim(), rules: cleanRules(rules) })}
-        >
-          {t('admin.policies.saveDraft')}
-        </Button>
-        <Button variant="primary" className={adminButton.primary} disabled={dirty || !valid} onClick={() => setConfirm(true)}>
-          {t('admin.policies.publish')}
-        </Button>
+        <AdminWrite>
+          <Button
+            variant="secondary"
+            className={adminButton.secondary}
+            disabled={!dirty || !valid}
+            loading={edit.isPending}
+            onClick={() => edit.mutate({ versionId: version.id, summary: summary.trim(), rules: cleanRules(rules) })}
+          >
+            {t('admin.policies.saveDraft')}
+          </Button>
+        </AdminWrite>
+        <AdminWrite>
+          <Button variant="primary" className={adminButton.primary} disabled={dirty || !valid} onClick={() => setConfirm(true)}>
+            {t('admin.policies.publish')}
+          </Button>
+        </AdminWrite>
       </div>
       {dirty && <p className="text-right text-xs text-ink-500">{t('admin.policies.saveBeforePublish')}</p>}
       {confirm && (
@@ -365,15 +374,17 @@ function CreatePolicyModal({ onClose, onCreated }: { onClose: () => void; onCrea
           <Button variant="secondary" className={adminButton.secondary} onClick={onClose} disabled={create.isPending}>
             {t('common.cancel')}
           </Button>
-          <Button
-            variant="primary"
-            className={adminButton.primary}
-            disabled={!valid}
-            loading={create.isPending}
-            onClick={() => create.mutate({ key, title: title.trim(), summary: summary.trim(), rules: cleanRules(rules) }, { onSuccess: (p) => onCreated(p.id) })}
-          >
-            {t('admin.policies.create')}
-          </Button>
+          <AdminWrite>
+            <Button
+              variant="primary"
+              className={adminButton.primary}
+              disabled={!valid}
+              loading={create.isPending}
+              onClick={() => create.mutate({ key, title: title.trim(), summary: summary.trim(), rules: cleanRules(rules) }, { onSuccess: (p) => onCreated(p.id) })}
+            >
+              {t('admin.policies.create')}
+            </Button>
+          </AdminWrite>
         </div>
       </div>
     </div>

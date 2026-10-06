@@ -18,6 +18,7 @@ import { type TeamInvite, type TeamMember, type TeamOverview, useChangeRole, use
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const DISABLE_REASONS: readonly ReasonCode[] = ['POLICY_VIOLATION', 'OTHER'];
 
@@ -45,9 +46,11 @@ export function AdminTeamPage() {
             {t('admin.team.export')}
           </Button>
           {canManage && (
-            <Button variant="primary" className={adminButton.primary} onClick={() => setInviting(true)}>
-              {t('admin.team.invite')}
-            </Button>
+            <AdminWrite>
+              <Button variant="primary" className={adminButton.primary} onClick={() => setInviting(true)}>
+                {t('admin.team.invite')}
+              </Button>
+            </AdminWrite>
           )}
         </>
       }
@@ -110,9 +113,11 @@ function Members({ members, selfId, canManage, onManage }: { members: TeamMember
               </span>
               <StatusChip tone={m.status === 'ACTIVE' ? 'info' : 'neutral'}>{t(`admin.team.status.${m.status}`)}</StatusChip>
               {canManage && m.userId !== selfId ? (
-                <Button variant="secondary" size="sm" className="rounded-[10px]" onClick={() => onManage(m)}>
-                  {t('admin.team.manage')}
-                </Button>
+                <AdminWrite>
+                  <Button variant="secondary" size="sm" className="rounded-[10px]" onClick={() => onManage(m)}>
+                    {t('admin.team.manage')}
+                  </Button>
+                </AdminWrite>
               ) : (
                 <span />
               )}
@@ -141,12 +146,16 @@ function Invites({ invites, canManage }: { invites: TeamInvite[]; canManage: boo
             <StatusChip tone={i.expired ? 'danger' : 'warning'}>{i.expired ? t('admin.team.inviteExpired') : t('admin.team.inviteUntil', { date: formatDate(i.expiresAt) })}</StatusChip>
             {canManage && (
               <span className="flex gap-3">
-                <button type="button" className="text-xs font-semibold text-copper-600 hover:underline" disabled={action.isPending} onClick={() => action.mutate({ id: i.id, action: 'resend' })}>
-                  {t('admin.team.resend')}
-                </button>
-                <button type="button" className="text-xs font-semibold text-danger-600 hover:underline" disabled={action.isPending} onClick={() => action.mutate({ id: i.id, action: 'revoke' })}>
-                  {t('admin.team.revoke')}
-                </button>
+                <AdminWrite>
+                  <button type="button" className="text-xs font-semibold text-copper-600 hover:underline" disabled={action.isPending} onClick={() => action.mutate({ id: i.id, action: 'resend' })}>
+                    {t('admin.team.resend')}
+                  </button>
+                </AdminWrite>
+                <AdminWrite>
+                  <button type="button" className="text-xs font-semibold text-danger-600 hover:underline" disabled={action.isPending} onClick={() => action.mutate({ id: i.id, action: 'revoke' })}>
+                    {t('admin.team.revoke')}
+                  </button>
+                </AdminWrite>
               </span>
             )}
           </li>
@@ -262,9 +271,11 @@ function InviteModal({ onClose }: { onClose: () => void }) {
           <Button type="button" variant="secondary" className={adminButton.secondary} onClick={onClose} disabled={invite.isPending}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" variant="primary" className={adminButton.primary} disabled={!valid} loading={invite.isPending}>
-            {t('admin.team.sendInvite')}
-          </Button>
+          <AdminWrite>
+            <Button type="submit" variant="primary" className={adminButton.primary} disabled={!valid} loading={invite.isPending}>
+              {t('admin.team.sendInvite')}
+            </Button>
+          </AdminWrite>
         </div>
       </form>
     </div>
@@ -306,30 +317,38 @@ function ManageModal({ member, onClose }: { member: TeamMember; onClose: () => v
                 </option>
               ))}
             </select>
-            <Button
-              variant="primary"
-              className={cn(adminButton.primary, 'shrink-0')}
-              disabled={role === member.role}
-              loading={changeRole.isPending}
-              onClick={() => changeRole.mutate({ userId: member.userId, role }, { onSuccess: onClose })}
-            >
-              {t('common.save')}
-            </Button>
+            <AdminWrite>
+              <Button
+                variant="primary"
+                className={cn(adminButton.primary, 'shrink-0')}
+                disabled={role === member.role}
+                loading={changeRole.isPending}
+                onClick={() => changeRole.mutate({ userId: member.userId, role }, { onSuccess: onClose })}
+              >
+                {t('common.save')}
+              </Button>
+            </AdminWrite>
           </div>
           <p className="text-xs text-ink-500">{t(`admin.team.roleScope.${role}`)}</p>
         </div>
         <div className="flex flex-wrap gap-2.5 border-t border-ink-100 pt-4">
-          <Button variant="secondary" className={adminButton.secondary} onClick={() => setConfirm('sessions')}>
-            {t('admin.team.closeSessions')}
-          </Button>
+          <AdminWrite>
+            <Button variant="secondary" className={adminButton.secondary} onClick={() => setConfirm('sessions')}>
+              {t('admin.team.closeSessions')}
+            </Button>
+          </AdminWrite>
           {member.status === 'ACTIVE' ? (
-            <Button variant="danger" className={adminButton.danger} onClick={() => setConfirm('disable')}>
-              {t('admin.team.disable')}
-            </Button>
+            <AdminWrite>
+              <Button variant="danger" className={adminButton.danger} onClick={() => setConfirm('disable')}>
+                {t('admin.team.disable')}
+              </Button>
+            </AdminWrite>
           ) : (
-            <Button variant="secondary" className={adminButton.secondary} onClick={() => setConfirm('enable')}>
-              {t('admin.team.enable')}
-            </Button>
+            <AdminWrite>
+              <Button variant="secondary" className={adminButton.secondary} onClick={() => setConfirm('enable')}>
+                {t('admin.team.enable')}
+              </Button>
+            </AdminWrite>
           )}
         </div>
         {error && (

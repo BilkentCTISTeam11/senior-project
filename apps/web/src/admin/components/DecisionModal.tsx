@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { type ReasonCode } from '../api';
 import { adminButton, adminControl } from '../styles';
+import { useAdminReadOnly } from './AdminWrite';
 
 export interface Decision {
   reasonCode?: ReasonCode;
@@ -50,6 +51,7 @@ export function DecisionModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const readOnly = useAdminReadOnly();
   const id = useId();
   const [reasonCode, setReasonCode] = useState<ReasonCode | ''>(initial?.reasonCode ?? '');
   const [note, setNote] = useState(initial?.note ?? '');
@@ -161,6 +163,7 @@ export function DecisionModal({
             variant={tone === 'danger' ? 'danger' : 'primary'}
             className={tone === 'danger' ? adminButton.danger : adminButton.primary}
             loading={pending}
+            disabled={readOnly}
             onClick={submit}
           >
             {confirmLabel}

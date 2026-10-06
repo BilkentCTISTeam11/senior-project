@@ -11,6 +11,7 @@ import { moderationNav } from '../../admin/nav';
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 /**
  * A21 Yorum ve Cevap Ön Onayı [FR-REV-11, FR-ADM-07] — decision K6: customer reviews go live at once; what waits
@@ -145,12 +146,16 @@ function ReplyPanels({ id }: { id: string }) {
           </div>
           {decide.isError && <p role="alert" className="text-sm text-danger-600">{t('admin.decision.failed')}</p>}
           <div className="flex flex-wrap gap-2.5">
-            <Button variant="primary" className={adminButton.primary} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id, action: 'approve', reasonCode: reasonCode || undefined, note: note.trim() || undefined })}>
-              {t('admin.replies.approve')}
-            </Button>
-            <Button variant="secondary" className={adminButton.secondary} loading={decide.isPending && decide.variables?.action === 'reject'} onClick={reject}>
-              {t('admin.replies.reject')}
-            </Button>
+            <AdminWrite>
+              <Button variant="primary" className={adminButton.primary} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id, action: 'approve', reasonCode: reasonCode || undefined, note: note.trim() || undefined })}>
+                {t('admin.replies.approve')}
+              </Button>
+            </AdminWrite>
+            <AdminWrite>
+              <Button variant="secondary" className={adminButton.secondary} loading={decide.isPending && decide.variables?.action === 'reject'} onClick={reject}>
+                {t('admin.replies.reject')}
+              </Button>
+            </AdminWrite>
           </div>
           <div className="rounded-[14px] bg-copper-100 p-4 text-[13px] text-ink-700">
             <p className="mb-2 font-semibold text-copper-600">{t('admin.replies.recordTitle')}</p>

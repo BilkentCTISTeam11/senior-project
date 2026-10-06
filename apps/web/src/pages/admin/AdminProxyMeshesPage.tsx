@@ -26,6 +26,7 @@ import {
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
 
@@ -56,9 +57,11 @@ export function AdminProxyMeshesPage() {
       description={t('admin.proxy.subtitle')}
       subNav={<SubNav items={productsNav} label={t('admin.nav.products')} />}
       actions={
-        <Button variant="primary" className={adminButton.primary} onClick={() => setCreating(true)}>
-          {t('admin.proxy.add')}
-        </Button>
+        <AdminWrite>
+          <Button variant="primary" className={adminButton.primary} onClick={() => setCreating(true)}>
+            {t('admin.proxy.add')}
+          </Button>
+        </AdminWrite>
       }
     >
       <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white p-2.5">
@@ -210,25 +213,35 @@ function MeshPanel({ mesh }: { mesh: ProxyMesh }) {
       />
       <div className="mt-4 flex flex-wrap gap-2.5">
         {editing ? (
-          <Button variant="primary" className={adminButton.primary} loading={update.isPending} onClick={() => update.mutate({ id: mesh.id, ...ranges }, { onSuccess: () => setEditing(false) })}>
-            {t('common.save')}
-          </Button>
+          <AdminWrite>
+            <Button variant="primary" className={adminButton.primary} loading={update.isPending} onClick={() => update.mutate({ id: mesh.id, ...ranges }, { onSuccess: () => setEditing(false) })}>
+              {t('common.save')}
+            </Button>
+          </AdminWrite>
         ) : (
-          <Button variant="primary" className={adminButton.primary} onClick={() => setEditing(true)}>
-            {t('admin.proxy.edit')}
-          </Button>
+          <AdminWrite>
+            <Button variant="primary" className={adminButton.primary} onClick={() => setEditing(true)}>
+              {t('admin.proxy.edit')}
+            </Button>
+          </AdminWrite>
         )}
-        <Button variant="secondary" className={adminButton.secondary} loading={replace.isPending} onClick={() => picker.current?.click()}>
-          {t('admin.proxy.replace')}
-        </Button>
+        <AdminWrite>
+          <Button variant="secondary" className={adminButton.secondary} loading={replace.isPending} onClick={() => picker.current?.click()}>
+            {t('admin.proxy.replace')}
+          </Button>
+        </AdminWrite>
         {mesh.status === 'ARCHIVED' ? (
-          <Button variant="secondary" className={adminButton.secondary} loading={update.isPending} onClick={() => update.mutate({ id: mesh.id, status: 'ACTIVE' })}>
-            {t('admin.proxy.activate')}
-          </Button>
+          <AdminWrite>
+            <Button variant="secondary" className={adminButton.secondary} loading={update.isPending} onClick={() => update.mutate({ id: mesh.id, status: 'ACTIVE' })}>
+              {t('admin.proxy.activate')}
+            </Button>
+          </AdminWrite>
         ) : (
-          <Button variant="secondary" className={adminButton.secondary} loading={update.isPending} onClick={() => update.mutate({ id: mesh.id, status: 'ARCHIVED' })}>
-            {t('admin.proxy.archive')}
-          </Button>
+          <AdminWrite>
+            <Button variant="secondary" className={adminButton.secondary} loading={update.isPending} onClick={() => update.mutate({ id: mesh.id, status: 'ARCHIVED' })}>
+              {t('admin.proxy.archive')}
+            </Button>
+          </AdminWrite>
         )}
       </div>
       <p className="mt-3 text-xs text-ink-500">{t('admin.proxy.noGeneration')}</p>
@@ -330,15 +343,17 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
           <Button variant="secondary" className={adminButton.secondary} onClick={onClose} disabled={create.isPending}>
             {t('common.cancel')}
           </Button>
-          <Button
-            variant="primary"
-            className={adminButton.primary}
-            disabled={!valid}
-            loading={create.isPending}
-            onClick={() => file && create.mutate({ fields, file }, { onSuccess: onClose })}
-          >
-            {t('admin.proxy.upload')}
-          </Button>
+          <AdminWrite>
+            <Button
+              variant="primary"
+              className={adminButton.primary}
+              disabled={!valid}
+              loading={create.isPending}
+              onClick={() => file && create.mutate({ fields, file }, { onSuccess: onClose })}
+            >
+              {t('admin.proxy.upload')}
+            </Button>
+          </AdminWrite>
         </div>
       </div>
     </div>

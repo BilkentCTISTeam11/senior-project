@@ -21,6 +21,7 @@ import {
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 type Tab = 'anchor' | 'fixture' | 'rules';
 
@@ -137,15 +138,17 @@ function TypeEditor({ type }: { type: PlacementType }) {
         {update.isError && <p role="alert" className="text-sm text-danger-600">{t('admin.decision.failed')}</p>}
         {update.isSuccess && <p role="status" className="text-sm text-[#1a8552]">{t('admin.placement.saved')}</p>}
         <div className="flex justify-end">
-          <Button
-            variant="primary"
-            className={adminButton.primary}
-            disabled={!valid}
-            loading={update.isPending}
-            onClick={() => update.mutate({ kind: type.kind, code: type.code, label: label.trim(), compatibleAnchors: type.kind === 'fixture' ? anchors : undefined })}
-          >
-            {t('common.save')}
-          </Button>
+          <AdminWrite>
+            <Button
+              variant="primary"
+              className={adminButton.primary}
+              disabled={!valid}
+              loading={update.isPending}
+              onClick={() => update.mutate({ kind: type.kind, code: type.code, label: label.trim(), compatibleAnchors: type.kind === 'fixture' ? anchors : undefined })}
+            >
+              {t('common.save')}
+            </Button>
+          </AdminWrite>
         </div>
       </div>
     </AdminCard>
@@ -259,19 +262,23 @@ function Rules({ data }: { data: PlacementOverview }) {
           {(setRule.isError || removeRule.isError) && <p role="alert" className="text-sm text-danger-600">{t('admin.decision.failed')}</p>}
           <div className="flex justify-end gap-2.5">
             {rule && (
-              <Button variant="secondary" className={adminButton.secondary} loading={removeRule.isPending} onClick={() => removeRule.mutate(categoryId)}>
-                {t('admin.placement.removeRule')}
-              </Button>
+              <AdminWrite>
+                <Button variant="secondary" className={adminButton.secondary} loading={removeRule.isPending} onClick={() => removeRule.mutate(categoryId)}>
+                  {t('admin.placement.removeRule')}
+                </Button>
+              </AdminWrite>
             )}
-            <Button
-              variant="primary"
-              className={adminButton.primary}
-              disabled={!valid || !categoryId}
-              loading={setRule.isPending}
-              onClick={() => setRule.mutate({ categoryId, defaultAnchor: form.defaultAnchor, defaultFixture: form.defaultFixture, allowedAnchors: form.allowed })}
-            >
-              {t('common.save')}
-            </Button>
+            <AdminWrite>
+              <Button
+                variant="primary"
+                className={adminButton.primary}
+                disabled={!valid || !categoryId}
+                loading={setRule.isPending}
+                onClick={() => setRule.mutate({ categoryId, defaultAnchor: form.defaultAnchor, defaultFixture: form.defaultFixture, allowedAnchors: form.allowed })}
+              >
+                {t('common.save')}
+              </Button>
+            </AdminWrite>
           </div>
         </div>
       </AdminCard>

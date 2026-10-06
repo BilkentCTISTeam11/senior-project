@@ -15,6 +15,7 @@ import { moderationNav } from '../../admin/nav';
 import { adminButton, adminControl } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const STATUS_TONE: Record<string, ChipTone> = { OPEN: 'warning', UPHELD: 'danger', DISMISSED: 'neutral' };
 
@@ -149,9 +150,11 @@ function DecisionCard({ report }: { report: ReportDetail }) {
             </label>
             <textarea id="a07-note" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('admin.moderation.detail.notePlaceholder')} className={cn(adminControl, 'h-auto py-2.5')} />
           </div>
-          <Button variant="danger" className={adminButton.danger} onClick={() => setConfirming(true)} disabled={!action}>
-            {t('admin.moderation.detail.apply')}
-          </Button>
+          <AdminWrite>
+            <Button variant="danger" className={adminButton.danger} onClick={() => setConfirming(true)} disabled={!action}>
+              {t('admin.moderation.detail.apply')}
+            </Button>
+          </AdminWrite>
         </div>
       )}
       {confirming && action && (

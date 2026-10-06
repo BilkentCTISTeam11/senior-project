@@ -30,6 +30,7 @@ import { type ProductPage } from '../../catalog/catalog.api';
 import { HomeModules } from '../../components/catalog/HomeModules';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const STATE_TONE: Record<ModuleState, ChipTone> = { LIVE: 'success', SCHEDULED: 'warning', EXPIRED: 'danger', DRAFT: 'neutral', ARCHIVED: 'neutral' };
 const linkAction = 'text-xs font-semibold text-copper-600 hover:underline';
@@ -67,9 +68,11 @@ export function AdminShowcasePage() {
           <Button variant="secondary" className={adminButton.secondary} onClick={() => setFullPreview(true)}>
             {t('admin.showcase.preview')}
           </Button>
-          <Button variant="primary" className={adminButton.primary} onClick={() => setEditing('new')}>
-            {t('admin.showcase.add')}
-          </Button>
+          <AdminWrite>
+            <Button variant="primary" className={adminButton.primary} onClick={() => setEditing('new')}>
+              {t('admin.showcase.add')}
+            </Button>
+          </AdminWrite>
         </>
       }
     >
@@ -146,24 +149,30 @@ function ModuleList({ overview, onEdit }: { overview: HomeOverview; onEdit: (m: 
       <StatusChip tone={STATE_TONE[m.state]}>{t(`admin.showcase.states.${m.state}`)}</StatusChip>
       {index !== null && (
         <span className="flex gap-1">
-          <Button variant="ghost" size="sm" className="rounded-[10px] px-2" disabled={index === 0 || reorder.isPending} onClick={() => move(index, -1)} aria-label={t('admin.showcase.moveUp', { name: m.title })}>
-            <ArrowUp className="size-4" aria-hidden />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="rounded-[10px] px-2"
-            disabled={index === active.length - 1 || reorder.isPending}
-            onClick={() => move(index, 1)}
-            aria-label={t('admin.showcase.moveDown', { name: m.title })}
-          >
-            <ArrowDown className="size-4" aria-hidden />
-          </Button>
+          <AdminWrite>
+            <Button variant="ghost" size="sm" className="rounded-[10px] px-2" disabled={index === 0 || reorder.isPending} onClick={() => move(index, -1)} aria-label={t('admin.showcase.moveUp', { name: m.title })}>
+              <ArrowUp className="size-4" aria-hidden />
+            </Button>
+          </AdminWrite>
+          <AdminWrite>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="rounded-[10px] px-2"
+              disabled={index === active.length - 1 || reorder.isPending}
+              onClick={() => move(index, 1)}
+              aria-label={t('admin.showcase.moveDown', { name: m.title })}
+            >
+              <ArrowDown className="size-4" aria-hidden />
+            </Button>
+          </AdminWrite>
         </span>
       )}
-      <Button variant="secondary" size="sm" className="rounded-[10px]" onClick={() => onEdit(m)}>
-        {t('admin.showcase.edit')}
-      </Button>
+      <AdminWrite>
+        <Button variant="secondary" size="sm" className="rounded-[10px]" onClick={() => onEdit(m)}>
+          {t('admin.showcase.edit')}
+        </Button>
+      </AdminWrite>
     </li>
   );
   return (
@@ -470,16 +479,20 @@ function ModuleEditor({ module, lookup, onClose }: { module?: HomeModule; lookup
         )}
         <div className="flex flex-wrap justify-end gap-2.5">
           {module && module.status !== 'ARCHIVED' && (
-            <Button variant="secondary" className={cn(adminButton.secondary, 'mr-auto')} onClick={() => setConfirmArchive(true)} disabled={pending}>
-              {t('admin.showcase.archive')}
-            </Button>
+            <AdminWrite>
+              <Button variant="secondary" className={cn(adminButton.secondary, 'mr-auto')} onClick={() => setConfirmArchive(true)} disabled={pending}>
+                {t('admin.showcase.archive')}
+              </Button>
+            </AdminWrite>
           )}
           <Button variant="secondary" className={adminButton.secondary} onClick={onClose} disabled={pending}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" className={adminButton.primary} disabled={!valid} loading={pending} onClick={() => save()}>
-            {t('common.save')}
-          </Button>
+          <AdminWrite>
+            <Button variant="primary" className={adminButton.primary} disabled={!valid} loading={pending} onClick={() => save()}>
+              {t('common.save')}
+            </Button>
+          </AdminWrite>
         </div>
       </div>
       {confirmArchive && module && (

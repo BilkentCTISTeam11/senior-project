@@ -16,6 +16,7 @@ import { type AssetDetail, type AssetRow, formatMb, formatSize, useAssetDecision
 import { adminButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
 
@@ -174,12 +175,16 @@ function DecisionBar({ asset: a }: { asset: AssetDetail }) {
           <input id="a20-note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder={t('admin.models.notePlaceholder')} className="h-[42px] w-full rounded-[9px] border border-ink-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-copper-500/40" />
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <Button variant="primary" className={adminButton.primary} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id: a.id, action: 'approve' })}>
-            {t('admin.models.approve')}
-          </Button>
-          <Button variant="secondary" className={adminButton.secondary} onClick={() => setRejecting(true)}>
-            {t('admin.models.rejectVersion')}
-          </Button>
+          <AdminWrite>
+            <Button variant="primary" className={adminButton.primary} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id: a.id, action: 'approve' })}>
+              {t('admin.models.approve')}
+            </Button>
+          </AdminWrite>
+          <AdminWrite>
+            <Button variant="secondary" className={adminButton.secondary} onClick={() => setRejecting(true)}>
+              {t('admin.models.rejectVersion')}
+            </Button>
+          </AdminWrite>
         </div>
       </div>
       <p className="mt-3 text-xs text-ink-500">{t(a.modelRequest ? 'admin.models.approveDelivers' : 'admin.models.rejectHint')}</p>

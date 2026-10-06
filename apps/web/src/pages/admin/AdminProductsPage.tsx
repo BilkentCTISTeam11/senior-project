@@ -13,6 +13,7 @@ import { productsNav } from '../../admin/nav';
 import { type ProductQueueRow, type Risk, useBulkReviewed, useProductCounts } from '../../admin/products.api';
 import { adminButton, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 type Filter = 'all' | 'new' | 'update' | 'high' | 'taken_down';
 
@@ -118,15 +119,17 @@ export function AdminProductsPage() {
       subNav={<SubNav items={productsNav} label={t('admin.nav.products')} />}
       actions={
         !takenDown && (
-          <Button
-            variant="primary"
-            className={adminButton.primary}
-            disabled={selected.size === 0}
-            loading={bulk.isPending}
-            onClick={() => bulk.mutate([...selected], { onSuccess: () => setSelected(new Set()) })}
-          >
-            {t('admin.products.bulk', { count: selected.size })}
-          </Button>
+          <AdminWrite>
+            <Button
+              variant="primary"
+              className={adminButton.primary}
+              disabled={selected.size === 0}
+              loading={bulk.isPending}
+              onClick={() => bulk.mutate([...selected], { onSuccess: () => setSelected(new Set()) })}
+            >
+              {t('admin.products.bulk', { count: selected.size })}
+            </Button>
+          </AdminWrite>
         )
       }
     >

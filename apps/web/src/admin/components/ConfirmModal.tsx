@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { adminButton } from '../styles';
+import { useAdminReadOnly } from './AdminWrite';
 import { apiErrorMessage } from './apiErrorMessage';
 
 /**
@@ -28,6 +29,7 @@ export function ConfirmModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const readOnly = useAdminReadOnly();
   const id = useId();
   const cancel = useRef<HTMLButtonElement>(null);
 
@@ -72,6 +74,7 @@ export function ConfirmModal({
             variant={tone === 'danger' ? 'danger' : 'primary'}
             className={tone === 'danger' ? adminButton.danger : adminButton.primary}
             loading={pending}
+            disabled={readOnly}
             onClick={onConfirm}
           >
             {confirmLabel}

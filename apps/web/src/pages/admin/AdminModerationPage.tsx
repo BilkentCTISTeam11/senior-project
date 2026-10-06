@@ -14,6 +14,7 @@ import { moderationNav } from '../../admin/nav';
 import { adminButton, adminLinkButton } from '../../admin/styles';
 import { AdminCard } from '../../admin/components/AdminCard';
 import { Button } from '../../components/ui/Button';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 type Filter = 'all' | 'product' | 'store' | 'ai' | 'high';
 
@@ -57,9 +58,11 @@ export function AdminModerationPage() {
           <Link to={`/admin/moderation/reports/${r.id}`} className={adminLinkButton}>
             {t('admin.moderation.actions.review')}
           </Link>
-          <Button variant="danger" className={adminButton.danger} onClick={() => setTarget(r)}>
-            {t('admin.moderation.actions.hide')}
-          </Button>
+          <AdminWrite>
+            <Button variant="danger" className={adminButton.danger} onClick={() => setTarget(r)}>
+              {t('admin.moderation.actions.hide')}
+            </Button>
+          </AdminWrite>
         </div>
       ),
     },

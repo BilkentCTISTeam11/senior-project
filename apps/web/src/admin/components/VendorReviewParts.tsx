@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { formatDayTime } from '../format';
 import { adminButton, adminControl } from '../styles';
+import { useAdminReadOnly } from './AdminWrite';
 import { type AdminNoteView, CHECKLIST_ITEMS, type ChecklistEntry, type ChecklistItem, useAddNote, useChecklist } from '../vendors.api';
 
 /** A02 "İnceleme Kontrolü" / A27 "Kontrol listesi": the four checks, each ticked separately (and logged). */
@@ -18,6 +19,7 @@ export function VendorChecklist({
   readOnly?: boolean;
 }) {
   const { t } = useTranslation();
+  const roleReadOnly = useAdminReadOnly();
   const toggle = useChecklist(vendorId);
   return (
     <ul className="space-y-2">
@@ -30,7 +32,7 @@ export function VendorChecklist({
               type="button"
               role="checkbox"
               aria-checked={checked}
-              disabled={readOnly || busy}
+              disabled={readOnly || roleReadOnly || busy}
               onClick={() => toggle.mutate({ item, checked: !checked })}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full px-3 py-[7px] text-xs font-semibold transition-colors disabled:cursor-default',
@@ -51,6 +53,7 @@ export function VendorChecklist({
 /** A02 "İç not": admin-only notes, newest first. Never shown to the vendor. */
 export function InternalNotes({ vendorId, notes }: { vendorId: string; notes: AdminNoteView[] }) {
   const { t } = useTranslation();
+  const readOnly = useAdminReadOnly();
   const add = useAddNote(vendorId);
   const [body, setBody] = useState('');
   const submit = () => {
@@ -76,7 +79,7 @@ export function InternalNotes({ vendorId, notes }: { vendorId: string; notes: Ad
         <Button
           variant="secondary"
           className={adminButton.secondary}
-          disabled={!body.trim()}
+          disabled={!body.trim() || readOnly}
           loading={add.isPending}
           onClick={submit}
         >

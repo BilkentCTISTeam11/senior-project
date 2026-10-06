@@ -22,6 +22,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { LocationMap } from '../../vendor/components/LocationMap';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const HEALTH_TONE: Record<AccountHealth, ChipTone> = { GOOD: 'success', ATTENTION: 'warning', RISK: 'danger' };
 
@@ -61,14 +62,15 @@ function DecisionButtons({ vendor, actions }: { vendor: AdminVendorDetail; actio
         const primary = a === 'approve' || a === 'reinstate';
         const danger = a === 'reject' || a === 'suspend';
         return (
-          <Button
-            key={a}
-            variant={primary ? 'primary' : danger ? 'danger' : 'secondary'}
-            className={primary ? adminButton.primary : danger ? adminButton.danger : adminButton.secondary}
-            onClick={() => setAction(a)}
-          >
-            {t(`admin.vendors.actions.${a}`)}
-          </Button>
+          <AdminWrite key={a}>
+            <Button
+              variant={primary ? 'primary' : danger ? 'danger' : 'secondary'}
+              className={primary ? adminButton.primary : danger ? adminButton.danger : adminButton.secondary}
+              onClick={() => setAction(a)}
+            >
+              {t(`admin.vendors.actions.${a}`)}
+            </Button>
+          </AdminWrite>
         );
       })}
       {action && <VendorDecisionModal vendor={vendor} action={action} onClose={() => setAction(null)} />}
@@ -182,11 +184,6 @@ function AccountView({
           <Link to={`/admin/vendors/${vendor.id}/review`} className={adminLinkButton}>
             {t('admin.vendorReview.account.application')}
           </Link>
-          {vendor.status === 'APPROVED' && (
-            <a href={`/v/${vendor.slug}`} target="_blank" rel="noreferrer" className={adminLinkButton}>
-              {t('admin.vendorReview.account.openProfile')}
-            </a>
-          )}
           <DecisionButtons vendor={vendor} actions={VENDOR_ACTIONS[vendor.status]} />
         </>
       }

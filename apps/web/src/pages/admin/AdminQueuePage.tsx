@@ -17,6 +17,7 @@ import { appealDocumentLink, type QueueItem, type QueueKind, reportNumber, type 
 import { adminButton, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 type Filter = 'all' | QueueKind | 'high';
 const PRIORITY_TONE: Record<Risk, ChipTone> = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'neutral' };
@@ -167,12 +168,16 @@ function QueuePanel({ item, onDecided }: { item: QueueItem; onDecided: () => voi
           <>
             <p className="text-[13px] text-ink-700">{t('admin.queue.reviewHint')}</p>
             <div className="mt-4 flex flex-col items-start gap-2.5">
-              <Button variant="secondary" className={adminButton.secondary} onClick={() => setModal('keep')}>
-                {t('admin.queue.keep')}
-              </Button>
-              <Button variant="primary" className={adminButton.primary} onClick={() => setModal('change')}>
-                {t('admin.queue.change')}
-              </Button>
+              <AdminWrite>
+                <Button variant="secondary" className={adminButton.secondary} onClick={() => setModal('keep')}>
+                  {t('admin.queue.keep')}
+                </Button>
+              </AdminWrite>
+              <AdminWrite>
+                <Button variant="primary" className={adminButton.primary} onClick={() => setModal('change')}>
+                  {t('admin.queue.change')}
+                </Button>
+              </AdminWrite>
             </div>
           </>
         ) : (

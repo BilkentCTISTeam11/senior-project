@@ -28,6 +28,7 @@ import {
 import { adminButton, adminControl, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const MAX_DEPTH = 2;
 const linkAction = 'text-xs font-semibold text-copper-600 hover:underline disabled:text-ink-300 disabled:no-underline';
@@ -84,9 +85,11 @@ export function AdminCategoriesPage() {
           <Link to="/admin/audit-log?group=categories" className={adminLinkButton}>
             {t('admin.categories.history')}
           </Link>
-          <Button variant="primary" className={adminButton.primary} onClick={() => setCreating(true)}>
-            {t('admin.categories.new')}
-          </Button>
+          <AdminWrite>
+            <Button variant="primary" className={adminButton.primary} onClick={() => setCreating(true)}>
+              {t('admin.categories.new')}
+            </Button>
+          </AdminWrite>
         </>
       }
     >
@@ -227,9 +230,11 @@ function InfoCard({ category, row, rows, onDeleted }: { category: CategoryDetail
     <AdminCard
       title={t('admin.categories.info')}
       actions={
-        <button type="button" className={linkAction} disabled={!dirty || !valid || update.isPending} onClick={save}>
-          {update.isPending ? t('common.loading') : t('common.save')}
-        </button>
+        <AdminWrite>
+          <button type="button" className={linkAction} disabled={!dirty || !valid || update.isPending} onClick={save}>
+            {update.isPending ? t('common.loading') : t('common.save')}
+          </button>
+        </AdminWrite>
       }
     >
       <dl className="divide-y divide-ink-100 text-[13px]">
@@ -283,24 +288,30 @@ function InfoCard({ category, row, rows, onDeleted }: { category: CategoryDetail
         </p>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-ink-100 pt-4">
-        <Button variant="secondary" size="sm" className="rounded-[10px]" disabled={index <= 0 || reorder.isPending} onClick={() => move(-1)} aria-label={t('admin.categories.moveUp')}>
-          <ArrowUp className="size-4" aria-hidden />
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="rounded-[10px]"
-          disabled={index === siblings.length - 1 || reorder.isPending}
-          onClick={() => move(1)}
-          aria-label={t('admin.categories.moveDown')}
-        >
-          <ArrowDown className="size-4" aria-hidden />
-        </Button>
+        <AdminWrite>
+          <Button variant="secondary" size="sm" className="rounded-[10px]" disabled={index <= 0 || reorder.isPending} onClick={() => move(-1)} aria-label={t('admin.categories.moveUp')}>
+            <ArrowUp className="size-4" aria-hidden />
+          </Button>
+        </AdminWrite>
+        <AdminWrite>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="rounded-[10px]"
+            disabled={index === siblings.length - 1 || reorder.isPending}
+            onClick={() => move(1)}
+            aria-label={t('admin.categories.moveDown')}
+          >
+            <ArrowDown className="size-4" aria-hidden />
+          </Button>
+        </AdminWrite>
         <span className="text-xs text-ink-500">{t('admin.categories.orderHint')}</span>
         <span className="flex-1" />
-        <Button variant="secondary" className={adminButton.secondary} disabled={!deletable} onClick={() => setConfirmDelete(true)}>
-          {t('admin.categories.delete')}
-        </Button>
+        <AdminWrite>
+          <Button variant="secondary" className={adminButton.secondary} disabled={!deletable} onClick={() => setConfirmDelete(true)}>
+            {t('admin.categories.delete')}
+          </Button>
+        </AdminWrite>
       </div>
       {!deletable && <p className="mt-2 text-xs text-ink-500">{t('admin.categories.deleteBlocked')}</p>}
       {confirmDelete && (
@@ -344,9 +355,11 @@ function FieldsCard({ category }: { category: CategoryDetail }) {
       title={t('admin.categories.fields')}
       subtitle={t('admin.categories.fieldsHint')}
       actions={
-        <button type="button" className={linkAction} onClick={() => setEditing('new')}>
-          {t('admin.categories.addField')}
-        </button>
+        <AdminWrite>
+          <button type="button" className={linkAction} onClick={() => setEditing('new')}>
+            {t('admin.categories.addField')}
+          </button>
+        </AdminWrite>
       }
     >
       {category.fields.length === 0 && editing !== 'new' ? (
@@ -372,18 +385,22 @@ function FieldsCard({ category }: { category: CategoryDetail }) {
                   <StatusChip tone={f.required ? 'info' : 'neutral'}>{f.required ? t('admin.categories.required') : t('admin.categories.optional')}</StatusChip>
                 </span>
                 <span className="flex gap-3">
-                  <button type="button" className={linkAction} onClick={() => setEditing(f)}>
-                    {t('admin.categories.edit')}
-                  </button>
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-danger-600 hover:underline"
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate({ categoryId: category.id, fieldId: f.id })}
-                    aria-label={t('admin.categories.removeField', { name: f.label })}
-                  >
-                    {t('admin.categories.remove')}
-                  </button>
+                  <AdminWrite>
+                    <button type="button" className={linkAction} onClick={() => setEditing(f)}>
+                      {t('admin.categories.edit')}
+                    </button>
+                  </AdminWrite>
+                  <AdminWrite>
+                    <button
+                      type="button"
+                      className="text-xs font-semibold text-danger-600 hover:underline"
+                      disabled={remove.isPending}
+                      onClick={() => remove.mutate({ categoryId: category.id, fieldId: f.id })}
+                      aria-label={t('admin.categories.removeField', { name: f.label })}
+                    >
+                      {t('admin.categories.remove')}
+                    </button>
+                  </AdminWrite>
                 </span>
               </li>
             ),
@@ -492,9 +509,11 @@ function FieldForm({ categoryId, field, onDone }: { categoryId: string; field?: 
         <Button variant="secondary" className={adminButton.secondary} onClick={onDone} disabled={save.isPending}>
           {t('common.cancel')}
         </Button>
-        <Button variant="primary" className={adminButton.primary} disabled={!valid} loading={save.isPending} onClick={submit}>
-          {t('common.save')}
-        </Button>
+        <AdminWrite>
+          <Button variant="primary" className={adminButton.primary} disabled={!valid} loading={save.isPending} onClick={submit}>
+            {t('common.save')}
+          </Button>
+        </AdminWrite>
       </div>
     </div>
   );
@@ -566,9 +585,11 @@ function CreateCategoryModal({
           <Button type="button" variant="secondary" className={adminButton.secondary} onClick={onClose} disabled={create.isPending}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" variant="primary" className={adminButton.primary} disabled={!valid} loading={create.isPending}>
-            {t('admin.categories.create')}
-          </Button>
+          <AdminWrite>
+            <Button type="submit" variant="primary" className={adminButton.primary} disabled={!valid} loading={create.isPending}>
+              {t('admin.categories.create')}
+            </Button>
+          </AdminWrite>
         </div>
       </form>
     </div>

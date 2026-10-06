@@ -24,6 +24,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { LocationMap } from '../../vendor/components/LocationMap';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 /** A27 Başvuru Belge ve Konum İncelemesi [FR-ADM-01]: documents, location check, checklist and the decision. */
 export function AdminVendorReviewPage() {
@@ -260,12 +261,16 @@ function DecisionPanel({ vendor }: { vendor: AdminVendorDetail }) {
             </p>
           )}
           <div className="flex flex-wrap gap-2.5 pt-2">
-            <Button variant="secondary" className={adminButton.secondary} onClick={() => setConfirm('request')}>
-              {t('admin.vendorReview.decision.request')}
-            </Button>
-            <Button variant="primary" className={adminButton.primary} onClick={() => setConfirm('reject')}>
-              {t('admin.vendorReview.decision.reject')}
-            </Button>
+            <AdminWrite>
+              <Button variant="secondary" className={adminButton.secondary} onClick={() => setConfirm('request')}>
+                {t('admin.vendorReview.decision.request')}
+              </Button>
+            </AdminWrite>
+            <AdminWrite>
+              <Button variant="primary" className={adminButton.primary} onClick={() => setConfirm('reject')}>
+                {t('admin.vendorReview.decision.reject')}
+              </Button>
+            </AdminWrite>
           </div>
         </div>
       )}

@@ -21,8 +21,9 @@ import {
   useProductDecision,
   useProductDetail,
 } from '../../admin/products.api';
-import { adminButton, adminLinkButton } from '../../admin/styles';
+import { adminButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const RISK_TONE: Record<string, ChipTone> = { LOW: 'success', MEDIUM: 'warning', HIGH: 'danger' };
 
@@ -57,7 +58,6 @@ export function AdminProductDetailPage() {
     );
   }
   const p = detail.data;
-  const isPublic = p.status === 'ACTIVE' && !p.takenDownAt && p.vendor.status === 'APPROVED';
   return (
     <AdminPage
       title={t('admin.products.detail.title', { name: p.name })}
@@ -65,11 +65,6 @@ export function AdminProductDetailPage() {
       subNav={nav}
       actions={
         <>
-          {isPublic && (
-            <a href={`/p/${p.slug}`} target="_blank" rel="noreferrer" className={adminLinkButton}>
-              {t('admin.products.detail.preview')}
-            </a>
-          )}
           {nextButton}
         </>
       }
@@ -215,24 +210,32 @@ function Decision({ product: p }: { product: ProductDetail }) {
         )}
         <div className="flex flex-wrap gap-2.5">
           {p.takenDownAt ? (
-            <Button variant="primary" className={adminButton.primary} onClick={() => setModal('restore')}>
-              {t('admin.products.detail.actions.restore')}
-            </Button>
+            <AdminWrite>
+              <Button variant="primary" className={adminButton.primary} onClick={() => setModal('restore')}>
+                {t('admin.products.detail.actions.restore')}
+              </Button>
+            </AdminWrite>
           ) : (
             <>
               {p.inQueue && (
                 <>
-                  <Button variant="secondary" className={adminButton.secondary} onClick={() => setModal('request-changes')}>
-                    {t('admin.products.detail.actions.request-changes')}
-                  </Button>
-                  <Button variant="primary" className={adminButton.primary} loading={decide.isPending} onClick={() => decide.mutate({ id: p.id, action: 'reviewed' })}>
-                    {t('admin.products.detail.actions.reviewed')}
-                  </Button>
+                  <AdminWrite>
+                    <Button variant="secondary" className={adminButton.secondary} onClick={() => setModal('request-changes')}>
+                      {t('admin.products.detail.actions.request-changes')}
+                    </Button>
+                  </AdminWrite>
+                  <AdminWrite>
+                    <Button variant="primary" className={adminButton.primary} loading={decide.isPending} onClick={() => decide.mutate({ id: p.id, action: 'reviewed' })}>
+                      {t('admin.products.detail.actions.reviewed')}
+                    </Button>
+                  </AdminWrite>
                 </>
               )}
-              <Button variant="danger" className={adminButton.danger} onClick={() => setModal('take-down')}>
-                {t('admin.products.detail.actions.take-down')}
-              </Button>
+              <AdminWrite>
+                <Button variant="danger" className={adminButton.danger} onClick={() => setModal('take-down')}>
+                  {t('admin.products.detail.actions.take-down')}
+                </Button>
+              </AdminWrite>
             </>
           )}
         </div>

@@ -17,6 +17,7 @@ import { adminButton, adminControl, adminLinkButton } from '../../admin/styles';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const STATE_TONE: Record<string, ChipTone> = { ok: 'success', configured: 'info', degraded: 'warning', down: 'danger', not_configured: 'neutral' };
 
@@ -202,9 +203,11 @@ function FailedJobs({ failed, byStatus }: { failed: CostsOverview['failed']; byS
               </p>
               <div className="mt-3 flex gap-2">
                 {f.retryable && (
-                  <Button variant="primary" size="sm" className={cn(adminButton.primary, 'h-9')} loading={retry.isPending && retry.variables === f.id} onClick={() => retry.mutate(f.id)}>
-                    {t('admin.costs.retry')}
-                  </Button>
+                  <AdminWrite>
+                    <Button variant="primary" size="sm" className={cn(adminButton.primary, 'h-9')} loading={retry.isPending && retry.variables === f.id} onClick={() => retry.mutate(f.id)}>
+                      {t('admin.costs.retry')}
+                    </Button>
+                  </AdminWrite>
                 )}
                 <Link to={`/admin/products/models/${f.id}`} className={cn(adminLinkButton, 'h-9 text-[13px]')}>
                   {t('admin.costs.inspect')}

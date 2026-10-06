@@ -12,6 +12,7 @@ import { formatDayTime } from '../../admin/format';
 import { settingsNav } from '../../admin/nav';
 import { adminButton, adminControl, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 type Key = keyof SettingValues;
 
@@ -119,15 +120,17 @@ function SettingsForm({ data }: { data: SettingsResponse }) {
         <Link to="/admin/audit-log?group=platform" className={adminLinkButton}>
           {t('admin.settings.history')}
         </Link>
-        <Button
-          variant="primary"
-          className={adminButton.primary}
-          disabled={changed.length === 0 || !valid}
-          loading={save.isPending}
-          onClick={() => save.mutate(Object.fromEntries(changed.map((k) => [k, values[k]])) as Partial<SettingValues>)}
-        >
-          {t('common.save')}
-        </Button>
+        <AdminWrite>
+          <Button
+            variant="primary"
+            className={adminButton.primary}
+            disabled={changed.length === 0 || !valid}
+            loading={save.isPending}
+            onClick={() => save.mutate(Object.fromEntries(changed.map((k) => [k, values[k]])) as Partial<SettingValues>)}
+          >
+            {t('common.save')}
+          </Button>
+        </AdminWrite>
       </div>
       {save.isError && (
         <p role="alert" className="text-sm text-danger-600">

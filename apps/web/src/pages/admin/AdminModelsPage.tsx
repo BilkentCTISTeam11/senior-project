@@ -15,6 +15,7 @@ import { productsNav } from '../../admin/nav';
 import { type AssetRow, formatMb, type ModelRequestRow, useDeliverModel, useModelRequestStatus } from '../../admin/products.api';
 import { adminButton, adminLinkButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 type Tab = 'review' | 'requests';
 
@@ -153,30 +154,36 @@ function Requests() {
       render: (r) => (
         <div className="flex flex-wrap gap-2">
           {r.status === 'SUBMITTED' && (
-            <Button variant="secondary" className={adminButton.secondary} loading={setStatus.isPending && setStatus.variables?.id === r.id} onClick={() => setStatus.mutate({ id: r.id, status: 'IN_PROGRESS' })}>
-              {t('admin.models.start')}
-            </Button>
+            <AdminWrite>
+              <Button variant="secondary" className={adminButton.secondary} loading={setStatus.isPending && setStatus.variables?.id === r.id} onClick={() => setStatus.mutate({ id: r.id, status: 'IN_PROGRESS' })}>
+                {t('admin.models.start')}
+              </Button>
+            </AdminWrite>
           )}
           {r.deliveredAsset?.status === 'ADMIN_REVIEW' ? (
             <Link to={`/admin/products/models/${r.deliveredAsset.id}`} className={adminLinkButton}>
               {t('admin.models.reviewDelivery')}
             </Link>
           ) : (
-            <Button
-              variant="primary"
-              className={adminButton.primary}
-              loading={deliver.isPending && uploadFor === r.id}
-              onClick={() => {
-                setUploadFor(r.id);
-                picker.current?.click();
-              }}
-            >
-              {t('admin.models.upload')}
-            </Button>
+            <AdminWrite>
+              <Button
+                variant="primary"
+                className={adminButton.primary}
+                loading={deliver.isPending && uploadFor === r.id}
+                onClick={() => {
+                  setUploadFor(r.id);
+                  picker.current?.click();
+                }}
+              >
+                {t('admin.models.upload')}
+              </Button>
+            </AdminWrite>
           )}
-          <Button variant="secondary" className={adminButton.secondary} onClick={() => setRejecting(r)}>
-            {t('admin.models.reject')}
-          </Button>
+          <AdminWrite>
+            <Button variant="secondary" className={adminButton.secondary} onClick={() => setRejecting(r)}>
+              {t('admin.models.reject')}
+            </Button>
+          </AdminWrite>
         </div>
       ),
     },

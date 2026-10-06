@@ -17,6 +17,7 @@ import { adminButton, adminControl } from '../../admin/styles';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 const RISK_TONE: Record<Risk, ChipTone> = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'neutral' };
 const STATUS_TONE: Record<MessageReportStatus, ChipTone> = { OPEN: 'warning', NO_VIOLATION: 'neutral', WARNED: 'info', RESTRICTED: 'danger' };
@@ -230,15 +231,21 @@ function DecisionPanel({ report, onDecided }: { report: MessageReportDetail; onD
               </p>
             )}
             <div className="flex flex-wrap gap-2.5">
-              <Button variant="secondary" className={adminButton.secondary} disabled={!noteOk} loading={decide.isPending && decide.variables?.decision === 'NO_VIOLATION'} onClick={() => submit('NO_VIOLATION')}>
-                {t('admin.messageReports.noViolation')}
-              </Button>
-              <Button variant="secondary" className={adminButton.secondary} disabled={!noteOk || !reasonCode} loading={decide.isPending && decide.variables?.decision === 'WARN'} onClick={() => submit('WARN')}>
-                {t('admin.messageReports.warn')}
-              </Button>
-              <Button variant="primary" className={adminButton.primary} disabled={!noteOk || !reasonCode} onClick={() => setConfirmRestrict(true)}>
-                {t('admin.messageReports.restrict')}
-              </Button>
+              <AdminWrite>
+                <Button variant="secondary" className={adminButton.secondary} disabled={!noteOk} loading={decide.isPending && decide.variables?.decision === 'NO_VIOLATION'} onClick={() => submit('NO_VIOLATION')}>
+                  {t('admin.messageReports.noViolation')}
+                </Button>
+              </AdminWrite>
+              <AdminWrite>
+                <Button variant="secondary" className={adminButton.secondary} disabled={!noteOk || !reasonCode} loading={decide.isPending && decide.variables?.decision === 'WARN'} onClick={() => submit('WARN')}>
+                  {t('admin.messageReports.warn')}
+                </Button>
+              </AdminWrite>
+              <AdminWrite>
+                <Button variant="primary" className={adminButton.primary} disabled={!noteOk || !reasonCode} onClick={() => setConfirmRestrict(true)}>
+                  {t('admin.messageReports.restrict')}
+                </Button>
+              </AdminWrite>
             </div>
             {(!noteOk || !reasonCode) && <p className="text-xs text-ink-500">{t('admin.messageReports.requirements')}</p>}
           </div>

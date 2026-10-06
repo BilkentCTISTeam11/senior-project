@@ -13,6 +13,7 @@ import { adminButton, adminControl } from '../../admin/styles';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { AdminWrite } from '../../admin/components/AdminWrite';
 
 type Audience = 'VENDOR' | 'END_USER';
 type Tab = 'matrix' | 'ai' | 'visual';
@@ -238,9 +239,11 @@ function SelectedPlan({ plan, draft, onReset }: { plan: PlanRow; draft: Partial<
           <Button variant="secondary" className={adminButton.secondary} disabled={keys.length === 0} onClick={onReset}>
             {t('admin.plans.reset')}
           </Button>
-          <Button variant="primary" className={adminButton.primary} disabled={keys.length === 0 || note.trim().length < 3} onClick={() => setConfirm(true)}>
-            {t('admin.plans.publish')}
-          </Button>
+          <AdminWrite>
+            <Button variant="primary" className={adminButton.primary} disabled={keys.length === 0 || note.trim().length < 3} onClick={() => setConfirm(true)}>
+              {t('admin.plans.publish')}
+            </Button>
+          </AdminWrite>
         </div>
         {keys.length > 0 && note.trim().length < 3 && <p className="mt-2 text-xs text-ink-500">{t('admin.plans.noteRequired')}</p>}
       </AdminCard>
