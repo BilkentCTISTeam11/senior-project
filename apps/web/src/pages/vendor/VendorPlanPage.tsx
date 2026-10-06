@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { planName } from '../../lib/localNames';
 import { Link } from 'react-router';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
@@ -247,7 +248,7 @@ function PlanTile({
       >
         {current ? t('vendorPlan.currentPlan') : t('vendorPlan.plan')}
       </span>
-      <h2 className="mt-4 text-[26px] font-bold text-ink-950">{plan.name}</h2>
+      <h2 className="mt-4 text-[26px] font-bold text-ink-950">{planName(t, plan)}</h2>
       <p className="mt-1 text-sm text-ink-500">
         {t('vendorPlan.summary', {
           products: num(plan.listingQuota),

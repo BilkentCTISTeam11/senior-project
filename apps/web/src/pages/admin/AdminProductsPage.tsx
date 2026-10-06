@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCategoryName } from '../../catalog/categories.api';
 import { Link } from 'react-router';
 import { type ListParams, useAdminList } from '../../admin/api';
 import { AdminPage } from '../../admin/components/AdminPage';
@@ -22,6 +23,7 @@ const RISK_TONE: Record<Risk, ChipTone> = { LOW: 'success', MEDIUM: 'warning', H
 /** A10 Ürün Moderasyon Kuyruğu [FR-AST-08]: live listings waiting for a post-publication review (K2). */
 export function AdminProductsPage() {
   const { t } = useTranslation();
+  const categoryName = useCategoryName();
   const counts = useProductCounts();
   const bulk = useBulkReviewed();
   const [filter, setFilter] = useState<Filter>('all');
@@ -79,7 +81,7 @@ export function AdminProductsPage() {
         </span>
       ),
     },
-    { key: 'category', header: t('admin.products.columns.category'), className: 'w-[160px]', render: (p) => p.category.name },
+    { key: 'category', header: t('admin.products.columns.category'), className: 'w-[160px]', render: (p) => categoryName(p.category) },
     takenDown
       ? { key: 'reason', header: t('admin.products.columns.takedownReason'), className: 'w-[300px]', render: (p) => p.takedownReason }
       : { key: 'checks', header: t('admin.products.columns.checks'), className: 'w-[300px]', render: checksLabel },

@@ -283,6 +283,12 @@
           "name": {
             "type": "string"
           },
+          "nameEn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "productCount": {
             "type": "number"
           },
@@ -293,6 +299,7 @@
         "required": [
           "id",
           "name",
+          "nameEn",
           "slug",
           "depth",
           "productCount",
@@ -422,6 +429,15 @@
             "maxLength": 60,
             "minLength": 2,
             "type": "string"
+          },
+          "nameEn": {
+            "description": "English name; null or omitted shows the Turkish one",
+            "maxLength": 60,
+            "minLength": 2,
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "parentId": {
             "description": "Parent category; omitted or null for a top-level category",
@@ -3464,6 +3480,15 @@
             "minLength": 2,
             "type": "string"
           },
+          "nameEn": {
+            "description": "English name; null or omitted shows the Turkish one",
+            "maxLength": 60,
+            "minLength": 2,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "parentId": {
             "description": "Parent category; omitted or null for a top-level category",
             "type": [
@@ -4336,7 +4361,7 @@
   "info": {
     "contact": {},
     "description": "Multi-Vendor 3D Room Design and Furniture Commerce Platform — shared, versioned API contract (NFR-MNT-07).",
-    "title": "Keyif API",
+    "title": "Renoda API",
     "version": "1.0.0"
   },
   "openapi": "3.1.0",
@@ -10162,7 +10187,7 @@
             "bearer": []
           }
         ],
-        "summary": "\"Raporla\": report the conversation or one message to the Keyif team (FR-MSG-06, both parties)",
+        "summary": "\"Raporla\": report the conversation or one message to the Renoda team (FR-MSG-06, both parties)",
         "tags": [
           "messaging"
         ]
@@ -11348,7 +11373,7 @@
             "bearer": []
           }
         ],
-        "summary": "Send the appeal to the Keyif team",
+        "summary": "Send the appeal to the Renoda team",
         "tags": [
           "vendor"
         ]
@@ -11547,7 +11572,7 @@
             "bearer": []
           }
         ],
-        "summary": "Schedule the campaign; an Editor's Pick goes to the Keyif team for review first",
+        "summary": "Schedule the campaign; an Editor's Pick goes to the Renoda team for review first",
         "tags": [
           "vendor"
         ]

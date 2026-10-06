@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { planName } from '../../lib/localNames';
 import { AdminCard } from '../../admin/components/AdminCard';
 import { AdminPage } from '../../admin/components/AdminPage';
 import { apiErrorMessage } from '../../admin/components/apiErrorMessage';
@@ -40,6 +41,11 @@ export function AdminPlansPage() {
   const [tab, setTab] = useState<Tab>('matrix');
   const [selectedId, setSelectedId] = useState<string>();
   const [draft, setDraft] = useState<Partial<Limits>>({});
+  // A click on another plan's value selects that plan and puts the cursor in the clicked field.
+  const [focusId, setFocusId] = useState<string>();
+  useEffect(() => {
+    if (focusId) document.getElementById(focusId)?.focus();
+  }, [focusId, selectedId]);
   const columns = (plans.data?.plans ?? []).filter((p) => p.audience === audience);
   const selected = columns.find((p) => p.id === selectedId) ?? columns.find((p) => p.code.includes('pro_monthly') || p.code.includes('premium_monthly')) ?? columns[0];
   const rows = ROWS[audience][tab];
@@ -89,7 +95,7 @@ export function AdminPlansPage() {
                     {columns.map((p) => (
                       <th key={p.id} className="pb-3">
                         <button type="button" onClick={() => select(p)} aria-pressed={p.id === selected?.id} className={cn('text-left uppercase', p.id === selected?.id ? 'text-copper-600' : 'hover:text-ink-950')}>
-                          {p.name}
+                          {planName(t, p)}
                           <span className="block text-[11px] font-normal normal-case text-ink-500">
                             {p.price > 0 ? formatPrice(p.price, p.currency) : t('admin.plans.free')} · {t('admin.plans.members', { count: p.members })}
                           </span>
@@ -106,7 +112,17 @@ export function AdminPlansPage() {
                       </th>
                       {columns.map((p) => (
                         <td key={p.id} className="py-3 pr-3 align-top">
-                          <LimitCell plan={p} limitKey={key} editable={p.id === selected?.id} draft={draft} onChange={(v) => setDraft((d) => ({ ...d, [key]: v }))} />
+                          <LimitCell
+                            plan={p}
+                            limitKey={key}
+                            editable={p.id === selected?.id}
+                            draft={draft}
+                            onChange={(v) => setDraft((d) => ({ ...d, [key]: v }))}
+                            onSelect={() => {
+                              select(p);
+                              setFocusId(`limit-${p.id}-${key}`);
+                            }}
+                          />
                         </td>
                       ))}
                     </tr>
@@ -129,7 +145,21 @@ export function AdminPlansPage() {
   );
 }
 
-function LimitCell({ plan, limitKey, editable, draft, onChange }: { plan: PlanRow; limitKey: LimitKey; editable: boolean; draft: Partial<Limits>; onChange: (v: number | boolean | null) => void }) {
+function LimitCell({
+  plan,
+  limitKey,
+  editable,
+  draft,
+  onChange,
+  onSelect,
+}: {
+  plan: PlanRow;
+  limitKey: LimitKey;
+  editable: boolean;
+  draft: Partial<Limits>;
+  onChange: (v: number | boolean | null) => void;
+  onSelect: () => void;
+}) {
   const { t } = useTranslation();
   const current = plan.limits[limitKey];
   const value = editable && limitKey in draft ? draft[limitKey]! : current;
@@ -137,7 +167,7 @@ function LimitCell({ plan, limitKey, editable, draft, onChange }: { plan: PlanRo
   const usageKey = USAGE_OF[limitKey];
   const used = usageKey && plan.usage ? plan.usage[usageKey] : null;
   const id = `limit-${plan.id}-${limitKey}`;
-  const label = `${plan.name} · ${t(`admin.plans.keys.${limitKey}`)}`;
+  const label = `${planName(t, plan)} · ${t(`admin.plans.keys.${limitKey}`)}`;
 
   let control;
   if (BOOLEAN_KEYS.includes(limitKey)) {
@@ -147,7 +177,9 @@ function LimitCell({ plan, limitKey, editable, draft, onChange }: { plan: PlanRo
         {value ? t('admin.plans.on') : t('admin.plans.off')}
       </label>
     ) : (
-      <span>{value ? t('admin.plans.on') : t('admin.plans.off')}</span>
+      <button type="button" onClick={onSelect} title={t('admin.plans.editThis', { name: planName(t, plan) })} className="rounded-md px-1 py-0.5 hover:bg-ink-100">
+        {value ? t('admin.plans.on') : t('admin.plans.off')}
+      </button>
     );
   } else if (editable) {
     control = (
@@ -163,7 +195,16 @@ function LimitCell({ plan, limitKey, editable, draft, onChange }: { plan: PlanRo
       />
     );
   } else {
-    control = <span className="inline-block min-w-[80px] rounded-[9px] border border-ink-200 px-3 py-2.5">{value === null ? t('admin.plans.unlimited') : Number(value).toLocaleString('tr-TR')}</span>;
+    control = (
+      <button
+        type="button"
+        onClick={onSelect}
+        title={t('admin.plans.editThis', { name: planName(t, plan) })}
+        className="inline-block min-w-[80px] rounded-[9px] border border-ink-200 px-3 py-2.5 text-left hover:border-copper-500 hover:bg-copper-100/40"
+      >
+        {value === null ? t('admin.plans.unlimited') : Number(value).toLocaleString('tr-TR')}
+      </button>
+    );
   }
   return (
     <div>
@@ -187,7 +228,7 @@ function SelectedPlan({ plan, draft, onReset }: { plan: PlanRow; draft: Partial<
 
   return (
     <div className="space-y-6">
-      <AdminCard title={t('admin.plans.selected', { name: plan.name })}>
+      <AdminCard title={t('admin.plans.selected', { name: planName(t, plan) })}>
         <h3 className="text-xs font-semibold text-ink-500">{t('admin.plans.behaviour')}</h3>
         <ul className="mt-1 divide-y divide-ink-100 text-[13px]">
           <li className="py-2.5 font-semibold text-ink-950">{t(`admin.plans.behaviourText.${plan.audience}.stop`)}</li>
@@ -249,7 +290,7 @@ function SelectedPlan({ plan, draft, onReset }: { plan: PlanRow; draft: Partial<
       </AdminCard>
       {confirm && (
         <ConfirmModal
-          title={t('admin.plans.confirmTitle', { name: plan.name })}
+          title={t('admin.plans.confirmTitle', { name: planName(t, plan) })}
           description={t('admin.plans.confirmBody', { count: preview.data?.members ?? plan.members, changes: keys.map((k) => t(`admin.plans.keys.${k}`)).join(', ') })}
           confirmLabel={t('admin.plans.publish')}
           pending={update.isPending}

@@ -1,5 +1,6 @@
 import { Store } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { planName } from '../../lib/localNames';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { DataRow } from '../../components/ui/DataRow';
@@ -60,7 +61,7 @@ export function VendorHomePage() {
         <Link to="/vendor/plan" aria-label={t('vendorPlan.title')} className="block hover:opacity-90">
           <StatCard
             label={t('vendorPortal.home.plan')}
-            value={v.entitlements.plan.name}
+            value={planName(t, v.entitlements.plan)}
             className="h-full"
           />
         </Link>

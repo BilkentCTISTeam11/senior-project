@@ -127,7 +127,8 @@ export function AdminCategoriesPage() {
 }
 
 function Tree({ rows, selectedId, onSelect }: { rows: AdminCategory[]; selectedId?: string; onSelect: (id: string) => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const english = i18n.resolvedLanguage === 'en';
   const roots = rows.filter((r) => r.depth === 0).length;
   const totals = useMemo(() => rollUp(rows), [rows]);
   return (
@@ -146,7 +147,7 @@ function Tree({ rows, selectedId, onSelect }: { rows: AdminCategory[]; selectedI
               )}
               style={{ paddingLeft: 12 + r.depth * 16 }}
             >
-              <span className={cn('min-w-0 flex-1 truncate', r.status === 'HIDDEN' && 'text-ink-500 line-through')}>{r.name}</span>
+              <span className={cn('min-w-0 flex-1 truncate', r.status === 'HIDDEN' && 'text-ink-500 line-through')}>{english && r.nameEn ? r.nameEn : r.name}</span>
               {r.status === 'HIDDEN' && <StatusChip tone="neutral">{t('admin.categories.status.HIDDEN')}</StatusChip>}
               <span className="whitespace-nowrap text-xs font-normal text-ink-500">{t('admin.categories.productCount', { count: totals.get(r.id)?.products ?? 0 })}</span>
             </button>
@@ -177,7 +178,7 @@ function CategoryPanel({ id, rows, onDeleted }: { id: string; rows: AdminCategor
   }
   return (
     <div className="space-y-6">
-      <InfoCard key={[detail.data.name, detail.data.slug, detail.data.parentId, detail.data.status].join('|')} category={detail.data} row={row} rows={rows} onDeleted={onDeleted} />
+      <InfoCard key={[detail.data.name, detail.data.nameEn, detail.data.slug, detail.data.parentId, detail.data.status].join('|')} category={detail.data} row={row} rows={rows} onDeleted={onDeleted} />
       <FieldsCard category={detail.data} />
     </div>
   );
@@ -196,6 +197,7 @@ function InfoCard({ category, row, rows, onDeleted }: { category: CategoryDetail
   const reorder = useReorderCategories();
   const remove = useDeleteCategory();
   const [name, setName] = useState(category.name);
+  const [nameEn, setNameEn] = useState(category.nameEn ?? '');
   const [slug, setSlug] = useState(category.slug);
   const [parentId, setParentId] = useState(category.parentId ?? '');
   const [status, setStatus] = useState<CategoryStatus>(category.status);
@@ -212,12 +214,14 @@ function InfoCard({ category, row, rows, onDeleted }: { category: CategoryDetail
     reorder.mutate(ids);
   };
   const slugOk = /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug);
-  const dirty = name.trim() !== category.name || slug !== category.slug || (parentId || null) !== category.parentId || status !== category.status;
-  const valid = name.trim().length >= 2 && slugOk;
+  const nameEnChanged = (nameEn.trim() || null) !== category.nameEn;
+  const dirty = name.trim() !== category.name || nameEnChanged || slug !== category.slug || (parentId || null) !== category.parentId || status !== category.status;
+  const valid = name.trim().length >= 2 && (nameEn.trim() === '' || nameEn.trim().length >= 2) && slugOk;
   const save = () =>
     update.mutate({
       id: category.id,
       ...(name.trim() !== category.name ? { name: name.trim() } : {}),
+      ...(nameEnChanged ? { nameEn: nameEn.trim() || null } : {}),
       ...(slug !== category.slug ? { slug } : {}),
       ...((parentId || null) !== category.parentId ? { parentId: parentId || null } : {}),
       ...(status !== category.status ? { status } : {}),
@@ -240,6 +244,9 @@ function InfoCard({ category, row, rows, onDeleted }: { category: CategoryDetail
       <dl className="divide-y divide-ink-100 text-[13px]">
         <FormRow label={t('admin.categories.name')} htmlFor="cat-name">
           <input id="cat-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={adminControl} />
+        </FormRow>
+        <FormRow label={t('admin.categories.nameEn')} htmlFor="cat-name-en">
+          <input id="cat-name-en" value={nameEn} maxLength={60} placeholder={t('admin.categories.nameEnHint')} onChange={(e) => setNameEn(e.target.value)} className={adminControl} />
         </FormRow>
         <FormRow label={t('admin.categories.slug')} htmlFor="cat-slug">
           <input
@@ -533,8 +540,9 @@ function CreateCategoryModal({
   const { t } = useTranslation();
   const create = useCreateCategory();
   const [name, setName] = useState('');
+  const [nameEn, setNameEn] = useState('');
   const [parentId, setParentId] = useState(defaultParent ?? '');
-  const valid = name.trim().length >= 2;
+  const valid = name.trim().length >= 2 && (nameEn.trim() === '' || nameEn.trim().length >= 2);
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/40 p-4">
       <form
@@ -544,7 +552,7 @@ function CreateCategoryModal({
         className="w-full max-w-[480px] space-y-4 rounded-[14px] border border-ink-200 bg-white p-5 shadow-xl"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid) create.mutate({ name: name.trim(), parentId: parentId || null }, { onSuccess: (c) => onCreated(c.id) });
+          if (valid) create.mutate({ name: name.trim(), nameEn: nameEn.trim() || null, parentId: parentId || null }, { onSuccess: (c) => onCreated(c.id) });
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !create.isPending) onClose();
@@ -558,6 +566,12 @@ function CreateCategoryModal({
             {t('admin.categories.name')}
           </label>
           <input id="new-cat-name" autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={adminControl} />
+        </div>
+        <div className="space-y-[7px]">
+          <label htmlFor="new-cat-name-en" className="block text-xs font-semibold text-ink-700">
+            {t('admin.categories.nameEn')}
+          </label>
+          <input id="new-cat-name-en" value={nameEn} maxLength={60} placeholder={t('admin.categories.nameEnHint')} onChange={(e) => setNameEn(e.target.value)} className={adminControl} />
         </div>
         <div className="space-y-[7px]">
           <label htmlFor="new-cat-parent" className="block text-xs font-semibold text-ink-700">

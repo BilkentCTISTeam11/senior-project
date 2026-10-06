@@ -1,4 +1,20 @@
 {
+  "planNames": {
+    "user_free": "Ücretsiz",
+    "user_premium_monthly": "Premium (Aylık)",
+    "user_premium_annual": "Premium (Yıllık)",
+    "vendor_free": "Satıcı Başlangıç",
+    "vendor_pro_monthly": "Satıcı Pro (Aylık)",
+    "vendor_pro_annual": "Satıcı Pro (Yıllık)"
+  },
+  "roomTemplateNames": {
+    "living-room": "Salon",
+    "dining-room": "Yemek Odası",
+    "home-office": "Ev Ofisi",
+    "studio": "Stüdyo Daire",
+    "bedroom-large": "Geniş Yatak Odası",
+    "bedroom-small": "Küçük Yatak Odası"
+  },
   "placement": {
     "choose": "{{name}} için bir oda seç",
     "product": "bu ürün",
@@ -8,9 +24,9 @@
     "createRoom": "Oda oluştur"
   },
   "app": {
-    "name": "Keyif",
+    "name": "Renoda",
     "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
-    "notASeller": "Keyif ürün satmaz. Fiyatlar satıcı tarafından sağlanır ve yol göstericidir."
+    "notASeller": "Renoda ürün satmaz. Fiyatlar satıcı tarafından sağlanır ve yol göstericidir."
   },
   "nav": {
     "discover": "Keşfet",
@@ -401,7 +417,7 @@
     },
     "takenDown": {
       "badge": "Yayından kaldırıldı",
-      "banner": "Bu ürün Keyif ekibi tarafından yayından kaldırıldı ve müşterilere gösterilmiyor. Ekip geri açana kadar yayınlamak onu görünür yapmaz."
+      "banner": "Bu ürün Renoda ekibi tarafından yayından kaldırıldı ve müşterilere gösterilmiyor. Ekip geri açana kadar yayınlamak onu görünür yapmaz."
     }
   },
   "admin": {
@@ -1292,7 +1308,7 @@
       "ADMIN_LAST_SUPER": "Son aktif süper admin düşürülemez veya devre dışı bırakılamaz.",
       "ADMIN_TRANSITION": "Bu üyenin durumu zaten değişmiş; sayfayı yenileyin.",
       "ADMIN_INVITE_OPEN": "Bu e-posta için açık bir davet zaten var.",
-      "ADMIN_INVITE_EMAIL_TAKEN": "Bu e-postanın zaten bir Keyif hesabı var; davet yalnızca yeni hesap açar.",
+      "ADMIN_INVITE_EMAIL_TAKEN": "Bu e-postanın zaten bir Renoda hesabı var; davet yalnızca yeni hesap açar.",
       "ADMIN_INVITE_CLOSED": "Bu davet artık açık değil.",
       "USER_TRANSITION": "Hesabın durumu zaten değişmiş; sayfayı yenileyin.",
       "REPORT_DECIDED": "Bu rapor başka bir admin tarafından karara bağlandı.",
@@ -1320,6 +1336,8 @@
       "productCount_other": "{{count}} ürün",
       "info": "Kategori bilgileri",
       "name": "Kategori adı",
+      "nameEn": "İngilizce adı",
+      "nameEnHint": "Boş bırakılırsa İngilizcede Türkçe ad görünür",
       "slug": "URL anahtarı",
       "slugHint": "Küçük harf, rakam ve tire kullanın (ör. masa-lambasi).",
       "parent": "Üst kategori",
@@ -1542,7 +1560,7 @@
           "highFailedChecks": "Kalite kontrolünde bu kadar madde başarısız olan ürün yüksek risklidir."
         },
         "locale": {
-          "default": "Yeni hesapların dili."
+          "default": "Yeni açılan hesapların arayüz dili; ilk girişte uygulanır. Mevcut hesaplar ve bu panel değişmez."
         },
         "notify": {
           "newVendorApplication": "Yeni satıcı başvurusunda ekibe e-posta.",
@@ -1594,7 +1612,7 @@
         }
       },
       "integrations": "Entegrasyonlar",
-      "integrationsHint": "Keyif'te olmayan servisler \"Yapılandırılmadı\" olarak gösterilir.",
+      "integrationsHint": "Renoda'da olmayan servisler \"Yapılandırılmadı\" olarak gösterilir.",
       "system": "Sistem durumu",
       "recheck": "Yeniden kontrol et",
       "checkedAt": "Son kontrol {{time}}",
@@ -2045,7 +2063,8 @@
         "ai": "AI limitleri",
         "visual": "Visual search"
       },
-      "matrixHint": "Düzenlemek için bir plan sütunu seçin. Boş alan = sınırsız.",
+      "matrixHint": "Düzenlemek için bir planın değerine tıklayın. Boş alan = sınırsız.",
+      "editThis": "{{name}} planını düzenle",
       "aiNote": "Bu ay gerçek AI kullanımı: vendor {{vendor}}, kullanıcı {{user}}. AI akışı henüz devrede değil.",
       "feature": "Özellik",
       "free": "Ücretsiz",
@@ -2621,12 +2640,12 @@
     "to": "{{name}} için mesajın",
     "selectThread": "Bir sohbet seç ya da bir ürün sayfasından satıcıya yaz.",
     "total": "Toplam",
-    "restricted": "Bu görüşme Keyif ekibi tarafından kısıtlandı; mesajlar okunabilir ancak yeni mesaj yazılamaz.",
+    "restricted": "Bu görüşme Renoda ekibi tarafından kısıtlandı; mesajlar okunabilir ancak yeni mesaj yazılamaz.",
     "restrictedPlaceholder": "Bu görüşme kısıtlandı",
     "report": {
       "open": "Raporla",
       "title": "Görüşmeyi raporla",
-      "intro": "Rapor Keyif ekibine gider; karşı taraf bilgilendirilmez.",
+      "intro": "Rapor Renoda ekibine gider; karşı taraf bilgilendirilmez.",
       "reason": "Neden",
       "reasons": {
         "SPAM": "Spam veya tekrar eden mesaj",
@@ -3101,7 +3120,7 @@
       "inquiryNo": "Talep no",
       "totalInquiries": "Talep sayısı",
       "inquiries": "{{count}} talep",
-      "privacy": "Müşterinin iletişim bilgileri paylaşılmaz; yazışma Keyif üzerinden yürür.",
+      "privacy": "Müşterinin iletişim bilgileri paylaşılmaz; yazışma Renoda üzerinden yürür.",
       "product": "İlgili ürün",
       "openProduct": "Ürünü aç",
       "stock": "Stok",
@@ -3382,12 +3401,12 @@
     "currentPassword": "Mevcut parolan"
   },
   "adminInvite": {
-    "title": "Keyif yönetim paneline hoş geldin",
+    "title": "Renoda yönetim paneline hoş geldin",
     "intro": "{{name}}, {{email}} adresiyle \"{{role}}\" rolüyle davet edildin. Hesabın için bir parola belirle.",
     "join": "Hesabı oluştur",
     "invalid": "Bu davet bağlantısı geçersiz veya süresi dolmuş.",
     "invalidHint": "Daveti gönderen süper adminden yeni bir bağlantı isteyebilirsin.",
-    "emailTaken": "Bu e-posta adresinin zaten bir Keyif hesabı var; davet yalnızca yeni hesap açar."
+    "emailTaken": "Bu e-posta adresinin zaten bir Renoda hesabı var; davet yalnızca yeni hesap açar."
   },
   "vendorPlan": {
     "title": "Plan ve Kota",
@@ -3527,7 +3546,7 @@
     "submit": "İtirazı gönder",
     "draftSaved": "Taslak kaydedildi.",
     "sent": "İtirazınız gönderildi.",
-    "waiting": "İtirazınız Keyif ekibinde. Karar bildirildiğinde burada ve hesap durumunuzda görünür.",
+    "waiting": "İtirazınız Renoda ekibinde. Karar bildirildiğinde burada ve hesap durumunuzda görünür.",
     "progress": "İtiraz durumu",
     "step": {
       "SUBMITTED": "Gönderildi",
@@ -3605,7 +3624,7 @@
     "products_one": "Ürünler ({{count}} seçili)",
     "products_other": "Ürünler ({{count}} seçili)",
     "noLiveProducts": "Tanıtıma eklenebilecek yayında ürün yok.",
-    "reviewNote": "Editörün Seçimi başvuruları yayına girmeden önce Keyif ekibi tarafından incelenir.",
+    "reviewNote": "Editörün Seçimi başvuruları yayına girmeden önce Renoda ekibi tarafından incelenir.",
     "saveDraft": "Taslak kaydet",
     "saved": "Taslak kaydedildi.",
     "interactions": "Etkileşimler",

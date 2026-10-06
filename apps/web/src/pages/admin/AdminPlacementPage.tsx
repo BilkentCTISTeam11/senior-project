@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCategoryName } from '../../catalog/categories.api';
 import { AdminCard } from '../../admin/components/AdminCard';
 import { AdminPage } from '../../admin/components/AdminPage';
 import { EmptyState, ErrorState } from '../../admin/components/StateViews';
@@ -157,6 +158,7 @@ function TypeEditor({ type }: { type: PlacementType }) {
 
 function Rules({ data }: { data: PlacementOverview }) {
   const { t } = useTranslation();
+  const categoryName = useCategoryName();
   const setRule = useSetPlacementRule();
   const removeRule = useDeletePlacementRule();
   const leaves = data.categories.filter((c) => c.depth === 2);
@@ -190,7 +192,7 @@ function Rules({ data }: { data: PlacementOverview }) {
             <tbody>
               {data.rules.map((r) => (
                 <tr key={r.categoryId} className={cn('cursor-pointer border-t border-ink-200 hover:bg-ink-50', r.categoryId === categoryId && 'bg-copper-100/50')} onClick={() => setCategoryId(r.categoryId)}>
-                  <td className="py-3 font-semibold text-ink-950">{r.category.name}</td>
+                  <td className="py-3 font-semibold text-ink-950">{categoryName(r.category)}</td>
                   <td className="py-3">{t(`admin.placement.anchors.${r.defaultAnchor}`)}</td>
                   <td className="py-3">{r.allowedAnchors.map((a) => t(`admin.placement.anchors.${a}`)).join(', ')}</td>
                   <td className="py-3">{r.products}</td>

@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCategoryName } from '../../catalog/categories.api';
 import { Link, useNavigate, useParams } from 'react-router';
 import { CONTENT_REASONS } from '../../admin/api';
 import { AdminCard } from '../../admin/components/AdminCard';
@@ -111,6 +112,7 @@ export function AdminProductDetailPage() {
 
 function Preview({ product: p }: { product: ProductDetail }) {
   const { t } = useTranslation();
+  const categoryName = useCategoryName();
   const image = p.images[0];
   return (
     <AdminCard
@@ -128,7 +130,7 @@ function Preview({ product: p }: { product: ProductDetail }) {
         <div className="space-y-2">
           <h3 className="text-xl font-semibold text-ink-950">{p.name}</h3>
           <p className="text-[13px] text-ink-500">
-            {p.vendor.companyName} · {p.category.name}
+            {p.vendor.companyName} · {categoryName(p.category)}
           </p>
           <p className="whitespace-pre-wrap text-sm text-ink-950">{p.description || t('admin.products.detail.noDescription')}</p>
           <div className="flex flex-wrap gap-2">
@@ -156,6 +158,7 @@ function Preview({ product: p }: { product: ProductDetail }) {
 
 function Checklist({ product: p }: { product: ProductDetail }) {
   const { t } = useTranslation();
+  const categoryName = useCategoryName();
   const failed = new Set<ProductCheck>(p.checks?.failed ?? []);
   const passed = PRODUCT_CHECKS.length - failed.size;
   const value: Record<ProductCheck, string> = {
@@ -163,7 +166,7 @@ function Checklist({ product: p }: { product: ProductDetail }) {
     description: t('admin.products.detail.values.description', { count: p.description.length }),
     dimensions: t('admin.products.detail.size', { w: formatSize(p.width), d: formatSize(p.depth), h: formatSize(p.height) }),
     materials: p.materials.length ? p.materials.join(', ') : '—',
-    category: p.category.name,
+    category: categoryName(p.category),
     placement: p.category.placementRule
       ? t('admin.products.detail.values.placement', { anchor: t(`admin.placement.anchors.${p.anchorType}`) })
       : t('admin.products.detail.values.noRule'),

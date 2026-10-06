@@ -11,6 +11,8 @@ export const FIELD_TYPES: FieldType[] = ['SELECT', 'MULTI_SELECT', 'NUMBER_UNIT'
 export interface AdminCategory {
   id: string;
   name: string;
+  /** English name; null shows the Turkish one in English. */
+  nameEn: string | null;
   slug: string;
   parentId: string | null;
   depth: number;
@@ -133,11 +135,15 @@ export interface SystemStatus {
 
 const key = ['admin', 'content'] as const;
 
-function useContentMutation<T, R = unknown>(fn: (vars: T) => Promise<R>, scope: string) {
+/** `alsoInvalidate`: other screens whose data depends on this write. */
+function useContentMutation<T, R = unknown>(fn: (vars: T) => Promise<R>, scope: string, alsoInvalidate: readonly (readonly string[])[] = []) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => void qc.invalidateQueries({ queryKey: [...key, scope] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [...key, scope] });
+      for (const other of alsoInvalidate) void qc.invalidateQueries({ queryKey: other });
+    },
     onError: (error) => {
       if (isApiError(error) && error.statusCode === 409) void qc.invalidateQueries({ queryKey: [...key, scope] });
     },
@@ -150,10 +156,10 @@ export const useAdminCategory = (id: string | undefined) =>
   useQuery({ queryKey: [...key, 'categories', id], queryFn: () => api<CategoryDetail>(`/admin/categories/${id}`), enabled: Boolean(id) });
 
 export const useCreateCategory = () =>
-  useContentMutation((body: { name: string; parentId?: string | null }) => api<AdminCategory>('/admin/categories', { method: 'POST', body }), 'categories');
+  useContentMutation((body: { name: string; nameEn?: string | null; parentId?: string | null }) => api<AdminCategory>('/admin/categories', { method: 'POST', body }), 'categories');
 export const useUpdateCategory = () =>
   useContentMutation(
-    ({ id, ...body }: { id: string; name?: string; slug?: string; parentId?: string | null; status?: CategoryStatus }) =>
+    ({ id, ...body }: { id: string; name?: string; nameEn?: string | null; slug?: string; parentId?: string | null; status?: CategoryStatus }) =>
       api(`/admin/categories/${id}`, { method: 'PATCH', body }),
     'categories',
   );
@@ -205,7 +211,8 @@ export const usePublishPolicy = () =>
 
 // A18 — settings and status
 export const useSettings = () => useQuery({ queryKey: [...key, 'settings'], queryFn: () => api<SettingsResponse>('/admin/settings') });
+// Unit prices and the AI budget feed the cost page (A26), so a save also drops its cached months.
 export const useSaveSettings = () =>
-  useContentMutation((changes: Partial<SettingValues>) => api<{ values: SettingValues }>('/admin/settings', { method: 'PUT', body: changes }), 'settings');
+  useContentMutation((changes: Partial<SettingValues>) => api<{ values: SettingValues }>('/admin/settings', { method: 'PUT', body: changes }), 'settings', [['admin', 'costs']]);
 export const useSystemStatus = () =>
   useQuery({ queryKey: [...key, 'status'], queryFn: () => api<SystemStatus>('/admin/system/status'), refetchInterval: 60_000 });

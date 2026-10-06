@@ -2374,7 +2374,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** "Raporla": report the conversation or one message to the Keyif team (FR-MSG-06, both parties) */
+        /** "Raporla": report the conversation or one message to the Renoda team (FR-MSG-06, both parties) */
         post: operations["InquiriesController_report_v1"];
         delete?: never;
         options?: never;
@@ -2770,7 +2770,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send the appeal to the Keyif team */
+        /** Send the appeal to the Renoda team */
         post: operations["VendorAppealsController_submit_v1"];
         delete?: never;
         options?: never;
@@ -2841,7 +2841,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Schedule the campaign; an Editor's Pick goes to the Keyif team for review first */
+        /** Schedule the campaign; an Editor's Pick goes to the Renoda team for review first */
         post: operations["VendorCampaignsController_publish_v1"];
         delete?: never;
         options?: never;
@@ -3923,6 +3923,7 @@ export interface components {
             depth: number;
             id: string;
             name: string;
+            nameEn: string | null;
             productCount: number;
             slug: string;
         };
@@ -3959,6 +3960,8 @@ export interface components {
         };
         CreateCategoryDto: {
             name: string;
+            /** @description English name; null or omitted shows the Turkish one */
+            nameEn?: string | null;
             /** @description Parent category; omitted or null for a top-level category */
             parentId?: Record<string, never> | null;
             /** @description Generated from the name when omitted */
@@ -4777,6 +4780,8 @@ export interface components {
         };
         UpdateCategoryDto: {
             name?: string;
+            /** @description English name; null or omitted shows the Turkish one */
+            nameEn?: string | null;
             /** @description Parent category; omitted or null for a top-level category */
             parentId?: Record<string, never> | null;
             /** @description Generated from the name when omitted */

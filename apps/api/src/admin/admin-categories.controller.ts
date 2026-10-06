@@ -18,6 +18,13 @@ class CreateCategoryDto {
   @Length(2, 60)
   name!: string;
 
+  @ApiPropertyOptional({ type: String, nullable: true, minLength: 2, maxLength: 60, description: 'English name; null or omitted shows the Turkish one' })
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsString()
+  @Length(2, 60)
+  nameEn?: string | null;
+
   @ApiPropertyOptional({ pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', description: 'Generated from the name when omitted' })
   @IsOptional()
   @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/)
@@ -160,7 +167,7 @@ export class AdminCategoriesController {
       return await this.prisma.$transaction(async (tx) => {
         const last = await tx.category.aggregate({ where: { parentId: parent?.id ?? null }, _max: { sortOrder: true } });
         const category = await tx.category.create({
-          data: { name: dto.name.trim(), slug, parentId: parent?.id ?? null, depth, sortOrder: (last._max.sortOrder ?? -1) + 1 },
+          data: { name: dto.name.trim(), nameEn: dto.nameEn?.trim() || null, slug, parentId: parent?.id ?? null, depth, sortOrder: (last._max.sortOrder ?? -1) + 1 },
         });
         await this.audit.record({ actorId: admin.id, action: 'category.create', targetType: 'category', targetId: category.id, targetLabel: category.name, metadata: { parentId: category.parentId } }, tx);
         return category;
@@ -202,6 +209,7 @@ export class AdminCategoriesController {
           where: { id },
           data: {
             ...(dto.name ? { name: dto.name.trim() } : {}),
+            ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn?.trim() || null } : {}),
             ...(dto.slug ? { slug: dto.slug } : {}),
             ...(dto.status ? { status: dto.status } : {}),
             ...(moving ? { parentId: dto.parentId ?? null, depth: newDepth } : {}),
@@ -224,7 +232,7 @@ export class AdminCategoriesController {
             targetType: 'category',
             targetId: id,
             targetLabel: updated.name,
-            metadata: { before: { name: category.name, slug: category.slug, parentId: category.parentId, status: category.status } },
+            metadata: { before: { name: category.name, nameEn: category.nameEn, slug: category.slug, parentId: category.parentId, status: category.status } },
           },
           tx,
         );

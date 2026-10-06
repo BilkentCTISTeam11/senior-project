@@ -1,4 +1,20 @@
 {
+  "planNames": {
+    "user_free": "Free",
+    "user_premium_monthly": "Premium (Monthly)",
+    "user_premium_annual": "Premium (Annual)",
+    "vendor_free": "Vendor Starter",
+    "vendor_pro_monthly": "Vendor Pro (Monthly)",
+    "vendor_pro_annual": "Vendor Pro (Annual)"
+  },
+  "roomTemplateNames": {
+    "living-room": "Living Room",
+    "dining-room": "Dining Room",
+    "home-office": "Home Office",
+    "studio": "Studio Flat",
+    "bedroom-large": "Large Bedroom",
+    "bedroom-small": "Small Bedroom"
+  },
   "placement": {
     "choose": "Choose where to place {{name}}",
     "product": "this product",
@@ -8,9 +24,9 @@
     "createRoom": "Create a room"
   },
   "app": {
-    "name": "Keyif",
+    "name": "Renoda",
     "tagline": "See local vendors' products in your own room.",
-    "notASeller": "Keyif does not sell products. Prices are vendor-supplied and indicative."
+    "notASeller": "Renoda does not sell products. Prices are vendor-supplied and indicative."
   },
   "nav": {
     "discover": "Discover",
@@ -401,7 +417,7 @@
     },
     "takenDown": {
       "badge": "Taken down",
-      "banner": "The Keyif team took this product down; customers do not see it. Publishing it does not make it visible until the team restores it."
+      "banner": "The Renoda team took this product down; customers do not see it. Publishing it does not make it visible until the team restores it."
     }
   },
   "admin": {
@@ -1292,7 +1308,7 @@
       "ADMIN_LAST_SUPER": "The last active super admin cannot be demoted or disabled.",
       "ADMIN_TRANSITION": "This member's status already changed; reload the page.",
       "ADMIN_INVITE_OPEN": "This e-mail already has an open invitation.",
-      "ADMIN_INVITE_EMAIL_TAKEN": "This e-mail already has a Keyif account; an invitation only creates new accounts.",
+      "ADMIN_INVITE_EMAIL_TAKEN": "This e-mail already has a Renoda account; an invitation only creates new accounts.",
       "ADMIN_INVITE_CLOSED": "This invitation is no longer open.",
       "USER_TRANSITION": "The account's status already changed; reload the page.",
       "REPORT_DECIDED": "Another admin already decided this report.",
@@ -1320,6 +1336,8 @@
       "productCount_other": "{{count}} products",
       "info": "Category details",
       "name": "Category name",
+      "nameEn": "English name",
+      "nameEnHint": "Left empty, English shows the Turkish name",
       "slug": "URL key",
       "slugHint": "Use lowercase letters, digits and hyphens (e.g. table-lamp).",
       "parent": "Parent category",
@@ -1430,7 +1448,7 @@
       "type": "Module type",
       "moduleTitle": "Title",
       "moduleSubtitle": "Subtitle",
-      "linkUrl": "Link (path inside Keyif)",
+      "linkUrl": "Link (path inside Renoda)",
       "linkLabel": "Link text",
       "days": "Days",
       "limit": "Maximum products",
@@ -1542,7 +1560,7 @@
           "highFailedChecks": "A product failing this many quality checks is high risk."
         },
         "locale": {
-          "default": "Language of new accounts."
+          "default": "Interface language of newly created accounts, applied at their first sign-in. Existing accounts and this panel stay as they are."
         },
         "notify": {
           "newVendorApplication": "E-mail the team about a new vendor application.",
@@ -1594,7 +1612,7 @@
         }
       },
       "integrations": "Integrations",
-      "integrationsHint": "Services Keyif does not have are shown as \"Not configured\".",
+      "integrationsHint": "Services Renoda does not have are shown as \"Not configured\".",
       "system": "System status",
       "recheck": "Check again",
       "checkedAt": "Checked {{time}}",
@@ -2045,7 +2063,8 @@
         "ai": "AI limits",
         "visual": "Visual search"
       },
-      "matrixHint": "Select a plan column to edit it. Empty = unlimited.",
+      "matrixHint": "Click a plan's value to edit it. Empty = unlimited.",
+      "editThis": "Edit the {{name}} plan",
       "aiNote": "Real AI use this month: vendors {{vendor}}, customers {{user}}. The AI flow is not live yet.",
       "feature": "Feature",
       "free": "Free",
@@ -2621,12 +2640,12 @@
     "to": "Your message to {{name}}",
     "selectThread": "Pick a conversation or message a vendor from a product page.",
     "total": "Total",
-    "restricted": "The Keyif team restricted this conversation; messages stay readable but no new ones can be written.",
+    "restricted": "The Renoda team restricted this conversation; messages stay readable but no new ones can be written.",
     "restrictedPlaceholder": "This conversation is restricted",
     "report": {
       "open": "Report",
       "title": "Report this conversation",
-      "intro": "The report goes to the Keyif team; the other side is not told.",
+      "intro": "The report goes to the Renoda team; the other side is not told.",
       "reason": "Reason",
       "reasons": {
         "SPAM": "Spam or repeated messages",
@@ -3101,7 +3120,7 @@
       "inquiryNo": "Request no.",
       "totalInquiries": "Request count",
       "inquiries": "{{count}} requests",
-      "privacy": "The customer’s contact details are not shared; the conversation stays on Keyif.",
+      "privacy": "The customer’s contact details are not shared; the conversation stays on Renoda.",
       "product": "Related product",
       "openProduct": "Open product",
       "stock": "Stock",
@@ -3382,12 +3401,12 @@
     "currentPassword": "Your current password"
   },
   "adminInvite": {
-    "title": "Welcome to the Keyif console",
+    "title": "Welcome to the Renoda console",
     "intro": "{{name}}, you were invited as \"{{role}}\" with {{email}}. Choose a password for your account.",
     "join": "Create account",
     "invalid": "This invitation link is invalid or has expired.",
     "invalidHint": "Ask the super admin who invited you for a new link.",
-    "emailTaken": "This e-mail already has a Keyif account; an invitation only creates new accounts."
+    "emailTaken": "This e-mail already has a Renoda account; an invitation only creates new accounts."
   },
   "vendorPlan": {
     "title": "Plan and quota",
@@ -3527,7 +3546,7 @@
     "submit": "Submit appeal",
     "draftSaved": "Draft saved.",
     "sent": "Your appeal was submitted.",
-    "waiting": "Your appeal is with the Keyif team. The decision will show here and in your account status.",
+    "waiting": "Your appeal is with the Renoda team. The decision will show here and in your account status.",
     "progress": "Appeal progress",
     "step": {
       "SUBMITTED": "Submitted",
@@ -3605,7 +3624,7 @@
     "products_one": "Products ({{count}} selected)",
     "products_other": "Products ({{count}} selected)",
     "noLiveProducts": "You have no published products to promote.",
-    "reviewNote": "Editor's Pick applications are reviewed by the Keyif team before they go live.",
+    "reviewNote": "Editor's Pick applications are reviewed by the Renoda team before they go live.",
     "saveDraft": "Save draft",
     "saved": "Draft saved.",
     "interactions": "Interactions",
@@ -3820,7 +3839,7 @@
     "title": "Application documents",
     "hint": "Upload the tax certificate, signature circular and the authorised person’s ID so the team can verify your application.",
     "frozen": "Your application is decided; the documents can no longer change.",
-    "requested": "The Keyif team asked for documents for your application.",
+    "requested": "The Renoda team asked for documents for your application.",
     "kindLabel": "Document type",
     "kinds": {
       "TAX_CERTIFICATE": "Tax certificate",

@@ -13,7 +13,7 @@ import { SubNav } from '../../admin/components/SubNav';
 import { type Analytics, analyticsQuery, type Period, useAnalytics } from '../../admin/insights.api';
 import { overviewNav } from '../../admin/nav';
 import { adminButton, adminControl } from '../../admin/styles';
-import { useCategoryTree } from '../../catalog/categories.api';
+import { useCategoryTree, useCategoryName } from '../../catalog/categories.api';
 import { Button } from '../../components/ui/Button';
 
 interface View {
@@ -77,7 +77,7 @@ export function AdminAnalyticsPage() {
       subNav={<SubNav items={overviewNav} label={t('admin.nav.overview')} />}
       actions={
         <>
-          <Button variant="secondary" className={adminButton.secondary} onClick={() => void apiDownload(`/admin/analytics/export.csv?${analyticsQuery(view)}`, 'keyif-platform-analitigi.csv')}>
+          <Button variant="secondary" className={adminButton.secondary} onClick={() => void apiDownload(`/admin/analytics/export.csv?${analyticsQuery(view)}`, 'renoda-platform-analitigi.csv')}>
             {t('admin.overview.export')}
           </Button>
           <Button variant="primary" className={adminButton.primary} onClick={save}>
@@ -146,6 +146,7 @@ export function AdminAnalyticsPage() {
 
 function Body({ data }: { data: Analytics }) {
   const { t, i18n } = useTranslation();
+  const categoryName = useCategoryName();
   const { cards, quality } = data;
   const changeHint = (c: number | null) => (c === null ? t('admin.analytics.noPrevious') : t('admin.analytics.vsPrevious', { change: signed(c) }));
   const fmtBucket = (iso: string) => new Date(iso).toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -186,7 +187,7 @@ function Body({ data }: { data: Analytics }) {
                 {data.categories.map((c) => (
                   <li key={c.id}>
                     <div className="flex items-center gap-3">
-                      <span className="flex-1 font-semibold text-ink-950">{c.name}</span>
+                      <span className="flex-1 font-semibold text-ink-950">{categoryName(c)}</span>
                       <span className="text-ink-700">{compact(c.views)}</span>
                     </div>
                     <div className="mt-1 h-1.5 rounded-full bg-ink-100" aria-hidden>

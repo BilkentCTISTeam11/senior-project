@@ -1,6 +1,8 @@
 import { Box, ImageOff, Pencil, Plus, Power, PowerOff, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { planName } from '../../lib/localNames';
+import { useCategoryName } from '../../catalog/categories.api';
 import { Link, useNavigate } from 'react-router';
 import { isApiError } from '../../api/client';
 import { formatPrice } from '../../catalog/catalog.api';
@@ -232,7 +234,7 @@ export function VendorProductsPage() {
         limit !== null &&
         (catalogueEmpty || data.entitlements.activeListings.used >= limit) && (
           <NoticeBanner tone="warning">
-            {t('vendorProducts.list.quotaNotice', { plan: data.entitlements.plan.name, limit })}
+            {t('vendorProducts.list.quotaNotice', { plan: planName(t, data.entitlements.plan), limit })}
           </NoticeBanner>
         )}
 
@@ -315,8 +317,9 @@ function ProductRow({
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
+  const categoryName = useCategoryName();
   const meta = [
-    product.category.name,
+    categoryName(product.category),
     formatPrice(product.price, product.currency),
     product.imageCount > 0
       ? t('vendorProducts.list.images', { count: product.imageCount })

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCategoryName } from '../../catalog/categories.api';
 import { isApiError } from '../../api/client';
 import { type Paged, useAdminList } from '../../admin/api';
 import { AdminCard } from '../../admin/components/AdminCard';
@@ -146,6 +147,7 @@ export function AdminProxyMeshesPage() {
 
 function MeshPanel({ mesh }: { mesh: ProxyMesh }) {
   const { t } = useTranslation();
+  const categoryName = useCategoryName();
   const update = useUpdateProxyMesh();
   const replace = useReplaceProxyFile();
   const picker = useRef<HTMLInputElement>(null);
@@ -156,7 +158,7 @@ function MeshPanel({ mesh }: { mesh: ProxyMesh }) {
   const errorText = error ? (isApiError(error) && error.code === 'PROXY_INVALID' ? t('admin.proxy.cannotActivate') : t('admin.decision.failed')) : null;
 
   return (
-    <AdminCard title={mesh.name} subtitle={`${mesh.code}${mesh.category ? ` · ${mesh.category.name}` : ''}`}>
+    <AdminCard title={mesh.name} subtitle={`${mesh.code}${mesh.category ? ` · ${categoryName(mesh.category)}` : ''}`}>
       <div className="h-48 overflow-hidden rounded-[10px] bg-ink-100">
         {preview.data ? (
           <Suspense fallback={null}>

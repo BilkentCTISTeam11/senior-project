@@ -8,6 +8,8 @@ import { PrismaService } from '../prisma/prisma.service';
 export interface CategoryNode {
   id: string;
   name: string;
+  /** English name; null when the team has not given one (show `name`). */
+  nameEn: string | null;
   slug: string;
   depth: number;
   productCount: number;
@@ -41,7 +43,7 @@ export class CategoriesController {
     for (const r of allRows) if (r.status === 'HIDDEN' || (r.parentId && hidden.has(r.parentId))) hidden.add(r.id);
     const rows = allRows.filter((r) => !hidden.has(r.id));
     for (const r of rows) {
-      nodes.set(r.id, { id: r.id, name: r.name, slug: r.slug, depth: r.depth, productCount: countBy.get(r.id) ?? 0, children: [] });
+      nodes.set(r.id, { id: r.id, name: r.name, nameEn: r.nameEn, slug: r.slug, depth: r.depth, productCount: countBy.get(r.id) ?? 0, children: [] });
     }
     const roots: CategoryNode[] = [];
     for (const r of rows) {

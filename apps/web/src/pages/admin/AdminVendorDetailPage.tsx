@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { planName } from '../../lib/localNames';
 import { Link, useParams } from 'react-router';
 import { AdminCard, Fact } from '../../admin/components/AdminCard';
 import { AdminPage } from '../../admin/components/AdminPage';
@@ -119,7 +120,7 @@ function ApplicationView({ vendor }: { vendor: AdminVendorDetail }) {
             <Fact label={t('admin.vendorReview.business.website')} value={vendor.websiteUrl} />
             {/* Shown here because the team calls the applicant to verify; not exported, not listed. */}
             <Fact label={t('admin.vendorReview.business.phone')} value={vendor.contactPhone} />
-            <Fact label={t('admin.vendorReview.business.plan')} value={vendor.plan.name} />
+            <Fact label={t('admin.vendorReview.business.plan')} value={planName(t, vendor.plan)} />
           </dl>
           <div className="mt-5 border-t border-ink-200 pt-4">
             <Fact label={t('admin.vendorReview.business.note')} value={vendor.description} />
@@ -196,7 +197,7 @@ function AccountView({
           <div className="min-w-0 flex-1 space-y-1">
             <h2 className="text-2xl font-semibold text-ink-950">{vendor.companyName}</h2>
             <p className="text-[13px] text-ink-500">
-              {t(`admin.vendorReview.account.status.${vendor.status}`)} · {t('admin.vendorReview.account.plan', { name: vendor.plan.name })}
+              {t(`admin.vendorReview.account.status.${vendor.status}`)} · {t('admin.vendorReview.account.plan', { name: planName(t, vendor.plan) })}
               {o && ` · ${t('admin.vendorReview.account.lastActivity', { ago: timeAgo(o.lastActivityAt, i18n.language) })}`}
             </p>
             {vendor.decisionReason && vendor.status !== 'APPROVED' && (
