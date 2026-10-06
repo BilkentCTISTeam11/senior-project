@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
 import { StatCard } from '../../components/ui/StatCard';
 import { cn } from '../../lib/cn';
+import { openRowLink, rowLinkClass } from '../../lib/rowLink';
 import {
   type InboxFilter,
   type InboxItem,
@@ -196,7 +197,9 @@ function InquiryRow({ item, date }: { item: InboxItem; date: string }) {
   return (
     <tr
       data-testid="vendor-inquiry-row"
-      className="border-b border-ink-200 last:border-b-0 hover:bg-ink-50"
+      onClick={openRowLink}
+      onAuxClick={openRowLink}
+      className={cn('border-b border-ink-200 last:border-b-0 hover:bg-ink-50', rowLinkClass)}
     >
       <td className="py-3 pl-3 font-semibold text-ink-950">
         <Link to={`/vendor/inquiries/${item.id}`} className="hover:underline">
