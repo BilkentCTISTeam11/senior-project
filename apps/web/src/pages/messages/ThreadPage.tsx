@@ -214,7 +214,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
 }
 
 /** FR-MSG-06 "Raporla": a reason and an optional note go to the Keyif team (A28); the other side is not told. */
-function ReportDialog({ threadId, onClose }: { threadId: string; onClose: () => void }) {
+export function ReportDialog({ threadId, onClose }: { threadId: string; onClose: () => void }) {
   const { t } = useTranslation();
   const report = useReportThread(threadId);
   const [reason, setReason] = useState<ReportReason | ''>('');

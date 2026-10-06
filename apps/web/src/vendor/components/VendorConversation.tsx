@@ -1,11 +1,11 @@
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Flag } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { isApiError } from '../../api/client';
 import { cn } from '../../lib/cn';
 import { useMarkRead, useReply, useThread } from '../../messaging/messaging.api';
-import { DesignCard } from '../../pages/messages/ThreadPage';
+import { DesignCard, ReportDialog } from '../../pages/messages/ThreadPage';
 import { useVendorAccess } from '../access';
 import { type InquiryContext, useCloseInquiry, useReopenInquiry } from '../inbox.api';
 
@@ -31,6 +31,8 @@ export function VendorConversation({
   const reopen = useReopenInquiry();
   const [body, setBody] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // FR-MSG-06: the vendor side may report too; a suspended account still can (it only cannot write).
+  const [reporting, setReporting] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
 
   const unread = thread.data?.thread.unreadCount ?? 0;
@@ -96,7 +98,17 @@ export function VendorConversation({
         >
           {closed ? t('vendorInbox.reopen') : t('vendorInbox.close')}
         </button>
+        <button
+          type="button"
+          onClick={() => setReporting(true)}
+          aria-label={t('messages.report.open')}
+          title={t('messages.report.open')}
+          className="flex size-9 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950"
+        >
+          <Flag className="size-4" aria-hidden />
+        </button>
       </header>
+      {reporting && <ReportDialog threadId={threadId} onClose={() => setReporting(false)} />}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {messages.map((m) => (
