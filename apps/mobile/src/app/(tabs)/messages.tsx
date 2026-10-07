@@ -27,7 +27,7 @@ function InquiryList() {
   const inquiries = useInquiries(vendor ? 'vendor' : 'user', access === 'vendor' || access === 'user');
   if (access === 'loading') return <Screen>{me.isError ? <><Text>{t('common.error')}</Text><Button onPress={() => { void me.refetch(); }}>{t('common.retry')}</Button></> : <Spinner />}</Screen>;
   return <Screen>
-    <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold, marginBottom: spacing[4] }}>{t('nav.messages')}</Text>
+    <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} adjustsFontSizeToFit numberOfLines={1} style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold, marginBottom: spacing[4] }}>{t('nav.messages')}</Text>
     {access === 'waiting' ? <View testID="vendor-inbox-waiting" style={{ flex: 1 }}><EmptyState icon={<MessageSquare size={40} color={colors.emerald[600]} />} title={t('messages.vendorWaitingTitle')} body={t('messages.vendorWaiting')} /></View> : <>
     {inquiries.isError && <View style={{ gap: spacing[2], marginBottom: spacing[3] }}><Text accessibilityRole="alert">{t('common.error')}</Text><Button onPress={() => { void inquiries.refetch(); }}>{t('common.retry')}</Button></View>}
     {inquiries.isPending ? <Spinner /> : <FlatList data={inquiries.data ?? []} keyExtractor={(item) => item.id}
@@ -50,8 +50,8 @@ function InquiryRow({ item, vendor }: { item: ThreadSummary; vendor: boolean }) 
         {item.product?.thumbnailUrl ? <Image source={{ uri: item.product.thumbnailUrl }} style={{ width: 52, height: 52, borderRadius: radii.md }} /> : <View testID={`inquiry-placeholder-${item.id}`} accessible={false} style={{ width: 52, height: 52, borderRadius: radii.md, backgroundColor: colors.emerald[100], alignItems: 'center', justifyContent: 'center' }}><PencilRuler size={24} color={colors.emerald[600]} /></View>}
         <View style={{ flex: 1, gap: spacing[1] }}><Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{party}</Text>
           <Text numberOfLines={1} style={{ color: colors.ink[700] }}>{subject}</Text>
-          <Text numberOfLines={2} style={{ color: colors.ink[500] }}>{excerpt(item, t('messages.you'))}</Text></View>
-        <View style={{ alignItems: 'flex-end', gap: spacing[2] }}><Text style={{ fontSize: typography.sizes[11], color: colors.ink[500] }}>{relativeTime(item.lastMessageAt, t)}</Text>
-          {!!item.unreadCount && <Text style={{ color: colors.white, backgroundColor: colors.emerald[600], paddingHorizontal: spacing[2], borderRadius: radii.pill }}>{badgeLabel(item.unreadCount)}</Text>}</View>
+          <Text numberOfLines={2} style={{ color: colors.ink[500] }}>{excerpt(item, t('messages.you'))}</Text>
+          <Text style={{ fontSize: typography.sizes[11], color: colors.ink[500] }}>{relativeTime(item.lastMessageAt, t)}</Text></View>
+        {!!item.unreadCount && <Text style={{ flexShrink: 0, color: colors.white, backgroundColor: colors.emerald[600], paddingHorizontal: spacing[2], borderRadius: radii.pill }}>{badgeLabel(item.unreadCount)}</Text>}
       </Pressable>;
 }

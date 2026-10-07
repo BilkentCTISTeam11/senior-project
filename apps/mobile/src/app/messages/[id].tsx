@@ -102,7 +102,6 @@ function Conversation({ id }: { id: string }) {
         })}
       </View>)}
     </ScrollView>}
-    {read.isError && <Button variant="ghost" onPress={() => markRead(id)}>{t('messages.retryRead')}</Button>}
     {!!thread && <View style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing[2], paddingBottom: keyboardOpen ? spacing[3] : Math.max(insets.bottom, spacing[3]), borderTopWidth: 1, borderColor: colors.ink[200], gap: spacing[2] }}>
       {!closed && me.data?.role === 'END_USER' && <>{attachment && <View testID="attached-design-chip" style={{ padding: spacing[2], borderRadius: radii.pill, backgroundColor: colors.emerald[100], flexDirection: 'row', alignItems: 'center', gap: spacing[1] }}><Text style={{ flex: 1 }}>{attachment.name}</Text><Button variant="ghost" accessibilityLabel={t('messages.removeDesign', { name: attachment.name })} onPress={() => setAttachment(null)}>{t('messages.removeAttachment')}</Button></View>}</>}
       {closed ? <Text accessibilityRole="alert">{t('messages.closed')}</Text> : <Composer onAttach={me.data?.role === 'END_USER' ? () => setChoosingDesign(true) : undefined} body={body} onChange={setBody} sending={reply.isPending} onSend={() => {
@@ -120,10 +119,20 @@ function Conversation({ id }: { id: string }) {
 }
 
 
+const AUTO_RETRY_MS = 10_000;
+
 function FailedReply({ message, closed, onRetry }: { message: LocalMessage; closed?: boolean; onRetry: () => void }) {
   const { t } = useTranslation();
   const retry = useRef<View>(null);
   const failed = t('messages.failed');
+  const latestRetry = useRef(onRetry);
+  useEffect(() => { latestRetry.current = onRetry; });
+  // A failed send is retried once on its own after 10 s; if it fails again this component remounts and waits again.
+  useEffect(() => {
+    if (closed) return;
+    const timer = setTimeout(() => latestRetry.current(), AUTO_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [closed]);
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(failed);
     const frame = requestAnimationFrame(() => {
@@ -133,7 +142,7 @@ function FailedReply({ message, closed, onRetry }: { message: LocalMessage; clos
   }, [failed]);
   return <View style={{ gap: spacing[1] }}>
     <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: colors.danger }}>{failed}</Text>
-    <Button ref={retry} testID={`retry-${message.id}`} size="sm" variant="ghost" disabled={closed} accessibilityLabel={`${failed}: ${message.body}`} onPress={onRetry}>{failed}</Button>
+    <Button ref={retry} testID={`retry-${message.id}`} size="sm" variant="secondary" disabled={closed} accessibilityLabel={`${failed}: ${message.body}`} onPress={onRetry}>{t('common.retry')}</Button>
   </View>;
 }
 

@@ -5,6 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useEffect } from 'react';
+import '../ui/fontScale';
 import { ToastViewport, toast } from '../ui';
 import { restoreLanguage } from '../i18n';
 import i18n from '../i18n';

@@ -74,6 +74,7 @@ export function useUnreadCount() {
 export function useOpenThread() {
   const qc = useQueryClient();
   return useMutation({
+    networkMode: 'always',
     mutationFn: (body: OpenThreadInput) => unwrap<ThreadDetail>(client.POST('/api/v1/inquiries', { body })),
     onSuccess: (detail) => {
       qc.setQueryData(threadKey(detail.thread.id), detail);
@@ -86,6 +87,7 @@ let nextReply = 0;
 export function useReply(threadId?: string) {
   const qc = useQueryClient();
   return useMutation({
+    networkMode: 'always', // offline: fail now so the bubble shows "failed, retry" instead of waiting paused
     mutationFn: ({ body, designId }: { body: string; localId?: string; designId?: string; design?: { id: string; name: string } }) => unwrap<MessageView>(client.POST('/api/v1/inquiries/{id}/messages', {
       params: { path: { id: threadId! } }, body: { body, ...(designId ? { designId } : {}) },
     })),
