@@ -9,7 +9,7 @@ import { inboxAccess } from '../../messaging/designs';
 import { useSession } from '../../auth/session';
 import { GuestGate } from '../../auth/GuestGate';
 import { useInquiries } from '../../messaging/messaging.api';
-import { badgeLabel, excerpt, relativeTime } from '../../messaging/model';
+import { badgeLabel, excerpt, relativeTime, unreadFirst } from '../../messaging/model';
 import { colors, radii, spacing, typography } from '../../theme';
 import { Button, EmptyState, Screen, Spinner } from '../../ui';
 
@@ -30,7 +30,7 @@ function InquiryList() {
     <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} adjustsFontSizeToFit numberOfLines={1} style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold, marginBottom: spacing[4] }}>{t('nav.messages')}</Text>
     {access === 'waiting' ? <View testID="vendor-inbox-waiting" style={{ flex: 1 }}><EmptyState icon={<MessageSquare size={40} color={colors.emerald[600]} />} title={t('messages.vendorWaitingTitle')} body={t('messages.vendorWaiting')} /></View> : <>
     {inquiries.isError && <View style={{ gap: spacing[2], marginBottom: spacing[3] }}><Text accessibilityRole="alert">{t('common.error')}</Text><Button onPress={() => { void inquiries.refetch(); }}>{t('common.retry')}</Button></View>}
-    {inquiries.isPending ? <Spinner /> : <FlatList data={inquiries.data ?? []} keyExtractor={(item) => item.id}
+    {inquiries.isPending ? <Spinner /> : <FlatList data={unreadFirst(inquiries.data ?? [])} keyExtractor={(item) => item.id}
       refreshing={inquiries.isRefetching} onRefresh={() => { void inquiries.refetch(); }}
       contentContainerStyle={{ flexGrow: 1, paddingBottom: spacing[4] }}
       ListEmptyComponent={!inquiries.isError ? <EmptyState icon={<MessageSquare size={40} color={colors.emerald[600]} />} title={t('messages.emptyTitle')} body={t('messages.emptyBody')} /> : null}

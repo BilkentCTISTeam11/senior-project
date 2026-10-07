@@ -5,6 +5,10 @@ export const badgeLabel = (count: number) => count > 0 ? (count > 9 ? '9+' : Str
 export const pollingEnabled = (signedIn: boolean, focused: boolean, active: boolean) => signedIn && focused && active;
 export const excerpt = (thread: ThreadSummary, you: string) => thread.lastMessage
   ? `${thread.lastMessage.mine ? `${you}: ` : ''}${thread.lastMessage.body}` : '';
+/** Threads with unread messages come first, together; each group keeps the API order (newest message first). */
+export const unreadFirst = (threads: ThreadSummary[]) =>
+  [...threads.filter((thread) => thread.unreadCount > 0), ...threads.filter((thread) => thread.unreadCount <= 0)];
+
 export const existingThread = (threads: ThreadSummary[] | undefined, productId: string, vendorId: string) =>
   threads?.find((thread) => thread.status === 'OPEN' && thread.product?.id === productId && thread.vendor.id === vendorId);
 

@@ -1,5 +1,6 @@
+import type { ThreadSummary } from '@keyif/api-client';
 import type { LocalMessage } from '../messaging/model';
-import { firstUnreadDividerIndex, unreadDividerIds } from '../messaging/model';
+import { firstUnreadDividerIndex, unreadDividerIds, unreadFirst } from '../messaging/model';
 
 const message = (id: string, mine = false, readAt: string | null = null) => ({ id, mine, readAt }) as LocalMessage;
 
@@ -21,4 +22,10 @@ it('has no divider position when there were no unread incoming messages', () => 
 it('returns the same array when nothing new is unread, so the snapshot effect cannot loop', () => {
   const previous = ['a'];
   expect(unreadDividerIds(previous, [message('a'), message('b', true)], true)).toBe(previous);
+});
+
+it('lists threads with unread messages first, keeping the API order inside each group', () => {
+  const thread = (id: string, unreadCount: number) => ({ id, unreadCount }) as ThreadSummary;
+  const sorted = unreadFirst([thread('a', 0), thread('b', 2), thread('c', 0), thread('d', 1)]);
+  expect(sorted.map((t) => t.id)).toEqual(['b', 'd', 'a', 'c']);
 });
