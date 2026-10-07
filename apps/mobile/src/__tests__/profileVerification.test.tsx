@@ -1,3 +1,4 @@
+jest.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));
 import { ApiError } from '@keyif/api-client';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { useFocusEffect } from 'expo-router';

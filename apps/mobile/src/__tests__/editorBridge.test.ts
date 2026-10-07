@@ -22,8 +22,8 @@ describe('mapWebPathToRoute', () => {
     expect(mapWebPathToRoute('/login?returnTo=/editor/x')).toEqual({ kind: 'close' });
     expect(mapWebPathToRoute('/p/')).toEqual({ kind: 'close' });
     expect(mapWebPathToRoute('/p/a/b')).toEqual({ kind: 'close' });
-    expect(mapWebPathToRoute('/messages/new')).toEqual({ kind: 'close' });
-    expect(mapWebPathToRoute('/messages/new?design=%3Cscript%3E')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/messages/new')).toEqual({ kind: 'route', href: '/messages/new?design=', action: 'messageVendor' });
+    expect(mapWebPathToRoute('/messages/new?design=%3Cscript%3E')).toEqual({ kind: 'route', href: '/messages/new?design=', action: 'messageVendor' });
   });
 
   it('maps the editor exits to app routes', () => {
@@ -34,9 +34,7 @@ describe('mapWebPathToRoute', () => {
     expect(mapWebPathToRoute('/v/demir-mobilya')).toEqual({
       kind: 'route', href: '/vendor/demir-mobilya', action: 'vendor', param: 'demir-mobilya',
     });
-    expect(mapWebPathToRoute('/messages/new?design=0192a-bc')).toEqual({
-      kind: 'route', href: '/messages/new?design=0192a-bc', action: 'messageVendor', param: '0192a-bc',
-    });
+    expect(mapWebPathToRoute('/messages/new?design=0192a-bc')).toEqual({ kind: 'route', href: '/messages/new?design=', action: 'messageVendor' });
   });
 
   it('opens the implemented plans screen and preserves quota reasons', () => {
@@ -124,4 +122,10 @@ it('forwards only UUID placement parameters into the embedded editor', () => {
     expect(editorUrl('http://h:5173', 'abc', { perf: false, place: invalid })).toBe('http://h:5173/editor/abc?perf=0');
   }
   expect(isValidDesignId('abc')).toBe(false);
+});
+
+it('routes the editor cost-sheet exit to a design inquiry with its id', () => {
+  const id = '0192f0a1-7c3e-7000-8000-000000000000';
+  expect(BUILT_ACTIONS.has('messageVendor')).toBe(true);
+  expect(mapWebPathToRoute(`/messages/new?design=${id}`)).toEqual({ kind: 'route', href: `/messages/new?design=${id}`, action: 'messageVendor', param: id });
 });

@@ -20,6 +20,12 @@ export type UserEntitlements = components['schemas']['UserEntitlementsResponse']
 export type ReverseGeocode = components['schemas']['ReverseGeocodeResponse'];
 export type FavoriteAdded = components['schemas']['FavoriteAddedResponse'];
 export type ApiErrorBody = components['schemas']['ApiErrorDto'];
+export type ThreadSummary = components['schemas']['ThreadSummaryResponse'];
+export type ThreadDetail = components['schemas']['ThreadDetailResponse'];
+export type MessageView = components['schemas']['MessageResponse'];
+export type InquiryUnread = components['schemas']['InquiryUnreadResponse'];
+export type OpenThreadInput = components['schemas']['OpenThreadDto'];
+export type ReplyInput = components['schemas']['ReplyDto'];
 export type ApiPaths = paths;
 
 export interface KeyifClientOptions {

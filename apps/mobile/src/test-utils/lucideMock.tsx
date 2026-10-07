@@ -19,3 +19,5 @@ export const PencilRuler = Icon;
 export const LayoutTemplate = Icon;
 export const Share2 = Icon;
 export const X = Icon;
+
+export const Paperclip = Icon;
