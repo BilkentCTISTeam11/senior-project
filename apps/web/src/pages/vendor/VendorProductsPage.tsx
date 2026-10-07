@@ -14,6 +14,8 @@ import { DataRow } from '../../components/ui/DataRow';
 import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
+import { toErrorText } from '../../lib/errorText';
+import { assetReasonText } from '../../lib/assetReason';
 import {
   type AssetStatus,
   type ProductStatus,
@@ -168,7 +170,7 @@ export function VendorProductsPage() {
 
       {Boolean(actionError) && (
         <Alert tone="danger">
-          {isApiError(actionError) ? actionError.message : t('common.error')}
+          {toErrorText(t, actionError)}
           {isApiError(actionError) && actionError.code === 'QUOTA_EXCEEDED' && (
             <Link to="/vendor" className="ml-1 font-semibold underline">
               {t('vendorProducts.errors.upgrade')}
@@ -184,7 +186,7 @@ export function VendorProductsPage() {
       {products.isError && (
         <div className="space-y-3" role="alert">
           <Alert tone="danger">
-            {isApiError(products.error) ? products.error.message : t('common.error')}
+            {toErrorText(t, products.error)}
           </Alert>
           <Button variant="secondary" size="sm" onClick={() => void products.refetch()}>
             {t('common.retry')}
@@ -409,7 +411,7 @@ function AssetChip({ product }: { product: VendorProductListItem }) {
         'rounded-full px-2 py-0.5 text-xs font-medium',
         assetTone[product.asset.status],
       )}
-      title={product.asset.rejectionReason ?? undefined}
+      title={product.asset.rejectionReason ? assetReasonText(t, product.asset.rejectionReason) : undefined}
     >
       {t(`vendorProducts.asset.${product.asset.status}`)}
     </span>

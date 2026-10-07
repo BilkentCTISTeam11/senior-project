@@ -105,7 +105,8 @@ function DecisionCard({ report }: { report: ReportDetail }) {
   const pending = decide.isPending || visibility.isPending;
 
   const apply = (d: { reasonCode?: ReasonCode; note: string }) => {
-    const done = { onSuccess: () => setConfirming(false) };
+    // The next action starts from an empty note and reason, not the previous decision's.
+    const done = { onSuccess: () => { setConfirming(false); setNote(''); setReasonCode(''); } };
     if (action === 'uphold' || action === 'dismiss') decide.mutate({ id: report.id, action, reasonCode: d.reasonCode, note: d.note }, done);
     else if (review && (action === 'hide' || action === 'restore')) visibility.mutate({ kind: review.kind, id: review.id, action, reasonCode: d.reasonCode, note: d.note }, done);
   };
@@ -115,6 +116,7 @@ function DecisionCard({ report }: { report: ReportDetail }) {
       {!open && (
         <p className="mb-4 text-sm text-ink-700">
           {t('admin.moderation.detail.decided', { status: t(`admin.moderation.reportStatus.${report.status}`) })}
+          {actions.length > 0 && ` ${t('admin.moderation.detail.followUp')}`}
         </p>
       )}
       {actions.length === 0 ? null : (

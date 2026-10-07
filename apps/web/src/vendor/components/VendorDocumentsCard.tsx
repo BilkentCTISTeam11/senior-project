@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../api/client';
 import { Button } from '../../components/ui/Button';
 import { NoticeBanner } from '../../components/ui/NoticeBanner';
+import { openLater } from '../../lib/openLater';
 import {
   DOCUMENT_KINDS,
   fetchVendorDocumentLink,
@@ -108,7 +109,7 @@ export function VendorDocumentsCard() {
               <span className="shrink-0 text-xs font-semibold text-ink-700">{t(`vendorDocuments.kinds.${doc.kind}`)}</span>
               <button
                 type="button"
-                onClick={() => void fetchVendorDocumentLink(doc.id).then((link) => window.open(link.url, '_blank', 'noopener'))}
+                onClick={() => openLater(fetchVendorDocumentLink(doc.id))}
                 className="min-w-0 flex-1 truncate text-left font-medium text-emerald-600 hover:underline"
               >
                 {doc.name}

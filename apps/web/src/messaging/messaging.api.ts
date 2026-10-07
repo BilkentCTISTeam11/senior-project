@@ -83,6 +83,8 @@ export function useReply(threadId: string | undefined) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['inquiry', threadId] });
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
+      // The vendor inbox list and context ("awaiting reply", last message) change with every reply.
+      void qc.invalidateQueries({ queryKey: ['vendor', 'inbox'] });
     },
   });
 }

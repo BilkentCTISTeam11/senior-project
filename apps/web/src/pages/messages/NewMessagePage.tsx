@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
-import { api, isApiError } from '../../api/client';
+import { api } from '../../api/client';
 import { useProduct } from '../../catalog/catalog.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -10,6 +10,7 @@ import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { TextArea } from '../../components/ui/Field';
 import { useOpenThread } from '../../messaging/messaging.api';
+import { toErrorText } from '../../lib/errorText';
 
 /**
  * Compose the first message: from a product page (?product=slug) or from a design's cost
@@ -48,7 +49,7 @@ export function NewMessagePage() {
         navigate(first ? `/messages/${first}` : '/messages', { replace: true });
       }
     } catch (err) {
-      setError(isApiError(err) ? err.message : t('common.error'));
+      setError(toErrorText(t, err));
     }
   };
 

@@ -7,6 +7,7 @@ import { Alert } from '../../components/ui/Alert';
 import { BrandMark } from '../../components/ui/BrandMark';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { toErrorText } from '../../lib/errorText';
 
 /** A suspended account (A24) or a disabled admin (A14) is told why, in the page's language. */
 function loginError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
@@ -18,7 +19,7 @@ function loginError(error: unknown, t: (key: string, options?: Record<string, un
       : t('login.suspended');
   }
   if (error.code === 'ADMIN_DISABLED') return t('login.adminDisabled');
-  return error.message;
+  return toErrorText(t, error);
 }
 
 /** Screen 01 — Login [FR-ACC-03]. Order on screen: Log in · Create account · Forgot password. */

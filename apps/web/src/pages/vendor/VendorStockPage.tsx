@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
+import { toErrorText } from '../../lib/errorText';
 import {
   type StockRow,
   type StockStatus,
@@ -25,19 +25,25 @@ const badgeTone: Record<StockStatus, string> = {
   UNTRACKED: 'bg-ink-100 text-ink-500',
 };
 
+/** A number field holds the typed text while it is not a whole number in range, so nothing wrong is saved. */
 interface Edit {
-  stock?: number | null;
-  minStock?: number | null;
-  leadTimeDays?: number | null;
+  stock?: number | null | string;
+  minStock?: number | null | string;
+  leadTimeDays?: number | null | string;
   available?: boolean;
 }
 
+const NUMBER_FIELDS = ['stock', 'minStock', 'leadTimeDays'] as const;
+const hasInvalid = (patch: Edit) => NUMBER_FIELDS.some((field) => typeof patch[field] === 'string');
+
 const keyOf = (row: StockRow) => `${row.kind}:${row.id}`;
 
-function numberInput(value: string): number | null {
+/** Empty clears the field; a whole number from 0 to max is kept; anything else (negative, decimal) stays as typed. */
+function numberInput(value: string, max: number): number | null | string {
   if (value.trim() === '') return null;
-  const n = Math.trunc(Number(value));
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  if (!/^\d+$/.test(value.trim())) return value;
+  const n = Number(value);
+  return n <= max ? n : value;
 }
 
 /**
@@ -57,6 +63,7 @@ export function VendorStockPage() {
   const update = useUpdateStock();
   const data = stock.data;
   const dirty = Object.keys(edits).length;
+  const invalid = Object.values(edits).some(hasInvalid);
 
   const edit = (row: StockRow, patch: Edit) => {
     setSaved(false);
@@ -64,13 +71,13 @@ export function VendorStockPage() {
   };
 
   const save = async () => {
-    if (!data || dirty === 0) return;
+    if (!data || dirty === 0 || invalid) return;
     const rows = new Map(data.items.map((row) => [keyOf(row), row]));
     const items: StockUpdate[] = Object.entries(edits).flatMap(([key, patch]) => {
       const row = rows.get(key);
       if (!row) return [];
       return [
-        { ...(row.kind === 'VARIANT' ? { variantId: row.id } : { productId: row.id }), ...patch },
+        { ...(row.kind === 'VARIANT' ? { variantId: row.id } : { productId: row.id }), ...(patch as StockUpdate) },
       ];
     });
     try {
@@ -96,7 +103,7 @@ export function VendorStockPage() {
         </Button>
         <Button
           size="sm"
-          disabled={!canWrite || dirty === 0}
+          disabled={!canWrite || dirty === 0 || invalid}
           loading={update.isPending}
           onClick={() => void save()}
         >
@@ -105,9 +112,14 @@ export function VendorStockPage() {
         </Button>
       </div>
 
+      {invalid && (
+        <Alert tone="danger" className="py-2">
+          {t('vendorStock.invalid')}
+        </Alert>
+      )}
       {update.isError && (
         <Alert tone="danger">
-          {isApiError(update.error) ? update.error.message : t('common.error')}
+          {toErrorText(t, update.error)}
         </Alert>
       )}
       {saved && (
@@ -176,7 +188,7 @@ export function VendorStockPage() {
           {stock.isError && (
             <div className="space-y-3 py-2" role="alert">
               <Alert tone="danger">
-                {isApiError(stock.error) ? stock.error.message : t('common.error')}
+                {toErrorText(t, stock.error)}
               </Alert>
               <Button variant="secondary" size="sm" onClick={() => void stock.refetch()}>
                 {t('common.retry')}
@@ -303,6 +315,7 @@ function StockTableRow({
   const available = edit?.available ?? row.available;
   const number = (field: 'stock' | 'minStock' | 'leadTimeDays', max: number, label: string) => (
     <input
+      aria-invalid={typeof edit?.[field] === 'string' || undefined}
       type="number"
       min={0}
       max={max}
@@ -311,8 +324,11 @@ function StockTableRow({
       disabled={disabled}
       value={value(field)}
       aria-label={`${label} — ${row.productName}${row.variantName ? ` · ${row.variantName}` : ''}`}
-      onChange={(event) => onEdit({ [field]: numberInput(event.target.value) })}
-      className="h-8 w-20 rounded-lg border border-ink-200 bg-white px-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:bg-ink-100"
+      onChange={(event) => onEdit({ [field]: numberInput(event.target.value, max) })}
+      className={cn(
+        'h-8 w-20 rounded-lg border border-ink-200 bg-white px-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:bg-ink-100',
+        typeof edit?.[field] === 'string' && 'border-danger-600 bg-danger-600/5',
+      )}
     />
   );
   return (

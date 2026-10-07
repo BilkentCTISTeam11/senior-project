@@ -19,6 +19,8 @@ import {
 } from '../../vendor/account.api';
 import { InfoRow } from '../../vendor/components/InquiryContextPanel';
 import { Panel } from '../../vendor/components/ReviewParts';
+import { toErrorText } from '../../lib/errorText';
+import { openLater } from '../../lib/openLater';
 
 const STEPS: AppealStatus[] = ['SUBMITTED', 'IN_REVIEW', 'ACCEPTED'];
 const kb = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024)).toLocaleString()} KB`;
@@ -54,7 +56,7 @@ export function VendorAppealPage() {
       : '—';
   const errorOf = (error: unknown) =>
     isApiError(error)
-      ? t(`vendorAppeal.errors.${error.code}`, { defaultValue: error.message })
+      ? toErrorText(t, error, 'vendorAppeal')
       : t('common.error');
 
   if (!isOwner)
@@ -291,11 +293,7 @@ export function VendorAppealPage() {
                     >
                       <button
                         type="button"
-                        onClick={() =>
-                          void fetchAppealDocumentLink(appeal.id, index).then((link) =>
-                            window.open(link.url, '_blank', 'noopener'),
-                          )
-                        }
+                        onClick={() => openLater(fetchAppealDocumentLink(appeal.id, index))}
                         className="min-w-0 truncate text-left font-medium text-emerald-600 hover:underline"
                       >
                         {doc.name}

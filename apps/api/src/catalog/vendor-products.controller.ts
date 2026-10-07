@@ -88,7 +88,8 @@ export class VendorProductsController {
         include: {
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
-          assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
+          // The version in use; without one, the newest upload, so a model in review or turned down shows as such.
+          assets: { orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
           _count: { select: { variants: true, inquiries: true, images: true } },
         },
       }),

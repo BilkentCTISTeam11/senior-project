@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
 import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
+import { toErrorText } from '../../lib/errorText';
 import {
   DistributionBars,
   Panel,
@@ -44,7 +45,7 @@ export function VendorStoreRatingPage() {
   const fmt = (value: number | null) => (value === null ? '—' : oneDecimal(value));
   const errorText = (e: unknown) =>
     isApiError(e)
-      ? t(`vendorReviews.errors.${e.code}`, { defaultValue: e.message })
+      ? toErrorText(t, e, 'vendorReviews')
       : t('common.error');
 
   return (

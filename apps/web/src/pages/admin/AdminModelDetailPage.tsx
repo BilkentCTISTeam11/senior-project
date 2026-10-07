@@ -17,6 +17,7 @@ import { adminButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { AdminWrite } from '../../admin/components/AdminWrite';
+import { assetReasonText } from '../../lib/assetReason';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
 
@@ -145,7 +146,7 @@ function Report({ asset: a }: { asset: AssetDetail }) {
           <li key={v.id} className={cn(v.id === a.id && 'font-semibold text-ink-950')}>
             v{v.version} · {t(`admin.models.assetStatus.${v.status}`, { defaultValue: v.status })} · {formatDate(v.createdAt)}
             {v.isCurrent && ` · ${t('admin.models.current')}`}
-            {v.rejectionReason && ` · ${v.rejectionReason}`}
+            {v.rejectionReason && ` · ${assetReasonText(t, v.rejectionReason)}`}
           </li>
         ))}
       </ul>

@@ -17,6 +17,8 @@ export interface ApiErrorBody {
   details?: unknown;
 }
 
+const SESSION_ENDED = new Set(['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_MEMBERSHIP_ENDED']);
+
 export class ApiError extends Error {
   readonly statusCode: number;
   readonly code: string;
@@ -100,8 +102,8 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   const data: unknown = text ? JSON.parse(text) : undefined;
   if (!res.ok) {
     const b = (data ?? {}) as Partial<ApiErrorBody>;
-    // A24/A14: the account was suspended or the admin disabled mid-session; the session is over.
-    if (!anonymous && (b.code === 'ACCOUNT_SUSPENDED' || b.code === 'ADMIN_DISABLED')) useAuthStore.getState().clear();
+    // A24/A14/V19: the account was suspended, the admin disabled or the team member removed mid-session; the session is over.
+    if (!anonymous && SESSION_ENDED.has(b.code ?? '')) useAuthStore.getState().clear();
     throw new ApiError({
       statusCode: b.statusCode ?? res.status,
       code: b.code ?? 'ERROR',

@@ -24,6 +24,8 @@ import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui
 import { formatPrice } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
+import { toErrorText } from '../../lib/errorText';
+import { assetReasonText } from '../../lib/assetReason';
 import {
   type AnchorType,
   type FixtureType,
@@ -497,7 +499,7 @@ export function VendorProductEditPage() {
   if (editing && product.isError)
     return (
       <Alert tone="danger">
-        {isApiError(product.error) ? product.error.message : t('common.error')}
+        {toErrorText(t, product.error)}
       </Alert>
     );
 
@@ -594,7 +596,7 @@ export function VendorProductEditPage() {
                 (isApiError(serverError)
                   ? serverError.code === 'ASSET_IN_REVIEW'
                     ? t('vendorProducts.errors.assetInReview')
-                    : serverError.message
+                    : toErrorText(t, serverError, 'vendorProducts')
                   : t('common.error'))}
             </p>
             {isApiError(serverError) &&
@@ -1043,7 +1045,7 @@ export function VendorProductEditPage() {
         <FormSection
           tab="media"
           title={t('vendorProducts.form.sections.asset')}
-          description={editing ? t('vendorProducts.asset.hint') : t('vendorProducts.photos.saveFirst')}
+          description={editing ? t('vendorProducts.asset.hint') : t('vendorProducts.asset.saveFirst')}
           action={
             editing ? (
               <Link
@@ -1090,7 +1092,7 @@ export function VendorProductEditPage() {
                 >
                   {assetUploadState === 'error'
                     ? isApiError(assetError)
-                      ? assetError.message
+                      ? toErrorText(t, assetError, 'vendorProducts')
                       : t('vendorProducts.asset.invalidFile')
                     : t(`vendorProducts.photos.states.${assetUploadState}`)}
                 </p>
@@ -1105,7 +1107,7 @@ export function VendorProductEditPage() {
             </>
           ) : (
             <Card className="border-dashed bg-ink-50 p-5 text-sm text-ink-500">
-              {t('vendorProducts.photos.saveFirst')}
+              {t('vendorProducts.asset.saveFirst')}
             </Card>
           )}
         </FormSection>
@@ -1282,7 +1284,7 @@ function AssetList({
               {t(`vendorProducts.asset.${asset.status}`)}
             </p>
             {asset.status === 'REJECTED' && asset.rejectionReason && (
-              <p className="mt-1 text-xs text-danger-600">{asset.rejectionReason}</p>
+              <p className="mt-1 text-xs text-danger-600">{assetReasonText(t, asset.rejectionReason)}</p>
             )}
           </div>
           {asset.status === 'VALIDATED' && !asset.isCurrent && (

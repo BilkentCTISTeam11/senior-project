@@ -15,6 +15,7 @@ import {
   useModelRequests,
 } from '../../vendor/model.api';
 import { useVendorProducts, useVendorAssets } from '../../vendor/products.api';
+import { toErrorText } from '../../lib/errorText';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -82,6 +83,8 @@ export function Vendor3dSupportPage() {
       (file) => IMAGE_TYPES.includes(file.type) && file.size <= MAX_PHOTO_BYTES,
     );
     if (valid.length < files.length) setPhotoError(t('vendor3d.errors.photoType'));
+    // At most MODEL_PHOTOS_MAX; say so when some of the chosen photos did not fit.
+    else if (photos.length + valid.length > MODEL_PHOTOS_MAX) setPhotoError(t('vendor3d.errors.photoLimit', { max: MODEL_PHOTOS_MAX }));
     setPhotos((current) => [...current, ...valid].slice(0, MODEL_PHOTOS_MAX));
   };
 
@@ -132,7 +135,7 @@ export function Vendor3dSupportPage() {
       {create.isError && (
         <Alert tone="danger">
           {isApiError(create.error)
-            ? t(`vendor3d.errors.${create.error.code}`, { defaultValue: create.error.message })
+            ? toErrorText(t, create.error, 'vendor3d')
             : t('common.error')}
         </Alert>
       )}

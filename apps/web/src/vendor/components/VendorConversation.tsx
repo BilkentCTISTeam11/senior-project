@@ -2,12 +2,12 @@ import { ChevronLeft, Flag } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { isApiError } from '../../api/client';
 import { cn } from '../../lib/cn';
 import { useMarkRead, useReply, useThread } from '../../messaging/messaging.api';
 import { DesignCard, ReportDialog } from '../../pages/messages/ThreadPage';
 import { useVendorAccess } from '../access';
 import { type InquiryContext, useCloseInquiry, useReopenInquiry } from '../inbox.api';
+import { toErrorText } from '../../lib/errorText';
 
 const QUICK_REPLIES = ['stock', 'design', 'returns'] as const;
 
@@ -46,7 +46,7 @@ export function VendorConversation({
 
   if (thread.isPending) return <p className="p-6 text-sm text-ink-500">{t('common.loading')}</p>;
   if (thread.isError || !thread.data)
-    return <p className="p-6 text-sm text-danger-600">{t('common.error')}</p>;
+    return <p className="p-6 text-sm text-danger-600">{toErrorText(t, thread.error)}</p>;
 
   const { thread: th, messages } = thread.data;
   const closed = th.status === 'CLOSED';
@@ -67,7 +67,7 @@ export function VendorConversation({
       await reply.mutateAsync({ body: body.trim() });
       setBody('');
     } catch (e) {
-      setError(isApiError(e) ? e.message : t('common.error'));
+      setError(toErrorText(t, e));
     }
   };
 

@@ -7,6 +7,7 @@ import { Alert } from '../../components/ui/Alert';
 import { BrandMark } from '../../components/ui/BrandMark';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { toErrorText } from '../../lib/errorText';
 
 /** A14: someone invited to the admin team follows the e-mail, chooses a password and lands in the console. */
 export function AdminInvitePage() {
@@ -47,7 +48,7 @@ export function AdminInvitePage() {
       <p className="text-sm text-ink-700">{t('adminInvite.intro', { name: info.data.name, email: info.data.email, role: t(`admin.roles.${info.data.role}`) })}</p>
       {accept.isError && (
         <Alert tone="danger">
-          {isApiError(accept.error) && accept.error.code === 'EMAIL_TAKEN' ? t('adminInvite.emailTaken') : isApiError(accept.error) ? accept.error.message : t('common.error')}
+          {isApiError(accept.error) && accept.error.code === 'EMAIL_TAKEN' ? t('adminInvite.emailTaken') : toErrorText(t, accept.error)}
         </Alert>
       )}
       <Field

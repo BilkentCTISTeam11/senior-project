@@ -21,6 +21,7 @@ import { Card, SectionLabel } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
+import { toErrorText } from '../lib/errorText';
 import {
   type DesignView,
   type RoomView,
@@ -157,7 +158,7 @@ export function RoomsPage() {
       </div>
       {Boolean(actionError) && (
         <Alert tone="danger">
-          {isApiError(actionError) ? actionError.message : t('common.error')}
+          {toErrorText(t, actionError)}
         </Alert>
       )}
       {(rooms.isPending || designs.isPending) && (

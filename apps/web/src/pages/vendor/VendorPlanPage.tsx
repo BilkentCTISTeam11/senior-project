@@ -14,6 +14,7 @@ import {
   useVendorPlan,
 } from '../../vendor/account.api';
 import { Panel } from '../../vendor/components/ReviewParts';
+import { toErrorText } from '../../lib/errorText';
 
 const QUOTA_ORDER: QuotaKey[] = ['products', 'ai', 'models', 'visualSearch'];
 const WARN_AT = 0.8;
@@ -50,7 +51,7 @@ export function VendorPlanPage() {
 
   const errorText = (error: unknown) =>
     isApiError(error)
-      ? t(`vendorPlan.errors.${error.code}`, { defaultValue: error.message })
+      ? toErrorText(t, error, 'vendorPlan')
       : t('common.error');
 
   return (
@@ -64,6 +65,8 @@ export function VendorPlanPage() {
         </div>
         <Button
           size="sm"
+          disabled={!isOwner || !canWrite}
+          title={!isOwner ? t('vendorPlan.ownerOnly') : undefined}
           onClick={() => cards.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
         >
           {t('vendorPlan.change')}

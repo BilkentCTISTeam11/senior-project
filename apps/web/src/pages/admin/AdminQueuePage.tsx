@@ -19,6 +19,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { ROW_PRIMARY } from '../../lib/rowLink';
 import { AdminWrite } from '../../admin/components/AdminWrite';
+import { openLater } from '../../lib/openLater';
 
 type Filter = 'all' | QueueKind | 'high';
 const PRIORITY_TONE: Record<Risk, ChipTone> = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'neutral' };
@@ -122,14 +123,11 @@ function QueuePanel({ item, onDecided }: { item: QueueItem; onDecided: () => voi
   const [modal, setModal] = useState<'keep' | 'change' | null>(null);
   const [docError, setDocError] = useState(false);
   const prefix = PREFIX[item.kind];
-  const openDocument = async (index: number) => {
+  const openDocument = (index: number) => {
     setDocError(false);
-    try {
-      const { url } = await appealDocumentLink(item.id, index);
-      window.open(url, '_blank', 'noopener,noreferrer');
-    } catch {
-      setDocError(true);
-    }
+    const link = appealDocumentLink(item.id, index);
+    link.catch(() => setDocError(true));
+    openLater(link);
   };
 
   return (

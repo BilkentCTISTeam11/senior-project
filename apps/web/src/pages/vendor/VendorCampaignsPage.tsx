@@ -20,6 +20,7 @@ import {
 } from '../../vendor/account.api';
 import { Panel } from '../../vendor/components/ReviewParts';
 import { useVendorProducts } from '../../vendor/products.api';
+import { toErrorText } from '../../lib/errorText';
 
 const TYPES: CampaignType[] = ['COLLECTION', 'STORE_PROMO', 'EDITORS_PICK'];
 const phaseTone: Record<CampaignPhase, string> = {
@@ -243,7 +244,7 @@ function CampaignRow({ item, onEdit }: { item: CampaignItem; onEdit: () => void 
       {failure && (
         <p className="text-xs text-danger-600" role="alert">
           {isApiError(failure)
-            ? t(`vendorCampaigns.errors.${failure.code}`, { defaultValue: failure.message })
+            ? toErrorText(t, failure, 'vendorCampaigns')
             : t('common.error')}
         </p>
       )}
@@ -411,7 +412,7 @@ function CampaignForm({ campaign, onDone }: { campaign: CampaignItem | null; onD
       {save.isError && (
         <Alert tone="danger">
           {isApiError(save.error)
-            ? t(`vendorCampaigns.errors.${save.error.code}`, { defaultValue: save.error.message })
+            ? toErrorText(t, save.error, 'vendorCampaigns')
             : t('common.error')}
         </Alert>
       )}

@@ -18,6 +18,7 @@ import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { AdminWrite } from '../../admin/components/AdminWrite';
+import { assetReasonText } from '../../lib/assetReason';
 
 const STATE_TONE: Record<string, ChipTone> = { ok: 'success', configured: 'info', degraded: 'warning', down: 'danger', not_configured: 'neutral' };
 
@@ -197,7 +198,7 @@ function FailedJobs({ failed, byStatus }: { failed: CostsOverview['failed']; byS
               <p className="text-[13px] font-semibold text-danger-600">
                 {t('admin.costs.job', { name: f.product.name, version: f.version })}
               </p>
-              <p className="mt-1 text-xs text-ink-700">{f.rejectionReason ?? t('admin.costs.noReason')}</p>
+              <p className="mt-1 text-xs text-ink-700">{f.rejectionReason ? assetReasonText(t, f.rejectionReason) : t('admin.costs.noReason')}</p>
               <p className="mt-1 text-xs text-ink-500">
                 {f.product.vendor.companyName} · {formatDayTime(f.updatedAt)}
               </p>

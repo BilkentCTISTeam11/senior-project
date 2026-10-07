@@ -8,6 +8,7 @@ import { Field, TextArea } from '../../components/ui/Field';
 import { showToast } from '../../components/ui/Toast';
 import { useVendorAccess } from '../../vendor/access';
 import { Panel } from '../../vendor/components/ReviewParts';
+import { toErrorText } from '../../lib/errorText';
 import {
   type StoreProfile,
   type StoreProfileInput,
@@ -112,7 +113,7 @@ export function VendorStorePage() {
   };
   const errorText = (error: unknown) =>
     isApiError(error)
-      ? t(`vendorStore.errors.${error.code}`, { defaultValue: error.message })
+      ? toErrorText(t, error, 'vendorStore')
       : t('common.error');
   const pick = (kind: 'logo' | 'cover') => (file: File | undefined) => {
     if (file)

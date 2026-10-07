@@ -115,7 +115,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
           <div key={m.id} className={cn('flex', m.mine ? 'justify-end' : 'justify-start')}>
             <div
               className={cn(
-                'max-w-[85%] rounded-xl px-3.5 py-2 text-[13px] md:max-w-md',
+                'max-w-[min(85%,28rem)] rounded-xl px-3.5 py-2 text-[13px]',
                 m.mine ? 'bg-emerald-500 text-white' : 'bg-ink-100 text-ink-950',
               )}
             >

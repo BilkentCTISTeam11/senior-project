@@ -140,7 +140,9 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
       await t.http().delete(`/api/v1/vendor/team/members/${member.id}`).set(bearer(b)).expect(404);
       const colleagueToken = await loginAs(t, colleague(), 'password123');
       await t.http().delete(`/api/v1/vendor/team/members/${member.id}`).set(bearer(a)).expect(204);
-      await t.http().get('/api/v1/vendor/me').set(bearer(colleagueToken)).expect(403);
+      const after = await t.http().get('/api/v1/vendor/me').set(bearer(colleagueToken)).expect(403);
+      // The web app ends the session on this code instead of showing an error.
+      expect(after.body.code).toBe('VENDOR_MEMBERSHIP_ENDED');
     });
 
     it('a removed member can be invited again and joins with their own password', async () => {

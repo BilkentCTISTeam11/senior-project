@@ -6,6 +6,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
+import { toErrorText } from '../../lib/errorText';
 import {
   type ImportField,
   type ImportMapping,
@@ -98,7 +99,7 @@ export function VendorImportPage() {
     } catch (error) {
       setFileError(
         isApiError(error)
-          ? t(`vendorImport.errors.${error.code}`, { defaultValue: error.message })
+          ? toErrorText(t, error, 'vendorImport')
           : t('common.error'),
       );
     }
@@ -133,7 +134,7 @@ export function VendorImportPage() {
 
   const errorText = (error: unknown) =>
     isApiError(error)
-      ? t(`vendorImport.errors.${error.code}`, { defaultValue: error.message })
+      ? toErrorText(t, error, 'vendorImport')
       : t('common.error');
 
   return (

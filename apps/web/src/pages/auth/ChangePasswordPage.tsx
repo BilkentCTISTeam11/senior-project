@@ -6,6 +6,7 @@ import { useChangePassword } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { toErrorText } from '../../lib/errorText';
 
 /** `backTo`: where "Back" goes — the customer settings, or the vendor portal settings for vendor accounts. */
 export function ChangePasswordPage({ backTo = '/settings' }: { backTo?: string }) {
@@ -42,7 +43,7 @@ export function ChangePasswordPage({ backTo = '/settings' }: { backTo?: string }
               ? t('settings.passwordIncorrect')
               : change.error.code === 'PASSWORD_UNCHANGED'
                 ? t('settings.passwordUnchanged')
-                : change.error.message
+                : toErrorText(t, change.error)
             : t('common.error')}
         </Alert>
       )}

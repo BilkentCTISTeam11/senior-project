@@ -11,6 +11,7 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { PageHeader } from '../components/ui/PageHeader';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
+import { toErrorText } from '../lib/errorText';
 import {
   type RoomView,
   useCreateDesign,
@@ -131,7 +132,7 @@ export function RoomTemplatesPage() {
             />
             {Boolean(error) && (
               <Alert tone="danger" className="mt-3">
-                {isApiError(error) ? error.message : t('common.error')}
+                {toErrorText(t, error)}
               </Alert>
             )}
             <Button
