@@ -102,13 +102,14 @@ function Conversation({ id }: { id: string }) {
       contentContainerStyle={{ padding: spacing.gutter, gap: spacing[3] }}
       onScroll={(event) => { const e = event.nativeEvent; nearBottom.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 100; }} scrollEventThrottle={64}
       onContentSizeChange={() => {
+        if (!unreadSnapshotInitialized.current) return;
         if (unreadDividerMessageIds.length && !initialScrollDone.current) {
-          const scrollNode = findNodeHandle(scroll.current);
-          if (scrollNode == null) return;
-          dividerRef.current?.measureLayout(scrollNode, (_x, y) => {
-            scroll.current?.scrollTo({ y, animated: false });
-            initialScrollDone.current = true;
-          }, () => { scroll.current?.scrollToEnd({ animated: false }); initialScrollDone.current = true; });
+          // Fabric's measureLayout needs a host instance, not a node handle; the divider lives in the content container.
+          initialScrollDone.current = true;
+          const inner = (scroll.current as unknown as { getInnerViewRef?: () => unknown } | null)?.getInnerViewRef?.();
+          const toEnd = () => scroll.current?.scrollToEnd({ animated: false });
+          if (!inner || !dividerRef.current) toEnd();
+          else dividerRef.current.measureLayout(inner as never, (_x, y) => { scroll.current?.scrollTo({ y, animated: false }); }, toEnd);
         } else if (nearBottom.current) scroll.current?.scrollToEnd({ animated: true });
       }}>
       {groupByDay(query.messages).map((group) => <View key={group.day} style={{ gap: spacing[3] }}>

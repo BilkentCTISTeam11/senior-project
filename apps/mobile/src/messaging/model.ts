@@ -33,7 +33,8 @@ export function groupByDay(messages: LocalMessage[]) {
 export function unreadDividerIds(previous: string[], messages: LocalMessage[], initialized: boolean) {
   const unreadIncoming = messages.filter((message) => !message.mine && !message.readAt).map((message) => message.id);
   if (!initialized) return unreadIncoming;
-  return [...previous, ...unreadIncoming.filter((id) => !previous.includes(id))];
+  const added = unreadIncoming.filter((id) => !previous.includes(id));
+  return added.length ? [...previous, ...added] : previous; // same reference when nothing changed, or the effect re-renders forever
 }
 
 /** The divider belongs immediately before the first message in its saved unread group. */

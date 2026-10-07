@@ -17,3 +17,8 @@ it('has no divider position when there were no unread incoming messages', () => 
   expect(unreadDividerIds([], messages, false)).toEqual([]);
   expect(firstUnreadDividerIndex(messages, [])).toBe(-1);
 });
+
+it('returns the same array when nothing new is unread, so the snapshot effect cannot loop', () => {
+  const previous = ['a'];
+  expect(unreadDividerIds(previous, [message('a'), message('b', true)], true)).toBe(previous);
+});
