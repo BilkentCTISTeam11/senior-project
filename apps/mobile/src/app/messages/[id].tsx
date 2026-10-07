@@ -10,7 +10,7 @@ import { DesignAttachment } from '../../messaging/DesignAttachment';
 import { DesignSnapshotCard } from '../../messaging/DesignSnapshotCard';
 import { Composer } from '../../messaging/Composer';
 import { useMarkRead, useMessagingVisible, useReply, useThread } from '../../messaging/messaging.api';
-import { conversationNotFound, groupByDay, type LocalMessage } from '../../messaging/model';
+import { conversationNotFound, firstUnreadDividerIndex, groupByDay, unreadDividerIds, type LocalMessage } from '../../messaging/model';
 import { colors, radii, spacing, typography } from '../../theme';
 import { AppBar, Button, Screen, Spinner } from '../../ui';
 
@@ -33,9 +33,21 @@ function Conversation({ id }: { id: string }) {
   const markRead = read.mutate;
   const visible = useMessagingVisible();
   const attemptedRead = useRef('');
+  const unreadSnapshotInitialized = useRef(false);
+  const [unreadDividerMessageIds, setUnreadDividerMessageIds] = useState<string[]>([]);
+  const announcedUnreadDivider = useRef(false);
+  const initialScrollDone = useRef(false);
+  const dividerRef = useRef<View>(null);
   const unreadIds = query.data?.messages.filter((m) => !m.mine && !m.readAt).map((m) => m.id).join(',') ?? '';
   const unreadSignature = `${id}:${unreadIds}`;
   const loaded = !!query.data && !conversationNotFound(query.error);
+  // This runs before the read mutation below. It preserves the server's unread state
+  // even though that mutation immediately clears readAt in the query cache.
+  useEffect(() => {
+    if (!query.data) return;
+    setUnreadDividerMessageIds((previous) => unreadDividerIds(previous, query.messages, unreadSnapshotInitialized.current));
+    unreadSnapshotInitialized.current = true;
+  }, [query.data, query.messages]);
   useEffect(() => {
     if (!visible) { attemptedRead.current = ''; return; }
     if (loaded && attemptedRead.current !== unreadSignature && (unreadIds || !attemptedRead.current)) {
@@ -74,6 +86,11 @@ function Conversation({ id }: { id: string }) {
     }
     previousIncoming.current = { id, count: incoming.length };
   }, [id, incoming, visible, t]);
+  useEffect(() => {
+    if (!unreadDividerMessageIds.length || announcedUnreadDivider.current) return;
+    announcedUnreadDivider.current = true;
+    AccessibilityInfo.announceForAccessibility(t('messages.newMessagesAnnouncement', { count: unreadDividerMessageIds.length }));
+  }, [unreadDividerMessageIds, t]);
   const closed = thread?.status === 'CLOSED';
   const time = (iso: string) => new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', hour12: false });
   if (conversationNotFound(query.error)) return <Screen><AppBar title={t('nav.messages')} back safeArea={false} /><Text accessibilityRole="alert">{t('messages.notFound')}</Text></Screen>;
@@ -84,13 +101,26 @@ function Conversation({ id }: { id: string }) {
     {query.isPending ? <Spinner /> : <ScrollView testID="thread-messages" ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: spacing.gutter, gap: spacing[3] }}
       onScroll={(event) => { const e = event.nativeEvent; nearBottom.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 100; }} scrollEventThrottle={64}
-      onContentSizeChange={() => { if (nearBottom.current) scroll.current?.scrollToEnd({ animated: true }); }}>
+      onContentSizeChange={() => {
+        if (unreadDividerMessageIds.length && !initialScrollDone.current) {
+          const scrollNode = findNodeHandle(scroll.current);
+          if (scrollNode == null) return;
+          dividerRef.current?.measureLayout(scrollNode, (_x, y) => {
+            scroll.current?.scrollTo({ y, animated: false });
+            initialScrollDone.current = true;
+          }, () => { scroll.current?.scrollToEnd({ animated: false }); initialScrollDone.current = true; });
+        } else if (nearBottom.current) scroll.current?.scrollToEnd({ animated: true });
+      }}>
       {groupByDay(query.messages).map((group) => <View key={group.day} style={{ gap: spacing[3] }}>
         <Text accessibilityRole="header" style={{ alignSelf: 'center', color: colors.ink[700], fontSize: typography.sizes[12] }}>{group.date.toLocaleDateString(i18n.language, { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
         {group.messages.map((message) => {
           // Customers talk to the store: show its name, not the staff member's (vendors still see the customer's name).
           const sender = message.mine ? t('messages.you') : (!vendor && thread ? thread.vendor.companyName : message.senderName);
-          return <View key={message.id} style={{ maxWidth: '88%', alignSelf: message.mine ? 'flex-end' : 'flex-start', gap: spacing[1] }}>
+          const messageIndex = firstUnreadDividerIndex(query.messages, unreadDividerMessageIds);
+          const showDivider = messageIndex >= 0 && query.messages[messageIndex]?.id === message.id;
+          return <View key={message.id} style={{ gap: spacing[3] }}>
+            {showDivider && <View ref={dividerRef} testID="new-messages-divider" accessibilityRole="header" accessibilityLabel={t('messages.newMessagesAnnouncement', { count: unreadDividerMessageIds.length })} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}><View style={{ flex: 1, height: 1, backgroundColor: colors.emerald[100] }} /><Text style={{ color: colors.emerald[700], fontWeight: typography.weights.bold }}>{t('messages.newMessages', { count: unreadDividerMessageIds.length })}</Text><View style={{ flex: 1, height: 1, backgroundColor: colors.emerald[100] }} /></View>}
+          <View style={{ maxWidth: '88%', alignSelf: message.mine ? 'flex-end' : 'flex-start', gap: spacing[1] }}>
             <View accessible accessibilityLabel={`${sender}, ${time(message.sentAt)}: ${message.body}${message.delivery === 'sending' ? `, ${t('messages.sending')}` : message.mine && message.readAt ? `, ${t('messages.readReceipt')}` : ''}`} style={{ backgroundColor: message.mine ? colors.emerald[100] : colors.white, padding: spacing[3], borderRadius: radii.card, gap: spacing[2] }}>
               <Text style={{ color: colors.ink[700], fontSize: typography.sizes[12] }}>{sender} · {time(message.sentAt)}</Text><Text style={{ color: colors.ink[950] }}>{message.body}</Text>
             </View>
@@ -98,7 +128,7 @@ function Conversation({ id }: { id: string }) {
             {!!message.localDesign && <Text style={{ color: colors.ink[700], fontSize: typography.sizes[12] }}>{t('messages.design', { name: message.localDesign.name })}</Text>}
             {message.delivery === 'sending' && <Text accessibilityLiveRegion="polite" style={{ color: colors.ink[700], fontSize: typography.sizes[12] }}>{t('messages.sending')}</Text>}
             {message.delivery === 'failed' && <FailedReply message={message} closed={closed} onRetry={() => reply.mutate({ body: message.body, localId: message.id, ...(message.designId ? { designId: message.designId, design: message.localDesign } : {}) })} />}
-          </View>;
+          </View></View>;
         })}
       </View>)}
     </ScrollView>}

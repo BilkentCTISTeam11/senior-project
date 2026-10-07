@@ -43,15 +43,17 @@ function InquiryRow({ item, vendor }: { item: ThreadSummary; vendor: boolean }) 
   const { t } = useTranslation();
   const party = vendor ? item.user.name : item.vendor.companyName;
   const subject = item.product?.name ?? (item.designName ? t('messages.designSubject', { name: item.designName }) : t('messages.general'));
+  const unread = item.unreadCount > 0;
   return <Pressable testID={`inquiry-${item.id}`} accessibilityRole="button"
         accessibilityLabel={`${item.unreadCount ? `${t('messages.unread', { count: item.unreadCount })}, ` : ''}${party}, ${subject}, ${excerpt(item, t('messages.you'))}, ${relativeTime(item.lastMessageAt, t)}`}
         onPress={() => router.push({ pathname: '/messages/[id]', params: { id: item.id } })}
-        style={{ minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: spacing[3], padding: spacing[3], marginBottom: spacing[2], borderRadius: radii.card, backgroundColor: colors.white }}>
+        style={{ minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: spacing[3], padding: spacing[3], marginBottom: spacing[2], borderRadius: radii.card, backgroundColor: unread ? colors.emerald[50] : colors.white, overflow: 'hidden' }}>
+        {unread && <View testID={`inquiry-unread-accent-${item.id}`} accessible={false} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, backgroundColor: colors.emerald[600] }} />}
         {item.product?.thumbnailUrl ? <Image source={{ uri: item.product.thumbnailUrl }} style={{ width: 52, height: 52, borderRadius: radii.md }} /> : <View testID={`inquiry-placeholder-${item.id}`} accessible={false} style={{ width: 52, height: 52, borderRadius: radii.md, backgroundColor: colors.emerald[100], alignItems: 'center', justifyContent: 'center' }}><PencilRuler size={24} color={colors.emerald[600]} /></View>}
-        <View style={{ flex: 1, gap: spacing[1] }}><Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{party}</Text>
-          <Text numberOfLines={1} style={{ color: colors.ink[700] }}>{subject}</Text>
-          <Text numberOfLines={2} style={{ color: colors.ink[500] }}>{excerpt(item, t('messages.you'))}</Text>
-          <Text style={{ fontSize: typography.sizes[11], color: colors.ink[500] }}>{relativeTime(item.lastMessageAt, t)}</Text></View>
+        <View style={{ flex: 1, gap: spacing[1] }}><Text testID={`inquiry-party-${item.id}`} style={{ color: colors.ink[950], fontWeight: unread ? typography.weights.bold : typography.weights.semibold }}>{party}</Text>
+          <Text testID={`inquiry-subject-${item.id}`} numberOfLines={1} style={{ color: unread ? colors.ink[950] : colors.ink[700], fontWeight: unread ? typography.weights.semibold : undefined }}>{subject}</Text>
+          <Text testID={`inquiry-excerpt-${item.id}`} numberOfLines={2} style={{ color: unread ? colors.ink[700] : colors.ink[500], fontWeight: unread ? typography.weights.semibold : undefined }}>{excerpt(item, t('messages.you'))}</Text>
+          <Text testID={`inquiry-time-${item.id}`} style={{ fontSize: typography.sizes[11], color: unread ? colors.emerald[700] : colors.ink[500] }}>{relativeTime(item.lastMessageAt, t)}</Text></View>
         {!!item.unreadCount && <Text style={{ flexShrink: 0, color: colors.white, backgroundColor: colors.emerald[600], paddingHorizontal: spacing[2], borderRadius: radii.pill }}>{badgeLabel(item.unreadCount)}</Text>}
       </Pressable>;
 }

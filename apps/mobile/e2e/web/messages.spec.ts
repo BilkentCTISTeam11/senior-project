@@ -45,11 +45,15 @@ test('asks about a product, polls a vendor reply, clears unread badges and offer
   await page.getByRole('button', { name: /Notifications · 2/ }).click();
   await page.getByRole('button', { name: '1 unread message', exact: true }).click();
   await expect(page.getByText('You are welcome.', { exact: false })).toBeVisible();
+  await expect(page.getByTestId(`inquiry-unread-accent-${id}`)).toBeVisible();
   await page.getByTestId(`inquiry-${id}`).click();
   await expect(page.getByTestId('thread-messages').getByText('You are welcome.', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('new-messages-divider')).toHaveText('New messages (1)');
   await page.goto('http://localhost:8081/messages');
   await expect(page.getByRole('tab', { name: 'Messages', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: /unread message/ })).toHaveCount(0);
+  await page.getByTestId(`inquiry-${id}`).click();
+  await expect(page.getByTestId('new-messages-divider')).toHaveCount(0);
 
   await page.goto('http://localhost:8081/product/ince-ahsap-sandalye');
   await page.getByTestId('ask-vendor').click();

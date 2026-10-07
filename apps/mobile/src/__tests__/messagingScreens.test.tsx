@@ -158,6 +158,33 @@ it('includes the relative time in the conversation row accessibility label', asy
   expect(screen.getByTestId('inquiry-thread').props.accessibilityLabel).toContain('2 minutes ago');
 });
 
+it('visually emphasizes unread conversation rows without changing read rows', async () => {
+  const unread = { ...mockDetail!.thread, id: 'unread', unreadCount: 2, lastMessageAt: new Date().toISOString() };
+  const read = { ...mockDetail!.thread, id: 'read', unreadCount: 0, lastMessageAt: new Date().toISOString() };
+  mockInquiries = [unread, read];
+  const screen = await render(wrap(<MessagesScreen />));
+  expect(screen.getByTestId('inquiry-unread-accent-unread').props.style).toEqual(expect.objectContaining({ width: 4, backgroundColor: colors.emerald[600] }));
+  expect(screen.queryByTestId('inquiry-unread-accent-read')).toBeNull();
+  expect(screen.getByTestId('inquiry-party-unread').props.style.fontWeight).toBe('700');
+  expect(screen.getByTestId('inquiry-subject-unread').props.style.fontWeight).toBe('600');
+  expect(screen.getByTestId('inquiry-excerpt-unread').props.style.fontWeight).toBe('600');
+  expect(screen.getByTestId('inquiry-time-unread').props.style.color).toBe(colors.emerald[700]);
+  expect(screen.getByTestId('inquiry-read').props.style.backgroundColor).toBe(colors.white);
+});
+
+it('keeps one new-messages divider above the unread snapshot after messages are marked read', async () => {
+  const screen = await render(wrap(<ThreadScreen />));
+  await waitFor(() => expect(screen.getByTestId('new-messages-divider')).toBeTruthy());
+  expect(screen.getByLabelText('New messages, 1')).toBeTruthy();
+  mockDetail = { ...mockDetail!, messages: mockDetail!.messages.map((message) => ({ ...message, readAt: '2026-10-01T10:16:00Z' })) };
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(screen.getAllByTestId('new-messages-divider')).toHaveLength(1);
+  mockDetail = { ...mockDetail!, messages: [...mockDetail!.messages, { ...mockDetail!.messages[0]!, id: 'polling', body: 'Another reply', readAt: null }] };
+  await screen.rerender(wrap(<ThreadScreen />));
+  await waitFor(() => expect(screen.getByLabelText('New messages, 2')).toBeTruthy());
+  expect(screen.getAllByTestId('new-messages-divider')).toHaveLength(1);
+});
+
 it('selects, removes and sends a design attachment with the next reply only', async () => {
   const screen = await render(wrap(<ThreadScreen />));
   await fireEvent.press(screen.getByTestId('attach-design'));
@@ -252,7 +279,8 @@ it('announces a send failure, exposes live text, focuses retry and includes its 
 it('announces incoming count increases without announcing initial loads, own replies or background updates', async () => {
   const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
   const screen = await render(wrap(<ThreadScreen />));
-  expect(announce).not.toHaveBeenCalled();
+  await waitFor(() => expect(announce).toHaveBeenCalledWith('New messages, 1'));
+  announce.mockClear();
   mockDetail = { ...mockDetail!, messages: [...mockDetail!.messages, { ...mockDetail!.messages[0]!, id: 'own', mine: true }] };
   await screen.rerender(wrap(<ThreadScreen />));
   expect(announce).not.toHaveBeenCalled();

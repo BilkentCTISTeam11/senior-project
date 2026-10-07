@@ -29,6 +29,18 @@ export function groupByDay(messages: LocalMessage[]) {
   return groups;
 }
 
+/** Keeps the incoming messages that belonged below the unread divider. */
+export function unreadDividerIds(previous: string[], messages: LocalMessage[], initialized: boolean) {
+  const unreadIncoming = messages.filter((message) => !message.mine && !message.readAt).map((message) => message.id);
+  if (!initialized) return unreadIncoming;
+  return [...previous, ...unreadIncoming.filter((id) => !previous.includes(id))];
+}
+
+/** The divider belongs immediately before the first message in its saved unread group. */
+export function firstUnreadDividerIndex(messages: LocalMessage[], unreadIds: string[]) {
+  return messages.findIndex((message) => unreadIds.includes(message.id));
+}
+
 export function relativeTime(iso: string, t: (key: string, values?: { count: number }) => string, now = Date.now()) {
   // Hermes does not provide Intl.RelativeTimeFormat. Keep these labels in our translations.
   const seconds = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000));
