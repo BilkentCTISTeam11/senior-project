@@ -13,6 +13,15 @@ import { promoteAsset, updateAsset } from './db.js';
 import { buildMobileDerivative, buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { getObject, putObject } from './storage.js';
 
+/**
+ * The reason saved on the asset: `{"issues":[{code,params}],"text":"…"}`. The screens show each code in the
+ * interface language (web: assetReasonText); `text` is the English summary for logs and older readers.
+ */
+export function issueReason(issues: { code: string; message: string; params?: Record<string, number | string> }[]): string {
+  return JSON.stringify({ issues: issues.map((i) => ({ code: i.code, params: i.params ?? {} })), text: issues.map((i) => i.message).join(' ') });
+}
+
+
 const budget = {
   maxTriangles: config.ASSET_MAX_TRIANGLES,
   maxFileBytes: config.ASSET_MAX_FILE_BYTES,
@@ -84,7 +93,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     try {
       doc = await readGlb(glb);
     } catch (err) {
-      throw new ConversionError(`The file is not a valid glTF binary: ${(err as Error).message.split('\n')[0]}`);
+      throw new ConversionError(`The file is not a valid glTF binary: ${(err as Error).message.split('\n')[0]}`, 'GLB_INVALID');
     }
     doc = await normalizeGlb(doc);
     const out = await writeGlb(doc);
@@ -92,7 +101,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     const issues = validateGlb(report, out.length, budget, job.declared);
 
     if (issues.length > 0) {
-      const reason = issues.map((i) => i.message).join(' ');
+      const reason = issueReason(issues);
       await updateAsset(job.assetId, {
         status: 'REJECTED',
         rejectionReason: reason,
@@ -123,13 +132,13 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     return done({ status: 'ADMIN_REVIEW', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
   } catch (err) {
     if (err instanceof ConversionError) {
-      await updateAsset(job.assetId, { status: 'REJECTED', rejectionReason: err.message, processingMs: Date.now() - started });
+      await updateAsset(job.assetId, { status: 'REJECTED', rejectionReason: issueReason([{ code: err.code, message: err.message }]), processingMs: Date.now() - started });
       log.info({ assetId: job.assetId, reason: err.message }, 'asset rejected (conversion)');
       return done({ status: 'REJECTED', reason: err.message });
     }
     await updateAsset(job.assetId, {
       status: 'FAILED',
-      rejectionReason: 'Processing failed on our side. Please try again or contact support.',
+      rejectionReason: issueReason([{ code: 'PROCESSING_FAILED', message: 'Processing failed on our side. Please try again or contact support.' }]),
       processingMs: Date.now() - started,
     });
     log.error({ assetId: job.assetId, err }, 'asset processing failed');
@@ -170,7 +179,7 @@ async function generateParametric(job: GenerateParametricJob, log: pino.Logger):
     log.info({ assetId: job.assetId, ms: Date.now() - started }, 'parametric placeholder generated');
     return { assetId: job.assetId, status: 'VALIDATED', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: glb.length, bounds: report.size, processingMs: Date.now() - started };
   } catch (err) {
-    await updateAsset(job.assetId, { status: 'FAILED', rejectionReason: 'Placeholder generation failed. Please try again.', processingMs: Date.now() - started });
+    await updateAsset(job.assetId, { status: 'FAILED', rejectionReason: issueReason([{ code: 'PLACEHOLDER_FAILED', message: 'Placeholder generation failed. Please try again.' }]), processingMs: Date.now() - started });
     log.error({ assetId: job.assetId, err }, 'parametric generation failed');
     throw err;
   }
