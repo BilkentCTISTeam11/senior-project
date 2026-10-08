@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type TokenPair } from '../api/client';
+import { isEmbedded } from '../embed/host';
+import i18n from '../i18n';
 import { useAuthStore } from './auth.store';
 
 export interface QuotaLine {
@@ -79,6 +81,16 @@ function useTokenMutation<TVars>(path: string) {
     onSuccess: (pair) => {
       setTokens(pair);
       void qc.invalidateQueries({ queryKey: meQueryKey });
+      // The account's language (set at sign-up from the admin default, or chosen in Settings) applies on sign-in;
+      // in the mobile app the host decides the language.
+      if (!isEmbedded()) {
+        void qc
+          .fetchQuery({ queryKey: meQueryKey, queryFn: () => api<Me>('/users/me') })
+          .then((me) => {
+            if ((me.locale === 'tr' || me.locale === 'en') && me.locale !== i18n.resolvedLanguage) void i18n.changeLanguage(me.locale);
+          })
+          .catch(() => undefined);
+      }
     },
   });
 }
@@ -141,6 +153,17 @@ export const useRegisterVendor = () =>
 
 export const useAcceptVendorInvite = () =>
   useTokenMutation<{ token: string; password: string }>('/auth/vendor-invites/accept');
+
+/** A14: an invitation to the admin team (new account only; an existing e-mail is refused). */
+export const useAcceptAdminInvite = () => useTokenMutation<{ token: string; password: string }>('/auth/admin-invites/accept');
+
+export const useAdminInviteInfo = (token: string | null) =>
+  useQuery({
+    queryKey: ['admin-invite', token],
+    queryFn: () => api<{ email: string; name: string; role: string }>(`/auth/admin-invites/${encodeURIComponent(token ?? '')}`, { anonymous: true }),
+    enabled: Boolean(token),
+    retry: false,
+  });
 
 export const useVendorInviteInfo = (token: string | null) =>
   useQuery({

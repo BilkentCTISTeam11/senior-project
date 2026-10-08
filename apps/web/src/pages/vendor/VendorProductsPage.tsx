@@ -1,6 +1,8 @@
 import { Box, ImageOff, Pencil, Plus, Power, PowerOff, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { planName } from '../../lib/localNames';
+import { useCategoryName } from '../../catalog/categories.api';
 import { Link, useNavigate } from 'react-router';
 import { isApiError } from '../../api/client';
 import { formatPrice } from '../../catalog/catalog.api';
@@ -12,6 +14,8 @@ import { DataRow } from '../../components/ui/DataRow';
 import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
+import { toErrorText } from '../../lib/errorText';
+import { assetReasonText } from '../../lib/assetReason';
 import {
   type AssetStatus,
   type ProductStatus,
@@ -166,7 +170,7 @@ export function VendorProductsPage() {
 
       {Boolean(actionError) && (
         <Alert tone="danger">
-          {isApiError(actionError) ? actionError.message : t('common.error')}
+          {toErrorText(t, actionError)}
           {isApiError(actionError) && actionError.code === 'QUOTA_EXCEEDED' && (
             <Link to="/vendor" className="ml-1 font-semibold underline">
               {t('vendorProducts.errors.upgrade')}
@@ -182,7 +186,7 @@ export function VendorProductsPage() {
       {products.isError && (
         <div className="space-y-3" role="alert">
           <Alert tone="danger">
-            {isApiError(products.error) ? products.error.message : t('common.error')}
+            {toErrorText(t, products.error)}
           </Alert>
           <Button variant="secondary" size="sm" onClick={() => void products.refetch()}>
             {t('common.retry')}
@@ -232,7 +236,7 @@ export function VendorProductsPage() {
         limit !== null &&
         (catalogueEmpty || data.entitlements.activeListings.used >= limit) && (
           <NoticeBanner tone="warning">
-            {t('vendorProducts.list.quotaNotice', { plan: data.entitlements.plan.name, limit })}
+            {t('vendorProducts.list.quotaNotice', { plan: planName(t, data.entitlements.plan), limit })}
           </NoticeBanner>
         )}
 
@@ -315,8 +319,9 @@ function ProductRow({
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
+  const categoryName = useCategoryName();
   const meta = [
-    product.category.name,
+    categoryName(product.category),
     formatPrice(product.price, product.currency),
     product.imageCount > 0
       ? t('vendorProducts.list.images', { count: product.imageCount })
@@ -345,6 +350,11 @@ function ProductRow({
             {t(`vendorProducts.status.${product.status}`)}
             {product.status !== 'DRAFT' && ` · ${t('vendorProducts.list.views', { views })}`}
           </span>
+          {product.takenDownAt && (
+            <span className="rounded-full bg-danger-600/10 px-2 py-0.5 text-xs font-semibold text-danger-600" title={product.takedownReason ?? undefined}>
+              {t('vendorProducts.takenDown.badge')}
+            </span>
+          )}
           <AssetChip product={product} />
           <div className="flex gap-1">
             <Link
@@ -401,7 +411,7 @@ function AssetChip({ product }: { product: VendorProductListItem }) {
         'rounded-full px-2 py-0.5 text-xs font-medium',
         assetTone[product.asset.status],
       )}
-      title={product.asset.rejectionReason ?? undefined}
+      title={product.asset.rejectionReason ? assetReasonText(t, product.asset.rejectionReason) : undefined}
     >
       {t(`vendorProducts.asset.${product.asset.status}`)}
     </span>

@@ -91,6 +91,16 @@ export class StorageService implements OnModuleInit {
     return this.publicUrlFor(key);
   }
 
+  /** A18 "Sistem durumu": whether the bucket answers. */
+  async ping(): Promise<boolean> {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async delete(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key })).catch((err) => {
       this.log.warn({ err, key }, 'delete failed');

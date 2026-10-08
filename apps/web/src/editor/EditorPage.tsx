@@ -22,6 +22,7 @@ import { CatalogSheet } from './sheets/CatalogSheet';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
+import { toErrorText } from '../lib/errorText';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
 const DECOR_CATEGORY = 'dekorasyon';
@@ -61,7 +62,7 @@ export function EditorPage() {
           products,
         });
       })
-      .catch((e) => setLoadError(isApiError(e) ? e.message : t('common.error')));
+      .catch((e) => setLoadError(toErrorText(t, e)));
   }, [design.data, room.data, loaded, t]);
 
   const doSave = async (autosave = false) => {
@@ -79,10 +80,10 @@ export function EditorPage() {
     } catch (e) {
       if (isApiError(e) && e.code === 'VERSION_CONFLICT') setSaveError(t('editor.conflict'));
       else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
-        setSaveError(t('editor.blockedSave', { reason: e.message }));
+        setSaveError(t('editor.blockedSave', { reason: t('apiErrors.PLACEMENT_BLOCKED') }));
       else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED')
         navigate('/plans', { state: { reason: 'quota' } });
-      else setSaveError(isApiError(e) ? e.message : t('common.error'));
+      else setSaveError(toErrorText(t, e));
     }
   };
 

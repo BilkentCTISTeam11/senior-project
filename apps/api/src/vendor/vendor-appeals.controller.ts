@@ -23,15 +23,17 @@ import { IsString, MaxLength } from 'class-validator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { AppealStatus, Role, type VendorAppeal, VendorStatus } from '../generated/prisma/client';
+import { MAX_DOCUMENT_BYTES, sniffDocument } from '../common/document-file';
 import { uploadFileName } from '../common/upload-name';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 
 export const APPEAL_WINDOW_DAYS = 30;
 export const APPEAL_MIN_MESSAGE = 20;
 export const APPEAL_MAX_DOCUMENTS = 5;
-const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const OPEN: AppealStatus[] = [AppealStatus.DRAFT, AppealStatus.SUBMITTED, AppealStatus.IN_REVIEW];
 
 export interface AppealDocument {
@@ -49,14 +51,6 @@ class SaveAppealDto {
   message!: string;
 }
 
-/** Only PDF, JPEG and PNG are accepted; the content is checked, not the file name. */
-function sniff(buffer: Buffer): { contentType: string; ext: string } | null {
-  if (buffer.subarray(0, 4).toString('latin1') === '%PDF') return { contentType: 'application/pdf', ext: 'pdf' };
-  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return { contentType: 'image/jpeg', ext: 'jpg' };
-  if (buffer.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) return { contentType: 'image/png', ext: 'png' };
-  return null;
-}
-
 /**
  * V30 Hesap Kararı ve İtiraz [FR-ADM-01]: what the admin decided about the account and a one-at-a-time appeal with
  * supporting documents. It works in every account status (that is when it is needed) and only for the OWNER.
@@ -70,6 +64,8 @@ export class VendorAppealsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly mail: MailService,
+    private readonly settings: SettingsService,
   ) {}
 
   @Get()
@@ -126,7 +122,7 @@ export class VendorAppealsController {
   @ApiOperation({ summary: 'Attach a PDF or JPG/PNG (max 5 MB) to the draft appeal' })
   async upload(@VendorId() vendorId: string, @UploadedFile() file: Express.Multer.File | undefined) {
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach a PDF or image.' });
-    const kind = sniff(file.buffer);
+    const kind = sniffDocument(file.buffer);
     if (!kind) throw new BadRequestException({ code: 'FILE_TYPE', message: 'Only PDF, JPG or PNG files are accepted.' });
     const appeal = await this.draft(vendorId);
     const documents = appeal.documents as unknown as AppealDocument[];
@@ -170,7 +166,7 @@ export class VendorAppealsController {
 
   @Post('submit')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Send the appeal to the Keyif team' })
+  @ApiOperation({ summary: 'Send the appeal to the Renoda team' })
   async submit(@VendorId() vendorId: string) {
     const appeal = await this.draft(vendorId);
     if (appeal.message.trim().length < APPEAL_MIN_MESSAGE) {
@@ -179,8 +175,12 @@ export class VendorAppealsController {
     const updated = await this.prisma.vendorAppeal.update({
       where: { id: appeal.id },
       data: { status: AppealStatus.SUBMITTED, submittedAt: new Date() },
+      include: { vendor: { select: { companyName: true } } },
     });
-    return this.present(updated);
+    // A18 "Yeni itiraz": the team mailbox hears about it unless the setting is off.
+    if ((await this.settings.get('notify.newAppeal')) === 'email') void this.mail.sendAppealToAdmin(updated.vendor.companyName);
+    const { vendor: _vendor, ...row } = updated;
+    return this.present(row);
   }
 
   /** The appeal being written: reuses the open draft, or opens one when the decision still allows an appeal. */
@@ -188,7 +188,7 @@ export class VendorAppealsController {
     const open = await this.prisma.vendorAppeal.findFirst({ where: { vendorId, status: { in: OPEN } } });
     if (open) {
       if (open.status !== AppealStatus.DRAFT) {
-        throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Keyif team.' });
+        throw new ConflictException({ code: 'APPEAL_OPEN', message: 'Your appeal is already with the Renoda team.' });
       }
       return open;
     }

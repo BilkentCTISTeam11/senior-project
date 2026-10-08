@@ -10,6 +10,7 @@ import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
 import { LocationMap } from '../../vendor/components/LocationMap';
 import { Panel } from '../../vendor/components/ReviewParts';
+import { toErrorText } from '../../lib/errorText';
 import {
   type ContactOption,
   type OpeningHours,
@@ -228,7 +229,7 @@ function errorText(
   t: (key: string, options?: Record<string, unknown>) => string,
 ): string {
   return isApiError(error)
-    ? t(`vendorLocations.errors.${error.code}`, { defaultValue: error.message })
+    ? toErrorText(t, error, 'vendorLocations')
     : t('common.error');
 }
 

@@ -108,8 +108,8 @@ describe('Tier 1 model requests', () => {
   });
 
   it('the admin queue moves a request through its states; a rejection frees the quota', async () => {
-    const queue = await t.http().get('/api/v1/admin/model-requests').set(bearer(admin)).expect(200);
-    expect(queue.body.map((r: { id: string }) => r.id)).toContain(requestId);
+    const queue = await t.http().get('/api/v1/admin/model-requests').query({ vendorId: vendorIds[0] }).set(bearer(admin)).expect(200);
+    expect(queue.body.items.map((r: { id: string }) => r.id)).toContain(requestId);
 
     const skip = await t.http().post(`/api/v1/admin/model-requests/${requestId}/status`).set(bearer(admin)).send({ status: 'DELIVERED' }).expect(409);
     expect(skip.body.code).toBe('REQUEST_TRANSITION');

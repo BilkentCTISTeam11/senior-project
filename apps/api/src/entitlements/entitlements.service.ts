@@ -170,10 +170,10 @@ export class EntitlementsService {
     const plan = await this.prisma.planDefinition.findFirstOrThrow({
       where: { audience: PlanAudience.END_USER, isDefault: true },
     });
-    // Vendor accounts have no customer side: report the default limits (GET /users/me keeps its shape) but never
-    // subscribe them to an end-user plan. Their customer routes answer 403 before any quota is checked.
+    // Vendor and admin accounts have no customer side: report the default limits (GET /users/me keeps its shape) but
+    // never subscribe them to an end-user plan. Their customer routes answer 403 before any quota is checked.
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } });
-    if (user.role === Role.VENDOR_USER) return { plan, aiAllowanceRemaining: 0 };
+    if (user.role !== Role.END_USER) return { plan, aiAllowanceRemaining: 0 };
     return this.prisma.userSubscription.create({
       data: { userId, planId: plan.id, aiAllowanceRemaining: plan.aiAllowance },
       include: { plan: true },

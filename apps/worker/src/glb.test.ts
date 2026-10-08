@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
 import { Document } from '@gltf-transform/core';
 import { buildMobileDerivative, buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
+import { issueReason } from './reason';
 
 describe('glb pipeline', () => {
   it('builds a parametric box at the declared size within 1 cm (FR-AST-03)', async () => {
@@ -39,6 +40,12 @@ describe('glb pipeline', () => {
     expect(codes).toContain('TRIANGLES_OVER_BUDGET');
     expect(codes).toContain('SCALE_MISMATCH');
     expect(issues.find((i) => i.code === 'SCALE_MISMATCH')!.message).toMatch(/centimetres/);
+    // The screens translate these: every issue carries its numbers.
+    expect(issues.find((i) => i.code === 'TRIANGLES_OVER_BUDGET')!.params).toMatchObject({ limit: 10 });
+    expect(issues.find((i) => i.code === 'SCALE_MISMATCH')!.params).toMatchObject({ units: 1 });
+    const saved = JSON.parse(issueReason(issues)) as { issues: { code: string }[]; text: string };
+    expect(saved.issues.map((i) => i.code)).toEqual(issues.map((i) => i.code));
+    expect(saved.text).toMatch(/centimetres/);
   });
 
   it('accepts a model rotated 90° relative to the declared width/depth', async () => {

@@ -1,20 +1,9 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports -- Nest resolves constructor dependencies from emitted metadata; import type would break DI. */
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
 import { type AuthUser } from '../auth/auth.types';
-import {
-  InquiryStatus,
-  InteractionType,
-  type Prisma,
-  Role,
-  VendorStatus,
-} from '../generated/prisma/client';
+import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, ReportSide, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
@@ -42,6 +31,8 @@ export interface ThreadSummary {
   unreadCount: number;
   lastMessageAt: string;
   createdAt: string;
+  /** A28: the team restricted the conversation; it stays readable, nobody can write. */
+  restricted: boolean;
 }
 
 export interface MessageView {
@@ -77,16 +68,8 @@ export class MessagingService {
     let vendorId = input.vendorId;
     let productId: string | null = null;
     if (input.productId) {
-      const product = await this.prisma.product.findFirst({
-        where: {
-          id: input.productId,
-          status: 'ACTIVE',
-          deletedAt: null,
-          vendor: { status: 'APPROVED' },
-        },
-      });
-      if (!product)
-        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+      const product = await this.prisma.product.findFirst({ where: { id: input.productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } });
+      if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
       vendorId = product.vendorId;
       productId = product.id;
     }
@@ -216,25 +199,11 @@ export class MessagingService {
     };
   }
 
-  async reply(
-    user: AuthUser,
-    threadId: string,
-    input: { body: string; designId?: string },
-  ): Promise<MessageView> {
-    const thread = await this.prisma.inquiryThread.findUnique({
-      where: { id: threadId },
-      include: {
-        vendor: { include: { user: { select: { email: true } } } },
-        user: { select: { email: true, name: true } },
-      },
-    });
-    if (!thread || !(await this.canAccess(user, thread)))
-      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
-    if (thread.status === InquiryStatus.CLOSED)
-      throw new ForbiddenException({
-        code: 'THREAD_CLOSED',
-        message: 'This conversation is closed.',
-      });
+  async reply(user: AuthUser, threadId: string, input: { body: string; designId?: string }): Promise<MessageView> {
+    const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId }, include: { vendor: { include: { user: { select: { email: true } } } }, user: { select: { email: true, name: true } } } });
+    if (!thread || !(await this.canAccess(user, thread))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    if (thread.status === InquiryStatus.CLOSED) throw new ForbiddenException({ code: 'THREAD_CLOSED', message: 'This conversation is closed.' });
+    if (thread.restrictedAt) throw new ForbiddenException({ code: 'THREAD_RESTRICTED', message: 'This conversation was restricted by the Renoda team.' });
     const isVendorSide = user.role === Role.VENDOR_USER;
     const attachment =
       !isVendorSide && input.designId
@@ -284,6 +253,38 @@ export class MessagingService {
     };
   }
 
+  /**
+   * A28 / FR-MSG-06 (?G): either party reports the conversation, optionally pointing at one message of the other
+   * side. One open report per person and conversation (partial unique index → 409).
+   */
+  async report(user: AuthUser, threadId: string, input: { reason: MessageReportReason; note?: string; messageId?: string }) {
+    const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId } });
+    if (!thread || !(await this.canAccess(user, thread))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    if (input.messageId) {
+      const message = await this.prisma.message.findFirst({ where: { id: input.messageId, threadId }, select: { senderId: true } });
+      if (!message) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Message not found.' });
+      if (message.senderId === user.id) throw new BadRequestException({ code: 'REPORT_OWN_MESSAGE', message: 'You cannot report your own message.' });
+    }
+    try {
+      const report = await this.prisma.messageReport.create({
+        data: {
+          threadId,
+          messageId: input.messageId ?? null,
+          reporterId: user.id,
+          reporterSide: user.role === Role.VENDOR_USER ? ReportSide.VENDOR : ReportSide.USER,
+          reason: input.reason,
+          note: input.note?.trim() ?? '',
+        },
+      });
+      return { id: report.id, number: report.number, status: report.status, createdAt: report.createdAt.toISOString() };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException({ code: 'REPORT_OPEN', message: 'You already reported this conversation; the team is looking at it.' });
+      }
+      throw err;
+    }
+  }
+
   /** Marks every message from the other party as read (FR-MSG-05 unread indicators). */
   async markRead(user: AuthUser, threadId: string): Promise<void> {
     const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId } });
@@ -321,16 +322,14 @@ export class MessagingService {
     return m ? { vendorId: m.vendorId, status: m.vendor.status } : null;
   }
 
-  private async canAccess(
-    user: AuthUser,
-    thread: { userId: string; vendorId: string },
-  ): Promise<boolean> {
-    if (user.role === Role.ADMIN) return true;
+  /**
+   * The two parties only. Admins read conversations through a report (A28), where every access is audited;
+   * there is no unaudited way in through the customer routes.
+   */
+  private async canAccess(user: AuthUser, thread: { userId: string; vendorId: string }): Promise<boolean> {
     if (user.role === Role.VENDOR_USER) {
       const vendor = await this.actingVendor(user);
-      return (
-        !!vendor && vendor.vendorId === thread.vendorId && vendor.status === VendorStatus.APPROVED
-      );
+      return !!vendor && vendor.vendorId === thread.vendorId && vendor.status === VendorStatus.APPROVED;
     }
     return thread.userId === user.id;
   }
@@ -408,6 +407,7 @@ export class MessagingService {
     t: {
       id: string;
       status: InquiryStatus;
+      restrictedAt: Date | null;
       lastMessageAt: Date;
       createdAt: Date;
       product: { id: string; slug: string; name: string; images: { url: string }[] } | null;
@@ -442,6 +442,7 @@ export class MessagingService {
       unreadCount,
       lastMessageAt: t.lastMessageAt.toISOString(),
       createdAt: t.createdAt.toISOString(),
+      restricted: t.restrictedAt !== null,
     };
   }
 }

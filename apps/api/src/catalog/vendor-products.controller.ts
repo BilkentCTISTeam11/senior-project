@@ -88,7 +88,8 @@ export class VendorProductsController {
         include: {
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
-          assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
+          // The version in use; without one, the newest upload, so a model in review or turned down shows as such.
+          assets: { orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
           _count: { select: { variants: true, inquiries: true, images: true } },
         },
       }),
@@ -115,6 +116,9 @@ export class VendorProductsController {
         viewCount: p.viewCount,
         placeCount: p.placeCount,
         updatedAt: p.updatedAt,
+        // A11: shown as "Admin tarafından yayından kaldırıldı" with the reason; hidden from customers until restored.
+        takenDownAt: p.takenDownAt,
+        takedownReason: p.takedownReason,
       })),
       page,
       pageSize,
@@ -381,8 +385,10 @@ export class VendorProductsController {
     variants?: { priceDelta: unknown }[];
     [k: string]: unknown;
   }) {
+    // Moderation bookkeeping stays with the team; the vendor sees only whether and why a product was taken down.
+    const { moderatedAt: _m, moderatedById: _mb, moderatedVersion: _mv, contentVersion: _cv, takenDownById: _tb, ...rest } = p;
     return {
-      ...p,
+      ...rest,
       price: Number(p.price),
       averageScore: Number(p.averageScore),
       variants: p.variants?.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),

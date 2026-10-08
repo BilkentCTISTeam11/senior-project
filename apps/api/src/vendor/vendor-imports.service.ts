@@ -95,8 +95,8 @@ export function suggestMapping(headers: string[]): ImportMapping {
 
 const TEMPLATE = [
   'Ürün adı;Ürün kodu (SKU);Fiyat;Stok;Kategori;Açıklama;Marka;Genişlik (cm);Derinlik (cm);Yükseklik (cm)',
-  'Luna Modüler Koltuk;KYF-LUNA-01;42.900;12;Koltuk;Modüler yapılı koltuk;Keyif Studio;280;96;78',
-  'Kora Yan Sehpa;KYF-KORA-02;7.850;30;Sehpa;Yuvarlak yan sehpa;Keyif Studio;45;45;50',
+  'Luna Modüler Koltuk;KYF-LUNA-01;42.900;12;Koltuk;Modüler yapılı koltuk;Renoda Studio;280;96;78',
+  'Kora Yan Sehpa;KYF-KORA-02;7.850;30;Sehpa;Yuvarlak yan sehpa;Renoda Studio;45;45;50',
 ].join('\r\n');
 export const importTemplate = (): string => `\uFEFF${TEMPLATE}\r\n`;
 

@@ -26,6 +26,7 @@ import { Field, Select } from '../components/ui/Field';
 import { PageHeader } from '../components/ui/PageHeader';
 import { cn } from '../lib/cn';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
+import { toErrorText } from '../lib/errorText';
 import {
   type OpeningInput,
   useCreateDesign,
@@ -325,7 +326,7 @@ export function RoomConfiguratorPage() {
 
       {(Boolean(error) || fieldError) && (
         <Alert tone="danger" className="mb-4">
-          {fieldError || (isApiError(error) ? error.message : t('common.error'))}
+          {fieldError || (toErrorText(t, error))}
         </Alert>
       )}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">

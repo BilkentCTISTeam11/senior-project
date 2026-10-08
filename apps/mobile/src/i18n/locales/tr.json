@@ -8,9 +8,9 @@
     "createRoom": "Oda oluştur"
   },
   "app": {
-    "name": "Keyif",
+    "name": "Renoda",
     "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
-    "notASeller": "Keyif ürün satmaz. Fiyatlar satıcı tarafından sağlanır ve yol göstericidir."
+    "notASeller": "Renoda ürün satmaz. Fiyatlar satıcı tarafından sağlanır ve yol göstericidir."
   },
   "nav": {
     "discover": "Keşfet",

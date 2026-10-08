@@ -8,8 +8,10 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import argon2 from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
+import { AuditService } from '../audit/audit.service';
 import { AppConfigService } from '../config/app-config.service';
 import {
+  type AdminRole,
   ConsentType,
   PlanAudience,
   Prisma,
@@ -20,6 +22,8 @@ import {
   VendorStatus,
 } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
+import { assertMaySignIn } from './account-status';
+import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   type AccessTokenPayload,
@@ -67,6 +71,8 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: AppConfigService,
     private readonly mail: MailService,
+    private readonly settings: SettingsService,
+    private readonly audit: AuditService,
   ) {}
 
   // ───────────────────────── registration ─────────────────────────
@@ -84,6 +90,7 @@ export class AuthService {
         passwordHash,
         name: dto.name.trim(),
         role: Role.END_USER,
+        locale: await this.settings.get('locale.default'),
         subscriptions: { create: { planId: plan.id, aiAllowanceRemaining: plan.aiAllowance } },
         consents: {
           create: [
@@ -112,6 +119,7 @@ export class AuthService {
         passwordHash,
         name: dto.name.trim(),
         role: Role.VENDOR_USER,
+        locale: await this.settings.get('locale.default'),
         consents: { create: [{ type: ConsentType.PRIVACY }] },
         vendorProfile: {
           create: {
@@ -145,7 +153,9 @@ export class AuthService {
     });
     await this.issueEmailVerification(user.id, user.email, user.name);
     void this.mail.sendVendorApplicationReceived(email, dto.companyName);
-    void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
+    if ((await this.settings.get('notify.newVendorApplication')) === 'email') {
+      void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
+    }
     return this.issueTokens(await this.principal(user.id), userAgent);
   }
 
@@ -240,12 +250,65 @@ export class AuthService {
     return invite;
   }
 
+  // ───────────────────────── admin team invites (A14) ─────────────────────────
+
+  async adminInviteInfo(rawToken: string): Promise<{ email: string; name: string; role: AdminRole }> {
+    const invite = await this.findOpenAdminInvite(rawToken);
+    return { email: invite.email, name: invite.name, role: invite.role };
+  }
+
+  /**
+   * Accepting creates a new admin account with the invited role. An address that already has an account is
+   * refused: an invitation never turns an existing customer or vendor account into an admin.
+   */
+  async acceptAdminInvite(rawToken: string, password: string, userAgent?: string): Promise<TokenPair> {
+    const invite = await this.findOpenAdminInvite(rawToken);
+    const taken = { code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' };
+    if (await this.prisma.user.findUnique({ where: { email: invite.email }, select: { id: true } })) throw new ConflictException(taken);
+    const passwordHash = await argon2.hash(password);
+    try {
+      const user = await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.adminInvite.updateMany({
+          where: { id: invite.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+          data: { acceptedAt: new Date() },
+        });
+        if (claimed.count !== 1) throw new BadRequestException(INVALID_LINK);
+        const created = await tx.user.create({
+          data: {
+            email: invite.email,
+            passwordHash,
+            name: invite.name,
+            role: Role.ADMIN,
+            emailVerified: true,
+            consents: { create: [{ type: ConsentType.PRIVACY }] },
+          },
+        });
+        await tx.adminMember.create({ data: { userId: created.id, role: invite.role, invitedById: invite.invitedById } });
+        await this.audit.record(
+          { actorId: created.id, action: 'admin.join', targetType: 'admin', targetId: created.id, targetLabel: created.name, metadata: { role: invite.role, inviteId: invite.id } },
+          tx,
+        );
+        return created;
+      });
+      return this.issueTokens(await this.principal(user.id), userAgent);
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException(taken);
+      throw err;
+    }
+  }
+
+  private async findOpenAdminInvite(rawToken: string) {
+    const invite = await this.prisma.adminInvite.findUnique({ where: { tokenHash: sha256(rawToken) } });
+    if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt < new Date()) throw new BadRequestException(INVALID_LINK);
+    return invite;
+  }
+
   // ───────────────────────── login / refresh / logout ─────────────────────────
 
   /** FR-ACC-03: never reveals whether the e-mail or the password was wrong. */
   async login(dto: LoginDto, userAgent?: string): Promise<TokenPair> {
     const email = dto.email.toLowerCase().trim();
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await this.prisma.user.findUnique({ where: { email }, include: { adminMember: { select: { status: true } } } });
     const invalid = new UnauthorizedException({
       code: 'INVALID_CREDENTIALS',
       message: 'E-mail or password is incorrect.',
@@ -260,6 +323,8 @@ export class AuthService {
     }
     const ok = await argon2.verify(user.passwordHash, dto.password);
     if (!ok) throw invalid;
+    // Only after the password: a suspension is not revealed to someone who does not know it.
+    assertMaySignIn(user);
     return this.issueTokens(await this.principal(user.id), userAgent);
   }
 
@@ -289,6 +354,9 @@ export class AuthService {
     }
 
     await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
+    const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
+    if (!account || account.deletedAt) throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    assertMaySignIn(account);
     return this.issueTokens(await this.principal(row.userId), userAgent);
   }
 

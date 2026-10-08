@@ -16,6 +16,7 @@ import {
   useRouteInquiry,
 } from '../../vendor/inbox.api';
 import { badgeTone } from './VendorInquiriesPage';
+import { toErrorText } from '../../lib/errorText';
 
 function Panel({
   title,
@@ -60,7 +61,7 @@ export function VendorInquiryDetailPage() {
   if (context.isError || !context.data)
     return (
       <div className="space-y-3" role="alert">
-        <Alert tone="danger">{t('common.error')}</Alert>
+        <Alert tone="danger">{toErrorText(t, context.error)}</Alert>
         <Button variant="secondary" size="sm" onClick={() => navigate('/vendor/inquiries')}>
           {t('vendorInquiries.title')}
         </Button>

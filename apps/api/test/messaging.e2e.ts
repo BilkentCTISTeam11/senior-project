@@ -21,9 +21,9 @@ describe('inquiry messaging', () => {
     const v = await registerVendor(t, `Mesaj Mobilya ${stamp}`);
     const o = await registerVendor(t, `Diğer Mobilya ${stamp}`);
     vendorEmail = v.email;
-    const pending = await t.http().get('/api/v1/admin/vendors?status=PENDING').set(bearer(admin));
     for (const email of [v.email, o.email]) {
-      const row = pending.body.find((x: { user: { email: string } }) => x.user.email === email);
+      const pending = await t.http().get('/api/v1/admin/vendors').query({ status: 'PENDING', q: email }).set(bearer(admin));
+      const row = pending.body.items.find((x: { user: { email: string } }) => x.user.email === email);
       await t.http().post(`/api/v1/admin/vendors/${row.id}/approve`).set(bearer(admin)).send({}).expect(201);
     }
     vendorToken = await loginAs(t, v.email, v.password);
@@ -76,7 +76,7 @@ describe('inquiry messaging', () => {
     expect(inbox.body[0].user.name).toBe('Test User');
 
     const mail = t.mail.sent.slice(before).find((m) => m.to === vendorEmail);
-    expect(mail?.subject).toBe('Keyif — Test User sana yazdı');
+    expect(mail?.subject).toBe('Renoda — Test User sana yazdı');
     expect(mail?.text).toContain(`/vendor/inbox/${res.body.thread.id}`);
 
     const events = await t.prisma.interactionEvent.count({ where: { userId: user.email ? undefined : undefined, productId, type: 'INQUIRY' } });
@@ -353,9 +353,9 @@ describe('inquiry messaging', () => {
     expect(empty.body.messages[0].attachedDesign.summary).toMatchObject({ total: 0, currency: 'EUR', vendors: [], lines: [], otherVendorCount: 1 });
   });
 
-  it.each(['reject', 'suspend'] as const)('revokes conversation access immediately after admin %s, even with the approved token', async (decision) => {
+  it('revokes conversation access immediately after admin suspend, even with the approved token', async () => {
     const admin = await adminToken(t);
-    const rejectedVendor = await registerVendor(t, `Revoked ${decision} store ${stamp}`);
+    const rejectedVendor = await registerVendor(t, `Revoked suspend store ${stamp}`);
     const rejectedVendorId = (await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email: rejectedVendor.email } } })).id;
     await t.http().post(`/api/v1/admin/vendors/${rejectedVendorId}/approve`).set(bearer(admin)).send({}).expect(201);
     const approvedToken = await loginAs(t, rejectedVendor.email, rejectedVendor.password);
@@ -377,7 +377,7 @@ describe('inquiry messaging', () => {
     });
     await t
       .http()
-      .post(`/api/v1/admin/vendors/${rejectedVendorId}/${decision}`)
+      .post(`/api/v1/admin/vendors/${rejectedVendorId}/suspend`)
       .set(bearer(admin))
       .send({ reason: 'Review revoked' })
       .expect(201);
@@ -405,13 +405,14 @@ describe('inquiry messaging', () => {
     expect(stored.readAt).toBeNull();
     expect(await t.prisma.message.count({ where: { threadId: id } })).toBe(1);
     await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(user.accessToken)).expect(200);
-    await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(admin)).expect(200);
+    // Admins have no direct access to conversations: they read them only through a report (A28).
+    await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(admin)).expect(404);
     await t
       .http()
       .post(`/api/v1/inquiries/${id}/messages`)
       .set(bearer(admin))
-      .send({ body: 'Admin still has access' })
-      .expect(201);
-    await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(admin)).expect(204);
+      .send({ body: 'Admin has no access' })
+      .expect(404);
+    await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(admin)).expect(404);
   });
 });

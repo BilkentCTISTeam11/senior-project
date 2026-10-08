@@ -1,9 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 
 export interface CategoryNode {
   id: string;
   name: string;
+  /** English name; null when the team has not given one. */
+  nameEn: string | null;
   slug: string;
   depth: number;
   productCount: number;
@@ -12,9 +16,60 @@ export interface CategoryNode {
 
 export const categoryTreeKey = ['categories'] as const;
 
-export const useCategoryTree = () =>
-  useQuery({
+const isEnglish = (lng: string | undefined) => Boolean(lng?.startsWith('en'));
+
+function localize(nodes: CategoryNode[], en: boolean): CategoryNode[] {
+  return nodes.map((n) => ({ ...n, name: en && n.nameEn ? n.nameEn : n.name, children: localize(n.children, en) }));
+}
+
+/**
+ * The public category tree with `name` in the interface language (categories are platform taxonomy and carry an
+ * English name; product and vendor texts are not translated). Re-renders when the language changes.
+ */
+export function useCategoryTree() {
+  const { i18n } = useTranslation();
+  const en = isEnglish(i18n.resolvedLanguage);
+  const select = useCallback((tree: CategoryNode[]) => localize(tree, en), [en]);
+  return useQuery({
     queryKey: categoryTreeKey,
     queryFn: () => api<CategoryNode[]>('/categories', { anonymous: true }),
     staleTime: 5 * 60_000,
+    select,
   });
+}
+
+/**
+ * For a category that arrives inside another response (a product, a stats row): its name in the interface
+ * language, looked up by id or slug in the tree. Unknown or untranslated categories keep their own name.
+ */
+export function useCategoryName() {
+  const { i18n } = useTranslation();
+  const en = isEnglish(i18n.resolvedLanguage);
+  const tree = useQuery({
+    queryKey: categoryTreeKey,
+    queryFn: () => api<CategoryNode[]>('/categories', { anonymous: true }),
+    staleTime: 5 * 60_000,
+    enabled: en,
+  });
+  const english = useMemo(() => {
+    const map = new Map<string, string>();
+    const walk = (nodes: CategoryNode[]) => {
+      for (const n of nodes) {
+        if (n.nameEn) {
+          map.set(n.id, n.nameEn);
+          map.set(n.slug, n.nameEn);
+        }
+        walk(n.children);
+      }
+    };
+    walk(tree.data ?? []);
+    return map;
+  }, [tree.data]);
+  return useCallback(
+    (c: { id?: string | null; slug?: string | null; name: string; nameEn?: string | null }) => {
+      if (!en) return c.name;
+      return c.nameEn || (c.id ? english.get(c.id) : undefined) || (c.slug ? english.get(c.slug) : undefined) || c.name;
+    },
+    [en, english],
+  );
+}

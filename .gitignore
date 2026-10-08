@@ -30,3 +30,6 @@ test-results/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Claude Code local files
+.claude/

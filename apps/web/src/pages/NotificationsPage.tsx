@@ -1,6 +1,7 @@
 import { Bell, CreditCard, MailWarning, MessageSquare } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { planName } from '../lib/localNames';
 import { Link } from 'react-router';
 import { useMe } from '../auth/auth.api';
 import { useUnreadCount } from '../messaging/messaging.api';
@@ -34,7 +35,7 @@ export function NotificationsPage() {
     items.push({
       key: 'plan',
       icon: <CreditCard className="size-4" aria-hidden />,
-      title: t('notifications.plan', { name: me.data.entitlements.plan.name }),
+      title: t('notifications.plan', { name: planName(t, me.data.entitlements.plan) }),
       to: '/plans',
     });
 
