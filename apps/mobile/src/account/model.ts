@@ -18,9 +18,10 @@ export function profileRows(role: Me['role'] | 'GUEST') {
       : ['settings', 'favorites'] as const;
 }
 
-export function notificationsFor(me: Me | undefined) {
+export function notificationsFor(me: Me | undefined, unread = 0) {
   if (!me) return [] as const;
-  const items: { key: 'verify' | 'quota'; destination: '/profile' | '/plans'; used?: number; limit?: number }[] = [];
+  const items: { key: 'verify' | 'quota' | 'messages'; destination: '/profile' | '/plans' | '/messages'; used?: number; limit?: number; count?: number }[] = [];
+  if (unread > 0) items.push({ key: 'messages', destination: '/messages', count: unread });
   if (!me.emailVerified) items.push({ key: 'verify', destination: '/profile' });
   if (me.role === 'END_USER' && me.entitlements.rooms.limit !== null &&
     me.entitlements.rooms.used >= me.entitlements.rooms.limit) {

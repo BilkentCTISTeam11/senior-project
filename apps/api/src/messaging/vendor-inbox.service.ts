@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/consistent-type-imports -- Nest resolves constructor dependencies from emitted metadata; import type would break DI. */
 import { Injectable } from '@nestjs/common';
 import { InquiryStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -57,7 +58,13 @@ export class VendorInboxService {
     filter: InboxFilter,
     q?: string,
     limit = DEFAULT_PAGE_SIZE,
-  ): Promise<{ items: InboxItem[]; metrics: InboxMetrics; total: number; limit: number; hasMore: boolean }> {
+  ): Promise<{
+    items: InboxItem[];
+    metrics: InboxMetrics;
+    total: number;
+    limit: number;
+    hasMore: boolean;
+  }> {
     const pageSize = Math.min(Math.max(Math.trunc(limit) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
     const priorityBefore = new Date(Date.now() - RESPONSE_TARGET_MS);
     const today = startOfToday();
@@ -97,7 +104,17 @@ export class VendorInboxService {
       : Prisma.sql`true`;
 
     const [metricRows, countRows, pageRows] = await Promise.all([
-      this.prisma.$queryRaw<{ total: number; today: number; unread: number; awaiting: number; priority: number; routed: number; closed: number }[]>`
+      this.prisma.$queryRaw<
+        {
+          total: number;
+          today: number;
+          unread: number;
+          awaiting: number;
+          priority: number;
+          routed: number;
+          closed: number;
+        }[]
+      >`
         with f as (${flags})
         select count(*)::int as total,
                (count(*) filter (where f.created_at >= ${today}))::int as today,
@@ -122,9 +139,20 @@ export class VendorInboxService {
       ? await this.prisma.inquiryThread.findMany({
           where: { id: { in: ids }, vendorId },
           include: {
-            product: { select: { id: true, slug: true, name: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } } } },
+            product: {
+              select: {
+                id: true,
+                slug: true,
+                name: true,
+                images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
+              },
+            },
             user: { select: { id: true, name: true } },
-            messages: { orderBy: { sentAt: 'desc' }, take: 1, select: { body: true, sentAt: true, senderId: true } },
+            messages: {
+              orderBy: { sentAt: 'desc' },
+              take: 1,
+              select: { body: true, sentAt: true, senderId: true },
+            },
             _count: { select: { messages: { where: { attachedDesignId: { not: null } } } } },
           },
         })
@@ -144,16 +172,33 @@ export class VendorInboxService {
         awaitingReply,
         priority: awaitingReply && t.lastMessageAt.getTime() < priorityBefore.getTime(),
         source: t._count.messages > 0 ? 'DESIGN' : t.product ? 'PRODUCT' : 'STORE',
-        product: t.product ? { id: t.product.id, slug: t.product.slug, name: t.product.name, thumbnailUrl: t.product.images[0]?.url ?? null } : null,
+        product: t.product
+          ? {
+              id: t.product.id,
+              slug: t.product.slug,
+              name: t.product.name,
+              thumbnailUrl: t.product.images[0]?.url ?? null,
+            }
+          : null,
         customer: t.user,
-        lastMessage: last ? { body: last.body, sentAt: last.sentAt.toISOString(), fromCustomer: row.from_customer } : null,
+        lastMessage: last
+          ? { body: last.body, sentAt: last.sentAt.toISOString(), fromCustomer: row.from_customer }
+          : null,
         unreadCount: row.unread,
         createdAt: t.createdAt.toISOString(),
         lastMessageAt: t.lastMessageAt.toISOString(),
       });
     }
 
-    const m = metricRows[0] ?? { total: 0, today: 0, unread: 0, awaiting: 0, priority: 0, routed: 0, closed: 0 };
+    const m = metricRows[0] ?? {
+      total: 0,
+      today: 0,
+      unread: 0,
+      awaiting: 0,
+      priority: 0,
+      routed: 0,
+      closed: 0,
+    };
     const total = countRows[0]?.n ?? 0;
     return { items, metrics: m, total, limit: pageSize, hasMore: total > items.length };
   }
@@ -176,7 +221,17 @@ export class VendorInboxService {
             stock: true,
             leadTimeDays: true,
             images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
-            variants: { orderBy: { sortOrder: 'asc' }, select: { name: true, sku: true, stock: true, leadTimeDays: true, available: true, priceDelta: true } },
+            variants: {
+              orderBy: { sortOrder: 'asc' },
+              select: {
+                name: true,
+                sku: true,
+                stock: true,
+                leadTimeDays: true,
+                available: true,
+                priceDelta: true,
+              },
+            },
           },
         },
         messages: {
@@ -189,11 +244,28 @@ export class VendorInboxService {
     });
     const [inquiryCount, lastMessage] = await Promise.all([
       this.prisma.inquiryThread.count({ where: { vendorId, userId: thread.userId } }),
-      this.prisma.message.findFirst({ where: { threadId }, orderBy: { sentAt: 'desc' }, select: { senderId: true, sentAt: true } }),
+      this.prisma.message.findFirst({
+        where: { threadId },
+        orderBy: { sentAt: 'desc' },
+        select: { senderId: true, sentAt: true },
+      }),
     ]);
 
     const snapshot = thread.messages[0]?.attachedSummary as
-      | { designName: string; roomName: string; currency: string; total: number; capturedAt: string; lines: { productId: string; name: string; variantName: string | null; unitPrice: number; vendorId: string }[] }
+      | {
+          designName: string;
+          roomName: string;
+          currency: string;
+          total: number;
+          capturedAt: string;
+          lines: {
+            productId: string;
+            name: string;
+            variantName: string | null;
+            unitPrice: number;
+            vendorId: string;
+          }[];
+        }
       | undefined;
     // Only this vendor's lines of the design are relevant; enrich them with the live product facts.
     const ownLines = snapshot?.lines.filter((l) => l.vendorId === vendorId) ?? [];
@@ -206,7 +278,16 @@ export class VendorInboxService {
             sku: true,
             anchorType: true,
             leadTimeDays: true,
-            variants: { select: { name: true, sku: true, stock: true, leadTimeDays: true, available: true, priceDelta: true } },
+            variants: {
+              select: {
+                name: true,
+                sku: true,
+                stock: true,
+                leadTimeDays: true,
+                available: true,
+                priceDelta: true,
+              },
+            },
           },
         })
       : [];
@@ -281,17 +362,26 @@ export class VendorInboxService {
 
   async setNote(threadId: string, note: string): Promise<string | null> {
     const value = note.trim() || null;
-    await this.prisma.inquiryThread.update({ where: { id: threadId }, data: { vendorNote: value } });
+    await this.prisma.inquiryThread.update({
+      where: { id: threadId },
+      data: { vendorNote: value },
+    });
     return value;
   }
 
   /** Marks every unread customer message of the vendor's threads as read. */
   async readAll(vendorId: string): Promise<number> {
     const where: Prisma.MessageWhereInput = { readAt: null, thread: { vendorId } };
-    const candidates = await this.prisma.message.findMany({ where, select: { id: true, senderId: true, thread: { select: { userId: true } } } });
+    const candidates = await this.prisma.message.findMany({
+      where,
+      select: { id: true, senderId: true, thread: { select: { userId: true } } },
+    });
     const ids = candidates.filter((m) => m.senderId === m.thread.userId).map((m) => m.id);
     if (ids.length === 0) return 0;
-    const res = await this.prisma.message.updateMany({ where: { id: { in: ids } }, data: { readAt: new Date() } });
+    const res = await this.prisma.message.updateMany({
+      where: { id: { in: ids } },
+      data: { readAt: new Date() },
+    });
     return res.count;
   }
 }

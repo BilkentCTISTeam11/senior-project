@@ -20,12 +20,12 @@ Satıcı portalı: bir satıcının ürünlerini, stokunu, 3D modellerini, müş
 
 ## Genel bakış
 
-| | |
-|---|---|
-| Kapsam | 29 ekran (V01–V09, V12–V31) + davet kabul sayfası |
-| Değişiklik | ~160 dosya, ~20 bin satır ekleme; 9 migration |
-| Katmanlar | NestJS API, React web, BullMQ worker (3D hattı), paylaşılan paketler |
-| Testler | 66 yeni API e2e testi, 11 birim testi; API e2e 115/115, web 96/96 |
+|            |                                                                      |
+| ---------- | -------------------------------------------------------------------- |
+| Kapsam     | 29 ekran (V01–V09, V12–V31) + davet kabul sayfası                    |
+| Değişiklik | ~160 dosya, ~20 bin satır ekleme; 9 migration                        |
+| Katmanlar  | NestJS API, React web, BullMQ worker (3D hattı), paylaşılan paketler |
+| Testler    | 66 yeni API e2e testi, 11 birim testi; API e2e 115/115, web 96/96    |
 
 Faz sırası: **1** temel (erişim, roller) → **2** ürünler → **3** gelen kutusu → **4** yorumlar → **5** AI (ertelendi) → **6** mağaza ve hesap → **7** analitik.
 
@@ -46,16 +46,16 @@ Giriş yapmamış biri `/vendor` açarsa `/login`'e, müşteri hesabı ana sayfa
 
 Onay durumuna göre banner ve "sonraki adımlar". Tüm bölümler (Genel Bakış, Ürünler, Gelen Kutusu, Talepler, Stok, Yorumlar, Analitik, Kampanyalar, Mağaza, Ayarlar) ekranın altındaki sabit menü çubuğunda; aktif bölüm dolu renkle gösterilir, dar ekranda çubuk yana kayar. Başlıkta yalnızca logo, hesap rozeti, avatar ve çıkış var. Durum değişince (admin askıya alırsa) **token yenilemeden** etkili olur.
 
-| Onaylı | Onay bekleyen | Askıya alınmış |
-|---|---|---|
+| Onaylı                                  | Onay bekleyen                                              | Askıya alınmış                                         |
+| --------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------ |
 | ![V01](screenshots/v01-genel-bakis.jpg) | ![V02 bekleyen](screenshots/v02-hesap-durumu-bekleyen.jpg) | ![V02 askıda](screenshots/v02-hesap-durumu-askida.jpg) |
 
-| Durum | Okuma | Yeni ürün / CSV ile ekleme | Mevcut taslağı düzenleme | Yayınlama / asset / gelen kutusu yazma | Sahip ayarları |
-|---|---|---|---|---|---|
-| PENDING | ✓ | ✗ (`VENDOR_NOT_APPROVED`; buton disabled) | ✓ | ✗ | ✓ (sahip) |
-| APPROVED | ✓ | ✓ | ✓ | ✓ | ✓ (sahip) |
-| REJECTED / SUSPENDED | ✓ | ✗ | ✗ (salt okunur) | ✗ | ✗ |
-| MEMBER rolü | ✓ | duruma göre | duruma göre | duruma göre | ✗ (`VENDOR_OWNER_ONLY`) |
+| Durum                | Okuma                  | Yeni ürün / CSV ile ekleme                | Mevcut taslağı düzenleme | Yayınlama / asset / gelen kutusu yazma | Sahip ayarları          |
+| -------------------- | ---------------------- | ----------------------------------------- | ------------------------ | -------------------------------------- | ----------------------- |
+| PENDING              | ✓                      | ✗ (`VENDOR_NOT_APPROVED`; buton disabled) | ✓                        | ✗                                      | ✓ (sahip)               |
+| APPROVED             | ✓                      | ✓                                         | ✓                        | ✓                                      | ✓ (sahip)               |
+| REJECTED / SUSPENDED | ✗ (gelen kutusu gizli) | ✗                                         | ✗                        | ✗                                      | ✗                       |
+| MEMBER rolü          | ✓                      | duruma göre                               | duruma göre              | duruma göre                            | ✗ (`VENDOR_OWNER_ONLY`) |
 
 ### Ürünler (V03–V07) ve stok (V14), CSV içe aktarma (V20)
 
@@ -65,16 +65,16 @@ Onay durumuna göre banner ve "sonraki adımlar". Tüm bölümler (Genel Bakış
 - Stok ekranı: Tükendi / Kritik / Sınırda / Normal rozetleri, satır içi düzenleme.
 - CSV içe aktarma iki adımlı (yükle → doğrula → onayla); onaylamadan veritabanı değişmez.
 
-| Liste | Boş durum |
-|---|---|
+| Liste                               | Boş durum                               |
+| ----------------------------------- | --------------------------------------- |
 | ![V03](screenshots/v03-urunler.jpg) | ![V04](screenshots/v04-urunler-bos.jpg) |
 
-| Ürün düzenle | Medya & 3D |
-|---|---|
+| Ürün düzenle                             | Medya & 3D                           |
+| ---------------------------------------- | ------------------------------------ |
 | ![V05](screenshots/v05-urun-duzenle.jpg) | ![V06](screenshots/v06-medya-3d.jpg) |
 
-| Varyantlar | Stok |
-|---|---|
+| Varyantlar                             | Stok                             |
+| -------------------------------------- | -------------------------------- |
 | ![V07](screenshots/v07-varyantlar.jpg) | ![V14](screenshots/v14-stok.jpg) |
 
 ![V20 CSV aktarım](screenshots/v20-csv-aktarim.jpg)
@@ -85,8 +85,8 @@ Onay durumuna göre banner ve "sonraki adımlar". Tüm bölümler (Genel Bakış
 - Reddedilen modelde gerekçe satıcıya okunur görünür.
 - V31: 2–10 referans fotoğrafla Tier 1 model talebi; aylık plan kotası (ücretsiz 1, Pro 5), reddedilen talep kotadan düşmez.
 
-| V26 | V31 |
-|---|---|
+| V26                                          | V31                                   |
+| -------------------------------------------- | ------------------------------------- |
 | ![V26](screenshots/v26-3d-yasam-dongusu.jpg) | ![V31](screenshots/v31-3d-destek.jpg) |
 
 ### Gelen kutusu ve talepler (V08, V09, V12, V13, V24)
@@ -95,12 +95,12 @@ Onay durumuna göre banner ve "sonraki adımlar". Tüm bölümler (Genel Bakış
 - Tasarım eklenmiş taleplerde ürün/tasarım bağlam paneli.
 - **Müşterinin e-posta ve telefonu satıcıya gösterilmez (KVKK).**
 
-| Gelen kutusu | Konuşma |
-|---|---|
+| Gelen kutusu                             | Konuşma                             |
+| ---------------------------------------- | ----------------------------------- |
 | ![V08](screenshots/v08-gelen-kutusu.jpg) | ![V09](screenshots/v09-konusma.jpg) |
 
-| Talepler | Talep detayı |
-|---|---|
+| Talepler                             | Talep detayı                             |
+| ------------------------------------ | ---------------------------------------- |
 | ![V12](screenshots/v12-talepler.jpg) | ![V13](screenshots/v13-talep-detayi.jpg) |
 
 ![V24 tasarım ekli talep](screenshots/v24-tasarim-ekli-talep.jpg)
@@ -112,12 +112,12 @@ Onay durumuna göre banner ve "sonraki adımlar". Tüm bölümler (Genel Bakış
 - Satıcı yorumu raporlayabilir; admin kabul ederse yorum gizlenir ve puan yeniden hesaplanır.
 - Analitik: puan trendi, önceki döneme göre fark, yanıt oranı/süresi, kelime tabanlı konu özeti.
 
-| V15 | V21 |
-|---|---|
+| V15                                             | V21                                        |
+| ----------------------------------------------- | ------------------------------------------ |
 | ![V15](screenshots/v15-yorumlar-ve-sorular.jpg) | ![V21](screenshots/v21-urun-yorumlari.jpg) |
 
-| V22 | V23 |
-|---|---|
+| V22                                      | V23                                         |
+| ---------------------------------------- | ------------------------------------------- |
 | ![V22](screenshots/v22-yorum-detayi.jpg) | ![V23](screenshots/v23-yorum-analitigi.jpg) |
 
 ![V29 mağaza puanı](screenshots/v29-magaza-puani.jpg)
@@ -138,8 +138,8 @@ Plan karşılaştırma (ödeme yok, plan anında değişir) ve aylık (UTC) kota
 
 E-posta ile davet (7 gün, tek kullanımlık), görev adı, üye çıkarma (oturumlar anında biter), bildirim tercihleri. Davet kabul sayfası: `/vendor-invite?token=…`.
 
-| Ekip ve ayarlar | Davet kabul |
-|---|---|
+| Ekip ve ayarlar                             | Davet kabul                               |
+| ------------------------------------------- | ----------------------------------------- |
 | ![V19](screenshots/v19-ekip-ve-ayarlar.jpg) | ![Davet](screenshots/v19-davet-kabul.jpg) |
 
 ### Mağaza profili (V18) ve konumlar (V25)
@@ -147,8 +147,8 @@ E-posta ile davet (7 gün, tek kullanımlık), görev adı, üye çıkarma (otur
 - Profil: kapak ve logo (yeniden kodlanır), "hakkında" (500 karakter), iletişim, hazırlık/iade/teslimat koşulları, "Şablondan doldur", şehir.
 - Konumlar: MapLibre haritası, sürüklenebilir pin, haftalık çalışma saatleri, randevu seçeneği, **pin–adres doğrulaması** (geocode sonucuna ≤150 m → "Doğrulandı"), iletişim tercihleri.
 
-| V18 | V25 |
-|---|---|
+| V18                                        | V25                                          |
+| ------------------------------------------ | -------------------------------------------- |
 | ![V18](screenshots/v18-magaza-profili.jpg) | ![V25](screenshots/v25-magaza-konumlari.jpg) |
 
 ### Hesap kararı ve itiraz (V30)
@@ -161,8 +161,8 @@ Karar gerekçesi, 30 günlük itiraz süresi, hesap geçmişi, açıklama + belg
 
 Görüntüleme, favori, yerleştirme ve talepler; önceki döneme göre değişim, günlük/haftalık trend, en çok görüntülenen / yerleştirilen ürünler, dönüşüm hunisi, 7/30/90 gün ve ürün filtresi, CSV dışa aktarım. Veri mevcut etkileşim kaydından, talep konuşmalarından ve yorumlardan hesaplanır; yeni tablo yoktur.
 
-| V16 | V28 |
-|---|---|
+| V16                                  | V28                                    |
+| ------------------------------------ | -------------------------------------- |
 | ![V16](screenshots/v16-analitik.jpg) | ![V28](screenshots/v28-performans.jpg) |
 
 ## Mimari ve güvenlik
@@ -181,28 +181,28 @@ Görüntüleme, favori, yerleştirme ve talepler; önceki döneme göre değişi
 
 Satıcı tarafını çalıştırmak için paylaşılan admin API'sine **minimal** uçlar eklendi. Admin arayüzü bu PR'da yok; ilgili admin fazlarına kalıyor.
 
-| Akış | Admin ucu |
-|---|---|
-| 3D model incelemesi | `admin/assets` (onay / ret) |
-| Tier 1 model talebi | `admin/model-requests` (durum akışı) |
+| Akış                             | Admin ucu                                                                                |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| 3D model incelemesi              | `admin/assets` (onay / ret)                                                              |
+| Tier 1 model talebi              | `admin/model-requests` (durum akışı)                                                     |
 | Yorum cevabı / rapor moderasyonu | `admin/reviews/moderation`, `replies/:id/approve\|reject`, `reports/:id/uphold\|dismiss` |
-| Editörün Seçimi kampanyası | `admin/campaigns` (onay / ret) |
-| Hesap itirazı | `admin/vendor-appeals` (incele / kabul / ret; belge bağlantısı) |
+| Editörün Seçimi kampanyası       | `admin/campaigns` (onay / ret)                                                           |
+| Hesap itirazı                    | `admin/vendor-appeals` (incele / kabul / ret; belge bağlantısı)                          |
 
 Ayrıca son kullanıcı için minimal yorum/soru API'si eklendi: `POST /products/:id/reviews`, `POST /vendors/:slug/reviews`, `POST /products/:id/questions` (+ herkese açık GET'ler). Yalnızca ürünle etkileşimi (tasarıma yerleştirme veya talep) olan müşteri yorum yazabilir.
 
 ## Veritabanı değişiklikleri
 
-| Migration | İçerik |
-|---|---|
-| `20260930120100_vendor_members` | `VendorMember`, `VendorMemberRole` (+ mevcut sahip backfill) |
-| `20260930150000_catalog_stock_and_imports` / `…151000_product_stock` | ürün marka/SKU/stok, varyant SKU/stok/hazırlık, `VendorImport` |
-| `20260930170000_asset_admin_review_and_model_requests` | `AssetStatus.ADMIN_REVIEW`, `ModelRequest`, `PlanDefinition.modelQuota` |
-| `20260930190000_inquiry_workspace` | talep numarası, `routedAt`, `vendorNote` |
-| `20260930210000_reviews_and_questions` | ürün/mağaza yorumu, cevap, rapor, soru, cevap |
-| `20260930230000_vendor_team_campaigns_appeals_ai_usage` | `VendorInvite`, `Campaign`(+Product), `VendorAppeal`, `VendorAiUsage`, `visualSearchQuota` |
-| `20260930235900_store_profile_and_location_details` | mağaza kimliği/hizmet koşulları, konum saatleri/doğrulama |
-| `20260930235950_sku_unique_and_import_claim` | `(vendor_id, lower(sku))` kısmi benzersiz indeks (yayında olan ürünler), `ImportStatus.IMPORTING` |
+| Migration                                                            | İçerik                                                                                            |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `20260930120100_vendor_members`                                      | `VendorMember`, `VendorMemberRole` (+ mevcut sahip backfill)                                      |
+| `20260930150000_catalog_stock_and_imports` / `…151000_product_stock` | ürün marka/SKU/stok, varyant SKU/stok/hazırlık, `VendorImport`                                    |
+| `20260930170000_asset_admin_review_and_model_requests`               | `AssetStatus.ADMIN_REVIEW`, `ModelRequest`, `PlanDefinition.modelQuota`                           |
+| `20260930190000_inquiry_workspace`                                   | talep numarası, `routedAt`, `vendorNote`                                                          |
+| `20260930210000_reviews_and_questions`                               | ürün/mağaza yorumu, cevap, rapor, soru, cevap                                                     |
+| `20260930230000_vendor_team_campaigns_appeals_ai_usage`              | `VendorInvite`, `Campaign`(+Product), `VendorAppeal`, `VendorAiUsage`, `visualSearchQuota`        |
+| `20260930235900_store_profile_and_location_details`                  | mağaza kimliği/hizmet koşulları, konum saatleri/doğrulama                                         |
+| `20260930235950_sku_unique_and_import_claim`                         | `(vendor_id, lower(sku))` kısmi benzersiz indeks (yayında olan ürünler), `ImportStatus.IMPORTING` |
 
 Migration'lar ağırlıkla ekleme yapar (yeni tablo, kolon, enum değeri). Mevcut veriye dokunan tek adımlar backfill'dir: mevcut satıcı sahiplerinin `VendorMember` OWNER olarak taşınması, `modelQuota` başlangıç değerleri ve vendor planlarının AI / visual search kotaları.
 
@@ -229,6 +229,7 @@ cd apps/web && pnpm exec playwright test e2e/vendor-products.spec.ts e2e/messagi
 Yeni e2e dosyaları (toplam 66 test): `vendor-access` (8), `vendor-stock-import` (10), `vendor-model-requests` (4), `vendor-inbox` (7), `vendor-reviews` (9), `vendor-account` (15), `vendor-store` (7), `vendor-analytics` (5); `assets.e2e` ADMIN_REVIEW akışına göre güncellendi ve kuyruk hatası testi eklendi.
 
 **Sonuç:** API birim 11/11, API e2e 115/115 (worker açık), web 96/96. Daha önce "bilinen" diye geçen iki e2e hatası bu PR'da giderildi:
+
 - `auth.e2e` "verifies the e-mail…": dosya `/auth/register` dakika sınırından (10) fazla hesap açıyordu; bu dosyada hız sınırı kapatıldı (hız sınırını test eden bir test yok).
 - `rooms.e2e` "saves a design…": kanepe olarak en geniş zemin ürününü seçiyordu; paylaşılan geliştirme veritabanında birkaç metre derinliğinde bir set olunca yerleştirme reddediliyordu. Artık tek parça (derinliği ≤ 1,2 m) en geniş ürün seçiliyor.
 
@@ -250,9 +251,11 @@ Admin (seed): `admin@keyif.local`. Satıcı hesabı için `/register/vendor` ile
 ## Bilinen sapmalar ve eksikler
 
 **Yapılmayanlar**
+
 - **V10 / V11 (AI önerileri):** AI sağlayıcısı ve bağlamı henüz yok; editördeki "AI Yardımcısı" sekmesi yer tutucu. `feature/editor-ai-assistant` branch'inde AI kodu bulunmadığı için yeniden kullanılacak bir şey çıkmadı. V27'deki AI sayacı `VendorAiUsage` tablosunu okuyor (şimdilik 0); AI akışı geldiğinde oraya yazacak.
 
 **Figma'dan sapmalar**
+
 - Gezinme: Figma'daki üst başlık sekmeleri ve modül sekme çubuğu yerine tek bir alt menü çubuğu (PR #10 manuel test geri bildirimi).
 - V07: seçenek matrisi ve "Paket" kartı yok (paketler kapsam dışı bırakıldı); V05: "Yerden yükseklik" alanı yok.
 - V16: "Tüm kanallar" filtresi, "Mağaza profili tıklaması" adımı ve "Görünümü kaydet" yok (kanal ve mağaza tıklaması verisi toplanmıyor). V28: "Maliyet özeti" adımı yok.
@@ -265,6 +268,7 @@ Admin (seed): `admin@keyif.local`. Satıcı hesabı için `/register/vendor` ile
 - Gelen kutusu: müşteri e-posta/telefonu bilinçli olarak gösterilmiyor.
 
 **Altyapı notları**
+
 - `packages/api-client` bu PR'da yeniden üretilmedi. `main` ile birleşince tek seferde `pnpm --filter @keyif/api openapi:export && pnpm --filter @keyif/api-client generate` çalıştırılmalı (iki taraf da aynı üretilmiş dosyaya dokunduğu için şimdi üretmek birleştirmede çakışma çıkarırdı).
 - Yerel depo yalnızca `products/*` yolunu anonim açıyor; bu yüzden mağaza logo/kapak görselleri `products/_stores/<satıcı>/` altında. Kalıcı çözüm depo politikasına `vendors/*` eklemek.
 - Pin doğrulaması MapTiler anahtarı ister; anahtar yoksa "Adres şu an doğrulanamadı" gösterir. Mesafe hesabı birim testle doğrulandı, canlı geocode ile denenmedi.

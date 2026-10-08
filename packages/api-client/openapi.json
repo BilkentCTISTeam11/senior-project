@@ -125,6 +125,32 @@
         ],
         "type": "object"
       },
+      "AttachedDesignResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesignSnapshotResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "summary"
+        ],
+        "type": "object"
+      },
       "BatchAssetResponse": {
         "properties": {
           "glbUrl": {
@@ -1051,6 +1077,91 @@
         ],
         "type": "object"
       },
+      "DesignSnapshotLineResponse": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DesignSnapshotResponse": {
+        "properties": {
+          "capturedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "designName": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DesignSnapshotLineResponse"
+            },
+            "type": "array"
+          },
+          "otherVendorCount": {
+            "description": "Number of other vendors in the design; their identities and products are excluded.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "roomName": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "vendors": {
+            "items": {
+              "$ref": "#/components/schemas/DesignSnapshotVendorResponse"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "DesignSnapshotVendorResponse": {
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "itemCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "subtotal": {
+            "type": "number"
+          },
+          "vendorId": {
+            "type": "string"
+          },
+          "vendorSlug": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "DisableDto": {
         "properties": {
           "note": {
@@ -1208,6 +1319,97 @@
         "required": [
           "status",
           "time"
+        ],
+        "type": "object"
+      },
+      "InquiryLastMessageResponse": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "sentAt",
+          "mine"
+        ],
+        "type": "object"
+      },
+      "InquiryProductResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "thumbnailUrl"
+        ],
+        "type": "object"
+      },
+      "InquiryUnreadResponse": {
+        "properties": {
+          "unread": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "unread"
+        ],
+        "type": "object"
+      },
+      "InquiryUserResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "InquiryVendorResponse": {
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "companyName"
         ],
         "type": "object"
       },
@@ -1423,6 +1625,57 @@
           "status",
           "companyName",
           "slug"
+        ],
+        "type": "object"
+      },
+      "MessageResponse": {
+        "properties": {
+          "attachedDesign": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttachedDesignResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "readAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "senderId": {
+            "type": "string"
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "body",
+          "senderId",
+          "senderName",
+          "mine",
+          "sentAt",
+          "readAt",
+          "attachedDesign"
         ],
         "type": "object"
       },
@@ -3451,6 +3704,99 @@
         },
         "required": [
           "planCode"
+        ],
+        "type": "object"
+      },
+      "ThreadDetailResponse": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageResponse"
+            },
+            "type": "array"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ThreadSummaryResponse"
+          }
+        },
+        "required": [
+          "thread",
+          "messages"
+        ],
+        "type": "object"
+      },
+      "ThreadSummaryResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "designName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastMessage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InquiryLastMessageResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastMessageAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InquiryProductResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restricted": {
+            "description": "A28: the team restricted the conversation; it stays readable, nobody can write.",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "OPEN",
+              "CLOSED"
+            ],
+            "type": "string"
+          },
+          "unreadCount": {
+            "type": "number"
+          },
+          "user": {
+            "$ref": "#/components/schemas/InquiryUserResponse"
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/InquiryVendorResponse"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "designName",
+          "product",
+          "vendor",
+          "user",
+          "lastMessage",
+          "unreadCount",
+          "lastMessageAt",
+          "createdAt",
+          "restricted"
         ],
         "type": "object"
       },
@@ -9995,6 +10341,16 @@
         "parameters": [],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ThreadSummaryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -10023,6 +10379,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadDetailResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -10043,6 +10406,13 @@
         "parameters": [],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InquiryUnreadResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -10072,6 +10442,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadDetailResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -10111,6 +10488,13 @@
         },
         "responses": {
           "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            },
             "description": ""
           }
         },
@@ -11871,6 +12255,16 @@
         "parameters": [],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ThreadSummaryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": ""
           }
         },
