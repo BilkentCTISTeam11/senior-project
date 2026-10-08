@@ -190,14 +190,10 @@ it('updates cached incoming read timestamps only after a successful read', async
   expect(updated.messages[2]).toEqual(message);
 });
 
-it('never requests a gated vendor inbox', async () => {
-  await renderHook(() => useInquiries('vendor', false), { wrapper });
-  expect(client.GET).not.toHaveBeenCalled();
-});
-it('polls the approved store inbox endpoint', async () => {
-  const { result } = await renderHook(() => useInquiries('vendor', true), { wrapper });
+it('requests only the customer list endpoint', async () => {
+  const { result } = await renderHook(() => useInquiries(), { wrapper });
   await waitFor(() => expect(result.current.data).toBeTruthy());
-  expect(client.GET).toHaveBeenCalledWith('/api/v1/vendor/inquiries');
+  expect(client.GET).toHaveBeenCalledWith('/api/v1/inquiries');
 });
 it('retains the attached design id when retrying an optimistic failed reply', async () => {
   (client.POST as jest.Mock).mockRejectedValue(new Error('offline'));
@@ -209,24 +205,24 @@ it('retains the attached design id when retrying an optimistic failed reply', as
   expect(failed.localDesign).toEqual({ id: 'design', name: 'Living room' });
   await act(() => result.current.reply.mutate({ body: failed.body, localId: failed.id, designId: failed.designId }));
   await waitFor(() => expect(client.POST).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(result.current.thread.messages[0]?.delivery).toBe('failed'));
+  await waitFor(() => { expect(result.current.reply.isError).toBe(true); expect(result.current.thread.messages[0]?.delivery).toBe('failed'); });
   expect(client.POST).toHaveBeenLastCalledWith('/api/v1/inquiries/{id}/messages', { params: { path: { id: 'thread' } }, body: { body: 'With design', designId: 'design' } });
 });
 
 it('gets design subjects directly from the inbox without fetching details or caching subjects', async () => {
   const designThread = { ...thread, product: null, designName: 'Snapshot name' };
   (client.GET as jest.Mock).mockResolvedValue({ data: [designThread], response: { ok: true } });
-  const { result } = await renderHook(() => useInquiries('vendor'), { wrapper });
+  const { result } = await renderHook(() => useInquiries(), { wrapper });
   await waitFor(() => expect(result.current.data?.[0]?.designName).toBe('Snapshot name'));
   await act(async () => { await qc.invalidateQueries({ queryKey: ['inquiries'] }); });
-  expect((client.GET as jest.Mock).mock.calls.map(([path]) => path)).toEqual(['/api/v1/vendor/inquiries', '/api/v1/vendor/inquiries']);
-  expect(qc.getQueryCache().getAll().map((query) => query.queryKey)).toEqual([['inquiries', 'list', 'vendor']]);
+  expect((client.GET as jest.Mock).mock.calls.map(([path]) => path)).toEqual(['/api/v1/inquiries', '/api/v1/inquiries']);
+  expect(qc.getQueryCache().getAll().map((query) => query.queryKey)).toEqual([['inquiries', 'list', 'user']]);
 });
-it.each([400, 403, 404])('stops vendor polling and automatic retry on HTTP %i', async (status) => {
+it.each([400, 403, 404])('stops customer polling and automatic retry on HTTP %i', async (status) => {
   (client.GET as jest.Mock).mockResolvedValue({ error: { code: 'NOT_FOUND', message: 'Unavailable' }, response: { ok: false, status } });
-  const { result } = await renderHook(() => useInquiries('vendor'), { wrapper });
+  const { result } = await renderHook(() => useInquiries(), { wrapper });
   await waitFor(() => expect(result.current.isError).toBe(true));
-  const query = qc.getQueryCache().find({ queryKey: ['inquiries', 'list', 'vendor'] })!;
+  const query = qc.getQueryCache().find({ queryKey: ['inquiries', 'list', 'user'] })!;
   const interval = (query.options as { refetchInterval?: unknown }).refetchInterval as (query: unknown) => number | false;
   expect(interval(query)).toBe(false);
   expect(client.GET).toHaveBeenCalledTimes(1);

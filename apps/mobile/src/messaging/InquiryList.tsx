@@ -2,11 +2,9 @@ import type { ThreadSummary } from '@keyif/api-client';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { MessageSquare, PencilRuler } from 'lucide-react-native';
+import { useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { useMe } from '../api/client';
-import { useVendorMe } from '../vendor/vendor.api';
-import { inboxAccess } from '../messaging/designs';
 import { useInquiries } from '../messaging/messaging.api';
 import { badgeLabel, excerpt, relativeTime, unreadFirst } from '../messaging/model';
 import { colors, radii, spacing, typography } from '../theme';
@@ -14,28 +12,28 @@ import { Button, EmptyState, Screen, Spinner } from '../ui';
 
 export function InquiryList({ titleKey = 'nav.messages' }: { titleKey?: string }) {
   const { t } = useTranslation();
-  const me = useMe();
-  const vendorMe = useVendorMe();
-  const access = inboxAccess(me.data?.role, vendorMe.data);
-  const vendor = access === 'vendor';
-  const inquiries = useInquiries(vendor ? 'vendor' : 'user', access === 'vendor' || access === 'user');
-  if (access === 'loading') return <Screen>{(me.isError || vendorMe.isError) ? <><Text>{t('common.error')}</Text><Button onPress={() => { void me.refetch(); void vendorMe.refetch(); }}>{t('common.retry')}</Button></> : <Spinner />}</Screen>;
+  const inquiries = useInquiries();
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    try { await inquiries.refetch(); } finally { setRefreshing(false); }
+  };
   return <Screen>
     <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} adjustsFontSizeToFit numberOfLines={1} style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold, marginBottom: spacing[4] }}>{t(titleKey)}</Text>
 
     {inquiries.isError && <View style={{ gap: spacing[2], marginBottom: spacing[3] }}><Text accessibilityRole="alert">{t('common.error')}</Text><Button onPress={() => { void inquiries.refetch(); }}>{t('common.retry')}</Button></View>}
     {inquiries.isPending ? <Spinner /> : <FlatList data={unreadFirst(inquiries.data ?? [])} keyExtractor={(item) => item.id}
-      refreshing={inquiries.isRefetching} onRefresh={() => { void inquiries.refetch(); }}
+      testID="customer-inquiry-list" refreshing={refreshing} onRefresh={() => { void refresh(); }}
       contentContainerStyle={{ flexGrow: 1, paddingBottom: spacing[4] }}
-      ListEmptyComponent={!inquiries.isError ? <EmptyState icon={<MessageSquare size={40} color={colors.emerald[600]} />} title={t('messages.emptyTitle')} body={t(vendor && vendorMe.data?.status === 'PENDING' ? 'messages.vendorPendingEmpty' : 'messages.emptyBody')} /> : null}
-      renderItem={({ item }) => <InquiryRow item={item} vendor={vendor} />} />}
+      ListEmptyComponent={!inquiries.isError ? <EmptyState icon={<MessageSquare size={40} color={colors.emerald[600]} />} title={t('messages.emptyTitle')} body={t('messages.emptyBody')} /> : null}
+      renderItem={({ item }) => <InquiryRow item={item} />} />}
 
   </Screen>;
 }
 
-function InquiryRow({ item, vendor }: { item: ThreadSummary; vendor: boolean }) {
+function InquiryRow({ item }: { item: ThreadSummary }) {
   const { t } = useTranslation();
-  const party = vendor ? item.user.name : item.vendor.companyName;
+  const party = item.vendor.companyName;
   const subject = item.product?.name ?? (item.designName ? t('messages.designSubject', { name: item.designName }) : t('messages.general'));
   const unread = item.unreadCount > 0;
   return <Pressable testID={`inquiry-${item.id}`} accessibilityRole="button"

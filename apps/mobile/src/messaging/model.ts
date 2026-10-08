@@ -1,6 +1,6 @@
 import { ApiError, type MessageView, type ThreadSummary } from '@keyif/api-client';
 
-export type LocalMessage = MessageView & { delivery?: 'sending' | 'failed'; failureCode?: string; designId?: string; localDesign?: { id: string; name: string } };
+export type LocalMessage = MessageView & { delivery?: 'sending' | 'failed'; failureCode?: string; permanent?: boolean; designId?: string; localDesign?: { id: string; name: string } };
 export const badgeLabel = (count: number) => count > 0 ? (count > 9 ? '9+' : String(count)) : undefined;
 export const pollingEnabled = (signedIn: boolean, focused: boolean, active: boolean) => signedIn && focused && active;
 export const excerpt = (thread: ThreadSummary, you: string) => thread.lastMessage
@@ -11,6 +11,10 @@ export const unreadFirst = (threads: ThreadSummary[]) =>
 
 export const existingThread = (threads: ThreadSummary[] | undefined, productId: string, vendorId: string) =>
   threads?.find((thread) => thread.status === 'OPEN' && thread.product?.id === productId && thread.vendor.id === vendorId);
+
+export const transientReplyError = (error: unknown) => error instanceof ApiError
+  ? error.statusCode === 0 || error.statusCode >= 500 || error.statusCode === 408 || error.statusCode === 429
+  : error instanceof TypeError || (error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name));
 
 export const isClientError = (error: unknown) => error instanceof ApiError && error.statusCode >= 400 && error.statusCode < 500;
 export const conversationNotFound = (error: unknown) => error instanceof ApiError &&
@@ -60,4 +64,19 @@ export function designSummary(summary: unknown) {
   const snapshot = summary as Record<string, unknown>;
   if (typeof snapshot.total !== 'number' || typeof snapshot.currency !== 'string' || !/^[A-Z]{3}$/.test(snapshot.currency) || !Array.isArray(snapshot.vendors)) return null;
   return { total: snapshot.total, currency: snapshot.currency, vendorCount: snapshot.vendors.length };
+}
+
+export const permanentReplyFailure = (message: LocalMessage) => !!message.permanent ||
+  ['THREAD_CLOSED', 'THREAD_RESTRICTED', 'VENDOR_UNAVAILABLE', 'VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED'].includes(message.failureCode ?? '');
+
+export function recoveredReplyFailure(message: LocalMessage, thread: ThreadSummary | undefined, vendorApproved: boolean) {
+  if (!thread || thread.status === 'CLOSED' || thread.restricted) return false;
+  switch (message.failureCode) {
+    case 'THREAD_CLOSED': return true;
+    case 'THREAD_RESTRICTED': return !thread.restricted;
+    case 'VENDOR_UNAVAILABLE': return thread.vendorAvailable === true;
+    case 'VENDOR_READ_ONLY':
+    case 'VENDOR_NOT_APPROVED': return vendorApproved;
+    default: return false;
+  }
 }

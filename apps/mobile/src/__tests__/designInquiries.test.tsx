@@ -1,7 +1,7 @@
 import { fireEvent, render } from '@testing-library/react-native';
 import { ApiError, type ThreadDetail } from '@keyif/api-client';
 import { DesignSnapshotCard } from '../messaging/DesignSnapshotCard';
-import { inboxAccess, parseSnapshot, sendDesignInquiries, toggleVendor } from '../messaging/designs';
+import { parseSnapshot, sendDesignInquiries, toggleVendor } from '../messaging/designs';
 import { designSummary } from '../messaging/model';
 import i18n from '../i18n';
 
@@ -32,14 +32,6 @@ it('selects and deselects vendors without duplicates', () => {
   expect(toggleVendor(['a', 'b'], 'a')).toEqual(['b']);
   expect(toggleVendor(['b'], 'a')).toEqual(['b', 'a']);
   expect(toggleVendor(['b', 'a'], 'a')).toEqual(['b']);
-});
-it.each(['PENDING', 'REJECTED', 'SUSPENDED'])('permits reading %s vendor inboxes', (status) => {
-  expect(inboxAccess('VENDOR_USER', { status: status as 'PENDING' | 'REJECTED' | 'SUSPENDED' })).toBe('vendor');
-});
-it('permits approved vendors and end users and waits for account data', () => {
-  expect(inboxAccess('VENDOR_USER', { status: 'APPROVED' })).toBe('vendor');
-  expect(inboxAccess('END_USER', undefined)).toBe('user');
-  expect(inboxAccess(undefined, undefined)).toBe('loading');
 });
 it('highlights only the recipient store, expands snapshot products and preserves metadata', async () => {
   const summary = { total: 200, currency: 'TRY', roomName: 'Living room', version: 3, capturedAt: '2026-10-01T12:00:00Z', vendors: [

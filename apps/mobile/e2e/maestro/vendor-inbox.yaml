@@ -59,6 +59,10 @@ appId: com.keyif.app
     visible:
       id: "inquiry-.*"
     timeout: 20000
+- assertVisible:
+    id: "inbox-search"
+- tapOn:
+    id: "inbox-filter-all"
 - tapOn:
     id: "inquiry-.*"
     index: 0
@@ -67,12 +71,26 @@ appId: com.keyif.app
       id: "message-body"
     timeout: 15000
 - tapOn:
+    id: "thread-context-toggle"
+- assertVisible:
+    id: "thread-context"
+- tapOn:
+    id: "thread-context-toggle"
+- tapOn:
+    id: "quick-reply-stock"
+# Tap below the last line so the caret is at the end before clearing the canned reply.
+- tapOn:
     id: "message-body"
+    point: "95%,95%"
+- eraseText: 200
 - inputText: ${REPLY_BODY}
+- copyTextFrom:
+    id: "message-body"
+- assertTrue: ${maestro.copiedText === REPLY_BODY}
 - tapOn:
     id: "message-send"
 - extendedWaitUntil:
-    visible: ".*${REPLY_BODY}.*"
+    visible: "^${REPLY_BODY}$"
     timeout: 15000
 - extendedWaitUntil:
     notVisible: "Sending…|Gönderiliyor…"

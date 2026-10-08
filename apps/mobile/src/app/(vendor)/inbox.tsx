@@ -1,3 +1,3 @@
-import { InquiryList } from '../../messaging/InquiryList';
+import { VendorInbox } from '../../vendor/VendorInbox';
 
-export default function Inbox() { return <InquiryList titleKey="roleShell.inbox" />; }
+export default function Inbox() { return <VendorInbox />; }

@@ -98,7 +98,7 @@
       "body": "Oda oluşturup kaydetmek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
     "messages": {
-    "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
+      "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
       "title": "Mesajlar için hesap gerekiyor",
       "body": "Satıcılara mesaj göndermek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
@@ -124,7 +124,11 @@
   "profile": {
     "account": "Hesap",
     "signOutError": "Çıkış sırasında bir sorun oluştu. Bu uygulamada çıkış yaptın.",
-    "roles": { "END_USER": "Müşteri", "VENDOR_USER": "Satıcı", "ADMIN": "Yönetici" },
+    "roles": {
+      "END_USER": "Müşteri",
+      "VENDOR_USER": "Satıcı",
+      "ADMIN": "Yönetici"
+    },
     "myContent": "İçeriğim",
     "vendorSection": "Satıcı — yalnızca satıcı hesaplarında görünür",
     "support": "Destek",
@@ -526,7 +530,11 @@
     "snapshotVersionShort": "v{{version}}",
     "snapshotTotal_one": "{{total}} · {{count}} ürün",
     "snapshotTotal_other": "{{total}} · {{count}} ürün",
-    "sentToVendor": "{{name}} satıcısına gönderildi"
+    "sentToVendor": "{{name}} satıcısına gönderildi",
+    "permanentFailure": "Bu mesaj reddedildi ve yeniden gönderilemez.",
+    "failureRestricted": "Bu konuşma artık mesaj kabul etmiyor.",
+    "discard": "Sil",
+    "retryAvailable": "Mesaj gönderilmedi. Şimdi tekrar deneyebilirsiniz."
   },
   "forgot": {
     "title": "Şifreni mi unuttun",
@@ -583,7 +591,12 @@
     "verificationThrottled": "Çok fazla doğrulama e-postası istendi. Tekrar denemeden önce bir dakika bekle.",
     "vendorSection": "Satıcı",
     "vendorStatus": "Satıcı başvurusu: {{status}}",
-    "vendorStatuses": { "PENDING": "beklemede", "APPROVED": "onaylandı", "REJECTED": "reddedildi", "SUSPENDED": "askıya alındı" },
+    "vendorStatuses": {
+      "PENDING": "beklemede",
+      "APPROVED": "onaylandı",
+      "REJECTED": "reddedildi",
+      "SUSPENDED": "askıya alındı"
+    },
     "accountInfo": "Hesap bilgileri",
     "emailReadOnly": "E-posta adresini buradan değiştiremezsin.",
     "saved": "Hesap güncellendi.",
@@ -786,5 +799,77 @@
   "vendorMessaging": {
     "unavailable": "Bu mağaza şu anda mesaj kabul etmiyor",
     "readOnly": "Hesabınız salt okunur; konuşmaları okuyabilirsiniz ancak yanıt veremezsiniz"
+  },
+  "vendorInbox": {
+    "subtitle": "Müşteri sorularını ürün bağlamıyla birlikte yanıtlayın.",
+    "search": "Konuşma, müşteri veya ürün ara",
+    "filter": {
+      "all": "Tümü",
+      "unread": "Okunmamış",
+      "awaiting": "Yanıt bekleyen",
+      "closed": "Kapalı",
+      "routed": "Mağazaya yönlendirildi",
+      "priority": "Öncelikli (24 sa+)"
+    },
+    "readAll": "Tümünü okundu yap",
+    "newCount": "{{count}} yeni",
+    "new": "Yeni",
+    "priority": "Öncelikli",
+    "waiting": "Yanıt bekliyor",
+    "noMatch": "Bu filtreyle eşleşen konuşma yok.",
+    "designRequest": "Tasarım eki #{{number}}",
+    "designSubject": "“{{name}}” tasarımı",
+    "storeSubject": "Mağaza sorusu",
+    "close": "Kapat",
+    "reopen": "Yeniden aç",
+    "closedNote": "Bu konuşma kapalı; yanıt yazmak için yeniden açın.",
+    "composer": "Yanıtınızı yazın…",
+    "openDetail": "#{{number}} ayrıntılarını aç",
+    "quick": {
+      "label": "Hazır yanıtlar",
+      "stock": "Stok bilgisi",
+      "stockText": "Merhaba, stok durumunu kontrol edip size kısa süre içinde net bilgi vereceğim.",
+      "design": "Tasarımı inceleme",
+      "designText": "Merhaba, paylaştığınız tasarımı inceledim; ürünlerin ölçü ve yerleşim uyumu için size dönüş yapacağım.",
+      "returns": "İade süreci",
+      "returnsText": "Merhaba, iade ve değişim koşulları için mağazamızla iletişime geçebilirsiniz; size yardımcı olacağız."
+    },
+    "context": "Konuşma bilgileri",
+    "loadMore": "Daha fazla göster ({{shown}} / {{total}})",
+    "empty": "Henüz soru gelmedi.",
+    "refine": "Eski konuşmaları görmek için aramanızı daraltın",
+    "readAllConfirm": "Tüm konuşmalar okundu olarak işaretlensin mi?",
+    "actions": "Konuşma işlemleri",
+    "routed": "Mağazama yönlendirildi",
+    "routeHelp": "Müşteri mağazanızı ziyaret etmeye yönlendirildiğinde bu talebi işaretleyin.",
+    "editNote": "Özel notu düzenle",
+    "note": "Özel not",
+    "noNote": "Özel not yok",
+    "saveNote": "Notu kaydet",
+    "actionError": "Değişiklik kaydedilemedi. Lütfen tekrar deneyin.",
+    "design": "Tasarım",
+    "unknownStock": "Stok bilinmiyor",
+    "stock": "Stok: {{count}}",
+    "unknownLead": "Teslim süresi bilinmiyor",
+    "lead": "Teslim süresi: {{count}} gün",
+    "available": "Mevcut",
+    "unavailable": "Mevcut değil",
+    "designSummary": "{{count}} ürün · {{total}}",
+    "source": {
+      "DESIGN": "Tasarım",
+      "PRODUCT": "Ürün",
+      "STORE": "Mağaza"
+    },
+    "status": {
+      "OPEN": "Açık",
+      "CLOSED": "Kapalı"
+    },
+    "badge": {
+      "CLOSED": "Kapalı",
+      "ROUTED": "Yönlendirildi",
+      "NEW": "Yeni",
+      "AWAITING": "Yanıt bekliyor",
+      "ANSWERED": "Yanıtlandı"
+    }
   }
 }

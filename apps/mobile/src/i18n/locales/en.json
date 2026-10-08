@@ -98,7 +98,7 @@
       "body": "Sign in to create and save rooms. You can still browse products."
     },
     "messages": {
-    "vendorPendingEmpty": "Customers can write to you once your store is approved",
+      "vendorPendingEmpty": "Customers can write to you once your store is approved",
       "title": "Messages need an account",
       "body": "Sign in to message vendors. You can still browse products."
     },
@@ -124,7 +124,11 @@
   "profile": {
     "account": "Account",
     "signOutError": "Sign-out had a problem. You are signed out in this app.",
-    "roles": { "END_USER": "Customer", "VENDOR_USER": "Vendor", "ADMIN": "Administrator" },
+    "roles": {
+      "END_USER": "Customer",
+      "VENDOR_USER": "Vendor",
+      "ADMIN": "Administrator"
+    },
     "myContent": "My content",
     "vendorSection": "Vendor — shown only on a vendor account",
     "support": "Support",
@@ -529,7 +533,11 @@
     "snapshotVersionShort": "v{{version}}",
     "snapshotTotal_one": "{{total}} · {{count}} product",
     "snapshotTotal_other": "{{total}} · {{count}} products",
-    "sentToVendor": "Sent to {{name}}"
+    "sentToVendor": "Sent to {{name}}",
+    "permanentFailure": "This message was rejected and cannot be resent.",
+    "failureRestricted": "This conversation no longer accepts messages.",
+    "discard": "Discard",
+    "retryAvailable": "Message not sent. You can retry it now."
   },
   "forgot": {
     "title": "Forgot your password",
@@ -586,7 +594,12 @@
     "verificationThrottled": "Too many verification e-mails. Please wait a minute before trying again.",
     "vendorSection": "Vendor",
     "vendorStatus": "Vendor application: {{status}}",
-    "vendorStatuses": { "PENDING": "pending", "APPROVED": "approved", "REJECTED": "rejected", "SUSPENDED": "suspended" },
+    "vendorStatuses": {
+      "PENDING": "pending",
+      "APPROVED": "approved",
+      "REJECTED": "rejected",
+      "SUSPENDED": "suspended"
+    },
     "accountInfo": "Account information",
     "emailReadOnly": "Your e-mail address cannot be changed here.",
     "saved": "Account updated.",
@@ -789,5 +802,77 @@
   "vendorMessaging": {
     "unavailable": "This store is not taking messages right now",
     "readOnly": "Your account is read-only; you can read conversations but not reply"
+  },
+  "vendorInbox": {
+    "subtitle": "Answer customer questions with the product context beside you.",
+    "search": "Search conversation, customer or product",
+    "filter": {
+      "all": "All",
+      "unread": "Unread",
+      "awaiting": "Awaiting reply",
+      "closed": "Closed",
+      "routed": "Routed to store",
+      "priority": "Priority (24 h+)"
+    },
+    "readAll": "Mark all as read",
+    "newCount": "{{count}} new",
+    "new": "New",
+    "priority": "Priority",
+    "waiting": "Awaiting reply",
+    "noMatch": "No conversation matches this filter.",
+    "designRequest": "Design attached #{{number}}",
+    "designSubject": "“{{name}}” design",
+    "storeSubject": "Store question",
+    "close": "Close",
+    "reopen": "Reopen",
+    "closedNote": "This conversation is closed; reopen it to reply.",
+    "composer": "Write your reply…",
+    "openDetail": "Open #{{number}} details",
+    "quick": {
+      "label": "Quick replies",
+      "stock": "Stock info",
+      "stockText": "Hello, I am checking the stock and will get back to you shortly with clear information.",
+      "design": "Design review",
+      "designText": "Hello, I reviewed the design you shared; I will get back to you about fit and placement of the pieces.",
+      "returns": "Returns",
+      "returnsText": "Hello, you can contact our store about returns and exchanges; we will be happy to help."
+    },
+    "context": "Conversation context",
+    "loadMore": "Show more ({{shown}} / {{total}})",
+    "empty": "No inquiries yet.",
+    "refine": "Refine your search to see older conversations",
+    "readAllConfirm": "Mark all conversations as read?",
+    "actions": "Conversation actions",
+    "routed": "Routed to my store",
+    "routeHelp": "Mark this request when the customer has been directed to visit your store.",
+    "editNote": "Edit private note",
+    "note": "Private note",
+    "noNote": "No private note",
+    "saveNote": "Save note",
+    "actionError": "Could not save the change. Please try again.",
+    "design": "Design",
+    "unknownStock": "Stock unknown",
+    "stock": "Stock: {{count}}",
+    "unknownLead": "Lead time unknown",
+    "lead": "Lead time: {{count}} days",
+    "available": "Available",
+    "unavailable": "Unavailable",
+    "designSummary": "{{count}} products · {{total}}",
+    "source": {
+      "DESIGN": "Design",
+      "PRODUCT": "Product",
+      "STORE": "Store"
+    },
+    "status": {
+      "OPEN": "Open",
+      "CLOSED": "Closed"
+    },
+    "badge": {
+      "CLOSED": "Closed",
+      "ROUTED": "Routed",
+      "NEW": "New",
+      "AWAITING": "Awaiting reply",
+      "ANSWERED": "Answered"
+    }
   }
 }
