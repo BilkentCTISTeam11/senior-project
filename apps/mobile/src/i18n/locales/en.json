@@ -715,5 +715,41 @@
     "mode": "3D",
     "open": "View in 3D",
     "frameTitle": "3D product preview"
+  },
+  "panel": {
+    "webTools": "Web tools",
+    "openFull": "Open the full web panel",
+    "vendorTitle": "Vendor panel",
+    "adminTitle": "Admin panel",
+    "loadError": "The panel could not load. Check your connection and try again.",
+    "invalidPath": "This panel path is not allowed.",
+    "tools": {
+      "products": "Products",
+      "newProduct": "New product",
+      "csvImport": "CSV import",
+      "campaigns": "Campaigns",
+      "store": "Store profile",
+      "locations": "Store locations",
+      "team": "Team",
+      "settings": "Settings",
+      "models": "3D models",
+      "support3d": "3D support",
+      "reviewAnalytics": "Review analytics",
+      "analytics": "Analytics",
+      "performance": "Performance",
+      "decision": "Account decision",
+      "appeal": "Appeal",
+      "plan": "Plan and quota",
+      "modelReview": "3D model review",
+      "placement": "Anchors and fixtures",
+      "proxyMeshes": "Proxy meshes",
+      "categories": "Categories",
+      "showcase": "Home showcase",
+      "adminTeam": "Admin team and roles",
+      "policies": "Policies",
+      "plans": "Plans and limits",
+      "costs": "Costs",
+      "auditLog": "Audit log"
+    }
   }
 }

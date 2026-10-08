@@ -76,10 +76,11 @@ describe('helpers', () => {
     expect(editorUrl('http://h:5173', 'abc', { perf: false, appWeb: true })).toBe('http://h:5173/editor/abc?perf=0&host=app-web');
     expect(isValidDesignId('0192f0a1-7c3e-7000-8000-000000000000')).toBe(true);
     expect(isValidDesignId('../x')).toBe(false);
-    expect(injectedBootstrap({ accessToken: 't"k', locale: 'en' }))
-      .toBe('window.__KEYIF_HOST__ = {"accessToken":"t\\"k","locale":"en"}; true;');
-    expect(hostMessageScript({ type: 'host/back' }))
-      .toBe('window.__keyifHostReceive && window.__keyifHostReceive({"type":"host/back"}); true;');
+    const bootstrap = injectedBootstrap({ accessToken: 't"k', locale: 'en' }, 'https://web.example');
+    expect(bootstrap).toContain('if (location.origin === "https://web.example")');
+    expect(bootstrap).toContain(JSON.stringify({ accessToken: 't"k', locale: 'en' }));
+    expect(hostMessageScript({ type: 'host/back' }, 'https://web.example'))
+      .toBe('if (location.origin === "https://web.example") { window.__keyifHostReceive && window.__keyifHostReceive({"type":"host/back"}); } true;');
   });
 
   it('keeps the native bridge on the editor origin', () => {

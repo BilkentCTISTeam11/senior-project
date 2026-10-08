@@ -14,7 +14,7 @@ import { useInquiries, useMarkRead, useReply, useThread, useUnreadCount } from '
 
 jest.mock('expo-router', () => ({ useIsFocused: jest.fn(() => true) }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn() } }));
-const thread: ThreadSummary = { id: 'thread', designName: null, status: 'OPEN', product: { id: 'product', name: 'Chair', slug: 'chair', thumbnailUrl: null },
+const thread: ThreadSummary = { id: 'thread', designName: null, status: 'OPEN', restricted: false, product: { id: 'product', name: 'Chair', slug: 'chair', thumbnailUrl: null },
   vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 0,
   lastMessage: { body: 'Hello', mine: true, sentAt: '2026-10-01T10:00:00Z' }, lastMessageAt: '2026-10-01T10:00:00Z', createdAt: '2026-10-01T10:00:00Z' };
 const detail: ThreadDetail = { thread, messages: [] };

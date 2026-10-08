@@ -1,5 +1,4 @@
 import { fireEvent, render } from '@testing-library/react-native';
-import { Linking } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RoleMore } from '../account/RoleMore';
 import { RoleOverview } from '../account/RoleOverview';
@@ -7,11 +6,13 @@ import { moreRows } from '../account/model';
 import { loginDestination, settingsDestination, shellHome } from '../auth/roles';
 import { useSession, type Principal } from '../auth/session';
 import i18n from '../i18n';
-import { WEB_URL } from '../config';
+import { router } from 'expo-router';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 const mockMe = { name: 'Store Owner', email: 'store@example.com', vendor: { companyName: 'Test Store', status: 'APPROVED' } };
 jest.mock('../api/client', () => ({ useMe: () => ({ data: mockMe }) }));
+let mockAdminAreas = ['audit'];
+jest.mock('../panel/panel.api', () => ({ usePanelAdminMe: () => ({ data: { areas: mockAdminAreas } }) }));
 const wrap = (screen: React.ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{screen}</SafeAreaProvider>;
 
 it.each([
@@ -46,13 +47,11 @@ it.each(['VENDOR_USER', 'ADMIN'] as const)('shows exactly the More account rows 
   expect(screen.queryByText('Notifications')).toBeNull();
 });
 
-it.each([['en', true, 'Full vendor panel on the web'], ['tr', false, 'Tam yönetici panelini web’de aç']] as const)('opens the %s web panel in the system browser', async (language, vendor, label) => {
+it.each([['en', true, 'Open the full web panel'], ['tr', false, 'Tam web panelini aç']] as const)('opens the %s authenticated web panel', async (language, vendor, label) => {
   await i18n.changeLanguage(language);
-  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
   const screen = await render(wrap(<RoleOverview vendor={vendor} />));
   await fireEvent.press(screen.getByText(label));
-  expect(open).toHaveBeenCalledWith(`${WEB_URL}/${vendor ? 'vendor' : 'admin'}`);
-  open.mockRestore();
+  expect(router.push).toHaveBeenCalledWith({ pathname: vendor ? '/vendor-panel' : '/admin-panel', params: { path: vendor ? '/vendor' : '/admin' } });
 });
 
 it('keeps only reachable vendor thread return paths and never returns an admin to a thread', () => {
@@ -67,4 +66,19 @@ it('uses a distinct More route for each role', () => {
   expect(settingsDestination('VENDOR_USER')).toBe('/(vendor)/vendor-more');
   expect(settingsDestination('ADMIN')).toBe('/(admin)/admin-more');
   expect(settingsDestination('END_USER')).toBe('/settings');
+});
+
+it.each([
+  [['audit'], ['Analytics', 'Audit log'], ['Policies', '3D model review', 'Categories', 'Admin team and roles']],
+  [['catalog'], ['3D model review', 'Anchors and fixtures', 'Proxy meshes', 'Costs'], ['Policies', 'Analytics', 'Categories']],
+  [['content'], ['Categories', 'Home showcase'], ['Costs', 'Policies', 'Audit log']],
+  [[], [], ['Analytics', 'Policies', 'Categories', '3D model review']],
+])('renders only admin tools in areas %p', async (areas, visible, hidden) => {
+  mockAdminAreas = areas;
+  await i18n.changeLanguage('en');
+  const screen = await render(wrap(<RoleOverview />));
+  for (const name of visible) expect(screen.getByRole('button', { name })).toBeTruthy();
+  for (const name of hidden) expect(screen.queryByRole('button', { name })).toBeNull();
+  await screen.unmount();
+  mockAdminAreas = ['audit'];
 });

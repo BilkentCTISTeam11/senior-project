@@ -15,7 +15,7 @@ test('approved vendor lands on Overview, uses Inbox and More, and cannot mount c
   page.on('request', (request) => { if (customerEndpoints.test(request.url())) forbidden.push(request.url()); });
   await login(page, 'mera-form@vendor.keyif.local', 'vendor12345');
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Full vendor panel on the web', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open the full web panel', exact: true })).toBeVisible();
   await expect(page.getByText('Vendor application: approved', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: /^Inbox/ }).click();
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
@@ -39,7 +39,7 @@ test('admin lands on its shell and cannot mount storefront or customer screens',
   await login(page, 'admin@keyif.local', 'admin12345', '/favorites');
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByText('Admin tools are coming to the app', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Full admin panel on the web', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open the full web panel', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: /^Inbox/ })).toHaveCount(0);
   await page.getByRole('tab', { name: 'More', exact: true }).click();
   await expect(page).toHaveURL(`${origin}/admin-more`);

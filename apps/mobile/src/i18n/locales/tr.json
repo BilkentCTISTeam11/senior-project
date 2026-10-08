@@ -712,5 +712,41 @@
     "mode": "3D",
     "open": "3D görüntüle",
     "frameTitle": "3D ürün önizlemesi"
+  },
+  "panel": {
+    "webTools": "Web araçları",
+    "openFull": "Tam web panelini aç",
+    "vendorTitle": "Satıcı paneli",
+    "adminTitle": "Yönetici paneli",
+    "loadError": "Panel yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "invalidPath": "Bu panel yoluna izin verilmiyor.",
+    "tools": {
+      "products": "Ürünler",
+      "newProduct": "Yeni ürün",
+      "csvImport": "CSV içe aktarma",
+      "campaigns": "Kampanyalar",
+      "store": "Mağaza profili",
+      "locations": "Mağaza konumları",
+      "team": "Ekip",
+      "settings": "Ayarlar",
+      "models": "3B modeller",
+      "support3d": "3B destek",
+      "reviewAnalytics": "Değerlendirme analizi",
+      "analytics": "Analizler",
+      "performance": "Performans",
+      "decision": "Hesap kararı",
+      "appeal": "İtiraz",
+      "plan": "Plan ve kota",
+      "modelReview": "3B model inceleme",
+      "placement": "Çapalar ve sabit öğeler",
+      "proxyMeshes": "Vekil modeller",
+      "categories": "Kategoriler",
+      "showcase": "Ana sayfa vitrini",
+      "adminTeam": "Yönetici ekibi ve roller",
+      "policies": "Politikalar",
+      "plans": "Planlar ve limitler",
+      "costs": "Maliyetler",
+      "auditLog": "İşlem kaydı"
+    }
   }
 }
