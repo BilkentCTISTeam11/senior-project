@@ -13,10 +13,17 @@ const customerRoutes = ['/rooms', '/favorites', '/plans', '/rooms/onboarding', '
 test('approved vendor lands on Overview, uses Inbox and More, and cannot mount customer screens', async ({ page }) => {
   const forbidden: string[] = [];
   page.on('request', (request) => { if (customerEndpoints.test(request.url())) forbidden.push(request.url()); });
+  const vendorResponse = page.waitForResponse((res) => res.url().endsWith('/api/v1/vendor/me') && res.status() === 200);
+  const unreadResponse = page.waitForResponse((res) => res.url().endsWith('/api/v1/inquiries/unread-count') && res.status() === 200);
   await login(page, 'mera-form@vendor.keyif.local', 'vendor12345');
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open the full web panel', exact: true })).toBeVisible();
-  await expect(page.getByText('Vendor application: approved', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('vendor-status-banner')).toHaveText('Your account is approved — you can publish your products.');
+  const v = await (await vendorResponse).json();
+  const unread = await (await unreadResponse).json();
+  await expect(page.getByTestId('vendor-active-listings')).toHaveText(`${v.entitlements.activeListings.used} / ${v.entitlements.activeListings.limit ?? '∞'}`);
+  await expect(page.getByTestId('vendor-new-inquiries')).toHaveText(`New inquiries: ${unread.unread}`);
+  await expect(page.getByTestId('vendor-plan')).not.toHaveText('');
   await page.getByRole('tab', { name: /^Inbox/ }).click();
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'More', exact: true }).click();

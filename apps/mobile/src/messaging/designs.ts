@@ -1,4 +1,4 @@
-import { ApiError, type Me, type OpenThreadInput, type ThreadDetail } from '@keyif/api-client';
+import { ApiError, type VendorMe, type OpenThreadInput, type ThreadDetail } from '@keyif/api-client';
 
 export type DesignVendor = { vendorId: string; companyName: string; itemCount: number; subtotal: number };
 export type DesignLine = { productId: string; name: string; variantName: string | null; unitPrice: number; vendorId?: string };
@@ -17,7 +17,7 @@ export function parseSnapshot(value: unknown): Snapshot | null {
     capturedAt: typeof s.capturedAt === 'string' ? s.capturedAt : undefined,
   };
 }
-export const inboxAccess = (me: Pick<Me, 'role' | 'vendor'> | undefined) => !me ? 'loading' : me.role !== 'VENDOR_USER' ? 'user' : me.vendor?.status === 'APPROVED' ? 'vendor' : 'waiting';
+export const inboxAccess = (role: string | undefined, vendor: Pick<VendorMe, 'status'> | undefined) => !role ? 'loading' : role !== 'VENDOR_USER' ? 'user' : !vendor ? 'loading' : 'vendor';
 export const toggleVendor = (selected: string[], id: string) => selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id];
 export type SendResult = { vendorId: string; threadId?: string; failed?: boolean; permanent?: boolean };
 // Retain successful sends across retries; never resend to a vendor that already received this inquiry.

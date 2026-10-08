@@ -9,6 +9,8 @@ import i18n from '../i18n';
 import { router } from 'expo-router';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: { companyName: 'Test Store', slug: 'test-store', status: 'APPROVED', memberRole: 'OWNER', entitlements: { activeListings: { used: 1, limit: 10 }, plan: { name: 'Free' } }, _count: { inquiries: 0 } } }) }));
+jest.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));
 const mockMe = { name: 'Store Owner', email: 'store@example.com', vendor: { companyName: 'Test Store', status: 'APPROVED' } };
 jest.mock('../api/client', () => ({ useMe: () => ({ data: mockMe }) }));
 let mockAdminAreas = ['audit'];

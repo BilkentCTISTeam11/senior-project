@@ -353,66 +353,106 @@ describe('inquiry messaging', () => {
     expect(empty.body.messages[0].attachedDesign.summary).toMatchObject({ total: 0, currency: 'EUR', vendors: [], lines: [], otherVendorCount: 1 });
   });
 
-  it('revokes conversation access immediately after admin suspend, even with the approved token', async () => {
+  it('suspension keeps conversations readable, blocks both senders without mail, then reinstatement resumes them', async () => {
     const admin = await adminToken(t);
-    const rejectedVendor = await registerVendor(t, `Revoked suspend store ${stamp}`);
-    const rejectedVendorId = (await t.prisma.vendorProfile.findFirstOrThrow({ where: { user: { email: rejectedVendor.email } } })).id;
-    await t.http().post(`/api/v1/admin/vendors/${rejectedVendorId}/approve`).set(bearer(admin)).send({}).expect(201);
-    const approvedToken = await loginAs(t, rejectedVendor.email, rejectedVendor.password);
-    const opened = await t
-      .http()
-      .post('/api/v1/inquiries')
-      .set(bearer(user.accessToken))
-      .send({ vendorId: rejectedVendorId, body: 'Unread before rejection' })
-      .expect(201);
+    const v = await registerVendor(t, `Suspended store ${stamp}`);
+    const me = await t.http().get('/api/v1/vendor/me').set(bearer(v.accessToken)).expect(200);
+    const idVendor = me.body.id as string;
+    await t.http().post(`/api/v1/admin/vendors/${idVendor}/approve`).set(bearer(admin)).send({}).expect(201);
+    const token = await loginAs(t, v.email, v.password);
+    const opened = await t.http().post('/api/v1/inquiries').set(bearer(user.accessToken)).send({ vendorId: idVendor, body: 'Before suspension' }).expect(201);
     const id = opened.body.thread.id as string;
-    const before = await t
-      .http()
-      .get('/api/v1/inquiries/unread-count')
-      .set(bearer(approvedToken))
-      .expect(200);
-    expect(before.body.unread).toBeGreaterThan(0);
-    const original = await t.prisma.message.findUniqueOrThrow({
-      where: { id: opened.body.messages[0].id },
-    });
-    await t
-      .http()
-      .post(`/api/v1/admin/vendors/${rejectedVendorId}/suspend`)
-      .set(bearer(admin))
-      .send({ reason: 'Review revoked' })
-      .expect(201);
-    for (const res of [
-      await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(approvedToken)).expect(404),
-      await t
-        .http()
-        .post(`/api/v1/inquiries/${id}/messages`)
-        .set(bearer(approvedToken))
-        .send({ body: 'Rejected reply' })
-        .expect(404),
-      await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(approvedToken)).expect(404),
-    ])
-      expect(res.body.code).toBe('NOT_FOUND');
-    const unread = await t
-      .http()
-      .get('/api/v1/inquiries/unread-count')
-      .set(bearer(approvedToken))
-      .expect(200);
-    expect(unread.body.unread).toBe(0);
-    const inbox = await t.http().get('/api/v1/vendor/inquiries').set(bearer(approvedToken)).expect(200);
-    expect(inbox.body).toEqual([]);
-    expect((await t.prisma.vendorProfile.findUniqueOrThrow({ where: { id: vendorId } })).status).toBe('APPROVED');
-    const stored = await t.prisma.message.findUniqueOrThrow({ where: { id: original.id } });
-    expect(stored.readAt).toBeNull();
+    expect(opened.body.thread.vendorAvailable).toBe(true);
+    await t.http().post(`/api/v1/admin/vendors/${idVendor}/suspend`).set(bearer(admin)).send({ reason: 'Review revoked' }).expect(201);
+    const suspendedCustomerDetail = await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(user.accessToken)).expect(200);
+    expect(suspendedCustomerDetail.body.thread.vendorAvailable).toBe(false);
+    const suspendedCustomerList = await t.http().get('/api/v1/inquiries').set(bearer(user.accessToken)).expect(200);
+    expect(suspendedCustomerList.body).toContainEqual(expect.objectContaining({ id, vendorAvailable: false }));
+    const stranger = await registerUser(t);
+    const beforeMail = t.mail.sent.length;
+    const detail = await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(token)).expect(200);
+    expect(detail.body.thread).toMatchObject({ vendorAvailable: false, unreadCount: 1 });
+    const inbox = await t.http().get('/api/v1/vendor/inquiries').set(bearer(token)).expect(200);
+    expect(inbox.body).toEqual([expect.objectContaining({ id, vendorAvailable: false, unreadCount: 1 })]);
+    expect((await t.http().get('/api/v1/inquiries/unread-count').set(bearer(token)).expect(200)).body.unread).toBe(1);
+    for (const flags of [{ status: 'OPEN' as const, restrictedAt: null }, { status: 'CLOSED' as const, restrictedAt: new Date() }, { status: 'OPEN' as const, restrictedAt: new Date() }]) {
+      await t.prisma.inquiryThread.update({ where: { id }, data: flags });
+      for (const [accessToken, code] of [[token, 'VENDOR_READ_ONLY'], [user.accessToken, 'VENDOR_UNAVAILABLE']]) {
+        const blocked = await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(accessToken!)).send({ body: 'Blocked' }).expect(403);
+        expect(blocked.body.code).toBe(code);
+        if (code === 'VENDOR_UNAVAILABLE') expect(blocked.body.message).toBe('This store is not taking messages right now');
+      }
+      // Access is checked before status, even when closed/restricted.
+      await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(otherVendorToken)).send({ body: 'Wrong store' }).expect(404);
+      const strangerReply = await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(stranger.accessToken)).send({ body: 'Wrong customer' }).expect(404);
+      expect(strangerReply.body.code).toBe('NOT_FOUND');
+    }
+    expect(t.mail.sent).toHaveLength(beforeMail);
     expect(await t.prisma.message.count({ where: { threadId: id } })).toBe(1);
-    await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(user.accessToken)).expect(200);
-    // Admins have no direct access to conversations: they read them only through a report (A28).
+    await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(token)).expect(204);
+    expect((await t.prisma.message.findUniqueOrThrow({ where: { id: opened.body.messages[0].id } })).readAt).not.toBeNull();
+    expect((await t.http().get('/api/v1/inquiries/unread-count').set(bearer(token)).expect(200)).body.unread).toBe(0);
+    const report = await t.http().post(`/api/v1/inquiries/${id}/report`).set(bearer(token)).send({ reason: 'OTHER', note: 'Test report' }).expect(201);
+    expect(report.body).toEqual({ id: expect.any(String), number: expect.any(Number), status: 'OPEN', createdAt: expect.any(String) });
+    expect(Number.isFinite(Date.parse(report.body.createdAt))).toBe(true);
     await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(admin)).expect(404);
-    await t
-      .http()
-      .post(`/api/v1/inquiries/${id}/messages`)
-      .set(bearer(admin))
-      .send({ body: 'Admin has no access' })
-      .expect(404);
-    await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(admin)).expect(404);
+    await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(admin)).send({ body: 'No access' }).expect(404);
+    await t.http().post(`/api/v1/admin/vendors/${idVendor}/reinstate`).set(bearer(admin)).send({ reason: 'Review complete' }).expect(201);
+    // After status passes, closed precedes restricted.
+    await t.prisma.inquiryThread.update({ where: { id }, data: { status: 'CLOSED' } });
+    expect((await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(token)).send({ body: 'Still closed' }).expect(403)).body.code).toBe('THREAD_CLOSED');
+    await t.prisma.inquiryThread.update({ where: { id }, data: { status: 'OPEN' } });
+    expect((await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(token)).send({ body: 'Still restricted' }).expect(403)).body.code).toBe('THREAD_RESTRICTED');
+    await t.prisma.inquiryThread.update({ where: { id }, data: { restrictedAt: null } });
+    await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(token)).send({ body: 'Vendor resumes' }).expect(201);
+    const mailBeforeCustomerReply = t.mail.sent.length;
+    await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(user.accessToken)).send({ body: 'Customer resumes' }).expect(201);
+    expect(t.mail.sent).toHaveLength(mailBeforeCustomerReply + 1);
+    expect(t.mail.sent.at(-1)).toMatchObject({ to: v.email, text: expect.stringContaining('Customer resumes') });
+    expect((await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(token)).expect(200)).body.thread.vendorAvailable).toBe(true);
+  });
+
+  it('vendor unread and read receipts include only customer messages, never a teammate reply', async () => {
+    const staff = await registerUser(t);
+    const member = await t.prisma.user.update({ where: { email: staff.email }, data: { role: 'VENDOR_USER' } });
+    await t.prisma.vendorMember.create({ data: { vendorId, userId: member.id, role: 'MEMBER' } });
+    const memberToken = await loginAs(t, staff.email, staff.password);
+    const opened = await t.http().post('/api/v1/inquiries').set(bearer(user.accessToken)).send({ vendorId, body: 'Customer message' }).expect(201);
+    const id = opened.body.thread.id as string;
+    const before = (await t.http().get('/api/v1/inquiries/unread-count').set(bearer(vendorToken)).expect(200)).body.unread;
+    const reply = await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(memberToken)).send({ body: 'Teammate message' }).expect(201);
+    expect((await t.http().get('/api/v1/inquiries/unread-count').set(bearer(vendorToken)).expect(200)).body.unread).toBe(before);
+    expect((await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(vendorToken)).expect(200)).body.thread.unreadCount).toBe(1);
+    await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(vendorToken)).expect(204);
+    expect((await t.prisma.message.findUniqueOrThrow({ where: { id: reply.body.id } })).readAt).toBeNull();
+    expect((await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(vendorToken)).expect(200)).body.thread.unreadCount).toBe(0);
+    const memberUnreadBeforeOwner = (await t.http().get('/api/v1/inquiries/unread-count').set(bearer(memberToken)).expect(200)).body.unread;
+    const ownerReply = await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(vendorToken)).send({ body: 'Owner message' }).expect(201);
+    expect((await t.http().get('/api/v1/inquiries/unread-count').set(bearer(memberToken)).expect(200)).body.unread).toBe(memberUnreadBeforeOwner);
+    await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(memberToken)).expect(204);
+    expect((await t.prisma.message.findUniqueOrThrow({ where: { id: ownerReply.body.id } })).readAt).toBeNull();
+    await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(user.accessToken)).expect(204);
+    expect((await t.prisma.message.findUniqueOrThrow({ where: { id: reply.body.id } })).readAt).not.toBeNull();
+    // Isolate a fresh unread customer message and two unread team messages for suspended read-all.
+    await t.http().post('/api/v1/vendor/inquiries/read-all').set(bearer(vendorToken)).expect(200);
+    const ownerUnread = await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(vendorToken)).send({ body: 'Owner before suspension' }).expect(201);
+    const memberUnread = await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(memberToken)).send({ body: 'Member before suspension' }).expect(201);
+    const customerUnread = await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(user.accessToken)).send({ body: 'Customer before suspension' }).expect(201);
+    const admin = await adminToken(t);
+    await t.http().post(`/api/v1/admin/vendors/${vendorId}/suspend`).set(bearer(admin)).send({ reason: 'Read-all check' }).expect(201);
+    const marked = await t.http().post('/api/v1/vendor/inquiries/read-all').set(bearer(memberToken)).expect(200);
+    expect(marked.body).toEqual({ marked: 1 });
+    expect((await t.http().post('/api/v1/vendor/inquiries/read-all').set(bearer(vendorToken)).expect(200)).body).toEqual({ marked: 0 });
+    for (const message of [ownerUnread, memberUnread]) expect((await t.prisma.message.findUniqueOrThrow({ where: { id: message.body.id } })).readAt).toBeNull();
+    expect((await t.prisma.message.findUniqueOrThrow({ where: { id: customerUnread.body.id } })).readAt).not.toBeNull();
+    await t.http().post(`/api/v1/admin/vendors/${vendorId}/reinstate`).set(bearer(admin)).send({ reason: 'Read-all check complete' }).expect(201);
+    await t.prisma.vendorMember.delete({ where: { userId: member.id } });
+    await t.http().get(`/api/v1/inquiries/${id}`).set(bearer(memberToken)).expect(404);
+    await t.http().post(`/api/v1/inquiries/${id}/messages`).set(bearer(memberToken)).send({ body: 'Removed' }).expect(404);
+    await t.http().post(`/api/v1/inquiries/${id}/read`).set(bearer(memberToken)).expect(404);
+    expect((await t.http().get('/api/v1/inquiries/unread-count').set(bearer(memberToken)).expect(200)).body).toEqual({ unread: 0 });
+    const removedInbox = await t.http().get('/api/v1/vendor/inquiries').set(bearer(memberToken)).expect(403);
+    expect(removedInbox.body.code).toBe('VENDOR_MEMBERSHIP_ENDED');
+    await t.prisma.user.delete({ where: { id: member.id } });
   });
 });

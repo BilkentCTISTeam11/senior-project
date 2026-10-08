@@ -86,7 +86,7 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
   await expect(page).toHaveURL('http://localhost:8081/product/ince-ahsap-sandalye');
 });
 
-test('pending vendor sees the waiting state without requesting the forbidden store inbox', async ({ page, request }, testInfo) => {
+test('pending vendor can read its empty store inbox', async ({ page, request }, testInfo) => {
   const email = `pending-inbox-${Date.now()}@test.local`;
   const response = await request.post(`${api}/auth/register-vendor`, { data: { name: 'Pending Vendor', email, password: 'password123', companyName: 'Pending Inbox Store', taxId: `${Date.now()}`.slice(-10), privacyConsent: true, location: { name: 'Store', address: 'Test street 1', city: 'İstanbul' } } });
   expect(response.ok(), await response.text()).toBeTruthy();
@@ -94,11 +94,11 @@ test('pending vendor sees the waiting state without requesting the forbidden sto
   page.on('request', (req) => { if (req.url().endsWith('/vendor/inquiries')) inboxCalls.push(req.url()); });
   await signIn(page, email, 'password123', true);
   await page.getByRole('tab', { name: /^Inbox/ }).click();
-  await expect(page.getByTestId('vendor-inbox-waiting')).toContainText('Your inbox opens once your vendor account is approved');
-  await expect(page.getByText('Your vendor inbox is not open yet', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('vendor-inbox-waiting')).toHaveCount(0);
+  await expect(page.getByText('Customers can write to you once your store is approved', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('vendor-waiting.png') });
-  expect(inboxCalls).toEqual([]);
+  expect(inboxCalls.length).toBeGreaterThan(0);
 });
 
 test('invalid design deep links show not-found without a design request', async ({ page }) => {

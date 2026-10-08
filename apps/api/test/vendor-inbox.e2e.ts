@@ -154,6 +154,28 @@ describe('vendor inquiry workspace', () => {
     await t.http().get('/api/v1/vendor/inquiries/overview?limit=500').set(bearer(a)).expect(400);
   });
 
+  it('counts only recipient lines in a historical design context', async () => {
+    const customerToken = customers[0]!.token;
+    const room = await t.http().post('/api/v1/rooms/rect').set(bearer(customerToken)).send({ name: 'Snapshot room', ceilingHeight: 2.6, width: 4, depth: 4 }).expect(201);
+    const design = await t.http().post('/api/v1/designs').set(bearer(customerToken)).send({ roomId: room.body.id, name: 'Historical design' }).expect(201);
+    const opened = await ask(customerToken, { vendorId: vendorA, body: 'Snapshot', designId: design.body.id }).expect(201);
+    await t.prisma.message.update({ where: { id: opened.body.messages[0].id }, data: { attachedSummary: {
+      designName: 'Historical design', roomName: 'Snapshot room', currency: 'EUR', total: 5890, capturedAt: new Date().toISOString(),
+      lines: [{ productId, name: 'Own line', variantName: null, unitPrice: 4890, vendorId: vendorA }, { productId: 'foreign', name: 'Private foreign line', variantName: null, unitPrice: 1000, vendorId: vendorB }],
+    } } });
+    const ctx = await t.http().get(`/api/v1/vendor/inquiries/${opened.body.thread.id}/context`).set(bearer(a)).expect(200);
+    expect(ctx.body.design).toMatchObject({ itemCount: 1, name: 'Historical design', currency: 'TRY', total: 4890 });
+    expect(ctx.body.design.lines).toEqual([expect.objectContaining({ productId, name: 'Own line' })]);
+    expect(JSON.stringify(ctx.body)).not.toContain('Private foreign line');
+    expect(ctx.body).toEqual({ thread: expect.objectContaining({ id: opened.body.thread.id, number: expect.any(Number), status: 'OPEN', source: 'DESIGN', vendorNote: null, routedAt: null }), customer: expect.objectContaining({ id: expect.any(String), name: 'Ayşe Demir', inquiryCount: expect.any(Number) }), product: null, design: expect.any(Object) });
+    await t.prisma.message.update({ where: { id: opened.body.messages[0].id }, data: { attachedSummary: {
+      designName: 'Decimal history', roomName: 'Snapshot room', currency: 'EUR', total: 10.30, capturedAt: new Date().toISOString(),
+      lines: [{ productId, name: 'Own tenth', variantName: null, unitPrice: 0.10, currency: 'USD', vendorId: vendorA }, { productId, name: 'Own fifth', variantName: null, unitPrice: 0.20, currency: 'USD', vendorId: vendorA }, { productId: 'foreign', name: 'Foreign line', variantName: null, unitPrice: 10, vendorId: vendorB }],
+    } } });
+    const decimal = await t.http().get(`/api/v1/vendor/inquiries/${opened.body.thread.id}/context`).set(bearer(a)).expect(200);
+    expect(decimal.body.design).toMatchObject({ total: 0.30, currency: 'USD', itemCount: 2 });
+  });
+
   it('marks everything read in one call', async () => {
     const before = await t.http().get('/api/v1/vendor/inquiries/overview').set(bearer(a)).expect(200);
     expect(before.body.metrics.unread).toBeGreaterThan(0);
@@ -172,8 +194,10 @@ describe('vendor inquiry workspace', () => {
 
     await t.http().post(`/api/v1/admin/vendors/${vendorA}/suspend`).set(bearer(admin)).send({ reason: 'Politika' }).expect(201);
     await t.http().get('/api/v1/vendor/inquiries/overview').set(bearer(a)).expect(200); // read-only access remains
+    const ctx = await t.http().get(`/api/v1/vendor/inquiries/${threads[0]}/context`).set(bearer(a)).expect(200);
+    expect(ctx.body.thread.vendorNote).toBe('Telefonla aranacak');
     const locked = await t.http().post(`/api/v1/vendor/inquiries/${threads[0]}/close`).set(bearer(a)).expect(403);
     expect(locked.body.code).toBe('VENDOR_NOT_APPROVED');
-    await t.http().post('/api/v1/vendor/inquiries/read-all').set(bearer(a)).expect(403);
+    await t.http().post('/api/v1/vendor/inquiries/read-all').set(bearer(a)).expect(200);
   });
 });

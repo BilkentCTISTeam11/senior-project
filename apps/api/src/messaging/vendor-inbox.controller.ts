@@ -14,6 +14,7 @@ import {
 import {
   ApiBearerAuth,
   ApiOperation,
+  ApiOkResponse,
   ApiProperty,
   ApiPropertyOptional,
   ApiTags,
@@ -35,6 +36,8 @@ import {
   MAX_PAGE_SIZE,
   VendorInboxService,
 } from './vendor-inbox.service';
+
+import { InboxOverviewResponse, InboxContextResponse } from './vendor-inbox.response';
 
 const FILTERS: InboxFilter[] = ['all', 'unread', 'awaiting', 'closed', 'routed', 'priority'];
 
@@ -78,7 +81,7 @@ class NoteDto {
 
 /**
  * The vendor's inquiry workspace (V08 inbox, V09 conversation, V12 list, V13 detail, V24 design context).
- * Reading is open to every non-rejected account; changing a thread needs an approved account.
+ * Reading is open at every account status; changing a thread needs an approved account.
  */
 @ApiTags('vendor')
 @ApiBearerAuth()
@@ -93,6 +96,7 @@ export class VendorInboxController {
   ) {}
 
   @Get('overview')
+  @ApiOkResponse({ type: InboxOverviewResponse })
   @ApiOperation({
     summary:
       'Threads with status flags plus inbox metrics; metrics cover every thread, filter, search and limit shape the items',
@@ -101,7 +105,7 @@ export class VendorInboxController {
     return this.inbox.overview(vendorId, q.filter ?? 'all', q.q, q.limit);
   }
 
-  @VendorScoped({ access: 'approved' })
+  @VendorScoped({ access: 'any' })
   @Post('read-all')
   @HttpCode(200)
   @ApiOperation({ summary: 'Mark every unread customer message as read' })
@@ -110,6 +114,7 @@ export class VendorInboxController {
   }
 
   @Get(':id/context')
+  @ApiOkResponse({ type: InboxContextResponse })
   @ApiOperation({ summary: 'Customer, product and design context of a thread' })
   async context(
     @VendorId() vendorId: string,

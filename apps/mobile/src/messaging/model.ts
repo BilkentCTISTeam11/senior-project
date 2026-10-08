@@ -1,6 +1,6 @@
 import { ApiError, type MessageView, type ThreadSummary } from '@keyif/api-client';
 
-export type LocalMessage = MessageView & { delivery?: 'sending' | 'failed'; designId?: string; localDesign?: { id: string; name: string } };
+export type LocalMessage = MessageView & { delivery?: 'sending' | 'failed'; failureCode?: string; designId?: string; localDesign?: { id: string; name: string } };
 export const badgeLabel = (count: number) => count > 0 ? (count > 9 ? '9+' : String(count)) : undefined;
 export const pollingEnabled = (signedIn: boolean, focused: boolean, active: boolean) => signedIn && focused && active;
 export const excerpt = (thread: ThreadSummary, you: string) => thread.lastMessage

@@ -3,6 +3,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@ne
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
@@ -21,6 +22,7 @@ import { VendorScoped } from '../tenancy/tenant.guard';
 import { MessagingService } from './messaging.service';
 import {
   InquiryUnreadResponse,
+  InquiryReportResponse,
   MessageResponse,
   ThreadDetailResponse,
   ThreadSummaryResponse,
@@ -100,6 +102,7 @@ export class InquiriesController {
 
   @Post(':id/messages')
   @ApiCreatedResponse({ type: MessageResponse })
+  @ApiForbiddenResponse({ description: 'VENDOR_READ_ONLY: the acting vendor is not approved. VENDOR_UNAVAILABLE: this store is not taking customer messages right now. THREAD_CLOSED or THREAD_RESTRICTED: sending is disabled for this conversation.' })
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiOperation({ summary: 'Reply (both parties)' })
   reply(
@@ -111,6 +114,7 @@ export class InquiriesController {
   }
 
   @Post(':id/report')
+  @ApiCreatedResponse({ type: InquiryReportResponse })
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({ summary: '"Raporla": report the conversation or one message to the Renoda team (FR-MSG-06, both parties)' })
   report(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReportThreadDto) {

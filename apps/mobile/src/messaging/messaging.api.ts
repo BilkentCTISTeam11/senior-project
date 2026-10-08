@@ -17,21 +17,13 @@ const threadKey = (id?: string) => ['inquiry', id] as const;
 const outboxKey = (id?: string) => ['inquiry-outbox', id] as const;
 
 export function useInquiries(scope: 'user' | 'vendor' = 'user', allowed = true) {
-  const qc = useQueryClient();
   const signedIn = useSession((s) => s.status === 'authenticated');
   const visible = useMessagingVisible();
   const enabled = pollingEnabled(signedIn, visible, allowed);
   return useQuery({
     queryKey: ['inquiries', 'list', scope],
     queryFn: async () => {
-      try {
-        return await unwrap<ThreadSummary[]>(client.GET(scope === 'vendor' ? '/api/v1/vendor/inquiries' : '/api/v1/inquiries'));
-      } catch (error) {
-        if (scope === 'vendor' && error instanceof ApiError && error.statusCode === 403) {
-          await qc.invalidateQueries({ queryKey: ['me'] });
-        }
-        throw error;
-      }
+      return unwrap<ThreadSummary[]>(client.GET(scope === 'vendor' ? '/api/v1/vendor/inquiries' : '/api/v1/inquiries'));
     },
     enabled, staleTime: 0, refetchOnWindowFocus: 'always',
     retry: (count, error) => !isClientError(error) && count < 1,
@@ -87,6 +79,7 @@ let nextReply = 0;
 export function useReply(threadId?: string) {
   const qc = useQueryClient();
   return useMutation({
+    retry: false,
     networkMode: 'always', // offline: fail now so the bubble shows "failed, retry" instead of waiting paused
     mutationFn: ({ body, designId }: { body: string; localId?: string; designId?: string; design?: { id: string; name: string } }) => unwrap<MessageView>(client.POST('/api/v1/inquiries/{id}/messages', {
       params: { path: { id: threadId! } }, body: { body, ...(designId ? { designId } : {}) },
@@ -98,7 +91,7 @@ export function useReply(threadId?: string) {
       const message: LocalMessage = { id, body, senderId: principal?.id ?? '', senderName: '', mine: true,
         sentAt: new Date().toISOString(), readAt: null, attachedDesign: null, designId, localDesign: design, delivery: 'sending' };
       qc.setQueryData<LocalMessage[]>(outboxKey(threadId), (old = []) =>
-        localId ? old.map((item) => item.id === id ? { ...item, delivery: 'sending' } : item) : [...old, message]);
+        localId ? old.map((item) => item.id === id ? { ...item, delivery: 'sending', failureCode: undefined } : item) : [...old, message]);
       return { id };
     },
     onSuccess: (message, _variables, context) => {
@@ -111,7 +104,10 @@ export function useReply(threadId?: string) {
     },
     onError: (error, _variables, context) => {
       qc.setQueryData<LocalMessage[]>(outboxKey(threadId), (old = []) => old.map((item) =>
-        item.id === context?.id ? { ...item, delivery: 'failed' } : item));
+        item.id === context?.id ? { ...item, delivery: 'failed', failureCode: error instanceof ApiError ? error.code : undefined } : item));
+      if (error instanceof ApiError && error.code === 'VENDOR_UNAVAILABLE') {
+        qc.setQueryData<ThreadDetail>(threadKey(threadId), (old) => old && ({ ...old, thread: { ...old.thread, vendorAvailable: false } }));
+      }
       if (error instanceof ApiError && error.code === 'THREAD_CLOSED') {
         qc.setQueryData<ThreadDetail>(threadKey(threadId), (old) => old && ({ ...old, thread: { ...old.thread, status: 'CLOSED' } }));
       }
@@ -126,7 +122,7 @@ export function useMarkRead() {
     onSuccess: (_result, id) => {
       const readAt = new Date().toISOString();
       qc.setQueryData<ThreadDetail>(threadKey(id), (old) => old && ({ ...old, thread: { ...old.thread, unreadCount: 0 },
-        messages: old.messages.map((message) => !message.mine && !message.readAt ? { ...message, readAt } : message),
+        messages: old.messages.map((message) => (useSession.getState().principal?.role === 'VENDOR_USER' ? message.senderId === old.thread.user.id : !message.mine) && !message.readAt ? { ...message, readAt } : message),
       }));
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
     },

@@ -516,3 +516,12 @@ it('updates an already mounted me observer when switching between accounts with 
   expect(fetchMock.mock.calls.every(([input]) => input instanceof Request && input.headers.get('Authorization') === `Bearer ${jwt('b@example.com', 'customer-b')}`)).toBe(true);
   await screen.unmount();
 });
+
+it.each(['VENDOR_NOT_APPROVED', 'VENDOR_READ_ONLY', 'VENDOR_UNAVAILABLE'])('invalidates vendor/me through the shared transport after 403 %s', async (code) => {
+  await useSession.getState().adoptTokens({ accessToken: jwt('vendor@example.com', 'vendor', 'VENDOR_USER'), refreshToken: 'vendor-refresh', expiresIn: 900 });
+  const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+  fetchMock.mockResolvedValue(response(403, { code, message: 'Status changed' }));
+  await expect(unwrap(client.POST('/api/v1/inquiries/{id}/messages', { params: { path: { id: 'thread' } }, body: { body: 'Hello' } }))).rejects.toMatchObject({ code });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['vendor', 'me'] });
+  expect(useSession.getState().status).toBe('authenticated');
+});

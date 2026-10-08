@@ -98,6 +98,7 @@
       "body": "Oda oluşturup kaydetmek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
     "messages": {
+    "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
       "title": "Mesajlar için hesap gerekiyor",
       "body": "Satıcılara mesaj göndermek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
@@ -437,6 +438,7 @@
     }
   },
   "messages": {
+    "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
     "justNow": "Az önce",
     "minutesAgo_one": "{{count}} dakika önce",
     "minutesAgo_other": "{{count}} dakika önce",
@@ -505,7 +507,6 @@
     "hideProducts": "Ürünleri gizle",
     "removeDesign": "{{name}} ekini kaldır",
     "removeAttachment": "Eki kaldır",
-    "vendorWaiting": "Satıcı hesabınız onaylandığında gelen kutunuz açılır",
     "designSubject": "Tasarım: {{name}}",
     "sendingVendor": "{{name}} satıcısına gönderiliyor…",
     "vendorItems_one": "{{count}} ürün",
@@ -520,7 +521,6 @@
     "selectVendorHint": "Mesaj göndermek için en az bir satıcı seçin.",
     "attachBusyHint": "Tasarım eklemek için geçerli mesajın gönderilmesini bekleyin.",
     "readReceipt": "Okundu",
-    "vendorWaitingTitle": "Satıcı gelen kutunuz henüz açık değil",
     "attachShort": "Ekle",
     "snapshotHeading": "Tasarım · {{name}}",
     "snapshotVersionShort": "v{{version}}",
@@ -746,5 +746,45 @@
       "costs": "Maliyetler",
       "auditLog": "İşlem kaydı"
     }
+  },
+  "vendorOverview": {
+    "refreshError": "Yenilenemedi — tekrar dene",
+    "planNames": {
+      "vendor_free": "Satıcı Başlangıç",
+      "vendor_pro_monthly": "Satıcı Pro (Aylık)",
+      "vendor_pro_annual": "Satıcı Pro (Yıllık)"
+    },
+    "banner": {
+      "APPROVED": "Hesabınız onaylandı — ürünlerinizi yayınlayabilirsiniz.",
+      "PENDING": "Başvurunuz inceleniyor — hesabınız onaylandıktan sonra ürün ekleyebilirsiniz.",
+      "REJECTED": "Başvurunuz reddedildi — portal salt okunur.",
+      "SUSPENDED": "Hesabınız askıya alındı — ilanlar gizlendi, portal salt okunur.",
+      "appeal": "İtirazı incele"
+    },
+    "home": {
+      "subtitle": "Satıcı paneli",
+      "activeListings": "Aktif ilanlar",
+      "newInquiries": "Yeni talepler",
+      "plan": "Plan",
+      "noLocations": "Henüz mağaza konumu eklenmemiş.",
+      "locationActive": "Haritada aktif",
+      "locationMissing": "Konum eksik"
+    },
+    "nextSteps": {
+      "title": "Sonraki adımlar",
+      "PENDING": "Bilgilerinizi kontrol edin, eksik belgeleri destek ekibine iletin ve karar durumunu bu ekrandan takip edin.",
+      "REJECTED": "Karar gerekçesini inceleyin, bilgilerinizi düzeltin ve destek ekibiyle iletişime geçin.",
+      "SUSPENDED": "Karar gerekçesini inceleyin ve yeniden değerlendirme için destek ekibiyle iletişime geçin.",
+      "APPROVED": "",
+      "checkProfile": "Profili kontrol et",
+      "getSupport": "Destek al"
+    },
+    "documents": "Belgeler",
+    "reason": "Karar gerekçesi",
+    "decidedAt": "Karar tarihi"
+  },
+  "vendorMessaging": {
+    "unavailable": "Bu mağaza şu anda mesaj kabul etmiyor",
+    "readOnly": "Hesabınız salt okunur; konuşmaları okuyabilirsiniz ancak yanıt veremezsiniz"
   }
 }

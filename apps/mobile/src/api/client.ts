@@ -1,6 +1,8 @@
 import { createKeyifClient, unwrap, type Me } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Platform } from 'react-native';
+import { queryClient } from './queryClient';
+import { refetchVendorStatus } from '../vendor/status';
 import { API_URL } from '../config';
 import { getSessionVersion, signOutSuspended, useSession } from '../auth/session';
 import { fetchWithoutNativeCacheBuster } from './nativeFetch';
@@ -20,6 +22,7 @@ export const client: ReturnType<typeof createKeyifClient> = createKeyifClient({
     if (currentRequest && version === getSessionVersion() && response.status === 403) {
       // Leave the original body for openapi-fetch/unwrap. Auth requests use the transport directly.
       const body: unknown = await response.clone().json().catch(() => null);
+      if (session.principal?.role === 'VENDOR_USER') refetchVendorStatus(queryClient, response.status, body);
       if (body && typeof body === 'object' && 'code' in body && body.code === 'ACCOUNT_SUSPENDED') {
         await signOutSuspended(version);
       }
