@@ -148,7 +148,8 @@ jobs:
       - name: Wait for object storage to accept requests
         run: |
           for i in $(seq 1 30); do
-            curl -sf -o /dev/null http://localhost:9000 && exit 0
+            # Any HTTP response means the server is up; the root path answers 403 without credentials.
+            curl -s -o /dev/null http://localhost:9000 && exit 0
             sleep 1
           done
           echo "S3-compatible storage did not become reachable" >&2
