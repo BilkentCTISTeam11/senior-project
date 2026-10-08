@@ -11,6 +11,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { AssetStatus, ModelRequestStatus, type Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 
 class RejectAssetDto {
   @ApiProperty({ minLength: 3, maxLength: 500, description: 'Shown to the vendor.' })
@@ -75,6 +76,7 @@ export class AdminAssetsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   @Get()
@@ -166,8 +168,11 @@ export class AdminAssetsController {
       }),
       this.prisma.modelRequest.findUnique({ where: { deliveredAssetId: id }, select: { id: true, status: true } }),
     ]);
-    const { rawObjectKey: _raw, glbObjectKey: _glb, ...rest } = asset;
-    return { ...rest, versions, modelRequest: request, comparison: compareSize(asset, asset.product) };
+    // The worker publishes glbUrl as soon as validation ends, before a human has approved the model, so the admin
+    // preview gets a short-lived signed link from the object key instead of the raw public URL.
+    const { rawObjectKey: _raw, glbObjectKey, glbUrl: _url, mobileGlbUrl: _mobile, ...rest } = asset;
+    const previewUrl = glbObjectKey ? await this.storage.presignGet(glbObjectKey) : null;
+    return { ...rest, previewUrl, versions, modelRequest: request, comparison: compareSize(asset, asset.product) };
   }
 
   @Post(':id/reject')

@@ -12,15 +12,7 @@ import { ConversionError, fbxToGlb, gltfJsonToGlb, objToGlb } from './convert.js
 import { promoteAsset, updateAsset } from './db.js';
 import { buildMobileDerivative, buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { getObject, putObject } from './storage.js';
-
-/**
- * The reason saved on the asset: `{"issues":[{code,params}],"text":"…"}`. The screens show each code in the
- * interface language (web: assetReasonText); `text` is the English summary for logs and older readers.
- */
-export function issueReason(issues: { code: string; message: string; params?: Record<string, number | string> }[]): string {
-  return JSON.stringify({ issues: issues.map((i) => ({ code: i.code, params: i.params ?? {} })), text: issues.map((i) => i.message).join(' ') });
-}
-
+import { issueReason } from './reason.js';
 
 const budget = {
   maxTriangles: config.ASSET_MAX_TRIANGLES,

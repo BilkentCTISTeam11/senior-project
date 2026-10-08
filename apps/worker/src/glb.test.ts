@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
 import { Document } from '@gltf-transform/core';
 import { buildMobileDerivative, buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
-import { issueReason } from './pipeline';
+import { issueReason } from './reason';
 
 describe('glb pipeline', () => {
   it('builds a parametric box at the declared size within 1 cm (FR-AST-03)', async () => {

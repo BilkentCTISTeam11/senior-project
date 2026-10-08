@@ -82,7 +82,7 @@ export class AdminVendorInsightsService {
 
     const [activeProducts, openInquiries, response, quotas, rejectedAssets, rejectedReplies, appeals, last, activity, takenDown, messageViolations] =
       await Promise.all([
-        this.prisma.product.count({ where: { vendorId, status: ProductStatus.ACTIVE, deletedAt: null } }),
+        this.prisma.product.count({ where: { vendorId, status: ProductStatus.ACTIVE, deletedAt: null, takenDownAt: null } }),
         this.prisma.inquiryThread.count({ where: { vendorId, status: InquiryStatus.OPEN } }),
         this.responseTime(vendorId, since),
         quotaUsage(this.prisma, vendorId, vendor.plan, now),

@@ -12,6 +12,7 @@ import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { AssetStatus, type Prisma, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { AdminProductModerationService, type QueueView } from './admin-product-moderation.service';
 
 class ProductQueueQuery extends PageQueryDto {
@@ -107,6 +108,7 @@ export class AdminProductsController {
     private readonly moderation: AdminProductModerationService,
     private readonly audit: AuditService,
     private readonly mail: MailService,
+    private readonly storage: StorageService,
   ) {}
 
   @Get('moderation')
@@ -160,7 +162,7 @@ export class AdminProductsController {
       include: {
         category: { select: { id: true, name: true, slug: true, depth: true, placementRule: true } },
         images: { orderBy: { sortOrder: 'asc' }, select: { id: true, url: true, width: true, height: true } },
-        assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, glbUrl: true, version: true } },
+        assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, glbObjectKey: true, version: true } },
         vendor: { select: { id: true, companyName: true, slug: true, status: true } },
         _count: { select: { variants: true } },
       },
@@ -172,12 +174,23 @@ export class AdminProductsController {
       this.prisma.adminAuditLog.count({ where: { action: 'product.take_down', metadata: { path: ['vendorId'], equals: product.vendorId } } }),
       this.prisma.asset3D.count({ where: { product: { vendorId: product.vendorId }, status: AssetStatus.REJECTED } }),
     ]);
-    const { searchVector: _sv, moderatedById: _mb, takenDownById: _tb, ...rest } = product as typeof product & { searchVector?: unknown };
+    const { searchVector: _sv, moderatedById: _mb, takenDownById: _tb, assets: _assets, ...rest } = product as typeof product & { searchVector?: unknown };
+    // Same rule as the asset detail: no raw model URL before approval; the admin gets a short-lived signed link.
+    const current = product.assets[0];
+    const model = current
+      ? {
+          id: current.id,
+          status: current.status,
+          tier: current.tier,
+          version: current.version,
+          previewUrl: current.glbObjectKey ? await this.storage.presignGet(current.glbObjectKey) : null,
+        }
+      : null;
     return {
       ...rest,
       price: Number(product.price),
       averageScore: Number(product.averageScore),
-      model: product.assets[0] ?? null,
+      model,
       checks: checks ? { failed: checks.failedChecks, risk: checks.risk, kind: checks.kind, hasModel: checks.hasModel } : null,
       inQueue: Boolean(
         !product.takenDownAt && product.status === 'ACTIVE' && (product.moderatedVersion === null || product.moderatedVersion < product.contentVersion),

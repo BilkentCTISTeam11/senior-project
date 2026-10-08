@@ -19,6 +19,11 @@ export interface ApiErrorBody {
 
 const SESSION_ENDED = new Set(['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_MEMBERSHIP_ENDED']);
 
+/** A24/A14/V19: the account was suspended, the admin disabled or the team member removed mid-session. */
+const endSessionIfRevoked = (code: string | undefined) => {
+  if (SESSION_ENDED.has(code ?? '')) useAuthStore.getState().clear();
+};
+
 export class ApiError extends Error {
   readonly statusCode: number;
   readonly code: string;
@@ -103,7 +108,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   if (!res.ok) {
     const b = (data ?? {}) as Partial<ApiErrorBody>;
     // A24/A14/V19: the account was suspended, the admin disabled or the team member removed mid-session; the session is over.
-    if (!anonymous && SESSION_ENDED.has(b.code ?? '')) useAuthStore.getState().clear();
+    if (!anonymous) endSessionIfRevoked(b.code);
     throw new ApiError({
       statusCode: b.statusCode ?? res.status,
       code: b.code ?? 'ERROR',
@@ -136,6 +141,7 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
   const data: unknown = text ? JSON.parse(text) : undefined;
   if (!res.ok) {
     const b = (data ?? {}) as Partial<ApiErrorBody>;
+    endSessionIfRevoked(b.code);
     throw new ApiError({
       statusCode: b.statusCode ?? res.status,
       code: b.code ?? 'ERROR',
@@ -162,6 +168,7 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
   if (res.status === 401 && (await tryRefresh())) res = await run();
   if (!res.ok) {
     const b = ((await res.json().catch(() => ({}))) ?? {}) as Partial<ApiErrorBody>;
+    endSessionIfRevoked(b.code);
     throw new ApiError({
       statusCode: b.statusCode ?? res.status,
       code: b.code ?? 'ERROR',
