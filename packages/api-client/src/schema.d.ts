@@ -2519,6 +2519,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rooms/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save normalized room capture with consent and capture entitlement */
+        post: operations["RoomsController_capture_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rooms/from-template": {
         parameters: {
             query?: never;
@@ -2622,6 +2639,23 @@ export interface paths {
         head?: never;
         /** Update current profile name or locale (FR-ACC-06) */
         patch: operations["UsersController_updateMe_v1"];
+        trace?: never;
+    };
+    "/api/v1/users/me/consents/capture/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw active room capture consent; existing rooms remain */
+        post: operations["UsersController_withdrawCapture_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/users/me/onboarding": {
@@ -3918,6 +3952,30 @@ export interface components {
             startsAt?: string;
             /** @enum {string} */
             type: "COLLECTION" | "STORE_PROMO" | "EDITORS_PICK";
+        };
+        CapturePositionDto: {
+            x: number;
+            y: number;
+            z: number;
+        };
+        CaptureRoomDto: {
+            capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
+            ceilingHeight: number;
+            consent?: boolean;
+            floorPolygon: number[][];
+            name: string;
+            openings: components["schemas"]["OpeningInputDto"][];
+        };
+        CapturedObjectInputDto: {
+            category: string;
+            depth: number;
+            height: number;
+            position: components["schemas"]["CapturePositionDto"];
+            rotationY: number;
+            /** @default false */
+            userCorrected: boolean;
+            visible: boolean;
+            width: number;
         };
         CategoryParentResponse: {
             name: string;
@@ -9051,6 +9109,29 @@ export interface operations {
             };
         };
     };
+    RoomsController_capture_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureRoomDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
+            };
+        };
+    };
     RoomsController_createFromTemplate_v1: {
         parameters: {
             query?: never;
@@ -9251,6 +9332,31 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MeResponseDto"];
                 };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    UsersController_withdrawCapture_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: {
                 headers: {

@@ -37,7 +37,7 @@ SRS: FR-CAP-01…07, FR-SUB-11, FR-ROOM-*, CON-07, CON-12, NFR-MNT-02, privacy/c
   interior to the left). Never derive the winding yourself; use `ensureCounterClockwise`, `validatePolygon` and
   `wallsOf`.
 - **Opening offset:** measured along `wall.dir` from `wall.start` (`geometry.ts` ≈ 190, `FloorPlanSvg.tsx`).
-- **Object yaw:** `atan2(-m[8], m[0])` = `atan2(-col0.z, col0.x)`, matching `footprintCorners`.
+- **Object yaw:** `atan2(-m[2], m[0])` = `atan2(-col0.z, col0.x)` (column-major: m[2] is col0.z), matching `footprintCorners`.
 - **Entitlements:** action `'capture'` → `FeatureNotInPlanException` when `captureEnabled` is false (seed:
   `user_free` false, premium true). Quota action `room.create`.
 - **Consent:** `ConsentType.CAPTURE` and `UserConsent` (`grantedAt`, `withdrawnAt`) exist. `/users/me` already

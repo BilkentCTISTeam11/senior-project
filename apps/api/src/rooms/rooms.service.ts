@@ -15,9 +15,11 @@ import {
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
+import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  type CaptureRoomDto,
+  type CapturedObjectInputDto,
   type CreateFromTemplateDto,
   type CreatePolygonRoomDto,
   type CreateRectRoomDto,
@@ -88,6 +90,7 @@ export class RoomsService {
       dto.ceilingHeight,
       dto.openings ?? [],
       dto.raisedAreas === undefined ? [] : dto.raisedAreas,
+      [],
     );
   }
 
@@ -101,6 +104,7 @@ export class RoomsService {
       dto.ceilingHeight,
       dto.openings ?? [],
       dto.raisedAreas === undefined ? [] : dto.raisedAreas,
+      [],
     );
   }
 
@@ -120,7 +124,23 @@ export class RoomsService {
       doc.ceilingHeight,
       doc.openings.map(({ id: _id, ...o }) => o),
       doc.raisedAreas,
+      [],
     );
+  }
+
+  async createCapture(userId: string, dto: CaptureRoomDto): Promise<RoomView> {
+    await this.entitlements.assertUser(userId, 'capture');
+    return this.prisma.$transaction(async (tx) => {
+      const active = await tx.userConsent.findFirst({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
+      if (!active && dto.consent !== true) {
+        throw new BadRequestException({ code: 'CAPTURE_CONSENT_REQUIRED', message: 'Room capture consent is required.' });
+      }
+      // create checks quota before geometry. A failure rolls back both room and consent.
+      const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
+        dto.floorPolygon, dto.ceilingHeight, dto.openings, [], dto.capturedObjects, tx);
+      if (!active) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE } });
+      return room;
+    });
   }
 
   async update(userId: string, id: string, dto: UpdateRoomDto): Promise<RoomView> {
@@ -196,6 +216,8 @@ export class RoomsService {
     ceilingHeight: number,
     openingsInput: OpeningInputDto[],
     raisedAreasInput: unknown,
+    capturedObjectsInput: CapturedObjectInputDto[],
+    tx: Prisma.TransactionClient = this.prisma,
   ): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
     const openings = this.buildOpenings(polygon, openingsInput);
@@ -205,10 +227,10 @@ export class RoomsService {
       polygon,
       ceilingHeight,
       openings,
-      [],
+      capturedObjectsInput.map((o) => ({ ...o, id: randomUUID(), userCorrected: o.userCorrected ?? false })),
       raisedAreasInput,
     );
-    const room = await this.prisma.room.create({
+    const room = await tx.room.create({
       data: {
         userId,
         name,

@@ -1,10 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   Allow,
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
+  IsDefined,
+  Validate,
+  ValidatorConstraint,
+  type ValidatorConstraintInterface,
   IsEnum,
   IsInt,
   IsNumber,
@@ -15,6 +20,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { ROOM_CEILING_MIN, ROOM_CEILING_MAX } from '@keyif/scene-schema';
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
 
 export class OpeningInputDto {
@@ -42,8 +48,8 @@ class RoomBaseDto {
   @ApiProperty({ example: 'Yatak odam' }) @IsString() @Length(1, 80) name!: string;
   @ApiProperty({ description: 'metres', example: 2.7 })
   @IsNumber()
-  @Min(2)
-  @Max(6)
+  @Min(ROOM_CEILING_MIN)
+  @Max(ROOM_CEILING_MAX)
   ceilingHeight!: number;
   @ApiPropertyOptional({ enum: CapabilityClass, default: CapabilityClass.C })
   @IsOptional()
@@ -113,8 +119,8 @@ export class UpdateRoomDto {
   @ApiPropertyOptional({ description: 'metres' })
   @IsOptional()
   @IsNumber()
-  @Min(2)
-  @Max(6)
+  @Min(ROOM_CEILING_MIN)
+  @Max(ROOM_CEILING_MAX)
   ceilingHeight?: number;
   @ApiPropertyOptional({ type: 'array', items: { type: 'array', items: { type: 'number' } } })
   @IsOptional()
@@ -147,4 +153,45 @@ export class UpdateRoomDto {
   })
   @Allow()
   raisedAreas?: unknown;
+}
+
+
+@ValidatorConstraint({ name: 'finiteVec2Polygon', async: false })
+class FiniteVec2Polygon implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return Array.isArray(value) && value.every((point: unknown) =>
+      Array.isArray(point) && point.length === 2 && point.every((n: unknown) => typeof n === 'number' && Number.isFinite(n)));
+  }
+  defaultMessage(): string { return 'floorPolygon must contain finite [x, z] pairs'; }
+}
+
+export class CapturePositionDto {
+  @ApiProperty() @IsNumber() x!: number;
+  @ApiProperty() @IsNumber() y!: number;
+  @ApiProperty() @IsNumber() z!: number;
+}
+
+export class CapturedObjectInputDto {
+  @ApiProperty({ maxLength: 40 }) @IsString() @Length(1, 40) category!: string;
+  @ApiProperty({ minimum: 0.05, maximum: 10 }) @IsNumber() @Min(0.05) @Max(10) width!: number;
+  @ApiProperty({ minimum: 0.05, maximum: 10 }) @IsNumber() @Min(0.05) @Max(10) depth!: number;
+  @ApiProperty({ minimum: 0.05, maximum: 10 }) @IsNumber() @Min(0.05) @Max(10) height!: number;
+  @ApiProperty({ type: CapturePositionDto }) @IsDefined() @ValidateNested() @Type(() => CapturePositionDto) position!: CapturePositionDto;
+  @ApiProperty() @IsNumber() rotationY!: number;
+  @ApiProperty() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() visible!: boolean;
+  @ApiPropertyOptional({ required: false, default: false }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() userCorrected?: boolean;
+}
+
+/** Only normalized geometry leaves the device. All ids and provenance are server-owned. */
+export class CaptureRoomDto {
+  @ApiProperty() @IsString() @Length(1, 80) name!: string;
+  @ApiProperty({ minimum: ROOM_CEILING_MIN, maximum: ROOM_CEILING_MAX })
+  @IsNumber() @Min(ROOM_CEILING_MIN) @Max(ROOM_CEILING_MAX) ceilingHeight!: number;
+  @ApiProperty({ type: 'array', minItems: 3, maxItems: 40, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } } })
+  @IsArray() @ArrayMinSize(3) @ArrayMaxSize(40) @Validate(FiniteVec2Polygon) floorPolygon!: [number, number][];
+  @ApiProperty({ type: [OpeningInputDto], maxItems: 20 })
+  @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => OpeningInputDto) openings!: OpeningInputDto[];
+  @ApiProperty({ type: [CapturedObjectInputDto], maxItems: 150 })
+  @IsArray() @ArrayMaxSize(150) @ValidateNested({ each: true }) @Type(() => CapturedObjectInputDto) capturedObjects!: CapturedObjectInputDto[];
+  @ApiPropertyOptional({ required: false }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() consent?: boolean;
 }

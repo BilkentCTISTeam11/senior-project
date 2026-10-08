@@ -871,5 +871,46 @@
       "AWAITING": "Yanıt bekliyor",
       "ANSWERED": "Yanıtlandı"
     }
+  },
+  "capture": {
+    "title": "Odanı tara",
+    "entryBody": "Odanın duvarlarını, açıklıklarını ve mevcut mobilyalarını tara.",
+    "premium": "Premium ile kullanılabilir",
+    "consentBody": "Oda taraması, oda ölçülerini ve mobilya kutularını telefonunda işler. Keyif’e yalnızca normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve mobilya kutuları) gönderilir. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur.",
+    "accept": "Oda tarama geometrimin işlenmesine ve kaydedilmesine izin veriyorum.",
+    "start": "Taramayı başlat",
+    "sample": "Örnek tarama kullan",
+    "continueReview": "İncelemeye devam et",
+    "unsupported": "Bu cihazda oda taraması henüz kullanılamıyor.",
+    "scanError": "Tarama normalleştirilemedi. Tek bir odayı yeniden taramayı dene.",
+    "defaultName": "Taranan oda {{date}}",
+    "review": "Oda taramasını incele",
+    "counts": "{{walls}} duvar · {{openings}} açıklık · {{objects}} mobilya",
+    "ceiling": "Tavan yüksekliği: {{height}} m",
+    "lowerCeiling": "Tavanı alçalt",
+    "raiseCeiling": "Tavanı yükselt",
+    "furniture": "Taranan mobilyalar",
+    "objectVisible": "{{category}} {{index}} göster",
+    "save": "Kaydet ve editörü aç",
+    "again": "Yeniden tara",
+    "roomSaved": "Odan kaydedildi. Tasarımını oluşturmak için devam et.",
+    "privacy": "Gizlilik",
+    "settingsConsent": "Oda tarama izni",
+    "withdraw": "Geri çek",
+    "withdrawConfirm": "Oda tarama iznini geri çekmek istiyor musun? Mevcut odaların korunur. Sonraki taramadan önce tekrar izin isteriz.",
+    "warnings": {
+      "MULTIPLE_FLOORS": "{{count}} zemin bulundu. En büyük zemin kullanıldı.",
+      "UNEVEN_FLOOR": "Zeminde {{differenceCm}} cm yükseklik farkı var. Bu oda tek bir düz zemin kullanır.",
+      "CEILING_CLAMPED": "Tavan yüksekliği desteklenen {{min}}–{{max}} m aralığına ayarlandı.",
+      "AREA_CHANGED": "Zemin sadeleştirilirken alanı %{{percent}} değişti. Kaydetmeden önce sınırı kontrol et.",
+      "OPENINGS_DROPPED": "{{count}} açıklık çok uzakta olduğu, sığmadığı veya desteklenen sınırları aştığı için çıkarıldı.",
+      "SILLS_CLAMPED": "{{count}} pencere denizliği desteklenen aralığa ayarlandı.",
+      "OBJECTS_DROPPED": "{{count}} mobilya bu odanın dışında olduğu veya desteklenen sınırları aştığı için çıkarıldı."
+    },
+    "errors": {
+      "NO_FLOOR": "Tarama bir zemin oluşturmadı. Yeniden dene.",
+      "TOO_COMPLEX": "Oda çok karmaşık; her seferinde tek bir oda tara.",
+      "INVALID_POLYGON": "Zemin sınırı geçerli değil. Yeniden dene."
+    }
   }
 }

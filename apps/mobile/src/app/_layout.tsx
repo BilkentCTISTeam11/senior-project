@@ -38,6 +38,8 @@ export default function RootLayout() {
             <Stack.Screen name="plans" />
             <Stack.Screen name="rooms/onboarding" />
             <Stack.Screen name="rooms/new" />
+            <Stack.Screen name="rooms/capture" />
+            <Stack.Screen name="rooms/capture-review" />
             <Stack.Screen name="rooms/templates" />
             <Stack.Screen name="rooms/configurator" />
             <Stack.Screen name="notifications" />

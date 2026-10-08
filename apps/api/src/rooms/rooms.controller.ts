@@ -4,7 +4,7 @@ import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
-import { CreateFromTemplateDto, CreatePolygonRoomDto, CreateRectRoomDto, UpdateRoomDto } from './dto/room.dto';
+import { CaptureRoomDto, CreateFromTemplateDto, CreatePolygonRoomDto, CreateRectRoomDto, UpdateRoomDto } from './dto/room.dto';
 import { RoomsService } from './rooms.service';
 import { RoomResponse } from './dto/room.response';
 
@@ -37,6 +37,15 @@ export class RoomsController {
   @ApiOkResponse({ type: RoomResponse })
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.rooms.getOwned(user.id, id);
+  }
+
+  @ApiBearerAuth()
+  @CustomerOnly()
+  @Post('capture')
+  @ApiOperation({ summary: 'Save normalized room capture with consent and capture entitlement' })
+  @ApiCreatedResponse({ type: RoomResponse })
+  capture(@CurrentUser() user: AuthUser, @Body() dto: CaptureRoomDto) {
+    return this.rooms.createCapture(user.id, dto);
   }
 
   @ApiBearerAuth()

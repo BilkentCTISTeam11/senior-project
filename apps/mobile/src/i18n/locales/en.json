@@ -874,5 +874,46 @@
       "AWAITING": "Awaiting reply",
       "ANSWERED": "Answered"
     }
+  },
+  "capture": {
+    "title": "Scan your room",
+    "entryBody": "Capture your room’s walls, openings and existing furniture.",
+    "premium": "Available on Premium",
+    "consentBody": "Room scanning processes room measurements and furniture bounding boxes on your phone. Only normalized room geometry (walls, openings and furniture boxes) is sent to Keyif. Images, point clouds, meshes and USDZ files stay on your phone. You can withdraw this consent in Settings; existing rooms remain.",
+    "accept": "I consent to processing and saving my room scan geometry.",
+    "start": "Start scan",
+    "sample": "Use sample scan",
+    "continueReview": "Continue review",
+    "unsupported": "Room scanning is not available yet on this device.",
+    "scanError": "The scan could not be normalized. Try scanning one room again.",
+    "defaultName": "Scanned room {{date}}",
+    "review": "Review room scan",
+    "counts": "{{walls}} walls · {{openings}} openings · {{objects}} furniture items",
+    "ceiling": "Ceiling height: {{height}} m",
+    "lowerCeiling": "Lower ceiling",
+    "raiseCeiling": "Raise ceiling",
+    "furniture": "Captured furniture",
+    "objectVisible": "Show {{category}} {{index}}",
+    "save": "Save and open editor",
+    "again": "Scan again",
+    "roomSaved": "Your room is saved. Continue to create its design.",
+    "privacy": "Privacy",
+    "settingsConsent": "Room scan consent",
+    "withdraw": "Withdraw",
+    "withdrawConfirm": "Withdraw room scan consent? Your existing rooms stay. We will ask for consent before your next scan.",
+    "warnings": {
+      "MULTIPLE_FLOORS": "{{count}} floors were found. The largest floor was used.",
+      "UNEVEN_FLOOR": "The floor varies by {{differenceCm}} cm. This room uses a single flat floor.",
+      "CEILING_CLAMPED": "Ceiling height was adjusted to the supported {{min}}–{{max}} m range.",
+      "AREA_CHANGED": "Simplifying the floor changed its area by {{percent}}%. Check the outline before saving.",
+      "OPENINGS_DROPPED": "{{count}} openings were omitted because they were too far away, did not fit, or exceeded the supported limits.",
+      "SILLS_CLAMPED": "{{count}} window sill heights were adjusted to the supported range.",
+      "OBJECTS_DROPPED": "{{count}} furniture items were omitted because they were outside this room or exceeded the supported limits."
+    },
+    "errors": {
+      "NO_FLOOR": "The scan did not produce a floor. Try again.",
+      "TOO_COMPLEX": "Room too complex; scan one room at a time.",
+      "INVALID_POLYGON": "The floor outline is not valid. Try again."
+    }
   }
 }

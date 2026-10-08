@@ -11,6 +11,7 @@ export type VendorProfile = components['schemas']['VendorProfileResponse'];
 export type MapLocation = components['schemas']['MapLocationResponse'];
 export type Me = components['schemas']['MeResponseDto'];
 export type Room = components['schemas']['RoomResponse'];
+export type CaptureRoomBody = components['schemas']['CaptureRoomDto'];
 export type Design = components['schemas']['DesignResponse'];
 export type DesignSave = components['schemas']['DesignSaveResponse'];
 export type TokenPair = components['schemas']['TokenPairResponse'];

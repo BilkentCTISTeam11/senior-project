@@ -15,6 +15,10 @@ import { z } from 'zod';
 
 export const SCHEMA_VERSION = 1 as const;
 
+/** Shared API / capture review ceiling bounds, metres. */
+export const ROOM_CEILING_MIN = 2;
+export const ROOM_CEILING_MAX = 6;
+
 // ───────────────────────────── primitives ─────────────────────────────
 
 /** A point on the floor plane, metres: [x, z]. */

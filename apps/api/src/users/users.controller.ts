@@ -11,6 +11,7 @@ import { ApiErrorDto } from '../common/dto/api-error.response';
 import { UserEntitlementsResponse } from '../entitlements/dto/entitlements.response';
 import { EntitlementsService, type UserEntitlements } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ConsentType } from '../generated/prisma/client';
 import { MeResponseDto } from './dto/me.response';
 
 class OnboardingDto {
@@ -132,6 +133,18 @@ export class UsersController {
   @ApiNoContentResponse()
   async onboarding(@CurrentUser() user: AuthUser, @Body() dto: OnboardingDto): Promise<void> {
     await this.prisma.user.update({ where: { id: user.id }, data: dto.client === 'mobile' ? { onboardingSeenMobile: dto.seen } : { onboardingSeen: dto.seen } });
+  }
+
+  @Post('me/consents/capture/withdraw')
+  @CustomerOnly()
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Withdraw active room capture consent; existing rooms remain' })
+  @ApiNoContentResponse()
+  async withdrawCapture(@CurrentUser() user: AuthUser): Promise<void> {
+    await this.prisma.userConsent.updateMany({
+      where: { userId: user.id, type: ConsentType.CAPTURE, withdrawnAt: null },
+      data: { withdrawnAt: new Date() },
+    });
   }
 
   @Post('me/plan')

@@ -1,14 +1,30 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Text, View } from 'react-native';
+import { useState } from 'react';
+import { Modal, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { withdrawCaptureConsent } from '../../capture/capture.api';
+import { hasCaptureConsent } from '../../capture/flow';
+import { useCaptureStore } from '../../capture/store';
 import { useMe } from '../../api/client';
 import { colors, spacing, typography } from '../../theme';
-import { AppBar, ListGroup, ListRow, Screen } from '../../ui';
+import { AppBar, Button, Card, ListGroup, ListRow, Screen, toast } from '../../ui';
 
 export default function Settings() {
   const { t, i18n } = useTranslation();
   const me = useMe();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function withdraw() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await withdrawCaptureConsent();
+      useCaptureStore.setState({ consent: false });
+      setConfirm(false);
+    } catch { toast.show(t('common.error')); }
+    finally { setBusy(false); }
+  }
   return <Screen scroll padded={false}><AppBar title={t('settings.title')} back safeArea={false} />
     <View style={{ paddingHorizontal: spacing.gutter, gap: spacing[4] }}>
       <Text style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>{t('profile.account')}</Text>
@@ -22,6 +38,17 @@ export default function Settings() {
         <ListRow title={t('settings.language')} meta={t(`settings.languages.${i18n.language === 'en' ? 'en' : 'tr'}`)} onPress={() => router.push('/settings/language')} />
         <ListRow title={t('account.version')} meta={Constants.expoConfig?.version ?? '0.1.0'} plain />
       </ListGroup>
+      {hasCaptureConsent(me.data?.consents) && <>
+        <Text style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>{t('capture.privacy')}</Text>
+        <ListGroup><ListRow title={t('capture.settingsConsent')} meta={t('capture.withdraw')} onPress={() => setConfirm(true)} /></ListGroup>
+      </>}
     </View>
+    <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => { if (!busy) setConfirm(false); }}>
+      <View accessibilityViewIsModal style={{ flex: 1, justifyContent: 'center', padding: spacing.gutter, backgroundColor: '#0008' }}><Card style={{ gap: spacing[4] }}>
+        <Text>{t('capture.withdrawConfirm')}</Text>
+        <Button variant="danger" loading={busy} onPress={() => { void withdraw(); }}>{t('capture.withdraw')}</Button>
+        <Button variant="secondary" disabled={busy} onPress={() => setConfirm(false)}>{t('common.cancel')}</Button>
+      </Card></View>
+    </Modal>
   </Screen>;
 }

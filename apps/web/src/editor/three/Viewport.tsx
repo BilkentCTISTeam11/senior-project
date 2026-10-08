@@ -6,6 +6,7 @@ import { useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { RoomMeasurements } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
+import { CapturedObjectsMesh } from './CapturedObjectsMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
 import { Lights } from './Lights';
@@ -45,6 +46,7 @@ function SceneContents() {
         <CameraRig room={room} mode={mode} />
       )}
       <RoomShell room={room} scene={scene} />
+      <CapturedObjectsMesh objects={room.capturedObjects} />
       {sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />

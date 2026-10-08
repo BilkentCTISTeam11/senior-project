@@ -1,0 +1,338 @@
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ApiError } from '@keyif/api-client';
+import { router, useLocalSearchParams } from 'expo-router';
+import NewRoom from '../app/rooms/new';
+import Capture from '../app/rooms/capture';
+import CaptureReview from '../app/rooms/capture-review';
+import Settings from '../app/settings/index';
+import { useMe, client } from '../api/client';
+import { useSession } from '../auth/session';
+import * as captureNative from '../capture/capture';
+import { CaptureNormalizationError } from '../capture/types';
+import { toast } from '../ui';
+import { startCapture } from '../capture/capture';
+import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
+import { captureEntry, hasCaptureConsent, saveCapture } from '../capture/flow';
+import { discardCapture, reviewCapture, useCaptureStore } from '../capture/store';
+import { normalizeCapture } from '../capture/normalizeCapture';
+import { sampleScan } from '../capture/sample';
+import { createDesign } from '../rooms/rooms.api';
+import { queryClient } from '../api/queryClient';
+import i18n from '../i18n';
+
+jest.mock('expo-router', () => ({
+  router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() },
+  Redirect: () => null,
+  useLocalSearchParams: jest.fn(() => ({})),
+}));
+jest.mock('../api/client', () => ({ useMe: jest.fn(), client: { POST: jest.fn() } }));
+jest.mock('../api/queryClient', () => ({
+  queryClient: { invalidateQueries: jest.fn().mockResolvedValue(undefined), clear: jest.fn() },
+}));
+jest.mock('../rooms/rooms.api', () => ({
+  createDesign: jest.fn(),
+  refreshRooms: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
+jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
+const me = (
+  enabled = true,
+  consents: { type: string; grantedAt: string; withdrawnAt: string | null }[] = [],
+) => ({
+  data: { role: 'END_USER', entitlements: { captureEnabled: enabled }, consents },
+  isPending: false,
+  isError: false,
+});
+const renderScreen = (Component: typeof Capture) =>
+  render(
+    <SafeAreaProvider
+      initialMetrics={{
+        frame: { x: 0, y: 0, width: 390, height: 844 },
+        insets: { top: 0, right: 0, bottom: 0, left: 0 },
+      }}
+    >
+      <Component />
+    </SafeAreaProvider>,
+  );
+const consent = { type: 'CAPTURE', grantedAt: '2026-10-08', withdrawnAt: null };
+beforeAll(async () => {
+  await i18n.changeLanguage('en');
+});
+beforeEach(() => {
+  jest.clearAllMocks();
+  discardCapture();
+  useSession.setState({
+    status: 'authenticated',
+    principal: { id: 'customer', role: 'END_USER', email: 'capture@test.local' },
+  });
+  (useMe as jest.Mock).mockReturnValue(me());
+  (useLocalSearchParams as jest.Mock).mockReturnValue({});
+  (client.POST as jest.Mock).mockResolvedValue({
+    data: { id: 'room' },
+    response: { ok: true, status: 201 },
+  });
+  (createDesign as jest.Mock).mockResolvedValue({ id: 'design' });
+});
+it.each(['A', 'B', 'C'] as const)('entry visibility respects class %s and plan', (capability) => {
+  expect(captureEntry(capability, true)).toBe(
+    capability === 'A' ? 'capture' : capability === 'B' ? 'depth' : 'hidden',
+  );
+  expect(captureEntry(capability, false)).toBe(
+    capability === 'A' ? 'premium' : capability === 'B' ? 'depth' : 'hidden',
+  );
+});
+it('shows a premium card and opens plans without scanning; premium enters with place intact', async () => {
+  (useMe as jest.Mock).mockReturnValue(me(false));
+  const screen = await renderScreen(NewRoom);
+  expect(screen.getByText('Available on Premium')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('rooms-new-capture'));
+  expect(router.push).toHaveBeenCalledWith('/plans?reason=capture');
+  (useMe as jest.Mock).mockReturnValue(me());
+  (useLocalSearchParams as jest.Mock).mockReturnValue({
+    place: '11111111-1111-4111-8111-111111111111',
+  });
+  await screen.rerender(
+    <SafeAreaProvider
+      initialMetrics={{
+        frame: { x: 0, y: 0, width: 390, height: 844 },
+        insets: { top: 0, right: 0, bottom: 0, left: 0 },
+      }}
+    >
+      <NewRoom />
+    </SafeAreaProvider>,
+  );
+  await fireEvent.press(screen.getByTestId('rooms-new-capture'));
+  expect(router.push).toHaveBeenCalledWith(
+    '/rooms/capture?place=11111111-1111-4111-8111-111111111111',
+  );
+});
+it('requires consent before sample; active consent skips checkbox and withdrawn consent asks again', async () => {
+  const screen = await renderScreen(Capture);
+  expect(screen.getByTestId('capture-sample').props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-consent'));
+  await fireEvent.press(screen.getByTestId('capture-sample'));
+  expect(useCaptureStore.getState().consent).toBe(true);
+  expect(useCaptureStore.getState().input?.capturedObjects).toHaveLength(2);
+  expect(router.replace).toHaveBeenCalledWith('/rooms/capture-review');
+  expect(hasCaptureConsent([consent])).toBe(true);
+  expect(hasCaptureConsent([{ ...consent, withdrawnAt: 'now' }])).toBe(false);
+});
+it('active consent permits a sample without a new grant', async () => {
+  (useMe as jest.Mock).mockReturnValue(me(true, [consent]));
+  const screen = await renderScreen(Capture);
+  expect(screen.queryByTestId('capture-consent')).toBeNull();
+  await fireEvent.press(screen.getByTestId('capture-sample'));
+  expect(useCaptureStore.getState().consent).toBe(false);
+});
+it('rejects native scanning with UNSUPPORTED on every platform', async () => {
+  await expect(startCapture()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+});
+it('review edits visibility, name and ceiling; keeps floor preview objects and place', async () => {
+  reviewCapture(sampleScan(), true, 'Scanned room');
+  (useLocalSearchParams as jest.Mock).mockReturnValue({
+    place: '11111111-1111-4111-8111-111111111111',
+  });
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.getByTestId('capture-counts').props.children).toBe(
+    '4 walls · 3 openings · 2 furniture items',
+  );
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Raise ceiling' }));
+  await fireEvent.changeText(screen.getByTestId('capture-name'), 'My scan');
+  expect(useCaptureStore.getState().input?.capturedObjects[0]).toMatchObject({
+    visible: false,
+    userCorrected: true,
+  });
+  expect(useCaptureStore.getState().input?.ceilingHeight).toBe(2.8);
+  const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+  expect(canvas.mock.calls.at(-1)![0].objects[0].visible).toBe(false);
+  await fireEvent.press(screen.getByTestId('capture-save'));
+  await waitFor(() =>
+    expect(router.replace).toHaveBeenCalledWith(
+      '/editor/design?place=11111111-1111-4111-8111-111111111111',
+    ),
+  );
+  expect(client.POST).toHaveBeenCalledWith('/api/v1/rooms/capture', {
+    body: expect.objectContaining({ name: 'My scan', consent: true, ceilingHeight: 2.8 }),
+  });
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(Object.keys(body).sort()).toEqual([
+    'capturedObjects',
+    'ceilingHeight',
+    'consent',
+    'floorPolygon',
+    'name',
+    'openings',
+  ]);
+  for (const key of [
+    'floors',
+    'walls',
+    'doors',
+    'windows',
+    'objects',
+    'transform',
+    'raw',
+    'rawScan',
+    'images',
+    'pointCloud',
+    'mesh',
+    'usdz',
+  ])
+    expect(body).not.toHaveProperty(key);
+  for (const geometry of [...body.capturedObjects, ...body.openings]) {
+    for (const key of [
+      'transform',
+      'identifier',
+      'parentIdentifier',
+      'dimensions',
+      'raw',
+      'rawScan',
+    ])
+      expect(geometry).not.toHaveProperty(key);
+  }
+  expect(jest.requireMock('../rooms/rooms.api').refreshRooms).toHaveBeenCalled();
+  expect(useCaptureStore.getState().input).toBeNull();
+});
+it('design quota redirects to plans, retains room id and retries without a duplicate POST', async () => {
+  reviewCapture(sampleScan(), true, 'Kept');
+  (createDesign as jest.Mock).mockRejectedValueOnce(new ApiError(403, 'QUOTA_EXCEEDED', 'quota'));
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId('capture-save'));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith('/plans?reason=quota'));
+  expect(useCaptureStore.getState().roomId).toBe('room');
+  expect(screen.getByTestId('capture-name').props.editable).toBe(false);
+  await fireEvent.press(screen.getByTestId('capture-save'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+  expect(client.POST).toHaveBeenCalledTimes(1);
+  expect(createDesign).toHaveBeenCalledTimes(2);
+});
+it('feature loss redirects to capture plans while retaining the scan', async () => {
+  reviewCapture(sampleScan(), true, 'Kept');
+  (client.POST as jest.Mock).mockResolvedValueOnce({
+    error: { code: 'FEATURE_NOT_IN_PLAN', message: 'premium' },
+    response: { ok: false, status: 403 },
+  });
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId('capture-save'));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith('/plans?reason=capture'));
+  expect(useCaptureStore.getState().input).not.toBeNull();
+  expect(useCaptureStore.getState().roomId).toBeNull();
+});
+it('withdrawal confirms, calls API, invalidates me and clears pending consent', async () => {
+  (useMe as jest.Mock).mockReturnValue(me(true, [consent]));
+  reviewCapture(sampleScan(), true, 'Kept');
+  const screen = await renderScreen(Settings);
+  await fireEvent.press(screen.getByRole('button', { name: 'Room scan consent' }));
+  expect(client.POST).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Withdraw' }));
+  await waitFor(() =>
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'] }),
+  );
+  expect(client.POST).toHaveBeenCalledWith('/api/v1/users/me/consents/capture/withdraw');
+  expect(useCaptureStore.getState().consent).toBe(false);
+});
+it('scan again discards edits and room id', async () => {
+  reviewCapture(sampleScan(), true, 'Kept');
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByRole('button', { name: 'Scan again' }));
+  expect(useCaptureStore.getState().input).toBeNull();
+  expect(router.replace).toHaveBeenCalledWith('/rooms/capture');
+});
+it('ceiling stepper stops at shared bounds and concurrent saves issue one POST', async () => {
+  reviewCapture(sampleScan(), true, 'Kept');
+  useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, ceilingHeight: 6 } });
+  const screen = await renderScreen(CaptureReview);
+  expect(
+    screen.getByRole('button', { name: 'Raise ceiling' }).props.accessibilityState.disabled,
+  ).toBe(true);
+  await act(() =>
+    useCaptureStore.setState({ input: { ...useCaptureStore.getState().input!, ceilingHeight: 2 } }),
+  );
+  expect(
+    screen.getByRole('button', { name: 'Lower ceiling' }).props.accessibilityState.disabled,
+  ).toBe(true);
+  await act(async () => {
+    await Promise.all([saveCapture(), saveCapture()]);
+  });
+  expect(client.POST).toHaveBeenCalledTimes(1);
+});
+it('API body contains only normalized geometry and me is refreshed by withdrawal', async () => {
+  const input = normalizeCapture(sampleScan()).input;
+  await createCaptureRoom({ ...input, name: 'Normalized', consent: true });
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(body).not.toHaveProperty('floors');
+  expect(body).not.toHaveProperty('transform');
+  expect(body.capturedObjects[0]).not.toHaveProperty('id');
+  await withdrawCaptureConsent();
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'] });
+});
+
+it.each(['loading', 'failed'])(
+  'hides the class-A scan card when entitlements are %s',
+  async (state) => {
+    (useMe as jest.Mock).mockReturnValue({
+      ...me(false),
+      data: undefined,
+      isPending: state === 'loading',
+      isError: state === 'failed',
+    });
+    const screen = await renderScreen(NewRoom);
+    expect(screen.queryByTestId('rooms-new-capture')).toBeNull();
+    expect(screen.queryByText('Available on Premium')).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+  },
+);
+it('refreshes stale consent and replaces review; acceptance makes the next save succeed', async () => {
+  (useMe as jest.Mock).mockReturnValue(me(true, [consent]));
+  reviewCapture(sampleScan(), false, 'Kept scan');
+  (client.POST as jest.Mock).mockResolvedValueOnce({
+    error: { code: 'CAPTURE_CONSENT_REQUIRED', message: 'Consent required' },
+    response: { ok: false, status: 400 },
+  });
+  (queryClient.invalidateQueries as jest.Mock).mockImplementationOnce(async () => {
+    (useMe as jest.Mock).mockReturnValue(me(true, [{ ...consent, withdrawnAt: 'now' }]));
+  });
+  const review = await renderScreen(CaptureReview);
+  await fireEvent.press(review.getByTestId('capture-save'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/rooms/capture'));
+  expect(router.push).not.toHaveBeenCalled();
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['me'],
+    refetchType: 'all',
+  });
+  await review.unmount();
+  const capture = await renderScreen(Capture);
+  expect(capture.getByTestId('capture-consent')).toBeTruthy();
+  expect(capture.getByTestId('capture-start').props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(capture.getByTestId('capture-consent'));
+  await fireEvent.press(capture.getByTestId('capture-start'));
+  expect(useCaptureStore.getState().consent).toBe(true);
+  await capture.unmount();
+  const retry = await renderScreen(CaptureReview);
+  await fireEvent.press(retry.getByTestId('capture-save'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+  expect((client.POST as jest.Mock).mock.calls[1]![1].body.consent).toBe(true);
+});
+it.each(['NO_FLOOR', 'TOO_COMPLEX', 'INVALID_POLYGON'] as const)(
+  'shows the translated %s normalizer error on the capture screen',
+  async (code) => {
+    const native = jest
+      .spyOn(captureNative, 'startCapture')
+      .mockRejectedValueOnce(new CaptureNormalizationError(code));
+    const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+    const screen = await renderScreen(Capture);
+    await fireEvent.press(screen.getByTestId('capture-consent'));
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t(`capture.errors.${code}`)));
+    native.mockRestore();
+    show.mockRestore();
+  },
+);
+it('renders translated warning codes with their parameters in the review', async () => {
+  const raw = sampleScan();
+  raw.floors.push(raw.floors[0]!);
+  reviewCapture(raw, true, 'Warned scan');
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.getByText('2 floors were found. The largest floor was used.')).toBeTruthy();
+});

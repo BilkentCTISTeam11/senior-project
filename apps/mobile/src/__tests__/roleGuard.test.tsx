@@ -21,7 +21,7 @@ it.each(['VENDOR_USER', 'ADMIN'] as const)('excludes every customer screen befor
   useSession.setState({ status: 'authenticated', principal: { id: 'account', email: 'account@example.com', role } });
   const screen = await render(<RootLayout />);
   expect(screen.getByText(role === 'VENDOR_USER' ? '(vendor)' : '(admin)')).toBeTruthy();
-  for (const name of ['(tabs)', 'plans', 'favorites', 'notifications', 'messages/new', 'rooms/onboarding', 'rooms/new', 'rooms/templates', 'rooms/configurator', 'editor/[designId]', 'search/index', 'search/results', 'search/filters', 'search/sort', 'product/[slug]', 'product/[slug]/place', 'product/[slug]/media', 'vendor/[slug]', 'map']) {
+  for (const name of ['(tabs)', 'plans', 'favorites', 'notifications', 'messages/new', 'rooms/onboarding', 'rooms/new', 'rooms/capture', 'rooms/capture-review', 'rooms/templates', 'rooms/configurator', 'editor/[designId]', 'search/index', 'search/results', 'search/filters', 'search/sort', 'product/[slug]', 'product/[slug]/place', 'product/[slug]/media', 'vendor/[slug]', 'map']) {
     expect(screen.queryByText(name)).toBeNull();
   }
   expect(screen.queryByText('messages/[id]') !== null).toBe(role === 'VENDOR_USER');
