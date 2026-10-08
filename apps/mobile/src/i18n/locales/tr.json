@@ -1,4 +1,14 @@
 {
+  "roleShell": {
+    "goToOverview": "Genel bakışa git",
+    "overview": "Genel bakış",
+    "inbox": "Gelen kutusu",
+    "more": "Diğer",
+    "adminPlaceholder": "Yönetici araçları yakında uygulamada",
+    "vendorWeb": "Tam satıcı panelini web’de aç",
+    "adminWeb": "Tam yönetici panelini web’de aç",
+    "accountSuspended": "Hesabınız askıya alındı. Destek ile iletişime geçin."
+  },
   "placement": {
     "choose": "{{name}} için bir oda seç",
     "product": "bu ürün",
@@ -562,7 +572,7 @@
     "required": "Bu alan zorunlu.",
     "consentRequired": "Gizlilik bildirimini kabul etmelisin.",
     "checkFields": "Alanları, vergi numarasını ve şifreyi kontrol et.",
-    "vendorSubmittedBody": "Başvurunu aldık. İncelemenin sonucunu e-posta ile bildireceğiz. Bu sırada ürünleri keşfedebilirsin.",
+    "vendorSubmittedBody": "Başvurunu aldık. İncelemenin sonucunu e-posta ile bildireceğiz. Başvurunun durumunu Genel bakış ekranından takip edebilirsin.",
     "browseProducts": "Ürünleri keşfet",
     "backToSignIn": "Girişe dön",
     "resetInBrowser": "Sıfırlama bağlantısı tarayıcıda açılır. Yeni şifreni orada belirleyip uygulamaya dönerek giriş yap.",
@@ -573,7 +583,7 @@
     "verificationThrottled": "Çok fazla doğrulama e-postası istendi. Tekrar denemeden önce bir dakika bekle.",
     "vendorSection": "Satıcı",
     "vendorStatus": "Satıcı başvurusu: {{status}}",
-    "vendorStatuses": { "PENDING": "beklemede", "APPROVED": "onaylandı", "REJECTED": "reddedildi" },
+    "vendorStatuses": { "PENDING": "beklemede", "APPROVED": "onaylandı", "REJECTED": "reddedildi", "SUSPENDED": "askıya alındı" },
     "accountInfo": "Hesap bilgileri",
     "emailReadOnly": "E-posta adresini buradan değiştiremezsin.",
     "saved": "Hesap güncellendi.",

@@ -1,4 +1,14 @@
 {
+  "roleShell": {
+    "goToOverview": "Go to overview",
+    "overview": "Overview",
+    "inbox": "Inbox",
+    "more": "More",
+    "adminPlaceholder": "Admin tools are coming to the app",
+    "vendorWeb": "Full vendor panel on the web",
+    "adminWeb": "Full admin panel on the web",
+    "accountSuspended": "Your account is suspended. Contact support."
+  },
   "placement": {
     "choose": "Choose where to place {{name}}",
     "product": "this product",
@@ -565,7 +575,7 @@
     "required": "This field is required.",
     "consentRequired": "Please accept the privacy notice.",
     "checkFields": "Check the highlighted fields, tax number, and password.",
-    "vendorSubmittedBody": "We received your application and will e-mail the result after review. You can browse products while you wait.",
+    "vendorSubmittedBody": "We received your application and will e-mail the result after review. Track your application status from Overview.",
     "browseProducts": "Browse products",
     "backToSignIn": "Back to sign in",
     "resetInBrowser": "The reset link opens in your browser. Set a new password there, then come back and sign in.",
@@ -576,7 +586,7 @@
     "verificationThrottled": "Too many verification e-mails. Please wait a minute before trying again.",
     "vendorSection": "Vendor",
     "vendorStatus": "Vendor application: {{status}}",
-    "vendorStatuses": { "PENDING": "pending", "APPROVED": "approved", "REJECTED": "rejected" },
+    "vendorStatuses": { "PENDING": "pending", "APPROVED": "approved", "REJECTED": "rejected", "SUSPENDED": "suspended" },
     "accountInfo": "Account information",
     "emailReadOnly": "Your e-mail address cannot be changed here.",
     "saved": "Account updated.",

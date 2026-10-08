@@ -4,6 +4,7 @@ import { AccessibilityInfo, findNodeHandle, Keyboard, KeyboardAvoidingView, Plat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
+import { shellHome } from '../../auth/roles';
 import { GuestGate } from '../../auth/GuestGate';
 import { useMe } from '../../api/client';
 import { DesignAttachment } from '../../messaging/DesignAttachment';
@@ -26,6 +27,10 @@ function Conversation({ id }: { id: string }) {
   const query = useThread(id);
   const me = useMe();
   const vendor = me.data?.role === 'VENDOR_USER';
+  const back = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace(shellHome(useSession.getState().principal?.role));
+  };
   const [attachment, setAttachment] = useState<{ id: string; name: string } | null>(null);
   const [choosingDesign, setChoosingDesign] = useState(false);
   const reply = useReply(id);
@@ -93,9 +98,9 @@ function Conversation({ id }: { id: string }) {
   }, [unreadDividerMessageIds, t]);
   const closed = thread?.status === 'CLOSED';
   const time = (iso: string) => new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', hour12: false });
-  if (conversationNotFound(query.error)) return <Screen><AppBar title={t('nav.messages')} back safeArea={false} /><Text accessibilityRole="alert">{t('messages.notFound')}</Text></Screen>;
+  if (conversationNotFound(query.error)) return <Screen><AppBar title={t('nav.messages')} back onBack={back} safeArea={false} /><Text accessibilityRole="alert">{t('messages.notFound')}</Text></Screen>;
   return <Screen padded={false}><KeyboardAvoidingView style={{ flex: 1 }} keyboardVerticalOffset={insets.top + spacing[4]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <AppBar titleRef={titleRef} title={(me.data ? (vendor ? thread?.user.name : thread?.vendor.companyName) : undefined) ?? t('nav.messages')} back safeArea={false} />
+    <AppBar titleRef={titleRef} title={(me.data ? (vendor ? thread?.user.name : thread?.vendor.companyName) : undefined) ?? t('nav.messages')} back onBack={back} safeArea={false} />
     {!!thread?.product && <Pressable testID="thread-subject" accessibilityRole="button" onPress={() => router.push({ pathname: '/product/[slug]', params: { slug: thread.product!.slug } })} style={{ minHeight: 44, paddingHorizontal: spacing.gutter, justifyContent: 'center' }}><Text style={{ color: colors.emerald[600] }}>{thread.product.name}</Text></Pressable>}
     {query.isError && !query.data && <View style={{ padding: spacing.gutter, gap: spacing[2] }}><Text accessibilityRole="alert">{t('messages.unavailable')}</Text><Button onPress={() => { void query.refetch(); }}>{t('common.retry')}</Button></View>}
     {query.isPending ? <Spinner /> : <ScrollView testID="thread-messages" ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled"

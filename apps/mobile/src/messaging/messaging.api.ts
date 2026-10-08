@@ -60,14 +60,14 @@ export function useThread(id?: string) {
   return { ...query, messages };
 }
 
-export function useUnreadCount() {
+export function useUnreadCount(allowed = true) {
   const signedIn = useSession((s) => s.status === 'authenticated');
   const active = useAppActive();
   return useQuery({
     queryKey: ['inquiries', 'unread'],
     queryFn: () => unwrap<InquiryUnread>(client.GET('/api/v1/inquiries/unread-count')),
-    enabled: signedIn && active, staleTime: 0, refetchOnWindowFocus: 'always',
-    refetchInterval: signedIn && active ? 15000 : false, refetchIntervalInBackground: false,
+    enabled: signedIn && active && allowed, staleTime: 0, refetchOnWindowFocus: 'always',
+    refetchInterval: signedIn && active && allowed ? 15000 : false, refetchIntervalInBackground: false,
   });
 }
 

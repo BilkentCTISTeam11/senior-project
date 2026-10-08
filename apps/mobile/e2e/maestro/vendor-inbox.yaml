@@ -22,6 +22,11 @@ appId: com.keyif.app
     commands:
       - tapOn: "Close"
 - openLink: "keyif://auth/login?returnTo=%2Fmessages"
+- repeat:
+    while:
+      visible: "Open|Aç"
+    commands:
+      - tapOn: "Open|Aç"
 - extendedWaitUntil:
     visible:
       id: "login-email"
@@ -33,6 +38,23 @@ appId: com.keyif.app
     id: "login-password"
 - inputText: "vendor12345"
 - pressKey: Enter
+- extendedWaitUntil:
+    visible: "Not Now|Şimdi Değil|Overview|Genel bakış"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Not Now|Şimdi Değil"
+    commands:
+      - tapOn: "Not Now|Şimdi Değil"
+- extendedWaitUntil:
+    visible: "Overview|Genel bakış"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Not Now|Şimdi Değil"
+    commands:
+      - tapOn: "Not Now|Şimdi Değil"
+- tapOn: "Inbox.*|Gelen kutusu.*"
 - extendedWaitUntil:
     visible:
       id: "inquiry-.*"

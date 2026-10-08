@@ -42,3 +42,9 @@ export function planFeatureLines(plan: Plan, t: (key: string, values?: Record<st
     { ok: true, text: counted('plans.f.placements', plan.placementQuota) },
   ];
 }
+
+export function moreRows(role: Me['role'] | 'GUEST'): readonly ('account' | 'password' | 'language' | 'privacy' | 'signOut')[] {
+  return role === 'VENDOR_USER' || role === 'ADMIN'
+    ? ['account', 'password', 'language', 'privacy', 'signOut'] as const
+    : [] as const;
+}

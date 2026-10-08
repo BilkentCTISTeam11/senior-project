@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { createCustomer } from './customer';
 
 test('template room → product → picker opens the embed and places one product', async ({ page }) => {
   await page.goto('http://localhost:8081/auth/register/user');
@@ -30,13 +31,14 @@ test('a product without 3D has no placement button', async ({ page }) => {
   await expect(page.getByTestId('place-in-saved-room')).toHaveCount(0);
 });
 
-test('a guest returns to the product after signing in for placement', async ({ page }) => {
+test('a guest returns to the product after signing in for placement', async ({ page, request }) => {
+  const customer = await createCustomer(request);
   await page.goto('http://localhost:8081/product/ince-ahsap-sandalye');
   await page.getByTestId('place-in-saved-room').click();
   await expect(page).toHaveURL(/auth\/gate.*returnTo=/);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByTestId('login-email').fill('admin@keyif.local');
-  await page.getByTestId('login-password').fill('admin12345');
+  await page.getByTestId('login-email').fill(customer.email);
+  await page.getByTestId('login-password').fill(customer.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL('http://localhost:8081/product/ince-ahsap-sandalye');
   await expect(page.getByTestId('place-in-saved-room').filter({ visible: true })).toBeVisible();
