@@ -1,3 +1,4 @@
+import { isEmbedded } from '../embed/host';
 import { LogOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useNavigate } from 'react-router';
@@ -20,6 +21,7 @@ function initialsOf(name?: string, fallback = 'A'): string {
  * on every request; RequireRole only keeps other roles out of the client routes.
  */
 export function AdminLayout() {
+  const embedded = isEmbedded();
   const { t } = useTranslation();
   const principal = usePrincipal();
   const me = useMe();
@@ -28,7 +30,7 @@ export function AdminLayout() {
 
   return (
     <div className="flex min-h-full flex-col bg-ink-50">
-      <header className="sticky top-0 z-20 bg-ink-950">
+      {!embedded && <header className="sticky top-0 z-20 bg-ink-950">
         <div className="mx-auto flex min-h-[72px] w-full max-w-[1920px] items-center gap-[22px] px-4 py-3 md:px-8">
           <NavLink to="/admin" className="text-[25px] font-bold tracking-tight text-white">
             {t('app.name').toLowerCase()}
@@ -56,11 +58,11 @@ export function AdminLayout() {
             <LogOut className="size-4" aria-hidden />
           </button>
         </div>
-      </header>
-      <main className="mx-auto w-full max-w-[1920px] flex-1 px-4 pb-32 pt-6 md:px-16">
+      </header>}
+      <main className={`mx-auto w-full max-w-[1920px] flex-1 px-4 pt-6 md:px-16 ${embedded ? 'pb-6' : 'pb-32'}`}>
         <Outlet />
       </main>
-      <AdminBottomNav />
+      {!embedded && <AdminBottomNav />}
     </div>
   );
 }

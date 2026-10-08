@@ -29,7 +29,7 @@ export function Button({ children, variant = 'primary', size = 'md', loading = f
       {...props}
     >
       {loading && <ActivityIndicator size="small" color={foreground} />}
-      <Text style={{ color: foreground, fontSize: size === 'sm' ? typography.sizes[14] : typography.sizes[15], fontWeight: typography.weights.semibold }}>{children}</Text>
+      <Text style={{ flexShrink: 1, textAlign: 'center', color: foreground, fontSize: size === 'sm' ? typography.sizes[14] : typography.sizes[15], fontWeight: typography.weights.semibold }}>{children}</Text>
     </Pressable>
   );
 }

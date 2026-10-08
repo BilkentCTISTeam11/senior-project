@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { InquiryStatus } from '../generated/prisma/client';
+import { InquiryStatus, MessageReportStatus } from '../generated/prisma/client';
 import type { MessageView, MessagingService, ThreadSummary } from './messaging.service';
 
 class InquiryProductResponse {
@@ -35,6 +35,7 @@ export class ThreadSummaryResponse implements ThreadSummary {
   @ApiProperty({ type: InquiryUserResponse }) user!: ThreadSummary['user'];
   @ApiProperty({ type: InquiryLastMessageResponse, nullable: true })
   lastMessage!: ThreadSummary['lastMessage'];
+  @ApiProperty() vendorAvailable!: boolean;
   @ApiProperty() unreadCount!: number;
   @ApiProperty({ format: 'date-time' }) lastMessageAt!: string;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
@@ -105,4 +106,13 @@ export class ThreadDetailResponse implements ThreadDetail {
 
 export class InquiryUnreadResponse {
   @ApiProperty() unread!: number;
+}
+
+type InquiryReport = Awaited<ReturnType<MessagingService['report']>>;
+
+export class InquiryReportResponse implements InquiryReport {
+  @ApiProperty() id!: string;
+  @ApiProperty() number!: number;
+  @ApiProperty({ enum: MessageReportStatus }) status!: MessageReportStatus;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
 }

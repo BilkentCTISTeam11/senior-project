@@ -1,0 +1,99 @@
+import { act, renderHook } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { usePanelBridge } from '../panel/usePanelBridge';
+import i18n from '../i18n';
+
+const mockSession = { status: 'authenticated', getValidAccessToken: jest.fn(), refresh: jest.fn(), logout: jest.fn() };
+const mockToast = jest.fn();
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('../auth/session', () => ({ useSession: { getState: () => mockSession } }));
+jest.mock('../ui', () => ({ toast: { show: (message: string) => mockToast(message) } }));
+beforeEach(async () => {
+  jest.clearAllMocks();
+  mockSession.status = 'authenticated';
+  mockSession.getValidAccessToken.mockResolvedValue('valid');
+  mockSession.refresh.mockResolvedValue('refreshed');
+  mockSession.logout.mockResolvedValue(undefined);
+  await i18n.changeLanguage('en');
+});
+afterEach(() => jest.useRealTimers());
+async function setup() {
+  const send = jest.fn();
+  const options = { reload: jest.fn(), close: jest.fn(), fail: jest.fn() };
+  const hook = await renderHook(() => usePanelBridge('/vendor', send, options));
+  return { send, options, hook };
+}
+
+it('wires nav to close/native password, leaves prefix navigation inside the panel, and reports errors', async () => {
+  const { hook, options } = await setup();
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: '/vendor/products?filter=a/b#details' }); });
+  expect(options.close).not.toHaveBeenCalled();
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: '/' }); });
+  expect(options.close).toHaveBeenCalledTimes(1);
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: '/vendor/settings/password' }); });
+  expect(options.close).toHaveBeenCalledTimes(2);
+  expect(router.push).toHaveBeenCalledWith('/settings/password');
+  await act(async () => { hook.result.current.onMessage({ type: 'error', message: 'page failed' }); });
+  expect(options.fail).toHaveBeenCalledTimes(1);
+  await hook.unmount();
+});
+it('login refresh sends the token then reloads; a repeated session end signs out and shows expiry', async () => {
+  const { hook, options, send } = await setup();
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: '/login' }); });
+  expect(mockSession.refresh).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith({ type: 'auth/token', accessToken: 'refreshed' });
+  expect(send.mock.invocationCallOrder[0]).toBeLessThan(options.reload.mock.invocationCallOrder[0]!);
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: '/login' }); });
+  expect(mockSession.refresh).toHaveBeenCalledTimes(1);
+  expect(mockSession.logout).toHaveBeenCalledTimes(1);
+  expect(mockToast).toHaveBeenCalledWith(i18n.t('login.sessionExpired'));
+  await hook.unmount();
+});
+it.each(['null', 'throw'])('failed login recovery (%s) signs out via native logout', async (failure) => {
+  if (failure === 'null') mockSession.refresh.mockResolvedValue(null);
+  else mockSession.refresh.mockRejectedValue(new Error('offline'));
+  const { hook, options } = await setup();
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: '/login' }); });
+  expect(mockSession.logout).toHaveBeenCalledTimes(1);
+  expect(mockToast).toHaveBeenCalledTimes(1);
+  expect(options.reload).not.toHaveBeenCalled();
+  await hook.unmount();
+});
+it('does not log out again when refresh already ended the native session', async () => {
+  mockSession.refresh.mockImplementation(async () => { mockSession.status = 'guest'; return null; });
+  const { hook } = await setup();
+  await act(async () => { hook.result.current.onMessage({ type: 'nav', path: '/login' }); });
+  expect(mockSession.logout).not.toHaveBeenCalled();
+  expect(mockToast).not.toHaveBeenCalled();
+  await hook.unmount();
+});
+it('closes after unanswered Back but cancels the timeout on nav or load start', async () => {
+  const { hook, options, send } = await setup();
+  jest.useFakeTimers();
+  await act(() => hook.result.current.back());
+  expect(send).toHaveBeenCalledWith({ type: 'host/back' });
+  await act(() => { jest.advanceTimersByTime(1499); });
+  expect(options.close).not.toHaveBeenCalled();
+  await act(() => { jest.advanceTimersByTime(1); });
+  expect(options.close).toHaveBeenCalledTimes(1);
+  await act(() => { hook.result.current.back(); hook.result.current.onMessage({ type: 'nav', path: '/vendor/products#back' }); jest.advanceTimersByTime(1500); });
+  expect(options.close).toHaveBeenCalledTimes(1);
+  await act(() => { hook.result.current.back(); hook.result.current.onLoadStart(); jest.advanceTimersByTime(1500); });
+  expect(options.close).toHaveBeenCalledTimes(1);
+  await act(() => hook.result.current.back());
+  await hook.unmount();
+  jest.advanceTimersByTime(1500);
+  expect(options.close).toHaveBeenCalledTimes(1);
+});
+it('locale changes preserve an in-flight refresh and deliver the new locale separately', async () => {
+  let resolve!: (token: string) => void;
+  mockSession.refresh.mockImplementation(() => new Promise<string>((done) => { resolve = done; }));
+  const { hook, send } = await setup();
+  await act(() => hook.result.current.onMessage({ type: 'auth/refresh', requestId: 'pending' }));
+  await act(async () => { await i18n.changeLanguage('tr'); });
+  expect(send).toHaveBeenCalledWith({ type: 'locale', lng: 'tr' });
+  await act(async () => { resolve('after-language-change'); });
+  expect(mockSession.refresh).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith({ type: 'auth/token', accessToken: 'after-language-change' });
+  await hook.unmount();
+});

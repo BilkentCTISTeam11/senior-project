@@ -262,6 +262,7 @@ export class VendorInboxService {
             name: string;
             variantName: string | null;
             unitPrice: number;
+            currency?: string;
             vendorId: string;
           }[];
         }
@@ -276,6 +277,7 @@ export class VendorInboxService {
             slug: true,
             sku: true,
             anchorType: true,
+            currency: true,
             leadTimeDays: true,
             variants: {
               select: {
@@ -291,6 +293,13 @@ export class VendorInboxService {
         })
       : [];
     const byProduct = new Map(lineProducts.map((p) => [p.id, p]));
+
+    const hasOtherVendorLines = snapshot && ownLines.length !== snapshot.lines.length;
+    // Older snapshots stored the entire design. Match summarizeCost's rounded per-line accumulation.
+    const ownTotal = ownLines.reduce((total, line) =>
+      Math.round((total + Math.round(line.unitPrice * 100) / 100) * 100) / 100, 0);
+    const ownCurrency = ownLines[0]?.currency ??
+      (ownLines[0] ? byProduct.get(ownLines[0].productId)?.currency : undefined) ?? snapshot?.currency;
 
     const p = thread.product;
     const fromCustomer = lastMessage ? lastMessage.senderId === thread.userId : true;
@@ -325,10 +334,10 @@ export class VendorInboxService {
         ? {
             name: snapshot.designName,
             roomName: snapshot.roomName,
-            currency: snapshot.currency,
-            total: snapshot.total,
+            currency: hasOtherVendorLines ? ownCurrency! : snapshot.currency,
+            total: hasOtherVendorLines ? ownTotal : snapshot.total,
             capturedAt: snapshot.capturedAt,
-            itemCount: snapshot.lines.length,
+            itemCount: ownLines.length,
             lines: ownLines.map((l) => {
               const product = byProduct.get(l.productId);
               const variant = product?.variants.find((v) => v.name === l.variantName);
@@ -384,3 +393,6 @@ export class VendorInboxService {
     return res.count;
   }
 }
+
+export type InboxOverview = Awaited<ReturnType<VendorInboxService['overview']>>;
+export type InboxContext = Awaited<ReturnType<VendorInboxService['context']>>;

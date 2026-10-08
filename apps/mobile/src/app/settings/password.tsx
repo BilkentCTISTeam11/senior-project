@@ -5,6 +5,7 @@ import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { changePassword } from '../../account/account.api';
 import { useSession } from '../../auth/session';
+import { settingsDestination } from '../../auth/roles';
 import { colors, spacing } from '../../theme';
 import { AppBar, Button, Field, Screen, toast } from '../../ui';
 
@@ -24,7 +25,7 @@ export default function PasswordSettings() {
       const pair = await changePassword(current, next);
       await adoptTokens(pair);
       toast.show(t('account.passwordChanged'));
-      router.dismissTo('/settings');
+      router.dismissTo(settingsDestination(useSession.getState().principal?.role));
     } catch (reason) {
       if (reason instanceof ApiError && reason.code === 'PASSWORD_INCORRECT') setCurrentError(t('account.passwordIncorrect'));
       else if (reason instanceof ApiError && reason.code === 'PASSWORD_UNCHANGED') setError(t('account.passwordUnchanged'));

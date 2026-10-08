@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { createCustomer } from './customer';
 
 test('guest browses categories, pagination, card, and auth gate', async ({ page, request }) => {
+  const customer = await createCustomer(request);
   const first = await request.get('http://127.0.0.1:3000/api/v1/products?page=1&pageSize=24');
   const catalog = await first.json() as { items: { id: string; slug: string; images: { url: string }[] }[]; total: number };
   expect(catalog.total).toBeGreaterThan(24);
@@ -24,8 +26,8 @@ test('guest browses categories, pagination, card, and auth gate', async ({ page,
   await page.getByTestId(`favorite-${slug}`).filter({ visible: true }).click();
   await expect(page.getByText('Favorites need an account')).toBeVisible();
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByTestId('login-email').fill('admin@keyif.local');
-  await page.getByTestId('login-password').fill('admin12345');
+  await page.getByTestId('login-email').fill(customer.email);
+  await page.getByTestId('login-password').fill(customer.password);
   const favoritesLoaded = page.waitForResponse((response) => response.url().endsWith('/api/v1/favorites/ids') && response.status() === 200);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL('http://localhost:8081/');

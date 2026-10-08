@@ -1,13 +1,12 @@
 import { router } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Platform } from 'react-native';
-import { useSession } from '../auth/session';
+import { useHostBridge } from '../embed/useHostBridge';
 import { toast } from '../ui';
 import {
   BUILT_ACTIONS,
   mapWebPathToRoute,
-  parseWebToHost,
   type HostToWeb,
   type NavTarget,
   type WebToHost,
@@ -15,8 +14,6 @@ import {
 
 export type PerfSample = Extract<WebToHost, { type: 'perf' }>;
 type EditorState = Omit<Extract<WebToHost, { type: 'editor/state' }>, 'type'>;
-const REFRESH_LIMIT = 3;
-const REFRESH_WINDOW_MS = 60_000;
 
 function closeEditor() {
   if (router.canGoBack()) router.back();
@@ -28,14 +25,9 @@ function closeEditor() {
  * `sendTokenOnReady`: the iframe cannot be injected before load, so the token follows `ready`.
  */
 export function useEditorBridge(send: (message: HostToWeb) => void, options: { sendTokenOnReady: boolean }) {
-  const { t, i18n } = useTranslation();
-  const [ready, setReady] = useState(false);
+  const { t } = useTranslation();
   const [perf, setPerf] = useState<PerfSample | null>(null);
   const editorState = useRef<EditorState | null>(null);
-  const refreshInFlight = useRef(false);
-  const refreshTimes = useRef<number[]>([]);
-  const sendRef = useRef(send);
-  useEffect(() => { sendRef.current = send; }, [send]);
 
   const leave = useCallback((target: NavTarget) => {
     closeEditor();
@@ -58,42 +50,8 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: { s
     ]);
   }, [leave, t]);
 
-  const onMessage = useCallback((raw: unknown) => {
-    const message = parseWebToHost(raw);
-    if (!message) {
-      if (__DEV__) console.warn('[editor] ignored invalid web message', raw);
-      return;
-    }
+  const onPageMessage = useCallback((message: WebToHost) => {
     switch (message.type) {
-      case 'ready':
-        setReady(true);
-        if (options.sendTokenOnReady) {
-          void useSession.getState().getValidAccessToken()
-            .then((accessToken) => {
-              sendRef.current({ type: 'auth/token', accessToken });
-              sendRef.current({ type: 'locale', lng: i18n.language === 'en' ? 'en' : 'tr' });
-            })
-            .catch(() => {});
-        }
-        break;
-      case 'auth/refresh': {
-        // The app is the only refresher (rotation + reuse detection). A transient failure sends nothing
-        // and the page gives up after its own timeout.
-        if (refreshInFlight.current) break;
-        const now = Date.now();
-        refreshTimes.current = refreshTimes.current.filter((time) => now - time < REFRESH_WINDOW_MS);
-        if (refreshTimes.current.length >= REFRESH_LIMIT) {
-          sendRef.current({ type: 'error', message: 'auth/refresh rate limit exceeded' });
-          break;
-        }
-        refreshTimes.current.push(now);
-        refreshInFlight.current = true;
-        void useSession.getState().refresh()
-          .then((accessToken) => sendRef.current({ type: 'auth/token', accessToken }))
-          .catch(() => {})
-          .finally(() => { refreshInFlight.current = false; });
-        break;
-      }
       case 'nav':
         requestLeave(mapWebPathToRoute(message.path, message.state));
         break;
@@ -108,16 +66,10 @@ export function useEditorBridge(send: (message: HostToWeb) => void, options: { s
         if (__DEV__) console.warn('[editor] page error:', message.message);
         break;
     }
-  }, [i18n, options.sendTokenOnReady, requestLeave]);
+  }, [requestLeave]);
 
-  // Keep the page's language in step with the app.
-  useEffect(() => {
-    const onChange = (lng: string) => sendRef.current({ type: 'locale', lng: lng === 'en' ? 'en' : 'tr' });
-    i18n.on('languageChanged', onChange);
-    return () => { i18n.off('languageChanged', onChange); };
-  }, [i18n]);
-
-  const resetReady = useCallback(() => { setReady(false); editorState.current = null; }, []);
-
-  return { ready, perf, onMessage, resetReady, editorState };
+  const bridge = useHostBridge(send, { ...options, onMessage: onPageMessage });
+  const { resetReady: resetHostReady } = bridge;
+  const resetReady = useCallback(() => { resetHostReady(); editorState.current = null; }, [resetHostReady]);
+  return { ...bridge, perf, resetReady, editorState };
 }

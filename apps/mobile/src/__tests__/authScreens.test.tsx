@@ -1,3 +1,4 @@
+import { ApiError } from '@keyif/api-client';
 jest.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -16,7 +17,7 @@ const renderScreen = (screen: ReactElement) => render(<SafeAreaProvider initialM
 }}>{screen}</SafeAreaProvider>);
 
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn(), canGoBack: jest.fn(), push: jest.fn(), replace: jest.fn() },
+  router: { back: jest.fn(), canGoBack: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissAll: jest.fn(), canDismiss: jest.fn() },
   useLocalSearchParams: jest.fn(),
   useFocusEffect: jest.fn(),
 }));
@@ -25,6 +26,7 @@ jest.mock('../api/client', () => ({ useMe: () => ({ data: undefined, isError: fa
 beforeEach(() => {
   jest.clearAllMocks();
   (router.canGoBack as jest.Mock).mockReturnValue(false);
+  (router.canDismiss as jest.Mock).mockReturnValue(true);
   (useLocalSearchParams as jest.Mock).mockReturnValue({ returnTo: '/profile' });
   useSession.setState({ status: 'guest', accessToken: null, accessExpiresAt: null, principal: null });
 });
@@ -97,5 +99,38 @@ it('shows a toast when logout fails while ending in guest state', async () => {
   await fireEvent.press(screen.getByText(i18n.t('auth.signOut')));
   await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t('profile.signOutError')));
   expect(useSession.getState().status).toBe('guest');
+  show.mockRestore();
+});
+
+it('rebuilds the root stack with vendor home and the requested thread after login', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ returnTo: '/messages/thread-123' });
+  useSession.setState({ login: async () => {
+    useSession.setState({ status: 'authenticated', principal: { id: 'vendor', email: 'vendor@example.com', role: 'VENDOR_USER' } });
+  } });
+  const screen = await renderScreen(<LoginScreen />);
+  await fireEvent.changeText(screen.getByTestId('login-email'), 'vendor@example.com');
+  await fireEvent.changeText(screen.getByTestId('login-password'), 'password');
+  await fireEvent.press(screen.getByText(i18n.t('auth.signIn')));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith('/messages/thread-123'));
+  expect(router.dismissAll).toHaveBeenCalledTimes(1);
+  expect(router.replace).toHaveBeenCalledWith('/(vendor)/vendor');
+  expect((router.dismissAll as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan((router.replace as jest.Mock).mock.invocationCallOrder[0]!);
+  expect((router.replace as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan((router.push as jest.Mock).mock.invocationCallOrder[0]!);
+});
+
+it('shows the suspended message inline on every login attempt without a suspended toast', async () => {
+  const login = jest.fn().mockRejectedValue(new ApiError(403, 'ACCOUNT_SUSPENDED', 'Suspended'));
+  useSession.setState({ login });
+  const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+  const screen = await renderScreen(<LoginScreen />);
+  await fireEvent.changeText(screen.getByTestId('login-email'), 'suspended@example.com');
+  await fireEvent.changeText(screen.getByTestId('login-password'), 'password');
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await fireEvent.press(screen.getByText(i18n.t('auth.signIn')));
+    await waitFor(() => expect(login).toHaveBeenCalledTimes(attempt));
+    await waitFor(() => expect(screen.getByText(i18n.t('roleShell.accountSuspended'))).toBeTruthy());
+  }
+  expect(show).not.toHaveBeenCalled();
+  expect(router.replace).not.toHaveBeenCalled();
   show.mockRestore();
 });

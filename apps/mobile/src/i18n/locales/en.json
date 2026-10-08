@@ -1,4 +1,14 @@
 {
+  "roleShell": {
+    "goToOverview": "Go to overview",
+    "overview": "Overview",
+    "inbox": "Inbox",
+    "more": "More",
+    "adminPlaceholder": "Admin tools are coming to the app",
+    "vendorWeb": "Full vendor panel on the web",
+    "adminWeb": "Full admin panel on the web",
+    "accountSuspended": "Your account is suspended. Contact support."
+  },
   "placement": {
     "choose": "Choose where to place {{name}}",
     "product": "this product",
@@ -88,6 +98,7 @@
       "body": "Sign in to create and save rooms. You can still browse products."
     },
     "messages": {
+      "vendorPendingEmpty": "Customers can write to you once your store is approved",
       "title": "Messages need an account",
       "body": "Sign in to message vendors. You can still browse products."
     },
@@ -113,7 +124,11 @@
   "profile": {
     "account": "Account",
     "signOutError": "Sign-out had a problem. You are signed out in this app.",
-    "roles": { "END_USER": "Customer", "VENDOR_USER": "Vendor", "ADMIN": "Administrator" },
+    "roles": {
+      "END_USER": "Customer",
+      "VENDOR_USER": "Vendor",
+      "ADMIN": "Administrator"
+    },
     "myContent": "My content",
     "vendorSection": "Vendor — shown only on a vendor account",
     "support": "Support",
@@ -430,6 +445,7 @@
     }
   },
   "messages": {
+    "vendorPendingEmpty": "Customers can write to you once your store is approved",
     "justNow": "Just now",
     "minutesAgo_one": "{{count}} minute ago",
     "minutesAgo_other": "{{count}} minutes ago",
@@ -498,7 +514,6 @@
     "hideProducts": "Hide products",
     "removeDesign": "Remove {{name}} attachment",
     "removeAttachment": "Remove attachment",
-    "vendorWaiting": "Your inbox opens once your vendor account is approved",
     "designSubject": "Design: {{name}}",
     "sendingVendor": "Sending to {{name}}…",
     "vendorItems_one": "{{count}} product",
@@ -513,13 +528,16 @@
     "selectVendorHint": "Select at least one vendor to send a message.",
     "attachBusyHint": "Wait until the current message has finished sending to attach a design.",
     "readReceipt": "Read",
-    "vendorWaitingTitle": "Your vendor inbox is not open yet",
     "attachShort": "Attach",
     "snapshotHeading": "Design · {{name}}",
     "snapshotVersionShort": "v{{version}}",
     "snapshotTotal_one": "{{total}} · {{count}} product",
     "snapshotTotal_other": "{{total}} · {{count}} products",
-    "sentToVendor": "Sent to {{name}}"
+    "sentToVendor": "Sent to {{name}}",
+    "permanentFailure": "This message was rejected and cannot be resent.",
+    "failureRestricted": "This conversation no longer accepts messages.",
+    "discard": "Discard",
+    "retryAvailable": "Message not sent. You can retry it now."
   },
   "forgot": {
     "title": "Forgot your password",
@@ -565,7 +583,7 @@
     "required": "This field is required.",
     "consentRequired": "Please accept the privacy notice.",
     "checkFields": "Check the highlighted fields, tax number, and password.",
-    "vendorSubmittedBody": "We received your application and will e-mail the result after review. You can browse products while you wait.",
+    "vendorSubmittedBody": "We received your application and will e-mail the result after review. Track your application status from Overview.",
     "browseProducts": "Browse products",
     "backToSignIn": "Back to sign in",
     "resetInBrowser": "The reset link opens in your browser. Set a new password there, then come back and sign in.",
@@ -576,7 +594,12 @@
     "verificationThrottled": "Too many verification e-mails. Please wait a minute before trying again.",
     "vendorSection": "Vendor",
     "vendorStatus": "Vendor application: {{status}}",
-    "vendorStatuses": { "PENDING": "pending", "APPROVED": "approved", "REJECTED": "rejected" },
+    "vendorStatuses": {
+      "PENDING": "pending",
+      "APPROVED": "approved",
+      "REJECTED": "rejected",
+      "SUSPENDED": "suspended"
+    },
     "accountInfo": "Account information",
     "emailReadOnly": "Your e-mail address cannot be changed here.",
     "saved": "Account updated.",
@@ -705,5 +728,151 @@
     "mode": "3D",
     "open": "View in 3D",
     "frameTitle": "3D product preview"
+  },
+  "panel": {
+    "webTools": "Web tools",
+    "openFull": "Open the full web panel",
+    "vendorTitle": "Vendor panel",
+    "adminTitle": "Admin panel",
+    "loadError": "The panel could not load. Check your connection and try again.",
+    "invalidPath": "This panel path is not allowed.",
+    "tools": {
+      "products": "Products",
+      "newProduct": "New product",
+      "csvImport": "CSV import",
+      "campaigns": "Campaigns",
+      "store": "Store profile",
+      "locations": "Store locations",
+      "team": "Team and settings",
+      "settings": "Settings",
+      "support3d": "3D support",
+      "reviewAnalytics": "Review analytics",
+      "analytics": "Analytics",
+      "performance": "Performance",
+      "appeal": "Appeal",
+      "plan": "Plan and quota",
+      "modelReview": "3D model review",
+      "placement": "Anchors and fixtures",
+      "proxyMeshes": "Proxy meshes",
+      "categories": "Categories",
+      "showcase": "Home showcase",
+      "adminTeam": "Admin team and roles",
+      "policies": "Policies",
+      "plans": "Plans and limits",
+      "costs": "Costs",
+      "auditLog": "Audit log"
+    }
+  },
+  "vendorOverview": {
+    "refreshError": "Couldn't refresh — retry",
+    "planNames": {
+      "vendor_free": "Vendor Starter",
+      "vendor_pro_monthly": "Vendor Pro (Monthly)",
+      "vendor_pro_annual": "Vendor Pro (Annual)"
+    },
+    "banner": {
+      "APPROVED": "Your account is approved — you can publish your products.",
+      "PENDING": "Your application is under review — you can add products once your account is approved.",
+      "REJECTED": "Your application was rejected — the portal is read-only.",
+      "SUSPENDED": "Your account is suspended — listings are hidden and the portal is read-only.",
+      "appeal": "Review the appeal"
+    },
+    "home": {
+      "subtitle": "Vendor portal",
+      "activeListings": "Active listings",
+      "newInquiries": "New inquiries",
+      "plan": "Plan",
+      "noLocations": "No store location added yet.",
+      "locationActive": "Active on map",
+      "locationMissing": "Location missing"
+    },
+    "nextSteps": {
+      "title": "Next steps",
+      "PENDING": "Check your details, send any missing documents to support and follow the decision status here.",
+      "REJECTED": "Review the decision reason, correct your details and contact support.",
+      "SUSPENDED": "Review the decision reason and contact support to request a re-evaluation.",
+      "APPROVED": "",
+      "checkProfile": "Check profile",
+      "getSupport": "Get support"
+    },
+    "documents": "Documents",
+    "reason": "Decision reason",
+    "decidedAt": "Decision date"
+  },
+  "vendorMessaging": {
+    "unavailable": "This store is not taking messages right now",
+    "readOnly": "Your account is read-only; you can read conversations but not reply"
+  },
+  "vendorInbox": {
+    "subtitle": "Answer customer questions with the product context beside you.",
+    "search": "Search conversation, customer or product",
+    "filter": {
+      "all": "All",
+      "unread": "Unread",
+      "awaiting": "Awaiting reply",
+      "closed": "Closed",
+      "routed": "Routed to store",
+      "priority": "Priority (24 h+)"
+    },
+    "readAll": "Mark all as read",
+    "newCount": "{{count}} new",
+    "new": "New",
+    "priority": "Priority",
+    "waiting": "Awaiting reply",
+    "noMatch": "No conversation matches this filter.",
+    "designRequest": "Design attached #{{number}}",
+    "designSubject": "“{{name}}” design",
+    "storeSubject": "Store question",
+    "close": "Close",
+    "reopen": "Reopen",
+    "closedNote": "This conversation is closed; reopen it to reply.",
+    "composer": "Write your reply…",
+    "openDetail": "Open #{{number}} details",
+    "quick": {
+      "label": "Quick replies",
+      "stock": "Stock info",
+      "stockText": "Hello, I am checking the stock and will get back to you shortly with clear information.",
+      "design": "Design review",
+      "designText": "Hello, I reviewed the design you shared; I will get back to you about fit and placement of the pieces.",
+      "returns": "Returns",
+      "returnsText": "Hello, you can contact our store about returns and exchanges; we will be happy to help."
+    },
+    "context": "Conversation context",
+    "loadMore": "Show more ({{shown}} / {{total}})",
+    "empty": "No inquiries yet.",
+    "refine": "Refine your search to see older conversations",
+    "readAllConfirm": "Mark all conversations as read?",
+    "actions": "Conversation actions",
+    "routed": "Routed to my store",
+    "routeHelp": "Mark this request when the customer has been directed to visit your store.",
+    "editNote": "Edit private note",
+    "note": "Private note",
+    "noNote": "No private note",
+    "saveNote": "Save note",
+    "actionError": "Could not save the change. Please try again.",
+    "design": "Design",
+    "unknownStock": "Stock unknown",
+    "stock": "Stock: {{count}}",
+    "unknownLead": "Lead time unknown",
+    "lead": "Lead time: {{count}} days",
+    "available": "Available",
+    "unavailable": "Unavailable",
+    "designSummary": "{{count}} products · {{total}}",
+    "source": {
+      "DESIGN": "Design",
+      "PRODUCT": "Product",
+      "STORE": "Store"
+    },
+    "status": {
+      "OPEN": "Open",
+      "CLOSED": "Closed"
+    },
+    "badge": {
+      "CLOSED": "Closed",
+      "ROUTED": "Routed",
+      "NEW": "New",
+      "AWAITING": "Awaiting reply",
+      "ANSWERED": "Answered"
+    }
   }
 }

@@ -26,6 +26,12 @@ export type MessageView = components['schemas']['MessageResponse'];
 export type InquiryUnread = components['schemas']['InquiryUnreadResponse'];
 export type OpenThreadInput = components['schemas']['OpenThreadDto'];
 export type ReplyInput = components['schemas']['ReplyDto'];
+export type VendorMe = components['schemas']['VendorMeResponse'];
+export type InboxItem = components['schemas']['InboxItemResponse'];
+export type InboxMetrics = components['schemas']['InboxMetricsResponse'];
+export type InboxOverview = components['schemas']['InboxOverviewResponse'];
+export type InboxContext = components['schemas']['InboxContextResponse'];
+export type InquiryReport = components['schemas']['InquiryReportResponse'];
 export type ApiPaths = paths;
 
 export interface KeyifClientOptions {

@@ -1,3 +1,4 @@
+import { EmbedPanel, panelErrorElement } from './embed/EmbedPanel';
 import { createBrowserRouter } from 'react-router';
 import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
 import { EditorPage } from './editor/EditorPage';
@@ -232,10 +233,13 @@ export const router = createBrowserRouter([
   },
   {
     path: '/vendor',
+    errorElement: panelErrorElement(),
     element: (
-      <RequireRole roles={['VENDOR_USER']}>
-        <VendorLayout />
-      </RequireRole>
+      <EmbedPanel prefix="/vendor">
+        <RequireRole roles={['VENDOR_USER']}>
+          <VendorLayout />
+        </RequireRole>
+      </EmbedPanel>
     ),
     children: [
       { index: true, Component: VendorHomePage },
@@ -367,10 +371,13 @@ export const router = createBrowserRouter([
   },
   {
     path: '/admin',
+    errorElement: panelErrorElement(),
     element: (
-      <RequireRole roles={['ADMIN']}>
-        <AdminLayout />
-      </RequireRole>
+      <EmbedPanel prefix="/admin">
+        <RequireRole roles={['ADMIN']}>
+          <AdminLayout />
+        </RequireRole>
+      </EmbedPanel>
     ),
     children: [
       // A09: every role opens on the overview.

@@ -1,4 +1,6 @@
 import { router } from 'expo-router';
+import { useSession } from '../../auth/session';
+import { settingsDestination } from '../../auth/roles';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +18,7 @@ export default function AccountSettings() {
   async function save() {
     if (name.trim().length < 2 || busy) return;
     setBusy(true);
-    try { await updateMe({ name: name.trim() }); toast.show(t('account.saved')); router.dismissTo('/settings'); }
+    try { await updateMe({ name: name.trim() }); toast.show(t('account.saved')); const role = useSession.getState().principal?.role; router.dismissTo(settingsDestination(role)); }
     catch { toast.show(t('common.error')); }
     finally { setBusy(false); }
   }

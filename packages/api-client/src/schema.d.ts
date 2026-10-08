@@ -4260,6 +4260,127 @@ export interface components {
             /** Format: date-time */
             time: string;
         };
+        InboxContextCustomerResponse: {
+            id: string;
+            inquiryCount: number;
+            name: string;
+        };
+        InboxContextProductResponse: {
+            currency: string;
+            id: string;
+            leadTimeDays: number | null;
+            name: string;
+            price: number;
+            sku: string | null;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE" | "DELETED";
+            stock: number | null;
+            thumbnailUrl: string | null;
+            variants: components["schemas"]["InboxVariantResponse"][];
+        };
+        InboxContextResponse: {
+            customer: components["schemas"]["InboxContextCustomerResponse"];
+            design: components["schemas"]["InboxDesignResponse"] | null;
+            product: components["schemas"]["InboxContextProductResponse"] | null;
+            thread: components["schemas"]["InboxContextThreadResponse"];
+        };
+        InboxContextThreadResponse: {
+            awaitingReply: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            number: number;
+            /** Format: date-time */
+            routedAt: string | null;
+            /** @enum {string} */
+            source: "DESIGN" | "PRODUCT" | "STORE";
+            /** @enum {string} */
+            status: "OPEN" | "CLOSED";
+            vendorNote: string | null;
+        };
+        InboxCustomerResponse: {
+            id: string;
+            name: string;
+        };
+        InboxDesignLineResponse: {
+            /** @enum {string|null} */
+            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE" | null;
+            leadTimeDays: number | null;
+            name: string;
+            priceDelta: number | null;
+            productId: string;
+            sku: string | null;
+            slug: string | null;
+            unitPrice: number;
+            variantName: string | null;
+        };
+        InboxDesignResponse: {
+            /** Format: date-time */
+            capturedAt: string;
+            currency: string;
+            itemCount: number;
+            lines: components["schemas"]["InboxDesignLineResponse"][];
+            name: string;
+            roomName: string;
+            total: number;
+        };
+        InboxItemResponse: {
+            awaitingReply: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            customer: components["schemas"]["InboxCustomerResponse"];
+            id: string;
+            lastMessage: components["schemas"]["InboxLastMessageResponse"] | null;
+            /** Format: date-time */
+            lastMessageAt: string;
+            number: number;
+            priority: boolean;
+            product: components["schemas"]["InboxProductResponse"] | null;
+            /** Format: date-time */
+            routedAt: string | null;
+            /** @enum {string} */
+            source: "DESIGN" | "PRODUCT" | "STORE";
+            /** @enum {string} */
+            status: "OPEN" | "CLOSED";
+            unreadCount: number;
+        };
+        InboxLastMessageResponse: {
+            body: string;
+            fromCustomer: boolean;
+            /** Format: date-time */
+            sentAt: string;
+        };
+        InboxMetricsResponse: {
+            awaiting: number;
+            closed: number;
+            priority: number;
+            routed: number;
+            today: number;
+            total: number;
+            unread: number;
+        };
+        InboxOverviewResponse: {
+            hasMore: boolean;
+            items: components["schemas"]["InboxItemResponse"][];
+            limit: number;
+            metrics: components["schemas"]["InboxMetricsResponse"];
+            total: number;
+        };
+        InboxProductResponse: {
+            id: string;
+            name: string;
+            slug: string;
+            thumbnailUrl: string | null;
+        };
+        InboxVariantResponse: {
+            available: boolean;
+            leadTimeDays: number | null;
+            name: string;
+            priceDelta: number;
+            sku: string | null;
+            stock: number | null;
+        };
         InquiryLastMessageResponse: {
             body: string;
             mine: boolean;
@@ -4271,6 +4392,14 @@ export interface components {
             name: string;
             slug: string;
             thumbnailUrl: string | null;
+        };
+        InquiryReportResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            number: number;
+            /** @enum {string} */
+            status: "OPEN" | "NO_VIOLATION" | "WARNED" | "RESTRICTED";
         };
         InquiryUnreadResponse: {
             unread: number;
@@ -4861,6 +4990,7 @@ export interface components {
             unreadCount: number;
             user: components["schemas"]["InquiryUserResponse"];
             vendor: components["schemas"]["InquiryVendorResponse"];
+            vendorAvailable: boolean;
         };
         TokenPairResponse: {
             accessToken: string;
@@ -5115,6 +5245,10 @@ export interface components {
              */
             value: string;
         };
+        VendorListingQuotaResponse: {
+            limit: number | null;
+            used: number;
+        };
         VendorLocationResponse: {
             address: string;
             city: string;
@@ -5123,6 +5257,41 @@ export interface components {
             latitude: number | null;
             longitude: number | null;
             name: string;
+        };
+        VendorMeCountsResponse: {
+            inquiries: number;
+            products: number;
+        };
+        VendorMeEntitlementsResponse: {
+            activeListings: components["schemas"]["VendorListingQuotaResponse"];
+            plan: components["schemas"]["VendorMePlanResponse"];
+        };
+        VendorMeLocationResponse: {
+            address: string;
+            city: string;
+            district: string | null;
+            id: string;
+            latitude: number | null;
+            name: string;
+        };
+        VendorMePlanResponse: {
+            code: string;
+            name: string;
+        };
+        VendorMeResponse: {
+            _count: components["schemas"]["VendorMeCountsResponse"];
+            companyName: string;
+            /** Format: date-time */
+            decidedAt: string | null;
+            decisionReason: string | null;
+            entitlements: components["schemas"]["VendorMeEntitlementsResponse"];
+            id: string;
+            locations: components["schemas"]["VendorMeLocationResponse"][];
+            /** @enum {string} */
+            memberRole: "OWNER" | "MEMBER";
+            slug: string;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
         };
         VendorProfileResponse: {
             averageRating: number;
@@ -8577,6 +8746,13 @@ export interface operations {
                     "application/json": components["schemas"]["MessageResponse"];
                 };
             };
+            /** @description VENDOR_READ_ONLY: the acting vendor is not approved. VENDOR_UNAVAILABLE: this store is not taking customer messages right now. THREAD_CLOSED or THREAD_RESTRICTED: sending is disabled for this conversation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     InquiriesController_read_v1: {
@@ -8617,7 +8793,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["InquiryReportResponse"];
+                };
             };
         };
     };
@@ -9681,7 +9859,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["InboxOverviewResponse"];
+                };
             };
         };
     };
@@ -9736,7 +9916,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["InboxContextResponse"];
+                };
             };
         };
     };
@@ -9955,7 +10137,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["VendorMeResponse"];
+                };
             };
         };
     };
