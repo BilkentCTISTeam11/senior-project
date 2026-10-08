@@ -38,6 +38,7 @@ export class ThreadSummaryResponse implements ThreadSummary {
   @ApiProperty() unreadCount!: number;
   @ApiProperty({ format: 'date-time' }) lastMessageAt!: string;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ description: 'A28: the team restricted the conversation; it stays readable, nobody can write.' }) restricted!: boolean;
 }
 
 class DesignSnapshotVendorResponse {

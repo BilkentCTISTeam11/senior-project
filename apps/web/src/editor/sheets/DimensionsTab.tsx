@@ -16,6 +16,7 @@ import { Field } from '../../components/ui/Field';
 import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { toErrorText } from '../../lib/errorText';
 
 const cm = (m: number) => String(Math.round(m * 100));
 type AreaDraft = {
@@ -173,7 +174,7 @@ export function DimensionsTab() {
       ) {
         setServerAreaIssues(error.details as RaisedAreaIssue[]);
       } else {
-        setFieldError(isApiError(error) ? error.message : t('common.error'));
+        setFieldError(toErrorText(t, error, 'editor.raisedArea'));
       }
     }
   };
@@ -307,7 +308,7 @@ export function DimensionsTab() {
         )}
         {displayAreaIssues.map((issue, index) => (
           <Alert key={`${issue.code}-${index}`} tone="danger">
-            {t(`editor.raisedArea.errors.${issue.code}`, { defaultValue: issue.message })}
+            {t(`editor.raisedArea.errors.${issue.code}`, { defaultValue: t('common.error') })}
           </Alert>
         ))}
       </section>

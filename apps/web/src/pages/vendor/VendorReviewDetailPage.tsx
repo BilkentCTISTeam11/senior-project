@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { useVendorAccess } from '../../vendor/access';
 import { InfoRow } from '../../vendor/components/InquiryContextPanel';
 import { Panel, ReplyComposer, Stars, oneDecimal } from '../../vendor/components/ReviewParts';
+import { toErrorText } from '../../lib/errorText';
 import {
   REPLY_MAX,
   useReplyToReview,
@@ -50,7 +51,7 @@ export function VendorReviewDetailPage() {
   });
   const errorText = (e: unknown) =>
     isApiError(e)
-      ? t(`vendorReviews.errors.${e.code}`, { defaultValue: e.message })
+      ? toErrorText(t, e, 'vendorReviews')
       : t('common.error');
   const navButton =
     'inline-flex h-[38px] items-center rounded-[9px] border px-4 text-sm font-semibold';

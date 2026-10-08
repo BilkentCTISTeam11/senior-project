@@ -7,6 +7,7 @@ import { Alert } from '../../components/ui/Alert';
 import { BrandMark } from '../../components/ui/BrandMark';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { toErrorText } from '../../lib/errorText';
 
 /** Screens 27–29 — Forgot password [FR-ACC-05]. */
 export function ForgotPasswordPage() {
@@ -32,7 +33,7 @@ export function ForgotPasswordPage() {
       </div>
       {forgot.isError && (
         <Alert tone="danger">
-          {isApiError(forgot.error) ? forgot.error.message : t('common.error')}
+          {toErrorText(t, forgot.error)}
         </Alert>
       )}
       <Field
@@ -72,7 +73,7 @@ export function ForgotPasswordSentPage() {
       {forgot.isSuccess && <Alert tone="success">{t('forgot.resent')}</Alert>}
       {forgot.isError && (
         <Alert tone="danger">
-          {isApiError(forgot.error) ? forgot.error.message : t('common.error')}
+          {toErrorText(t, forgot.error)}
         </Alert>
       )}
       <a
@@ -160,7 +161,7 @@ export function ResetPasswordPage() {
       <h1 className="text-xl font-semibold tracking-tight">{t('reset.title')}</h1>
       {reset.isError && (
         <Alert tone="danger">
-          {isApiError(reset.error) ? reset.error.message : t('common.error')}
+          {toErrorText(t, reset.error)}
         </Alert>
       )}
       <Field

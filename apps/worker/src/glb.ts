@@ -33,6 +33,8 @@ export interface ValidationIssue {
     | 'SCALE_MISMATCH'
     | 'NOT_ON_FLOOR';
   message: string;
+  /** The numbers in the message, so the screens can say it in the interface language. */
+  params?: Record<string, number | string>;
 }
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({
@@ -243,25 +245,28 @@ export function validateGlb(
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   if (report.triangleCount === 0) {
-    issues.push({ code: 'NO_GEOMETRY', message: 'The file contains no triangle geometry.' });
+    issues.push({ code: 'NO_GEOMETRY', message: 'The file contains no triangle geometry.', params: {} });
     return issues;
   }
   if (report.triangleCount > budget.maxTriangles) {
     issues.push({
       code: 'TRIANGLES_OVER_BUDGET',
       message: `Model has ${report.triangleCount.toLocaleString('en')} triangles; the limit is ${budget.maxTriangles.toLocaleString('en')}. Export with a lower detail preset.`,
+      params: { count: report.triangleCount, limit: budget.maxTriangles },
     });
   }
   if (fileSize > budget.maxFileBytes) {
     issues.push({
       code: 'FILE_OVER_BUDGET',
       message: `File is ${(fileSize / 1048576).toFixed(1)} MB; the limit is ${(budget.maxFileBytes / 1048576).toFixed(0)} MB. Reduce texture size or mesh detail.`,
+      params: { mb: Number((fileSize / 1048576).toFixed(1)), limit: Number((budget.maxFileBytes / 1048576).toFixed(0)) },
     });
   }
   if (report.maxTextureSize > budget.maxTexturePx) {
     issues.push({
       code: 'TEXTURE_OVER_BUDGET',
       message: `A texture is larger than ${budget.maxTexturePx}×${budget.maxTexturePx} px. Export textures at ${budget.maxTexturePx} px or smaller.`,
+      params: { px: budget.maxTexturePx },
     });
   }
   if (declared) {
@@ -276,6 +281,11 @@ export function validateGlb(
       issues.push({
         code: 'SCALE_MISMATCH',
         message: `Model measures ${fmt(s.width)} × ${fmt(s.depth)} × ${fmt(s.height)} m but the listing says ${fmt(declared.width)} × ${fmt(declared.depth)} × ${fmt(declared.height)} m.${hint}`,
+        params: {
+          model: `${fmt(s.width)} × ${fmt(s.depth)} × ${fmt(s.height)}`,
+          listing: `${fmt(declared.width)} × ${fmt(declared.depth)} × ${fmt(declared.height)}`,
+          units: best > 2 ? 1 : 0,
+        },
       });
     }
   }

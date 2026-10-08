@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     root: './',
     include: ['test/**/*.e2e.ts'],
+    globalSetup: ['test/global-setup.ts'],
     environment: 'node',
     testTimeout: 30_000,
     hookTimeout: 60_000,

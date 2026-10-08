@@ -59,6 +59,28 @@
           "note": {
             "description": "Shown to the vendor.",
             "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           }
         },
@@ -67,10 +89,12 @@
         ],
         "type": "object"
       },
-      "ApproveReplyDto": {
+      "ApproveCampaignDto": {
         "properties": {
           "note": {
+            "description": "Optional note shown to the vendor.",
             "maxLength": 500,
+            "minLength": 3,
             "type": "string"
           }
         },
@@ -201,6 +225,22 @@
         ],
         "type": "object"
       },
+      "BulkReviewedDto": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "CampaignDto": {
         "properties": {
           "endsAt": {
@@ -269,6 +309,12 @@
           "name": {
             "type": "string"
           },
+          "nameEn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "productCount": {
             "type": "number"
           },
@@ -279,6 +325,7 @@
         "required": [
           "id",
           "name",
+          "nameEn",
           "slug",
           "depth",
           "productCount",
@@ -312,6 +359,27 @@
         },
         "required": [
           "scene"
+        ],
+        "type": "object"
+      },
+      "ChecklistDto": {
+        "properties": {
+          "checked": {
+            "type": "boolean"
+          },
+          "item": {
+            "enum": [
+              "contact",
+              "tax",
+              "location",
+              "catalog"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "checked"
         ],
         "type": "object"
       },
@@ -381,6 +449,40 @@
         ],
         "type": "object"
       },
+      "CreateCategoryDto": {
+        "properties": {
+          "name": {
+            "maxLength": 60,
+            "minLength": 2,
+            "type": "string"
+          },
+          "nameEn": {
+            "description": "English name; null or omitted shows the Turkish one",
+            "maxLength": 60,
+            "minLength": 2,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "description": "Parent category; omitted or null for a top-level category",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "Generated from the name when omitted",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateDesignDto": {
         "properties": {
           "name": {
@@ -418,6 +520,69 @@
         },
         "required": [
           "templateKey"
+        ],
+        "type": "object"
+      },
+      "CreateModuleDto": {
+        "properties": {
+          "config": {
+            "description": "Type-specific content, validated per type",
+            "type": "object"
+          },
+          "subtitle": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 2,
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "HERO",
+              "FEATURED_VENDORS",
+              "EDITORS_PICK",
+              "NEW_ARRIVALS",
+              "BY_ROOM"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CreatePolicyDto": {
+        "properties": {
+          "key": {
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDto"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 400,
+            "minLength": 3,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "rules",
+          "key",
+          "title"
         ],
         "type": "object"
       },
@@ -715,11 +880,77 @@
         ],
         "type": "object"
       },
+      "DecideDto": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "NO_VIOLATION",
+              "WARN",
+              "RESTRICT"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "description": "Gerekçe; sent to the warned party.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "description": "Required for WARN and RESTRICT",
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "note"
+        ],
+        "type": "object"
+      },
       "DecisionDto": {
         "properties": {
           "reason": {
-            "description": "Shown to the applicant (required when rejecting).",
+            "description": "Shown to the applicant.",
             "maxLength": 500,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           }
         },
@@ -931,6 +1162,54 @@
         },
         "type": "object"
       },
+      "DisableDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reasonCode",
+          "note"
+        ],
+        "type": "object"
+      },
+      "EnableDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
       "EntitlementPlanResponse": {
         "properties": {
           "code": {
@@ -965,6 +1244,50 @@
         },
         "required": [
           "favorited"
+        ],
+        "type": "object"
+      },
+      "FieldDto": {
+        "properties": {
+          "key": {
+            "pattern": "^[a-z][a-z0-9_]{1,39}$",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "description": "Choices for SELECT and MULTI_SELECT",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "maximum": 999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "SELECT",
+              "MULTI_SELECT",
+              "NUMBER_UNIT",
+              "TEXT"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "type"
         ],
         "type": "object"
       },
@@ -1093,21 +1416,41 @@
       "InviteDto": {
         "properties": {
           "email": {
-            "example": "emre@magaza.com",
-            "type": "string"
-          },
-          "jobTitle": {
-            "example": "Ürün yöneticisi",
             "type": "string"
           },
           "name": {
-            "example": "Emre Aydın",
+            "maxLength": 80,
+            "minLength": 2,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "SUPER_ADMIN",
+              "MODERATOR",
+              "VENDOR_OPS",
+              "CONTENT_EDITOR",
+              "ANALYST"
+            ],
             "type": "string"
           }
         },
         "required": [
+          "email",
           "name",
-          "email"
+          "role"
+        ],
+        "type": "object"
+      },
+      "LiftDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
         ],
         "type": "object"
       },
@@ -1336,6 +1679,36 @@
         ],
         "type": "object"
       },
+      "ModerationNoteDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "NoteDto": {
         "properties": {
           "note": {
@@ -1465,6 +1838,61 @@
         },
         "type": "object"
       },
+      "PlanLimitsDto": {
+        "properties": {
+          "aiAllowance": {
+            "description": "AI uses per period",
+            "type": "number"
+          },
+          "aiEnabled": {
+            "type": "boolean"
+          },
+          "captureEnabled": {
+            "type": "boolean"
+          },
+          "designQuota": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "listingQuota": {
+            "description": "Vendor: live listings; null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "modelQuota": {
+            "description": "Vendor: Tier 1 model requests per month; null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "placementQuota": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "roomQuota": {
+            "description": "End user: rooms; null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "visualSearchQuota": {
+            "description": "Vendor: visual searches per month; null = unlimited",
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "PlanResponse": {
         "properties": {
           "aiAllowance": {
@@ -1563,6 +1991,17 @@
           "isDefault",
           "sortOrder",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "PreviewDto": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/PlanLimitsDto"
+          }
+        },
+        "required": [
+          "limits"
         ],
         "type": "object"
       },
@@ -1772,6 +2211,42 @@
           "id",
           "slug",
           "name"
+        ],
+        "type": "object"
+      },
+      "ProductDecisionDto": {
+        "properties": {
+          "note": {
+            "description": "Shown to the vendor.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reasonCode",
+          "note"
         ],
         "type": "object"
       },
@@ -2449,10 +2924,66 @@
             "maxLength": 500,
             "minLength": 3,
             "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
           }
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "RejectCampaignDto": {
+        "properties": {
+          "note": {
+            "description": "Shown to the vendor.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
         ],
         "type": "object"
       },
@@ -2461,6 +2992,28 @@
           "reason": {
             "description": "Shown to the applicant.",
             "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           }
         },
@@ -2474,6 +3027,27 @@
           "note": {
             "description": "Shown to the vendor so the reply can be rewritten",
             "maxLength": 500,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           }
         },
@@ -2490,6 +3064,20 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "ReorderDto": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
         ],
         "type": "object"
       },
@@ -2535,6 +3123,68 @@
         ],
         "type": "object"
       },
+      "ReportThreadDto": {
+        "properties": {
+          "messageId": {
+            "description": "One message of the other side",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "SPAM",
+              "MISLEADING",
+              "ABUSIVE",
+              "OFF_PLATFORM",
+              "PERSONAL_DATA",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RequestDocumentsDto": {
+        "properties": {
+          "note": {
+            "description": "Shown to the applicant on V02 and by e-mail.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
       "ResetPasswordDto": {
         "properties": {
           "password": {
@@ -2549,6 +3199,40 @@
         "required": [
           "token",
           "password"
+        ],
+        "type": "object"
+      },
+      "RestoreDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
         ],
         "type": "object"
       },
@@ -2573,16 +3257,69 @@
         ],
         "type": "object"
       },
-      "ReviewNoteDto": {
+      "ReviewDecisionDto": {
         "properties": {
           "note": {
-            "description": "Shown to the vendor; required when rejecting.",
             "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
             "type": "string"
           }
         },
         "required": [
+          "reasonCode",
           "note"
+        ],
+        "type": "object"
+      },
+      "ReviewedDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RoleDto": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "SUPER_ADMIN",
+              "MODERATOR",
+              "VENDOR_OPS",
+              "CONTENT_EDITOR",
+              "ANALYST"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
         ],
         "type": "object"
       },
@@ -2666,6 +3403,50 @@
         },
         "required": [
           "routed"
+        ],
+        "type": "object"
+      },
+      "RuleDto": {
+        "properties": {
+          "allowedAnchors": {
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING",
+                "SURFACE"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "defaultAnchor": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "defaultFixture": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "CHANDELIER",
+              "PENDANT",
+              "SPOT",
+              "LED_STRIP",
+              "FLOOR_LAMP",
+              "TABLE_LAMP",
+              "SCONCE"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "defaultAnchor",
+          "allowedAnchors"
         ],
         "type": "object"
       },
@@ -2856,6 +3637,52 @@
         ],
         "type": "object"
       },
+      "SuspendDto": {
+        "properties": {
+          "days": {
+            "description": "Days; omitted = until lifted",
+            "enum": [
+              1,
+              3,
+              7,
+              30
+            ],
+            "type": "number"
+          },
+          "note": {
+            "description": "Sent to the person.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reasonCode",
+          "note"
+        ],
+        "type": "object"
+      },
       "SwitchPlanDto": {
         "properties": {
           "planCode": {
@@ -2937,6 +3764,10 @@
               }
             ]
           },
+          "restricted": {
+            "description": "A28: the team restricted the conversation; it stays readable, nobody can write.",
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "OPEN",
@@ -2964,7 +3795,8 @@
           "lastMessage",
           "unreadCount",
           "lastMessageAt",
-          "createdAt"
+          "createdAt",
+          "restricted"
         ],
         "type": "object"
       },
@@ -2985,6 +3817,99 @@
           "refreshToken",
           "expiresIn"
         ],
+        "type": "object"
+      },
+      "UpdateCategoryDto": {
+        "properties": {
+          "name": {
+            "maxLength": 60,
+            "minLength": 2,
+            "type": "string"
+          },
+          "nameEn": {
+            "description": "English name; null or omitted shows the Turkish one",
+            "maxLength": 60,
+            "minLength": 2,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "description": "Parent category; omitted or null for a top-level category",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "Generated from the name when omitted",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateDraftDto": {
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDto"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 400,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateFieldDto": {
+        "properties": {
+          "key": {
+            "pattern": "^[a-z][a-z0-9_]{1,39}$",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "description": "Choices for SELECT and MULTI_SELECT",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "required": {
+            "default": false,
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "maximum": 999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "SELECT",
+              "MULTI_SELECT",
+              "NUMBER_UNIT",
+              "TEXT"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "UpdateMeDto": {
@@ -3023,10 +3948,30 @@
             "maxLength": 1000,
             "type": "string"
           },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          },
           "status": {
             "enum": [
               "IN_PROGRESS",
-              "DELIVERED",
               "REJECTED"
             ],
             "type": "string"
@@ -3034,6 +3979,79 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "UpdateModuleDto": {
+        "properties": {
+          "config": {
+            "type": "object"
+          },
+          "endsAt": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "startsAt": {
+            "description": "\"Yayını planla\": the module shows from this moment",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "type": "string"
+          },
+          "subtitle": {
+            "maxLength": 160,
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 2,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdatePlanDto": {
+        "properties": {
+          "expected": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlanLimitsDto"
+              }
+            ],
+            "description": "The values the change was made from (compare-and-set: 409 when they changed meanwhile)"
+          },
+          "limits": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlanLimitsDto"
+              }
+            ],
+            "description": "New values"
+          },
+          "note": {
+            "description": "\"Yayın notu\"",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "limits",
+          "expected",
+          "note"
         ],
         "type": "object"
       },
@@ -3141,6 +4159,88 @@
           "width": {
             "description": "metres",
             "example": 2.1,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateProxyMeshDto": {
+        "properties": {
+          "anchorType": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "categoryId": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "code": {
+            "description": "Stable code, e.g. \"koltuk-box-soft\"",
+            "pattern": "^[a-z0-9-]{3,40}$",
+            "type": "string"
+          },
+          "depthMaxCm": {
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "number"
+          },
+          "depthMinCm": {
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "number"
+          },
+          "fixtureType": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "CHANDELIER",
+              "PENDANT",
+              "SPOT",
+              "LED_STRIP",
+              "FLOOR_LAMP",
+              "TABLE_LAMP",
+              "SCONCE"
+            ],
+            "type": "string"
+          },
+          "heightMaxCm": {
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "number"
+          },
+          "heightMinCm": {
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "number"
+          },
+          "name": {
+            "description": "Shown in the library, e.g. \"Koltuk / Box-soft\"",
+            "maxLength": 80,
+            "minLength": 2,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "type": "string"
+          },
+          "widthMaxCm": {
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "number"
+          },
+          "widthMinCm": {
+            "maximum": 2000,
+            "minimum": 1,
             "type": "number"
           }
         },
@@ -3273,6 +4373,29 @@
             "type": "string"
           },
           "websiteUrl": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateTypeDto": {
+        "properties": {
+          "compatibleAnchors": {
+            "description": "Fixtures only: the anchors a fixture fits",
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING",
+                "SURFACE"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -3535,6 +4658,42 @@
           "token"
         ],
         "type": "object"
+      },
+      "WarnDto": {
+        "properties": {
+          "note": {
+            "description": "Sent to the person.",
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "DOCUMENTS_MISSING",
+              "DOCUMENTS_INVALID",
+              "INFO_MISMATCH",
+              "LOCATION_UNVERIFIED",
+              "FRAUD_SUSPECTED",
+              "CUSTOMER_COMPLAINTS",
+              "MISLEADING",
+              "SPAM",
+              "ABUSIVE",
+              "PERSONAL_DATA",
+              "OFF_TOPIC",
+              "COPYRIGHT",
+              "QUALITY",
+              "POLICY_VIOLATION",
+              "RESOLVED",
+              "OTHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reasonCode",
+          "note"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -3548,20 +4707,420 @@
   "info": {
     "contact": {},
     "description": "Multi-Vendor 3D Room Design and Furniture Commerce Platform — shared, versioned API contract (NFR-MNT-07).",
-    "title": "Keyif API",
+    "title": "Renoda API",
     "version": "1.0.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/admins": {
+      "get": {
+        "operationId": "AdminTeamController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Members with role, status and open sessions; open invitations; role counts",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/export.csv": {
+      "get": {
+        "operationId": "AdminTeamController_export_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Yetkileri dışa aktar\": members, roles and the areas each role covers",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/invites": {
+      "post": {
+        "operationId": "AdminTeamController_invite_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Invite someone to the admin team with a role (e-mail with a 7-day single-use link)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/invites/{id}/resend": {
+      "post": {
+        "operationId": "AdminTeamController_resendInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Yeniden davet et\": a new link and 7 more days; the old link stops working",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/invites/{id}/revoke": {
+      "post": {
+        "operationId": "AdminTeamController_revokeInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw an open invitation; its link stops working",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/disable": {
+      "post": {
+        "operationId": "AdminTeamController_disable_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisableDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Disable a member: refused on every admin request at once; sessions are closed",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/enable": {
+      "post": {
+        "operationId": "AdminTeamController_enable_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnableDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enable a disabled member again",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/role": {
+      "patch": {
+        "operationId": "AdminTeamController_changeRole_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change a member's role (not your own; the last super admin stays one)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/admins/{userId}/sessions/revoke": {
+      "post": {
+        "operationId": "AdminTeamController_revokeSessions_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Oturumları kapat\": every refresh token of the member is revoked (access tokens end within their TTL)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/analytics": {
+      "get": {
+        "operationId": "AdminInsightsController_analytics_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": "30",
+              "enum": [
+                "7",
+                "30",
+                "90"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A category and everything under it",
+            "in": "query",
+            "name": "categoryId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A16: views, design placements and inquiries with the previous period, trend, top categories, content-quality effect",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/analytics/export.csv": {
+      "get": {
+        "operationId": "AdminInsightsController_exportAnalytics_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": "30",
+              "enum": [
+                "7",
+                "30",
+                "90"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A category and everything under it",
+            "in": "query",
+            "name": "categoryId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Rapor indir\": the analytics trend and cards as CSV",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/assets": {
       "get": {
         "operationId": "AdminAssetsController_list_v1",
         "parameters": [
           {
             "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
+              "default": "ADMIN_REVIEW",
               "enum": [
                 "PENDING",
                 "CONVERTING",
@@ -3571,6 +5130,15 @@
                 "REJECTED",
                 "FAILED"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this vendor's products",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }
@@ -3586,6 +5154,35 @@
           }
         ],
         "summary": "Asset versions by status (default: waiting for admin review), oldest first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}": {
+      "get": {
+        "operationId": "AdminAssetsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A20: one version with its validation figures, the listing size and the version history",
         "tags": [
           "admin"
         ]
@@ -3659,10 +5256,94 @@
         ]
       }
     },
-    "/api/v1/admin/campaigns": {
+    "/api/v1/admin/audit-log": {
       "get": {
-        "operationId": "AdminCampaignsController_list_v1",
-        "parameters": [],
+        "operationId": "AdminAuditLogController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report",
+            "in": "query",
+            "name": "targetType",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "targetId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or date-time, inclusive",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or date-time, exclusive",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Record name, note or admin name",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -3673,7 +5354,157 @@
             "bearer": []
           }
         ],
-        "summary": "Campaigns waiting for review, oldest first",
+        "summary": "Audit records, newest first, filtered and paged in SQL",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/audit-log/export.csv": {
+      "get": {
+        "operationId": "AdminAuditLogController_export_v1",
+        "parameters": [
+          {
+            "description": "Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report",
+            "in": "query",
+            "name": "targetType",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "targetId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or date-time, inclusive",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or date-time, exclusive",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Record name, note or admin name",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every record matching the filters as CSV (streamed in batches, never truncated)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/campaigns": {
+      "get": {
+        "operationId": "AdminCampaignsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "PENDING_REVIEW",
+              "enum": [
+                "DRAFT",
+                "PENDING_REVIEW",
+                "SCHEDULED",
+                "REJECTED",
+                "CANCELLED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this vendor's campaigns",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Campaigns by status (default: waiting for review), oldest first",
         "tags": [
           "admin"
         ]
@@ -3692,6 +5523,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveCampaignDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": ""
@@ -3725,7 +5566,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReviewNoteDto"
+                "$ref": "#/components/schemas/RejectCampaignDto"
               }
             }
           },
@@ -3747,20 +5588,551 @@
         ]
       }
     },
-    "/api/v1/admin/model-requests": {
+    "/api/v1/admin/categories": {
       "get": {
-        "operationId": "AdminModelRequestsController_list_v1",
+        "operationId": "AdminCategoriesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every category (hidden ones included) with product and field counts, tree order",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminCategoriesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCategoryDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a category at the end of its siblings",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/categories/reorder": {
+      "post": {
+        "operationId": "AdminCategoriesController_reorder_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the order of siblings (all ids must share one parent)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/categories/{id}": {
+      "delete": {
+        "operationId": "AdminCategoriesController_remove_v1",
         "parameters": [
           {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an empty category (no products, no children); otherwise hide it",
+        "tags": [
+          "admin"
+        ]
+      },
+      "get": {
+        "operationId": "AdminCategoriesController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One category with its parent and expected fields",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminCategoriesController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCategoryDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename, change the URL key, move under another parent, or hide / show",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/categories/{id}/fields": {
+      "post": {
+        "operationId": "AdminCategoriesController_addField_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add an expected product field to a category",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/categories/{id}/fields/{fieldId}": {
+      "delete": {
+        "operationId": "AdminCategoriesController_removeField_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a field",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminCategoriesController_updateField_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFieldDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change a field (label, type, required, options, order)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/costs": {
+      "get": {
+        "operationId": "AdminCostsController_overview_v1",
+        "parameters": [
+          {
+            "description": "Month (UTC); default the current one",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "example": "2026-10",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Usage of one month with the previous months, estimates from the A18 unit prices, the 3D queue",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/costs/assets/{id}/retry": {
+      "post": {
+        "operationId": "AdminCostsController_retry_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Yeniden dene\": a failed 3D job goes back to the queue (same version, same source file)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/home-modules": {
+      "get": {
+        "operationId": "AdminHomeController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Modules (archived last) with their live state and the publication checks",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminHomeController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateModuleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a module as a draft at the end",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/home-modules/preview": {
+      "get": {
+        "operationId": "AdminHomeController_preview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The page as it would look with drafts included (archived and expired modules left out)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/home-modules/reorder": {
+      "post": {
+        "operationId": "AdminHomeController_reorder_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the order of the modules (\"Sürükleyerek sırala\")",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/home-modules/{id}": {
+      "patch": {
+        "operationId": "AdminHomeController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModuleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit, publish (ACTIVE), schedule (startsAt/endsAt), unpublish (DRAFT) or archive",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/me": {
+      "get": {
+        "operationId": "AdminTeamController_me_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The signed-in admin: role, the console areas it covers, read-only or not",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/message-reports": {
+      "get": {
+        "operationId": "AdminMessageReportsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Default OPEN",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
               "enum": [
-                "SUBMITTED",
-                "IN_PROGRESS",
-                "DELIVERED",
-                "REJECTED"
+                "OPEN",
+                "NO_VIOLATION",
+                "WARNED",
+                "RESTRICTED"
               ],
               "type": "string"
             }
@@ -3776,7 +6148,209 @@
             "bearer": []
           }
         ],
+        "summary": "Reports, oldest first (default OPEN); no message content in the list",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/message-reports/counts/open": {
+      "get": {
+        "operationId": "AdminMessageReportsController_open_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open reports (badge)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/message-reports/{id}": {
+      "get": {
+        "operationId": "AdminMessageReportsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The report with its conversation (contacts masked); every opening is written to the audit log",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/message-reports/{id}/decide": {
+      "post": {
+        "operationId": "AdminMessageReportsController_decide_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "İhlal yok / Uyarı (e-mail to the reported side) / Thread'i kısıtla",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/model-requests": {
+      "get": {
+        "operationId": "AdminModelRequestsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Default: open requests (SUBMITTED + IN_PROGRESS)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "SUBMITTED",
+                "IN_PROGRESS",
+                "DELIVERED",
+                "REJECTED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this vendor's requests",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Model requests, oldest first (default: open ones)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/model-requests/{id}/deliver": {
+      "post": {
+        "operationId": "AdminModelRequestsController_deliver_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload the team-made GLB for a request; it is validated and waits in the 3D review (A20)",
         "tags": [
           "admin"
         ]
@@ -3815,15 +6389,15 @@
             "bearer": []
           }
         ],
-        "summary": "Move a request forward: SUBMITTED → IN_PROGRESS → DELIVERED, or reject it with a note",
+        "summary": "Start a request (SUBMITTED → IN_PROGRESS) or reject it with a note",
         "tags": [
           "admin"
         ]
       }
     },
-    "/api/v1/admin/reviews/moderation": {
+    "/api/v1/admin/overview": {
       "get": {
-        "operationId": "AdminReviewsController_queue_v1",
+        "operationId": "AdminInsightsController_overview_v1",
         "parameters": [],
         "responses": {
           "200": {
@@ -3835,7 +6409,1203 @@
             "bearer": []
           }
         ],
-        "summary": "Pending vendor replies and open reports, oldest first",
+        "summary": "A09: pending work, response times against the A18 targets (last 7 days) and platform health",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/overview/export.csv": {
+      "get": {
+        "operationId": "AdminInsightsController_exportOverview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Rapor indir\": the overview figures as CSV",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/placement": {
+      "get": {
+        "operationId": "AdminPlacementController_overview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Types with their listing and template counts, category rules with mismatches, categories",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/placement/rules/{categoryId}": {
+      "delete": {
+        "operationId": "AdminPlacementController_deleteRule_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "categoryId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove the expected placement of a category",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminPlacementController_setRule_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "categoryId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the expected placement of a category (the default must be one of the allowed anchors)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/placement/types/{kind}/{code}": {
+      "patch": {
+        "operationId": "AdminPlacementController_updateType_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTypeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename a placement type; for fixtures, set the anchors it fits",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans": {
+      "get": {
+        "operationId": "AdminPlansController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Plans by audience with members and this month's use",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{id}": {
+      "patch": {
+        "operationId": "AdminPlansController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change a plan's limits (compare-and-set against `expected`, note required, audited)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{id}/preview": {
+      "post": {
+        "operationId": "AdminPlansController_preview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Değişiklik etkisi\": who is on the plan and who would be over the proposed limits",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies": {
+      "get": {
+        "operationId": "AdminPoliciesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Policies with their live version and open draft",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminPoliciesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePolicyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A new policy with its first draft (v1.0)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies/versions/{versionId}": {
+      "patch": {
+        "operationId": "AdminPoliciesController_editDraft_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDraftDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a draft (published versions never change)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies/versions/{versionId}/publish": {
+      "post": {
+        "operationId": "AdminPoliciesController_publish_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Publish a draft: it becomes ACTIVE and the previous version is archived",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies/{id}": {
+      "get": {
+        "operationId": "AdminPoliciesController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A policy with every version, newest first (\"Değişiklik geçmişi\")",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/policies/{id}/versions": {
+      "post": {
+        "operationId": "AdminPoliciesController_newDraft_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start a draft from the live version (one open draft per policy)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/moderation": {
+      "get": {
+        "operationId": "AdminProductsController_queue_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "queue",
+              "enum": [
+                "queue",
+                "taken_down"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "new",
+                "update"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk",
+            "required": false,
+            "schema": {
+              "enum": [
+                "high"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Product name, store or SKU",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Products waiting for review (or taken down), oldest change first, with checks and risk",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/moderation/counts": {
+      "get": {
+        "operationId": "AdminProductsController_counts_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Counters for the queue filters",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/moderation/next": {
+      "get": {
+        "operationId": "AdminProductsController_next_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The next product to review after the given one (A11 \"Sıradaki ürüne geç\")",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/reviewed": {
+      "post": {
+        "operationId": "AdminProductsController_bulkReviewed_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkReviewedDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark several queued products reviewed at once (A10 \"Toplu incele\")",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}": {
+      "get": {
+        "operationId": "AdminProductsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A11: the product as customers see it, its checks, its 3D model and the vendor",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}/request-changes": {
+      "post": {
+        "operationId": "AdminProductsController_requestChanges_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductDecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask the vendor to fix the listing (e-mail); the product stays live and leaves the queue",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}/restore": {
+      "post": {
+        "operationId": "AdminProductsController_restore_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Put a taken-down product back (its own status decides whether it is public)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}/reviewed": {
+      "post": {
+        "operationId": "AdminProductsController_reviewed_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewedDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark a queued product reviewed; it returns to the queue after its next content change",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{id}/take-down": {
+      "post": {
+        "operationId": "AdminProductsController_takeDown_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductDecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Take a product down: hidden from customers until restored; reason required, vendor notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/proxy-meshes": {
+      "get": {
+        "operationId": "AdminProxyMeshesController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "INVALID",
+                "ARCHIVED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name, code or category",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Templates with counts per status and how many listings would use each one",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminProxyMeshesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a template: GLB (≤ 10 MB) plus its fields as form fields; checks decide ACTIVE/INVALID",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/proxy-meshes/{id}": {
+      "patch": {
+        "operationId": "AdminProxyMeshesController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProxyMeshDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit fields, archive, or reactivate (only when every check passes)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/proxy-meshes/{id}/file": {
+      "post": {
+        "operationId": "AdminProxyMeshesController_replaceFile_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the template GLB; the checks run again",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/proxy-meshes/{id}/link": {
+      "get": {
+        "operationId": "AdminProxyMeshesController_link_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A 5-minute link to the template GLB for the preview",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/queue": {
+      "get": {
+        "operationId": "AdminQueueController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "APPEAL",
+                "REVIEW",
+                "MESSAGE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Open longer than the A18 report target time",
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "enum": [
+                "high"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open appeals and reports in one queue, oldest first, paged in SQL",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/queue/counts": {
+      "get": {
+        "operationId": "AdminQueueController_counts_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open items per kind and over the target time",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/counts": {
+      "get": {
+        "operationId": "AdminReviewsController_counts_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A06 summary: open reports, high priority, pending replies, decided today",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/replies": {
+      "get": {
+        "operationId": "AdminReviewsController_replies_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only this vendor's records",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "PENDING",
+              "enum": [
+                "PENDING",
+                "PUBLISHED",
+                "REJECTED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Vendor replies by status (default: waiting for approval), oldest first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/replies/{id}": {
+      "get": {
+        "operationId": "AdminReviewsController_reply_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A21: a vendor reply with the review it answers and the author eligibility",
         "tags": [
           "admin"
         ]
@@ -3858,7 +7628,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ApproveReplyDto"
+                "$ref": "#/components/schemas/ModerationNoteDto"
               }
             }
           },
@@ -3919,6 +7689,124 @@
         ]
       }
     },
+    "/api/v1/admin/reviews/reports": {
+      "get": {
+        "operationId": "AdminReviewsController_reports_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only this vendor's records",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "OPEN",
+              "enum": [
+                "OPEN",
+                "UPHELD",
+                "DISMISSED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "enum": [
+                "product",
+                "store"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Open longer than the sla.reportHours setting (A06 \"Yüksek öncelik\")",
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "enum": [
+                "high"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Review reports by status (default: open), oldest first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/reports/{id}": {
+      "get": {
+        "operationId": "AdminReviewsController_report_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A07: the reported review in context, every report on it, the vendor reply",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/reviews/reports/{id}/dismiss": {
       "post": {
         "operationId": "AdminReviewsController_dismiss_v1",
@@ -3932,6 +7820,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationNoteDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": ""
@@ -3961,6 +7859,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationNoteDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": ""
@@ -3977,11 +7885,442 @@
         ]
       }
     },
+    "/api/v1/admin/reviews/{kind}/{id}/hide": {
+      "post": {
+        "operationId": "AdminReviewsController_hide_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hide a published review (reversible): not shown, not counted; reason required",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/{kind}/{id}/restore": {
+      "post": {
+        "operationId": "AdminReviewsController_restore_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Show a hidden review again; the rating counters follow",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/settings": {
+      "get": {
+        "operationId": "AdminSettingsController_get_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every setting with its current value and allowed range",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminSettingsController_put_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "example": {
+                  "sla.reportHours": 12
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change some settings; each key and value is validated; the change is logged",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/system/status": {
+      "get": {
+        "operationId": "AdminSettingsController_status_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live checks: database, job queue and worker, file storage, e-mail, search index",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "operationId": "AdminUsersController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Name or e-mail contains",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 2,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Effective status (an ended suspension counts as active)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "suspended"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk",
+            "required": false,
+            "schema": {
+              "enum": [
+                "high",
+                "medium"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Customers with status, last activity and risk; filtered and paged in SQL",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/counts": {
+      "get": {
+        "operationId": "AdminUsersController_counts_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A24 cards: active customers (+ new in 30 days), high-risk, suspended, open message reports",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}": {
+      "get": {
+        "operationId": "AdminUsersController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One customer: status, signals, activity counts and the account history",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/suspend": {
+      "post": {
+        "operationId": "AdminUsersController_suspend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Geçici askı\": blocks sign-in and every request until the date (or until lifted); sessions are closed",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/unsuspend": {
+      "post": {
+        "operationId": "AdminUsersController_unsuspend_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lift a suspension before its end",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/warn": {
+      "post": {
+        "operationId": "AdminUsersController_warn_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarnDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Uyarı gönder\": an e-mail to the person and an audit record; nothing else changes",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/vendor-appeals": {
       "get": {
         "operationId": "AdminVendorAppealsController_list_v1",
         "parameters": [
           {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "Default: waiting for a decision (SUBMITTED + IN_REVIEW)",
             "in": "query",
             "name": "status",
             "required": false,
@@ -3993,6 +8332,15 @@
                 "ACCEPTED",
                 "REJECTED"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this vendor's appeals",
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }
@@ -4163,14 +8511,85 @@
         "parameters": [
           {
             "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "description": "One status or a comma-separated list",
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
+              "items": {
+                "enum": [
+                  "PENDING",
+                  "APPROVED",
+                  "REJECTED",
+                  "SUSPENDED"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Store name, contact name, e-mail or tax number",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only accounts decided on or after this date (A04 \"Son 90 gün\")",
+            "in": "query",
+            "name": "decidedSince",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Activity in the last 30 days (A03)",
+            "in": "query",
+            "name": "activity",
+            "required": false,
+            "schema": {
               "enum": [
-                "PENDING",
-                "APPROVED",
-                "REJECTED",
-                "SUSPENDED"
+                "active",
+                "idle"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "newest",
+              "enum": [
+                "newest",
+                "oldest",
+                "decided"
               ],
               "type": "string"
             }
@@ -4186,7 +8605,128 @@
             "bearer": []
           }
         ],
-        "summary": "List vendor applications/accounts by status",
+        "summary": "Vendor applications/accounts: filter, search and page in SQL",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/counts": {
+      "get": {
+        "operationId": "AdminVendorsController_counts_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "How many vendors are in each status (A01 summary cards)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/export.csv": {
+      "get": {
+        "operationId": "AdminVendorsController_export_v1",
+        "parameters": [
+          {
+            "description": "One status or a comma-separated list",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "PENDING",
+                  "APPROVED",
+                  "REJECTED",
+                  "SUSPENDED"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Store name, contact name, e-mail or tax number",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only accounts decided on or after this date (A04 \"Son 90 gün\")",
+            "in": "query",
+            "name": "decidedSince",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Activity in the last 30 days (A03)",
+            "in": "query",
+            "name": "activity",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "idle"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every vendor matching the filters as CSV (A01 \"Dışa Aktar\"; streamed, never truncated)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/next": {
+      "get": {
+        "operationId": "AdminVendorsController_next_v1",
+        "parameters": [
+          {
+            "description": "The application currently open; the next one is the oldest after it",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The next pending application to review, oldest first (A27 \"Sonraki başvuru\")",
         "tags": [
           "admin"
         ]
@@ -4215,7 +8755,7 @@
             "bearer": []
           }
         ],
-        "summary": "Vendor application detail",
+        "summary": "Application detail (A02/A27): declared details, locations, documents, checklist, notes",
         "tags": [
           "admin"
         ]
@@ -4254,7 +8794,190 @@
             "bearer": []
           }
         ],
-        "summary": "Approve a pending vendor application; applicant is notified",
+        "summary": "Approve a pending application (PENDING → APPROVED); the applicant is notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/checklist": {
+      "patch": {
+        "operationId": "AdminVendorReviewController_checklist_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChecklistDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tick or untick one review check (one atomic JSON update; concurrent ticks do not overwrite)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/documents/{documentId}/link": {
+      "get": {
+        "operationId": "AdminVendorReviewController_documentLink_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A 5-minute link to an applicant document; every opening is written to the audit log",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/notes": {
+      "post": {
+        "operationId": "AdminVendorReviewController_addNote_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add an internal note (admins only)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/overview": {
+      "get": {
+        "operationId": "AdminVendorReviewController_overview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A25: activity, quotas, response time, violations and account health",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/reinstate": {
+      "post": {
+        "operationId": "AdminVendorsController_reinstate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lift a suspension (SUSPENDED → APPROVED) with a reason; the vendor is notified",
         "tags": [
           "admin"
         ]
@@ -4293,7 +9016,85 @@
             "bearer": []
           }
         ],
-        "summary": "Reject a pending vendor application with a reason; applicant is notified",
+        "summary": "Reject a pending application with a reason (PENDING → REJECTED); the applicant is notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/reopen": {
+      "post": {
+        "operationId": "AdminVendorsController_reopen_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a rejected application back to review (REJECTED → PENDING) with a reason",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/request-documents": {
+      "post": {
+        "operationId": "AdminVendorReviewController_requestDocuments_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestDocumentsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A27 \"Belge iste\": ask a pending applicant for (more) documents; shown on V02 and e-mailed",
         "tags": [
           "admin"
         ]
@@ -4332,9 +9133,85 @@
             "bearer": []
           }
         ],
-        "summary": "Suspend an approved vendor (listings hidden, portal read-only)",
+        "summary": "Suspend an approved vendor (APPROVED → SUSPENDED): listings hidden, portal read-only",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/auth/admin-invites/accept": {
+      "post": {
+        "operationId": "AuthController_acceptAdminInvite_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptVendorInviteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Accept an admin team invitation: creates the admin account and signs it in (A14)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/admin-invites/{token}": {
+      "get": {
+        "operationId": "AuthController_adminInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Who an admin team invitation is for (A14)",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -5443,6 +10320,21 @@
         ]
       }
     },
+    "/api/v1/home": {
+      "get": {
+        "operationId": "HomeController_modules_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Live home modules in order (hero, featured vendors, picks, new arrivals, rooms)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/v1/inquiries": {
       "get": {
         "operationId": "InquiriesController_list_v1",
@@ -5641,6 +10533,45 @@
           }
         ],
         "summary": "Mark the other party’s messages as read",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/inquiries/{id}/report": {
+      "post": {
+        "operationId": "InquiriesController_report_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportThreadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Raporla\": report the conversation or one message to the Renoda team (FR-MSG-06, both parties)",
         "tags": [
           "messaging"
         ]
@@ -6826,7 +11757,7 @@
             "bearer": []
           }
         ],
-        "summary": "Send the appeal to the Keyif team",
+        "summary": "Send the appeal to the Renoda team",
         "tags": [
           "vendor"
         ]
@@ -7025,7 +11956,132 @@
             "bearer": []
           }
         ],
-        "summary": "Schedule the campaign; an Editor's Pick goes to the Keyif team for review first",
+        "summary": "Schedule the campaign; an Editor's Pick goes to the Renoda team for review first",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/documents": {
+      "get": {
+        "operationId": "VendorDocumentsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My verification documents and whether the team asked for more",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorDocumentsController_upload_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "TAX_CERTIFICATE",
+                      "SIGNATURE_CIRCULAR",
+                      "AUTHORIZED_ID",
+                      "OTHER"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "kind"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload a PDF or JPG/PNG (max 5 MB, at most 5) while the application is pending",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/documents/{id}": {
+      "delete": {
+        "operationId": "VendorDocumentsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a document while the application is pending",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/documents/{id}/link": {
+      "get": {
+        "operationId": "VendorDocumentsController_link_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A short-lived link to one of my documents",
         "tags": [
           "vendor"
         ]

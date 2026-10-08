@@ -1,7 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 
 const config: ExpoConfig = {
-  name: 'Keyif',
+  name: 'Renoda',
   slug: 'keyif',
   scheme: 'keyif',
   version: '0.1.0',

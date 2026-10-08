@@ -17,6 +17,8 @@ import {
   useReadAll,
 } from '../../vendor/inbox.api';
 import { relativeTime } from '../messages/MessagesPage';
+import { isApiError } from '../../api/client';
+import { toErrorText } from '../../lib/errorText';
 
 const FILTERS: Exclude<InboxFilter, 'routed' | 'priority'>[] = [
   'all',
@@ -139,7 +141,10 @@ export function VendorInboxPage() {
             </section>
             <div className="min-w-0 lg:col-span-2 xl:col-span-1">
               {context.isPending && <p className="text-sm text-ink-500">{t('common.loading')}</p>}
-              {context.isError && <p className="text-sm text-danger-600">{t('common.error')}</p>}
+              {/* A conversation that is not found already says so on the left; the panel stays empty then. */}
+              {context.isError && !(isApiError(context.error) && context.error.statusCode === 404) && (
+                <p className="text-sm text-danger-600">{toErrorText(t, context.error)}</p>
+              )}
               {context.data && <InquiryContextPanel context={context.data} />}
               {context.data && (
                 <Link

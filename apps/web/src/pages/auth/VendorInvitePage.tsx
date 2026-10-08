@@ -1,12 +1,12 @@
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { isApiError } from '../../api/client';
 import { useAcceptVendorInvite, useVendorInviteInfo } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 import { BrandMark } from '../../components/ui/BrandMark';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { toErrorText } from '../../lib/errorText';
 
 /** V19: a colleague follows the invitation e-mail, chooses a password and lands in the vendor portal. */
 export function VendorInvitePage() {
@@ -55,7 +55,7 @@ export function VendorInvitePage() {
       </p>
       {accept.isError && (
         <Alert tone="danger">
-          {isApiError(accept.error) ? accept.error.message : t('common.error')}
+          {toErrorText(t, accept.error)}
         </Alert>
       )}
       <Field

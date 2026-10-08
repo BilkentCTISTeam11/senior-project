@@ -71,7 +71,8 @@ export class TenantGuard implements CanActivate {
       select: { vendorId: true, role: true, vendor: { select: { status: true } } },
     });
     if (!membership) {
-      throw new ForbiddenException({ code: 'VENDOR_ONLY', message: 'Vendor account required.' });
+      // Removed from the team: the web app ends the session on this code instead of showing an error.
+      throw new ForbiddenException({ code: 'VENDOR_MEMBERSHIP_ENDED', message: 'You are no longer a member of this vendor team.' });
     }
     const status = membership.vendor.status;
 

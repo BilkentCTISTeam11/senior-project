@@ -3,11 +3,12 @@ import { type TFunction } from 'i18next';
 import { lazy, Suspense, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
-import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
+import { toErrorText } from '../../lib/errorText';
+import { assetReasonText } from '../../lib/assetReason';
 import {
   type AssetBudget,
   type VendorAsset,
@@ -118,7 +119,7 @@ export function VendorModelPage() {
     try {
       await upload.mutateAsync({ id, file });
     } catch (error) {
-      setFileError(isApiError(error) ? error.message : t('common.error'));
+      setFileError(toErrorText(t, error));
     }
   };
 
@@ -341,7 +342,7 @@ export function VendorModelPage() {
                     </span>
                     {asset.status === 'REJECTED' && asset.rejectionReason && (
                       <span className="line-clamp-2 text-xs font-normal text-danger-600">
-                        {asset.rejectionReason}
+                        {assetReasonText(t, asset.rejectionReason)}
                       </span>
                     )}
                   </button>
@@ -398,7 +399,7 @@ function Lock({ asset }: { asset: VendorAsset }) {
       <p className="font-semibold">{t(`vendorModel.lock.${asset.status}.title`)}</p>
       <p className="text-ink-700">
         {asset.status === 'REJECTED' && asset.rejectionReason
-          ? asset.rejectionReason
+          ? assetReasonText(t, asset.rejectionReason)
           : t(`vendorModel.lock.${asset.status}.body`)}
       </p>
     </div>

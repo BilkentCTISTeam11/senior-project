@@ -76,20 +76,20 @@ export function campaignPhase(
 }
 
 type CampaignRow = Prisma.CampaignGetPayload<{
-  include: { products: { include: { product: { select: { id: true; name: true; status: true; stock: true; deletedAt: true; images: { select: { id: true }; take: 1 } } } } } };
+  include: { products: { include: { product: { select: { id: true; name: true; status: true; stock: true; deletedAt: true; takenDownAt: true; images: { select: { id: true }; take: 1 } } } } } };
 }>;
 
 const WITH_PRODUCTS = {
   products: {
     include: {
-      product: { select: { id: true, name: true, status: true, stock: true, deletedAt: true, images: { select: { id: true }, take: 1 } } },
+      product: { select: { id: true, name: true, status: true, stock: true, deletedAt: true, takenDownAt: true, images: { select: { id: true }, take: 1 } } },
     },
   },
 } satisfies Prisma.CampaignInclude;
 
 /**
  * V17 Kampanyalar & Görünürlük [FR-SUB-06]: time-boxed promotions of the vendor's own published products (or of the
- * store). An Editor's Pick is reviewed by the Keyif team first; the other types go live on their start date.
+ * store). An Editor's Pick is reviewed by the Renoda team first; the other types go live on their start date.
  */
 @ApiTags('vendor')
 @ApiBearerAuth()
@@ -206,7 +206,7 @@ export class VendorCampaignsController {
   @VendorScoped({ access: 'approved' })
   @Post(':id/publish')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Schedule the campaign; an Editor\'s Pick goes to the Keyif team for review first' })
+  @ApiOperation({ summary: 'Schedule the campaign; an Editor\'s Pick goes to the Renoda team for review first' })
   async publish(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const campaign = await this.owned(id, vendorId, user, req);
     if (campaign.status !== CampaignStatus.DRAFT) {
@@ -218,7 +218,7 @@ export class VendorCampaignsController {
     if (campaign.endsAt && campaign.endsAt < new Date()) {
       throw new BadRequestException({ code: 'CAMPAIGN_DATES', message: 'The end date is in the past.' });
     }
-    const notLive = campaign.products.filter((p) => p.product.status !== ProductStatus.ACTIVE || p.product.deletedAt);
+    const notLive = campaign.products.filter((p) => p.product.status !== ProductStatus.ACTIVE || p.product.deletedAt || p.product.takenDownAt);
     if (notLive.length > 0) {
       throw new BadRequestException({
         code: 'CAMPAIGN_PRODUCT_NOT_LIVE',
@@ -287,7 +287,7 @@ export class VendorCampaignsController {
   /** Plan visibility: the share of the promoted products that can actually be shown (published, with a photo, in stock). */
   private present(c: CampaignRow, now = new Date()) {
     const products = c.products.map((p) => {
-      const live = p.product.status === ProductStatus.ACTIVE && !p.product.deletedAt;
+      const live = p.product.status === ProductStatus.ACTIVE && !p.product.deletedAt && !p.product.takenDownAt;
       const reason = !live ? 'notPublished' : p.product.images.length === 0 ? 'noImage' : p.product.stock === 0 ? 'outOfStock' : null;
       return { id: p.product.id, name: p.product.name, hiddenReason: reason };
     });

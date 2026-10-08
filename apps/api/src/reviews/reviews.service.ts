@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, ProductStatus, ReviewStatus, VendorStatus } from '../generated/prisma/client';
+import { InteractionType, type Prisma, ProductStatus, ReviewStatus, VendorStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Customer-facing review rules and the counters that hang off published reviews. */
@@ -7,27 +7,30 @@ import { PrismaService } from '../prisma/prisma.service';
 export class ReviewsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** `Product.averageScore/reviewCount` follow the PUBLISHED reviews only. */
-  async recomputeProduct(productId: string): Promise<void> {
-    const agg = await this.prisma.productReview.aggregate({
+  /**
+   * `Product.averageScore/reviewCount` follow the PUBLISHED reviews only.
+   * Moderation passes its transaction client so the counters change together with the review.
+   */
+  async recomputeProduct(productId: string, db: Prisma.TransactionClient = this.prisma): Promise<void> {
+    const agg = await db.productReview.aggregate({
       where: { productId, status: ReviewStatus.PUBLISHED },
       _avg: { rating: true },
       _count: { _all: true },
     });
-    await this.prisma.product.update({
+    await db.product.update({
       where: { id: productId },
       data: { averageScore: Number((agg._avg.rating ?? 0).toFixed(2)), reviewCount: agg._count._all },
     });
   }
 
   /** `VendorProfile.averageRating/ratingCount` follow the PUBLISHED store reviews only. */
-  async recomputeVendor(vendorId: string): Promise<void> {
-    const agg = await this.prisma.storeReview.aggregate({
+  async recomputeVendor(vendorId: string, db: Prisma.TransactionClient = this.prisma): Promise<void> {
+    const agg = await db.storeReview.aggregate({
       where: { vendorId, status: ReviewStatus.PUBLISHED },
       _avg: { rating: true },
       _count: { _all: true },
     });
-    await this.prisma.vendorProfile.update({
+    await db.vendorProfile.update({
       where: { id: vendorId },
       data: { averageRating: Number((agg._avg.rating ?? 0).toFixed(2)), ratingCount: agg._count._all },
     });
@@ -49,7 +52,7 @@ export class ReviewsService {
 
   private async livePublicProduct(productId: string) {
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, deletedAt: null, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      where: { id: productId, deletedAt: null, takenDownAt: null, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
       select: { id: true, vendorId: true },
     });
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });

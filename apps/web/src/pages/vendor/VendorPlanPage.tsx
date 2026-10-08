@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { planName } from '../../lib/localNames';
 import { Link } from 'react-router';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
@@ -13,6 +14,7 @@ import {
   useVendorPlan,
 } from '../../vendor/account.api';
 import { Panel } from '../../vendor/components/ReviewParts';
+import { toErrorText } from '../../lib/errorText';
 
 const QUOTA_ORDER: QuotaKey[] = ['products', 'ai', 'models', 'visualSearch'];
 const WARN_AT = 0.8;
@@ -49,7 +51,7 @@ export function VendorPlanPage() {
 
   const errorText = (error: unknown) =>
     isApiError(error)
-      ? t(`vendorPlan.errors.${error.code}`, { defaultValue: error.message })
+      ? toErrorText(t, error, 'vendorPlan')
       : t('common.error');
 
   return (
@@ -63,6 +65,8 @@ export function VendorPlanPage() {
         </div>
         <Button
           size="sm"
+          disabled={!isOwner || !canWrite}
+          title={!isOwner ? t('vendorPlan.ownerOnly') : undefined}
           onClick={() => cards.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
         >
           {t('vendorPlan.change')}
@@ -247,7 +251,7 @@ function PlanTile({
       >
         {current ? t('vendorPlan.currentPlan') : t('vendorPlan.plan')}
       </span>
-      <h2 className="mt-4 text-[26px] font-bold text-ink-950">{plan.name}</h2>
+      <h2 className="mt-4 text-[26px] font-bold text-ink-950">{planName(t, plan)}</h2>
       <p className="mt-1 text-sm text-ink-500">
         {t('vendorPlan.summary', {
           products: num(plan.listingQuota),

@@ -5,7 +5,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import argon2 from 'argon2';
 import { config as loadEnv } from 'dotenv';
-import { PlanAudience, PlanPeriod, PrismaClient, Role } from '../src/generated/prisma/client';
+import { AdminRole, PlanAudience, PlanPeriod, PrismaClient, Role } from '../src/generated/prisma/client';
 import { seedCatalog } from './seed/catalog';
 
 loadEnv({ path: ['.env', '../../.env'], quiet: true });
@@ -124,10 +124,16 @@ async function seedAdmin(): Promise<void> {
   const email = process.env.ADMIN_EMAIL ?? 'admin@keyif.local';
   const password = process.env.ADMIN_PASSWORD ?? 'admin12345';
   const passwordHash = await argon2.hash(password);
-  await prisma.user.upsert({
+  const admin = await prisma.user.upsert({
     where: { email },
     create: { email, passwordHash, role: Role.ADMIN, name: 'Platform Admin', emailVerified: true },
     update: { role: Role.ADMIN, emailVerified: true },
+  });
+  // A14: every admin account has a membership; the seed admin is the first super admin.
+  await prisma.adminMember.upsert({
+    where: { userId: admin.id },
+    create: { userId: admin.id, role: AdminRole.SUPER_ADMIN },
+    update: {},
   });
   console.log(`admin: ${email}`);
 }

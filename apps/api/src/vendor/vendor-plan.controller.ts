@@ -2,17 +2,10 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
-import { InteractionType, ModelRequestStatus, PlanAudience, ProductStatus, Role } from '../generated/prisma/client';
+import { PlanAudience, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
-
-/** Quota periods are calendar months (UTC), the same window the 3D model requests use. */
-function monthWindow(now = new Date()): { start: Date; end: Date } {
-  return {
-    start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
-    end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
-  };
-}
+import { monthWindow, quotaUsage } from './quota-usage';
 
 /**
  * V27 Plan ve Kota [FR-SUB-01, FR-SUB-02, FR-SUB-03]: the plans a vendor can pick from and how much of the
@@ -34,31 +27,13 @@ export class VendorPlanController {
       where: { id: vendorId },
       select: { planId: true, plan: true },
     });
-    const [plans, products, aiUsed, modelsUsed, visualSearchUsed] = await Promise.all([
+    const [plans, usage] = await Promise.all([
       this.prisma.planDefinition.findMany({
         where: { audience: PlanAudience.VENDOR },
         orderBy: { sortOrder: 'asc' },
       }),
-      this.prisma.product.count({ where: { vendorId, status: ProductStatus.ACTIVE, deletedAt: null } }),
-      this.prisma.vendorAiUsage.count({ where: { vendorId, createdAt: { gte: start, lt: end } } }),
-      this.prisma.modelRequest.count({
-        where: { vendorId, createdAt: { gte: start, lt: end }, status: { not: ModelRequestStatus.REJECTED } },
-      }),
-      this.prisma.interactionEvent.count({
-        where: {
-          type: InteractionType.VISUAL_SEARCH,
-          createdAt: { gte: start, lt: end },
-          product: { vendorId },
-        },
-      }),
+      quotaUsage(this.prisma, vendorId, vendor.plan),
     ]);
-    const plan = vendor.plan;
-    const usage = [
-      { key: 'products', used: products, limit: plan.listingQuota },
-      { key: 'ai', used: aiUsed, limit: plan.aiEnabled ? plan.aiAllowance : 0 },
-      { key: 'models', used: modelsUsed, limit: plan.modelQuota },
-      { key: 'visualSearch', used: visualSearchUsed, limit: plan.visualSearchQuota },
-    ];
     return {
       currentPlanId: vendor.planId,
       period: { start, end },

@@ -22,6 +22,7 @@ import {
   useTeam,
 } from '../../vendor/account.api';
 import { Panel } from '../../vendor/components/ReviewParts';
+import { toErrorText } from '../../lib/errorText';
 
 const pill = 'inline-flex h-[26px] shrink-0 items-center rounded-full px-3 text-xs font-semibold';
 const initials = (name: string) =>
@@ -158,7 +159,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
       {invite.isError && (
         <Alert tone="danger">
           {isApiError(invite.error)
-            ? t(`vendorTeam.errors.${invite.error.code}`, { defaultValue: invite.error.message })
+            ? toErrorText(t, invite.error, 'vendorTeam')
             : t('common.error')}
         </Alert>
       )}

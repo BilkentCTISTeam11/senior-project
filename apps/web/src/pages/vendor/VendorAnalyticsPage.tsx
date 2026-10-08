@@ -35,7 +35,7 @@ export function VendorAnalyticsPage() {
   const exportCsv = () => {
     if (!data) return;
     downloadCsv(
-      'keyif-analitik.csv',
+      'renoda-analitik.csv',
       [t('vendorAnalytics.csv.date'), ...SERIES.map((s) => t(`vendorAnalytics.series.${s}`))],
       data.trend.map((p) => [
         p.start.slice(0, 10),

@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../api/client';
+import { assetReasonText } from './assetReason';
+import { toErrorText } from './errorText';
+
+const dict: Record<string, string> = {
+  'common.error': 'Bir şeyler ters gitti.',
+  'vendorPlan.errors.PLAN_UNKNOWN': 'Plan yok (ekran).',
+  'apiErrors.SKU_TAKEN': 'Bu SKU kullanılıyor.',
+  'apiErrors.NOT_FOUND': 'Bulunamadı.',
+  'apiErrors.FORBIDDEN': 'Yetkin yok.',
+  'apiErrors.CONFLICT': 'Değişti.',
+  'assetIssues.TRIANGLES_OVER_BUDGET': '{{count}} üçgen; sınır {{limit}}.',
+  'assetIssues.SCALE_MISMATCH': 'Model {{model}} m, ilan {{listing}} m.',
+  'assetIssues.SCALE_UNITS_HINT': 'Birim hatası olabilir.',
+  'assetIssues.UNKNOWN': 'Model doğrulamadan geçemedi.',
+};
+const t = (key: string, options?: Record<string, unknown>) => {
+  const text = dict[key] ?? (options?.defaultValue as string | undefined) ?? key;
+  return text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(options?.[name] ?? ''));
+};
+const apiError = (statusCode: number, code: string) =>
+  new ApiError({ statusCode, code, message: 'English server message' });
+
+describe('toErrorText', () => {
+  it('prefers the screen text, then the shared text, and never shows the server message', () => {
+    expect(toErrorText(t, apiError(404, 'PLAN_UNKNOWN'), 'vendorPlan')).toBe('Plan yok (ekran).');
+    expect(toErrorText(t, apiError(409, 'SKU_TAKEN'), 'vendorProducts')).toBe('Bu SKU kullanılıyor.');
+    expect(toErrorText(t, apiError(404, 'SOMETHING_NEW'))).toBe('Bulunamadı.');
+    expect(toErrorText(t, apiError(403, 'SOMETHING_NEW'))).toBe('Yetkin yok.');
+    expect(toErrorText(t, apiError(500, 'SOMETHING_NEW'))).toBe('Bir şeyler ters gitti.');
+    expect(toErrorText(t, new Error('network'))).toBe('Bir şeyler ters gitti.');
+  });
+});
+
+describe('assetReasonText', () => {
+  it('turns the worker checks into sentences and keeps an admin note as written', () => {
+    const reason = JSON.stringify({
+      issues: [
+        { code: 'TRIANGLES_OVER_BUDGET', params: { count: 100000, limit: 50000 } },
+        { code: 'SCALE_MISMATCH', params: { model: '0.82 × 0.88 × 0.88', listing: '2.20 × 0.95 × 0.85', units: 1 } },
+        { code: 'NEW_CHECK', params: {} },
+      ],
+      text: 'English',
+    });
+    const text = assetReasonText(t, reason);
+    expect(text).toContain('üçgen; sınır');
+    expect(text).toContain('Model 0.82 × 0.88 × 0.88 m, ilan 2.20 × 0.95 × 0.85 m. Birim hatası olabilir.');
+    expect(text).toContain('Model doğrulamadan geçemedi.');
+    expect(text).not.toContain('English');
+    expect(assetReasonText(t, 'Dokular eksik, yeniden yükleyin.')).toBe('Dokular eksik, yeniden yükleyin.');
+    expect(assetReasonText(t, null)).toBe('');
+  });
+});
