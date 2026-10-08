@@ -13,7 +13,9 @@ describe('rooms and designs', () => {
     const u = await registerUser(t);
     token = u.accessToken;
     const s = await t.prisma.product.findFirstOrThrow({
-      where: { status: 'ACTIVE', anchorType: 'FLOOR', vendor: { status: 'APPROVED' } },
+      // A sofa-like listing: the widest floor item that is still a single piece (a shared dev database can hold sets
+      // several metres deep, which can never fit where the test places the sofa).
+      where: { status: 'ACTIVE', anchorType: 'FLOOR', vendor: { status: 'APPROVED' }, depth: { lte: 1.2 } },
       orderBy: { width: 'desc' },
     });
     sofa = { id: s.id, width: s.width, depth: s.depth };

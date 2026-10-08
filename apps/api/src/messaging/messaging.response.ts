@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { InquiryStatus } from '../generated/prisma/client';
-import type { MessageView, ThreadSummary } from './messaging.service';
+import type { MessageView, MessagingService, ThreadSummary } from './messaging.service';
 
 class InquiryProductResponse {
   @ApiProperty() id!: string;
@@ -33,7 +33,8 @@ export class ThreadSummaryResponse implements ThreadSummary {
   @ApiProperty({ type: InquiryProductResponse, nullable: true }) product!: ThreadSummary['product'];
   @ApiProperty({ type: InquiryVendorResponse }) vendor!: ThreadSummary['vendor'];
   @ApiProperty({ type: InquiryUserResponse }) user!: ThreadSummary['user'];
-  @ApiProperty({ type: InquiryLastMessageResponse, nullable: true }) lastMessage!: ThreadSummary['lastMessage'];
+  @ApiProperty({ type: InquiryLastMessageResponse, nullable: true })
+  lastMessage!: ThreadSummary['lastMessage'];
   @ApiProperty() unreadCount!: number;
   @ApiProperty({ format: 'date-time' }) lastMessageAt!: string;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
@@ -63,15 +64,23 @@ class DesignSnapshotResponse {
   @ApiPropertyOptional({ format: 'date-time' }) capturedAt?: string;
   @ApiPropertyOptional() currency?: string;
   @ApiPropertyOptional() total?: number;
-  @ApiPropertyOptional({ type: [DesignSnapshotVendorResponse] }) vendors?: DesignSnapshotVendorResponse[];
+  @ApiPropertyOptional({ type: [DesignSnapshotVendorResponse] })
+  vendors?: DesignSnapshotVendorResponse[];
   @ApiPropertyOptional({ type: [DesignSnapshotLineResponse] }) lines?: DesignSnapshotLineResponse[];
-  @ApiPropertyOptional({ minimum: 0, type: 'integer', description: 'Number of other vendors in the design; their identities and products are excluded.' }) otherVendorCount?: number;
+  @ApiPropertyOptional({
+    minimum: 0,
+    type: 'integer',
+    description:
+      'Number of other vendors in the design; their identities and products are excluded.',
+  })
+  otherVendorCount?: number;
 }
 
 class AttachedDesignResponse {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
-  @ApiProperty({ type: DesignSnapshotResponse, nullable: true }) summary!: DesignSnapshotResponse | null;
+  @ApiProperty({ type: DesignSnapshotResponse, nullable: true })
+  summary!: DesignSnapshotResponse | null;
 }
 
 export class MessageResponse implements MessageView {
@@ -82,10 +91,11 @@ export class MessageResponse implements MessageView {
   @ApiProperty() mine!: boolean;
   @ApiProperty({ format: 'date-time' }) sentAt!: string;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) readAt!: string | null;
-  @ApiProperty({ type: AttachedDesignResponse, nullable: true }) attachedDesign!: MessageView['attachedDesign'];
+  @ApiProperty({ type: AttachedDesignResponse, nullable: true })
+  attachedDesign!: MessageView['attachedDesign'];
 }
 
-type ThreadDetail = Awaited<ReturnType<import('./messaging.service').MessagingService['threadDetail']>>;
+type ThreadDetail = Awaited<ReturnType<MessagingService['threadDetail']>>;
 
 export class ThreadDetailResponse implements ThreadDetail {
   @ApiProperty({ type: ThreadSummaryResponse }) thread!: ThreadSummary;

@@ -1,21 +1,47 @@
+/* eslint-disable @typescript-eslint/consistent-type-imports -- Nest resolves constructor dependencies from emitted metadata; import type would break DI. */
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { Roles } from '../common/decorators/roles.decorator';
+import { CustomerOnly, Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { Role } from '../generated/prisma/client';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { MessagingService } from './messaging.service';
-import { InquiryUnreadResponse, MessageResponse, ThreadDetailResponse, ThreadSummaryResponse } from './messaging.response';
+import {
+  InquiryUnreadResponse,
+  MessageResponse,
+  ThreadDetailResponse,
+  ThreadSummaryResponse,
+} from './messaging.response';
 
 class OpenThreadDto {
-  @ApiPropertyOptional({ description: 'Product the question is about (FR-MSG-01)' }) @IsOptional() @IsUUID() productId?: string;
-  @ApiPropertyOptional({ description: 'Vendor, when not about one product (e.g. from a design cost summary)' }) @IsOptional() @IsUUID() vendorId?: string;
+  @ApiPropertyOptional({ description: 'Product the question is about (FR-MSG-01)' })
+  @IsOptional()
+  @IsUUID()
+  productId?: string;
+  @ApiPropertyOptional({
+    description: 'Vendor, when not about one product (e.g. from a design cost summary)',
+  })
+  @IsOptional()
+  @IsUUID()
+  vendorId?: string;
   @ApiProperty({ minLength: 1, maxLength: 4000 }) @IsString() @Length(1, 4000) body!: string;
-  @ApiPropertyOptional({ description: 'Attach a saved design snapshot (FR-MSG-04)' }) @IsOptional() @IsUUID() designId?: string;
+  @ApiPropertyOptional({ description: 'Attach a saved design snapshot (FR-MSG-04)' })
+  @IsOptional()
+  @IsUUID()
+  designId?: string;
 }
 
 class ReplyDto {
@@ -32,8 +58,11 @@ export class InquiriesController {
   constructor(private readonly messaging: MessagingService) {}
 
   @Get()
+  @CustomerOnly()
   @ApiOkResponse({ type: [ThreadSummaryResponse] })
-  @ApiOperation({ summary: 'My inquiry threads with unread counts' })
+  @ApiOperation({
+    summary: 'My inquiry threads with unread counts (customer side; vendors use vendor/inquiries)',
+  })
   list(@CurrentUser() user: AuthUser) {
     return this.messaging.listForUser(user.id);
   }
@@ -46,9 +75,12 @@ export class InquiriesController {
   }
 
   @Post()
+  @CustomerOnly()
   @ApiCreatedResponse({ type: ThreadDetailResponse })
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Open a thread about a product (or vendor), optionally attaching a design' })
+  @ApiOperation({
+    summary: 'Open a thread about a product (or vendor), optionally attaching a design',
+  })
   open(@CurrentUser() user: AuthUser, @Body() dto: OpenThreadDto) {
     return this.messaging.openThread(user, dto);
   }
@@ -64,7 +96,11 @@ export class InquiriesController {
   @ApiCreatedResponse({ type: MessageResponse })
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiOperation({ summary: 'Reply (both parties)' })
-  reply(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReplyDto) {
+  reply(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReplyDto,
+  ) {
     return this.messaging.reply(user, id, dto);
   }
 
@@ -81,7 +117,7 @@ export class InquiriesController {
 @ApiTags('vendor')
 @ApiBearerAuth()
 @Roles(Role.VENDOR_USER)
-@VendorScoped({ approvedOnly: true })
+@VendorScoped({ access: 'draft' })
 @Controller('vendor/inquiries')
 export class VendorInquiriesController {
   constructor(private readonly messaging: MessagingService) {}

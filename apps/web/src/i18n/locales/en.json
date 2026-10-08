@@ -19,7 +19,6 @@
     "favorites": "Favorites",
     "messages": "Messages",
     "profile": "Profile",
-    "vendorPortal": "Vendor Portal",
     "admin": "Admin"
   },
   "location": {
@@ -195,10 +194,16 @@
       "empty": "No 3D model uploaded yet.",
       "version": "Version {{version}}",
       "current": "Current",
-      "makeCurrent": "Make current"
+      "makeCurrent": "Make current",
+      "CONVERTING": "3D converting",
+      "VALIDATING": "3D validating",
+      "ADMIN_REVIEW": "3D in admin review",
+      "FAILED": "3D failed",
+      "lifecycle": "Model lifecycle"
     },
     "list": {
-      "title": "My products",
+      "approvalRequired": "Adding products, one by one or from CSV, opens once your account is approved.",
+      "title": "Products",
       "new": "New product",
       "quota": "{{used}} / {{limit}} active products",
       "empty": "No products yet",
@@ -213,7 +218,19 @@
         "status": "Status",
         "performance": "Performance",
         "actions": "Actions"
-      }
+      },
+      "subtitle": "{{total}} products · {{active}} active",
+      "subtitleEmpty": "No products in your catalogue yet",
+      "quotaShort": "Active listings {{used}} / {{limit}}",
+      "emptyTitle": "Add your first product",
+      "emptyBody": "Make your store discoverable with photos, variants and a 3D model.",
+      "createFirst": "Create a product",
+      "quotaNotice": "The {{plan}} plan includes {{limit}} active listings. Upgrade your plan to raise the limit.",
+      "images": "{{count}} photos",
+      "noImages": "No photos",
+      "views": "{{views}} views",
+      "bulk": "Bulk import",
+      "stock": "Stock"
     },
     "metrics": {
       "views": "Views",
@@ -238,12 +255,13 @@
       "body": "“{{name}}” will be removed from your catalogue. This cannot be undone."
     },
     "errors": {
-      "upgrade": "View plan options"
+      "upgrade": "View plan options",
+      "assetInReview": "The 3D model is waiting for admin approval; the listing stays a draft until then."
     },
     "form": {
       "newTitle": "New product",
       "editTitle": "Edit product",
-      "saveDraft": "Save as draft",
+      "saveDraft": "Save draft",
       "publish": "Publish",
       "saved": "Changes saved.",
       "statusHint": "Your changes may not be saved yet.",
@@ -276,7 +294,9 @@
       "fixtureType": "Lighting fixture type",
       "materials": "Materials",
       "colours": "Colours",
-      "styleTags": "Style tags"
+      "styleTags": "Style tags",
+      "brand": "Brand / collection",
+      "sku": "Stock code (SKU)"
     },
     "placeholders": {
       "url": "https://store.example/product",
@@ -323,7 +343,13 @@
       "type": "Type",
       "value": "Value",
       "priceDelta": "Price difference (TRY)",
-      "available": "Available"
+      "available": "Available",
+      "sku": "Stock code (SKU)",
+      "stock": "Stock",
+      "leadTime": "Lead time (days)",
+      "hasVariants": "Has variants",
+      "noVariants": "No variants",
+      "summary": "{{count}} options · {{active}} active SKUs"
     },
     "photos": {
       "publishHint": "At least 1 photo is required to publish. JPEG, PNG or WebP; up to 8 MB.",
@@ -350,6 +376,26 @@
       "variantsLimit": "You can add up to 24 options.",
       "variant": "Name and value are required; price difference must be a number.",
       "photoRequired": "Add at least one photo before publishing. Your draft was saved."
+    },
+    "tabs": {
+      "label": "Product editor tabs",
+      "basic": "Basics",
+      "media": "Media & 3D",
+      "variants": "Variants",
+      "ai": "AI assistant",
+      "preview": "Preview",
+      "basicHint": "Basic details and dimensions",
+      "mediaHint": "Product photos, order and AR/3D model management.",
+      "variantsHint": "Manage colour, texture, price difference and availability options.",
+      "aiHint": "An editable description and tag draft from photos and product details.",
+      "previewHint": "How the product will look to customers."
+    },
+    "ai": {
+      "soon": "The AI assistant arrives in a later step."
+    },
+    "preview": {
+      "untitled": "Untitled product",
+      "size": "{{w}} × {{d}} × {{h}} cm"
     }
   },
   "admin": {
@@ -696,7 +742,6 @@
       "turnRight": "Turn right",
       "run": "Run"
     },
-
     "openings": "Doors & windows",
     "noOpenings": "This room has no doors or windows.",
     "shape": "Shape",
@@ -880,6 +925,1126 @@
     "verify": "Your e-mail address is not verified yet",
     "plan": "Your plan: {{name}}",
     "now": "now"
+  },
+  "vendorPortal": {
+    "accountSettings": "Account and team settings",
+    "readOnlyReply": "Your account is read-only — you cannot reply.",
+    "account": "Vendor",
+    "loadError": "Vendor details could not be loaded.",
+    "nav": {
+      "label": "Vendor portal navigation",
+      "overview": "Overview",
+      "products": "Products",
+      "inbox": "Inbox"
+    },
+    "module": {
+      "inquiries": "Inquiries",
+      "stock": "Stock",
+      "reviews": "Reviews",
+      "analytics": "Analytics",
+      "campaigns": "Campaigns",
+      "store": "Store",
+      "settings": "Settings"
+    },
+    "banner": {
+      "APPROVED": "Your account is approved — you can publish your products.",
+      "PENDING": "Your application is under review — you can add products once your account is approved.",
+      "REJECTED": "Your application was rejected — the portal is read-only.",
+      "SUSPENDED": "Your account is suspended — listings are hidden and the portal is read-only.",
+      "appeal": "Review the appeal"
+    },
+    "blocked": {
+      "PENDING": "This section opens once your account is approved.",
+      "APPROVED": "You do not have access to this section.",
+      "REJECTED": "This section is closed because your application was rejected.",
+      "SUSPENDED": "This section is closed because your account is suspended.",
+      "hint": "Follow the decision status from the Overview screen.",
+      "back": "Back to Overview"
+    },
+    "home": {
+      "subtitle": "Vendor portal",
+      "activeListings": "Active listings",
+      "newInquiries": "New inquiries",
+      "plan": "Plan",
+      "noLocations": "No store location added yet.",
+      "locationActive": "Active on map",
+      "locationMissing": "Location missing"
+    },
+    "nextSteps": {
+      "title": "Next steps",
+      "PENDING": "Check your details, send any missing documents to support and follow the decision status here.",
+      "REJECTED": "Review the decision reason, correct your details and contact support.",
+      "SUSPENDED": "Review the decision reason and contact support to request a re-evaluation.",
+      "APPROVED": "",
+      "checkProfile": "Check profile",
+      "getSupport": "Get support"
+    }
+  },
+  "vendorStock": {
+    "title": "Stock management",
+    "subtitle": "Manage variant availability and preparation times.",
+    "bulkUpdate": "Bulk stock update",
+    "save": "Save stock",
+    "saved": "Stock updated.",
+    "search": "Search product, variant or SKU",
+    "empty": "There are no products to track stock for yet.",
+    "noMatch": "No rows match this filter.",
+    "metrics": {
+      "total": "Total SKUs",
+      "critical": "Low stock",
+      "criticalHint": "Needs restocking",
+      "out": "Out of stock",
+      "outHint": "Closed for sale",
+      "madeToOrder": "Made to order",
+      "madeToOrderHint": "With a lead time"
+    },
+    "filter": {
+      "ALL": "All",
+      "OUT": "Out",
+      "CRITICAL": "Critical",
+      "LIMIT": "At limit",
+      "OK": "Normal"
+    },
+    "status": {
+      "OUT": "Out",
+      "CRITICAL": "Critical",
+      "LIMIT": "At limit",
+      "OK": "Normal",
+      "UNTRACKED": "Untracked"
+    },
+    "table": {
+      "title": "Product stock",
+      "product": "Product / SKU",
+      "variant": "Variant",
+      "stock": "On hand",
+      "leadTime": "Lead time (days)",
+      "min": "Minimum stock",
+      "available": "Availability",
+      "status": "Status",
+      "single": "Single",
+      "on": "On",
+      "off": "Off"
+    },
+    "alerts": {
+      "title": "Stock alerts",
+      "summary": "{{count}} SKUs are below or at their safe stock level.",
+      "autoPause": "Automatic sales pause",
+      "autoPauseBody": "When stock reaches 0 the variant is switched off in the store; it reopens when stock is entered."
+    },
+    "import": {
+      "title": "Update in bulk with a file",
+      "body": "Upload a file with SKU and stock columns.",
+      "choose": "Choose file"
+    }
+  },
+  "vendorImport": {
+    "title": "Bulk product import",
+    "subtitle": "Create products, variants, prices and stock in bulk with a CSV file.",
+    "preview": "Preview",
+    "uploadFile": "Upload file",
+    "choose": "Choose CSV file",
+    "startOver": "Start over",
+    "steps": {
+      "1": "Upload file",
+      "2": "Map columns",
+      "3": "Validate data",
+      "4": "Import"
+    },
+    "upload": {
+      "title": "Upload your CSV file",
+      "template": "Download example CSV",
+      "drop": "Drop the file here",
+      "limits": "CSV · up to 20 MB · UTF-8 recommended",
+      "choose": "Choose from computer",
+      "required": "Required columns",
+      "newNeeds": "New products additionally need: {{columns}} (cm).",
+      "rule": "Existing products with the same SKU are updated. New SKUs are created as drafts; publishing stays with you."
+    },
+    "fields": {
+      "name": "Product name",
+      "sku": "Stock code (SKU)",
+      "price": "Price",
+      "stock": "Stock",
+      "category": "Category",
+      "description": "Description",
+      "brand": "Brand / collection",
+      "widthCm": "Width",
+      "depthCm": "Depth",
+      "heightCm": "Height",
+      "minStock": "Minimum stock",
+      "leadTimeDays": "Lead time (days)"
+    },
+    "map": {
+      "title": "{{name}} · {{count}} rows",
+      "hint": "Pick the column in your file for each field. Starred fields are required.",
+      "none": "— Do not import —",
+      "missing": "These fields must be mapped: {{columns}}.",
+      "next": "Validate data"
+    },
+    "validate": {
+      "title": "Validation result",
+      "creates": "New products",
+      "updates": "To update",
+      "warnings": "Warnings",
+      "errors": "Rows with errors",
+      "skipped": "{{count}} rows with errors will be skipped; the rest can be imported.",
+      "line": "Row {{line}}",
+      "back": "Edit mapping",
+      "import": "Import {{count}} rows"
+    },
+    "done": {
+      "title": "Import complete",
+      "body": "{{count}} rows were processed. New products were created as drafts.",
+      "products": "Go to products",
+      "stock": "Stock management",
+      "again": "New file"
+    },
+    "guide": {
+      "title": "Import checklist",
+      "format": "File format",
+      "charset": "Character set",
+      "rows": "Maximum rows",
+      "images": "Image links"
+    },
+    "recent": {
+      "title": "Recent imports",
+      "empty": "No imports yet.",
+      "rows": "{{total}} rows · {{ok}} succeeded · {{warnings}} warnings"
+    },
+    "status": {
+      "UPLOADED": "Uploaded",
+      "VALIDATED": "Validated",
+      "COMPLETED": "Completed",
+      "FAILED": "Failed"
+    },
+    "errors": {
+      "file": "The file must be a .csv of at most 20 MB.",
+      "IMPORT_TOO_LARGE": "The file is larger than 20 MB.",
+      "IMPORT_MALFORMED": "The file is not a valid CSV (an unclosed quote).",
+      "IMPORT_EMPTY": "The file has no header row or no data rows.",
+      "IMPORT_TOO_MANY_ROWS": "The file has more than 5,000 rows.",
+      "IMPORT_MAPPING_INCOMPLETE": "Map every required column.",
+      "IMPORT_DONE": "This import was already applied.",
+      "IMPORT_NOTHING": "There is no valid row to import."
+    },
+    "issues": {
+      "E_SKU_REQUIRED": "SKU is empty",
+      "E_SKU_DUPLICATE": "SKU repeats in the file",
+      "E_STOCK_INVALID": "Stock must be a whole number, 0 or more",
+      "E_MIN_STOCK_INVALID": "Minimum stock is invalid",
+      "E_LEAD_TIME_INVALID": "Lead time must be 0–365 days",
+      "E_PRICE_INVALID": "Price is invalid",
+      "E_PRICE_REQUIRED": "A new product needs a price",
+      "E_NAME_INVALID": "Name must be 2–140 characters",
+      "E_NAME_REQUIRED": "A new product needs a name",
+      "E_CATEGORY_UNKNOWN": "Category not found (use the most specific category)",
+      "E_CATEGORY_AMBIGUOUS": "Category matches more than one",
+      "E_CATEGORY_REQUIRED": "A new product needs a category",
+      "E_DESCRIPTION_TOO_LONG": "Description exceeds 4,000 characters",
+      "E_BRAND_TOO_LONG": "Brand exceeds 120 characters",
+      "E_DIMENSIONS_REQUIRED": "A new product needs dimensions",
+      "E_DIMENSION_INVALID": "Dimension must be 1–2000 cm",
+      "W_VARIANT_STOCK_ONLY": "This SKU belongs to a variant; only stock figures are applied",
+      "W_PRICE_CHANGE_LARGE": "Price changes by more than 50%"
+    }
+  },
+  "vendorModel": {
+    "title": "3D model lifecycle",
+    "subtitle": "Follow every state of the model from upload to publishing approval.",
+    "upload": "Upload new version",
+    "support": "3D support",
+    "steps": {
+      "1": "Uploaded",
+      "2": "Converted",
+      "3": "Validating",
+      "4": "Admin review",
+      "5": "Ready to publish"
+    },
+    "empty": "This product has no 3D model yet",
+    "emptyBody": "Upload a GLB, glTF, OBJ or FBX file, or ask the 3D support team for a model.",
+    "preview": "Model preview · v{{version}}",
+    "wireframe": "Wireframe",
+    "solid": "Solid",
+    "processing": "Processing the model…",
+    "noPreview": "There is no preview for this version.",
+    "history": "Version history",
+    "validation": {
+      "title": "Automatic validation",
+      "size": "File size",
+      "ok": "OK",
+      "over": "Over budget",
+      "triangles": "Triangle count",
+      "scale": "Scale difference",
+      "pivot": "Pivot",
+      "pivotValue": "Floor centre"
+    },
+    "version": {
+      "current": "In use",
+      "archive": "Archive",
+      "PENDING": "Queued",
+      "CONVERTING": "Converting",
+      "VALIDATING": "Validating",
+      "ADMIN_REVIEW": "In review",
+      "REJECTED": "Rejected",
+      "FAILED": "Failed"
+    },
+    "lock": {
+      "PENDING": {
+        "title": "Queued",
+        "body": "The file is uploaded and waiting to be processed."
+      },
+      "CONVERTING": {
+        "title": "Converting",
+        "body": "The model is being converted to GLB."
+      },
+      "VALIDATING": {
+        "title": "Validating",
+        "body": "Scale, triangle count and file size are being checked."
+      },
+      "ADMIN_REVIEW": {
+        "title": "Publish lock",
+        "body": "The listing stays a draft until an admin approves the model."
+      },
+      "VALIDATED": {
+        "title": "Ready to publish",
+        "body": "The model is approved; the listing can be published."
+      },
+      "REJECTED": {
+        "title": "Rejected",
+        "body": "The model was rejected. Upload a new version."
+      },
+      "FAILED": {
+        "title": "Failed",
+        "body": "The model could not be processed on our side. Try again or ask for support."
+      }
+    }
+  },
+  "vendor3d": {
+    "title": "3D support and AR",
+    "subtitle": "Tier 1 model requests, the scanning guide and device status.",
+    "request": "Request a model",
+    "sent": "Your model request was received. Our team will review the photos and get back to you.",
+    "steps": {
+      "title": "Preparation steps",
+      "done": "Done",
+      "product": "Prepare the product",
+      "productHint": "Choose the product to model.",
+      "photos": "Reference photos",
+      "photosHint": "Add at least 2 photos.",
+      "measures": "Add measurements",
+      "measuresHint": "The product size sets the model scale.",
+      "send": "Send the request",
+      "sendHint": "Send the modelling request to the team.",
+      "ar": "Follow AR status",
+      "arHint": "AR is ready once the model is approved."
+    },
+    "guide": {
+      "title": "Scanning and photo guide",
+      "front": "Front view",
+      "frontHint": "Straight angle",
+      "side": "Side view",
+      "sideHint": "Full profile",
+      "detail": "Detail",
+      "detailHint": "Material",
+      "scale": "Scale reference",
+      "scaleHint": "Add a ruler",
+      "tipsTitle": "For a good result",
+      "tip1": "Use 2–10 reference photos",
+      "tip2": "Choose soft light and a plain background",
+      "tip3": "Include a real-size reference"
+    },
+    "form": {
+      "title": "Request details",
+      "product": "Product",
+      "choose": "— Choose a product —",
+      "measures": "Dimensions come from the product.",
+      "editMeasures": "Edit dimensions",
+      "photos": "Reference photos ({{count}} / {{max}}, at least {{min}})",
+      "add": "Add",
+      "note": "Modelling note (optional)"
+    },
+    "quota": {
+      "left": "{{remaining}} / {{limit}} left",
+      "unlimited": "Unlimited"
+    },
+    "status": {
+      "title": "File and AR status",
+      "glb": "GLB",
+      "usdz": "USDZ",
+      "webAr": "Web AR",
+      "iosAr": "iOS AR",
+      "selected": "Selected product",
+      "lifecycle": "Model lifecycle"
+    },
+    "state": {
+      "ready": "Ready",
+      "review": "In review",
+      "waiting": "Waiting",
+      "none": "None"
+    },
+    "requests": {
+      "title": "My requests",
+      "empty": "No model requests yet.",
+      "photos": "{{count}} photos",
+      "status": {
+        "SUBMITTED": "Received",
+        "IN_PROGRESS": "In progress",
+        "DELIVERED": "Delivered",
+        "REJECTED": "Rejected"
+      }
+    },
+    "errors": {
+      "photoType": "Only JPEG, PNG or WebP photos of up to 8 MB can be added.",
+      "PHOTOS_COUNT": "Attach 2–10 reference photos.",
+      "IMAGE_INVALID": "One of the photos is not a valid image.",
+      "REQUEST_OPEN": "This product already has an open model request.",
+      "QUOTA_EXCEEDED": "You have no model requests left this month."
+    }
+  },
+  "vendorInbox": {
+    "subtitle": "Answer customer questions with the product context beside you.",
+    "search": "Search conversation, customer or product",
+    "filter": {
+      "all": "All",
+      "unread": "Unread",
+      "awaiting": "Awaiting reply",
+      "closed": "Closed"
+    },
+    "readAll": "Mark all as read",
+    "newCount": "{{count}} new",
+    "new": "New",
+    "priority": "Priority",
+    "waiting": "Awaiting reply",
+    "noMatch": "No conversation matches this filter.",
+    "designRequest": "Design attached #{{number}}",
+    "designSubject": "“{{name}}” design",
+    "storeSubject": "Store question",
+    "close": "Close",
+    "reopen": "Reopen",
+    "closedNote": "This conversation is closed; reopen it to reply.",
+    "composer": "Write your reply…",
+    "openDetail": "Open #{{number}} details",
+    "quick": {
+      "label": "Quick replies",
+      "stock": "Stock info",
+      "stockText": "Hello, I am checking the stock and will get back to you shortly with clear information.",
+      "design": "Design review",
+      "designText": "Hello, I reviewed the design you shared; I will get back to you about fit and placement of the pieces.",
+      "returns": "Returns",
+      "returnsText": "Hello, you can contact our store about returns and exchanges; we will be happy to help."
+    },
+    "context": {
+      "customer": "Customer",
+      "name": "Name",
+      "inquiryNo": "Request no.",
+      "totalInquiries": "Request count",
+      "inquiries": "{{count}} requests",
+      "privacy": "The customer’s contact details are not shared; the conversation stays on Keyif.",
+      "product": "Related product",
+      "openProduct": "Open product",
+      "stock": "Stock",
+      "lead": "Lead time",
+      "days": "{{count}} days",
+      "status": "Status",
+      "design": "Design context",
+      "items": "{{count}} items",
+      "cost": "{{total}} cost",
+      "captured": "Snapshot of the design from {{date}}",
+      "variant": "Variant · {{name}}",
+      "priceDelta": "Price difference · {{amount}}",
+      "availability": "Availability · {{count}} days"
+    },
+    "loadMore": "Show more ({{shown}} / {{total}})"
+  },
+  "vendorInquiries": {
+    "title": "Customer requests",
+    "subtitle": "Follow customer requests about your products and hand them over to your store.",
+    "export": "Export requests",
+    "openInbox": "Open inbox",
+    "table": "Recent customer requests",
+    "metrics": {
+      "today": "Requests today",
+      "todayHint": "{{total}} requests in total",
+      "awaiting": "Awaiting reply",
+      "awaitingHint": "{{count}} requests are priority",
+      "routed": "Handed to store",
+      "routedHint": "Routed to your store",
+      "priority": "Priority",
+      "priorityHint": "Waiting for more than 24 hours"
+    },
+    "filter": {
+      "all": "All",
+      "awaiting": "Awaiting reply",
+      "priority": "Priority",
+      "routed": "Handed to store",
+      "closed": "Closed"
+    },
+    "columns": {
+      "no": "Request",
+      "customer": "Customer",
+      "date": "Date",
+      "product": "Product",
+      "source": "Source",
+      "status": "Status"
+    },
+    "source": {
+      "DESIGN": "Design attached",
+      "PRODUCT": "Product page",
+      "STORE": "Store page"
+    },
+    "badge": {
+      "NEW": "New",
+      "AWAITING": "Awaiting reply",
+      "ROUTED": "Handed to store",
+      "CLOSED": "Closed",
+      "ANSWERED": "Answered"
+    },
+    "detail": {
+      "title": "Request #{{number}}",
+      "download": "Download request",
+      "process": "Request progress",
+      "route": "Add hand-over",
+      "unroute": "Remove hand-over",
+      "steps": {
+        "received": "Request received",
+        "notified": "Vendor notified",
+        "answered": "Answered",
+        "routed": "Handed to store"
+      },
+      "items": "Products asked about",
+      "noItems": "This request is not tied to a specific product.",
+      "note": "Request note",
+      "edit": "Edit",
+      "noteEmpty": "No note yet.",
+      "noteBadge": "Vendor note",
+      "summary": "Request summary",
+      "routing": "Hand-over",
+      "routedOn": "Handed over on {{date}}",
+      "notRouted": "Not handed over yet",
+      "open": "Open",
+      "closed": "Closed"
+    }
+  },
+  "vendorReviews": {
+    "title": "Reviews & questions",
+    "subtitle": "Reply to customer reviews and manage product questions.",
+    "editFilters": "Edit filters",
+    "awaitingOnly": "Awaiting reply",
+    "nav": {
+      "products": "Product reviews",
+      "analytics": "Review analytics",
+      "store": "Store rating"
+    },
+    "stars": "{{count}} stars",
+    "starsLabel": "{{count}} stars",
+    "metrics": {
+      "average": "Average rating",
+      "last30": "last 30 days",
+      "newReviews": "New reviews",
+      "awaitingCount": "{{count}} awaiting reply",
+      "questions": "Product questions",
+      "urgent": "{{count}} urgent",
+      "responseRate": "Reply rate",
+      "total": "Total reviews",
+      "newCount": "{{count}} new reviews",
+      "awaiting": "Awaiting reply",
+      "priorityAction": "Priority action",
+      "reported": "Reported",
+      "reportedHint": "Waiting for review"
+    },
+    "latest": "Latest reviews",
+    "viewAll": "All · Awaiting reply",
+    "empty": "No product reviews yet.",
+    "noMatch": "No review matches this filter.",
+    "distribution": "Rating distribution",
+    "questionsTitle": "Questions awaiting an answer",
+    "questionCount": "{{count}} questions",
+    "noQuestions": "No question is waiting.",
+    "openQuestions": "Open questions",
+    "closeQuestions": "Close questions",
+    "answerPlaceholder": "Write your answer…",
+    "answer": "Answer",
+    "badge": {
+      "awaiting": "Awaiting reply",
+      "priority": "Priority",
+      "reported": "Reported",
+      "urgent": "Urgent"
+    },
+    "reply": {
+      "PENDING": "In review",
+      "PUBLISHED": "Answered",
+      "REJECTED": "Needs rewriting"
+    },
+    "filter": {
+      "all": "All",
+      "awaiting": "Awaiting reply",
+      "five": "5 stars",
+      "low": "1–3 stars",
+      "reported": "Reported",
+      "product": "Filter by product",
+      "allProducts": "All products",
+      "search": "Search customer, product or review",
+      "newestFirst": "Newest first"
+    },
+    "export": {
+      "customer": "Customer",
+      "rating": "Rating",
+      "product": "Product",
+      "date": "Date",
+      "review": "Review",
+      "reply": "Reply status"
+    },
+    "products": {
+      "title": "Product reviews",
+      "subtitle": "Follow customer reviews per product and find the ones awaiting a reply.",
+      "export": "Export reviews",
+      "list": "Latest product reviews",
+      "count": "{{count}} reviews",
+      "top": "Most reviewed products",
+      "reviews": "{{count}} reviews"
+    },
+    "detail": {
+      "title": "Review details",
+      "subtitle": "Prepare a reply to {{customer}}’s review of {{product}}.",
+      "previous": "Previous review",
+      "next": "Next review",
+      "review": "Customer review",
+      "placed": "Placed this product in their design",
+      "reportedNote": "This review is under admin review.",
+      "yourReply": "Your reply",
+      "product": "Related product",
+      "status": "Listing status",
+      "customerReviews": "Total reviews",
+      "customerAverage": "Average rating",
+      "actions": "Review actions",
+      "actionsHint": "If the review breaks the community rules you can send it to admin review.",
+      "report": "Report review",
+      "reason": "Reason for reporting",
+      "sendReport": "Send to admin review"
+    },
+    "composer": {
+      "tip": "A good reply is short, personal and solution-oriented.",
+      "templates": "Choose a quick reply",
+      "templateName": {
+        "thanks": "Thanks",
+        "sorry": "Apology and fix",
+        "info": "Give information"
+      },
+      "template": {
+        "thanks": "Hello {{name}}, thank you very much for your kind review. Your satisfaction means a lot to us.",
+        "sorry": "Hello {{name}}, we are sorry about the trouble. Please contact us from your inbox so we can help.",
+        "info": "Hello {{name}}, thank you for your feedback. We would be glad to share the product details by message."
+      },
+      "label": "Your reply",
+      "placeholder": "Hello {{name}}, thank you very much for your kind review…",
+      "counter": "{{count}} / {{max}} characters",
+      "preview": "Preview",
+      "edit": "Edit",
+      "previewTitle": "What the customer will see",
+      "submit": "Send to moderation",
+      "visibility": "The reply becomes visible to customers after admin approval",
+      "state": {
+        "PENDING": "Reply under review",
+        "PUBLISHED": "Reply published",
+        "REJECTED": "Reply rejected — rewrite it"
+      },
+      "sentAt": "Sent · {{when}}",
+      "pendingHint": "Waiting for admin approval.",
+      "onlyOne": "One public reply per review"
+    },
+    "errors": {
+      "REPLY_EXISTS": "This review already has a reply; each review gets one public reply.",
+      "REPORT_EXISTS": "This review is already reported and waiting for a decision.",
+      "VENDOR_NOT_APPROVED": "Your account is not approved, so this action is unavailable."
+    },
+    "analytics": {
+      "title": "Review analytics",
+      "subtitle": "See how product ratings develop, recurring topics and reply performance.",
+      "lastDays": "Last {{count}} days",
+      "points": "pts",
+      "responseTime": "Avg. reply time",
+      "hours": "h",
+      "positive": "Positive reviews",
+      "trend": "Rating trend",
+      "weekly": "Weekly view",
+      "empty": "No reviews in this range.",
+      "themes": "Recurring topics",
+      "auto": "Keyword summary",
+      "noThemes": "No clear topic found.",
+      "positiveCount": "{{count}} positive",
+      "negativeCount": "{{count}} to improve",
+      "theme": {
+        "design": "Design",
+        "material": "Material quality",
+        "fit": "Fit with the design",
+        "colour": "Colour",
+        "installation": "Installation",
+        "delivery": "Delivery"
+      },
+      "productRatings": "Product ratings",
+      "best": "Highest: {{name}}"
+    },
+    "store": {
+      "title": "Store rating and replies",
+      "subtitle": "Reply to ratings and follow the moderation of your reply.",
+      "filter": "Rating filter",
+      "filters": {
+        "all": "All",
+        "awaiting": "Awaiting reply",
+        "reported": "Reported"
+      },
+      "outOf": "/ 5 store rating",
+      "count": "{{count}} ratings",
+      "subScores": "Sub-scores",
+      "sub": {
+        "communication": "Communication",
+        "accuracy": "Information accuracy",
+        "responseSpeed": "Reply speed"
+      },
+      "reviews": "Ratings",
+      "empty": "No store ratings yet.",
+      "design": "Shared a design",
+      "reply": "Reply",
+      "viewReply": "View reply",
+      "publicReply": "Public reply",
+      "pickReview": "Pick a rating on the left to reply."
+    }
+  },
+  "vendorInvite": {
+    "title": "Join the {{company}} team",
+    "intro": "Hi {{name}}, your account will be created with {{email}}. Choose a password to continue.",
+    "join": "Join the team",
+    "invalid": "This invitation link is invalid or has expired.",
+    "invalidHint": "Ask the account owner to send you a new invitation.",
+    "introExisting": "Hi {{name}}, you already have an account with {{email}}. Enter your current password to join the team again.",
+    "currentPassword": "Your current password"
+  },
+  "vendorPlan": {
+    "title": "Plan and quota",
+    "subtitle": "Compare the plans (no payment needed) and follow your usage limits.",
+    "change": "Change plan",
+    "ownerOnly": "Only the account owner can change the plan.",
+    "plan": "Plan",
+    "currentPlan": "Current plan",
+    "active": "Active plan",
+    "select": "Choose this plan",
+    "unlimited": "Unlimited",
+    "free": "Free",
+    "period_NONE": "forever",
+    "period_MONTHLY": "month",
+    "period_ANNUAL": "year",
+    "summary": "{{products}} products · {{models}} models",
+    "ai_one": "{{value}} AI description",
+    "ai_other": "{{value}} AI descriptions",
+    "visualSearch": "{{value}} visual searches",
+    "noCard": "No card details needed",
+    "usage": "Quota usage",
+    "usageNote": "AI descriptions, 3D models and visual searches reset at the start of each month; products shows your published listings.",
+    "quota": {
+      "products": "Products",
+      "ai": "AI descriptions",
+      "models": "3D models",
+      "visualSearch": "Visual search"
+    },
+    "nearLimit": "Approaching a limit",
+    "nearLimitBody": "{{percent}}% of the {{quota}} quota is used.",
+    "comfortable": "Plenty of quota",
+    "comfortableBody": "No quota is close to its limit.",
+    "period": "Quota period",
+    "periodBody_one": "Renews in {{count}} day, on {{date}}.",
+    "periodBody_other": "Renews in {{count}} days, on {{date}}.",
+    "explore": "See higher plans",
+    "toSettings": "Go to team and notification settings",
+    "errors": {
+      "PLAN_UNKNOWN": "That plan does not exist.",
+      "VENDOR_OWNER_ONLY": "Only the account owner can change the plan."
+    }
+  },
+  "vendorTeam": {
+    "title": "Team & settings",
+    "subtitle": "Manage team members, roles and notification preferences.",
+    "planLink": "Plan and quota",
+    "add": "Add team member",
+    "ownerOnly": "Only the account owner manages the team; you can edit your own notification preferences.",
+    "members": "Team members",
+    "users_one": "{{count}} user",
+    "users_other": "{{count}} users",
+    "name": "Full name",
+    "email": "E-mail",
+    "jobTitle": "Job title",
+    "jobTitleHint": "e.g. Product manager, Customer support, Operations",
+    "sendInvite": "Send invitation",
+    "invited": "Invitation sent to {{email}}.",
+    "resent": "Invitation sent again.",
+    "you": "(you)",
+    "owner": "Owner",
+    "member": "Member",
+    "active": "Active",
+    "invitedBadge": "Invited",
+    "expired": "Expired",
+    "resend": "Resend",
+    "revoke": "Withdraw invitation",
+    "remove": "Remove",
+    "confirmRemove": "Remove {{name}} from the team? Their sessions end immediately.",
+    "notifications": "Notification preferences",
+    "notificationsNote": "Preferences are saved; e-mail and instant delivery will be switched on in a later release.",
+    "save": "Save",
+    "saved": "Preferences saved.",
+    "event": {
+      "newInquiry": "New inquiry",
+      "newMessage": "New message",
+      "criticalStock": "Critical stock",
+      "newReview": "New review",
+      "weeklyReport": "Weekly performance"
+    },
+    "channel": {
+      "off": "Off",
+      "panel": "Panel only",
+      "email": "E-mail",
+      "email_panel": "E-mail + panel",
+      "instant": "Instant",
+      "digest": "Daily digest"
+    },
+    "security": "Security",
+    "twoFactor": "Two-step verification",
+    "sessions": "Active sessions",
+    "soon": "Coming soon",
+    "errors": {
+      "EMAIL_TAKEN": "An account with this e-mail already exists.",
+      "INVITE_PENDING": "This address already has a pending invitation."
+    }
+  },
+  "vendorAppeal": {
+    "title": "Account decision and appeal",
+    "subtitle": "Review the reasons for the decision and ask for a re-assessment with documents.",
+    "ownerOnly": "Only the account owner can see the account decision and appeal.",
+    "state": {
+      "PENDING": "Your application is under review",
+      "APPROVED": "Your account is active",
+      "REJECTED": "Your application was rejected",
+      "SUSPENDED": "Your account is temporarily restricted"
+    },
+    "reason": "Reason",
+    "details": "Decision details",
+    "decisionDate": "Decision date",
+    "decisionReason": "Reason",
+    "window": "Appeal window",
+    "windowValue": "{{days}} days · until {{date}}",
+    "history": "Account history",
+    "event": {
+      "applied": "Application received",
+      "approved": "Account approved",
+      "rejected": "Application rejected",
+      "suspended": "Account suspended",
+      "pending": "Application under review",
+      "appealSubmitted": "Appeal submitted",
+      "appealAccepted": "Appeal accepted",
+      "appealRejected": "Appeal rejected"
+    },
+    "form": "Appeal form",
+    "nothingToAppeal": "There is no decision on your account to appeal.",
+    "windowClosed": "The appeal window ({{days}} days) has closed. You can contact support.",
+    "message": "Explanation",
+    "messagePlaceholder": "Explain why the decision should be reconsidered…",
+    "minHint": "At least {{min}} characters · {{count}} written",
+    "documents": "Supporting documents",
+    "drop": "Drag a PDF or JPG here to upload",
+    "choose": "Choose file",
+    "limits": "PDF, JPG or PNG · up to {{max}} files, 5 MB each",
+    "remove": "Remove",
+    "removeDoc": "Remove {{name}}",
+    "saveDraft": "Save draft",
+    "submit": "Submit appeal",
+    "draftSaved": "Draft saved.",
+    "sent": "Your appeal was submitted.",
+    "waiting": "Your appeal is with the Keyif team. The decision will show here and in your account status.",
+    "progress": "Appeal progress",
+    "step": {
+      "SUBMITTED": "Submitted",
+      "IN_REVIEW": "In review",
+      "ACCEPTED": "Decision",
+      "REJECTED": "Decision (rejected)"
+    },
+    "teamNote": "Team note",
+    "errors": {
+      "APPEAL_MESSAGE_SHORT": "The explanation is too short.",
+      "APPEAL_WINDOW_CLOSED": "The appeal window has closed.",
+      "APPEAL_NOT_NEEDED": "There is no decision to appeal.",
+      "APPEAL_OPEN": "Your appeal is already with the team.",
+      "APPEAL_ANSWERED": "This decision has already been appealed.",
+      "FILE_TYPE": "Only PDF, JPG or PNG files can be uploaded.",
+      "DOCUMENTS_LIMIT": "You can attach up to 5 documents."
+    }
+  },
+  "vendorCampaigns": {
+    "title": "Campaigns & visibility",
+    "subtitle": "Manage how visible your products are on the platform and run seasonal promotions.",
+    "new": "New promotion",
+    "create": "Create your first promotion",
+    "stats": {
+      "active": "Active campaigns",
+      "thisWeek_one": "+{{count}} this week",
+      "thisWeek_other": "+{{count}} this week",
+      "leads": "Campaign inquiries",
+      "views": "Campaign views",
+      "last30": "Last 30 days",
+      "growth": "Visibility growth",
+      "growthHint": "Compared with the previous 30 days"
+    },
+    "list": "Campaigns",
+    "legend": "Active · Planned · Ended",
+    "empty": "No campaigns yet. Create a promotion to feature your published products for a period.",
+    "type": {
+      "COLLECTION": "Selected products · Feature",
+      "STORE_PROMO": "Store profile promotion",
+      "EDITORS_PICK": "Editor's Pick application"
+    },
+    "productCount_one": "{{count}} product",
+    "productCount_other": "{{count}} products",
+    "ongoing": "Ongoing",
+    "visibility": "Plan visibility",
+    "phase": {
+      "ACTIVE": "Active",
+      "PLANNED": "Planned",
+      "PENDING_REVIEW": "In review",
+      "DRAFT": "Draft",
+      "ENDED": "Ended",
+      "CANCELLED": "Stopped",
+      "REJECTED": "Rejected"
+    },
+    "teamNote": "Team note",
+    "hidden": "Products not shown: {{names}}",
+    "reason": {
+      "notPublished": "not published",
+      "noImage": "no image",
+      "outOfStock": "out of stock"
+    },
+    "publish": "Publish",
+    "submitReview": "Send for review",
+    "published": "Campaign updated.",
+    "edit": "Edit",
+    "cancel": "Stop",
+    "delete": "Delete",
+    "confirmDelete": "Delete “{{name}}”?",
+    "newTitle": "New promotion",
+    "editTitle": "Edit promotion",
+    "name": "Campaign name",
+    "typeLabel": "Type",
+    "startsAt": "Starts",
+    "endsAt": "Ends (empty = no end)",
+    "products_one": "Products ({{count}} selected)",
+    "products_other": "Products ({{count}} selected)",
+    "noLiveProducts": "You have no published products to promote.",
+    "reviewNote": "Editor's Pick applications are reviewed by the Keyif team before they go live.",
+    "saveDraft": "Save draft",
+    "saved": "Draft saved.",
+    "interactions": "Interactions",
+    "interaction": {
+      "views": "Views",
+      "favourites": "Added to favourites",
+      "placements": "Placed in a design",
+      "leads": "Inquiries"
+    },
+    "interactionsNote": "Products in active campaigns only, last 30 days.",
+    "rules": "Visibility rules",
+    "rule1": "Only published products can be added to a promotion.",
+    "rule2": "Missing product details (such as a photo) reduce visibility.",
+    "rule3": "Out-of-stock products are not shown in a promotion.",
+    "rule4": "Editor's Pick needs the team's approval.",
+    "errors": {
+      "CAMPAIGN_NO_PRODUCTS": "Add at least one product.",
+      "CAMPAIGN_DATES": "The end date must be after the start date.",
+      "CAMPAIGN_PRODUCTS_INVALID": "Some of the selected products are not yours.",
+      "CAMPAIGN_PRODUCT_NOT_LIVE": "Only published products can be promoted.",
+      "CAMPAIGN_LOCKED": "This campaign cannot be changed in its current state."
+    }
+  },
+  "vendorStore": {
+    "title": "Store profile",
+    "subtitle": "Edit the store details customers see, your locations and contact preferences.",
+    "toLocations": "Locations and opening hours",
+    "save": "Save changes",
+    "saved": "Store profile saved.",
+    "imageSaved": "Image updated.",
+    "ownerOnly": "Only the account owner can edit the store profile.",
+    "identity": "Store identity",
+    "coverHint": "Cover image · 1600×480",
+    "changeCover": "Change cover",
+    "changeLogo": "Change logo",
+    "logo": "Logo",
+    "name": "Store name",
+    "imageHint": "JPG, PNG or WebP · up to 8 MB",
+    "contact": "Contact details",
+    "email": "Support e-mail",
+    "phone": "Phone",
+    "website": "Website",
+    "about": "About the store",
+    "aboutLabel": "Introduce your store to customers",
+    "chars": "{{count}} / {{max}} characters",
+    "terms": "Service terms",
+    "prepTime": "Preparation time",
+    "prepTimeExample": "e.g. 2–5 working days",
+    "returnPeriod": "Return period",
+    "returnPeriodExample": "e.g. 14 days",
+    "deliveryRegions": "Delivery regions",
+    "deliveryExample": "e.g. All of Türkiye",
+    "returnTerms": "Return terms",
+    "errors": {
+      "IMAGE_INVALID": "The file is not a valid image.",
+      "IMAGE_FORMAT": "Use a JPG, PNG or WebP image.",
+      "VENDOR_OWNER_ONLY": "Only the account owner can do this."
+    },
+    "city": "City",
+    "cityHint": "The city of your main location; the address and pin are checked again.",
+    "fillTemplate": "Fill from template",
+    "template": {
+      "prepTime": "2–5 working days",
+      "returnPeriod": "14 days",
+      "deliveryRegions": "All of Türkiye",
+      "returnTerms": "Unused items in their original packaging can be returned within 14 days."
+    }
+  },
+  "vendorLocations": {
+    "title": "Store locations",
+    "subtitle": "Map pins, address verification and opening hours for each location.",
+    "new": "New location",
+    "ownerOnly": "Only the account owner can edit locations.",
+    "map": "Map",
+    "mapUnavailable": "The map could not load. Locations stay available in the list.",
+    "list": "Locations",
+    "noHours": "No opening hours set",
+    "byAppointment": "By appointment",
+    "dayShort": {
+      "mon": "Mon",
+      "tue": "Tue",
+      "wed": "Wed",
+      "thu": "Thu",
+      "fri": "Fri",
+      "sat": "Sat",
+      "sun": "Sun"
+    },
+    "day": {
+      "mon": "Monday",
+      "tue": "Tuesday",
+      "wed": "Wednesday",
+      "thu": "Thursday",
+      "fri": "Friday",
+      "sat": "Saturday",
+      "sun": "Sunday"
+    },
+    "status": {
+      "verified": "Verified",
+      "mismatch": "Pin does not match the address",
+      "unverified": "Not verified yet",
+      "noPin": "No pin"
+    },
+    "pin": {
+      "verified": "Pin accuracy {{meters}} m",
+      "verifiedHint": "The pin matches the address; the location is verified.",
+      "mismatch": "The pin is {{meters}} m from the address",
+      "mismatchHint": "Drag the pin or fix the address, then verify again.",
+      "none": "This location has no pin",
+      "noneHint": "Click the map to place the pin.",
+      "unchecked": "The pin is not verified yet",
+      "uncheckedHint": "Check that the pin matches the address.",
+      "unavailable": "The address could not be checked right now",
+      "unavailableHint": "The address service was unreachable or the address was not found. Try again later."
+    },
+    "verify": "Verify again",
+    "pinMoved": "Pin updated; verify it again.",
+    "details": "{{name}} details",
+    "name": "Location name",
+    "address": "Address",
+    "city": "City",
+    "district": "District",
+    "hours": "Opening hours",
+    "opens": "opens",
+    "closes": "closes",
+    "closed": "Closed",
+    "appointmentOnly": "By appointment only",
+    "save": "Save",
+    "saved": "Location saved.",
+    "delete": "Delete location",
+    "confirmDelete": "Delete “{{name}}”?",
+    "lastLocation": "The last location cannot be deleted; a store keeps at least one.",
+    "add": "Add location",
+    "added": "Location added.",
+    "addHint": "The pin is found from the address; drag it on the map afterwards to fine-tune.",
+    "contact": "Contact preferences",
+    "contactOption": {
+      "inquiry": "In-app inquiry",
+      "directions": "Directions link",
+      "website": "Website link"
+    },
+    "contactNote": "Options that are off are not shown to customers on your store page.",
+    "errors": {
+      "HOURS_INVALID": "Opening hours are invalid: opening must be before closing.",
+      "NO_PIN": "Place the pin on the map first.",
+      "LAST_LOCATION": "A store must keep at least one location."
+    }
+  },
+  "vendorAnalytics": {
+    "title": "Analytics",
+    "subtitle": "Follow views, favourites, placements and customer inquiries.",
+    "toPerformance": "Performance and placements",
+    "export": "Download report",
+    "lastDays_one": "Last {{count}} day",
+    "lastDays_other": "Last {{count}} days",
+    "product": "Product",
+    "allProducts": "All products",
+    "points": "pts",
+    "empty": "No customer activity on your products in this period. Data builds up here as products are published and customers look at them.",
+    "metric": {
+      "views": "Product views",
+      "inquiries": "Inquiries",
+      "conversion": "Inquiry conversion",
+      "favourites": "Added to favourites"
+    },
+    "trend": "Engagement trend",
+    "trendAria": "Views, placements and inquiries over the selected period",
+    "peak": "peak {{value}}",
+    "bucket": {
+      "day": "Daily",
+      "week": "Weekly"
+    },
+    "series": {
+      "views": "Views",
+      "favourites": "Favourites",
+      "placements": "Placements",
+      "inquiries": "Inquiries"
+    },
+    "topViewed": "Most viewed products",
+    "noProducts": "No products yet.",
+    "funnel": "Conversion funnel",
+    "funnelStep": {
+      "views": "Product views",
+      "favourites": "Added to favourites",
+      "placements": "Placed in a room",
+      "inquiries": "Inquiries sent"
+    },
+    "csv": {
+      "date": "Date"
+    }
+  },
+  "vendorPerformance": {
+    "title": "Performance",
+    "subtitle": "Measure product impact with room placements and inquiries.",
+    "export": "Export report",
+    "placements": "Placements",
+    "openInquiries": "Open inquiries",
+    "toInquiries": "Go to inquiries",
+    "rating": "Average rating",
+    "trend": "Placement trend",
+    "funnelStep": {
+      "views": "Product page",
+      "placements": "Placed in a room",
+      "inquiries": "Inquiries",
+      "replied": "Answered"
+    },
+    "topPlaced": "Most placed products",
+    "noPlaced": "No products were placed in this period.",
+    "placementsCount": "{{value}} placements",
+    "inquiriesCount": "{{value}} inquiries"
   },
   "productPreview": {
     "loading": "Loading 3D model…",

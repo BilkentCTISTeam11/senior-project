@@ -58,6 +58,16 @@ export class MailService {
     });
   }
 
+  /** V19: invitation for a colleague to join a vendor team; the link is single-use and expires in 7 days. */
+  async sendVendorInvite(to: string, name: string, companyName: string, inviterName: string, token: string): Promise<void> {
+    const url = `${this.config.webUrl}/vendor-invite?token=${encodeURIComponent(token)}`;
+    await this.safeSend({
+      to,
+      subject: `Keyif — ${companyName} seni ekibine davet etti`,
+      text: `Merhaba ${name},\n\n${inviterName}, seni ${companyName} satıcı ekibine davet etti. Hesabını oluşturmak için bağlantıya tıkla (7 gün geçerli, tek kullanımlık):\n${url}\n\nBu daveti beklemiyorsan bu e-postayı yok sayabilirsin.`,
+    });
+  }
+
   async sendPasswordReset(to: string, name: string, token: string): Promise<void> {
     const url = `${this.config.webUrl}/reset-password?token=${encodeURIComponent(token)}`;
     await this.safeSend({

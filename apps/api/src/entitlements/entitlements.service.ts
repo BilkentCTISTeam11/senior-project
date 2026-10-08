@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { PlanAudience, SubscriptionStatus } from '../generated/prisma/client';
+import { PlanAudience, Role, SubscriptionStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
@@ -166,10 +166,14 @@ export class EntitlementsService {
       include: { plan: true },
     });
     if (sub) return sub;
-    // Legacy/vendor accounts without a subscription fall back to the default end-user plan.
+    // Legacy accounts without a subscription fall back to the default end-user plan.
     const plan = await this.prisma.planDefinition.findFirstOrThrow({
       where: { audience: PlanAudience.END_USER, isDefault: true },
     });
+    // Vendor accounts have no customer side: report the default limits (GET /users/me keeps its shape) but never
+    // subscribe them to an end-user plan. Their customer routes answer 403 before any quota is checked.
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } });
+    if (user.role === Role.VENDOR_USER) return { plan, aiAllowanceRemaining: 0 };
     return this.prisma.userSubscription.create({
       data: { userId, planId: plan.id, aiAllowanceRemaining: plan.aiAllowance },
       include: { plan: true },

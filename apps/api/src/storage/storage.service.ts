@@ -1,6 +1,7 @@
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
   PutBucketCorsCommand,
@@ -103,6 +104,13 @@ export class StorageService implements OnModuleInit {
     } catch {
       return false;
     }
+  }
+
+  /** Short-lived link to a private object (e.g. an appeal document); the bucket itself stays closed. */
+  async presignGet(key: string, expiresInSeconds = 300): Promise<string> {
+    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), {
+      expiresIn: expiresInSeconds,
+    });
   }
 
   /** Presigned PUT for large uploads (3D assets) so bytes never transit the API process. */

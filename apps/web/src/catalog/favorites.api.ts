@@ -25,8 +25,13 @@ export const useFavorites = () => {
 
 export function useToggleFavorite() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ productId, favorited }: { productId: string; favorited: boolean }) =>
+  return useMutation<
+    unknown,
+    Error,
+    { productId: string; favorited: boolean },
+    { previous?: string[] }
+  >({
+    mutationFn: ({ productId, favorited }) =>
       favorited
         ? api<void>(`/favorites/${productId}`, { method: 'DELETE' })
         : api<{ favorited: true }>(`/favorites/${productId}`, { method: 'POST', body: {} }),
