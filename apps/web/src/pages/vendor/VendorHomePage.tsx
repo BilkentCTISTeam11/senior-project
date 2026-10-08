@@ -1,105 +1,118 @@
-import { useQuery } from '@tanstack/react-query';
 import { Store } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../api/client';
-import { Card, SectionLabel } from '../../components/ui/Card';
-import { cn } from '../../lib/cn';
+import { Link, useNavigate } from 'react-router';
+import { Button } from '../../components/ui/Button';
+import { DataRow } from '../../components/ui/DataRow';
+import { NoticeBanner, type NoticeTone } from '../../components/ui/NoticeBanner';
+import { StatCard } from '../../components/ui/StatCard';
+import { type AccountStatus } from '../../components/ui/StatusBadge';
+import { useUnreadCount } from '../../messaging/messaging.api';
+import { useVendorAccess } from '../../vendor/access';
 
-interface VendorMe {
-  id: string;
-  companyName: string;
-  slug: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
-  decisionReason: string | null;
-  locations: {
-    id: string;
-    name: string;
-    address: string;
-    city: string;
-    district: string | null;
-    latitude: number | null;
-  }[];
-  _count: { products: number; inquiries: number };
-  entitlements: {
-    plan: { name: string; code: string };
-    activeListings: { used: number; limit: number | null };
-  };
-}
+const bannerTone: Record<AccountStatus, NoticeTone> = {
+  APPROVED: 'success',
+  PENDING: 'warning',
+  REJECTED: 'danger',
+  SUSPENDED: 'danger',
+};
 
-export const vendorMeKey = ['vendor', 'me'] as const;
-export const useVendorMe = () =>
-  useQuery({ queryKey: vendorMeKey, queryFn: () => api<VendorMe>('/vendor/me') });
-
-const bannerTone = {
-  APPROVED: 'bg-emerald-100 text-emerald-600',
-  PENDING: 'bg-copper-100 text-copper-600',
-  REJECTED: 'bg-danger-600/10 text-danger-600',
-  SUSPENDED: 'bg-danger-600/10 text-danger-600',
-} as const;
-
-/** Screen 35 — Vendor Portal · Home [FR-VND-01]: status banner, three stat cards, store locations. */
+/**
+ * V01 Genel Bakış · Onaylı [FR-VND-04] and V02 Hesap Durumları [FR-VND-01]: account-status banner,
+ * three stat cards, "Sonraki adımlar" for accounts that are not approved, and the store locations.
+ */
 export function VendorHomePage() {
   const { t } = useTranslation();
-  const me = useVendorMe();
-  const v = me.data;
-  if (!v) return <p className="text-ink-500">{t('common.loading')}</p>;
+  const navigate = useNavigate();
+  const { vendor: v, status } = useVendorAccess();
+  const unread = useUnreadCount();
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{v.companyName}</h1>
-        <p className="text-xs text-ink-500">/{v.slug}</p>
+        <h1 className="text-2xl font-semibold leading-[34px] tracking-tight text-ink-950">
+          {v.companyName}
+        </h1>
+        <p className="text-[13px] text-ink-500">
+          /{v.slug} · {t('vendorPortal.home.subtitle')}
+        </p>
       </div>
 
-      <div
-        role="status"
-        className={cn('rounded-lg px-4 py-2.5 text-sm font-medium', bannerTone[v.status])}
-      >
-        {t(`vendor.status.${v.status}`)} — {t(`vendor.statusHint.${v.status}`)}
+      <NoticeBanner tone={bannerTone[status]}>
+        {t(`vendorPortal.banner.${status}`)}
         {v.decisionReason && (
-          <span className="mt-1 block font-normal">
+          <span className="mt-0.5 block font-normal">
             {t('vendor.reason')}: {v.decisionReason}
           </span>
         )}
+      </NoticeBanner>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <StatCard
+          label={t('vendorPortal.home.activeListings')}
+          value={`${v.entitlements.activeListings.used} / ${v.entitlements.activeListings.limit ?? '∞'}`}
+        />
+        <StatCard
+          label={t('vendorPortal.home.newInquiries')}
+          value={unread.data?.unread ?? v._count.inquiries}
+        />
+        <Link to="/vendor/plan" aria-label={t('vendorPlan.title')} className="block hover:opacity-90">
+          <StatCard
+            label={t('vendorPortal.home.plan')}
+            value={v.entitlements.plan.name}
+            className="h-full"
+          />
+        </Link>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Card className="p-4">
-          <p className="text-xs text-ink-500">{t('vendor.listings')}</p>
-          <p className="mt-1 text-lg font-semibold">
-            {v.entitlements.activeListings.used} / {v.entitlements.activeListings.limit ?? '∞'}
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs text-ink-500">{t('vendor.inquiries')}</p>
-          <p className="mt-1 text-lg font-semibold">{v._count.inquiries}</p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs text-ink-500">{t('profile.planShort')}</p>
-          <p className="mt-1 text-lg font-semibold">{v.entitlements.plan.name}</p>
-        </Card>
-      </div>
+      {status !== 'APPROVED' && (
+        <section className="space-y-3 rounded-[var(--radius-card)] border border-ink-200 bg-white p-5">
+          <h2 className="text-lg font-semibold text-ink-950">
+            {t('vendorPortal.nextSteps.title')}
+          </h2>
+          <p className="text-sm text-ink-700">{t(`vendorPortal.nextSteps.${status}`)}</p>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="secondary" size="sm" onClick={() => navigate('/vendor/store')}>
+              {t('vendorPortal.nextSteps.checkProfile')}
+            </Button>
+            {(status === 'REJECTED' || status === 'SUSPENDED') && (
+              <Button size="sm" onClick={() => navigate('/vendor/appeal')}>
+                {t('vendorPortal.banner.appeal')}
+              </Button>
+            )}
+            <Button size="sm" onClick={() => navigate('/support')}>
+              {t('vendorPortal.nextSteps.getSupport')}
+            </Button>
+          </div>
+        </section>
+      )}
 
-      <SectionLabel className="text-ink-950">{t('vendor.locations')}</SectionLabel>
-      <div className="space-y-2">
-        {v.locations.map((l) => (
-          <Card key={l.id} className="flex items-center gap-3 p-3">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-copper-500 text-white">
-              <Store className="size-4" aria-hidden />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">{l.name}</p>
-              <p className="truncate text-xs text-ink-500">
-                {l.address}, {l.district ? `${l.district}, ` : ''}
-                {l.city}
-              </p>
-              {l.latitude === null && (
-                <p className="text-xs text-warning-600">{t('vendor.notGeocoded')}</p>
-              )}
-            </div>
-          </Card>
-        ))}
-      </div>
+      <section
+        className="space-y-3 rounded-[var(--radius-card)] border border-ink-200 bg-white p-5"
+        aria-labelledby="vendor-locations"
+      >
+        <h2 id="vendor-locations" className="text-lg font-semibold text-ink-950">
+          {t('vendor.locations')}
+        </h2>
+        {v.locations.length === 0 ? (
+          <p className="text-sm text-ink-500">{t('vendorPortal.home.noLocations')}</p>
+        ) : (
+          <div>
+            {v.locations.map((l) => (
+              <DataRow
+                key={l.id}
+                thumbnail={<Store className="size-5" aria-hidden />}
+                title={l.name}
+                meta={`${l.address} · ${l.district ? `${l.district}, ` : ''}${l.city}`}
+                trailing={
+                  l.latitude === null
+                    ? t('vendorPortal.home.locationMissing')
+                    : t('vendorPortal.home.locationActive')
+                }
+              />
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

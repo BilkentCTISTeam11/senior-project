@@ -6,6 +6,7 @@ import { IsBoolean, IsString, Length } from 'class-validator';
 import { IsIn, IsOptional, ValidateIf } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { UserEntitlementsResponse } from '../entitlements/dto/entitlements.response';
 import { EntitlementsService, type UserEntitlements } from '../entitlements/entitlements.service';
@@ -96,7 +97,9 @@ export class UsersController {
       this.prisma.user.findUniqueOrThrow({
         where: { id: userId },
         include: {
-          vendorProfile: { select: { id: true, status: true, companyName: true, slug: true } },
+          vendorMembership: {
+            select: { vendor: { select: { id: true, status: true, companyName: true, slug: true } } },
+          },
           consents: { orderBy: { grantedAt: 'desc' } },
         },
       }),
@@ -112,7 +115,7 @@ export class UsersController {
       onboardingSeenMobile: row.onboardingSeenMobile,
       locale: row.locale,
       createdAt: row.createdAt.toISOString(),
-      vendor: row.vendorProfile,
+      vendor: row.vendorMembership?.vendor ?? null,
       entitlements,
       consents: row.consents.map((c) => ({
         type: c.type,
@@ -123,6 +126,7 @@ export class UsersController {
   }
 
   @Patch('me/onboarding')
+  @CustomerOnly()
   @HttpCode(204)
   @ApiOperation({ summary: 'Persist the first-run onboarding flag (FR-ACC-10)' })
   @ApiNoContentResponse()
@@ -131,6 +135,7 @@ export class UsersController {
   }
 
   @Post('me/plan')
+  @CustomerOnly()
   @ApiOperation({ summary: 'Switch end-user plan — changes entitlements directly, no payment (FR-SUB-13, CON-02)' })
   @ApiCreatedResponse({ type: UserEntitlementsResponse })
   switchPlan(@CurrentUser() user: AuthUser, @Body() dto: SwitchPlanDto): Promise<UserEntitlements> {

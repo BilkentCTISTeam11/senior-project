@@ -15,6 +15,8 @@ import {
   Prisma,
   Role,
   UserTokenType,
+  VendorInviteStatus,
+  VendorMemberRole,
   VendorStatus,
 } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
@@ -135,12 +137,107 @@ export class AuthService {
           },
         },
       },
+      include: { vendorProfile: { select: { id: true } } },
     });
 
+    await this.prisma.vendorMember.create({
+      data: { vendorId: user.vendorProfile!.id, userId: user.id, role: VendorMemberRole.OWNER },
+    });
     await this.issueEmailVerification(user.id, user.email, user.name);
     void this.mail.sendVendorApplicationReceived(email, dto.companyName);
     void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
     return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  // ───────────────────────── vendor team invites (V19) ─────────────────────────
+
+  /** What the invite page shows before the colleague sets a password; never reveals more than the invite itself. */
+  async vendorInviteInfo(
+    rawToken: string,
+  ): Promise<{ email: string; name: string; companyName: string; jobTitle: string | null; existingAccount: boolean }> {
+    const invite = await this.findOpenInvite(rawToken);
+    const existing = await this.prisma.user.findUnique({ where: { email: invite.email }, select: { id: true } });
+    return {
+      email: invite.email,
+      name: invite.name,
+      companyName: invite.vendor.companyName,
+      jobTitle: invite.jobTitle,
+      // A colleague who was removed from a team keeps their account; they join again with their current password.
+      existingAccount: existing !== null,
+    };
+  }
+
+  /**
+   * Accepting creates the colleague's account (e-mail is verified by the invite itself) and joins the vendor team.
+   * When the address already belongs to a vendor account that has no team any more (the person was removed), that
+   * account joins instead: the password has to be the account's own, so an invitation cannot take over an account.
+   */
+  async acceptVendorInvite(rawToken: string, password: string, userAgent?: string): Promise<TokenPair> {
+    const invite = await this.findOpenInvite(rawToken);
+    const existing = await this.prisma.user.findUnique({
+      where: { email: invite.email },
+      include: { vendorMembership: { select: { id: true } } },
+    });
+    if (existing) return this.rejoinVendorTeam(invite, existing, password, userAgent);
+    const passwordHash = await argon2.hash(password);
+    const user = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.vendorInvite.updateMany({
+        where: { id: invite.id, status: VendorInviteStatus.PENDING },
+        data: { status: VendorInviteStatus.ACCEPTED, acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new BadRequestException(INVALID_LINK);
+      const created = await tx.user.create({
+        data: {
+          email: invite.email,
+          passwordHash,
+          name: invite.name,
+          role: Role.VENDOR_USER,
+          emailVerified: true,
+          consents: { create: [{ type: ConsentType.PRIVACY }] },
+        },
+      });
+      await tx.vendorMember.create({
+        data: { vendorId: invite.vendorId, userId: created.id, role: VendorMemberRole.MEMBER, jobTitle: invite.jobTitle },
+      });
+      return created;
+    });
+    return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  private async rejoinVendorTeam(
+    invite: { id: string; vendorId: string; jobTitle: string | null },
+    user: { id: string; role: Role; passwordHash: string; deletedAt: Date | null; vendorMembership: { id: string } | null },
+    password: string,
+    userAgent?: string,
+  ): Promise<TokenPair> {
+    if (user.role !== Role.VENDOR_USER || user.deletedAt || user.vendorMembership) {
+      throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
+    }
+    if (!(await argon2.verify(user.passwordHash, password))) {
+      throw new UnauthorizedException({ code: 'INVITE_PASSWORD_WRONG', message: 'That is not the password of this account.' });
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.vendorInvite.updateMany({
+        where: { id: invite.id, status: VendorInviteStatus.PENDING },
+        data: { status: VendorInviteStatus.ACCEPTED, acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new BadRequestException(INVALID_LINK);
+      await tx.vendorMember.create({
+        data: { vendorId: invite.vendorId, userId: user.id, role: VendorMemberRole.MEMBER, jobTitle: invite.jobTitle },
+      });
+    });
+    return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  private async findOpenInvite(rawToken: string) {
+    const invite = await this.prisma.vendorInvite.findUnique({
+      where: { tokenHash: sha256(rawToken) },
+      include: { vendor: { select: { companyName: true } } },
+    });
+    if (!invite || invite.status !== VendorInviteStatus.PENDING || invite.expiresAt < new Date()) {
+      throw new BadRequestException(INVALID_LINK);
+    }
+    return invite;
   }
 
   // ───────────────────────── login / refresh / logout ─────────────────────────
@@ -327,14 +424,16 @@ export class AuthService {
   async principal(userId: string): Promise<AuthUser> {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      include: { vendorProfile: { select: { id: true, status: true } } },
+      include: { vendorMembership: { select: { role: true, vendor: { select: { id: true, status: true } } } } },
     });
+    const membership = user.vendorMembership;
     return {
       id: user.id,
       email: user.email,
       role: user.role,
-      vendorId: user.vendorProfile?.id,
-      vendorStatus: user.vendorProfile?.status,
+      vendorId: membership?.vendor.id,
+      vendorStatus: membership?.vendor.status,
+      vendorRole: membership?.role,
     };
   }
 
@@ -346,6 +445,7 @@ export class AuthService {
       role: user.role,
       vendorId: user.vendorId,
       vendorStatus: user.vendorStatus,
+      vendorRole: user.vendorRole,
       typ: 'access',
     };
     const accessToken = await this.jwt.signAsync(accessPayload, {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type Request, type Response } from 'express';
@@ -9,7 +9,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { AuthService } from './auth.service';
 import { type AuthUser, type TokenPair } from './auth.types';
 import { LoginDto, RefreshDto, RegisterUserDto, RegisterVendorDto, VerifyEmailDto } from './dto/auth.dto';
-import { ChangePasswordDto, ForgotPasswordDto, ResetPasswordDto } from './dto/auth.dto';
+import { AcceptVendorInviteDto, ChangePasswordDto, ForgotPasswordDto, ResetPasswordDto } from './dto/auth.dto';
 import { SessionResponse, TokenPairResponse } from './dto/auth.response';
 
 const REFRESH_COOKIE = 'keyif_rt';
@@ -51,6 +51,29 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
     const tokens = await this.auth.registerVendor(dto, req.headers['user-agent']);
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get('vendor-invites/:token')
+  @ApiOperation({ summary: 'Who a vendor team invitation is for (V19)' })
+  vendorInvite(@Param('token') token: string) {
+    return this.auth.vendorInviteInfo(token);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('vendor-invites/accept')
+  @ApiOperation({ summary: 'Accept a vendor team invitation: creates the account and signs it in (V19)' })
+  @ApiCreatedResponse({ type: TokenPairResponse })
+  async acceptVendorInvite(
+    @Body() dto: AcceptVendorInviteDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const tokens = await this.auth.acceptVendorInvite(dto.token, dto.password, req.headers['user-agent']);
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }

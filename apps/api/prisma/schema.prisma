@@ -49,7 +49,11 @@ model User {
   messages      Message[]
   interactions  InteractionEvent[]
   favorites     Favorite[]
+  productReviews ProductReview[]
+  storeReviews  StoreReview[]
+  productQuestions ProductQuestion[]
   vendorDecisions VendorProfile[] @relation("VendorDecidedBy")
+  vendorMembership VendorMember?
 
   @@map("users")
 }
@@ -140,6 +144,10 @@ model PlanDefinition {
   aiEnabled       Boolean      @default(false) @map("ai_enabled")
   aiAllowance     Int          @default(0) @map("ai_allowance")
   variantsEnabled Boolean      @default(true) @map("variants_enabled")
+  /// Tier 1 model requests a vendor may open per plan (V31); null = unlimited.
+  modelQuota      Int?         @map("model_quota")
+  /// Visual searches that may hit a vendor's products per month (V27); null = unlimited.
+  visualSearchQuota Int?       @map("visual_search_quota")
   isDefault       Boolean      @default(false) @map("is_default")
   sortOrder       Int          @default(0) @map("sort_order")
   createdAt       DateTime     @default(now()) @map("created_at")
@@ -191,6 +199,15 @@ model VendorProfile {
   contactPhone   String?      @map("contact_phone")
   contactEmail   String?      @map("contact_email")
   websiteUrl     String?      @map("website_url")
+  /// Store identity and service terms shown to customers (V18).
+  logoUrl        String?      @map("logo_url")
+  coverUrl       String?      @map("cover_url")
+  prepTime       String?      @map("prep_time")
+  returnPeriod   String?      @map("return_period")
+  deliveryRegions String?     @map("delivery_regions")
+  returnTerms    String?      @map("return_terms")
+  /// Which contact options customers see: { inquiry, directions, website } (V25).
+  contactPrefs   Json?        @map("contact_prefs")
   status         VendorStatus @default(PENDING)
   decisionReason String?      @map("decision_reason")
   decidedAt      DateTime?    @map("decided_at")
@@ -207,9 +224,41 @@ model VendorProfile {
   locations StoreLocation[]
   products  Product[]
   inquiries InquiryThread[]
+  members   VendorMember[]
+  imports   VendorImport[]
+  modelRequests ModelRequest[]
+  storeReviews StoreReview[]
+  invites      VendorInvite[]
+  campaigns    Campaign[]
+  appeals      VendorAppeal[]
+  aiUsage      VendorAiUsage[]
 
   @@index([status])
   @@map("vendor_profiles")
+}
+
+/// FR-VND team access: one membership per user. The application owner is OWNER; invited staff are MEMBER.
+enum VendorMemberRole {
+  OWNER
+  MEMBER
+}
+
+model VendorMember {
+  id        String           @id @default(uuid(7))
+  vendorId  String           @map("vendor_id")
+  userId    String           @unique @map("user_id")
+  role      VendorMemberRole @default(MEMBER)
+  /// Free-text job title shown in the team list (V19), e.g. "Ürün yöneticisi".
+  jobTitle  String?          @map("job_title")
+  /// Notification channel per event (V19): { newInquiry: "email_panel", ... }.
+  notificationPrefs Json?    @map("notification_prefs")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("vendor_members")
 }
 
 model StoreLocation {
@@ -223,6 +272,12 @@ model StoreLocation {
   longitude Float?
   /// PostGIS point kept in sync with latitude/longitude by trigger; used for FR-MAP-04 radius search.
   geom      Unsupported("geography(Point,4326)")?
+  /// Opening hours per weekday (mon..sun): { open: "10:00", close: "19:00" } or null when closed (V25).
+  openingHours    Json?    @map("opening_hours")
+  appointmentOnly Boolean  @default(false) @map("appointment_only")
+  /// Result of the last pin check: metres between the pin and the geocoded address; verifiedAt is set when it is small.
+  pinDeviationM   Int?     @map("pin_deviation_m")
+  verifiedAt      DateTime? @map("verified_at")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -296,6 +351,14 @@ model Product {
   colours      String[]      @default([])
   styleTags    String[]      @default([]) @map("style_tags")
   externalUrl  String?       @map("external_url") // FR-VND-05
+  /// Brand or collection line shown in the vendor editor (V05).
+  brand        String?
+  /// Vendor's own stock code; unique per vendor among live products (enforced in the service; CSV import upserts by it, V20).
+  sku          String?
+  /// Stock for products without variants (V14); products with variants track stock per variant.
+  stock        Int?
+  minStock     Int?          @map("min_stock")
+  leadTimeDays Int?          @map("lead_time_days")
   status       ProductStatus @default(DRAFT)
   averageScore Decimal       @default(0) @map("average_score") @db.Decimal(3, 2)
   reviewCount  Int           @default(0) @map("review_count")
@@ -312,11 +375,16 @@ model Product {
   variants     ProductVariant[]
   images       ProductImage[]
   assets       Asset3D[]
+  modelRequests ModelRequest[]
+  reviews      ProductReview[]
+  campaigns    CampaignProduct[]
+  questions    ProductQuestion[]
   inquiries    InquiryThread[]
   interactions InteractionEvent[]
   favoritedBy  Favorite[]
 
   @@index([vendorId, status])
+  @@index([vendorId, sku])
   @@index([categoryId, status])
   @@index([status, createdAt])
   @@map("products")
@@ -338,6 +406,13 @@ model ProductVariant {
   priceDelta Decimal     @default(0) @map("price_delta") @db.Decimal(12, 2)
   available  Boolean     @default(true)
   sortOrder  Int         @default(0) @map("sort_order")
+  /// Vendor stock code for this combination (V07/V14).
+  sku          String?
+  /// Units on hand; null = not tracked. Reaching 0 switches `available` off (V14 auto-pause).
+  stock        Int?
+  minStock     Int?    @map("min_stock")
+  /// Made-to-order preparation time in days (V14 "Siparişe üretim").
+  leadTimeDays Int?    @map("lead_time_days")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
@@ -382,6 +457,8 @@ enum AssetStatus {
   PENDING
   CONVERTING
   VALIDATING
+  /// Passed the automatic checks; a vendor-uploaded scan waits for an admin decision before it can go live (V26).
+  ADMIN_REVIEW
   VALIDATED
   REJECTED
   FAILED
@@ -409,6 +486,8 @@ model Asset3D {
   rejectionReason  String?           @map("rejection_reason")
   isCurrent        Boolean           @default(false) @map("is_current")
   processingMs     Int?              @map("processing_ms") // NFR-PERF-05 evidence
+  reviewedAt       DateTime?         @map("reviewed_at")
+  reviewedById     String?           @map("reviewed_by_id")
   createdAt        DateTime          @default(now()) @map("created_at")
   updatedAt        DateTime          @updatedAt @map("updated_at")
 
@@ -417,6 +496,201 @@ model Asset3D {
   @@index([productId, isCurrent])
   @@index([status])
   @@map("assets_3d")
+}
+
+enum ReviewStatus {
+  PUBLISHED
+  /// Hidden by an admin after a report was upheld (V22).
+  HIDDEN
+}
+
+enum ReplyStatus {
+  PENDING
+  PUBLISHED
+  REJECTED
+}
+
+enum ReportStatus {
+  OPEN
+  UPHELD
+  DISMISSED
+}
+
+/// FR-REV: an eligible customer rates a product (eligibility: placed it in a design or asked about it, CON-14).
+model ProductReview {
+  id        String       @id @default(uuid(7))
+  productId String       @map("product_id")
+  userId    String       @map("user_id")
+  rating    Int
+  body      String
+  status    ReviewStatus @default(PUBLISHED)
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  product Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reply   ReviewReply?
+  reports ReviewReport[]
+
+  @@unique([productId, userId])
+  @@index([productId, createdAt])
+  @@map("product_reviews")
+}
+
+/// V29: a customer rates the store itself, with the three sub-scores.
+model StoreReview {
+  id            String       @id @default(uuid(7))
+  vendorId      String       @map("vendor_id")
+  userId        String       @map("user_id")
+  rating        Int
+  communication Int?
+  accuracy      Int?
+  responseSpeed Int?         @map("response_speed")
+  body          String
+  status        ReviewStatus @default(PUBLISHED)
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  vendor  VendorProfile  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reply   ReviewReply?
+  reports ReviewReport[]
+
+  @@unique([vendorId, userId])
+  @@index([vendorId, createdAt])
+  @@map("store_reviews")
+}
+
+/// The vendor single public answer to a review; it goes live only after an admin approves it (V22/V29).
+model ReviewReply {
+  id              String      @id @default(uuid(7))
+  productReviewId String?     @unique @map("product_review_id")
+  storeReviewId   String?     @unique @map("store_review_id")
+  vendorId        String      @map("vendor_id")
+  authorId        String      @map("author_id")
+  body            String
+  status          ReplyStatus @default(PENDING)
+  moderationNote  String?     @map("moderation_note")
+  decidedAt       DateTime?   @map("decided_at")
+  decidedById     String?     @map("decided_by_id")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  productReview ProductReview? @relation(fields: [productReviewId], references: [id], onDelete: Cascade)
+  storeReview   StoreReview?   @relation(fields: [storeReviewId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+  @@map("review_replies")
+}
+
+/// A vendor flags a review for admin review ("Yorumu raporla").
+model ReviewReport {
+  id              String       @id @default(uuid(7))
+  productReviewId String?      @map("product_review_id")
+  storeReviewId   String?      @map("store_review_id")
+  vendorId        String       @map("vendor_id")
+  reporterId      String       @map("reporter_id")
+  reason          String
+  status          ReportStatus @default(OPEN)
+  decidedAt       DateTime?    @map("decided_at")
+  decidedById     String?      @map("decided_by_id")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  productReview ProductReview? @relation(fields: [productReviewId], references: [id], onDelete: Cascade)
+  storeReview   StoreReview?   @relation(fields: [storeReviewId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+  @@map("review_reports")
+}
+
+/// V15: a public question about a product, answered by its vendor.
+model ProductQuestion {
+  id        String       @id @default(uuid(7))
+  productId String       @map("product_id")
+  userId    String       @map("user_id")
+  body      String
+  status    ReviewStatus @default(PUBLISHED)
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answer  ProductAnswer?
+
+  @@index([productId, createdAt])
+  @@map("product_questions")
+}
+
+model ProductAnswer {
+  id         String   @id @default(uuid(7))
+  questionId String   @unique @map("question_id")
+  vendorId   String   @map("vendor_id")
+  authorId   String   @map("author_id")
+  body       String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  question ProductQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("product_answers")
+}
+
+enum ModelRequestStatus {
+  SUBMITTED
+  IN_PROGRESS
+  DELIVERED
+  REJECTED
+}
+
+/// V31: a vendor asks the Keyif team to build a Tier 1 model from reference photos.
+model ModelRequest {
+  id          String             @id @default(uuid(7))
+  vendorId    String             @map("vendor_id")
+  productId   String             @map("product_id")
+  status      ModelRequestStatus @default(SUBMITTED)
+  note        String             @default("")
+  /// [{ key, url }] reference photos (2–10).
+  photos      Json
+  adminNote   String?            @map("admin_note")
+  resolvedAt  DateTime?          @map("resolved_at")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  vendor  VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  product Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@index([productId, status])
+  @@map("model_requests")
+}
+
+enum ImportStatus {
+  UPLOADED
+  VALIDATED
+  /// Claimed by a commit that is applying the rows right now.
+  IMPORTING
+  COMPLETED
+  FAILED
+}
+
+/// V20: a CSV bulk product import, staged so the vendor can map columns and review validation before applying.
+model VendorImport {
+  id          String       @id @default(uuid(7))
+  vendorId    String       @map("vendor_id")
+  userId      String       @map("user_id")
+  filename    String
+  status      ImportStatus @default(UPLOADED)
+  headers     Json
+  rawCsv      String       @map("raw_csv")
+  mapping     Json?
+  totalRows   Int          @default(0) @map("total_rows")
+  okRows      Int          @default(0) @map("ok_rows")
+  warningRows Int          @default(0) @map("warning_rows")
+  errorRows   Int          @default(0) @map("error_rows")
+  report      Json?
+  createdAt   DateTime     @default(now()) @map("created_at")
+  completedAt DateTime?    @map("completed_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@map("vendor_imports")
 }
 
 /// End-user favourites (Second Increment feature, brought forward): a toggleable saved-product
@@ -541,12 +815,18 @@ enum InquiryStatus {
 
 model InquiryThread {
   id            String        @id @default(uuid(7))
+  /// Human-readable request number shown as #TLP-00042 (V12/V13).
+  number        Int           @unique @default(autoincrement())
   userId        String        @map("user_id")
   vendorId      String        @map("vendor_id")
   productId     String?       @map("product_id")
   status        InquiryStatus @default(OPEN)
   lastMessageAt DateTime      @default(now()) @map("last_message_at")
   createdAt     DateTime      @default(now()) @map("created_at")
+  /// Set when the vendor handed the customer over to their own store (step 4 "Mağazaya yönlendirildi").
+  routedAt      DateTime?     @map("routed_at")
+  /// Private note of the vendor team; never shown to the customer.
+  vendorNote    String?       @map("vendor_note")
 
   user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   vendor   VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
@@ -624,4 +904,124 @@ model TenantAccessLog {
 
   @@index([actorUserId, createdAt])
   @@map("tenant_access_logs")
+}
+
+// ───────────────────────────── Vendor team, campaigns, appeals, AI usage ─────────────────────────────
+
+enum VendorInviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
+/// V19: an invitation for a colleague to join the vendor team. The raw token only ever exists in the e-mail.
+model VendorInvite {
+  id          String             @id @default(uuid(7))
+  vendorId    String             @map("vendor_id")
+  email       String
+  name        String
+  jobTitle    String?            @map("job_title")
+  tokenHash   String             @unique @map("token_hash")
+  status      VendorInviteStatus @default(PENDING)
+  expiresAt   DateTime           @map("expires_at")
+  invitedById String             @map("invited_by_id")
+  acceptedAt  DateTime?          @map("accepted_at")
+  createdAt   DateTime           @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+  @@index([email])
+  @@map("vendor_invites")
+}
+
+enum CampaignType {
+  COLLECTION
+  STORE_PROMO
+  EDITORS_PICK
+}
+
+enum CampaignStatus {
+  DRAFT
+  PENDING_REVIEW
+  SCHEDULED
+  REJECTED
+  CANCELLED
+}
+
+/// V17: a time-boxed promotion of selected products or of the store. Active / planned / ended is derived from the dates.
+model Campaign {
+  id           String         @id @default(uuid(7))
+  vendorId     String         @map("vendor_id")
+  name         String
+  type         CampaignType
+  status       CampaignStatus @default(DRAFT)
+  startsAt     DateTime?      @map("starts_at")
+  endsAt       DateTime?      @map("ends_at")
+  adminNote    String?        @map("admin_note")
+  reviewedAt   DateTime?      @map("reviewed_at")
+  reviewedById String?        @map("reviewed_by_id")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  vendor   VendorProfile     @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  products CampaignProduct[]
+
+  @@index([vendorId, status])
+  @@map("campaigns")
+}
+
+model CampaignProduct {
+  campaignId String @map("campaign_id")
+  productId  String @map("product_id")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, productId])
+  @@index([productId])
+  @@map("campaign_products")
+}
+
+enum AppealStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  ACCEPTED
+  REJECTED
+}
+
+/// V30: a vendor's appeal against a rejection or suspension, with supporting documents. One open appeal at a time.
+model VendorAppeal {
+  id           String       @id @default(uuid(7))
+  vendorId     String       @map("vendor_id")
+  status       AppealStatus @default(DRAFT)
+  message      String       @default("")
+  documents    Json         @default("[]")
+  submittedAt  DateTime?    @map("submitted_at")
+  decisionNote String?      @map("decision_note")
+  decidedAt    DateTime?    @map("decided_at")
+  decidedById  String?      @map("decided_by_id")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+  @@index([status, submittedAt])
+  @@map("vendor_appeals")
+}
+
+/// V27: one row per AI generation a vendor spends from the plan allowance. The AI assistant (V10/V11) writes here.
+model VendorAiUsage {
+  id        String   @id @default(uuid(7))
+  vendorId  String   @map("vendor_id")
+  productId String?  @map("product_id")
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@map("vendor_ai_usage")
 }

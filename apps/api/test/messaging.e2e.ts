@@ -76,7 +76,7 @@ describe('inquiry messaging', () => {
     expect(inbox.body[0].user.name).toBe('Test User');
 
     const mail = t.mail.sent.slice(before).find((m) => m.to === vendorEmail);
-    expect(mail?.subject).toMatch(/sana yazdı/);
+    expect(mail?.subject).toBe('Keyif — Test User sana yazdı');
     expect(mail?.text).toContain(`/vendor/inbox/${res.body.thread.id}`);
 
     const events = await t.prisma.interactionEvent.count({ where: { userId: user.email ? undefined : undefined, productId, type: 'INQUIRY' } });

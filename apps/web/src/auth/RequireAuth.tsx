@@ -13,6 +13,16 @@ export function RequireAuth({ children, feature }: { children: ReactNode; featur
   return <>{children}</>;
 }
 
+/**
+ * Vendor accounts have no customer side: the storefront, rooms and the customer editor send them to the
+ * vendor portal, whatever the vendor status or team role (the API refuses their customer calls too).
+ */
+export function CommerceOnly({ children }: { children: ReactNode }) {
+  const principal = usePrincipal();
+  if (principal?.role === 'VENDOR_USER') return <Navigate to="/vendor" replace />;
+  return <>{children}</>;
+}
+
 /** FR-ACC-04 on the client: wrong role → redirect (server still enforces). */
 export function RequireRole({ children, roles }: { children: ReactNode; roles: Role[] }) {
   const principal = usePrincipal();

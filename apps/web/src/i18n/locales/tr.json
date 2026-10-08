@@ -19,7 +19,6 @@
     "favorites": "Favorilerim",
     "messages": "Mesajlar",
     "profile": "Profil",
-    "vendorPortal": "Satıcı Paneli",
     "admin": "Yönetim"
   },
   "location": {
@@ -195,10 +194,16 @@
       "empty": "Henüz bir 3D model yüklenmedi.",
       "version": "Sürüm {{version}}",
       "current": "Kullanımda",
-      "makeCurrent": "Kullanıma al"
+      "makeCurrent": "Kullanıma al",
+      "CONVERTING": "3D dönüştürülüyor",
+      "VALIDATING": "3D doğrulanıyor",
+      "ADMIN_REVIEW": "3D admin incelemesinde",
+      "FAILED": "3D işlenemedi",
+      "lifecycle": "Model yaşam döngüsü"
     },
     "list": {
-      "title": "Ürünlerim",
+      "approvalRequired": "Yeni ürün ve CSV ile ürün ekleme, hesabınız onaylandıktan sonra açılır.",
+      "title": "Ürünler",
       "new": "Yeni ürün",
       "quota": "{{used}} / {{limit}} aktif ürün",
       "empty": "Henüz ürün yok",
@@ -213,7 +218,19 @@
         "status": "Durum",
         "performance": "Performans",
         "actions": "İşlemler"
-      }
+      },
+      "subtitle": "{{total}} ürün · {{active}} aktif",
+      "subtitleEmpty": "Henüz kataloğunuzda ürün yok",
+      "quotaShort": "Aktif ilan {{used}} / {{limit}}",
+      "emptyTitle": "İlk ürününüzü ekleyin",
+      "emptyBody": "Fotoğraflar, varyantlar ve 3D model ile mağazanızı keşfedilebilir hale getirin.",
+      "createFirst": "Yeni ürün oluştur",
+      "quotaNotice": "{{plan}} planında {{limit}} aktif ilan hakkınız bulunur. Planınızı yükselterek limiti artırabilirsiniz.",
+      "images": "{{count}} görsel",
+      "noImages": "Görsel yok",
+      "views": "{{views}} görüntülenme",
+      "bulk": "Toplu aktarım",
+      "stock": "Stok"
     },
     "metrics": {
       "views": "Görüntülenme",
@@ -238,12 +255,13 @@
       "body": "“{{name}}” kataloğundan kaldırılacak. Bu işlem geri alınamaz."
     },
     "errors": {
-      "upgrade": "Plan seçeneklerini görüntüle"
+      "upgrade": "Plan seçeneklerini görüntüle",
+      "assetInReview": "3D model admin onayı bekliyor; onaylanana kadar ürün taslakta kalır."
     },
     "form": {
       "newTitle": "Yeni ürün",
       "editTitle": "Ürünü düzenle",
-      "saveDraft": "Taslak olarak kaydet",
+      "saveDraft": "Taslak kaydet",
       "publish": "Yayınla",
       "saved": "Değişiklikler kaydedildi.",
       "statusHint": "Değişikliklerin henüz kaydedilmemiş olabilir.",
@@ -276,7 +294,9 @@
       "fixtureType": "Aydınlatma türü",
       "materials": "Malzemeler",
       "colours": "Renkler",
-      "styleTags": "Stil etiketleri"
+      "styleTags": "Stil etiketleri",
+      "brand": "Marka / Koleksiyon",
+      "sku": "Stok kodu (SKU)"
     },
     "placeholders": {
       "url": "https://magaza.example/urun",
@@ -323,7 +343,13 @@
       "type": "Tür",
       "value": "Değer",
       "priceDelta": "Fiyat farkı (TRY)",
-      "available": "Mevcut"
+      "available": "Mevcut",
+      "sku": "Stok kodu (SKU)",
+      "stock": "Stok",
+      "leadTime": "Hazırlık süresi (gün)",
+      "hasVariants": "Varyantlı ürün",
+      "noVariants": "Varyantsız ürün",
+      "summary": "{{count}} seçenek · {{active}} aktif SKU"
     },
     "photos": {
       "publishHint": "Yayınlamak için en az 1 fotoğraf gerekir. JPEG, PNG veya WebP; en fazla 8 MB.",
@@ -350,6 +376,26 @@
       "variantsLimit": "En fazla 24 seçenek eklenebilir.",
       "variant": "Ad ve değer zorunludur; fiyat farkı sayı olmalıdır.",
       "photoRequired": "Yayınlamadan önce en az bir fotoğraf ekle. Taslağın kaydedildi."
+    },
+    "tabs": {
+      "label": "Ürün düzenleme sekmeleri",
+      "basic": "Temel Bilgiler",
+      "media": "Medya & 3D",
+      "variants": "Varyantlar",
+      "ai": "AI Yardımcısı",
+      "preview": "Önizleme",
+      "basicHint": "Temel bilgiler ve ölçüler",
+      "mediaHint": "Ürün görselleri, sıralama ve AR/3D varlık yönetimi.",
+      "variantsHint": "Renk, doku, fiyat farkı ve uygunluk seçeneklerini yönetin.",
+      "aiHint": "Fotoğraf ve ürün bilgilerinden düzenlenebilir açıklama ve etiket taslağı.",
+      "previewHint": "Ürünün müşterilere nasıl görüneceği."
+    },
+    "ai": {
+      "soon": "AI yardımcısı bir sonraki adımda eklenecek."
+    },
+    "preview": {
+      "untitled": "Adsız ürün",
+      "size": "{{w}} × {{d}} × {{h}} cm"
     }
   },
   "admin": {
@@ -696,7 +742,6 @@
       "turnRight": "Sağa dön",
       "run": "Koş"
     },
-
     "openings": "Kapı & pencere",
     "noOpenings": "Bu odada kapı veya pencere tanımlı değil.",
     "shape": "Şekil",
@@ -880,6 +925,1126 @@
     "verify": "E-posta adresin henüz doğrulanmadı",
     "plan": "Planın: {{name}}",
     "now": "şimdi"
+  },
+  "vendorPortal": {
+    "accountSettings": "Hesap ve ekip ayarları",
+    "readOnlyReply": "Hesabınız salt okunur — yanıt yazamazsınız.",
+    "account": "Satıcı",
+    "loadError": "Satıcı bilgileri yüklenemedi.",
+    "nav": {
+      "label": "Satıcı paneli gezinmesi",
+      "overview": "Genel Bakış",
+      "products": "Ürünler",
+      "inbox": "Gelen Kutusu"
+    },
+    "module": {
+      "inquiries": "Talepler",
+      "stock": "Stok",
+      "reviews": "Yorumlar",
+      "analytics": "Analitik",
+      "campaigns": "Kampanyalar",
+      "store": "Mağaza",
+      "settings": "Ayarlar"
+    },
+    "banner": {
+      "APPROVED": "Hesabınız onaylandı — ürünlerinizi yayınlayabilirsiniz.",
+      "PENDING": "Başvurunuz inceleniyor — hesabınız onaylandıktan sonra ürün ekleyebilirsiniz.",
+      "REJECTED": "Başvurunuz reddedildi — portal salt okunur.",
+      "SUSPENDED": "Hesabınız askıya alındı — ilanlar gizlendi, portal salt okunur.",
+      "appeal": "İtirazı incele"
+    },
+    "blocked": {
+      "PENDING": "Bu bölüm hesabınız onaylandıktan sonra açılır.",
+      "APPROVED": "Bu bölüme erişiminiz yok.",
+      "REJECTED": "Hesabınız reddedildiği için bu bölüm kapalı.",
+      "SUSPENDED": "Hesabınız askıya alındığı için bu bölüm kapalı.",
+      "hint": "Karar durumunu Genel Bakış ekranından takip edebilirsiniz.",
+      "back": "Genel Bakış’a dön"
+    },
+    "home": {
+      "subtitle": "Satıcı paneli",
+      "activeListings": "Aktif ilanlar",
+      "newInquiries": "Yeni talepler",
+      "plan": "Plan",
+      "noLocations": "Henüz mağaza konumu eklenmemiş.",
+      "locationActive": "Haritada aktif",
+      "locationMissing": "Konum eksik"
+    },
+    "nextSteps": {
+      "title": "Sonraki adımlar",
+      "PENDING": "Bilgilerinizi kontrol edin, eksik belgeleri destek ekibine iletin ve karar durumunu bu ekrandan takip edin.",
+      "REJECTED": "Karar gerekçesini inceleyin, bilgilerinizi düzeltin ve destek ekibiyle iletişime geçin.",
+      "SUSPENDED": "Karar gerekçesini inceleyin ve yeniden değerlendirme için destek ekibiyle iletişime geçin.",
+      "APPROVED": "",
+      "checkProfile": "Profili kontrol et",
+      "getSupport": "Destek al"
+    }
+  },
+  "vendorStock": {
+    "title": "Stok Yönetimi",
+    "subtitle": "Varyant uygunluğunu ve hazırlık sürelerini yönetin.",
+    "bulkUpdate": "Toplu stok güncelle",
+    "save": "Stoku kaydet",
+    "saved": "Stok güncellendi.",
+    "search": "Ürün, varyant veya SKU ara",
+    "empty": "Henüz stok takibi yapılacak ürün yok.",
+    "noMatch": "Bu filtreyle eşleşen kayıt yok.",
+    "metrics": {
+      "total": "Toplam SKU",
+      "critical": "Kritik stok",
+      "criticalHint": "Yenileme gerekli",
+      "out": "Stokta yok",
+      "outHint": "Satışa kapalı",
+      "madeToOrder": "Siparişe üretim",
+      "madeToOrderHint": "Hazırlık süresiyle"
+    },
+    "filter": {
+      "ALL": "Tümü",
+      "OUT": "Tükendi",
+      "CRITICAL": "Kritik",
+      "LIMIT": "Sınırda",
+      "OK": "Normal"
+    },
+    "status": {
+      "OUT": "Tükendi",
+      "CRITICAL": "Kritik",
+      "LIMIT": "Sınırda",
+      "OK": "Normal",
+      "UNTRACKED": "Takipsiz"
+    },
+    "table": {
+      "title": "Ürün stokları",
+      "product": "Ürün / SKU",
+      "variant": "Varyant",
+      "stock": "Mevcut",
+      "leadTime": "Hazırlık (gün)",
+      "min": "Minimum stok",
+      "available": "Uygunluk",
+      "status": "Durum",
+      "single": "Tek tip",
+      "on": "Açık",
+      "off": "Kapalı"
+    },
+    "alerts": {
+      "title": "Stok uyarıları",
+      "summary": "{{count}} SKU güvenli stok seviyesinin altında veya sınırında.",
+      "autoPause": "Otomatik satış durdurma",
+      "autoPauseBody": "Stok 0 olduğunda ilgili varyant mağazada pasif hale getirilir; stok girildiğinde yeniden açılır."
+    },
+    "import": {
+      "title": "Dosyayla toplu güncelle",
+      "body": "SKU ve stok sütunlarını içeren dosyayı yükleyin.",
+      "choose": "Dosya seç"
+    }
+  },
+  "vendorImport": {
+    "title": "Toplu Ürün Aktarımı",
+    "subtitle": "CSV dosyasıyla ürün, varyant, fiyat ve stok verilerini toplu oluşturun.",
+    "preview": "Önizle",
+    "uploadFile": "Dosya yükle",
+    "choose": "CSV dosyası seç",
+    "startOver": "Baştan başla",
+    "steps": {
+      "1": "Dosya yükle",
+      "2": "Sütunları eşleştir",
+      "3": "Veriyi doğrula",
+      "4": "İçe aktar"
+    },
+    "upload": {
+      "title": "CSV dosyanızı yükleyin",
+      "template": "Örnek CSV indir",
+      "drop": "Dosyayı buraya sürükleyin",
+      "limits": "CSV · En fazla 20 MB · UTF-8 önerilir",
+      "choose": "Bilgisayardan seç",
+      "required": "Zorunlu sütunlar",
+      "newNeeds": "Yeni ürünler için ayrıca gerekli: {{columns}} (cm).",
+      "rule": "Aktarım sırasında aynı SKU’ya sahip mevcut ürünler güncellenir. Yeni SKU’lar taslak ürün olarak oluşturulur; yayınlama işlemi sizde kalır."
+    },
+    "fields": {
+      "name": "Ürün adı",
+      "sku": "Ürün kodu (SKU)",
+      "price": "Fiyat",
+      "stock": "Stok",
+      "category": "Kategori",
+      "description": "Açıklama",
+      "brand": "Marka / Koleksiyon",
+      "widthCm": "Genişlik",
+      "depthCm": "Derinlik",
+      "heightCm": "Yükseklik",
+      "minStock": "Minimum stok",
+      "leadTimeDays": "Hazırlık süresi (gün)"
+    },
+    "map": {
+      "title": "{{name}} · {{count}} satır",
+      "hint": "Her alan için dosyanızdaki sütunu seçin. Yıldızlı alanlar zorunludur.",
+      "none": "— Aktarma —",
+      "missing": "Şu alanlar eşleştirilmeli: {{columns}}.",
+      "next": "Veriyi doğrula"
+    },
+    "validate": {
+      "title": "Doğrulama sonucu",
+      "creates": "Yeni ürün",
+      "updates": "Güncellenecek",
+      "warnings": "Uyarı",
+      "errors": "Hatalı satır",
+      "skipped": "{{count}} hatalı satır atlanacak; diğerleri aktarılabilir.",
+      "line": "Satır {{line}}",
+      "back": "Eşlemeyi düzenle",
+      "import": "{{count}} satırı içe aktar"
+    },
+    "done": {
+      "title": "Aktarım tamamlandı",
+      "body": "{{count}} satır işlendi. Yeni ürünler taslak olarak oluşturuldu.",
+      "products": "Ürünlere git",
+      "stock": "Stok yönetimi",
+      "again": "Yeni dosya"
+    },
+    "guide": {
+      "title": "Aktarım kontrol listesi",
+      "format": "Dosya biçimi",
+      "charset": "Karakter seti",
+      "rows": "Maksimum satır",
+      "images": "Görsel bağlantıları"
+    },
+    "recent": {
+      "title": "Son aktarımlar",
+      "empty": "Henüz aktarım yapılmadı.",
+      "rows": "{{total}} satır · {{ok}} başarılı · {{warnings}} uyarı"
+    },
+    "status": {
+      "UPLOADED": "Yüklendi",
+      "VALIDATED": "Doğrulandı",
+      "COMPLETED": "Tamamlandı",
+      "FAILED": "Başarısız"
+    },
+    "errors": {
+      "file": "Dosya .csv olmalı ve en fazla 20 MB olmalı.",
+      "IMPORT_TOO_LARGE": "Dosya 20 MB’tan büyük.",
+      "IMPORT_MALFORMED": "Dosya geçerli bir CSV değil (kapanmamış tırnak).",
+      "IMPORT_EMPTY": "Dosyada başlık satırı veya veri satırı yok.",
+      "IMPORT_TOO_MANY_ROWS": "Dosyada 5.000 satırdan fazla var.",
+      "IMPORT_MAPPING_INCOMPLETE": "Zorunlu sütunların hepsini eşleştirin.",
+      "IMPORT_DONE": "Bu aktarım zaten uygulandı.",
+      "IMPORT_NOTHING": "Aktarılacak geçerli satır yok."
+    },
+    "issues": {
+      "E_SKU_REQUIRED": "SKU boş",
+      "E_SKU_DUPLICATE": "SKU dosyada tekrar ediyor",
+      "E_STOCK_INVALID": "Stok 0 veya daha büyük bir tam sayı olmalı",
+      "E_MIN_STOCK_INVALID": "Minimum stok geçersiz",
+      "E_LEAD_TIME_INVALID": "Hazırlık süresi 0–365 gün olmalı",
+      "E_PRICE_INVALID": "Fiyat geçersiz",
+      "E_PRICE_REQUIRED": "Yeni ürün için fiyat gerekli",
+      "E_NAME_INVALID": "Ürün adı 2–140 karakter olmalı",
+      "E_NAME_REQUIRED": "Yeni ürün için ad gerekli",
+      "E_CATEGORY_UNKNOWN": "Kategori bulunamadı (en özel kategoriyi yazın)",
+      "E_CATEGORY_AMBIGUOUS": "Kategori birden fazla eşleşiyor",
+      "E_CATEGORY_REQUIRED": "Yeni ürün için kategori gerekli",
+      "E_DESCRIPTION_TOO_LONG": "Açıklama 4000 karakteri aşıyor",
+      "E_BRAND_TOO_LONG": "Marka 120 karakteri aşıyor",
+      "E_DIMENSIONS_REQUIRED": "Yeni ürün için ölçü gerekli",
+      "E_DIMENSION_INVALID": "Ölçü 1–2000 cm olmalı",
+      "W_VARIANT_STOCK_ONLY": "Bu SKU bir varyanta ait; yalnızca stok bilgisi uygulanır",
+      "W_PRICE_CHANGE_LARGE": "Fiyat %50’den fazla değişiyor"
+    }
+  },
+  "vendorModel": {
+    "title": "3D Model Yaşam Döngüsü",
+    "subtitle": "Yüklemeden yayın onayına kadar modelin tüm durumlarını izleyin.",
+    "upload": "Yeni versiyon yükle",
+    "support": "3D destek",
+    "steps": {
+      "1": "Yüklendi",
+      "2": "Dönüştürüldü",
+      "3": "Doğrulanıyor",
+      "4": "Admin incelemesi",
+      "5": "Yayına hazır"
+    },
+    "empty": "Bu ürün için henüz 3D model yok",
+    "emptyBody": "GLB, glTF, OBJ veya FBX yükleyin; ya da 3D destek ekibinden model isteyin.",
+    "preview": "Model önizlemesi · v{{version}}",
+    "wireframe": "Tel kafes",
+    "solid": "Dolu görünüm",
+    "processing": "Model işleniyor…",
+    "noPreview": "Bu sürüm için önizleme yok.",
+    "history": "Versiyon geçmişi",
+    "validation": {
+      "title": "Otomatik doğrulama",
+      "size": "Dosya boyutu",
+      "ok": "Uygun",
+      "over": "Bütçeyi aşıyor",
+      "triangles": "Üçgen sayısı",
+      "scale": "Ölçek farkı",
+      "pivot": "Pivot",
+      "pivotValue": "Zemin merkezi"
+    },
+    "version": {
+      "current": "Kullanımda",
+      "archive": "Arşiv",
+      "PENDING": "Sırada",
+      "CONVERTING": "Dönüştürülüyor",
+      "VALIDATING": "Doğrulanıyor",
+      "ADMIN_REVIEW": "İncelemede",
+      "REJECTED": "Reddedildi",
+      "FAILED": "İşlenemedi"
+    },
+    "lock": {
+      "PENDING": {
+        "title": "Sırada",
+        "body": "Dosya yüklendi; işlenmeyi bekliyor."
+      },
+      "CONVERTING": {
+        "title": "Dönüştürülüyor",
+        "body": "Model GLB biçimine çevriliyor."
+      },
+      "VALIDATING": {
+        "title": "Doğrulanıyor",
+        "body": "Ölçek, üçgen sayısı ve dosya boyutu kontrol ediliyor."
+      },
+      "ADMIN_REVIEW": {
+        "title": "Yayın kilidi",
+        "body": "Admin onayı gelene kadar ürün taslakta kalır."
+      },
+      "VALIDATED": {
+        "title": "Yayına hazır",
+        "body": "Model onaylandı; ürün yayınlanabilir."
+      },
+      "REJECTED": {
+        "title": "Reddedildi",
+        "body": "Model reddedildi. Yeni bir versiyon yükleyin."
+      },
+      "FAILED": {
+        "title": "İşlenemedi",
+        "body": "Model bizim tarafımızda işlenemedi. Tekrar deneyin veya destek isteyin."
+      }
+    }
+  },
+  "vendor3d": {
+    "title": "3D Destek ve AR",
+    "subtitle": "Tier 1 model talebi, tarama rehberi ve cihaz durumları.",
+    "request": "Model talebi",
+    "sent": "Model talebiniz alındı. Ekibimiz fotoğrafları inceleyip sizinle iletişime geçecek.",
+    "steps": {
+      "title": "Hazırlık adımları",
+      "done": "Tamamlandı",
+      "product": "Ürünü hazırla",
+      "productHint": "Model istenecek ürünü seçin.",
+      "photos": "Referans fotoğraflar",
+      "photosHint": "En az 2 fotoğraf ekleyin.",
+      "measures": "Ölçüleri ekle",
+      "measuresHint": "Ürünün ölçüleri modelin ölçeğini belirler.",
+      "send": "Talebi gönder",
+      "sendHint": "Modelleme talebini ekibe iletin.",
+      "ar": "AR durumunu izle",
+      "arHint": "Model onaylanınca AR hazır olur."
+    },
+    "guide": {
+      "title": "Tarama ve fotoğraf rehberi",
+      "front": "Ön görünüş",
+      "frontHint": "Düz açı",
+      "side": "Yan görünüş",
+      "sideHint": "Tam profil",
+      "detail": "Detay",
+      "detailHint": "Malzeme",
+      "scale": "Ölçü referansı",
+      "scaleHint": "Cetvel ekle",
+      "tipsTitle": "İyi sonuç için",
+      "tip1": "2–10 referans fotoğraf kullanın",
+      "tip2": "Yumuşak ışık ve sade arka plan seçin",
+      "tip3": "Gerçek ölçü referansı ekleyin"
+    },
+    "form": {
+      "title": "Talep bilgileri",
+      "product": "Ürün",
+      "choose": "— Ürün seçin —",
+      "measures": "Ölçüler üründeki değerlerden alınır.",
+      "editMeasures": "Ölçüleri düzenle",
+      "photos": "Referans fotoğraflar ({{count}} / {{max}}, en az {{min}})",
+      "add": "Ekle",
+      "note": "Modelleme notu (isteğe bağlı)"
+    },
+    "quota": {
+      "left": "{{remaining}} / {{limit}} hak kaldı",
+      "unlimited": "Sınırsız hak"
+    },
+    "status": {
+      "title": "Dosya ve AR durumu",
+      "glb": "GLB",
+      "usdz": "USDZ",
+      "webAr": "Web AR",
+      "iosAr": "iOS AR",
+      "selected": "Seçili ürün",
+      "lifecycle": "Model yaşam döngüsü"
+    },
+    "state": {
+      "ready": "Hazır",
+      "review": "İncelemede",
+      "waiting": "Bekliyor",
+      "none": "Yok"
+    },
+    "requests": {
+      "title": "Taleplerim",
+      "empty": "Henüz model talebi yok.",
+      "photos": "{{count}} fotoğraf",
+      "status": {
+        "SUBMITTED": "Alındı",
+        "IN_PROGRESS": "Hazırlanıyor",
+        "DELIVERED": "Teslim edildi",
+        "REJECTED": "Reddedildi"
+      }
+    },
+    "errors": {
+      "photoType": "Yalnızca JPEG, PNG veya WebP ve en fazla 8 MB olan fotoğraflar eklenebilir.",
+      "PHOTOS_COUNT": "2–10 referans fotoğraf ekleyin.",
+      "IMAGE_INVALID": "Fotoğraflardan biri geçerli bir görsel değil.",
+      "REQUEST_OPEN": "Bu ürün için zaten açık bir model talebi var.",
+      "QUOTA_EXCEEDED": "Bu ay için model talebi hakkınız kalmadı."
+    }
+  },
+  "vendorInbox": {
+    "subtitle": "Müşteri sorularını ürün bağlamıyla birlikte yanıtlayın.",
+    "search": "Konuşma, müşteri veya ürün ara",
+    "filter": {
+      "all": "Tümü",
+      "unread": "Okunmamış",
+      "awaiting": "Yanıt bekleyen",
+      "closed": "Kapalı"
+    },
+    "readAll": "Tümünü okundu yap",
+    "newCount": "{{count}} yeni",
+    "new": "Yeni",
+    "priority": "Öncelikli",
+    "waiting": "Yanıt bekliyor",
+    "noMatch": "Bu filtreyle eşleşen konuşma yok.",
+    "designRequest": "Tasarım eki #{{number}}",
+    "designSubject": "“{{name}}” tasarımı",
+    "storeSubject": "Mağaza sorusu",
+    "close": "Kapat",
+    "reopen": "Yeniden aç",
+    "closedNote": "Bu konuşma kapalı; yanıt yazmak için yeniden açın.",
+    "composer": "Yanıtınızı yazın…",
+    "openDetail": "#{{number}} ayrıntılarını aç",
+    "quick": {
+      "label": "Hazır yanıtlar",
+      "stock": "Stok bilgisi",
+      "stockText": "Merhaba, stok durumunu kontrol edip size kısa süre içinde net bilgi vereceğim.",
+      "design": "Tasarımı inceleme",
+      "designText": "Merhaba, paylaştığınız tasarımı inceledim; ürünlerin ölçü ve yerleşim uyumu için size dönüş yapacağım.",
+      "returns": "İade süreci",
+      "returnsText": "Merhaba, iade ve değişim koşulları için mağazamızla iletişime geçebilirsiniz; size yardımcı olacağız."
+    },
+    "context": {
+      "customer": "Müşteri",
+      "name": "Ad soyad",
+      "inquiryNo": "Talep no",
+      "totalInquiries": "Talep sayısı",
+      "inquiries": "{{count}} talep",
+      "privacy": "Müşterinin iletişim bilgileri paylaşılmaz; yazışma Keyif üzerinden yürür.",
+      "product": "İlgili ürün",
+      "openProduct": "Ürünü aç",
+      "stock": "Stok",
+      "lead": "Hazırlık süresi",
+      "days": "{{count}} gün",
+      "status": "Durum",
+      "design": "Tasarım bağlamı",
+      "items": "{{count}} ürün",
+      "cost": "{{total}} maliyet",
+      "captured": "Tasarım {{date}} tarihli anlık görüntü",
+      "variant": "Varyant · {{name}}",
+      "priceDelta": "Fiyat farkı · {{amount}}",
+      "availability": "Uygunluk · {{count}} gün"
+    },
+    "loadMore": "Daha fazla göster ({{shown}} / {{total}})"
+  },
+  "vendorInquiries": {
+    "title": "Müşteri Talepleri",
+    "subtitle": "Ürünlerle ilgili müşteri taleplerini takip edin ve mağazanıza yönlendirin.",
+    "export": "Talepleri dışa aktar",
+    "openInbox": "Gelen kutusunu aç",
+    "table": "Son müşteri talepleri",
+    "metrics": {
+      "today": "Bugünkü talepler",
+      "todayHint": "Toplam {{total}} talep",
+      "awaiting": "Yanıt bekleyen",
+      "awaitingHint": "{{count}} talep öncelikli",
+      "routed": "Yönlendirildi",
+      "routedHint": "Mağazaya yönlendirilen",
+      "priority": "Öncelikli",
+      "priorityHint": "24 saatten uzun süredir bekliyor"
+    },
+    "filter": {
+      "all": "Tümü",
+      "awaiting": "Yanıt bekleyen",
+      "priority": "Öncelikli",
+      "routed": "Yönlendirildi",
+      "closed": "Kapalı"
+    },
+    "columns": {
+      "no": "Talep",
+      "customer": "Müşteri",
+      "date": "Tarih",
+      "product": "İlgilenilen ürün",
+      "source": "Kaynak",
+      "status": "Durum"
+    },
+    "source": {
+      "DESIGN": "Tasarım eki",
+      "PRODUCT": "Ürün sayfası",
+      "STORE": "Mağaza sayfası"
+    },
+    "badge": {
+      "NEW": "Yeni",
+      "AWAITING": "Yanıt bekleyen",
+      "ROUTED": "Yönlendirildi",
+      "CLOSED": "Kapatıldı",
+      "ANSWERED": "Yanıtlandı"
+    },
+    "detail": {
+      "title": "Talep #{{number}}",
+      "download": "Talebi indir",
+      "process": "Talep süreci",
+      "route": "Yönlendirme ekle",
+      "unroute": "Yönlendirmeyi kaldır",
+      "steps": {
+        "received": "Talep alındı",
+        "notified": "Vendor bilgilendirildi",
+        "answered": "Yanıtlandı",
+        "routed": "Mağazaya yönlendirildi"
+      },
+      "items": "İlgilenilen ürünler",
+      "noItems": "Bu talep belirli bir ürüne bağlı değil.",
+      "note": "Talep notu",
+      "edit": "Düzenle",
+      "noteEmpty": "Henüz not eklenmedi.",
+      "noteBadge": "Vendor notu",
+      "summary": "Talep özeti",
+      "routing": "Yönlendirme",
+      "routedOn": "{{date}} tarihinde yönlendirildi",
+      "notRouted": "Henüz yönlendirilmedi",
+      "open": "Açık",
+      "closed": "Kapalı"
+    }
+  },
+  "vendorReviews": {
+    "title": "Yorumlar & Sorular",
+    "subtitle": "Müşteri yorumlarını yanıtlayın, ürün sorularını yönetin.",
+    "editFilters": "Filtreleri düzenle",
+    "awaitingOnly": "Yanıt bekleyenler",
+    "nav": {
+      "products": "Ürün yorumları",
+      "analytics": "Yorum analitiği",
+      "store": "Mağaza puanı"
+    },
+    "stars": "{{count}} yıldız",
+    "starsLabel": "{{count}} yıldız",
+    "metrics": {
+      "average": "Ortalama puan",
+      "last30": "son 30 gün",
+      "newReviews": "Yeni yorum",
+      "awaitingCount": "{{count}} yanıt bekliyor",
+      "questions": "Ürün sorusu",
+      "urgent": "{{count}} acil",
+      "responseRate": "Yanıt oranı",
+      "total": "Toplam yorum",
+      "newCount": "{{count}} yeni yorum",
+      "awaiting": "Yanıt bekleyen",
+      "priorityAction": "Öncelikli işlem",
+      "reported": "Raporlanan",
+      "reportedHint": "İnceleme bekliyor"
+    },
+    "latest": "Son yorumlar",
+    "viewAll": "Tümü · Yanıt bekleyen",
+    "empty": "Henüz ürün yorumu yok.",
+    "noMatch": "Bu filtreyle eşleşen yorum yok.",
+    "distribution": "Puan dağılımı",
+    "questionsTitle": "Yanıt bekleyen sorular",
+    "questionCount": "{{count}} soru",
+    "noQuestions": "Yanıt bekleyen soru yok.",
+    "openQuestions": "Soruları aç",
+    "closeQuestions": "Soruları kapat",
+    "answerPlaceholder": "Cevabınızı yazın…",
+    "answer": "Cevapla",
+    "badge": {
+      "awaiting": "Yanıt bekliyor",
+      "priority": "Öncelikli",
+      "reported": "Raporlandı",
+      "urgent": "Acil"
+    },
+    "reply": {
+      "PENDING": "İnceleniyor",
+      "PUBLISHED": "Yanıtlandı",
+      "REJECTED": "Yeniden yazılmalı"
+    },
+    "filter": {
+      "all": "Tümü",
+      "awaiting": "Yanıt bekleyen",
+      "five": "5 yıldız",
+      "low": "1–3 yıldız",
+      "reported": "Raporlanan",
+      "product": "Ürüne göre filtrele",
+      "allProducts": "Tüm ürünler",
+      "search": "Müşteri, ürün veya yorum ara",
+      "newestFirst": "En yeni önce"
+    },
+    "export": {
+      "customer": "Müşteri",
+      "rating": "Puan",
+      "product": "Ürün",
+      "date": "Tarih",
+      "review": "Yorum",
+      "reply": "Yanıt durumu"
+    },
+    "products": {
+      "title": "Ürün Yorumları",
+      "subtitle": "Müşteri yorumlarını ürün bazında takip edin ve yanıt bekleyenleri kolayca bulun.",
+      "export": "Yorumları dışa aktar",
+      "list": "Son ürün yorumları",
+      "count": "{{count}} yorum",
+      "top": "En çok yorum alan ürünler",
+      "reviews": "{{count}} yorum"
+    },
+    "detail": {
+      "title": "Yorum Detayı",
+      "subtitle": "{{customer}} — {{product}} yorumu için yanıt hazırlayın.",
+      "previous": "Önceki yorum",
+      "next": "Sonraki yorum",
+      "review": "Müşteri yorumu",
+      "placed": "Bu ürünü tasarımına yerleştirdi",
+      "reportedNote": "Bu yorum admin incelemesinde.",
+      "yourReply": "Yanıtınız",
+      "product": "İlgili ürün",
+      "status": "Yayındaki durum",
+      "customerReviews": "Toplam yorum",
+      "customerAverage": "Ortalama puan",
+      "actions": "Yorum işlemleri",
+      "actionsHint": "Yorum topluluk kurallarını ihlal ediyorsa admin incelemesine gönderebilirsiniz.",
+      "report": "Yorumu raporla",
+      "reason": "Raporlama gerekçesi",
+      "sendReport": "Admin incelemesine gönder"
+    },
+    "composer": {
+      "tip": "İyi bir yanıt kısa, kişisel ve çözüm odaklı olmalıdır.",
+      "templates": "Hazır yanıtlardan seç",
+      "templateName": {
+        "thanks": "Teşekkür",
+        "sorry": "Özür ve çözüm",
+        "info": "Bilgi ver"
+      },
+      "template": {
+        "thanks": "Merhaba {{name}}, güzel yorumunuz için çok teşekkür ederiz. Memnuniyetiniz bizim için çok değerli.",
+        "sorry": "Merhaba {{name}}, yaşadığınız sorun için üzgünüz. Size yardımcı olmak için gelen kutunuzdan bizimle iletişime geçebilirsiniz.",
+        "info": "Merhaba {{name}}, geri bildiriminiz için teşekkür ederiz. Ürünle ilgili detayları mesaj yoluyla paylaşmaktan memnuniyet duyarız."
+      },
+      "label": "Yanıtınız",
+      "placeholder": "Merhaba {{name}}, güzel yorumunuz için çok teşekkür ederiz…",
+      "counter": "{{count}} / {{max}} karakter",
+      "preview": "Önizle",
+      "edit": "Düzenle",
+      "previewTitle": "Müşterinin göreceği yanıt",
+      "submit": "Moderasyona gönder",
+      "visibility": "Yanıt admin onayından sonra müşteriye görünür",
+      "state": {
+        "PENDING": "Cevap inceleniyor",
+        "PUBLISHED": "Cevap yayında",
+        "REJECTED": "Cevap reddedildi — yeniden yazın"
+      },
+      "sentAt": "Gönderildi · {{when}}",
+      "pendingHint": "Admin onayı bekleniyor.",
+      "onlyOne": "Tek public cevap hakkı"
+    },
+    "errors": {
+      "REPLY_EXISTS": "Bu yoruma zaten bir cevap yazılmış; her yoruma tek public cevap verilir.",
+      "REPORT_EXISTS": "Bu yorum zaten raporlandı, karar bekleniyor.",
+      "VENDOR_NOT_APPROVED": "Hesabınız onaylı olmadığı için işlem yapılamaz."
+    },
+    "analytics": {
+      "title": "Yorum Analitiği",
+      "subtitle": "Ürünlerin puan gelişimini, sık geçen konuları ve yanıt performansını inceleyin.",
+      "lastDays": "Son {{count}} gün",
+      "points": "puan",
+      "responseTime": "Ort. yanıt süresi",
+      "hours": "saat",
+      "positive": "Olumlu yorum",
+      "trend": "Puan gelişimi",
+      "weekly": "Haftalık görünüm",
+      "empty": "Bu aralıkta yorum yok.",
+      "themes": "Sık geçen konular",
+      "auto": "Anahtar kelime özeti",
+      "noThemes": "Belirgin bir konu bulunamadı.",
+      "positiveCount": "{{count}} olumlu",
+      "negativeCount": "{{count}} geliştirme alanı",
+      "theme": {
+        "design": "Tasarım",
+        "material": "Malzeme kalitesi",
+        "fit": "Tasarım uyumu",
+        "colour": "Renk uyumu",
+        "installation": "Kurulum",
+        "delivery": "Teslimat"
+      },
+      "productRatings": "Ürün puanları",
+      "best": "En yüksek: {{name}}"
+    },
+    "store": {
+      "title": "Mağaza Puanı ve Cevap",
+      "subtitle": "Değerlendirmeleri yanıtlayın; cevap moderasyon sürecini izleyin.",
+      "filter": "Değerlendirme filtresi",
+      "filters": {
+        "all": "Tümü",
+        "awaiting": "Yanıt bekleyen",
+        "reported": "Raporlanan"
+      },
+      "outOf": "/ 5 mağaza puanı",
+      "count": "{{count}} değerlendirme",
+      "subScores": "Alt puanlar",
+      "sub": {
+        "communication": "İletişim",
+        "accuracy": "Bilgi doğruluğu",
+        "responseSpeed": "Yanıt hızı"
+      },
+      "reviews": "Değerlendirmeler",
+      "empty": "Henüz mağaza değerlendirmesi yok.",
+      "design": "Tasarım paylaştı",
+      "reply": "Yanıtla",
+      "viewReply": "Cevabı gör",
+      "publicReply": "Public cevap",
+      "pickReview": "Yanıtlamak için soldan bir değerlendirme seçin."
+    }
+  },
+  "vendorInvite": {
+    "title": "{{company}} ekibine katıl",
+    "intro": "Merhaba {{name}}, hesabını {{email}} adresiyle oluşturacaksın. Devam etmek için bir parola belirle.",
+    "join": "Ekibe katıl",
+    "invalid": "Bu davet bağlantısı geçersiz veya süresi dolmuş.",
+    "invalidHint": "Davetin hâlâ geçerli olması için hesap sahibinden yeni bir davet göndermesini isteyin.",
+    "introExisting": "Merhaba {{name}}, {{email}} hesabın zaten var. Ekibe yeniden katılmak için mevcut parolanı gir.",
+    "currentPassword": "Mevcut parolan"
+  },
+  "vendorPlan": {
+    "title": "Plan ve Kota",
+    "subtitle": "Ödemesiz planları karşılaştırın ve kullanım limitlerini izleyin.",
+    "change": "Planı değiştir",
+    "ownerOnly": "Planı yalnızca hesap sahibi değiştirebilir.",
+    "plan": "Plan",
+    "currentPlan": "Mevcut plan",
+    "active": "Aktif plan",
+    "select": "Bu planı seç",
+    "unlimited": "Sınırsız",
+    "free": "Ücretsiz",
+    "period_NONE": "süresiz",
+    "period_MONTHLY": "ay",
+    "period_ANNUAL": "yıl",
+    "summary": "{{products}} ürün · {{models}} model",
+    "ai_one": "{{value}} AI açıklaması",
+    "ai_other": "{{value}} AI açıklaması",
+    "visualSearch": "{{value}} visual search",
+    "noCard": "Kart bilgisi gerekmez",
+    "usage": "Kota kullanımı",
+    "usageNote": "AI açıklaması, 3D model ve visual search sayaçları her ay başında sıfırlanır; ürün sayısı yayındaki ürünlerinizi gösterir.",
+    "quota": {
+      "products": "Ürünler",
+      "ai": "AI açıklamaları",
+      "models": "3D modeller",
+      "visualSearch": "Visual search"
+    },
+    "nearLimit": "Yaklaşan limit",
+    "nearLimitBody": "{{quota}} kotasının %{{percent}}'i kullanıldı.",
+    "comfortable": "Kotanız yeterli",
+    "comfortableBody": "Hiçbir kota limite yaklaşmıyor.",
+    "period": "Kota dönemi",
+    "periodBody_one": "{{count}} gün sonra, {{date}} tarihinde yenilenir.",
+    "periodBody_other": "{{count}} gün sonra, {{date}} tarihinde yenilenir.",
+    "explore": "Üst planları incele",
+    "toSettings": "Ekip ve bildirim ayarlarına git",
+    "errors": {
+      "PLAN_UNKNOWN": "Bu plan bulunamadı.",
+      "VENDOR_OWNER_ONLY": "Planı yalnızca hesap sahibi değiştirebilir."
+    }
+  },
+  "vendorTeam": {
+    "title": "Ekip & Ayarlar",
+    "subtitle": "Ekip üyelerini, rolleri ve bildirim tercihlerini yönetin.",
+    "planLink": "Plan ve Kota",
+    "add": "Ekip üyesi ekle",
+    "ownerOnly": "Ekibi yalnızca hesap sahibi yönetebilir; bildirim tercihlerinizi kendiniz düzenleyebilirsiniz.",
+    "members": "Ekip üyeleri",
+    "users_one": "{{count}} kullanıcı",
+    "users_other": "{{count}} kullanıcı",
+    "name": "Ad soyad",
+    "email": "E-posta",
+    "jobTitle": "Görev",
+    "jobTitleHint": "Örn. Ürün yöneticisi, Müşteri destek, Operasyon",
+    "sendInvite": "Davet gönder",
+    "invited": "{{email}} adresine davet gönderildi.",
+    "resent": "Davet yeniden gönderildi.",
+    "you": "(siz)",
+    "owner": "Sahip",
+    "member": "Üye",
+    "active": "Aktif",
+    "invitedBadge": "Davetli",
+    "expired": "Süresi doldu",
+    "resend": "Yeniden gönder",
+    "revoke": "Daveti geri çek",
+    "remove": "Çıkar",
+    "confirmRemove": "{{name}} ekipten çıkarılsın mı? Oturumları hemen sona erer.",
+    "notifications": "Bildirim tercihleri",
+    "notificationsNote": "Tercihler kaydedilir; e-posta ve anlık bildirim gönderimi ilerleyen sürümlerde açılacak.",
+    "save": "Kaydet",
+    "saved": "Tercihler kaydedildi.",
+    "event": {
+      "newInquiry": "Yeni talep",
+      "newMessage": "Yeni mesaj",
+      "criticalStock": "Kritik stok",
+      "newReview": "Yeni yorum",
+      "weeklyReport": "Haftalık performans"
+    },
+    "channel": {
+      "off": "Kapalı",
+      "panel": "Yalnızca panel",
+      "email": "E-posta",
+      "email_panel": "E-posta + panel",
+      "instant": "Anlık bildirim",
+      "digest": "Günlük özet"
+    },
+    "security": "Güvenlik",
+    "twoFactor": "İki adımlı doğrulama",
+    "sessions": "Aktif oturumlar",
+    "soon": "Yakında",
+    "errors": {
+      "EMAIL_TAKEN": "Bu e-posta adresiyle zaten bir hesap var.",
+      "INVITE_PENDING": "Bu adrese bekleyen bir davet zaten var."
+    }
+  },
+  "vendorAppeal": {
+    "title": "Hesap Kararı ve İtiraz",
+    "subtitle": "Karar gerekçesini inceleyin ve belgeyle yeniden değerlendirme isteyin.",
+    "ownerOnly": "Hesap kararı ve itirazı yalnızca hesap sahibi görebilir.",
+    "state": {
+      "PENDING": "Başvurunuz inceleniyor",
+      "APPROVED": "Hesabınız aktif",
+      "REJECTED": "Başvurunuz reddedildi",
+      "SUSPENDED": "Hesap geçici olarak kısıtlandı"
+    },
+    "reason": "Gerekçe",
+    "details": "Karar ayrıntıları",
+    "decisionDate": "Karar tarihi",
+    "decisionReason": "Gerekçe",
+    "window": "İtiraz süresi",
+    "windowValue": "{{days}} gün · son tarih {{date}}",
+    "history": "Hesap geçmişi",
+    "event": {
+      "applied": "Başvuru alındı",
+      "approved": "Hesap onaylandı",
+      "rejected": "Başvuru reddedildi",
+      "suspended": "Hesap askıya alındı",
+      "pending": "Başvuru inceleniyor",
+      "appealSubmitted": "İtiraz gönderildi",
+      "appealAccepted": "İtiraz kabul edildi",
+      "appealRejected": "İtiraz reddedildi"
+    },
+    "form": "İtiraz formu",
+    "nothingToAppeal": "Hesabınız için itiraz edilecek bir karar yok.",
+    "windowClosed": "İtiraz süresi ({{days}} gün) doldu. Destek ekibiyle iletişime geçebilirsiniz.",
+    "message": "Açıklama",
+    "messagePlaceholder": "Kararın neden yeniden değerlendirilmesi gerektiğini açıklayın…",
+    "minHint": "En az {{min}} karakter · {{count}} yazıldı",
+    "documents": "Destekleyici belgeler",
+    "drop": "PDF veya JPG yüklemek için sürükleyin",
+    "choose": "Dosya seç",
+    "limits": "PDF, JPG veya PNG · en fazla {{max}} dosya, her biri 5 MB",
+    "remove": "Kaldır",
+    "removeDoc": "{{name}} belgesini kaldır",
+    "saveDraft": "Taslağı kaydet",
+    "submit": "İtirazı gönder",
+    "draftSaved": "Taslak kaydedildi.",
+    "sent": "İtirazınız gönderildi.",
+    "waiting": "İtirazınız Keyif ekibinde. Karar bildirildiğinde burada ve hesap durumunuzda görünür.",
+    "progress": "İtiraz durumu",
+    "step": {
+      "SUBMITTED": "Gönderildi",
+      "IN_REVIEW": "İncelemede",
+      "ACCEPTED": "Karar bildirimi",
+      "REJECTED": "Karar bildirimi (reddedildi)"
+    },
+    "teamNote": "Ekip notu",
+    "errors": {
+      "APPEAL_MESSAGE_SHORT": "Açıklama çok kısa.",
+      "APPEAL_WINDOW_CLOSED": "İtiraz süresi doldu.",
+      "APPEAL_NOT_NEEDED": "İtiraz edilecek bir karar yok.",
+      "APPEAL_OPEN": "İtirazınız zaten ekipte.",
+      "APPEAL_ANSWERED": "Bu karara zaten itiraz edildi.",
+      "FILE_TYPE": "Yalnızca PDF, JPG veya PNG yüklenebilir.",
+      "DOCUMENTS_LIMIT": "En fazla 5 belge ekleyebilirsiniz."
+    }
+  },
+  "vendorCampaigns": {
+    "title": "Kampanyalar & Görünürlük",
+    "subtitle": "Ürünlerin platform içindeki görünürlüğünü ve dönemsel tanıtımlarını yönetin.",
+    "new": "Yeni tanıtım",
+    "create": "İlk tanıtımı oluştur",
+    "stats": {
+      "active": "Aktif kampanya",
+      "thisWeek_one": "+{{count}} bu hafta",
+      "thisWeek_other": "+{{count}} bu hafta",
+      "leads": "Kampanya talepleri",
+      "views": "Kampanya görüntülenmesi",
+      "last30": "Son 30 gün",
+      "growth": "Görünürlük artışı",
+      "growthHint": "Önceki 30 güne göre"
+    },
+    "list": "Kampanyalar",
+    "legend": "Aktif · Planlanan · Biten",
+    "empty": "Henüz kampanyanız yok. Yayındaki ürünlerinizi bir dönem öne çıkarmak için tanıtım oluşturun.",
+    "type": {
+      "COLLECTION": "Seçili ürünler · Öne çıkarma",
+      "STORE_PROMO": "Mağaza profili tanıtımı",
+      "EDITORS_PICK": "Editörün Seçimi başvurusu"
+    },
+    "productCount_one": "{{count}} ürün",
+    "productCount_other": "{{count}} ürün",
+    "ongoing": "Sürekli",
+    "visibility": "Plan görünürlüğü",
+    "phase": {
+      "ACTIVE": "Aktif",
+      "PLANNED": "Planlandı",
+      "PENDING_REVIEW": "İncelemede",
+      "DRAFT": "Taslak",
+      "ENDED": "Bitti",
+      "CANCELLED": "Durduruldu",
+      "REJECTED": "Reddedildi"
+    },
+    "teamNote": "Ekip notu",
+    "hidden": "Görünmeyen ürünler: {{names}}",
+    "reason": {
+      "notPublished": "yayında değil",
+      "noImage": "görseli yok",
+      "outOfStock": "stokta yok"
+    },
+    "publish": "Yayınla",
+    "submitReview": "İncelemeye gönder",
+    "published": "Kampanya güncellendi.",
+    "edit": "Düzenle",
+    "cancel": "Durdur",
+    "delete": "Sil",
+    "confirmDelete": "“{{name}}” silinsin mi?",
+    "newTitle": "Yeni tanıtım",
+    "editTitle": "Tanıtımı düzenle",
+    "name": "Kampanya adı",
+    "typeLabel": "Tür",
+    "startsAt": "Başlangıç",
+    "endsAt": "Bitiş (boşsa süresiz)",
+    "products_one": "Ürünler ({{count}} seçili)",
+    "products_other": "Ürünler ({{count}} seçili)",
+    "noLiveProducts": "Tanıtıma eklenebilecek yayında ürün yok.",
+    "reviewNote": "Editörün Seçimi başvuruları yayına girmeden önce Keyif ekibi tarafından incelenir.",
+    "saveDraft": "Taslak kaydet",
+    "saved": "Taslak kaydedildi.",
+    "interactions": "Etkileşimler",
+    "interaction": {
+      "views": "Görüntülenme",
+      "favourites": "Favoriye ekleme",
+      "placements": "Tasarıma yerleştirme",
+      "leads": "Talep"
+    },
+    "interactionsNote": "Yalnızca aktif kampanyalardaki ürünler, son 30 gün.",
+    "rules": "Görünürlük kuralları",
+    "rule1": "Yalnızca yayındaki ürünler tanıtıma eklenebilir.",
+    "rule2": "Eksik ürün bilgileri (görsel gibi) görünürlüğü azaltır.",
+    "rule3": "Stokta olmayan ürünler tanıtımda gösterilmez.",
+    "rule4": "Editörün Seçimi için ekip onayı gerekir.",
+    "errors": {
+      "CAMPAIGN_NO_PRODUCTS": "En az bir ürün ekleyin.",
+      "CAMPAIGN_DATES": "Bitiş tarihi başlangıçtan sonra olmalı.",
+      "CAMPAIGN_PRODUCTS_INVALID": "Seçilen ürünlerden bazıları size ait değil.",
+      "CAMPAIGN_PRODUCT_NOT_LIVE": "Yalnızca yayındaki ürünler tanıtılabilir.",
+      "CAMPAIGN_LOCKED": "Bu kampanya bu durumda değiştirilemez."
+    }
+  },
+  "vendorStore": {
+    "title": "Mağaza Profili",
+    "subtitle": "Müşteriye görünen mağaza bilgilerini, konumları ve iletişim tercihlerini düzenleyin.",
+    "toLocations": "Konumlar ve çalışma saatleri",
+    "save": "Değişiklikleri kaydet",
+    "saved": "Mağaza profili kaydedildi.",
+    "imageSaved": "Görsel güncellendi.",
+    "ownerOnly": "Mağaza profilini yalnızca hesap sahibi düzenleyebilir.",
+    "identity": "Mağaza kimliği",
+    "coverHint": "Kapak görseli · 1600×480",
+    "changeCover": "Kapağı değiştir",
+    "changeLogo": "Logoyu değiştir",
+    "logo": "Logo",
+    "name": "Mağaza adı",
+    "imageHint": "JPG, PNG veya WebP · 8 MB'a kadar",
+    "contact": "İletişim bilgileri",
+    "email": "Destek e-postası",
+    "phone": "Telefon",
+    "website": "Web sitesi",
+    "about": "Mağaza hakkında",
+    "aboutLabel": "Mağazanızı müşterilere tanıtın",
+    "chars": "{{count}} / {{max}} karakter",
+    "terms": "Hizmet koşulları",
+    "prepTime": "Hazırlık süresi",
+    "prepTimeExample": "Örn. 2–5 iş günü",
+    "returnPeriod": "İade süresi",
+    "returnPeriodExample": "Örn. 14 gün",
+    "deliveryRegions": "Teslimat bölgeleri",
+    "deliveryExample": "Örn. Türkiye geneli",
+    "returnTerms": "İade koşulları",
+    "errors": {
+      "IMAGE_INVALID": "Dosya geçerli bir görsel değil.",
+      "IMAGE_FORMAT": "JPG, PNG veya WebP kullanın.",
+      "VENDOR_OWNER_ONLY": "Bu işlemi yalnızca hesap sahibi yapabilir."
+    },
+    "city": "Şehir",
+    "cityHint": "Ana konumunuzun şehri; adres ve pin yeniden doğrulanır.",
+    "fillTemplate": "Şablondan doldur",
+    "template": {
+      "prepTime": "2–5 iş günü",
+      "returnPeriod": "14 gün",
+      "deliveryRegions": "Türkiye geneli",
+      "returnTerms": "Kullanılmamış ve orijinal ambalajındaki ürünler 14 gün içinde iade edilebilir."
+    }
+  },
+  "vendorLocations": {
+    "title": "Mağaza Konumları",
+    "subtitle": "Harita pinleri, adres doğrulama ve konuma özel çalışma saatleri.",
+    "new": "Yeni konum",
+    "ownerOnly": "Konumları yalnızca hesap sahibi düzenleyebilir.",
+    "map": "Harita",
+    "mapUnavailable": "Harita yüklenemedi. Konumlar listede görünmeye devam eder.",
+    "list": "Konum listesi",
+    "noHours": "Çalışma saati girilmedi",
+    "byAppointment": "Randevulu",
+    "dayShort": {
+      "mon": "Pzt",
+      "tue": "Sal",
+      "wed": "Çar",
+      "thu": "Per",
+      "fri": "Cum",
+      "sat": "Cmt",
+      "sun": "Paz"
+    },
+    "day": {
+      "mon": "Pazartesi",
+      "tue": "Salı",
+      "wed": "Çarşamba",
+      "thu": "Perşembe",
+      "fri": "Cuma",
+      "sat": "Cumartesi",
+      "sun": "Pazar"
+    },
+    "status": {
+      "verified": "Doğrulandı",
+      "mismatch": "Adres ile pin uyuşmuyor",
+      "unverified": "Henüz doğrulanmadı",
+      "noPin": "Pin yok"
+    },
+    "pin": {
+      "verified": "Pin doğruluğu {{meters}} m",
+      "verifiedHint": "Pin adresle uyumlu, konum doğrulandı.",
+      "mismatch": "Adres ile pin arasında {{meters}} m fark var",
+      "mismatchHint": "Pini sürükleyin veya adresi düzeltip yeniden doğrulayın.",
+      "none": "Bu konum için pin yok",
+      "noneHint": "Pini yerleştirmek için haritaya tıklayın.",
+      "unchecked": "Pin henüz doğrulanmadı",
+      "uncheckedHint": "Pinin adresle uyuştuğunu kontrol edin.",
+      "unavailable": "Adres şu an doğrulanamadı",
+      "unavailableHint": "Adres servisine ulaşılamadı veya adres bulunamadı. Daha sonra tekrar deneyin."
+    },
+    "verify": "Yeniden doğrula",
+    "pinMoved": "Pin güncellendi; yeniden doğrulayın.",
+    "details": "{{name}} ayrıntıları",
+    "name": "Konum adı",
+    "address": "Adres",
+    "city": "Şehir",
+    "district": "İlçe",
+    "hours": "Çalışma saatleri",
+    "opens": "açılış",
+    "closes": "kapanış",
+    "closed": "Kapalı",
+    "appointmentOnly": "Yalnızca randevuyla",
+    "save": "Kaydet",
+    "saved": "Konum kaydedildi.",
+    "delete": "Konumu sil",
+    "confirmDelete": "“{{name}}” silinsin mi?",
+    "lastLocation": "Son konum silinemez; bir mağaza en az bir konum tutar.",
+    "add": "Konum ekle",
+    "added": "Konum eklendi.",
+    "addHint": "Pin, adresten otomatik bulunur; sonra haritada sürükleyerek düzeltebilirsiniz.",
+    "contact": "İletişim tercihleri",
+    "contactOption": {
+      "inquiry": "Uygulama içi talep",
+      "directions": "Yol tarifi bağlantısı",
+      "website": "Web sitesi bağlantısı"
+    },
+    "contactNote": "Kapalı seçenekler mağaza sayfanızda müşteriye gösterilmez.",
+    "errors": {
+      "HOURS_INVALID": "Çalışma saatleri geçersiz: açılış kapanıştan önce olmalı.",
+      "NO_PIN": "Önce haritada pini yerleştirin.",
+      "LAST_LOCATION": "Bir mağaza en az bir konum tutmalıdır."
+    }
+  },
+  "vendorAnalytics": {
+    "title": "Analitik",
+    "subtitle": "Görüntülenme, favori, yerleştirme ve müşteri taleplerini izleyin.",
+    "toPerformance": "Performans ve yerleştirme",
+    "export": "Rapor indir",
+    "lastDays_one": "Son {{count}} gün",
+    "lastDays_other": "Son {{count}} gün",
+    "product": "Ürün",
+    "allProducts": "Tüm ürünler",
+    "points": "puan",
+    "empty": "Bu dönemde ürünlerinize ait etkileşim yok. Ürünler yayınlandıkça ve müşteriler baktıkça veriler burada birikir.",
+    "metric": {
+      "views": "Ürün görüntüleme",
+      "inquiries": "Talep sayısı",
+      "conversion": "Talep dönüşümü",
+      "favourites": "Favoriye ekleme"
+    },
+    "trend": "Etkileşim trendi",
+    "trendAria": "Seçili dönemde görüntülenme, yerleştirme ve talep eğilimi",
+    "peak": "en yüksek {{value}}",
+    "bucket": {
+      "day": "Günlük",
+      "week": "Haftalık"
+    },
+    "series": {
+      "views": "Görüntüleme",
+      "favourites": "Favori",
+      "placements": "Yerleştirme",
+      "inquiries": "Talep"
+    },
+    "topViewed": "En çok görüntülenen ürünler",
+    "noProducts": "Henüz ürün yok.",
+    "funnel": "Dönüşüm hunisi",
+    "funnelStep": {
+      "views": "Ürün görüntüleme",
+      "favourites": "Favoriye ekleme",
+      "placements": "Odaya yerleştirme",
+      "inquiries": "Talep gönderimi"
+    },
+    "csv": {
+      "date": "Tarih"
+    }
+  },
+  "vendorPerformance": {
+    "title": "Performans",
+    "subtitle": "Odaya yerleştirme ve talep metrikleriyle ürün etkisini ölçün.",
+    "export": "Raporu dışa aktar",
+    "placements": "Yerleştirme",
+    "openInquiries": "Açık talep",
+    "toInquiries": "Taleplere git",
+    "rating": "Ortalama puan",
+    "trend": "Yerleştirme eğilimi",
+    "funnelStep": {
+      "views": "Ürün detayı",
+      "placements": "Odaya yerleştirme",
+      "inquiries": "Talep",
+      "replied": "Yanıtlanan"
+    },
+    "topPlaced": "En çok yerleştirilen ürünler",
+    "noPlaced": "Bu dönemde yerleştirilen ürün yok.",
+    "placementsCount": "{{value}} yerleştirme",
+    "inquiriesCount": "{{value}} talep"
   },
   "productPreview": {
     "loading": "3D model yükleniyor…",

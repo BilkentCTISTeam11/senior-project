@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse,
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
+import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { CreateFromTemplateDto, CreatePolygonRoomDto, CreateRectRoomDto, UpdateRoomDto } from './dto/room.dto';
 import { RoomsService } from './rooms.service';
 import { RoomResponse } from './dto/room.response';
@@ -21,6 +22,7 @@ export class RoomsController {
   }
 
   @ApiBearerAuth()
+  @CustomerOnly()
   @Get()
   @ApiOperation({ summary: 'My rooms (FR-ROOM-06)' })
   @ApiOkResponse({ type: RoomResponse, isArray: true })
@@ -29,6 +31,7 @@ export class RoomsController {
   }
 
   @ApiBearerAuth()
+  @CustomerOnly()
   @Get(':id')
   @ApiOperation({ summary: 'Room with its client-independent document (FR-ROOM-07)' })
   @ApiOkResponse({ type: RoomResponse })
@@ -37,6 +40,7 @@ export class RoomsController {
   }
 
   @ApiBearerAuth()
+  @CustomerOnly()
   @Post('rect')
   @ApiOperation({ summary: 'Create a rectangular room from width × depth × ceiling (FR-ROOM-01); quota enforced' })
   @ApiCreatedResponse({ type: RoomResponse })
@@ -45,6 +49,7 @@ export class RoomsController {
   }
 
   @ApiBearerAuth()
+  @CustomerOnly()
   @Post('polygon')
   @ApiOperation({ summary: 'Create a room from a freeform floor polygon (FR-ROOM-02); rejects open/self-intersecting shapes' })
   @ApiCreatedResponse({ type: RoomResponse })
@@ -53,6 +58,7 @@ export class RoomsController {
   }
 
   @ApiBearerAuth()
+  @CustomerOnly()
   @Post('from-template')
   @ApiOperation({ summary: 'Copy a template into my rooms (FR-ROOM-05)' })
   @ApiCreatedResponse({ type: RoomResponse })
@@ -61,6 +67,7 @@ export class RoomsController {
   }
 
   @ApiBearerAuth()
+  @CustomerOnly()
   @Patch(':id')
   @ApiOperation({ summary: 'Rename / edit geometry or openings' })
   @ApiOkResponse({ type: RoomResponse })
@@ -69,6 +76,7 @@ export class RoomsController {
   }
 
   @ApiBearerAuth()
+  @CustomerOnly()
   @Delete(':id')
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete a room and its designs (soft)' })
