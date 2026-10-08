@@ -50,7 +50,7 @@ beforeEach(async () => {
   mockOpenError = null;
   mockListError = false;
   mockInquiries = [];
-  mockDetail = { thread: { id: 'thread', designName: null, status: 'OPEN', product: { id: 'product', slug: 'chair', name: 'Chair', thumbnailUrl: null }, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 1, lastMessage: null, lastMessageAt: '', createdAt: '' },
+  mockDetail = { thread: { id: 'thread', designName: null, status: 'OPEN', restricted: false, product: { id: 'product', slug: 'chair', name: 'Chair', thumbnailUrl: null }, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 1, lastMessage: null, lastMessageAt: '', createdAt: '' },
     messages: [{ id: 'incoming', body: 'Hello', mine: false, senderId: 'vendor', senderName: 'Vendor', sentAt: '2026-10-01T10:15:00', readAt: null, attachedDesign: { id: 'design', name: 'Living room', summary: { total: 500, currency: 'TRY', vendors: [{ vendorId: 'vendor', companyName: 'Vendor', itemCount: 1, subtotal: 500 }] } } }] };
 });
 it('marks read on opening and each new incoming result, only while visible', async () => {
