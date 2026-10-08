@@ -2,23 +2,24 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18next from '../i18n';
-import { BackHandler, Linking, View } from 'react-native';
+import { BackHandler, Linking, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useSession } from '../auth/session';
 import { WEB_URL } from '../config';
 import { hostMessageScript, injectedBootstrap, originOf, originGuardedScript } from '../embed/bridge';
 import { parseWebToHost, type HostToWeb } from '../editor/protocol';
-import { AppBar } from '../ui';
+import { X } from 'lucide-react-native';
+import { AppBar, IconButton } from '../ui';
 import { colors } from '../theme';
-import { CLEAR_PANEL_STORAGE, createPanelTrust, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelPrefix } from './model';
+import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelPrefix } from './model';
 import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
 
 export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPrefix; path: string; title: string; close: () => void }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
   const pendingReady = useRef<string | null>(null);
@@ -74,7 +75,8 @@ export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPref
   }, [headerBack]));
 
   return <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: colors.ink[50] }}>
-    <AppBar title={title} back onBack={headerBack} />
+    {/* Back walks the web history; Close leaves the panel in one tap from any depth. */}
+    <AppBar title={title} back onBack={headerBack} actions={<IconButton testID="panel-close" icon={<X color={colors.ink[700]} size={22} />} accessibilityLabel={t('common.close')} onPress={leave} />} />
     <View style={{ flex: 1 }}>
       {token && <WebView
         key={mount}
@@ -107,7 +109,13 @@ export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPref
             pendingReady.current = data;
           }
         }}
-        onLoadStart={() => { trust.current.reset(); pendingReady.current = null; bridge.onLoadStart(); resetReady(); setLoadedAt(null); }}
+        onLoadStart={(event) => {
+          // Android also reports every in-page history change (SPA pushState) as a load start, with the page
+          // already loaded and no load end afterwards. That is the same document: keep the bridge, only follow
+          // the new URL. A real document load always resets the trust and the ready state.
+          if (isSameDocumentHistoryUpdate(Platform.OS, event.nativeEvent)) { trust.current.loaded(event.nativeEvent.url); return; }
+          trust.current.reset(); pendingReady.current = null; bridge.onLoadStart(); resetReady(); setLoadedAt(null);
+        }}
         onLoadEnd={(event) => {
           trust.current.loaded(event.nativeEvent.url);
           setLoadedAt(Date.now());

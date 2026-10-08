@@ -2,7 +2,8 @@
 export type AdminArea = 'vendors' | 'catalog' | 'moderation' | 'content' | 'users' | 'settings' | 'admins' | 'audit';
 export interface PanelTool { key: string; path: string; areas?: readonly AdminArea[] }
 
-// Verified against web/router.tsx: models live on each product, team on settings, decisions on overview.
+// Verified against web/router.tsx. One entry per page: team and settings share /vendor/settings, 3D models live on
+// each product (Products), and the account decision is the panel home ("Open the full web panel").
 export const vendorTools: readonly PanelTool[] = [
   { key: 'products', path: '/vendor/products' },
   { key: 'newProduct', path: '/vendor/products/new' },
@@ -11,13 +12,10 @@ export const vendorTools: readonly PanelTool[] = [
   { key: 'store', path: '/vendor/store' },
   { key: 'locations', path: '/vendor/store/locations' },
   { key: 'team', path: '/vendor/settings' },
-  { key: 'settings', path: '/vendor/settings' },
-  { key: 'models', path: '/vendor/products' },
   { key: 'support3d', path: '/vendor/3d-support' },
   { key: 'reviewAnalytics', path: '/vendor/reviews/analytics' },
   { key: 'analytics', path: '/vendor/analytics' },
   { key: 'performance', path: '/vendor/analytics/performance' },
-  { key: 'decision', path: '/vendor' },
   { key: 'appeal', path: '/vendor/appeal' },
   { key: 'plan', path: '/vendor/plan' },
 ];

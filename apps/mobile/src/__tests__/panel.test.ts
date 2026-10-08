@@ -1,6 +1,6 @@
 import { createHostBridgeCore } from '../embed/core';
 import { adminToolsForAreas, adminTools, vendorTools } from '../panel/tools';
-import { CLEAR_PANEL_STORAGE, createPanelActions, createPanelTrust, isPanelPath, panelNavigation, panelOpenWindow, panelUrl } from '../panel/model';
+import { CLEAR_PANEL_STORAGE, createPanelActions, createPanelTrust, isPanelPath, isSameDocumentHistoryUpdate, panelNavigation, panelOpenWindow, panelUrl } from '../panel/model';
 
 import { redirectPanelSystemPath } from '../panel/externalLinks';
 import { injectedBootstrap, hostMessageScript, originGuardedScript } from '../embed/bridge';
@@ -196,4 +196,16 @@ it.each(['keyif://vendor-panel?path=%2Fvendor%3Fx%3Devil', 'https://app.example/
 it('sanitizes admin links while preserving unrelated external links', () => {
   expect(redirectPanelSystemPath('keyif://admin-panel?path=/admin/settings&x=1')).toBe('/admin-panel?path=%2Fadmin');
   for (const path of ['keyif://messages/thread', 'keyif://auth/login?returnTo=/vendor-panel', '/vendor-panel-other']) expect(redirectPanelSystemPath(path)).toBe(path);
+});
+
+it('treats Android in-page history updates as the same document, never a real load', () => {
+  expect(isSameDocumentHistoryUpdate('android', { loading: false })).toBe(true);
+  expect(isSameDocumentHistoryUpdate('android', { loading: true })).toBe(false);
+  expect(isSameDocumentHistoryUpdate('ios', { loading: false })).toBe(false);
+  expect(isSameDocumentHistoryUpdate('android', {})).toBe(false);
+});
+
+it('lists each vendor web page once', () => {
+  const paths = vendorTools.map((tool) => tool.path);
+  expect(new Set(paths).size).toBe(paths.length);
 });

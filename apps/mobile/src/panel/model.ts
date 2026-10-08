@@ -113,3 +113,11 @@ export function createPanelActions(options: {
     },
   };
 }
+
+/**
+ * react-native-webview on Android emits a load start from `doUpdateVisitedHistory` for SPA history changes, with
+ * `loading: false` (the page is already complete) and no load end. Treat that as the same document.
+ */
+export function isSameDocumentHistoryUpdate(platform: string, event: { loading?: boolean }): boolean {
+  return platform === 'android' && event.loading === false;
+}
