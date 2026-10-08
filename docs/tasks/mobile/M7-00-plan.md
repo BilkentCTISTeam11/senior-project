@@ -44,7 +44,8 @@ Status: in progress (branch `feature/mobile-m7`, from `main` after PRs #15 and #
 
 | Task | Content | Notes |
 |---|---|---|
-| M7-01 | Room capture: RoomPlan Expo module, on-device normalization to `RoomDocument`, review screen, `POST /rooms/capture` with CAPTURE consent and the `capture` entitlement | new native module → new iPhone dev-client build |
+| M7-01a | Room capture: `POST /rooms/capture` (CAPTURE consent + withdrawal, `capture` entitlement), on-device normalizer to the room shape, review flow, 3D proxy boxes for captured furniture in the web editor | testable without a LiDAR phone |
+| M7-01b | RoomPlan Expo module (Swift), raw scan export, real-scan golden tests, iPhone QA | new iPhone dev-client build |
 | M7-02 | AR preview: Android Scene Viewer (GLB); iOS AR Quick Look (USDZ produced by the worker) | worker/Blender work for USDZ |
 | M7-03 | Object capture: port the prototype as an Expo module; upload the model as a vendor product asset or a customer-owned object (to decide) | needs a decision on who uploads what |
 | M7-04 | Visual search: options comparison first, then backend + camera/gallery search | after the team decides |
