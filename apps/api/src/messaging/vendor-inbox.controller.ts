@@ -1,5 +1,23 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+/* eslint-disable @typescript-eslint/consistent-type-imports -- Nest resolves constructor dependencies from emitted metadata; import type would break DI. */
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { type Request } from 'express';
@@ -11,7 +29,12 @@ import { InquiryStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
-import { DEFAULT_PAGE_SIZE, type InboxFilter, MAX_PAGE_SIZE, VendorInboxService } from './vendor-inbox.service';
+import {
+  DEFAULT_PAGE_SIZE,
+  type InboxFilter,
+  MAX_PAGE_SIZE,
+  VendorInboxService,
+} from './vendor-inbox.service';
 
 const FILTERS: InboxFilter[] = ['all', 'unread', 'awaiting', 'closed', 'routed', 'priority'];
 
@@ -27,7 +50,11 @@ class OverviewQuery {
   @MaxLength(80)
   q?: string;
 
-  @ApiPropertyOptional({ default: DEFAULT_PAGE_SIZE, maximum: MAX_PAGE_SIZE, description: 'How many threads to return (newest first); ask for more to page further' })
+  @ApiPropertyOptional({
+    default: DEFAULT_PAGE_SIZE,
+    maximum: MAX_PAGE_SIZE,
+    description: 'How many threads to return (newest first); ask for more to page further',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -66,7 +93,10 @@ export class VendorInboxController {
   ) {}
 
   @Get('overview')
-  @ApiOperation({ summary: 'Threads with status flags plus inbox metrics; metrics cover every thread, filter, search and limit shape the items' })
+  @ApiOperation({
+    summary:
+      'Threads with status flags plus inbox metrics; metrics cover every thread, filter, search and limit shape the items',
+  })
   overview(@VendorId() vendorId: string, @Query() q: OverviewQuery) {
     return this.inbox.overview(vendorId, q.filter ?? 'all', q.q, q.limit);
   }
@@ -81,7 +111,12 @@ export class VendorInboxController {
 
   @Get(':id/context')
   @ApiOperation({ summary: 'Customer, product and design context of a thread' })
-  async context(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
+  async context(
+    @VendorId() vendorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
     await this.owned(id, vendorId, user, req);
     return this.inbox.context(vendorId, id);
   }
@@ -89,8 +124,15 @@ export class VendorInboxController {
   @VendorScoped({ access: 'approved' })
   @Post(':id/close')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Close a conversation (the customer can no longer reply until it is reopened)' })
-  async close(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
+  @ApiOperation({
+    summary: 'Close a conversation (the customer can no longer reply until it is reopened)',
+  })
+  async close(
+    @VendorId() vendorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
     await this.owned(id, vendorId, user, req);
     await this.inbox.setStatus(id, InquiryStatus.CLOSED);
     return { id, status: InquiryStatus.CLOSED };
@@ -100,7 +142,12 @@ export class VendorInboxController {
   @Post(':id/reopen')
   @HttpCode(200)
   @ApiOperation({ summary: 'Reopen a closed conversation' })
-  async reopen(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
+  async reopen(
+    @VendorId() vendorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ) {
     await this.owned(id, vendorId, user, req);
     await this.inbox.setStatus(id, InquiryStatus.OPEN);
     return { id, status: InquiryStatus.OPEN };
@@ -109,7 +156,9 @@ export class VendorInboxController {
   @VendorScoped({ access: 'approved' })
   @Post(':id/route')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Record (or undo) that the customer was handed over to the vendor’s own store' })
+  @ApiOperation({
+    summary: 'Record (or undo) that the customer was handed over to the vendor’s own store',
+  })
   async route(
     @VendorId() vendorId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -137,7 +186,15 @@ export class VendorInboxController {
   }
 
   private async owned(id: string, vendorId: string, user: AuthUser, req: Request) {
-    const row = await this.prisma.inquiryThread.findUnique({ where: { id }, select: { id: true, vendorId: true } });
-    return this.tenant.assertOwned(row, vendorId, { user, resourceType: 'InquiryThread', method: req.method, path: req.originalUrl });
+    const row = await this.prisma.inquiryThread.findUnique({
+      where: { id },
+      select: { id: true, vendorId: true },
+    });
+    return this.tenant.assertOwned(row, vendorId, {
+      user,
+      resourceType: 'InquiryThread',
+      method: req.method,
+      path: req.originalUrl,
+    });
   }
 }

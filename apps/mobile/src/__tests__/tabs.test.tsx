@@ -1,3 +1,4 @@
+jest.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));
 import { render } from '@testing-library/react-native';
 import DiscoverScreen from '../app/(tabs)/index';
 import RoomsScreen from '../app/(tabs)/rooms';

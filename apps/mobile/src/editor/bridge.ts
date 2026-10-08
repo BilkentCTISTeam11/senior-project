@@ -15,12 +15,11 @@ export type NavTarget =
 
 /**
  * Until an action is listed here the editor closes and a toast names the planned action.
- * Plans is enabled for placement-quota notices (M4-01).
+ * Plans handles placement-quota notices; messageVendor opens design inquiries.
  */
-export const BUILT_ACTIONS: ReadonlySet<PlannedAction> = new Set<PlannedAction>(['plans']);
+export const BUILT_ACTIONS: ReadonlySet<PlannedAction> = new Set<PlannedAction>(['plans', 'messageVendor']);
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/;
-const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 function queryParam(query: string, name: string): string | undefined {
   for (const pair of query.split('&')) {
@@ -54,9 +53,11 @@ export function mapWebPathToRoute(path: string, state?: unknown): NavTarget {
   }
   if (pathname === '/messages/new') {
     const design = queryParam(query, 'design');
-    if (design && ID.test(design)) {
+    if (isValidDesignId(design)) {
       return { kind: 'route', href: `/messages/new?design=${design}`, action: 'messageVendor', param: design };
     }
+    // Use a fixed invalid route to show the not-found state without forwarding untrusted input.
+    return { kind: 'route', href: '/messages/new?design=', action: 'messageVendor' };
   }
   // '/rooms' and everything else: back to My Rooms.
   return { kind: 'close' };

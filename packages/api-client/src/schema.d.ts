@@ -2339,6 +2339,11 @@ export interface components {
             mobileGlbUrl: string | null;
             version: number;
         };
+        AttachedDesignResponse: {
+            id: string;
+            name: string;
+            summary: components["schemas"]["DesignSnapshotResponse"] | null;
+        };
         BatchAssetResponse: {
             glbUrl: string | null;
             id: string;
@@ -2601,6 +2606,33 @@ export interface components {
             validation: components["schemas"]["ValidationResponse"];
             version: number;
         };
+        DesignSnapshotLineResponse: {
+            name?: string;
+            productId?: string;
+            unitPrice?: number;
+            variantName?: string | null;
+            vendorId?: string;
+        };
+        DesignSnapshotResponse: {
+            /** Format: date-time */
+            capturedAt?: string;
+            currency?: string;
+            designName?: string;
+            lines?: components["schemas"]["DesignSnapshotLineResponse"][];
+            /** @description Number of other vendors in the design; their identities and products are excluded. */
+            otherVendorCount?: number;
+            roomName?: string;
+            total?: number;
+            vendors?: components["schemas"]["DesignSnapshotVendorResponse"][];
+            version?: number;
+        };
+        DesignSnapshotVendorResponse: {
+            companyName?: string;
+            itemCount?: number;
+            subtotal?: number;
+            vendorId?: string;
+            vendorSlug?: string;
+        };
         EntitlementPlanResponse: {
             code: string;
             id: string;
@@ -2620,6 +2652,30 @@ export interface components {
             status: "ok";
             /** Format: date-time */
             time: string;
+        };
+        InquiryLastMessageResponse: {
+            body: string;
+            mine: boolean;
+            /** Format: date-time */
+            sentAt: string;
+        };
+        InquiryProductResponse: {
+            id: string;
+            name: string;
+            slug: string;
+            thumbnailUrl: string | null;
+        };
+        InquiryUnreadResponse: {
+            unread: number;
+        };
+        InquiryUserResponse: {
+            id: string;
+            name: string;
+        };
+        InquiryVendorResponse: {
+            companyName: string;
+            id: string;
+            slug: string;
         };
         InviteDto: {
             /** @example emre@magaza.com */
@@ -2670,6 +2726,18 @@ export interface components {
             id: string;
             slug: string;
             status: string;
+        };
+        MessageResponse: {
+            attachedDesign: components["schemas"]["AttachedDesignResponse"] | null;
+            body: string;
+            id: string;
+            mine: boolean;
+            /** Format: date-time */
+            readAt: string | null;
+            senderId: string;
+            senderName: string;
+            /** Format: date-time */
+            sentAt: string;
         };
         NoteDto: {
             /** @description Empty clears the note */
@@ -3071,6 +3139,25 @@ export interface components {
         SwitchVendorPlanDto: {
             /** @example vendor_pro_monthly */
             planCode: string;
+        };
+        ThreadDetailResponse: {
+            messages: components["schemas"]["MessageResponse"][];
+            thread: components["schemas"]["ThreadSummaryResponse"];
+        };
+        ThreadSummaryResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            designName: string | null;
+            id: string;
+            lastMessage: components["schemas"]["InquiryLastMessageResponse"] | null;
+            /** Format: date-time */
+            lastMessageAt: string;
+            product: components["schemas"]["InquiryProductResponse"] | null;
+            /** @enum {string} */
+            status: "OPEN" | "CLOSED";
+            unreadCount: number;
+            user: components["schemas"]["InquiryUserResponse"];
+            vendor: components["schemas"]["InquiryVendorResponse"];
         };
         TokenPairResponse: {
             accessToken: string;
@@ -4559,7 +4646,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ThreadSummaryResponse"][];
+                };
             };
         };
     };
@@ -4580,7 +4669,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ThreadDetailResponse"];
+                };
             };
         };
     };
@@ -4597,7 +4688,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["InquiryUnreadResponse"];
+                };
             };
         };
     };
@@ -4616,7 +4709,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ThreadDetailResponse"];
+                };
             };
         };
     };
@@ -4639,7 +4734,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
             };
         };
     };
@@ -5616,7 +5713,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ThreadSummaryResponse"][];
+                };
             };
         };
     };

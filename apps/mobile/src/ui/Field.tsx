@@ -17,6 +17,6 @@ export function Field({ label, hint, error, secureTextEntry, onFocus, onBlur, in
       <TextInput ref={inputRef} accessibilityLabel={label} secureTextEntry={secureTextEntry && !revealed} placeholderTextColor={colors.ink[300]} style={{ minHeight: 44, flex: 1, paddingHorizontal: spacing[4], color: colors.ink[950], fontSize: typography.sizes[15] }} onFocus={(event) => { setFocused(true); onFocus?.(event); }} onBlur={(event) => { setFocused(false); onBlur?.(event); }} {...(secureTextEntry ? { autoCapitalize: 'none' as const, autoCorrect: false, spellCheck: false } : {})} {...props} />
       {secureTextEntry && <IconButton accessibilityLabel={t(revealed ? 'mobile.hidePassword' : 'mobile.showPassword')} icon={revealed ? <EyeOff size={20} color={colors.ink[700]} /> : <Eye size={20} color={colors.ink[700]} />} onPress={() => setRevealed((value) => !value)} />}
     </View>
-    {!!(error || hint) && <Text style={{ color: error ? colors.danger : colors.ink[500], fontSize: typography.sizes[14] }}>{error || hint}</Text>}
+    {!!(error || hint) && <Text style={{ color: error ? colors.danger : colors.ink[700], fontSize: typography.sizes[14] }}>{error || hint}</Text>}
   </View>;
 }
