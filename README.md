@@ -74,7 +74,7 @@ Accounts after `pnpm seed`: admin `admin@keyif.local` / `admin12345`; vendors `<
 | `pnpm --filter @keyif/web test:e2e` | Playwright, phone + desktop: guest launch, registration, admin approval, discovery, vendor portal, rooms, editor (§10.1 flow), messaging |
 | `k6 run infra/k6/catalog-search.js` | NFR-PERF-01: 20 VUs, p95 < 1 s |
 
-CI runs the first two groups on every push (`.github/workflows/ci.yml`); `Deploy` builds images and updates the VPS on `v*` tags (`docs/ops/deploy.md`).
+CI (`.github/workflows/ci.yml`) runs the first two groups, the generated API client check and an iOS/Android/web bundle of the mobile app on every pull request and on every push to `main`; the browser suites, Maestro and the k6 test are run by hand; `Deploy` builds images and updates the VPS on `v*` tags (`docs/ops/deploy.md`).
 
 ## Conventions
 
