@@ -1,180 +1,219 @@
-# M7-01 — Room capture with RoomPlan: scan, review, save as a room
+# M7-01a — Room capture: API, on-device normalizer, review flow, 3D proxy boxes (no native module yet)
 
-Status: open
+Status: open (revised after an architecture review)
 
-Branch `feature/mobile-m7`. Read `docs/tasks/mobile/M7-00-plan.md` first. SRS: FR-CAP-01…07 (capture), FR-SUB-11 (plan
-gating), FR-ROOM-*, CON-07 (units/axes), CON-12 (no reconstructed mesh), NFR-MNT-02 (normalize on device),
-NFR-PRIV (consent). Background: `docs/ops/mac-ios.md` (capture notes), `docs/tasks/05-vertical-placement-and-roomplan.md`
-(schema limits: one flat floor, yaw-only rotation).
+Branch `feature/mobile-m7`. Part 1 of 2: **M7-01b** adds the Swift RoomPlan module and the device QA. Read
+`docs/tasks/mobile/M7-00-plan.md`. Everything in this task is testable without a LiDAR iPhone.
 
-## Goal
+SRS: FR-CAP-01…07, FR-SUB-11, FR-ROOM-*, CON-07, CON-12, NFR-MNT-02, privacy/consent.
 
-On a LiDAR iPhone (capability class A), a signed-in customer whose plan allows capture:
-1. scans a room with Apple RoomPlan;
-2. reviews the result (floor plan, openings, detected furniture, ceiling height, name);
-3. saves it as a room (`source: 'CAPTURE'`, `originClass: 'A'`);
-4. then continues exactly as after creating a room from a template (create a design and open the editor).
+## Decisions (product owner — do not change)
+1. Captured furniture is kept. It renders in the 3D editor as **semi-transparent grey proxy boxes**, so the collision
+   rule that already treats visible captured objects as obstacles is understandable.
+2. **Capture consent can be withdrawn** in the app settings now. The consent text version is not stored yet.
+3. On a class-A iPhone with a plan **without** capture, the "Scan your room" card is shown with "Available on
+   Premium" and opens the plans screen; it never starts a scan. Class B shows the existing depth note, class C (web)
+   nothing.
+4. Nothing of the scan leaves the phone except the normalized room geometry: no images, no point cloud, no mesh, no
+   USDZ.
 
-Nothing of the scan leaves the phone except the normalized `RoomDocument`: no images, no point cloud, no mesh.
+## Today (verified by review)
+- **Schema:** `packages/scene-schema` `RoomDocument`: one flat `floorPolygon`, `ceilingHeight` ≤ 10, `openings[]`,
+  `capturedObjects[]` (`category`, `width`/`depth`/`height`, `position` Vec3, `rotationY`, `visible`,
+  `userCorrected`), `raisedAreas`. The schema has no other upper bounds.
+- **Real limits:** `apps/api/src/rooms/dto/room.dto.ts`:
+  - polygon 3–40 vertices;
+  - openings ≤ 20;
+  - opening width and height 0.3–6 m, `sillHeight` 0–3;
+  - `ceilingHeight` 2–6.
 
-## Today (verified — read these first)
-
-- **Schema:** `packages/scene-schema/src/index.ts`:
-  - `RoomDocumentSchema`: `floorPolygon` ≥ 3 vertices, CCW from +Y, not closed;
-  - `ceilingHeight` ≤ 10;
-  - `openings[]`: `wallIndex`, `type`, `width`, `height`, `sillHeight`, `offset` along the wall from its start vertex,
-    `swing`;
-  - `capturedObjects[]`: `category`, `width`, `depth`, `height`, `position` Vec3, `rotationY`, `visible`,
-    `userCorrected`;
-  - `raisedAreas`.
-- **Opening types and swing:** check `OpeningTypeSchema` and `SwingDirectionSchema` in the same file. RoomPlan has
-  door, window and opening.
-- **API rooms:** `apps/api/src/rooms/rooms.controller.ts` / `rooms.service.ts`:
-  - `POST /rooms/rect`, `/rooms/polygon`, `/rooms/from-template`, all `@CustomerOnly()`;
-  - quota through the entitlements service (`room.create`);
-  - polygon validation (closed, not self-intersecting).
-  - Reuse the polygon validation and the quota path.
-- **Entitlements:** `apps/api/src/entitlements/entitlements.service.ts`: action `'capture'` throws
-  `FeatureNotInPlanException` when `captureEnabled` is false. Seed: `user_free` false, the premium plans true.
-- **Consent:** `apps/api/prisma/schema.prisma`: `ConsentType.CAPTURE`, `UserConsent` (`grantedAt`, `withdrawnAt`).
-  Nothing writes it yet.
+  `PATCH /rooms/:id` uses the same caps.
+- **Room creation:** `rooms.service.ts`:
+  - private `buildDocument()` runs `ensureCounterClockwise` + `validatePolygon` (`@keyif/scene-engine`) and
+    re-anchors the polygon at (0,0); errors `POLYGON_INVALID`, `OPENING_WALL`, `OPENING_TOO_WIDE`.
+  - private `create()` hard-codes `capturedObjects: []`, regenerates opening ids (they become `room_openings`
+    primary keys) and calls `prisma.room.create` outside a transaction.
+- **Winding:** "CCW" in this codebase means positive `signedArea` in (x, z) (`scene-engine/polygon.ts`, `wallsOf`:
+  interior to the left). Never derive the winding yourself; use `ensureCounterClockwise`, `validatePolygon` and
+  `wallsOf`.
+- **Opening offset:** measured along `wall.dir` from `wall.start` (`geometry.ts` ≈ 190, `FloorPlanSvg.tsx`).
+- **Object yaw:** `atan2(-m[8], m[0])` = `atan2(-col0.z, col0.x)`, matching `footprintCorners`.
+- **Entitlements:** action `'capture'` → `FeatureNotInPlanException` when `captureEnabled` is false (seed:
+  `user_free` false, premium true). Quota action `room.create`.
+- **Consent:** `ConsentType.CAPTURE` and `UserConsent` (`grantedAt`, `withdrawnAt`) exist. `/users/me` already
+  returns `consents[]` (type, grantedAt, withdrawnAt). Nothing writes CAPTURE yet.
 - **Mobile:**
-  - `modules/capabilities` (Swift `RoomCaptureSession.isSupported`, iOS 17 deployment target);
-  - `src/capabilities/index.ts` (`capabilityClass`);
-  - `src/app/rooms/new.tsx` (create-room choices; class-B depth note);
-  - `src/rooms/*`: `FloorPlanCanvas.tsx` to draw a polygon with openings, `rooms.api.ts`, `model.ts`, `placement.ts`;
-  - after a template room is created, the existing flow creates a design and opens `editor/[designId]`. Reuse it.
-  - Plans screen `src/app/plans.tsx`; `useMe()` exposes entitlements.
-- **Web:** no capture UI (web is class C). The web editor must render a captured room like any other room (captured
-  objects as proxy boxes, if the web editor already draws them; check, and report if it does not).
+  - `modules/capabilities` exposes `KeyifCapabilities.getCapabilityClass()`; JS `capabilityClass` in
+    `src/capabilities`;
+  - `src/app/rooms/new.tsx` holds the create choices;
+  - `src/rooms/FloorPlanCanvas.tsx` draws the polygon and openings, with no prop for objects;
+  - the "create design and open editor" step is `applyTemplate()` in `src/app/rooms/templates.tsx`; it keeps the
+    `?place=` param and sends `QUOTA_EXCEEDED` to `/plans?reason=quota`;
+  - customer routes live inside the customer `Stack.Protected` in `src/app/_layout.tsx` (M6-01).
+- **Web editor:** the 2D `apps/web/src/editor/FloorPlanView.tsx` draws visible captured footprints. The 3D
+  `editor/three/*` does not render them. `scene-engine/validation.ts` treats visible captured objects as collision
+  obstacles. The phone editor is this web editor in a WebView.
 
 ## What to build
 
-### Native module (iOS only) — `apps/mobile/modules/room-capture`
-1. **A new local Expo module** (`platforms: ["apple"]`; Android and web get a JS stub that reports "unsupported").
-   Present Apple's `RoomCaptureView` full-screen (UIKit view controller hosted by the module) with RoomPlan's own
-   coaching. Expose:
-   - `isSupported(): boolean`;
-   - `startCapture(): Promise<CaptureResult>`.
-     - It resolves when the user taps Done and RoomPlan finishes processing (`RoomBuilder` with
-       `beautifyObjects`).
-     - It rejects with `CANCELLED` if the user cancels, or with a typed error otherwise (`UNSUPPORTED`,
-       `CAMERA_DENIED`, `INTERRUPTED`, `PROCESSING_FAILED`).
-2. **`CaptureResult` is a raw, plain JSON** of the final `CapturedRoom`. Keep the Swift side thin; the geometry logic
-   lives in TypeScript so it can be unit-tested:
-   - `walls[]`, `doors[]`, `windows[]`, `openings[]`, `objects[]`: each with `transform` (16 numbers, column-major),
-     `dimensions` (x, y, z), `category` (objects), `isOpen` (doors, where available) and the parent identifier
-     (iOS 17+);
-   - `floors[]` with `polygonCorners` (iOS 17+) and transform, when present;
-   - `version`.
-   - No images, no mesh, no USDZ export.
-3. `Info.plist`: `NSCameraUsageDescription` (tr/en reason) through `app.config.ts`.
-4. A **new iPhone dev-client build** is needed (new native module). Do not run it on the physical phone yourself; the
-   orchestrator builds and installs it (see `docs/ops/mobile.md`). The simulator cannot run RoomPlan:
-   `isSupported()` is false there.
-
-### Normalization (TypeScript, on device) — `apps/mobile/src/capture/normalize.ts`
-5. `normalizeCapture(raw: CaptureResult): { room: RoomDocument; warnings: string[] }`:
-   - **Floor polygon:** from `floors[0].polygonCorners` when present, otherwise from the wall segments (wall
-     centre ± half width along its local x axis, joined into a loop). Project to XZ.
-     - Translate so the polygon's min corner is at (0,0).
-     - Rotate so the longest wall is axis-aligned.
-     - Make it CCW from +Y.
-     - Merge near-duplicate vertices (< 2 cm) and near-collinear ones (< 1°).
-   - If the result is not a simple polygon (self-intersecting, < 3 vertices), fail with a clear error the review
-     screen can show ("Scan did not produce a closed floor — try again"). Use the same validation the API uses.
-   - **`ceilingHeight`:** the median wall height, clamped to (2.0, 10].
-   - **Openings:** each door/window/opening mapped to the nearest wall by its parent id (iOS 17) or by distance:
-     - `offset` = distance from the wall start vertex to the opening's left edge along the wall;
-     - `width` / `height` from the dimensions; `sillHeight` = bottom edge above the floor (0 for doors);
-     - `type` from the RoomPlan kind;
-     - `swing: 'NONE'`, because RoomPlan does not give swing reliably.
-     - Clamp openings inside their wall; drop and warn on ones that do not fit.
-   - **`capturedObjects`:** category (RoomPlan category name, lower-case), width/depth/height from the dimensions,
-     position (box centre, y = bottom), `rotationY` from the transform's yaw. Apply the same translate/rotate as the
-     floor.
-   - **Output:** `schemaVersion` current, `source: 'CAPTURE'`, `originClass: 'A'`, `raisedAreas: []`. The result must
-     pass `RoomDocumentSchema.parse`.
-6. Jest with fixture JSON:
-   - a rectangular room with a door and two windows;
-   - an L-shaped room (iOS 17 floor polygon);
-   - a room without `floors` (wall-based fallback);
-   - a rotated room;
-   - furniture objects;
-   - an opening that does not fit its wall;
-   - a degenerate scan (error).
-
-   Also a property test that `RoomDocumentSchema.parse` accepts every normalized output.
-
-### API — `POST /rooms/capture`
-7. Body: `{ name, room: RoomDocument, consent: true }`, `@CustomerOnly()`.
-   - The service validates `RoomDocumentSchema`, `source === 'CAPTURE'` and `originClass === 'A'` (else 400),
-     runs the same polygon validation as `/rooms/polygon`, enforces the `capture` entitlement
-     (`FeatureNotInPlanException`, the existing error shape) and the `room.create` quota.
-   - Consent: if the user has no active `UserConsent` of type CAPTURE, `consent: true` is required (400
-     `CAPTURE_CONSENT_REQUIRED` otherwise) and a row is created. If one exists, `consent` may be omitted.
-   - Returns `RoomResponse` (same as the other create routes).
-   - Limits:
-     - payload size;
-     - polygon ≤ 64 vertices;
-     - openings ≤ 64;
-     - captured objects ≤ 200;
-     - every number finite;
-     - dimensions within the schema bounds.
-   - Also `GET /users/me/consents` (or include `captureConsent: boolean` in `/users/me`; pick the smaller change and
-     say which) so the app knows whether to ask.
-   - OpenAPI DTOs and regenerated `@keyif/api-client`.
-8. API e2e (isolated, `docs/ops/mobile.md`: DB `keyif_mobile_e2e`, Redis index 5, temporary worker; never
-   `keyif_mobile`):
-   - premium user creates a captured room (201, consent row written, `source` and `originClass` stored);
-   - free user → feature-not-in-plan;
-   - missing consent → `CAPTURE_CONSENT_REQUIRED`;
+### API
+1. **`POST /rooms/capture`** (`@CustomerOnly()`).
+   - **Body DTO** (no client ids):
+     - `name`;
+     - `ceilingHeight` (2–6);
+     - `floorPolygon` (3–40 Vec2);
+     - `openings: OpeningInputDto[]` (≤ 20, the existing DTO);
+     - `capturedObjects: CapturedObjectInputDto[]` (≤ 150; `category` ≤ 40 chars; width/depth/height 0.05–10;
+       position finite; `rotationY` finite; `visible`);
+     - `consent?: boolean`.
+   - The server sets `source: 'CAPTURE'` and `originClass: 'A'`, and generates every id (openings and captured
+     objects).
+   - **Check order:**
+     1. customer guard;
+     2. DTO validation;
+     3. `capture` entitlement (403 feature not in plan);
+     4. consent requirement: 400 `CAPTURE_CONSENT_REQUIRED` when there is no active CAPTURE consent and
+        `consent !== true`;
+     5. `room.create` quota (existing error);
+     6. geometry (`buildDocument`, existing 400 codes).
+   - Write the consent row (if new) and the room in **one `$transaction`**: extend the private `create()` with a `tx`
+     parameter and a `capturedObjects` argument; the other routes keep passing `[]`.
+   - Express's default 100 kB JSON limit stays (a normalized room is far below it).
+   - Returns `RoomResponse`. Add OpenAPI DTOs and regenerate `@keyif/api-client`.
+2. **Withdraw capture consent:** `POST /users/me/consents/capture/withdraw` (or `DELETE /users/me/consents/CAPTURE`;
+   pick one, keep it small).
+   - It sets `withdrawnAt` on the active row and is idempotent (204).
+   - The next capture asks again. Existing rooms stay.
+3. **API e2e** (isolated way only: `docs/ops/mobile.md`, DB `keyif_mobile_e2e`, Redis index 5, temporary worker):
+   - premium user: 201, consent row written, `source` / `originClass` stored, captured objects stored with server
+     ids;
+   - free user → feature not in plan;
+   - no consent → `CAPTURE_CONSENT_REQUIRED`;
    - second capture without `consent` → 201;
-   - invalid polygon / wrong source / too many objects → 400;
+   - withdraw, then capture without consent → `CAPTURE_CONSENT_REQUIRED`;
+   - invalid polygon / opening on no wall / limits exceeded → 400 with the existing codes;
    - quota exceeded → the existing quota error;
-   - vendor/admin → 403 (customer only).
+   - vendor or admin → 403;
+   - consent and room are atomic: a geometry failure writes no consent row.
 
-### Mobile flow
-9. **Entry:** in `rooms/new.tsx` a "Scan your room" card **only** when `capabilityClass === 'A'`
-   (FR-CAP-02: never show a control that cannot work).
-   - If the plan has no capture: the card shows "Available on Premium" and opens the plans screen.
-   - Class B keeps the existing depth note; class C (web) shows nothing.
-10. **Consent:** the first time, a short screen explains what is processed and what leaves the phone (only the floor
-    plan, openings and furniture boxes; no photos or 3D scan). Accept → continue; the API records the consent with
-    the save.
-11. **Scan:** `startCapture()`. Cancel goes back. Errors show a friendly message with retry; camera denied explains
-    how to enable it in Settings.
-12. **Review screen** (`rooms/capture-review`):
-    - `FloorPlanCanvas` with the polygon, openings and object boxes;
-    - wall count, opening count, detected furniture list (toggle `visible` per object, sets `userCorrected` when
-      changed);
-    - editable ceiling height (2.0–5.0 m stepper) and room name (default "Scanned room" + date);
-    - show the normalization warnings.
-    - "Save" → `POST /rooms/capture` → the existing "create design and open editor" step.
-    - "Scan again" discards.
-    - The review screen must not lose the scan on app backgrounding: keep it in memory for the session; no disk
-      persistence.
-13. i18n tr/en; accessibility (labels; the native capture view is Apple's); the 1.6× font cap.
+### Shared normalizer — `apps/mobile/src/capture/`
+4. **Types:** `CaptureResult`, the raw contract M7-01b's Swift module will return.
+   - `version`;
+   - `walls[]`, `doors[]`, `windows[]`, `openings[]`, `objects[]`, each with:
+     - `identifier`, `parentIdentifier?`;
+     - `transform`: 16 numbers, column-major (columns 0–2 axes, column 3 translation);
+     - `dimensions` (x, y, z);
+     - `category` for objects, `isOpen?` for doors;
+   - `floors[]` with `transform` and `polygonCorners` (local plane coordinates, Vec3).
+5. **`normalizeCapture(raw): { input: CaptureRoomInput; warnings: string[] }`.** `CaptureRoomInput` is the
+   `POST /rooms/capture` body minus `name` and `consent`. Steps:
+   1. **Floor:**
+      - take `floors[0]`;
+      - if `floors` is empty, fail ("The scan did not produce a floor. Try again.");
+      - if there is more than one, take the largest and warn;
+      - world corners = T·[c, 1]; check the transformed y values agree within 2 cm (warn otherwise);
+      - `floorY` = their mean; project to XZ.
+   2. **One rigid 2D transform for all points:** rotate so the longest edge is axis-aligned, then translate so the
+      minimum corner is (0,0). Never mirror. Add the same rotation to every object's `rotationY`.
+   3. **Simplify:**
+      - merge vertices closer than 2 cm and near-collinear runs (< 1°); curved walls become their chord vertices;
+      - then `ensureCounterClockwise` and `validatePolygon` from `@keyif/scene-engine`;
+      - more than 40 vertices after simplification → fail ("Room too complex; scan one room at a time").
+   4. **`ceilingHeight`:** the median wall height, clamped to [2.0, 6.0]. One shared constant with the DTO and the
+      review stepper.
+   5. **Openings** (doors, windows, openings), after the transform:
+      - assign each to the polygon edge (`wallsOf`) nearest to its centre **and** parallel to it (≤ 10°), with
+        `parentIdentifier` only as a tie-breaker;
+      - `offset = dot(centre − edge.start, edge.dir) − width / 2`;
+      - `sillHeight = centreY − height / 2 − floorY` (0 for doors);
+      - `swing: 'NONE'`;
+      - clamp into the wall; drop and warn on ones outside 0.3–6 m or that do not fit; keep at most 20 (the largest),
+        warn on drops.
+   6. **Objects:**
+      - `category`: lower-case RoomPlan category;
+      - width/depth/height from `dimensions` (x, z, y);
+      - position: the transformed centre with `y = centreY − height/2 − floorY`;
+      - `rotationY = atan2(-col0.z, col0.x)` + the alignment rotation;
+      - `visible: true`, `userCorrected: false`;
+      - at most 150.
+   7. The result must pass the API DTO bounds and, once wrapped by the server, `RoomDocumentSchema`.
+6. **jest with hand-made fixtures:**
+   - a rectangle with a door and two windows;
+   - an L shape;
+   - a rotated room;
+   - a room whose raw polygon has the opposite winding (openings must stay on the right walls);
+   - an object parallel to a wall stays parallel after alignment;
+   - floor at y = −1.3 (sill and object heights relative to it);
+   - an opening that does not fit;
+   - `floors` empty → error;
+   - two floors → the largest, plus a warning;
+   - more than 40 vertices → error;
+   - a seeded random generator for a "normalized output always validates" test (do not add fast-check).
+
+   M7-01b adds golden tests from real scans.
+
+### Mobile flow (works with a fixture until M7-01b)
+7. **Entry** (`rooms/new.tsx`): a "Scan your room" card when `capabilityClass === 'A'`.
+   - With capture in the plan (`useMe().entitlements.captureEnabled`, or the field the API returns; check), it starts
+     the flow.
+   - Without capture, it shows "Available on Premium" and opens `/plans?reason=capture`.
+8. **Consent screen**, shown the first time and after a withdrawal: what is processed and what leaves the phone.
+   - Accepting sets `consent: true` for the save.
+   - Compute the state from `useMe().consents`; invalidate `['me']` after a save.
+9. **Capture step:**
+   - `src/capture/capture.ts` exposes `startCapture(): Promise<CaptureResult>`. M7-01b fills in the native call;
+     until then it rejects with `UNSUPPORTED` on every platform.
+   - In `__DEV__` only, a "Use sample scan" action on the consent screen loads a fixture, so the review screen can be
+     exercised on the simulator and on web e2e.
+   - Keep the scan in a module-level store, not in route params. It is lost when the app restarts; no disk
+     persistence.
+10. **Review screen** (`rooms/capture-review`, inside the customer `Stack.Protected`):
+    - `FloorPlanCanvas` gets an optional `objects` prop and draws footprints;
+    - wall, opening and object counts;
+    - a furniture list with a visibility toggle per object (sets `userCorrected`);
+    - a ceiling stepper [2.0, 6.0];
+    - a name field (default "Scanned room" + date);
+    - the warnings.
+    - **Save:**
+      - `POST /rooms/capture`, then keep the returned `roomId`;
+      - then the same design creation and editor navigation as `applyTemplate()`, carrying `?place=`;
+      - if the design step fails (design quota), go to plans **without** posting the room again;
+      - `FEATURE_NOT_IN_PLAN` → `/plans?reason=capture`, without losing the scan.
+    - **Scan again:** discard the scan and restart.
+11. **Settings:** under privacy, "Room scan consent", shown when it is active, with a "Withdraw" action
+    (confirmation → API → invalidate `['me']`).
+12. i18n tr/en; accessibility; 1.6× font cap.
+
+### Web editor (small, isolated; announce in the PR)
+13. A new `apps/web/src/editor/three/CapturedObjectsMesh.tsx` draws each **visible** captured object as a
+    semi-transparent grey box (position, size, `rotationY`; bottom at `position.y`), non-interactive.
+    - Mount it in the viewport next to the room shell. Nothing else in the editor changes.
+    - Add a render test if the editor has a pattern for it; otherwise a test of the geometry helper.
 
 ## Tests
-- jest: normalizer (above); entry visibility by class and plan; consent gating; review edits (visibility, ceiling,
-  name); API error mapping (`CAPTURE_CONSENT_REQUIRED`, feature-not-in-plan, quota).
 - API e2e as above.
-- Mobile web e2e: the scan card is absent on web (class C) and `rooms/capture-review` is not reachable without a scan.
-- No Maestro for the native view (the simulator cannot run RoomPlan). Add a jest-level test of the module stub on
-  Android/web.
+- **jest:**
+  - the normalizer (above);
+  - entry visibility by class and plan;
+  - consent gating and withdrawal;
+  - review edits;
+  - the save flow, including the design-quota and feature-not-in-plan paths;
+  - the `UNSUPPORTED` stub.
+- **Mobile web e2e:**
+  - the scan card is absent on web;
+  - in dev mode on web (if web e2e runs with `__DEV__`; otherwise jest only), the review route with the sample scan
+    saves with a premium test user and opens the editor, and the editor shows the proxy boxes (one assertion on the
+    canvas or the store);
+  - settings withdraw.
+- Web unit test for the proxy mesh helper.
 
 ## Out of scope
-- Multi-room scans (`CapturedStructure` with several rooms): take the room the user scanned last, warn if more.
-- Sloped or stepped floors, wall textures, the 3D mesh and USDZ export.
-- AR (M7-02), object capture (M7-03).
-- Any change to the web editor beyond reporting whether captured objects render.
+The Swift module and device QA (M7-01b), multi-room structures, sloped floors, AR, object capture.
 
 ## Verify
-- API: lint/typecheck, **isolated** e2e (whole suite), `api-client check`.
-- Mobile: eslint / typecheck / jest / full `test:e2e:web`, `expo export --platform ios|android|web`,
-  `expo prebuild --platform ios --no-install` (or the equivalent) to show the module links. Do not build or install
-  on physical devices.
+- **API:** lint/typecheck, the **isolated** e2e (whole suite), `api-client check`.
+- **Mobile:** eslint / typecheck / jest / full `test:e2e:web` / `expo export --platform ios|android|web`.
+- **Web:** unit tests and typecheck for the touched files.
 
-Do not restart servers in `keyif:servers`. Do not commit. Report files, test output, the exact `CaptureResult` shape
-and what to check by hand on the iPhone 17 Pro.
+Do not restart servers in `keyif:servers`. Do not commit. Report files, test output and the final `CaptureResult`
+type.
