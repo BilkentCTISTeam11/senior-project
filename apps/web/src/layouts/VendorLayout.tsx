@@ -1,3 +1,4 @@
+import { isEmbedded } from '../embed/host';
 import { LogOut } from 'lucide-react';
 import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -63,6 +64,7 @@ function BottomNav({ items }: { items: PortalNavItem[] }) {
  * bottom menu bar, and the account-status gate (V02). Children read the account through useVendorAccess().
  */
 export function VendorLayout() {
+  const embedded = isEmbedded();
   const { t } = useTranslation();
   const principal = usePrincipal();
   const me = useMe();
@@ -75,7 +77,7 @@ export function VendorLayout() {
 
   return (
     <div className="flex min-h-full flex-col bg-ink-50">
-      <header className="sticky top-0 z-20 border-b border-ink-200 bg-white">
+      {!embedded && <header className="sticky top-0 z-20 border-b border-ink-200 bg-white">
         <div className="mx-auto flex min-h-[72px] w-full max-w-[1920px] items-center gap-4 px-4 py-3 md:px-8">
           <NavLink to="/vendor" className="text-2xl font-bold tracking-tight text-ink-900">
             {t('app.name').toLowerCase()}
@@ -105,9 +107,9 @@ export function VendorLayout() {
             </button>
           </div>
         </div>
-      </header>
+      </header>}
 
-      <main className="mx-auto w-full max-w-[1920px] flex-1 px-4 pb-32 pt-6 md:px-16">
+      <main className={`mx-auto w-full max-w-[1920px] flex-1 px-4 pt-6 md:px-16 ${embedded ? 'pb-6' : 'pb-32'}`}>
         {vendor.isPending ? (
           <p className="text-ink-500" role="status">
             {t('common.loading')}
@@ -138,7 +140,7 @@ export function VendorLayout() {
         )}
       </main>
 
-      <BottomNav items={sections} />
+      {!embedded && <BottomNav items={sections} />}
     </div>
   );
 }

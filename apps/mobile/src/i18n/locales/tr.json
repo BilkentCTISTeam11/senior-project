@@ -1,4 +1,14 @@
 {
+  "roleShell": {
+    "goToOverview": "Genel bakışa git",
+    "overview": "Genel bakış",
+    "inbox": "Gelen kutusu",
+    "more": "Diğer",
+    "adminPlaceholder": "Yönetici araçları yakında uygulamada",
+    "vendorWeb": "Tam satıcı panelini web’de aç",
+    "adminWeb": "Tam yönetici panelini web’de aç",
+    "accountSuspended": "Hesabınız askıya alındı. Destek ile iletişime geçin."
+  },
   "placement": {
     "choose": "{{name}} için bir oda seç",
     "product": "bu ürün",
@@ -88,6 +98,7 @@
       "body": "Oda oluşturup kaydetmek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
     "messages": {
+      "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
       "title": "Mesajlar için hesap gerekiyor",
       "body": "Satıcılara mesaj göndermek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
     },
@@ -113,7 +124,11 @@
   "profile": {
     "account": "Hesap",
     "signOutError": "Çıkış sırasında bir sorun oluştu. Bu uygulamada çıkış yaptın.",
-    "roles": { "END_USER": "Müşteri", "VENDOR_USER": "Satıcı", "ADMIN": "Yönetici" },
+    "roles": {
+      "END_USER": "Müşteri",
+      "VENDOR_USER": "Satıcı",
+      "ADMIN": "Yönetici"
+    },
     "myContent": "İçeriğim",
     "vendorSection": "Satıcı — yalnızca satıcı hesaplarında görünür",
     "support": "Destek",
@@ -427,6 +442,7 @@
     }
   },
   "messages": {
+    "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
     "justNow": "Az önce",
     "minutesAgo_one": "{{count}} dakika önce",
     "minutesAgo_other": "{{count}} dakika önce",
@@ -495,7 +511,6 @@
     "hideProducts": "Ürünleri gizle",
     "removeDesign": "{{name}} ekini kaldır",
     "removeAttachment": "Eki kaldır",
-    "vendorWaiting": "Satıcı hesabınız onaylandığında gelen kutunuz açılır",
     "designSubject": "Tasarım: {{name}}",
     "sendingVendor": "{{name}} satıcısına gönderiliyor…",
     "vendorItems_one": "{{count}} ürün",
@@ -510,13 +525,16 @@
     "selectVendorHint": "Mesaj göndermek için en az bir satıcı seçin.",
     "attachBusyHint": "Tasarım eklemek için geçerli mesajın gönderilmesini bekleyin.",
     "readReceipt": "Okundu",
-    "vendorWaitingTitle": "Satıcı gelen kutunuz henüz açık değil",
     "attachShort": "Ekle",
     "snapshotHeading": "Tasarım · {{name}}",
     "snapshotVersionShort": "v{{version}}",
     "snapshotTotal_one": "{{total}} · {{count}} ürün",
     "snapshotTotal_other": "{{total}} · {{count}} ürün",
-    "sentToVendor": "{{name}} satıcısına gönderildi"
+    "sentToVendor": "{{name}} satıcısına gönderildi",
+    "permanentFailure": "Bu mesaj reddedildi ve yeniden gönderilemez.",
+    "failureRestricted": "Bu konuşma artık mesaj kabul etmiyor.",
+    "discard": "Sil",
+    "retryAvailable": "Mesaj gönderilmedi. Şimdi tekrar deneyebilirsiniz."
   },
   "forgot": {
     "title": "Şifreni mi unuttun",
@@ -562,7 +580,7 @@
     "required": "Bu alan zorunlu.",
     "consentRequired": "Gizlilik bildirimini kabul etmelisin.",
     "checkFields": "Alanları, vergi numarasını ve şifreyi kontrol et.",
-    "vendorSubmittedBody": "Başvurunu aldık. İncelemenin sonucunu e-posta ile bildireceğiz. Bu sırada ürünleri keşfedebilirsin.",
+    "vendorSubmittedBody": "Başvurunu aldık. İncelemenin sonucunu e-posta ile bildireceğiz. Başvurunun durumunu Genel bakış ekranından takip edebilirsin.",
     "browseProducts": "Ürünleri keşfet",
     "backToSignIn": "Girişe dön",
     "resetInBrowser": "Sıfırlama bağlantısı tarayıcıda açılır. Yeni şifreni orada belirleyip uygulamaya dönerek giriş yap.",
@@ -573,7 +591,12 @@
     "verificationThrottled": "Çok fazla doğrulama e-postası istendi. Tekrar denemeden önce bir dakika bekle.",
     "vendorSection": "Satıcı",
     "vendorStatus": "Satıcı başvurusu: {{status}}",
-    "vendorStatuses": { "PENDING": "beklemede", "APPROVED": "onaylandı", "REJECTED": "reddedildi" },
+    "vendorStatuses": {
+      "PENDING": "beklemede",
+      "APPROVED": "onaylandı",
+      "REJECTED": "reddedildi",
+      "SUSPENDED": "askıya alındı"
+    },
     "accountInfo": "Hesap bilgileri",
     "emailReadOnly": "E-posta adresini buradan değiştiremezsin.",
     "saved": "Hesap güncellendi.",
@@ -702,5 +725,151 @@
     "mode": "3D",
     "open": "3D görüntüle",
     "frameTitle": "3D ürün önizlemesi"
+  },
+  "panel": {
+    "webTools": "Web araçları",
+    "openFull": "Tam web panelini aç",
+    "vendorTitle": "Satıcı paneli",
+    "adminTitle": "Yönetici paneli",
+    "loadError": "Panel yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "invalidPath": "Bu panel yoluna izin verilmiyor.",
+    "tools": {
+      "products": "Ürünler",
+      "newProduct": "Yeni ürün",
+      "csvImport": "CSV içe aktarma",
+      "campaigns": "Kampanyalar",
+      "store": "Mağaza profili",
+      "locations": "Mağaza konumları",
+      "team": "Ekip ve ayarlar",
+      "settings": "Ayarlar",
+      "support3d": "3B destek",
+      "reviewAnalytics": "Değerlendirme analizi",
+      "analytics": "Analizler",
+      "performance": "Performans",
+      "appeal": "İtiraz",
+      "plan": "Plan ve kota",
+      "modelReview": "3B model inceleme",
+      "placement": "Çapalar ve sabit öğeler",
+      "proxyMeshes": "Vekil modeller",
+      "categories": "Kategoriler",
+      "showcase": "Ana sayfa vitrini",
+      "adminTeam": "Yönetici ekibi ve roller",
+      "policies": "Politikalar",
+      "plans": "Planlar ve limitler",
+      "costs": "Maliyetler",
+      "auditLog": "İşlem kaydı"
+    }
+  },
+  "vendorOverview": {
+    "refreshError": "Yenilenemedi — tekrar dene",
+    "planNames": {
+      "vendor_free": "Satıcı Başlangıç",
+      "vendor_pro_monthly": "Satıcı Pro (Aylık)",
+      "vendor_pro_annual": "Satıcı Pro (Yıllık)"
+    },
+    "banner": {
+      "APPROVED": "Hesabınız onaylandı — ürünlerinizi yayınlayabilirsiniz.",
+      "PENDING": "Başvurunuz inceleniyor — hesabınız onaylandıktan sonra ürün ekleyebilirsiniz.",
+      "REJECTED": "Başvurunuz reddedildi — portal salt okunur.",
+      "SUSPENDED": "Hesabınız askıya alındı — ilanlar gizlendi, portal salt okunur.",
+      "appeal": "İtirazı incele"
+    },
+    "home": {
+      "subtitle": "Satıcı paneli",
+      "activeListings": "Aktif ilanlar",
+      "newInquiries": "Yeni talepler",
+      "plan": "Plan",
+      "noLocations": "Henüz mağaza konumu eklenmemiş.",
+      "locationActive": "Haritada aktif",
+      "locationMissing": "Konum eksik"
+    },
+    "nextSteps": {
+      "title": "Sonraki adımlar",
+      "PENDING": "Bilgilerinizi kontrol edin, eksik belgeleri destek ekibine iletin ve karar durumunu bu ekrandan takip edin.",
+      "REJECTED": "Karar gerekçesini inceleyin, bilgilerinizi düzeltin ve destek ekibiyle iletişime geçin.",
+      "SUSPENDED": "Karar gerekçesini inceleyin ve yeniden değerlendirme için destek ekibiyle iletişime geçin.",
+      "APPROVED": "",
+      "checkProfile": "Profili kontrol et",
+      "getSupport": "Destek al"
+    },
+    "documents": "Belgeler",
+    "reason": "Karar gerekçesi",
+    "decidedAt": "Karar tarihi"
+  },
+  "vendorMessaging": {
+    "unavailable": "Bu mağaza şu anda mesaj kabul etmiyor",
+    "readOnly": "Hesabınız salt okunur; konuşmaları okuyabilirsiniz ancak yanıt veremezsiniz"
+  },
+  "vendorInbox": {
+    "subtitle": "Müşteri sorularını ürün bağlamıyla birlikte yanıtlayın.",
+    "search": "Konuşma, müşteri veya ürün ara",
+    "filter": {
+      "all": "Tümü",
+      "unread": "Okunmamış",
+      "awaiting": "Yanıt bekleyen",
+      "closed": "Kapalı",
+      "routed": "Mağazaya yönlendirildi",
+      "priority": "Öncelikli (24 sa+)"
+    },
+    "readAll": "Tümünü okundu yap",
+    "newCount": "{{count}} yeni",
+    "new": "Yeni",
+    "priority": "Öncelikli",
+    "waiting": "Yanıt bekliyor",
+    "noMatch": "Bu filtreyle eşleşen konuşma yok.",
+    "designRequest": "Tasarım eki #{{number}}",
+    "designSubject": "“{{name}}” tasarımı",
+    "storeSubject": "Mağaza sorusu",
+    "close": "Kapat",
+    "reopen": "Yeniden aç",
+    "closedNote": "Bu konuşma kapalı; yanıt yazmak için yeniden açın.",
+    "composer": "Yanıtınızı yazın…",
+    "openDetail": "#{{number}} ayrıntılarını aç",
+    "quick": {
+      "label": "Hazır yanıtlar",
+      "stock": "Stok bilgisi",
+      "stockText": "Merhaba, stok durumunu kontrol edip size kısa süre içinde net bilgi vereceğim.",
+      "design": "Tasarımı inceleme",
+      "designText": "Merhaba, paylaştığınız tasarımı inceledim; ürünlerin ölçü ve yerleşim uyumu için size dönüş yapacağım.",
+      "returns": "İade süreci",
+      "returnsText": "Merhaba, iade ve değişim koşulları için mağazamızla iletişime geçebilirsiniz; size yardımcı olacağız."
+    },
+    "context": "Konuşma bilgileri",
+    "loadMore": "Daha fazla göster ({{shown}} / {{total}})",
+    "empty": "Henüz soru gelmedi.",
+    "refine": "Eski konuşmaları görmek için aramanızı daraltın",
+    "readAllConfirm": "Tüm konuşmalar okundu olarak işaretlensin mi?",
+    "actions": "Konuşma işlemleri",
+    "routed": "Mağazama yönlendirildi",
+    "routeHelp": "Müşteri mağazanızı ziyaret etmeye yönlendirildiğinde bu talebi işaretleyin.",
+    "editNote": "Özel notu düzenle",
+    "note": "Özel not",
+    "noNote": "Özel not yok",
+    "saveNote": "Notu kaydet",
+    "actionError": "Değişiklik kaydedilemedi. Lütfen tekrar deneyin.",
+    "design": "Tasarım",
+    "unknownStock": "Stok bilinmiyor",
+    "stock": "Stok: {{count}}",
+    "unknownLead": "Teslim süresi bilinmiyor",
+    "lead": "Teslim süresi: {{count}} gün",
+    "available": "Mevcut",
+    "unavailable": "Mevcut değil",
+    "designSummary": "{{count}} ürün · {{total}}",
+    "source": {
+      "DESIGN": "Tasarım",
+      "PRODUCT": "Ürün",
+      "STORE": "Mağaza"
+    },
+    "status": {
+      "OPEN": "Açık",
+      "CLOSED": "Kapalı"
+    },
+    "badge": {
+      "CLOSED": "Kapalı",
+      "ROUTED": "Yönlendirildi",
+      "NEW": "Yeni",
+      "AWAITING": "Yanıt bekliyor",
+      "ANSWERED": "Yanıtlandı"
+    }
   }
 }

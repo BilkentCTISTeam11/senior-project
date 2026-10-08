@@ -1,0 +1,60 @@
+# Optional M6-02 smoke. Seeded approved vendor; Metro and web/API stay running.
+appId: com.keyif.app
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn: "Enter URL manually"
+      - tapOn: "http://"
+      - inputText: "http://localhost:8081"
+      - tapOn: "Connect"
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - tapOn: "Close"
+- openLink: "keyif://auth/login"
+- repeat:
+    while:
+      visible: "Open|Aç"
+    commands:
+      - tapOn: "Open|Aç"
+- extendedWaitUntil:
+    visible:
+      id: "login-email"
+    timeout: 60000
+- tapOn:
+    id: "login-email"
+- inputText: "mera-form@vendor.keyif.local"
+- tapOn:
+    id: "login-password"
+- inputText: "vendor12345"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Not Now|Şimdi Değil|Overview|Genel bakış"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Not Now|Şimdi Değil"
+    commands:
+      - tapOn: "Not Now|Şimdi Değil"
+- extendedWaitUntil:
+    visible: "Web tools|Web araçları"
+    timeout: 20000
+- tapOn: "Products|Ürünler"
+- extendedWaitUntil:
+    visible: ".*İnce Ahşap Sandalye.*"
+    timeout: 30000
+- takeScreenshot: vendor-products-panel
+- tapOn: "Back|Geri"
+- extendedWaitUntil:
+    visible: "Web tools|Web araçları"
+    timeout: 15000

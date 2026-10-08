@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { createCustomer } from './customer';
 
 test('product gallery, vendor location, map and guest heart', async ({ page }) => {
   await page.goto('http://localhost:8081');
@@ -22,14 +23,15 @@ test('product gallery, vendor location, map and guest heart', async ({ page }) =
   await expect(page.getByTestId('map-location-card')).toContainText('Bornova Atölye');
 });
 
-test('signed-in favorite appears in Favorites and can be removed', async ({ page }) => {
+test('signed-in favorite appears in Favorites and can be removed', async ({ page, request }) => {
+  const customer = await createCustomer(request);
   await page.goto('http://localhost:8081');
   await page.getByRole('tab', { name: /Profile/ }).click();
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByTestId('login-email').fill('admin@keyif.local');
-  await page.getByTestId('login-password').fill('admin12345');
+  await page.getByTestId('login-email').fill(customer.email);
+  await page.getByTestId('login-password').fill(customer.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText('Platform Admin').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText(customer.name).filter({ visible: true })).toBeVisible();
   const idsLoaded = page.waitForResponse((response) => response.url().endsWith('/api/v1/favorites/ids') && response.status() === 200);
   await page.goto('http://localhost:8081/product/ince-ahsap-sandalye');
   await idsLoaded;
@@ -41,7 +43,7 @@ test('signed-in favorite appears in Favorites and can be removed', async ({ page
   await heart.click();
   await expect(heart).toHaveAttribute('aria-label', 'Remove from favorites');
   await page.goto('http://localhost:8081/favorites');
-  await expect(page.getByTestId('product-card-ince-ahsap-sandalye')).toBeVisible();
-  await page.getByTestId('favorite-ince-ahsap-sandalye').click();
-  await expect(page.getByTestId('product-card-ince-ahsap-sandalye')).toHaveCount(0);
+  await expect(page.getByTestId('favorites-list').getByTestId('product-card-ince-ahsap-sandalye')).toBeVisible();
+  await page.getByTestId('favorites-list').getByTestId('favorite-ince-ahsap-sandalye').click();
+  await expect(page.getByTestId('favorites-list').getByTestId('product-card-ince-ahsap-sandalye')).toHaveCount(0);
 });

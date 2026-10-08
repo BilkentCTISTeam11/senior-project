@@ -15,6 +15,17 @@ vi.hoisted(() => {
   process.env.RATE_LIMIT_ENABLED = 'false';
 });
 
+function expectVendorOverviewOnly(body: Record<string, unknown>) {
+  expect(Object.keys(body).sort()).toEqual(['id', 'companyName', 'slug', 'status', 'decisionReason', 'decidedAt', 'memberRole', 'locations', '_count', 'entitlements'].sort());
+  for (const key of ['taxId', 'decidedById', 'reviewChecklist', 'documentsRequestNote', 'planId', 'averageRating']) expect(body).not.toHaveProperty(key);
+  const entitlements = body.entitlements as { plan: Record<string, unknown> };
+  expect(Object.keys(entitlements.plan).sort()).toEqual(['code', 'name']);
+  for (const location of body.locations as Record<string, unknown>[]) {
+    expect(Object.keys(location).sort()).toEqual(['id', 'name', 'address', 'city', 'district', 'latitude'].sort());
+    expect(location).not.toHaveProperty('longitude');
+  }
+}
+
 /**
  * Vendor portal access model (V01/V02/V19): the account status and the membership role are read
  * live on every request, PENDING applicants may prepare drafts, REJECTED/SUSPENDED accounts are
@@ -87,6 +98,8 @@ describe('vendor account status and membership role', () => {
   it('registration makes the applicant the OWNER and exposes it on vendor/me', async () => {
     const v = await newVendor();
     const me = await t.http().get('/api/v1/vendor/me').set(bearer(v.token)).expect(200);
+    expect(me.body).toEqual({ id: expect.any(String), companyName: expect.any(String), slug: expect.any(String), status: 'PENDING', decisionReason: null, decidedAt: null, memberRole: 'OWNER', locations: [{ id: expect.any(String), name: 'Merkez', address: 'Moda Cad. 1', city: 'İstanbul', district: 'Kadıköy', latitude: 40.98 }], _count: { products: 0, inquiries: 0 }, entitlements: { plan: { name: expect.any(String), code: expect.any(String) }, activeListings: { used: 0, limit: expect.any(Number) } } });
+    expectVendorOverviewOnly(me.body);
     expect(me.body.status).toBe('PENDING');
     expect(me.body.memberRole).toBe('OWNER');
     const members = await t.prisma.vendorMember.findMany({ where: { vendorId: v.id } });
@@ -167,6 +180,10 @@ describe('vendor account status and membership role', () => {
       .set(bearer(admin))
       .send({ reason: 'Politika' })
       .expect(201);
+    const suspended = await t.http().get('/api/v1/vendor/me').set(bearer(token)).expect(200);
+    expectVendorOverviewOnly(suspended.body);
+    expect(suspended.body).toMatchObject({ status: 'SUSPENDED', decisionReason: 'Politika' });
+    expect(suspended.body.decidedAt).toBe(new Date(suspended.body.decidedAt).toISOString());
     await t.http().get('/api/v1/vendor/products').set(bearer(token)).expect(200);
     await t.http().post('/api/v1/vendor/products').set(bearer(token)).send(product()).expect(403);
     await t.http().get('/api/v1/vendor/inquiries').set(bearer(token)).expect(200);
@@ -197,6 +214,7 @@ describe('vendor account status and membership role', () => {
     const me = await t.http().get('/api/v1/vendor/me').set(bearer(memberToken)).expect(200);
     expect(me.body.id).toBe(owner.id);
     expect(me.body.memberRole).toBe('MEMBER');
+    expectVendorOverviewOnly(me.body);
     await t
       .http()
       .post('/api/v1/vendor/products')
@@ -265,14 +283,14 @@ describe('vendor account status and membership role', () => {
       .set(bearer(admin))
       .send({ reason: 'Politika' })
       .expect(201);
-    // Only APPROVED vendors see their inbox: a suspended vendor's threads are hidden, so replies and reads are refused.
+    // Suspension preserves reads but stops replies.
     await t
       .http()
       .post(`/api/v1/inquiries/${thread.id}/messages`)
       .set(bearer(token))
       .send({ body: 'Yazmaya devam' })
-      .expect(404);
-    await t.http().get(`/api/v1/inquiries/${thread.id}`).set(bearer(token)).expect(404);
+      .expect(403).expect((res) => expect(res.body.code).toBe('VENDOR_READ_ONLY'));
+    await t.http().get(`/api/v1/inquiries/${thread.id}`).set(bearer(token)).expect(200);
 
     // Removing the membership takes the thread away immediately, even with a still-valid token.
     await t.prisma.vendorMember.deleteMany({ where: { vendorId: v.id } });

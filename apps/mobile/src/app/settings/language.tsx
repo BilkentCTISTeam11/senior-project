@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { updateMe } from '../../account/account.api';
 import { useSession } from '../../auth/session';
+import { settingsDestination } from '../../auth/roles';
 import { setLanguage, type Language } from '../../i18n';
 import { colors, spacing } from '../../theme';
 import { AppBar, ListGroup, ListRow, Screen, toast } from '../../ui';
@@ -18,7 +19,7 @@ export default function LanguageSettings() {
     try {
       await setLanguage(language);
       if (authenticated) await updateMe({ locale: language });
-      router.dismissTo('/settings');
+      router.dismissTo(settingsDestination(useSession.getState().principal?.role));
     } catch { toast.show(t('common.error')); }
     finally { setBusy(false); }
   }

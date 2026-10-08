@@ -5,6 +5,7 @@ import { Text, View, type TextInput } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
 import { safeReturnTo } from '../../auth/returnTo';
+import { isCustomer, loginDestination, shellHome } from '../../auth/roles';
 import { colors, spacing, typography } from '../../theme';
 import { AppBar, Button, Field, Screen } from '../../ui';
 
@@ -26,10 +27,19 @@ export default function LoginScreen() {
     setError('');
     try {
       await login(email.trim(), password);
-      router.replace(safeReturnTo(returnTo) as '/');
+      const role = useSession.getState().principal?.role;
+      const destination = loginDestination(role, returnTo);
+      if (isCustomer(role)) router.replace(destination);
+      else {
+        // Login is a root-stack screen: discard the gate/thread and rebuild with the role home below it.
+        if (router.canDismiss()) router.dismissAll();
+        router.replace(shellHome(role));
+        if (destination !== shellHome(role)) router.push(destination);
+      }
     } catch (reason) {
       setError(reason instanceof ApiError && reason.code === 'INVALID_CREDENTIALS'
-        ? t('login.invalidCredentials') : t('common.error'));
+        ? t('login.invalidCredentials') : reason instanceof ApiError && reason.statusCode === 403 && reason.code === 'ACCOUNT_SUSPENDED'
+          ? t('roleShell.accountSuspended') : t('common.error'));
     } finally {
       submittingRef.current = false;
       setLoading(false);

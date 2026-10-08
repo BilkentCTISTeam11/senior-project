@@ -1,10 +1,11 @@
 import { ApiError, unwrap, type InquiryUnread, type MessageView, type OpenThreadInput, type ThreadDetail, type ThreadSummary } from '@keyif/api-client';
-import { focusManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { focusManager, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
 import { useSyncExternalStore } from 'react';
 import { client } from '../api/client';
+import { vendorMeKey } from '../vendor/status';
 import { useSession } from '../auth/session';
-import { isClientError, pollingEnabled, reconcileOutbox, type LocalMessage } from './model';
+import { isClientError, pollingEnabled, reconcileOutbox, transientReplyError, type LocalMessage } from './model';
 
 const subscribe = (notify: () => void) => focusManager.subscribe(notify);
 export const useAppActive = () => useSyncExternalStore(subscribe, () => focusManager.isFocused(), () => true);
@@ -16,22 +17,14 @@ export function useMessagingVisible() {
 const threadKey = (id?: string) => ['inquiry', id] as const;
 const outboxKey = (id?: string) => ['inquiry-outbox', id] as const;
 
-export function useInquiries(scope: 'user' | 'vendor' = 'user', allowed = true) {
-  const qc = useQueryClient();
+export function useInquiries() {
   const signedIn = useSession((s) => s.status === 'authenticated');
   const visible = useMessagingVisible();
-  const enabled = pollingEnabled(signedIn, visible, allowed);
+  const enabled = pollingEnabled(signedIn, visible, true);
   return useQuery({
-    queryKey: ['inquiries', 'list', scope],
+    queryKey: ['inquiries', 'list', 'user'],
     queryFn: async () => {
-      try {
-        return await unwrap<ThreadSummary[]>(client.GET(scope === 'vendor' ? '/api/v1/vendor/inquiries' : '/api/v1/inquiries'));
-      } catch (error) {
-        if (scope === 'vendor' && error instanceof ApiError && error.statusCode === 403) {
-          await qc.invalidateQueries({ queryKey: ['me'] });
-        }
-        throw error;
-      }
+      return unwrap<ThreadSummary[]>(client.GET('/api/v1/inquiries'));
     },
     enabled, staleTime: 0, refetchOnWindowFocus: 'always',
     retry: (count, error) => !isClientError(error) && count < 1,
@@ -41,9 +34,10 @@ export function useInquiries(scope: 'user' | 'vendor' = 'user', allowed = true) 
 
 export function useThread(id?: string) {
   const qc = useQueryClient();
+  const acting = useIsMutating({ mutationKey: ['inquiry-action', id] }) > 0;
   const signedIn = useSession((s) => s.status === 'authenticated');
   const visible = useMessagingVisible();
-  const enabled = pollingEnabled(signedIn, visible, !!id);
+  const enabled = pollingEnabled(signedIn, visible, !!id) && !acting;
   const query = useQuery({
     queryKey: threadKey(id),
     queryFn: async () => {
@@ -60,14 +54,14 @@ export function useThread(id?: string) {
   return { ...query, messages };
 }
 
-export function useUnreadCount() {
+export function useUnreadCount(allowed = true) {
   const signedIn = useSession((s) => s.status === 'authenticated');
   const active = useAppActive();
   return useQuery({
     queryKey: ['inquiries', 'unread'],
     queryFn: () => unwrap<InquiryUnread>(client.GET('/api/v1/inquiries/unread-count')),
-    enabled: signedIn && active, staleTime: 0, refetchOnWindowFocus: 'always',
-    refetchInterval: signedIn && active ? 15000 : false, refetchIntervalInBackground: false,
+    enabled: signedIn && active && allowed, staleTime: 0, refetchOnWindowFocus: 'always',
+    refetchInterval: signedIn && active && allowed ? 15000 : false, refetchIntervalInBackground: false,
   });
 }
 
@@ -79,6 +73,7 @@ export function useOpenThread() {
     onSuccess: (detail) => {
       qc.setQueryData(threadKey(detail.thread.id), detail);
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
+      void qc.invalidateQueries({ queryKey: ['vendor', 'inbox'] });
     },
   });
 }
@@ -87,6 +82,7 @@ let nextReply = 0;
 export function useReply(threadId?: string) {
   const qc = useQueryClient();
   return useMutation({
+    retry: false,
     networkMode: 'always', // offline: fail now so the bubble shows "failed, retry" instead of waiting paused
     mutationFn: ({ body, designId }: { body: string; localId?: string; designId?: string; design?: { id: string; name: string } }) => unwrap<MessageView>(client.POST('/api/v1/inquiries/{id}/messages', {
       params: { path: { id: threadId! } }, body: { body, ...(designId ? { designId } : {}) },
@@ -98,7 +94,7 @@ export function useReply(threadId?: string) {
       const message: LocalMessage = { id, body, senderId: principal?.id ?? '', senderName: '', mine: true,
         sentAt: new Date().toISOString(), readAt: null, attachedDesign: null, designId, localDesign: design, delivery: 'sending' };
       qc.setQueryData<LocalMessage[]>(outboxKey(threadId), (old = []) =>
-        localId ? old.map((item) => item.id === id ? { ...item, delivery: 'sending' } : item) : [...old, message]);
+        localId ? old.map((item) => item.id === id ? { ...item, delivery: 'sending', failureCode: undefined, permanent: undefined } : item) : [...old, message]);
       return { id };
     },
     onSuccess: (message, _variables, context) => {
@@ -108,10 +104,18 @@ export function useReply(threadId?: string) {
       qc.setQueryData<LocalMessage[]>(outboxKey(threadId), (old = []) => old.filter((item) => item.id !== context.id));
       void qc.invalidateQueries({ queryKey: threadKey(threadId) });
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
+      void qc.invalidateQueries({ queryKey: ['vendor', 'inbox'] });
     },
     onError: (error, _variables, context) => {
       qc.setQueryData<LocalMessage[]>(outboxKey(threadId), (old = []) => old.map((item) =>
-        item.id === context?.id ? { ...item, delivery: 'failed' } : item));
+        item.id === context?.id ? { ...item, delivery: 'failed', failureCode: error instanceof ApiError ? error.code : undefined, permanent: !transientReplyError(error) } : item));
+      if (error instanceof ApiError && ['VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED'].includes(error.code)) void qc.invalidateQueries({ queryKey: vendorMeKey });
+      if (error instanceof ApiError && error.code === 'THREAD_RESTRICTED') {
+        qc.setQueryData<ThreadDetail>(threadKey(threadId), (old) => old && ({ ...old, thread: { ...old.thread, restricted: true } }));
+      }
+      if (error instanceof ApiError && error.code === 'VENDOR_UNAVAILABLE') {
+        qc.setQueryData<ThreadDetail>(threadKey(threadId), (old) => old && ({ ...old, thread: { ...old.thread, vendorAvailable: false } }));
+      }
       if (error instanceof ApiError && error.code === 'THREAD_CLOSED') {
         qc.setQueryData<ThreadDetail>(threadKey(threadId), (old) => old && ({ ...old, thread: { ...old.thread, status: 'CLOSED' } }));
       }
@@ -126,9 +130,15 @@ export function useMarkRead() {
     onSuccess: (_result, id) => {
       const readAt = new Date().toISOString();
       qc.setQueryData<ThreadDetail>(threadKey(id), (old) => old && ({ ...old, thread: { ...old.thread, unreadCount: 0 },
-        messages: old.messages.map((message) => !message.mine && !message.readAt ? { ...message, readAt } : message),
+        messages: old.messages.map((message) => (useSession.getState().principal?.role === 'VENDOR_USER' ? message.senderId === old.thread.user.id : !message.mine) && !message.readAt ? { ...message, readAt } : message),
       }));
       void qc.invalidateQueries({ queryKey: ['inquiries'] });
+      void qc.invalidateQueries({ queryKey: ['vendor', 'inbox'] });
     },
   });
+}
+
+export function useDiscardReply(threadId: string) {
+  const qc = useQueryClient();
+  return (localId: string) => qc.setQueryData<LocalMessage[]>(outboxKey(threadId), (old = []) => old.filter((message) => message.id !== localId));
 }

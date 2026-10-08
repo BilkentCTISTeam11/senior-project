@@ -1,12 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const api = 'http://localhost:3000/api/v1';
-async function signIn(page: Page, email: string, password: string) {
+async function signIn(page: Page, email: string, password: string, vendor = false) {
   await page.goto('http://localhost:8081/auth/login');
   await page.getByTestId('login-email').fill(email);
   await page.getByTestId('login-password').fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page).toHaveURL('http://localhost:8081/');
+  await expect(page).toHaveURL(vendor ? 'http://localhost:8081/vendor' : 'http://localhost:8081/');
 }
 
 test('saved design inquiry reaches the store inbox, vendor replies, and the customer polls it', async ({ page, request, browser }, testInfo) => {
@@ -59,11 +59,11 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
   const vendorContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US' });
   try {
     const vendor = await vendorContext.newPage();
-    await signIn(vendor, 'mera-form@vendor.keyif.local', 'vendor12345');
-    await vendor.goto('http://localhost:8081/messages');
+    await signIn(vendor, 'mera-form@vendor.keyif.local', 'vendor12345', true);
+    await vendor.getByRole('tab', { name: /^Inbox/ }).click();
     const row = vendor.getByTestId(`inquiry-${id}`);
     await expect(row).toContainText('Design Inbox QA');
-    await expect(row).toContainText('Design: Vendor inbox design');
+    await expect(row).toContainText('Design');
     await expect(row).toHaveAccessibleName(/1 unread message/);
     await row.click();
     await expect(vendor.getByText('Your store', { exact: true })).toBeVisible();
@@ -75,30 +75,55 @@ test('saved design inquiry reaches the store inbox, vendor replies, and the cust
     await expect(vendor.getByText(otherProduct.vendor.companyName, { exact: false })).toHaveCount(0);
     await expect(vendor.getByTestId('attach-design')).toHaveCount(0);
     await vendor.screenshot({ path: testInfo.outputPath('vendor-thread.png') });
+    await vendor.getByTestId('thread-context-toggle').click();
+    await expect(vendor.getByTestId('thread-context')).toContainText('Design Inbox QA');
+    await expect(vendor.getByTestId('thread-context')).toContainText('TLP-');
+    await vendor.getByTestId('thread-actions').click();
+    await vendor.getByTestId('thread-close-reopen').click();
+    await expect(vendor.getByTestId('message-body')).toHaveCount(0);
+    await vendor.getByTestId('thread-reopen').click();
+    await expect(vendor.getByTestId('message-body')).toBeVisible();
+    await vendor.getByTestId('thread-route').click();
+    await expect(vendor.getByTestId('thread-route')).toBeChecked();
+    await vendor.getByTestId('thread-note-edit').click();
+    await vendor.getByTestId('thread-note-input').fill('Call at the store');
+    await vendor.getByTestId('thread-note-save').click();
+    await expect(vendor.getByTestId('thread-private-note')).toHaveText('Call at the store');
+    await vendor.getByTestId('thread-actions').click();
+    await vendor.getByTestId('thread-context-toggle').click();
+    await vendor.getByTestId('quick-reply-stock').click();
+    await expect(vendor.getByTestId('message-body')).not.toHaveValue('');
     await vendor.getByTestId('message-body').fill('The store can supply this design');
     await vendor.getByTestId('message-send').click();
     await expect(vendor.getByText('The store can supply this design', { exact: true })).toBeVisible();
     await expect(page.getByText('The store can supply this design', { exact: true })).toBeVisible({ timeout: 12000 });
-    await vendor.goto('http://localhost:8081/messages');
+    await vendor.goto('http://localhost:8081/inbox');
     await expect(vendor.getByTestId(`inquiry-${id}`)).not.toHaveAccessibleName(/unread message/);
+    await vendor.getByTestId('inbox-filter-routed').click();
+    await expect(vendor.getByTestId(`inquiry-${id}`)).toBeVisible();
+    await vendor.getByTestId('inbox-search').fill('Design Inbox QA');
+    await expect(vendor.getByTestId(`inquiry-${id}`)).toBeVisible();
+    await vendor.getByTestId('inbox-search').fill('no-such-customer-xyz');
+    await expect(vendor.getByTestId(`inquiry-${id}`)).toHaveCount(0);
+    await vendor.getByTestId('inbox-search').fill('');
+    await vendor.getByTestId('inbox-filter-all').click();
   } finally { await vendorContext.close(); }
   await page.getByRole('button', { name: new RegExp(product.name) }).click();
   await expect(page).toHaveURL('http://localhost:8081/product/ince-ahsap-sandalye');
 });
 
-test('pending vendor sees the waiting state without requesting the forbidden store inbox', async ({ page, request }, testInfo) => {
+test('pending vendor can read its empty store inbox', async ({ page, request }, testInfo) => {
   const email = `pending-inbox-${Date.now()}@test.local`;
   const response = await request.post(`${api}/auth/register-vendor`, { data: { name: 'Pending Vendor', email, password: 'password123', companyName: 'Pending Inbox Store', taxId: `${Date.now()}`.slice(-10), privacyConsent: true, location: { name: 'Store', address: 'Test street 1', city: 'İstanbul' } } });
   expect(response.ok(), await response.text()).toBeTruthy();
   const inboxCalls: string[] = [];
-  page.on('request', (req) => { if (req.url().endsWith('/vendor/inquiries')) inboxCalls.push(req.url()); });
-  await signIn(page, email, 'password123');
-  await page.goto('http://localhost:8081/messages');
-  await expect(page.getByTestId('vendor-inbox-waiting')).toContainText('Your inbox opens once your vendor account is approved');
-  await expect(page.getByText('Your vendor inbox is not open yet', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('vendor-waiting.png') });
-  expect(inboxCalls).toEqual([]);
+  page.on('request', (req) => { if (req.url().includes('/vendor/inquiries/overview')) inboxCalls.push(req.url()); });
+  await signIn(page, email, 'password123', true);
+  await page.getByRole('tab', { name: /^Inbox/ }).click();
+  await expect(page.getByText('Customers can write to you once your store is approved', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('vendor-pending.png') });
+  expect(inboxCalls.length).toBeGreaterThan(0);
 });
 
 test('invalid design deep links show not-found without a design request', async ({ page }) => {

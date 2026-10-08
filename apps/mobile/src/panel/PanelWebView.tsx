@@ -1,0 +1,142 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18next from '../i18n';
+import { BackHandler, Linking, Platform, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { WebView } from 'react-native-webview';
+import { useSession } from '../auth/session';
+import { WEB_URL } from '../config';
+import { hostMessageScript, injectedBootstrap, originOf, originGuardedScript } from '../embed/bridge';
+import { parseWebToHost, type HostToWeb } from '../editor/protocol';
+import { X } from 'lucide-react-native';
+import { AppBar, IconButton } from '../ui';
+import { colors } from '../theme';
+import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelPrefix } from './model';
+import { PanelStatus } from './PanelStatus';
+import { usePanelBridge } from './usePanelBridge';
+
+const origin = originOf(WEB_URL) ?? WEB_URL;
+
+export function PanelWebView({ prefix, path, title, close }: { prefix: PanelPrefix; path: string; title: string; close: () => void }) {
+  const { t, i18n } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const webRef = useRef<WebView | null>(null);
+  const pendingReady = useRef<string | null>(null);
+  const trust = useRef(createPanelTrust(origin, prefix));
+  const [token, setToken] = useState<string | null>(null);
+
+  const [mount, setMount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  const send = useCallback((message: HostToWeb) => {
+    if (trust.current.canSend()) webRef.current?.injectJavaScript(hostMessageScript(message, origin));
+  }, []);
+  const clear = useCallback(() => {
+    // Best effort: a crashed/detaching content process must never prevent closing.
+    try {
+      if (trust.current.canSend()) webRef.current?.injectJavaScript(originGuardedScript(origin, CLEAR_PANEL_STORAGE));
+    } catch { /* Next embed load clears storage; the remaining access token expires within 15 minutes. */ }
+  }, []);
+  // Clear on explicit close and on Stack unmount (including session expiry).
+  const attach = useCallback((view: WebView | null) => {
+    if (!view) clear();
+    webRef.current = view;
+  }, [clear]);
+  const leave = useCallback(() => { clear(); close(); }, [clear, close]);
+  const fail = useCallback(() => setError(i18next.t('panel.loadError')), []);
+  const reload = useCallback(() => webRef.current?.reload(), []);
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail });
+  const { ready, resetReady, onMessage, back } = bridge;
+  const fetchToken = useCallback(() => useSession.getState().getValidAccessToken().then((fresh) => {
+    if (!fresh) { fail(); return; }
+    setToken(fresh);
+    setMount((value) => value + 1);
+  }).catch(fail), [fail]);
+  const load = useCallback(() => {
+    clear();
+    trust.current.reset();
+    resetReady();
+    setError(null);
+    setToken(null);
+    setLoadedAt(null);
+    void fetchToken();
+  }, [clear, resetReady, fetchToken]);
+  useEffect(() => { void fetchToken(); }, [fetchToken]);
+  useEffect(() => {
+    if (ready || loadedAt === null || error) return;
+    const timer = setTimeout(fail, 20_000);
+    return () => clearTimeout(timer);
+  }, [ready, loadedAt, error, fail]);
+  const headerBack = useCallback(() => { if (!ready || error) leave(); else back(); }, [ready, error, leave, back]);
+  useFocusEffect(useCallback(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { headerBack(); return true; });
+    return () => subscription.remove();
+  }, [headerBack]));
+
+  return <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: colors.ink[50] }}>
+    {/* Back walks the web history; Close leaves the panel in one tap from any depth. */}
+    <AppBar title={title} back onBack={headerBack} actions={<IconButton testID="panel-close" icon={<X color={colors.ink[700]} size={22} />} accessibilityLabel={t('common.close')} onPress={leave} />} />
+    <View style={{ flex: 1 }}>
+      {token && <WebView
+        key={mount}
+        ref={attach}
+        source={{ uri: panelUrl(WEB_URL, path) }}
+        injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ locale: i18n.language === 'en' ? 'en' : 'tr' }, origin)}
+        injectedJavaScriptBeforeContentLoadedForMainFrameOnly
+        originWhitelist={['*']}
+        onShouldStartLoadWithRequest={(request) => {
+          const decision = trust.current.navigation(request.url, request.isTopFrame);
+          if (request.isTopFrame !== false && originOf(request.url) === origin && decision === 'block') {
+            onMessage({ type: 'nav', path: request.url.slice(origin.length) });
+          }
+          if (decision === 'external') void Linking.openURL(request.url).catch(() => {});
+          return decision === 'allow';
+        }}
+        onOpenWindow={(event) => {
+          const target = event.nativeEvent.targetUrl;
+          const decision = panelOpenWindow(target, origin, prefix);
+          if (decision === 'allow') webRef.current?.injectJavaScript(originGuardedScript(origin, `location.assign(${JSON.stringify(target)});`));
+          else if (originOf(target) === origin && isPanelPasswordPath(target.slice(origin.length))) onMessage({ type: 'nav', path: target.slice(origin.length) });
+          else if (decision === 'external') void Linking.openURL(target).catch(() => {});
+        }}
+        onMessage={(event) => {
+          const { url, data } = event.nativeEvent;
+          if (trust.current.acceptMessage(url)) onMessage(data);
+          else if (originOf(url) === origin && /^https?:\/\/[^/?#\s]+\/?$/i.test(url) && parseWebToHost(data)?.type === 'ready') {
+            // Android can emit ready before load end. Defer its origin-only message until the main
+            // document is verified, without accepting it or releasing a token during the load.
+            pendingReady.current = data;
+          }
+        }}
+        onLoadStart={(event) => {
+          // Android also reports every in-page history change (SPA pushState) as a load start, with the page
+          // already loaded and no load end afterwards. That is the same document: keep the bridge, only follow
+          // the new URL. A real document load always resets the trust and the ready state.
+          if (isSameDocumentHistoryUpdate(Platform.OS, event.nativeEvent)) { trust.current.loaded(event.nativeEvent.url); return; }
+          trust.current.reset(); pendingReady.current = null; bridge.onLoadStart(); resetReady(); setLoadedAt(null);
+        }}
+        onLoadEnd={(event) => {
+          trust.current.loaded(event.nativeEvent.url);
+          setLoadedAt(Date.now());
+          if (pendingReady.current && trust.current.canSend()) {
+            onMessage(pendingReady.current);
+            pendingReady.current = null;
+          }
+        }}
+        onError={fail}
+        onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) fail(); }}
+        onContentProcessDidTerminate={load}
+        onRenderProcessGone={load}
+        sharedCookiesEnabled={false}
+        thirdPartyCookiesEnabled={false}
+        javaScriptEnabled domStorageEnabled setSupportMultipleWindows
+        allowsBackForwardNavigationGestures={false}
+        contentInsetAdjustmentBehavior="never" bounces={false} overScrollMode="never"
+        webviewDebuggingEnabled={__DEV__}
+        style={{ flex: 1 }}
+      />}
+      {(!token || !ready || error) && <PanelStatus error={error} retry={load} />}
+    </View>
+  </View>;
+}

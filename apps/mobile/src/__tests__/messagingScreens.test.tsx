@@ -14,10 +14,15 @@ import { Composer } from '../messaging/Composer';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
 
+jest.mock('../vendor/VendorConversationContext', () => ({ VendorConversationContext: () => null, ReopenInquiry: () => null }));
+
+const mockDiscard = jest.fn();
 const mockRead = jest.fn();
 const mockReply = jest.fn();
 const mockOpen = jest.fn();
 let mockOpenError: ApiError | null = null;
+let mockListFetching = false;
+const mockListRefetch = jest.fn();
 let mockListError = false;
 let mockInquiries: ThreadSummary[] | undefined;
 let mockVisible = true;
@@ -25,32 +30,42 @@ let mockLocalMessages: LocalMessage[] | undefined;
 let mockDetail: ThreadDetail | undefined;
 let mockError: ApiError | null = null;
 jest.mock('../api/client', () => ({ client: {}, useMe: () => ({ data: mockMe }) }));
+jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: mockVendorMe, dataUpdatedAt: 0, isError: mockVendorMeError, isPending: !mockVendorMe && !mockVendorMeError }) }));
+let mockVendorMe: { status: string } | undefined = { status: 'APPROVED' };
+let mockVendorMeError = false;
+let mockReplyError: ApiError | null = null;
 let mockMe: { role: string; vendor: { status: string } | null } | undefined = { role: 'END_USER', vendor: null };
 jest.mock('../rooms/rooms.api', () => ({ useDesigns: () => ({ data: [{ id: 'saved', name: 'Saved room' }] }) }));
 let mockParams: { id: string; product?: string; design?: string } = { id: 'thread', product: 'chair' };
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: (callback: () => void) => jest.requireActual('react').useEffect(callback, [callback]), useLocalSearchParams: () => mockParams }));
 jest.mock('../catalog/queries', () => ({ useProduct: () => ({ data: { id: 'product', name: 'Chair', price: 500, currency: 'TRY', vendor: { id: 'vendor', companyName: 'Vendor' }, images: [] } }) }));
 jest.mock('../messaging/messaging.api', () => ({
-  useInquiries: () => ({ data: mockInquiries, isError: mockListError, isRefetching: false, refetch: jest.fn() }),
+  useInquiries: () => ({ data: mockInquiries, isError: mockListError, isRefetching: mockListFetching, refetch: mockListRefetch }),
   useOpenThread: () => ({ mutate: mockOpen, isError: !!mockOpenError, error: mockOpenError }),
   useThread: () => ({ data: mockDetail, messages: mockLocalMessages ?? mockDetail?.messages ?? [], error: mockError, isError: !!mockError, refetch: jest.fn() }),
-  useReply: () => ({ mutate: mockReply }), useMarkRead: () => ({ mutate: mockRead }),
+  useDiscardReply: () => mockDiscard,
+  useReply: () => ({ mutate: mockReply, error: mockReplyError, submittedAt: 1 }), useMarkRead: () => ({ mutate: mockRead }),
   useMessagingVisible: () => mockVisible,
 }));
 const wrap = (children: ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{children}</SafeAreaProvider>;
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockVendorMe = { status: 'APPROVED' };
+  mockVendorMeError = false;
+  mockReplyError = null;
   mockMe = { role: 'END_USER', vendor: null };
   mockParams = { id: 'thread', product: 'chair' };
   await i18n.changeLanguage('en');
-  useSession.setState({ status: 'authenticated' });
+  useSession.setState({ status: 'authenticated', principal: { id: 'user', email: 'user@test.local', role: 'END_USER' } });
   mockVisible = true;
   mockLocalMessages = undefined;
   mockError = null;
   mockOpenError = null;
   mockListError = false;
+  mockListFetching = false;
+  mockListRefetch.mockReset();
   mockInquiries = [];
-  mockDetail = { thread: { id: 'thread', designName: null, status: 'OPEN', product: { id: 'product', slug: 'chair', name: 'Chair', thumbnailUrl: null }, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 1, lastMessage: null, lastMessageAt: '', createdAt: '' },
+  mockDetail = { thread: { id: 'thread', designName: null, status: 'OPEN', restricted: false, vendorAvailable: true, product: { id: 'product', slug: 'chair', name: 'Chair', thumbnailUrl: null }, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' }, user: { id: 'user', name: 'User' }, unreadCount: 1, lastMessage: null, lastMessageAt: '', createdAt: '' },
     messages: [{ id: 'incoming', body: 'Hello', mine: false, senderId: 'vendor', senderName: 'Vendor', sentAt: '2026-10-01T10:15:00', readAt: null, attachedDesign: { id: 'design', name: 'Living room', summary: { total: 500, currency: 'TRY', vendors: [{ vendorId: 'vendor', companyName: 'Vendor', itemCount: 1, subtotal: 500 }] } } }] };
 });
 it('marks read on opening and each new incoming result, only while visible', async () => {
@@ -200,16 +215,15 @@ it('selects, removes and sends a design attachment with the next reply only', as
   expect(screen.queryByTestId('attached-design-chip')).toBeNull();
 });
 
- it.each(['PENDING', 'REJECTED'])('shows %s vendor waiting state without a thread list', async (status) => {
-  mockMe = { role: 'VENDOR_USER', vendor: { status } };
+it('keeps the shared list customer-only even when stale account data has a vendor role', async () => {
+  mockMe = { role: 'VENDOR_USER', vendor: { status: 'PENDING' } };
+  mockInquiries = [mockDetail!.thread];
   const screen = await render(wrap(<MessagesScreen />));
-  expect(screen.getByTestId('vendor-inbox-waiting')).toBeTruthy();
-  expect(screen.getByText('Your vendor inbox is not open yet')).toBeTruthy();
-  expect(screen.getByRole('header').props.style.fontSize).toBe(24);
-  expect(screen.queryByTestId('inquiry-thread')).toBeNull();
- });
+  expect(screen.getByTestId('inquiry-party-thread').props.children).toBe('Vendor');
+});
  it('shows customer name in vendor threads and hides design attachment controls', async () => {
   mockMe = { role: 'VENDOR_USER', vendor: { status: 'APPROVED' } };
+  useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } });
   const screen = await render(wrap(<ThreadScreen />));
   expect(screen.getByText('User')).toBeTruthy();
   expect(screen.queryByTestId('attach-design')).toBeNull();
@@ -236,10 +250,10 @@ it.each(['sending', 'failed'] as const)('labels the attached design in %s outbox
   const screen = await render(wrap(<ThreadScreen />));
   expect(screen.getByText('Attached design: My attached design')).toBeTruthy();
 });
-it('uses Messages as the thread header until account data arrives', async () => {
+it('uses the session role for the thread header while account data loads', async () => {
   mockMe = undefined;
   const screen = await render(wrap(<ThreadScreen />));
-  expect(screen.getByText('Messages')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Vendor' })).toBeTruthy();
 });
 
 it.each([
@@ -296,4 +310,155 @@ it('announces incoming count increases without announcing initial loads, own rep
   await screen.rerender(wrap(<ThreadScreen />));
   expect(announce).toHaveBeenCalledTimes(1);
   announce.mockRestore();
+});
+
+it('replaces the customer composer when vendorAvailable is false', async () => {
+  mockDetail = { ...mockDetail!, thread: { ...mockDetail!.thread, vendorAvailable: false } };
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByText('This store is not taking messages right now')).toBeTruthy();
+  expect(screen.queryByTestId('message-body')).toBeNull();
+});
+it.each(['PENDING', 'REJECTED', 'SUSPENDED'])('replaces the %s vendor composer using fresh vendor/me status', async (status) => {
+  mockMe = { role: 'VENDOR_USER', vendor: { status: 'APPROVED' } };
+  useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } });
+  mockVendorMe = { status };
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByText('Your account is read-only; you can read conversations but not reply')).toBeTruthy();
+  expect(screen.queryByTestId('message-body')).toBeNull();
+});
+it.each(['VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED', 'VENDOR_UNAVAILABLE'])('hides the composer and prevents failed-send retry for %s', async (code) => {
+  if (code === 'VENDOR_READ_ONLY' || code === 'VENDOR_NOT_APPROVED') {
+    mockMe = { role: 'VENDOR_USER', vendor: { status: 'APPROVED' } };
+    useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } });
+  }
+  mockReplyError = new ApiError(403, code, 'Read only');
+  mockLocalMessages = [{ ...mockDetail!.messages[0]!, id: 'failed-status', mine: true, attachedDesign: null, delivery: 'failed' }];
+  jest.useFakeTimers();
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.queryByTestId('message-body')).toBeNull();
+  expect(screen.getByTestId('retry-failed-status').props.accessibilityState.disabled).toBe(true);
+  await act(() => jest.advanceTimersByTime(11000));
+  expect(mockReply).not.toHaveBeenCalled();
+  await screen.unmount();
+  jest.useRealTimers();
+});
+
+it.each(['VENDOR_READ_ONLY', 'VENDOR_UNAVAILABLE'])('never automatically resends a %s failure after reinstatement', async (failureCode) => {
+  mockLocalMessages = [{ ...mockDetail!.messages[0]!, id: 'failed-status', mine: true, attachedDesign: null, delivery: 'failed', failureCode }];
+  jest.useFakeTimers();
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByTestId('message-body')).toBeTruthy();
+  await act(() => jest.advanceTimersByTime(11000));
+  expect(mockReply).not.toHaveBeenCalled();
+  if (failureCode === 'VENDOR_READ_ONLY') {
+    await act(() => useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } }));
+    await screen.rerender(wrap(<ThreadScreen />));
+  }
+  expect(screen.getByTestId('retry-failed-status')).toBeTruthy();
+  expect(screen.getByText(i18n.t('messages.retryAvailable'))).toBeTruthy();
+  await screen.unmount(); jest.useRealTimers();
+});
+
+it.each(['loading', 'error'])('keeps the vendor composer when vendor/me is %s without data', async (state) => {
+  useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } });
+  mockVendorMe = undefined; mockVendorMeError = state === 'error';
+  mockMe = undefined;
+  mockDetail!.thread.vendorAvailable = false; // A missing status must not infer customer-side unavailability.
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByTestId('message-body')).toBeTruthy();
+  expect(screen.queryByTestId('vendor-read-only')).toBeNull();
+  expect(screen.queryByTestId('store-unavailable')).toBeNull();
+});
+it('uses the session vendor role to exclude teammate messages from the unread divider while users/me loads', async () => {
+  useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } });
+  mockMe = undefined;
+  const customer = { ...mockDetail!.messages[0]!, senderId: 'user', senderName: 'User', body: 'Customer' };
+  const teammate = { ...customer, id: 'teammate', senderId: 'member', senderName: 'Member', body: 'Teammate' };
+  mockDetail = { ...mockDetail!, messages: [customer, teammate] };
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByTestId('new-messages-divider').props.accessibilityLabel).toBe('New messages, 1');
+  mockRead.mockClear();
+  mockDetail = { ...mockDetail, messages: [...mockDetail.messages, { ...teammate, id: 'teammate-again' }] };
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(mockRead).not.toHaveBeenCalled();
+});
+
+it('fills a canned reply without sending it for an approved vendor', async () => {
+  useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } });
+  const screen = await render(wrap(<ThreadScreen />));
+  await fireEvent.press(screen.getByTestId('quick-reply-stock'));
+  expect(screen.getByTestId('message-body').props.value).toBe(i18n.t('vendorInbox.quick.stockText'));
+  expect(mockReply).not.toHaveBeenCalled();
+});
+it.each([400, 403, 404, 409, 422])('never schedules a retry for permanent HTTP %i failure', async (status) => {
+  mockLocalMessages = [{ ...mockDetail!.messages[0]!, id: 'permanent', mine: true, attachedDesign: null, delivery: 'failed', failureCode: `HTTP_${status}`, permanent: true }];
+  jest.useFakeTimers();
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.queryByTestId('retry-permanent')).toBeNull();
+  expect(screen.getByText('This message was rejected and cannot be resent.')).toBeTruthy();
+  await act(() => jest.advanceTimersByTime(30000));
+  expect(mockReply).not.toHaveBeenCalled();
+  await screen.unmount(); jest.useRealTimers();
+});
+
+it.each(['NETWORK_ERROR', 'HTTP_408', 'HTTP_429', 'HTTP_503'])('retries a transient %s failure after ten seconds', async (failureCode) => {
+  mockLocalMessages = [{ ...mockDetail!.messages[0]!, id: 'transient', mine: true, attachedDesign: null, delivery: 'failed', failureCode, permanent: false }];
+  jest.useFakeTimers();
+  const screen = await render(wrap(<ThreadScreen />));
+  await act(() => jest.advanceTimersByTime(9999));
+  expect(mockReply).not.toHaveBeenCalled();
+  await act(() => jest.advanceTimersByTime(1));
+  expect(mockReply).toHaveBeenCalledWith({ body: 'Hello', localId: 'transient' });
+  await screen.unmount(); jest.useRealTimers();
+});
+
+it.each(['PENDING', 'REJECTED', 'SUSPENDED'])('hides canned replies for a %s vendor', async (status) => {
+  useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } });
+  mockVendorMe = { status };
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.queryAllByTestId(/^quick-reply-/)).toHaveLength(0);
+});
+it('hides canned replies in a closed approved-vendor thread', async () => {
+  useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } });
+  mockDetail!.thread.status = 'CLOSED';
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.queryAllByTestId(/^quick-reply-/)).toHaveLength(0);
+});
+it.each(['THREAD_CLOSED', 'THREAD_RESTRICTED', 'VENDOR_UNAVAILABLE', 'VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED'])('keeps %s failures permanent by code alone, supports selection/discard, and restores manual retry after recovery', async (failureCode) => {
+  if (failureCode === 'THREAD_CLOSED') mockDetail!.thread.status = 'CLOSED';
+  if (failureCode === 'THREAD_RESTRICTED') mockDetail!.thread.restricted = true;
+  if (failureCode === 'VENDOR_UNAVAILABLE') mockDetail!.thread.vendorAvailable = false;
+  if (failureCode.startsWith('VENDOR_') && failureCode !== 'VENDOR_UNAVAILABLE') {
+    useSession.setState({ principal: { id: 'owner', email: 'owner@test.local', role: 'VENDOR_USER' } });
+    mockVendorMe = { status: 'SUSPENDED' };
+  }
+  mockLocalMessages = [{ ...mockDetail!.messages[0]!, id: 'permanent-code', mine: true, body: 'Copy this reply', attachedDesign: null, delivery: 'failed', failureCode }];
+  jest.useFakeTimers();
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.queryByTestId('retry-permanent-code')).toBeNull();
+  expect(screen.getByTestId('message-text-permanent-code').props.selectable).toBe(true);
+  expect(screen.queryByTestId('copy-permanent-code')).toBeNull();
+  await fireEvent.press(screen.getByTestId('discard-permanent-code'));
+  expect(mockDiscard).toHaveBeenCalledWith('permanent-code');
+  mockDetail = { ...mockDetail!, thread: { ...mockDetail!.thread, status: 'OPEN', restricted: false, vendorAvailable: true } };
+  mockVendorMe = { status: 'APPROVED' };
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(screen.getByTestId('retry-permanent-code')).toBeTruthy();
+  await act(() => jest.advanceTimersByTime(11000));
+  expect(mockReply).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('retry-permanent-code'));
+  expect(mockReply).toHaveBeenCalledWith({ body: 'Copy this reply', localId: 'permanent-code' });
+  await screen.unmount(); jest.useRealTimers();
+});
+
+it('shows the customer list refresh control only for manual refresh, never polling', async () => {
+  mockInquiries = [mockDetail!.thread]; mockListFetching = true;
+  let settle!: () => void;
+  mockListRefetch.mockReturnValue(new Promise<void>((resolve) => { settle = resolve; }));
+  const screen = await render(wrap(<MessagesScreen />));
+  expect(screen.getByTestId('customer-inquiry-list').props.refreshing).toBe(false);
+  await fireEvent(screen.getByTestId('customer-inquiry-list'), 'refresh');
+  expect(screen.getByTestId('customer-inquiry-list').props.refreshing).toBe(true);
+  await act(() => settle());
+  expect(screen.getByTestId('customer-inquiry-list').props.refreshing).toBe(false);
 });

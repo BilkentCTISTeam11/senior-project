@@ -48,7 +48,7 @@ function EditorWebView({ designId, booting, place }: { designId: string; booting
 
   const send = useCallback((message: HostToWeb) => {
     if (!trust.current.canSend()) return;
-    webRef.current?.injectJavaScript(hostMessageScript(message));
+    webRef.current?.injectJavaScript(hostMessageScript(message, webOrigin));
   }, []);
   const bridge = useEditorBridge(send, { sendTokenOnReady: false });
   const { ready, resetReady, onMessage: handleMessage, perf } = bridge;
@@ -108,7 +108,7 @@ function EditorWebView({ designId, booting, place }: { designId: string; booting
       key={mount}
       ref={webRef}
       source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place }) }}
-      injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr' })}
+      injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr' }, webOrigin)}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly
       onMessage={onMessage}
       originWhitelist={[webOrigin]}
@@ -124,6 +124,7 @@ function EditorWebView({ designId, booting, place }: { designId: string; booting
       contentInsetAdjustmentBehavior="never"
       setBuiltInZoomControls={false}
       webviewDebuggingEnabled={__DEV__}
+      onLoadStart={() => { trust.current.reset(); resetReady(); setLoadedAt(null); }}
       onLoadEnd={(event) => {
         trust.current.loaded(event.nativeEvent.url);
         setLoadedAt(Date.now());
