@@ -71,7 +71,9 @@ and actions show. The API stays the authority (`403 ADMIN_AREA_FORBIDDEN`).
 |---|---|---|
 | M6-01 | Role-based shell, customer-only route guard, vendor/admin "More" tab, `ACCOUNT_SUSPENDED` handling | no |
 | M6-02 | Web panel: authenticated WebView for `/vendor/*` and `/admin/*`; web embed extended from the editor to these prefixes (cross-team, minimal) | yes |
-| M6-03 | Vendor overview, account states (V02 read-only rule), inbox workspace, report and restricted thread (customer side too) | yes |
+| M6-03a | Suspended-store rule (both sides read-only), vendor API contracts, native vendor overview | yes |
+| M6-03b | Vendor inbox workspace, context and actions, canned replies, no endless retries | yes |
+| M6-03c | Report a conversation; restricted conversations (customer and vendor) | yes |
 | M6-04 | Vendor products list, pause/activate, stock, plan and quota | yes |
 | M6-05 | Vendor reviews, questions, store rating, analytics summary | yes |
 | M6-06 | Admin shell by role areas, overview, vendor decisions, documents, health | yes |
