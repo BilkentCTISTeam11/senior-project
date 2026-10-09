@@ -68,7 +68,9 @@ export function DecisionModal({
   }, [onClose, pending]);
 
   const noteOk = optional ? note.trim().length === 0 || note.trim().length >= 3 : note.trim().length >= 3;
-  const reasonOk = optional || reasonCode !== '';
+  // An empty `reasons` list means the decision takes a note only (no reason category to pick).
+  const hasReasons = reasons.length > 0;
+  const reasonOk = optional || !hasReasons || reasonCode !== '';
   const valid = noteOk && reasonOk;
 
   const submit = () => {
@@ -107,28 +109,30 @@ export function DecisionModal({
 
         {extra}
 
-        <div className="space-y-[7px]">
-          <label htmlFor={`${id}-reason`} className="block text-xs font-semibold text-ink-700">
-            {t('admin.decision.reasonLabel')}
-            {optional && <span className="font-normal text-ink-500"> · {t('admin.decision.optional')}</span>}
-          </label>
-          <select
-            ref={firstField}
-            id={`${id}-reason`}
-            value={reasonCode}
-            onChange={(e) => setReasonCode(e.target.value as ReasonCode | '')}
-            aria-invalid={touched && !reasonOk ? true : undefined}
-            className={cn(adminControl, touched && !reasonOk && 'border-danger-600')}
-          >
-            <option value="">{t('admin.decision.reasonPlaceholder')}</option>
-            {reasons.map((code) => (
-              <option key={code} value={code}>
-                {t(`admin.reasons.${code}`)}
-              </option>
-            ))}
-          </select>
-          {touched && !reasonOk && <p className="text-xs text-danger-600">{t('admin.decision.reasonRequired')}</p>}
-        </div>
+        {hasReasons && (
+          <div className="space-y-[7px]">
+            <label htmlFor={`${id}-reason`} className="block text-xs font-semibold text-ink-700">
+              {t('admin.decision.reasonLabel')}
+              {optional && <span className="font-normal text-ink-500"> · {t('admin.decision.optional')}</span>}
+            </label>
+            <select
+              ref={firstField}
+              id={`${id}-reason`}
+              value={reasonCode}
+              onChange={(e) => setReasonCode(e.target.value as ReasonCode | '')}
+              aria-invalid={touched && !reasonOk ? true : undefined}
+              className={cn(adminControl, touched && !reasonOk && 'border-danger-600')}
+            >
+              <option value="">{t('admin.decision.reasonPlaceholder')}</option>
+              {reasons.map((code) => (
+                <option key={code} value={code}>
+                  {t(`admin.reasons.${code}`)}
+                </option>
+              ))}
+            </select>
+            {touched && !reasonOk && <p className="text-xs text-danger-600">{t('admin.decision.reasonRequired')}</p>}
+          </div>
+        )}
 
         <div className="space-y-[7px]">
           <label htmlFor={`${id}-note`} className="block text-xs font-semibold text-ink-700">
