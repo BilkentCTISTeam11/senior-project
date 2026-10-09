@@ -15,7 +15,9 @@
     "CONVERSION_FAILED": "Dosya dönüştürülemedi.",
     "PROCESSING_FAILED": "İşleme bizim tarafımızda başarısız oldu. Tekrar dene veya destekle iletişime geç.",
     "PLACEHOLDER_FAILED": "Yer tutucu model oluşturulamadı. Tekrar dene.",
-    "UNKNOWN": "Model doğrulamadan geçemedi."
+    "UNKNOWN": "Model doğrulamadan geçemedi.",
+    "USDZ_SOURCE_UNAVAILABLE": "USDZ yüklemek için 3D dönüştürücü gerekiyor; burada kullanılamıyor. Bunun yerine GLB yükleyin.",
+    "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
     "VENDOR_MEMBERSHIP_ENDED": "Artık bu satıcının ekibinde değilsin; oturumun kapatıldı.",
@@ -30,7 +32,7 @@
     "FEATURE_NOT_IN_PLAN": "Bu özellik ücretli planlarda var.",
     "ASSET_IN_REVIEW": "3D model admin incelemesinde; onaylanana kadar ürün taslak kalır.",
     "ASSET_NOT_VALIDATED": "3D model henüz doğrulanmadı.",
-    "ASSET_FORMAT": "Model dosyası GLB, glTF, OBJ veya FBX olmalı.",
+    "ASSET_FORMAT": "Model dosyası GLB, glTF, OBJ, FBX veya USDZ olmalı.",
     "IMAGE_REQUIRED": "Yayınlamak için en az bir fotoğraf ekle.",
     "IMAGE_INVALID": "Dosya geçerli bir görsel değil.",
     "IMAGE_FORMAT": "Görsel JPEG, PNG veya WebP olmalı.",

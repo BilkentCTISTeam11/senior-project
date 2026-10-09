@@ -5,6 +5,32 @@ import { Queue } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { adminToken, bearer, createTestApp, loginAs, registerVendor, type TestApp, unique } from './helpers/app';
 
+// A complete stored ZIP with one entry; the USD payload is only a sniffing/queue fixture.
+function storedZip(name: string): Buffer {
+  const filename = Buffer.from(name);
+  const payload = Buffer.from('PXR-USDC minimal sniffing fixture');
+  let crc = 0xffffffff;
+  for (const byte of payload) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  crc = (crc ^ 0xffffffff) >>> 0;
+  const header = Buffer.alloc(30);
+  header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4);
+  header.writeUInt32LE(crc, 14); header.writeUInt32LE(payload.length, 18); header.writeUInt32LE(payload.length, 22);
+  header.writeUInt16LE(filename.length, 26);
+  const local = Buffer.concat([header, filename, payload]);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(crc, 16); central.writeUInt32LE(payload.length, 20); central.writeUInt32LE(payload.length, 24);
+  central.writeUInt16LE(filename.length, 28);
+  const directory = Buffer.concat([central, filename]);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(local.length, 16);
+  return Buffer.concat([local, directory, end]);
+}
+
 /**
  * FR-AST-01/02/03 end to end. Requires the worker to be running (`pnpm --filter @keyif/worker dev`)
  * because conversion and validation happen out of process.
@@ -62,6 +88,24 @@ describe('3D asset pipeline (vendor upload → worker → admin review → valid
       .attach('file', Buffer.from('hello world'), 'model.txt')
       .expect(400);
     expect(res.body.code).toBe('ASSET_FORMAT');
+  });
+
+  it('accepts a stored USD-first ZIP as a Tier 3 USDZ source and queues its processing job', async () => {
+    const add = vi.spyOn(Queue.prototype, 'add');
+    try {
+      const response = await t.http().post(`/api/v1/vendor/products/${productId}/assets/upload`)
+        .set(bearer(token)).attach('file', storedZip('model.usdc'), 'capture.usdz').expect(202);
+      expect(response.body).toMatchObject({ sourceFormat: 'USDZ', tier: 'TIER3_VENDOR_SCAN', status: 'PENDING' });
+      expect(add).toHaveBeenCalledWith('process-asset', expect.objectContaining({
+        assetId: response.body.id, productId, sourceFormat: 'USDZ', type: 'process-asset',
+      }), expect.objectContaining({ jobId: `asset-${response.body.id}` }));
+    } finally { add.mockRestore(); }
+  });
+
+  it('rejects a PNG-first ZIP even when the filename is .usdz', async () => {
+    const response = await t.http().post(`/api/v1/vendor/products/${productId}/assets/upload`)
+      .set(bearer(token)).attach('file', storedZip('photo.png'), 'capture.usdz').expect(400);
+    expect(response.body.code).toBe('ASSET_FORMAT');
   });
 
   it('a job the queue refuses fails the new version with a reason instead of leaving it pending', async () => {

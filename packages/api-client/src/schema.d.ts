@@ -3479,7 +3479,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload a GLB / glTF / OBJ / FBX scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02) */
+        /** Upload a GLB / glTF / OBJ / FBX / USDZ scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02) */
         post: operations["VendorAssetsController_upload_v1"];
         delete?: never;
         options?: never;

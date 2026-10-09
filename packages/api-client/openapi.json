@@ -14306,7 +14306,7 @@
             "bearer": []
           }
         ],
-        "summary": "Upload a GLB / glTF / OBJ / FBX scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02)",
+        "summary": "Upload a GLB / glTF / OBJ / FBX / USDZ scan (Tier 3); returns 202 with the pending asset (FR-AST-01/02)",
         "tags": [
           "vendor"
         ]

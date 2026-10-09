@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as conversion from './convert.js';
 
-const { updateAsset, putObject, query, usdz, getObject } = vi.hoisted(() => ({ updateAsset: vi.fn(), putObject: vi.fn(), query: vi.fn(), usdz: vi.fn(), getObject: vi.fn() }));
-vi.mock('./convert.js', async (original) => ({ ...await original<typeof conversion>(), glbToUsdz: usdz }));
+const { updateAsset, putObject, query, usdz, getObject, importUsdz } = vi.hoisted(() => ({ updateAsset: vi.fn(), putObject: vi.fn(), query: vi.fn(), usdz: vi.fn(), getObject: vi.fn(), importUsdz: vi.fn() }));
+vi.mock('./convert.js', async (original) => ({ ...await original<typeof conversion>(), glbToUsdz: usdz, usdzToGlb: importUsdz }));
 vi.mock('./db.js', () => ({ updateAsset, promoteAsset: vi.fn(), pool: { query } }));
 vi.mock('./storage.js', () => ({ putObject, getObject }));
 
@@ -66,5 +66,29 @@ describe('USDZ derivatives preserve the source', () => {
     expect(usdz.mock.calls[0]![0]).not.toBe(mobile[1]);
     expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'VALIDATED', mobileGlbUrl: null, usdzUrl: null }));
     expect(query).not.toHaveBeenCalled();
+  });
+});
+
+describe('USDZ vendor sources', () => {
+  const job = { type: 'process-asset' as const, sourceFormat: 'USDZ' as const, assetId: 'asset', productId: 'product', rawObjectKey: 'raw.usdz', declared: { width: 1, depth: 1, height: 1 } };
+  it('converts, normalizes and validates before ADMIN_REVIEW and derivatives', async () => {
+    getObject.mockResolvedValue(Buffer.from('raw USDZ'));
+    importUsdz.mockResolvedValue(await buildParametricBox(job.declared));
+    usdz.mockRejectedValue(new ConversionError('off', 'USDZ_UNAVAILABLE'));
+    putObject.mockResolvedValue('https://cdn/glb');
+    const result = await handleJob(job, logger() as never);
+    expect(importUsdz).toHaveBeenCalledWith(Buffer.from('raw USDZ'));
+    expect(result).toMatchObject({ status: 'ADMIN_REVIEW', triangleCount: 12, bounds: job.declared });
+    expect(updateAsset.mock.calls.map((call) => call[1].status)).toEqual(['CONVERTING', 'VALIDATING', 'ADMIN_REVIEW', 'ADMIN_REVIEW']);
+    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'ADMIN_REVIEW', usdzUrl: null }));
+  });
+  it.each(['USDZ_SOURCE_CONVERSION', 'USDZ_SOURCE_UNAVAILABLE'])('rejects %s with a readable structured reason like FBX', async (code) => {
+    getObject.mockResolvedValue(Buffer.from('raw USDZ'));
+    importUsdz.mockRejectedValue(new ConversionError('USDZ conversion failed', code));
+    const result = await handleJob(job, logger() as never);
+    expect(result.status).toBe('REJECTED');
+    const rejection = updateAsset.mock.calls.find((call) => call[1].status === 'REJECTED')![1];
+    expect(JSON.parse(rejection.rejectionReason).issues[0].code).toBe(code);
+    expect(putObject).not.toHaveBeenCalled();
   });
 });

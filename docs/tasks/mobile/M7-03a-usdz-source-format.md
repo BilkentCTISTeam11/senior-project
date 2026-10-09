@@ -1,6 +1,6 @@
 # M7-03a — Accept USDZ as a vendor scan source (API + worker)
 
-Status: open
+Status: implemented and verified on 2026-10-09; dev DB migration remains owner-run
 
 Branch `feature/mobile-m7`, after M7-02. Read `docs/tasks/mobile/M7-00-plan.md` and `M7-02-ar-preview.md` (same Blender
 plumbing). SRS: FR-AST-01/02 (vendor scan upload and conversion), NFR-SEC-04 (content sniffing), CON-06 (asset budget),
@@ -119,3 +119,5 @@ CON-07 (metres, Y-up).
 - `pnpm lint` and `pnpm typecheck` at the root.
 
 Report files, test output, the local Blender proof and anything the web shows for `sourceFormat`.
+
+Implementation, file inventory, isolated e2e output and local Blender proof: [M7-03a verification](M7-03a-verification.md).

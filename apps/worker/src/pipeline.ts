@@ -8,7 +8,7 @@
 import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
 import { config } from './config.js';
-import { ConversionError, fbxToGlb, glbToUsdz, gltfJsonToGlb, objToGlb, usdzObjectKey } from './convert.js';
+import { ConversionError, fbxToGlb, glbToUsdz, gltfJsonToGlb, objToGlb, usdzObjectKey, usdzToGlb } from './convert.js';
 import { pool, promoteAsset, updateAsset } from './db.js';
 import { buildMobileDerivative, buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { getObject, putObject } from './storage.js';
@@ -93,6 +93,9 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
         break;
       case 'FBX':
         glb = await fbxToGlb(raw);
+        break;
+      case 'USDZ':
+        glb = await usdzToGlb(raw);
         break;
     }
 

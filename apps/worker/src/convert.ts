@@ -61,6 +61,53 @@ export async function fbxToGlb(fbx: Buffer): Promise<Buffer> {
   return blenderConvert(fbx, 'fbx', 'glb', BLENDER_SCRIPT, 'FBX_CONVERSION');
 }
 
+const USDZ_IMPORT_SCRIPT = `
+import bpy, sys, json
+from pxr import Usd, UsdGeom
+argv = sys.argv[sys.argv.index('--') + 1:]
+src, dst = argv[0], argv[1]
+max_triangles, max_texture_px = int(argv[2]), int(argv[3])
+bpy.ops.wm.read_factory_settings(use_empty=True)
+stage = Usd.Stage.Open(src)
+if not stage:
+    raise RuntimeError('USD stage could not be opened')
+mpu = float(UsdGeom.GetStageMetersPerUnit(stage))
+up_axis = str(UsdGeom.GetStageUpAxis(stage))
+print('KEYIF_USDZ_SOURCE ' + json.dumps(dict(metersPerUnit=mpu, upAxis=up_axis)), flush=True)
+# USD's unauthored unit defaults to 0.01. Apply it exactly once on both Blender versions.
+options = dict(filepath=src, scale=mpu)
+if 'apply_unit_conversion_scale' in bpy.ops.wm.usd_import.get_rna_type().properties:
+    options['apply_unit_conversion_scale'] = False
+bpy.ops.wm.usd_import(**options)
+meshes = [obj for obj in bpy.context.scene.objects if obj.type == 'MESH']
+count = 0
+for obj in meshes:
+    obj.data.calc_loop_triangles()
+    count += len(obj.data.loop_triangles)
+if count > max_triangles:
+    for obj in meshes:
+        modifier = obj.modifiers.new(name='Keyif triangle budget', type='DECIMATE')
+        modifier.decimate_type = 'COLLAPSE'
+        modifier.ratio = 0.98 * max_triangles / count
+for img in bpy.data.images:
+    if img.type in {'RENDER_RESULT', 'COMPOSITING'}:
+        continue
+    width, height = img.size
+    if max(width, height) > max_texture_px:
+        ratio = max_texture_px / max(width, height)
+        img.scale(max(1, int(width * ratio)), max(1, int(height * ratio)))
+        img.pack()
+bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_apply=True, export_yup=True, export_image_format='JPEG')
+`;
+
+export async function usdzToGlb(usdz: Buffer): Promise<Buffer> {
+  if (config.BLENDER_MODE === 'off') {
+    throw new ConversionError('USDZ uploads need the 3D converter, which is not available here. Upload a GLB instead.', 'USDZ_SOURCE_UNAVAILABLE');
+  }
+  return blenderConvert(usdz, 'usdz', 'glb', USDZ_IMPORT_SCRIPT, 'USDZ_SOURCE_CONVERSION',
+    [String(config.ASSET_MAX_TRIANGLES), String(config.ASSET_MAX_TEXTURE_PX)]);
+}
+
 const USDZ_SCRIPT = `
 import bpy, sys, os
 argv = sys.argv[sys.argv.index('--') + 1:]
@@ -101,7 +148,7 @@ export async function glbToUsdz(glb: Buffer): Promise<Buffer> {
   return blenderConvert(glb, 'glb', 'usdz', USDZ_SCRIPT, 'USDZ_CONVERSION');
 }
 
-async function blenderConvert(input: Buffer, from: string, to: string, python: string, code: string): Promise<Buffer> {
+async function blenderConvert(input: Buffer, from: string, to: string, python: string, code: string, extraArgs: string[] = []): Promise<Buffer> {
   const dir = await mkdtemp(join(resolve(config.WORKER_TMP_DIR), `${from}-`));
   try {
     const src = join(dir, `model.${from}`);
@@ -109,16 +156,18 @@ async function blenderConvert(input: Buffer, from: string, to: string, python: s
     const script = join(dir, 'convert.py');
     await writeFile(src, input);
     await writeFile(script, python);
-    const args = ['--background', '--python', script, '--', src, dst];
+    const args = ['--background', '--python', script, '--', src, dst, ...extraArgs];
+    let stdout: string;
     if (config.BLENDER_MODE === 'local') {
-      await execFileAsync('blender', args, { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
+      ({ stdout } = await execFileAsync('blender', args, { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }));
     } else {
-      await execFileAsync(
+      ({ stdout } = await execFileAsync(
         'docker',
-        ['run', '--rm', '--network', 'none', '-v', `${dir}:/work`, config.BLENDER_DOCKER_IMAGE, 'blender', '--background', '--python', '/work/convert.py', '--', `/work/model.${from}`, `/work/model.${to}`],
+        ['run', '--rm', '--network', 'none', '-v', `${dir}:/work`, config.BLENDER_DOCKER_IMAGE, 'blender', '--background', '--python', '/work/convert.py', '--', `/work/model.${from}`, `/work/model.${to}`, ...extraArgs],
         { timeout: 180_000, maxBuffer: 16 * 1024 * 1024 },
-      );
+      ));
     }
+    for (const line of (stdout ?? '').split('\n')) if (line.startsWith('KEYIF_USDZ_SOURCE ')) console.info(line);
     return await readFile(dst);
   } catch (err) {
     if (err instanceof ConversionError) throw err;
