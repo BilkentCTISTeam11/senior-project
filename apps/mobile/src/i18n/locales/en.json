@@ -917,7 +917,10 @@
       "CAMERA_DENIED": "Allow camera access for Renoda in iPhone Settings, then try again.",
       "INTERRUPTED": "The scan was interrupted. Start a new scan; it cannot be resumed.",
       "BUSY": "A room scan is already running. Finish or cancel it first.",
-      "PROCESSING_FAILED": "The scan could not be processed. Try scanning one room again."
+      "PROCESSING_FAILED": "The scan could not be processed. Try scanning one room again.",
+      "SCENE_TOO_LARGE": "This area is too large for one scan. Scan one room or zone at a time.",
+      "TOO_HOT": "Your phone got too warm. Let it cool down, then try again.",
+      "TRACKING_LOST": "The scan lost track of the room. Try again in good light and move slowly."
     },
     "shareRaw": "Share raw scan",
     "native": {
@@ -928,7 +931,47 @@
       "processing": "Processing your scan…",
       "preview": "Check the scan preview. Use scan to continue, or cancel to discard it."
     },
-    "rawScanKept": "The raw scan was kept; you can share it from Settings → Raw scans."
+    "rawScanKept": "The raw scan was kept; you can share it from Settings → Raw scans.",
+    "tips": {
+      "title": "Before you scan",
+      "curtains": "Open the curtains so window and door edges are visible.",
+      "doors": "Keep doors open.",
+      "walk": "Walk slowly along the walls, phone at chest height.",
+      "steps": "Pause at steps, bulkheads and columns.",
+      "zones": "On an open-plan floor, scan one zone at a time.",
+      "light": "Scan in good light; darkness makes measurements worse.",
+      "corners": "Slow down at corners, and don't scan areas more than 4 m away in one pass.",
+      "mirrors": "Don't point the phone at mirrors and glass doors for long."
+    },
+    "hints": {
+      "title": "Check before saving",
+      "LEVEL_CHANGE": "Steps or a level change found ({{heightCm}} cm). Level editing comes in a later update.",
+      "STAIRS_one": "Stairs found. They are shown as a box for now.",
+      "STAIRS_other": "Stairs found. They are shown as boxes for now.",
+      "OPEN_PLAN": "This looks like an open-plan space ({{labels}}). For a more accurate result, scan one zone at a time.",
+      "OPEN_PLAN_AREA": "This is a large space. For a more accurate result, scan one zone at a time.",
+      "WIDE_WINDOW": "A {{widthCm}} cm window was found. Curtains may have hidden a balcony door.",
+      "LOW_CONFIDENCE_OPENINGS_one": "1 door or window was measured poorly; check its width.",
+      "LOW_CONFIDENCE_OPENINGS_other": "{{count}} doors or windows were measured poorly; check their widths.",
+      "POSSIBLE_BULKHEAD_one": "A thin item touching the ceiling was found. It may be a bulkhead, not a cabinet; you can hide it.",
+      "POSSIBLE_BULKHEAD_other": "{{count}} thin items touching the ceiling were found. They may be bulkheads, not cabinets; you can hide them.",
+      "LOW_LIGHT": "The room was dark during the scan. More light gives better results.",
+      "LOW_TEXTURE": "Plain surfaces made the scan harder. Move slowly near plain walls.",
+      "MOVED_TOO_FAST": "You moved quickly at times. Slower scans are more accurate."
+    },
+    "sections": {
+      "livingRoom": "living room", "bedroom": "bedroom", "bathroom": "bathroom",
+      "kitchen": "kitchen", "diningRoom": "dining room", "unidentified": "unidentified"
+    },
+    "categories": {
+      "storage": "cabinet", "refrigerator": "refrigerator", "stove": "stove", "bed": "bed",
+      "sink": "sink", "washerdryer": "washer/dryer", "toilet": "toilet", "bathtub": "bathtub",
+      "oven": "oven", "dishwasher": "dishwasher", "table": "table", "sofa": "sofa",
+      "chair": "chair", "fireplace": "fireplace", "television": "television", "stairs": "stairs",
+      "unknown": "unknown item", "lShapedSofa": "L-shaped sofa", "armchair": "armchair",
+      "coffeeTable": "coffee table", "diningTable": "dining table", "shelf": "shelf",
+      "cabinet": "cabinet", "stool": "stool"
+    }
   },
   "ar": {
     "viewInRoom": "View in your room",

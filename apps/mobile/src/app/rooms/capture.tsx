@@ -2,6 +2,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
 import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { CaptureNormalizationError } from '../../capture/types';
@@ -10,8 +11,14 @@ import { hasCaptureConsent } from '../../capture/flow';
 import { sampleScan } from '../../capture/sample';
 import { reviewCapture, useCaptureStore } from '../../capture/store';
 import { placementSearch } from '../../rooms/placement';
-import { spacing } from '../../theme';
-import { AppBar, Button, Checkbox, Screen, Spinner, toast } from '../../ui';
+import { colors, spacing } from '../../theme';
+import { MAX_FONT_SCALE } from '../../ui/fontScale';
+import { AppBar, Button, Card, Checkbox, Screen, Spinner, toast } from '../../ui';
+
+const tips = [
+  ['curtains', Eye], ['doors', ChevronRight], ['walk', Compass], ['steps', Box], ['zones', LayoutTemplate],
+  ['light', Eye], ['corners', Compass], ['mirrors', Eye],
+] as const;
 
 export default function Capture() {
   const { place } = useLocalSearchParams<{ place?: string }>();
@@ -74,7 +81,10 @@ export default function Capture() {
             : nativeCode === 'CAMERA_DENIED' ||
                 nativeCode === 'INTERRUPTED' ||
                 nativeCode === 'BUSY' ||
-                nativeCode === 'PROCESSING_FAILED'
+                nativeCode === 'PROCESSING_FAILED' ||
+                nativeCode === 'SCENE_TOO_LARGE' ||
+                nativeCode === 'TOO_HOT' ||
+                nativeCode === 'TRACKING_LOST'
               ? `capture.errors.${nativeCode}`
               : 'capture.scanError';
       toast.show(
@@ -90,6 +100,22 @@ export default function Capture() {
       <AppBar title={t('capture.title')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
         <Text>{t('capture.consentBody')}</Text>
+        <Card testID="capture-tips" style={{ gap: spacing[3] }}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>
+            {t('capture.tips.title')}
+          </Text>
+          {tips.map(([key, Icon]) => {
+            const text = t(`capture.tips.${key}`);
+            return (
+              <View key={key} accessible accessibilityLabel={text} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3] }}>
+                <View testID={`capture-tip-icon-${key}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+                  <Icon size={20} color={colors.ink[700]} />
+                </View>
+                <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flexShrink: 1, color: colors.ink[700] }}>{text}</Text>
+              </View>
+            );
+          })}
+        </Card>
         {me.isPending ? (
           <Spinner />
         ) : me.isError ? (

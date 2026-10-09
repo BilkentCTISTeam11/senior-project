@@ -23,6 +23,10 @@ import { createDesign } from '../rooms/rooms.api';
 import { queryClient } from '../api/queryClient';
 import { Share } from 'react-native';
 import i18n from '../i18n';
+import { guidanceScan } from '../capture/__fixtures__/scanGuidance';
+import { scanHints } from '../capture/scanHints';
+import { MAX_FONT_SCALE } from '../ui/fontScale';
+import { hintThresholds } from '../capture/hintThresholds';
 
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() },
@@ -273,7 +277,7 @@ it('cancelling a native scan stays on consent without an error toast', async () 
   show.mockRestore();
 });
 it.each(['SCENE_TOO_LARGE', 'TOO_HOT', 'TRACKING_LOST'])(
-  'shows the generic scan error for native %s and permits retry',
+  'shows the translated guidance for native %s and permits retry',
   async (code) => {
     const native = jest.spyOn(captureNative, 'startCapture').mockRejectedValueOnce({ code });
     const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
@@ -281,7 +285,7 @@ it.each(['SCENE_TOO_LARGE', 'TOO_HOT', 'TRACKING_LOST'])(
       const screen = await renderScreen(Capture);
       await fireEvent.press(screen.getByTestId('capture-consent'));
       await fireEvent.press(screen.getByTestId('capture-start'));
-      await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t('capture.scanError')));
+      await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t(`capture.errors.${code}`)));
       expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(false);
       expect(router.replace).not.toHaveBeenCalled();
     } finally {
@@ -443,6 +447,7 @@ it.each([1, 2])(
       'mesh',
       'usdz',
       'meta',
+      'hints',
       'sourceId',
       'sections',
       'session',
@@ -466,6 +471,7 @@ it.each([1, 2])(
         'sourceId',
         'confidence',
         'attributes',
+        'hints',
       ])
         expect(geometry).not.toHaveProperty(key);
     }
@@ -616,4 +622,115 @@ it('renders translated warning codes with their parameters in the review', async
   reviewCapture(raw, true, 'Warned scan');
   const screen = await renderScreen(CaptureReview);
   expect(screen.getByText('2 floors were found. The largest floor was used.')).toBeTruthy();
+});
+
+it.each(['en', 'tr'])('renders all eight accessible pre-scan tips in %s with scalable, wrapping text', async (language) => {
+  await act(async () => { await i18n.changeLanguage(language); });
+  try {
+    const screen = await renderScreen(Capture);
+    expect(screen.getByTestId('capture-tips')).toBeTruthy();
+    expect(screen.getByRole('header', { name: i18n.t('capture.tips.title') })).toBeTruthy();
+    for (const tip of ['curtains', 'doors', 'walk', 'steps', 'zones', 'light', 'corners', 'mirrors']) {
+      const text = i18n.t(`capture.tips.${tip}`);
+      expect(screen.getByLabelText(text).props.accessible).toBe(true);
+      const rowText = screen.getByText(text);
+      expect(rowText.props.maxFontSizeMultiplier).toBe(MAX_FONT_SCALE);
+      expect(rowText.props.style).toMatchObject({ flexShrink: 1 });
+      expect(rowText.props.style.height).toBeUndefined();
+      const icon = screen.getByTestId(`capture-tip-icon-${tip}`, { includeHiddenElements: true });
+      expect(icon.props.accessibilityElementsHidden).toBe(true);
+      expect(icon.props.importantForAccessibility).toBe('no-hide-descendants');
+      expect(icon.props['aria-hidden']).toBe(true);
+    }
+    expect(screen.getByTestId('capture-start')).toBeTruthy();
+  } finally {
+    await act(async () => { await i18n.changeLanguage('en'); });
+  }
+});
+
+it.each(['en', 'tr'])('renders translated hints and object names in %s, keeps hints through edits, and permits save', async (language) => {
+  await act(async () => { await i18n.changeLanguage(language); });
+  try {
+    const raw = guidanceScan();
+    reviewCapture(raw, true, 'Guidance scan');
+    const hints = useCaptureStore.getState().hints;
+    expect(hints).toEqual(scanHints(raw, normalizeCapture(raw)));
+    const screen = await renderScreen(CaptureReview);
+    expect(screen.getByRole('header', { name: i18n.t('capture.hints.title') })).toBeTruthy();
+    const openPlan = language === 'tr'
+      ? 'Burası açık planlı görünüyor (salon, mutfak). Daha doğru sonuç için bölge bölge tara.'
+      : 'This looks like an open-plan space (living room, kitchen). For a more accurate result, scan one zone at a time.';
+    expect(screen.getByText(openPlan)).toBeTruthy();
+    for (const hint of hints) {
+      const params = hint.code === 'OPEN_PLAN'
+        ? { labels: hint.params.labels.map((label) => i18n.t(`capture.sections.${label}`)).join(', ') }
+        : hint.params;
+      const text = i18n.t(`capture.hints.${hint.code}`, params);
+      expect(screen.getByText(text).props.maxFontSizeMultiplier).toBe(MAX_FONT_SCALE);
+      expect(screen.getByLabelText(text).props.accessible).toBe(true);
+      const icon = screen.getByTestId(`capture-hint-icon-${hint.code}`, { includeHiddenElements: true });
+      expect(icon.props.accessibilityElementsHidden).toBe(true);
+      expect(icon.props.importantForAccessibility).toBe('no-hide-descendants');
+      expect(icon.props['aria-hidden']).toBe(true);
+    }
+    expect(screen.getByRole('checkbox', { name: i18n.t('capture.objectVisible', { category: i18n.t('capture.categories.cabinet'), index: 1 }) })).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-object-0'));
+    await fireEvent.press(screen.getByRole('button', { name: i18n.t('capture.lowerCeiling') }));
+    expect(useCaptureStore.getState().hints).toBe(hints);
+    expect(screen.getByTestId('capture-hints')).toBeTruthy();
+    expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+    const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+    expect(body).not.toHaveProperty('hints');
+    expect(body.capturedObjects.every((object: object) => !('hints' in object))).toBe(true);
+    expect(useCaptureStore.getState().hints).toEqual([]);
+  } finally {
+    await act(async () => { await i18n.changeLanguage('en'); });
+  }
+});
+
+it('renders the area-only OPEN_PLAN copy without empty parentheses', async () => {
+  const raw = sampleScanV2();
+  raw.sections = [];
+  raw.floors[0]!.polygonCorners[1]!.x = raw.floors[0]!.polygonCorners[2]!.x = hintThresholds.openPlanMinArea / 4;
+  reviewCapture(raw, true, 'Large scan');
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.getByText(i18n.t('capture.hints.OPEN_PLAN_AREA'))).toBeTruthy();
+});
+
+it('localizes attribute-specific object names and preserves unknown raw categories', async () => {
+  const raw = sampleScanV2();
+  raw.objects[0]!.attributes = { sofaType: 'lShapedExtension' };
+  raw.objects[1]!.category = 'future furniture';
+  reviewCapture(raw, true, 'Names');
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.getByRole('checkbox', { name: 'Show L-shaped sofa 1' })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: 'Show future furniture 2' })).toBeTruthy();
+  expect(screen.queryByTestId('capture-hints')).toBeNull();
+});
+
+it('keeps hints on Continue review, then clears them on discard and v1 review', async () => {
+  const raw = guidanceScan();
+  reviewCapture(raw, true, 'Retained');
+  const hints = useCaptureStore.getState().hints;
+  expect(hints.length).toBeGreaterThan(0);
+  const native = jest.spyOn(captureNative, 'startCapture');
+  try {
+    const screen = await renderScreen(Capture);
+    await fireEvent.press(screen.getByTestId('capture-consent'));
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    expect(router.replace).toHaveBeenCalledWith('/rooms/capture-review');
+    expect(native).not.toHaveBeenCalled();
+    expect(useCaptureStore.getState().hints).toBe(hints);
+    await act(() => discardCapture());
+    expect(useCaptureStore.getState().hints).toEqual([]);
+    await act(() => {
+      reviewCapture(raw, true, 'Again');
+      reviewCapture(sampleScan(), true, 'Legacy');
+    });
+    expect(useCaptureStore.getState().hints).toEqual([]);
+  } finally {
+    native.mockRestore();
+  }
 });

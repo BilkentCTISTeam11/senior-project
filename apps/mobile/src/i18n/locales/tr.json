@@ -914,7 +914,10 @@
       "CAMERA_DENIED": "iPhone Ayarları’nda Renoda için kamera erişimine izin ver ve tekrar dene.",
       "INTERRUPTED": "Tarama kesintiye uğradı. Devam ettiremezsin; yeni bir tarama başlat.",
       "BUSY": "Bir oda taraması zaten sürüyor. Önce bitir veya iptal et.",
-      "PROCESSING_FAILED": "Tarama işlenemedi. Tek bir odayı yeniden taramayı dene."
+      "PROCESSING_FAILED": "Tarama işlenemedi. Tek bir odayı yeniden taramayı dene.",
+      "SCENE_TOO_LARGE": "Bu alan tek tarama için çok büyük. Her seferinde bir oda ya da bölge tara.",
+      "TOO_HOT": "Telefonun çok ısındı. Biraz soğumasını bekle, sonra tekrar dene.",
+      "TRACKING_LOST": "Tarama odayı takip edemedi. İyi ışıkta, yavaş hareket ederek tekrar dene."
     },
     "shareRaw": "Ham taramayı paylaş",
     "native": {
@@ -925,7 +928,44 @@
       "processing": "Taraman işleniyor…",
       "preview": "Tarama önizlemesini kontrol et. Devam etmek için Taramayı kullan’a, silmek için İptal’e dokun."
     },
-    "rawScanKept": "Ham taraman saklandı; Ayarlar → Ham taramalar’dan paylaşabilirsin."
+    "rawScanKept": "Ham taraman saklandı; Ayarlar → Ham taramalar’dan paylaşabilirsin.",
+    "tips": {
+      "title": "Taramadan önce",
+      "curtains": "Perdeleri aç; pencere ve kapı kenarları görünsün.",
+      "doors": "Kapıları açık tut.",
+      "walk": "Telefon göğüs hizasında, duvar boyunca yavaş yürü.",
+      "steps": "Basamak, kiriş ve kolonlarda biraz dur.",
+      "zones": "Açık planlı katta bölge bölge tara.",
+      "light": "İyi ışıkta tara; karanlık ölçüleri bozar.",
+      "corners": "Köşelerde yavaşla; 4 m'den uzak yerleri tek seferde tarama.",
+      "mirrors": "Telefonu aynalara ve cam kapılara uzun süre tutma."
+    },
+    "hints": {
+      "title": "Kaydetmeden önce kontrol et",
+      "LEVEL_CHANGE": "Basamak ya da seviye farkı bulundu ({{heightCm}} cm). Seviye düzenleme sonraki güncellemede gelecek.",
+      "STAIRS": "Merdiven bulundu. Şimdilik kutu olarak gösteriliyor.",
+      "OPEN_PLAN": "Burası açık planlı görünüyor ({{labels}}). Daha doğru sonuç için bölge bölge tara.",
+      "OPEN_PLAN_AREA": "Bu geniş bir alan. Daha doğru sonuç için bölge bölge tara.",
+      "WIDE_WINDOW": "{{widthCm}} cm genişliğinde bir pencere bulundu. Perde bir balkon kapısını gizlemiş olabilir.",
+      "LOW_CONFIDENCE_OPENINGS": "{{count}} kapı ya da pencere zayıf ölçüldü; genişliklerini kontrol et.",
+      "POSSIBLE_BULKHEAD": "Tavana değen {{count}} ince eşya bulundu. Dolap değil kiriş olabilir; gizleyebilirsin.",
+      "LOW_LIGHT": "Tarama sırasında oda karanlıktı. Daha fazla ışık daha iyi sonuç verir.",
+      "LOW_TEXTURE": "Düz yüzeyler taramayı zorlaştırdı. Düz duvarların yanında yavaş hareket et.",
+      "MOVED_TOO_FAST": "Zaman zaman hızlı hareket ettin. Yavaş tarama daha doğru olur."
+    },
+    "sections": {
+      "livingRoom": "salon", "bedroom": "yatak odası", "bathroom": "banyo",
+      "kitchen": "mutfak", "diningRoom": "yemek alanı", "unidentified": "tanımlanamayan"
+    },
+    "categories": {
+      "storage": "dolap", "refrigerator": "buzdolabı", "stove": "ocak", "bed": "yatak",
+      "sink": "lavabo", "washerdryer": "çamaşır/kurutma makinesi", "toilet": "klozet", "bathtub": "küvet",
+      "oven": "fırın", "dishwasher": "bulaşık makinesi", "table": "masa", "sofa": "kanepe",
+      "chair": "sandalye", "fireplace": "şömine", "television": "televizyon", "stairs": "merdiven",
+      "unknown": "bilinmeyen eşya", "lShapedSofa": "L kanepe", "armchair": "tekli koltuk",
+      "coffeeTable": "orta sehpa", "diningTable": "yemek masası", "shelf": "raf",
+      "cabinet": "dolap", "stool": "tabure"
+    }
   },
   "ar": {
     "viewInRoom": "Odanda gör",

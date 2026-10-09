@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useSession } from '../auth/session';
 import { normalizeCapture } from './normalizeCapture';
+import { scanHints, type ScanHint } from './scanHints';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
 
 interface CaptureState {
@@ -9,6 +10,7 @@ interface CaptureState {
   // meta.objects[].sourceId keeps raw RoomPlan ids in memory only, until discard or save.
   meta: CaptureMeta | null;
   warnings: CaptureWarning[];
+  hints: ScanHint[];
   consent: boolean;
   name: string;
   roomId: string | null;
@@ -19,6 +21,7 @@ const empty: CaptureState = {
   input: null,
   meta: null,
   warnings: [],
+  hints: [],
   consent: false,
   name: '',
   roomId: null,
@@ -35,9 +38,11 @@ export function reviewCapture(
   name: string,
   rawScanId: string | null = null,
 ) {
+  const normalized = normalizeCapture(raw);
   useCaptureStore.setState({
     ...empty,
-    ...normalizeCapture(raw),
+    ...normalized,
+    hints: scanHints(raw, normalized),
     rawScanId,
     consent,
     name,
