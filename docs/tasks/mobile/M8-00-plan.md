@@ -39,6 +39,19 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
 9. **Q1 answered: yes.** Average colours sampled from the camera, stored as hex only; the consent text gains a line.
 10. **Consent text version:** before colours or detection ship, the consent gets a text version and existing users
     accept the new text once.
+11. **Surface textures (G5), decided 2026-10-09 after [M8-research-report.md](M8-research-report.md).**
+    - The target is option A: textures are baked on the device, and only plane textures are uploaded (areas behind
+      furniture filled in, people blurred), with a consent line.
+    - It ships **after M8** as its own milestone. The CON-12 change is agreed with the team and advisor first.
+    - M8 itself keeps CON-12 as it is (numbers and average colours only).
+12. **Room validation worker:** yes. The capture result is finalised in a `room-capture` worker queue (M8-17,
+    research report §6.3), designed together with M8-05.
+13. **Android (no LiDAR):** a separate spec before P3, not in M8. In M8, Android keeps no capture card.
+14. **New taxonomy classes:** `spotlight` (recessed), `mirror`, `glass_door`, and the structure types
+    `tray_ceiling_step`, `skirting`, `cornice`.
+    - Detection still depends on G3.
+    - Skirting maps onto `feature/editor`'s `baseboard` (height and thickness) after G1. Cornice has no editor model
+      yet (team).
 
 ## Constraints that stay
 - **CON-12:** never store a reconstructed mesh or camera images of the home. Derived numbers are fine: boxes,
@@ -161,6 +174,19 @@ Full Turkish plan: `~/.claude/plans/bu-oturum-renoda-mobil-typed-hamster.md`.
     first).
 14. M8-13: proxy templates (G1).
 15. M8-14: gate.
+16. M8-15: ceiling analysis. Multi-plane fit on ARKit scene-mesh "ceiling" faces gives tray-ceiling steps,
+    bulkheads and soffits, mapped onto `ceilingAreas`/`ceilingFrame` (G1).
+17. M8-17: room validation worker (`ROOM_CAPTURE_QUEUE`, VALIDATED / NEEDS_USER / REJECTED, `needsUser[]`).
+
+**M8-01a additions** (research report §8):
+- measure the mirror/glass "points behind the wall plane" rule;
+- the LVIS class map (rug, ceiling fan and dryer are missing);
+- compare an open-vocabulary candidate (Detic / OV-DETR type) against a fixed-class LVIS-trained detector.
+
+**After M8:**
+- surface-texture milestone (decision 11, research report §5 and §6.4);
+- Android spec (decision 13);
+- vendor object-capture guidance for shiny products (research report §8 item 9).
 
 **Moved out of M8:** floor zones go to P3 (see [P3-multi-room-draft.md](P3-multi-room-draft.md)).
 
