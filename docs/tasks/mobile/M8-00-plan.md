@@ -52,6 +52,8 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
     - Detection still depends on G3.
     - Skirting maps onto `feature/editor`'s `baseboard` (height and thickness) after G1. Cornice has no editor model
       yet (team).
+15. **Shiny-product neural pipeline:** a milestone after M8, starting with a 5–10 product pilot (research report
+    §4.1). It is not part of M8.
 
 ## Constraints that stay
 - **CON-12:** never store a reconstructed mesh or camera images of the home. Derived numbers are fine: boxes,
@@ -186,7 +188,12 @@ Full Turkish plan: `~/.claude/plans/bu-oturum-renoda-mobil-typed-hamster.md`.
 **After M8:**
 - surface-texture milestone (decision 11, research report §5 and §6.4);
 - Android spec (decision 13);
-- vendor object-capture guidance for shiny products (research report §8 item 9).
+- vendor object-capture guidance for shiny products (research report §8 item 9);
+- **shiny-product neural pipeline** (decision 15): a server-side GPU worker using NeRO (MIT) or Ref-NeRF
+  (Apache-2.0) turns 100–200 guided frames into shape + PBR material → GLB, then the existing checks and admin review
+  run. It starts with a pilot of 5–10 real shiny products. Ask the owner about GPU hosting (Turkey or abroad) and
+  cost before the pilot. Inria 3DGS and 3DGS-DR are excluded (licences). Rooms never use NeRF (CON-12, mirrors,
+  not editable).
 
 **Moved out of M8:** floor zones go to P3 (see [P3-multi-room-draft.md](P3-multi-room-draft.md)).
 
