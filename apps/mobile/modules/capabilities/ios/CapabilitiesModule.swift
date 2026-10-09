@@ -2,6 +2,7 @@ import ExpoModulesCore
 import AVFoundation
 import RoomPlan
 import UIKit
+import ARKit
 
 public class CapabilitiesModule: Module {
   // Kept until dismissal completes, including the camera permission request.
@@ -12,9 +13,32 @@ public class CapabilitiesModule: Module {
   private let sceneActivation = RoomCaptureSceneActivation()
   private var dismissalAfterPresentation: (() -> Void)?
   private var finishing = false
+  private var arPreview: ARQuickLookPresentation?
 
   public func definition() -> ModuleDefinition {
     Name("KeyifCapabilities")
+    Function("isARSupported") { () -> Bool in ARWorldTrackingConfiguration.isSupported }
+    AsyncFunction("cancelARQuickLook") {
+      self.arPreview?.cancelIfPending()
+    }.runOnQueue(.main)
+    AsyncFunction("presentARQuickLook") { [self] (url: String, title: String, promise: Promise) in
+      guard self.capturePromise == nil, self.arPreview == nil else {
+        promise.reject("BUSY", "BUSY")
+        return
+      }
+      guard ARWorldTrackingConfiguration.isSupported else {
+        promise.reject("UNSUPPORTED", "UNSUPPORTED")
+        return
+      }
+      let operation = ARQuickLookPresentation(presenter: { [weak self] in
+        self?.appContext?.utilities?.currentViewController()
+      }) { [weak self] code in
+        self?.arPreview = nil
+        if let code { promise.reject(code, code) } else { promise.resolve() }
+      }
+      self.arPreview = operation
+      operation.start(url: url, title: title)
+    }.runOnQueue(.main)
     Function("getCapabilityClass") { () -> String in
       if #available(iOS 16.0, *) {
         return RoomCaptureSession.isSupported ? "A" : "B"
@@ -27,12 +51,15 @@ public class CapabilitiesModule: Module {
     }.runOnQueue(.main)
 
     OnDestroy {
-      DispatchQueue.main.async { self.finishCapture(.failure("INTERRUPTED")) }
+      DispatchQueue.main.async {
+        self.finishCapture(.failure("INTERRUPTED"))
+        self.arPreview?.finish(code: "INTERRUPTED")
+      }
     }
   }
 
   private func startCapture(labels: [String: String], promise: Promise) {
-    guard capturePromise == nil else {
+    guard capturePromise == nil, arPreview == nil else {
       promise.reject("BUSY", "BUSY")
       return
     }

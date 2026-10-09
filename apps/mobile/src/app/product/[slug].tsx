@@ -13,6 +13,7 @@ import { useFavoriteIds, useToggleFavorite } from '../../catalog/favorites';
 import { useProduct } from '../../catalog/queries';
 import { cardFromDetail, recordRecentlyViewed } from '../../catalog/searchState';
 import { hasProduct3d } from '../../product/viewer';
+import { ARButton } from '../../product/ARButton';
 import { colors, radii, spacing, typography } from '../../theme';
 import { AppBar, Button, Chip, IconButton, Screen } from '../../ui';
 
@@ -65,6 +66,7 @@ export default function ProductScreen() {
           </View>
         </ScrollView>
         <View style={{ padding: spacing.gutter, gap: spacing[2], borderTopWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}>
+          <ARButton product={p} />
           {!!p.asset?.glbUrl && <Button testID="place-in-saved-room" block onPress={() => { if (requireAuth('rooms', `/product/${p.slug}`)) router.push({ pathname: '/product/[slug]/place', params: { slug: p.slug } }); }}>{t('placement.savedRoom')}</Button>}
           <Button testID="ask-vendor" variant="secondary" block onPress={() => router.push({ pathname: '/messages/new', params: { product: p.slug } })}>{t('messages.ask')}</Button>
           {!!p.externalUrl && <Button testID="visit-vendor-store" variant={p.asset?.glbUrl ? 'secondary' : 'primary'} block onPress={() => { void WebBrowser.openBrowserAsync(p.externalUrl!); }}>{t('mobile.visitVendorStore')}</Button>}

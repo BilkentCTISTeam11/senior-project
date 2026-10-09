@@ -928,5 +928,17 @@
       "processing": "Processing your scan…",
       "preview": "Check the scan preview. Use scan to continue, or cancel to discard it."
     }
+  },
+  "ar": {
+    "viewInRoom": "View in your room",
+    "accessibilityLabel": "View in your room in AR",
+    "opening": "Opening AR…",
+    "errors": {
+      "unsupported": "AR is not available on this device",
+      "downloadFailed": "The AR model could not be downloaded. Try again.",
+      "invalidFile": "This model cannot be opened in AR.",
+      "busy": "Close the current preview or room scan, then try again.",
+      "interrupted": "Couldn't open AR. Try again."
+    }
   }
 }

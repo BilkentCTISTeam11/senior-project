@@ -3,6 +3,7 @@
  * headless (Docker image in production, local binary on a dev machine, or disabled).
  */
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -57,27 +58,71 @@ export async function fbxToGlb(fbx: Buffer): Promise<Buffer> {
       'FBX_UNAVAILABLE',
     );
   }
-  const dir = await mkdtemp(join(resolve(config.WORKER_TMP_DIR), 'fbx-'));
+  return blenderConvert(fbx, 'fbx', 'glb', BLENDER_SCRIPT, 'FBX_CONVERSION');
+}
+
+const USDZ_SCRIPT = `
+import bpy, sys, os
+argv = sys.argv[sys.argv.index('--') + 1:]
+src, dst = argv[0], argv[1]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=src)
+# Quick Look cannot read WebP or other non-PNG/JPEG texture formats.
+for index, image in enumerate(bpy.data.images):
+    if image.type in {'RENDER_RESULT', 'COMPOSITING'}:
+        continue
+    extension = os.path.splitext(image.filepath)[1].lower()
+    if image.file_format not in {'PNG', 'JPEG'} or extension not in {'.png', '.jpg', '.jpeg'}:
+        image.file_format = 'PNG'
+        image.filepath_raw = os.path.join(os.path.dirname(dst), 'texture_' + str(index) + '.png')
+        image.save()
+        if image.packed_file:
+            image.unpack(method='REMOVE')
+        image.reload()
+bpy.context.scene.unit_settings.scale_length = 1.0
+options = dict(filepath=dst, convert_orientation=True, export_global_forward_selection='NEGATIVE_Z', export_global_up_selection='Y')
+# Blender 4.2 derives metersPerUnit from scene units; 5.x also exposes this setting.
+if 'meters_per_unit' in bpy.ops.wm.usd_export.get_rna_type().properties:
+    options['meters_per_unit'] = 1.0
+bpy.ops.wm.usd_export(**options)
+`;
+
+/** Immutable public objects and the app's URL cache must change when the content changes. */
+export function usdzObjectKey(assetId: string, productId: string, usdz: Buffer): string {
+  const hash = createHash('sha256').update(usdz).digest('hex').slice(0, 12);
+  return `products/${productId}/assets/${assetId}.${hash}.usdz`;
+}
+
+/** Blender imports glTF into Z-up internally; explicitly export Y-up, in metres. */
+export async function glbToUsdz(glb: Buffer): Promise<Buffer> {
+  if (config.BLENDER_MODE === 'off') {
+    throw new ConversionError('USDZ conversion is unavailable.', 'USDZ_UNAVAILABLE', false);
+  }
+  return blenderConvert(glb, 'glb', 'usdz', USDZ_SCRIPT, 'USDZ_CONVERSION');
+}
+
+async function blenderConvert(input: Buffer, from: string, to: string, python: string, code: string): Promise<Buffer> {
+  const dir = await mkdtemp(join(resolve(config.WORKER_TMP_DIR), `${from}-`));
   try {
-    const src = join(dir, 'model.fbx');
-    const dst = join(dir, 'model.glb');
+    const src = join(dir, `model.${from}`);
+    const dst = join(dir, `model.${to}`);
     const script = join(dir, 'convert.py');
-    await writeFile(src, fbx);
-    await writeFile(script, BLENDER_SCRIPT);
+    await writeFile(src, input);
+    await writeFile(script, python);
     const args = ['--background', '--python', script, '--', src, dst];
     if (config.BLENDER_MODE === 'local') {
       await execFileAsync('blender', args, { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
     } else {
       await execFileAsync(
         'docker',
-        ['run', '--rm', '--network', 'none', '-v', `${dir}:/work`, config.BLENDER_DOCKER_IMAGE, 'blender', '--background', '--python', '/work/convert.py', '--', '/work/model.fbx', '/work/model.glb'],
+        ['run', '--rm', '--network', 'none', '-v', `${dir}:/work`, config.BLENDER_DOCKER_IMAGE, 'blender', '--background', '--python', '/work/convert.py', '--', `/work/model.${from}`, `/work/model.${to}`],
         { timeout: 180_000, maxBuffer: 16 * 1024 * 1024 },
       );
     }
     return await readFile(dst);
   } catch (err) {
     if (err instanceof ConversionError) throw err;
-    throw new ConversionError(`FBX could not be converted: ${(err as Error).message.split('\n')[0]}`, 'FBX_CONVERSION');
+    throw new ConversionError(`${from.toUpperCase()} could not be converted to ${to.toUpperCase()}: ${(err as Error).message.split('\n')[0]}`, code);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

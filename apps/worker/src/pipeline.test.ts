@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as conversion from './convert.js';
 
-const { updateAsset, putObject } = vi.hoisted(() => ({ updateAsset: vi.fn(), putObject: vi.fn() }));
-vi.mock('./db.js', () => ({ updateAsset, promoteAsset: vi.fn() }));
-vi.mock('./storage.js', () => ({ putObject, getObject: vi.fn() }));
+const { updateAsset, putObject, query, usdz, getObject } = vi.hoisted(() => ({ updateAsset: vi.fn(), putObject: vi.fn(), query: vi.fn(), usdz: vi.fn(), getObject: vi.fn() }));
+vi.mock('./convert.js', async (original) => ({ ...await original<typeof conversion>(), glbToUsdz: usdz }));
+vi.mock('./db.js', () => ({ updateAsset, promoteAsset: vi.fn(), pool: { query } }));
+vi.mock('./storage.js', () => ({ putObject, getObject }));
 
-import { tryBuildMobileDerivative } from './pipeline.js';
+import { buildParametricBox } from './glb.js';
+import { handleJob, tryBuildMobileDerivative, tryBuildUsdzDerivative } from './pipeline.js';
 
 describe('mobile derivative failure', () => {
   it('logs a warning without changing a validated asset', async () => {
@@ -13,5 +16,55 @@ describe('mobile derivative failure', () => {
     expect(warn).toHaveBeenCalledOnce();
     expect(updateAsset).not.toHaveBeenCalled();
     expect(putObject).not.toHaveBeenCalled();
+  });
+});
+
+import { ConversionError, usdzObjectKey } from './convert.js';
+beforeEach(() => { vi.clearAllMocks(); });
+const logger = () => ({ warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() });
+describe('USDZ derivatives preserve the source', () => {
+  it('logs conversion failure without changing asset status or any field', async () => {
+    usdz.mockRejectedValue(new ConversionError('bad USDZ', 'USDZ_CONVERSION'));
+    const log = logger();
+    await tryBuildUsdzDerivative('asset', 'product', Buffer.from('glb'), log as never);
+    expect(log.warn).toHaveBeenCalledOnce();
+    expect(updateAsset).not.toHaveBeenCalled(); expect(query).not.toHaveBeenCalled(); expect(putObject).not.toHaveBeenCalled();
+  });
+  it('skips unavailable Blender at debug level', async () => {
+    usdz.mockRejectedValue(new ConversionError('off', 'USDZ_UNAVAILABLE'));
+    const log = logger();
+    await tryBuildUsdzDerivative('asset', 'product', Buffer.from('glb'), log as never);
+    expect(log.debug).toHaveBeenCalledOnce(); expect(log.warn).not.toHaveBeenCalled(); expect(query).not.toHaveBeenCalled();
+  });
+  it('uploads the USDZ and updates only its URL', async () => {
+    usdz.mockResolvedValue(Buffer.from('usdz')); putObject.mockResolvedValue('https://cdn/usdz');
+    await tryBuildUsdzDerivative('asset', 'product', Buffer.from('full'), logger() as never);
+    expect(usdz).toHaveBeenCalledWith(Buffer.from('full'));
+    expect(putObject).toHaveBeenCalledWith(usdzObjectKey('asset', 'product', Buffer.from('usdz')), Buffer.from('usdz'), 'model/vnd.usdz+zip');
+    expect(query).toHaveBeenCalledWith('UPDATE assets_3d SET usdz_url = $2 WHERE id = $1', ['asset', 'https://cdn/usdz']);
+    expect(updateAsset).not.toHaveBeenCalled();
+  });
+  it('clears stale USDZ in the ADMIN_REVIEW source update before converting the full GLB', async () => {
+    const full = await buildParametricBox({ width: 1, height: 1, depth: 1 });
+    getObject.mockResolvedValue(full); usdz.mockRejectedValue(new ConversionError('off', 'USDZ_UNAVAILABLE'));
+    putObject.mockResolvedValue('https://cdn/full');
+    const result = await handleJob({ type: 'process-asset', assetId: 'asset', productId: 'product', rawObjectKey: 'raw.glb', sourceFormat: 'GLB', declared: { width: 1, height: 1, depth: 1 } }, logger() as never);
+    expect(result.status).toBe('ADMIN_REVIEW');
+    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'ADMIN_REVIEW', mobileGlbUrl: null, usdzUrl: null }));
+    const uploadedFull = putObject.mock.calls.find((call) => call[0] === 'products/product/assets/asset.glb')!;
+    expect(usdz).toHaveBeenCalledWith(uploadedFull[1]);
+  });
+  it('still completes a validated pipeline job when USDZ fails and uses the full GLB after clearing its stale USDZ URL', async () => {
+    usdz.mockRejectedValue(new ConversionError('bad USDZ', 'USDZ_CONVERSION'));
+    putObject.mockResolvedValue('https://cdn/glb');
+    const result = await handleJob({ type: 'generate-parametric', assetId: 'asset', productId: 'product', declared: { width: 1, depth: 1, height: 1 } }, logger() as never);
+    expect(result.status).toBe('VALIDATED');
+    expect(updateAsset.mock.calls.map((call) => call[1].status)).toEqual(['CONVERTING', 'VALIDATED', 'VALIDATED']);
+    const full = putObject.mock.calls.find((call) => call[0] === 'products/product/assets/asset.glb')!;
+    const mobile = putObject.mock.calls.find((call) => call[0].endsWith('.mobile.glb'))!;
+    expect(usdz).toHaveBeenCalledWith(full[1]);
+    expect(usdz.mock.calls[0]![0]).not.toBe(mobile[1]);
+    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'VALIDATED', mobileGlbUrl: null, usdzUrl: null }));
+    expect(query).not.toHaveBeenCalled();
   });
 });

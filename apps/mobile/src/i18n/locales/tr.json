@@ -925,5 +925,17 @@
       "processing": "Taraman işleniyor…",
       "preview": "Tarama önizlemesini kontrol et. Devam etmek için Taramayı kullan’a, silmek için İptal’e dokun."
     }
+  },
+  "ar": {
+    "viewInRoom": "Odanda gör",
+    "accessibilityLabel": "Odanda artırılmış gerçeklikle gör",
+    "opening": "AR açılıyor…",
+    "errors": {
+      "unsupported": "Bu cihazda AR kullanılamıyor",
+      "downloadFailed": "AR modeli indirilemedi. Tekrar dene.",
+      "invalidFile": "Bu model AR ile açılamıyor.",
+      "busy": "Açık önizlemeyi veya oda taramasını kapatıp tekrar dene.",
+      "interrupted": "AR açılamadı, tekrar dene."
+    }
   }
 }

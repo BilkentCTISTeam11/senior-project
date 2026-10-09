@@ -1,6 +1,6 @@
 # M7-02 — AR preview: Android Scene Viewer, iOS AR Quick Look in the app (USDZ from the worker)
 
-Status: open
+Status: implemented — simulator/automated verification complete; owner device QA pending (2026-10-09)
 
 Branch `feature/mobile-m7`, after M7-01b. Read `docs/tasks/mobile/M7-00-plan.md`. SRS: FR-MOB-08 (view a product in
 the real room with AR, true scale), FR-AST-05 (USDZ derivative), CON-07 (metres).
@@ -47,8 +47,8 @@ the real room with AR, true scale), FR-AST-05 (USDZ derivative), CON-07 (metres)
    - Timeouts and `--network none` are the same as FBX.
 2. **`tryBuildUsdzDerivative(assetId, productId, glb, log)`** in `src/pipeline.ts`, called next to
    `tryBuildMobileDerivative` after the asset is persisted.
-   - Prefer the mobile GLB as the source when it exists (smaller); otherwise the full GLB.
-   - Upload `products/<productId>/assets/<assetId>.usdz` with content type `model/vnd.usdz+zip` and set `usdzUrl`.
+   - **Review amendment:** always use the full normalised GLB. Mobile GLB uses meshopt/WebP and is not a Blender/Quick Look source. Convert unsupported image formats to PNG before USDZ export.
+   - Upload `products/<productId>/assets/<assetId>.<first 12 hex of sha256(usdz)>.usdz` with content type `model/vnd.usdz+zip` and set `usdzUrl`.
    - Errors never reject the source asset: log and keep `usdzUrl` null.
    - When `BLENDER_MODE=off`, skip silently (log at debug level).
 3. **`usdz:backfill` script** (`src/usdz-backfill.ts`), like `mobile:backfill`.
@@ -66,9 +66,13 @@ the real room with AR, true scale), FR-AST-05 (USDZ derivative), CON-07 (metres)
    - **Android:** the product has a GLB (`mobileGlbUrl` or `glbUrl`) and the device can open Scene Viewer.
    - **iOS:** the product has `usdzUrl` and ARKit world tracking is supported (ask the native module).
    - **Web:** never.
-6. **Android:** open Scene Viewer with an intent URL:
-   - `intent://arvr.google.com/scene-viewer/1.2?file=<encoded GLB URL>&mode=ar_preferred&resizable=false&title=<encoded name>#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=<encoded fallback>;end;`
-   - Prefer the **mobile GLB** (smaller). The fallback URL is the web product page.
+6. **Android (owner amendment, 2026-10-09):** keep Android native files unchanged and use
+   `Linking.openURL` with the HTTPS entry:
+   - `https://arvr.google.com/scene-viewer/1.2?file=<encoded GLB URL>&mode=ar_preferred&resizable=false&title=<encoded name>`
+   - Prefer the **mobile GLB** (smaller). On a device with the Google app this link is expected to open
+     Scene Viewer; otherwise it opens the browser. `canOpenURL` checks the HTTPS handler, not ARCore support.
+   - Verify actual Scene Viewer dispatch on the **S24** during device QA. This amendment replaces the original
+     `intent://` URL and explicit browser-fallback requirement because React Native Linking does not parse it.
    - If opening fails, show a toast ("AR is not available on this device") and keep the 3D preview available.
 7. **iOS native:** add to the existing `capabilities` module:
    - `isARSupported(): boolean` (`ARWorldTrackingConfiguration.isSupported`);
@@ -79,7 +83,9 @@ the real room with AR, true scale), FR-AST-05 (USDZ derivative), CON-07 (metres)
        `allowsContentScaling = false` and `canonicalWebPageURL = nil`.
      - Present full screen from `appContext.utilities.currentViewController()` on the main queue.
      - Resolve when it is dismissed.
-     - Typed errors: `UNSUPPORTED`, `DOWNLOAD_FAILED`, `INVALID_FILE`, `BUSY`.
+     - Typed errors: `UNSUPPORTED`, `DOWNLOAD_FAILED`, `INVALID_FILE`, `BUSY`, `INTERRUPTED`, `CANCELLED`. BUSY is only an overlapping operation; CANCELLED is silent.
+   - `cancelARQuickLook()` cancels downloads/presentation waits when the requesting React button unmounts, without dismissing a visible preview.
+   - Inject the HTTP asset-origin exception only for an explicit asset URL or an explicitly configured HTTP web URL; an HTTPS web deployment without an asset URL remains HTTPS-only.
    - Reuse the M7-01b patterns: one active presentation, settle exactly once, dismissal during presentation.
    - Add `QuickLook` and `ARKit` to the podspec frameworks.
 8. While the USDZ downloads, the button shows progress; errors show a translated toast. Analytics is out of scope.
@@ -89,7 +95,7 @@ the real room with AR, true scale), FR-AST-05 (USDZ derivative), CON-07 (metres)
 - Worker vitest as above.
 - Mobile jest:
   - button visibility per platform and data;
-  - the exact Android intent URL (encoding; mobile GLB preferred);
+  - the exact approved Android HTTPS URL (encoding; mobile GLB preferred);
   - iOS module call and error mapping;
   - the web stub.
 - Mobile web e2e: the AR button is absent on web.
@@ -112,3 +118,7 @@ the real room with AR, true scale), FR-AST-05 (USDZ derivative), CON-07 (metres)
 - No physical-device build or install.
 
 Do not commit. Report files, test output, the backfill output (if you ran it) and the device QA steps.
+
+Implementation, full file inventory, logs, backfill output and owner device QA: [M7-02 verification](M7-02-verification.md).
+
+Review fixes in [M7-02-review-fixes.md](M7-02-review-fixes.md) supersede the original mobile-GLB USDZ source and unversioned-key design.
