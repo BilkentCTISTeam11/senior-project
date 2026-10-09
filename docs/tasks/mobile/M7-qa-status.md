@@ -1,6 +1,6 @@
 # M7 — QA status, remaining tests and changes
 
-Status as of 2026-10-09. Keep this file up to date: tick tests when the owner reports results, and list every new change.
+Status as of 2026-10-10. Keep this file up to date: tick tests when the owner reports results, and list every new change.
 
 - Branch: `feature/mobile-m7`.
 - Local commits are ahead of `origin/feature/mobile-m7`. Do not push or open the PR until the phone tests below are
@@ -15,25 +15,36 @@ Status as of 2026-10-09. Keep this file up to date: tick tests when the owner re
 
 | Id | Test | Result | Notes |
 |---|---|---|---|
-| A1 | Room capture card and consent screen | PASS | |
-| A2 | Camera permission and cancel | PASS | |
-| B1 | Real scan of room 1 and review | PASS, with findings | The first real scan was an open-plan ground floor of a house. Findings in [M7-field-test-1-room-capture.md](M7-field-test-1-room-capture.md). They become the room capture v2 work ([M8-00-plan.md](M8-00-plan.md)). |
-| B2 | Edit, save, editor | PASS, with notes | Captured furniture cannot be tapped. Structure (wall / column / furniture) cannot be told apart. The room cannot be renamed from inside the editor (only from the My Rooms list). 30 fps in Low Power Mode, which is expected. |
-| B3 | Share the raw scan (2–3 rooms) | FAIL | The owner skipped the share button and could not find it again. The raw JSON is not kept anywhere (by design it never goes to the server; it lived only in memory on the review screen). Fix: M8 P1-1. The owner will scan more rooms after M8 P1. |
-| B4 | Low Power Mode, 40 s without touching | PARTIAL | The screen did not lock in the editor. Not tried during a scan. Retest. |
-| B5 | Background during a scan | NOT RUN | |
-| B6 | Withdraw consent | NOT RUN | |
-| C1 | Quick Look inside the app | NOT RUN | |
-| C2 | True scale, no resizing | NOT RUN | |
-| C3 | Close, reopen, from the 3D preview | NOT RUN | |
-| C4 | Leave the page during the download | NOT RUN | |
-| C5 | Scene Viewer on the S24 | NOT RUN | Check whether Scene Viewer accepts the dev `http://…local:9000` GLB. If it does not, production needs HTTPS asset hosting. |
-| C6 | Product without a 3D model | NOT RUN | |
-| D1–D8 | Vendor object capture → upload → admin approval → AR | NOT RUN | The dev DB migration for USDZ (`20261009150000_usdz_source_format`) is applied. |
+| A1 | Room capture card and consent screen | PASS | 2026-10-09 retest with the new consent text. The 14-day retention itself was not tested. |
+| A2 | Camera permission and cancel | PASS | After Cancel, a new scan starts from zero. This is expected: RoomPlan cannot resume a stopped session. |
+| B1 | Real scan of room 1 and review | PASS | Field test 1 earlier. Retest on 2026-10-09 with v2 (raw file `1791575084987-….json`). The owner asks to see the review summary (plan, hints, kept items) again after saving; today it is gone once the editor opens. This is a new request. |
+| B2 | Edit, save, editor | PASS | Hidden objects are not shown. The ceiling was not changed. |
+| B3 | Share the raw scan (2–3 rooms) | PASS (2 files) | Open-plan floor `1791575084987-0B354249-….json` and the multi-room ground floor `1791576121622-929D0BE8-….json`, both v2. They match the whitelist. The multi-room floor becomes one room (P3). Small or unknown items are not shown (M8 detection). |
+| B4 | Low Power Mode, no touches | PASS | No lock and no stutter; about 10 s tested. |
+| B5 | Background during a scan | **FAIL (message)** | The scan stops and restarts from zero, but **no "interrupted" message appears**. To fix in M7-06e. |
+| B6 | Withdraw consent | PASS | Raw scans are removed, rooms are kept. The consent row disappears after withdrawal (by design: it shows only while consent is active). Ticking the box again grants consent again. |
+| F1 | Pre-scan tips | PASS | The 1.6× font was not checked on the device (checked in the browser e2e). |
+| F2 | Settings → Raw scans | PASS | List, share and delete work. "Delete all" was not tried. |
+| F3 | Another account sees none | PASS | |
+| F4 | Post-scan hints | PASS | Hints were detailed on both floors and the stairs were recognised. Rerun on both raw files: open plan → LEVEL_CHANGE 40 cm, STAIRS 2, OPEN_PLAN (living, dining, kitchen), POSSIBLE_BULKHEAD 3; ground floor → LEVEL_CHANGE 30 cm, STAIRS 1, OPEN_PLAN (living, bathroom). The thresholds need no change. |
+| F5 | Turkish category names | PASS | Screenshot shows "dolap", "yemek masası", "sandalye", "merdiven". |
+| F6 | Room name in the editor menu | PASS | |
+| F7 | Android back closes the menu | **FAIL (expectation)** | The owner says the name saves without pressing a save button: the field commits on blur. The owner wants an explicit save. To decide and fix in M7-06e. |
+| F8 | Large area warning | SKIPPED | No warning on a ground floor with more than 3 rooms; RoomPlan did not hit its limit. |
+| C1 | Quick Look in the app | PASS | |
+| C2 | True scale, no resizing | PASS | Measured. |
+| C3 | Close, reopen, from the 3D preview | PASS | |
+| C4 | Leave the page during the download | PASS | |
+| C5 | Scene Viewer on the S24 | **FAIL** | "Couldn't load object", then "Google isn't responding". The dev GLB URL is plain `http://…local:9000`, which Scene Viewer cannot load. It needs HTTPS hosting. |
+| C6 | Product without a 3D model | PASS | |
+| D1 | Vendor card | PASS | |
+| D2 | Pick a product and tips | PASS | |
+| D3 | Object capture | **FAIL** | "Detect" stays disabled on a "move to better light" message in normal evening light. Cause: `ObjectCaptureModel.swift` ≈ 137–138 blocks detection on `.environmentLowLight`, which Apple gives only as a warning; only `.environmentTooDark` should block. The patterned rug under the object may also hurt detection, so the guidance should ask for a plain, matte surface. **New requirement:** products that cannot be flipped need their bottom and back completed automatically (AI or worker). |
+| D4–D8 | Reconstruction, preview, upload, admin approval, AR | NOT RUN | Blocked by D3. |
 | E1–E5 | Object capture interruptions; Android shows no card | NOT RUN | |
 
 **Remaining before the M7 PR:**
-- B3 (after M7-06b), then B4–B6, all of C, D and E;
+- M7-06e fixes (B5, F7, D3), then D3–D8, E1–E5 and a C5 retest over HTTPS;
 - 2–3 real raw RoomPlan scans for the golden tests (`pnpm --filter @keyif/mobile test --runInBand captureGolden`).
 
 ## M7-06 — room capture v2, P1 (planned 2026-10-09)

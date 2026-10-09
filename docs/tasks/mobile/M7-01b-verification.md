@@ -1,5 +1,51 @@
 # M7-01b implementation and verification — 2026-10-09
 
+## Current checklist execution — 2026-10-09
+
+The owner requested execution of this checklist on the current `feature/mobile-m7` checkout
+(`bcfd92f`) and confirmed readiness to participate in physical-device checks. The sections below this
+execution record describe the original M7-01b implementation and its historical results.
+
+Current M7-06 changes supersede three original expectations: new captures use CaptureResult v2;
+`startCapture` accepts account options and the app-facing API returns scan/file metadata; raw scans are
+stored locally per account (up to 10 for up to 14 days), and Share exports a JSON file in both development
+and production. Settings → Raw scans provides access after leaving review. See the M7-06a/b verification
+documents and the fixture README. Do not use the original memory-only/v1 expectations as current failures.
+
+| Check | Current result | Evidence |
+| --- | --- | --- |
+| Workspace `pnpm lint` | PASS | `/tmp/keyif-m7-01b-qa-lint.log` |
+| Workspace `pnpm typecheck` | PASS | `/tmp/keyif-m7-01b-qa-typecheck.log` |
+| Mobile React dependency graph | Only react@19.2.3 appears | `/tmp/keyif-m7-01b-qa-react.log` |
+| Workspace `pnpm test` | PASS; mobile: 54 suites, 775 passed, 1 TODO | `/tmp/keyif-m7-01b-qa-tests.log` |
+| Real-scan `captureGolden` | Pending recordings; 1 TODO, no measured fixtures | `/tmp/keyif-m7-01b-qa-golden.log`; manifest remains empty |
+| Expo export, iOS/Android/web | PASS | `/tmp/keyif-m7-01b-qa-export.log`; `/tmp/keyif-m7-01b-qa-export/metadata.json` |
+| Expo Doctor | 20/21; existing four patch mismatches remain | `/tmp/keyif-m7-01b-qa-doctor-retry.log` |
+| iOS prebuild including CocoaPods | PASS on authorized retry | `/tmp/keyif-m7-01b-qa-prebuild-retry.log` |
+| Full mobile browser suite | PASS: 35 tests (3.2 minutes) | `/tmp/keyif-m7-01b-qa-e2e.log` |
+| Signed physical-device Debug build | PASS: BUILD SUCCEEDED | `/tmp/keyif-m7-01b-qa-device-build.log` |
+| Physical-device install | PASS: com.keyif.app installed | `/tmp/keyif-m7-01b-qa-device-install.log` |
+| Physical-device launch | PASS: CoreDevice launched com.keyif.app; owner confirmed the app opened | `/tmp/keyif-m7-01b-qa-device-launch.log` |
+| Checklist steps 3–10 and four review-fix device checks | Owner confirmed app launch only; duplicate Start and scanning Cancel requested next; behavior results pending | |
+
+Device identified through CoreDevice: physical iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1
+(24A446), Developer Mode enabled, paired over the local network. The existing signing team and
+device provisioning profile were reused. Installed build: Renoda 0.1.0 (1), Debug, iOS 27 SDK,
+minimum iOS 17.0; executable built 2026-10-09 22:29:28 +03, SHA-256
+`5f0d5a9297ad1ec92b1b792e72f5d61dab8585fd0684ca327e216397a6c07b12`.
+Both en/tr InfoPlist.strings, camera usage text and UIKit scene configuration are present. The configured API and web URLs use
+`ulass-macbook-pro.local`; Metro, API and web health probes passed. No server was restarted.
+The browser run uses a temporary config with `webServer: undefined`, so it cannot start/restart servers.
+
+Initial sandbox failures were environmental: CoreDevice initialization/tmux socket access, CocoaPods
+`Spec_Lock`, and Expo Doctor network access. Authorized retries resolved those access failures.
+Doctor still reports expo 57.0.26 → ~57.0.27, expo-constants 57.0.20 → ~57.0.21,
+expo-linking 57.0.11 → ~57.0.12, expo-router 57.0.24 → ~57.0.25. No dependencies changed.
+
+No new real scan, measured accuracy, true overlapping native BUSY rejection, processing failure,
+lost UIKit completion fallback or breakpoint observation is claimed until observed. Existing owner
+results in `M7-qa-status.md` are historical and are not a rerun of this checklist on the new build.
+
 Implemented on `feature/mobile-m7`. **Native pod compiled for the simulator; physical-device QA and
 2–3 real-scan recordings remain for the owner.** No commits, npm dependency changes, physical-device builds or
 installs, or restarts of servers in `keyif:servers` were performed. Generated `apps/mobile/ios/` files are ignored
