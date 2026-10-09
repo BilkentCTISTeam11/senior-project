@@ -58,6 +58,8 @@ export default function RootLayout() {
           </Stack.Protected>
           <Stack.Protected guard={role === 'VENDOR_USER'}>
             <Stack.Screen name="(vendor)" />
+            <Stack.Screen name="vendor-scan/index" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="vendor-scan/status" />
             <Stack.Screen name="vendor-panel" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
           </Stack.Protected>
           <Stack.Protected guard={role === 'ADMIN'}>

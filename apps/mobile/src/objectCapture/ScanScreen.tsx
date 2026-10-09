@@ -1,0 +1,332 @@
+import { Redirect, router, useFocusEffect, useNavigation } from 'expo-router';
+import { usePreventRemove } from 'expo-router/react-navigation';
+import { Image } from 'expo-image';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Modal, Platform, Text, View } from 'react-native';
+import { useSession } from '../auth/session';
+import { queryClient } from '../api/queryClient';
+import { viewInAR, cancelARQuickLook, arErrorKey } from '../product/ar';
+import { colors, spacing, typography } from '../theme';
+import { AppBar, Button, Card, Field, Screen, Spinner } from '../ui';
+import { useVendorMe } from '../vendor/vendor.api';
+import {
+  cancelReconstruction, getObjectCaptureSupport, listObjectCaptures,
+  objectCaptureErrorMessage, reconstructObject, startObjectCapture, useObjectReconstructionProgress,
+  type ObjectCaptureMeta, type ObjectReconstructionResult, type StoredObjectCapture,
+} from './objectCapture';
+import { canResumeCapture, canScanVendorProduct, currentModelState, type ScanProduct } from './model';
+import { useScanProducts } from './products.api';
+import { ScanProgress } from './Progress';
+import { recoverSentUpload, UploadUncertainError, uploadErrorMessage, uploadObjectCapture } from './upload';
+import { discardSavedCapture, readUncertainUpload, readUploadReceipt, type UploadReceipt } from './uploadReceipts';
+
+type Step = 'loading' | 'loadError' | 'resume' | 'picker' | 'tips' | 'capturing' | 'reconstructing' | 'reviewLoading' | 'review' | 'uploading' | 'accepted' | 'uncertain';
+type Flow = { step: Step; startedAt?: number; assetId?: string; meta?: ObjectCaptureMeta; captureId?: string; model?: ObjectReconstructionResult };
+
+export function ObjectCaptureScanScreen() {
+  const { t } = useTranslation();
+  const principal = useSession((state) => state.principal);
+  const vendor = useVendorMe();
+  const supported = Platform.OS === 'ios' && getObjectCaptureSupport() === 'supported';
+  if (principal?.role !== 'VENDOR_USER' || !supported) return <Redirect href="/" />;
+  if (!vendor.data) return <Screen><AppBar title={t('objectCapture.flow.title')} back />
+    {vendor.isError ? <Button accessibilityLabel={t('common.retry')} onPress={() => { void vendor.refetch(); }}>{t('common.retry')}</Button> : <Spinner />}</Screen>;
+  if (!canScanVendorProduct(Platform.OS, 'supported', vendor.data.status)) return <Redirect href="/(vendor)/vendor" />;
+  return <ScanFlow key={`${principal.id}:${vendor.data.id}`} vendorId={vendor.data.id} />;
+}
+
+function ScanFlow({ vendorId }: { vendorId: string }) {
+  const { t, i18n } = useTranslation();
+  const [flow, setFlow] = useState<Flow>({ step: 'loading' });
+  const [saved, setSaved] = useState<StoredObjectCapture[]>([]);
+  const [receipts, setReceipts] = useState<Record<string, UploadReceipt>>({});
+  const [uncertainUploads, setUncertainUploads] = useState<Record<string, number>>({});
+  const [finishing, setFinishing] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const navigation = useNavigation();
+  const [confirm, setConfirm] = useState<{ action: () => void } | null>(null);
+  const [leaving, setLeaving] = useState<{ action: () => void } | null>(null);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const cancelPending = useRef(false);
+  const scope = useRef({ active: false, generation: 0, busy: false });
+  const reconstructing = useRef<string | null>(null);
+  const upload = useRef<ReturnType<typeof uploadObjectCapture> | null>(null);
+  const preview = useRef(false);
+  const products = useScanProducts(vendorId, flow.step === 'picker');
+  const fraction = useObjectReconstructionProgress(flow.step === 'reconstructing' ? flow.captureId ?? null : null);
+  const alive = (generation: number) => scope.current.active && scope.current.generation === generation;
+
+  const loadSaved = useCallback(() => {
+    if (!scope.current.active || scope.current.busy) return;
+    const generation = scope.current.generation;
+    scope.current.busy = true;
+    setFlow({ step: 'loading' }); setError(null);
+    void listObjectCaptures().then(async (captures) => {
+      const remaining: StoredObjectCapture[] = [];
+      const uploaded: Record<string, UploadReceipt> = {};
+      const attempts: Record<string, number> = {};
+      for (const capture of captures) {
+        if (!scope.current.active || scope.current.generation !== generation) return;
+        const receipt = await readUploadReceipt(capture.captureId);
+        if (receipt) {
+          try { await discardSavedCapture(capture.captureId, receipt); continue; }
+          catch { uploaded[capture.captureId] = receipt; }
+        }
+        const startedAt = await readUncertainUpload(capture.captureId);
+        if (startedAt !== null) attempts[capture.captureId] = startedAt;
+        remaining.push(capture);
+      }
+      if (!scope.current.active || scope.current.generation !== generation) return;
+      setSaved(remaining); setReceipts(uploaded); setUncertainUploads(attempts);
+      setFlow({ step: remaining.length ? 'resume' : 'picker' });
+    }).catch((failure: unknown) => {
+      if (scope.current.active && scope.current.generation === generation) {
+        setError(objectCaptureErrorMessage(failure)); setFlow({ step: 'loadError' });
+      }
+    }).finally(() => { if (scope.current.generation === generation) scope.current.busy = false; });
+  }, []);
+  useFocusEffect(useCallback(() => {
+    scope.current = { active: true, generation: scope.current.generation + 1, busy: false };
+    loadSaved();
+    return () => {
+      scope.current.active = false; scope.current.generation += 1;
+      upload.current?.cancel();
+      if (reconstructing.current) void cancelReconstruction(reconstructing.current).catch(() => {});
+      if (preview.current) void cancelARQuickLook().catch(() => {});
+    };
+  }, [loadSaved]));
+
+  const working = flow.step === 'reconstructing' || flow.step === 'uploading';
+  usePreventRemove(working && !leaving, ({ data }) => {
+    setConfirm({ action: () => navigation.dispatch(data.action) });
+  });
+  useEffect(() => { leaving?.action(); }, [leaving]);
+  const back = () => {
+    if (scope.current.busy && !working) return;
+    if (flow.step === 'tips') { setError(null); setFlow({ step: 'picker' }); }
+    else if (flow.step === 'review' || flow.step === 'uncertain') loadSaved();
+    else if (working) setConfirm({ action: () => router.back() });
+    else router.back();
+  };
+
+  const buildModel = async (captureId: string, meta: ObjectCaptureMeta, hasModel = false, startedAt?: number) => {
+    const generation = scope.current.generation;
+    reconstructing.current = captureId;
+    cancelPending.current = false; setCancelling(false);
+    setError(null);
+    setFlow({ step: hasModel ? 'reviewLoading' : 'reconstructing', captureId, meta });
+    try {
+      // For a completed capture this only retrieves its cached file URL; no photogrammetry starts.
+      const model = await reconstructObject(captureId);
+      if (alive(generation)) {
+        setFlow({ step: startedAt === undefined ? 'review' : 'uncertain', captureId, meta, model, startedAt });
+        if (startedAt !== undefined) setError(t('objectCapture.flow.uploadErrors.uncertain'));
+      }
+    } catch (failure) {
+      if (alive(generation)) {
+        setError(objectCaptureErrorMessage(failure));
+        // Keep the resume controls available for retry/discard, including failed/cancelled reconstruction.
+        setFlow({ step: 'resume' });
+        try { const captures = await listObjectCaptures(); if (alive(generation)) setSaved(captures); }
+        catch { /* A retained native session can remain BUSY; the Retry button reloads later. */ }
+      }
+    } finally {
+      if (alive(generation)) { reconstructing.current = null; scope.current.busy = false; cancelPending.current = false; setCancelling(false); }
+    }
+  };
+  const resume = (capture: StoredObjectCapture) => {
+    if (scope.current.busy || receipts[capture.captureId] || !canResumeCapture(capture, vendorId)) return;
+    scope.current.busy = true;
+    void buildModel(capture.captureId, capture.meta, capture.hasModel, uncertainUploads[capture.captureId]);
+  };
+  const discard = async (captureId: string, fromReview = false) => {
+    if (scope.current.busy || preview.current) return;
+    scope.current.busy = true;
+    const generation = scope.current.generation;
+    try {
+      await discardSavedCapture(captureId, receipts[captureId]);
+      if (!alive(generation)) return;
+      const remaining = saved.filter((capture) => capture.captureId !== captureId);
+      setSaved(remaining); setReceipts((current) => { const next = { ...current }; delete next[captureId]; return next; }); setError(null);
+      if (fromReview || !remaining.length) setFlow({ step: remaining.length ? 'resume' : 'picker' });
+    } catch (failure) { if (alive(generation)) setError(objectCaptureErrorMessage(failure)); }
+    finally { if (alive(generation)) scope.current.busy = false; }
+  };
+  const start = async () => {
+    if (!flow.meta || scope.current.busy) return;
+    scope.current.busy = true;
+    const generation = scope.current.generation;
+    const meta = flow.meta;
+    setError(null); setFlow({ step: 'capturing', meta });
+    try {
+      const capture = await startObjectCapture(meta);
+      if (alive(generation)) await buildModel(capture.captureId, meta);
+    } catch (failure) {
+      if (alive(generation)) {
+        setError(objectCaptureErrorMessage(failure));
+        const interrupted = !!failure && typeof failure === 'object' && 'code' in failure && failure.code === 'INTERRUPTED';
+        if (interrupted) {
+          try {
+            const captures = await listObjectCaptures();
+            if (alive(generation)) { setSaved(captures); setFlow({ step: 'resume' }); }
+          } catch { if (alive(generation)) setFlow({ step: 'resume' }); }
+        } else setFlow({ step: 'tips', meta });
+      }
+    } finally { if (alive(generation)) scope.current.busy = false; }
+  };
+  const previewModel = async () => {
+    if (!flow.model || !flow.meta || scope.current.busy || preview.current) return;
+    preview.current = true; setPreviewBusy(true);
+    const generation = scope.current.generation;
+    try {
+      await viewInAR({ name: flow.meta.productName, asset: { usdzUrl: flow.model.uri } as Parameters<typeof viewInAR>[0]['asset'] });
+    } catch (failure) {
+      const key = arErrorKey(failure);
+      if (alive(generation) && key) setError(t(key));
+    } finally { if (alive(generation)) { preview.current = false; setPreviewBusy(false); } }
+  };
+  const sendModel = async () => {
+    if (!flow.meta || !flow.model || !flow.captureId || scope.current.busy || preview.current) return;
+    scope.current.busy = true;
+    const generation = scope.current.generation;
+    const current = flow;
+    const meta = flow.meta;
+    setError(null); setUploadProgress(0); setFinishing(false); setFlow({ ...flow, step: 'uploading' });
+    let acceptedId: string | null = null;
+    const operation = uploadObjectCapture({ captureId: flow.captureId, productId: meta.productId, vendorId, uri: flow.model.uri, bytes: flow.model.bytes }, {
+      onProgress: (value) => { if (alive(generation)) { setUploadProgress(value); setFinishing((current) => value === 0 ? false : value === 1 || current); } },
+      onAccepted: (asset) => {
+        acceptedId = asset.id;
+        if (alive(generation)) setFlow({ ...current, step: 'accepted', assetId: asset.id });
+      },
+    });
+    upload.current = operation;
+    try {
+      const result = await operation.promise;
+      if (!alive(generation)) return;
+      void queryClient.invalidateQueries({ queryKey: ['object-capture-products', vendorId] });
+      router.replace({ pathname: '/vendor-scan/status', params: { productId: meta.productId, assetId: acceptedId ?? result.asset.id,
+        productName: meta.productName, ...(result.cleanupFailed ? { cleanupFailed: '1' } : {}) } });
+    } catch (failure) {
+      if (alive(generation)) {
+        setError(uploadErrorMessage(failure));
+        setFlow({ ...current, step: failure instanceof UploadUncertainError ? 'uncertain' : 'review',
+          ...(failure instanceof UploadUncertainError ? { startedAt: failure.startedAt } : {}) });
+      }
+    } finally { if (alive(generation)) { upload.current = null; scope.current.busy = false; } }
+  };
+  const checkSentModel = async () => {
+    if (!flow.meta || !flow.model || !flow.captureId || flow.startedAt === undefined || scope.current.busy) return;
+    scope.current.busy = true; setChecking(true);
+    const generation = scope.current.generation;
+    const current = flow;
+    const meta = flow.meta;
+    try {
+      const result = await recoverSentUpload({ captureId: flow.captureId, productId: meta.productId, vendorId,
+        uri: flow.model.uri, bytes: flow.model.bytes }, flow.startedAt, (asset) => {
+        if (alive(generation)) setFlow({ ...current, step: 'accepted', assetId: asset.id });
+      });
+      if (!alive(generation)) return;
+      if (result) router.replace({ pathname: '/vendor-scan/status', params: { productId: meta.productId, assetId: result.asset.id,
+        productName: meta.productName, ...(result.cleanupFailed ? { cleanupFailed: '1' } : {}) } });
+      else { setError(t('objectCapture.flow.notFoundUpload')); setFlow({ ...current, step: 'review' }); }
+    } catch { if (alive(generation)) setError(t('objectCapture.flow.uploadErrors.uncertain')); }
+    finally { if (alive(generation)) { scope.current.busy = false; setChecking(false); } }
+  };
+  const viewReceipt = (capture: StoredObjectCapture) => {
+    const receipt = receipts[capture.captureId];
+    if (!receipt || !canResumeCapture(capture, vendorId) || scope.current.busy) return;
+    router.push({ pathname: '/vendor-scan/status', params: { productId: receipt.productId, assetId: receipt.assetId, productName: capture.meta.productName } });
+  };
+  const cancelModel = async () => {
+    if (!flow.captureId || cancelPending.current) return;
+    const generation = scope.current.generation;
+    cancelPending.current = true; setCancelling(true);
+    try { await cancelReconstruction(flow.captureId); }
+    catch (failure) {
+      if (alive(generation)) { cancelPending.current = false; setCancelling(false); setError(objectCaptureErrorMessage(failure)); }
+    }
+  };
+  const choose = (product: ScanProduct) => {
+    if (scope.current.busy) return;
+    setError(null); setFlow({ step: 'tips', meta: { productId: product.id, productName: product.name, vendorId } });
+  };
+  const shown = [...new Map(products.data?.pages.flatMap((page) => page.items).map((product) => [product.id, product])).values()]
+    .filter((product) => product.name.toLocaleLowerCase(i18n.language).includes(search.trim().toLocaleLowerCase(i18n.language)));
+  const title = t(`objectCapture.flow.titles.${flow.step}`);
+  const copy = (value: string) => <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{value}</Text>;
+  return <Screen scroll padded={false}>
+    <AppBar title={title} back={flow.step !== 'capturing' && flow.step !== 'accepted'} onBack={back} safeArea={false} />
+    <View style={{ padding: spacing.gutter, gap: spacing[4] }} testID="object-capture-flow">
+      {!!flow.meta && <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={{ fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{flow.meta.productName}</Text>}
+      {!!error && <Text accessibilityRole="alert" maxFontSizeMultiplier={1.6} style={{ color: colors.danger }}>{error}</Text>}
+      {['loading', 'capturing', 'reviewLoading', 'accepted'].includes(flow.step) && <Spinner />}
+      {flow.step === 'loadError' && <Button accessibilityLabel={t('common.retry')} onPress={loadSaved}>{t('common.retry')}</Button>}
+      {flow.step === 'resume' && <>
+        {copy(t('objectCapture.flow.resumeIntro'))}
+        {saved.map((capture) => <Card key={capture.captureId} style={{ gap: spacing[3] }}>
+          <Text maxFontSizeMultiplier={1.6}>{canResumeCapture(capture, vendorId) ? capture.meta.productName : t('objectCapture.flow.otherAccount')}</Text>
+          {receipts[capture.captureId] ? copy(t('objectCapture.flow.alreadyUploaded')) : copy(capture.hasModel ? t('objectCapture.flow.modelReady') : t('objectCapture.flow.photos', { count: capture.imageCount }))}
+          {canResumeCapture(capture, vendorId) && !receipts[capture.captureId] && <Button accessibilityLabel={t('objectCapture.flow.continueCapture', { name: capture.meta.productName })} onPress={() => resume(capture)}>{t('objectCapture.flow.continue')}</Button>}
+          {canResumeCapture(capture, vendorId) && receipts[capture.captureId] && <Button accessibilityLabel={t('objectCapture.flow.viewStatus')} onPress={() => viewReceipt(capture)}>{t('objectCapture.flow.viewStatus')}</Button>}
+          <Button variant="danger" accessibilityLabel={t('objectCapture.flow.discardCapture', { name: canResumeCapture(capture, vendorId) ? capture.meta.productName : t('objectCapture.flow.otherAccount') })} onPress={() => { void discard(capture.captureId); }}>{t('objectCapture.flow.discard')}</Button>
+        </Card>)}
+        <Button accessibilityLabel={t('objectCapture.flow.reloadSaved')} variant="secondary" onPress={loadSaved}>{t('common.retry')}</Button>
+        <Button accessibilityLabel={t('objectCapture.flow.pickAnother')} onPress={() => { if (!scope.current.busy) { setError(null); setFlow({ step: 'picker' }); } }}>{t('objectCapture.flow.pickAnother')}</Button>
+      </>}
+      {flow.step === 'picker' && <>
+        <Field maxFontSizeMultiplier={1.6} label={t('objectCapture.flow.search')} value={search} onChangeText={setSearch} />
+        {copy(t('objectCapture.flow.loadedSearch'))}
+        {products.isPending && <Spinner />}
+        {products.isError && <Button accessibilityLabel={t('common.retry')} onPress={() => { void products.refetch(); }}>{t('common.retry')}</Button>}
+        {!products.isPending && !shown.length && copy(t('objectCapture.flow.noProducts'))}
+        {shown.map((product) => <Card key={product.id} style={{ gap: spacing[3] }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}>
+            {product.thumbnailUrl && <Image testID={`product-thumbnail-${product.id}`} source={{ uri: product.thumbnailUrl }} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 64, height: 64, borderRadius: 8 }} contentFit="cover" />}
+            <View style={{ flex: 1, gap: spacing[1] }}>
+              <Text maxFontSizeMultiplier={1.6} style={{ fontWeight: typography.weights.semibold }}>{product.name}</Text>
+              {copy(t('objectCapture.flow.currentModel', { state: t(`objectCapture.flow.modelStates.${currentModelState(product.asset)}`) }))}
+            </View>
+          </View>
+          <Button accessibilityLabel={t('objectCapture.flow.selectProduct', { name: product.name })} onPress={() => choose(product)}>{t('objectCapture.flow.select')}</Button>
+        </Card>)}
+        {products.hasNextPage && <Button accessibilityLabel={t('objectCapture.flow.loadMore')} variant="secondary" loading={products.isFetchingNextPage} onPress={() => { void products.fetchNextPage(); }}>{t('objectCapture.flow.loadMore')}</Button>}
+      </>}
+      {flow.step === 'tips' && <>
+        <Card style={{ gap: spacing[3] }}>{['lighting', 'surface', 'walk', 'flip'].map((key) => <Text key={key} maxFontSizeMultiplier={1.6}>{t(`objectCapture.flow.tips.${key}`)}</Text>)}</Card>
+        <Button accessibilityLabel={t('objectCapture.flow.start')} onPress={() => { void start(); }}>{t('objectCapture.flow.start')}</Button>
+      </>}
+      {flow.step === 'reconstructing' && <>
+        <ScanProgress fraction={fraction} label={t('objectCapture.flow.titles.reconstructing')} />
+        {copy(t('objectCapture.flow.keepOpen'))}
+        <Button accessibilityLabel={t('common.cancel')} loading={cancelling} variant="secondary" onPress={() => { void cancelModel(); }}>{t('common.cancel')}</Button>
+      </>}
+      {flow.step === 'review' && flow.model && <>
+        {copy(t('objectCapture.flow.fileSize', { mb: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(flow.model.bytes / 1_048_576) }))}
+        <Button accessibilityLabel={t('objectCapture.flow.preview')} variant="secondary" loading={previewBusy} onPress={() => { void previewModel(); }}>{t('objectCapture.flow.preview')}</Button>
+        <Button accessibilityLabel={t('objectCapture.flow.upload')} disabled={previewBusy} onPress={() => { void sendModel(); }}>{t('objectCapture.flow.upload')}</Button>
+        <Button accessibilityLabel={t('objectCapture.flow.discard')} variant="danger" disabled={previewBusy} onPress={() => { if (flow.captureId) void discard(flow.captureId, true); }}>{t('objectCapture.flow.discard')}</Button>
+      </>}
+      {flow.step === 'uncertain' && <>
+        <Button accessibilityLabel={t('objectCapture.flow.checkAgain')} loading={checking} onPress={() => { void checkSentModel(); }}>{t('objectCapture.flow.checkAgain')}</Button>
+        <Button accessibilityLabel={t('objectCapture.flow.uploadAgain')} variant="secondary" disabled={checking} onPress={() => { void sendModel(); }}>{t('objectCapture.flow.uploadAgain')}</Button>
+      </>}
+      {flow.step === 'uploading' && <>
+        <ScanProgress fraction={uploadProgress} label={t('objectCapture.flow.titles.uploading')} />
+        {finishing ? copy(t('objectCapture.flow.finishing')) : <Button accessibilityLabel={t('common.cancel')} variant="secondary" onPress={() => upload.current?.cancel()}>{t('common.cancel')}</Button>}
+      </>}
+    </View>
+    <Modal visible={!!confirm} transparent animationType="fade" onRequestClose={() => setConfirm(null)}>
+      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: '#0008', padding: spacing.gutter }}><Card style={{ gap: spacing[4] }}>
+        {copy(t('objectCapture.flow.leaveNotice'))}
+        <Button accessibilityLabel={t('objectCapture.flow.keepWorking')} variant="secondary" onPress={() => setConfirm(null)}>{t('objectCapture.flow.keepWorking')}</Button>
+        <Button accessibilityLabel={t('objectCapture.flow.leave')} onPress={() => { const next = confirm; setConfirm(null); setLeaving(next); }}>{t('objectCapture.flow.leave')}</Button>
+      </Card></View>
+    </Modal>
+  </Screen>;
+}

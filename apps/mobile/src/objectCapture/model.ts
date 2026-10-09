@@ -1,0 +1,25 @@
+import type { ObjectCaptureSupport, StoredObjectCapture } from './objectCapture';
+
+export type ScanAssetStatus = 'PENDING' | 'CONVERTING' | 'VALIDATING' | 'ADMIN_REVIEW' | 'VALIDATED' | 'REJECTED' | 'FAILED';
+export type ScanAsset = { id: string; status: ScanAssetStatus; rejectionReason: string | null };
+export type ScanProduct = { id: string; name: string; thumbnailUrl: string | null; asset: ScanAsset | null };
+export type ScanProductPage = { items: ScanProduct[]; page: number; pageSize: number; total: number };
+
+export function canScanVendorProduct(platform: string, support: ObjectCaptureSupport, status: string | undefined): boolean {
+  return platform === 'ios' && support === 'supported' && status === 'APPROVED';
+}
+export function canResumeCapture(capture: StoredObjectCapture, vendorId: string): boolean {
+  return capture.meta.vendorId === vendorId;
+}
+export function currentModelState(asset: ScanAsset | null): 'none' | 'inReview' | 'live' | 'rejected' {
+  if (!asset) return 'none';
+  if (asset.status === 'VALIDATED') return 'live';
+  if (asset.status === 'REJECTED' || asset.status === 'FAILED') return 'rejected';
+  return 'inReview';
+}
+export function isProcessingAsset(status: ScanAssetStatus): boolean {
+  return status === 'PENDING' || status === 'CONVERTING' || status === 'VALIDATING';
+}
+export function isScanId(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}

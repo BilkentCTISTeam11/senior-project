@@ -4,7 +4,10 @@ import { router } from 'expo-router';
 import type { VendorMe } from '@keyif/api-client';
 import { VendorOverview } from '../vendor/VendorOverview';
 import i18n from '../i18n';
+import { Platform } from 'react-native';
+import { getObjectCaptureSupport } from '../objectCapture/objectCapture';
 
+jest.mock('../objectCapture/objectCapture', () => ({ getObjectCaptureSupport: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
 const mockRefetch = jest.fn();
 const mockUnreadRefetch = jest.fn();
@@ -17,6 +20,7 @@ jest.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: 
 const wrap = () => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}><VendorOverview /></SafeAreaProvider>;
 beforeEach(async () => {
   jest.clearAllMocks();
+  jest.mocked(getObjectCaptureSupport).mockReturnValue('unsupported');
   await i18n.changeLanguage('en');
   mockPending = false; mockError = false; mockUnread = { unread: 2 };
   mockVendor = { id: 'vendor', companyName: 'Test Store', slug: 'test-store', status: 'APPROVED', memberRole: 'OWNER', decisionReason: null, decidedAt: null, locations: [], _count: { products: 4, inquiries: 9 }, entitlements: { plan: { name: 'Vendor Free', code: 'vendor_free' }, activeListings: { used: 4, limit: 10 } } };
@@ -92,4 +96,41 @@ it('keeps stale overview data with a small refresh retry instead of the full err
   await fireEvent.press(screen.getByTestId('vendor-refresh-error'));
   expect(mockRefetch).toHaveBeenCalledTimes(1);
   expect(mockUnreadRefetch).toHaveBeenCalledTimes(1);
+});
+
+it.each(['OWNER', 'MEMBER'] as const)('shows the scan card for an approved iOS %s without changing web tools', async (memberRole) => {
+  const originalOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  try {
+    mockVendor!.memberRole = memberRole;
+    jest.mocked(getObjectCaptureSupport).mockReturnValue('supported');
+    const screen = await render(wrap());
+    await fireEvent.press(screen.getByTestId('scan-product-entry'));
+    expect(router.push).toHaveBeenCalledWith('/vendor-scan');
+    expect(screen.getByText('Web tools')).toBeTruthy();
+    await screen.unmount();
+  } finally { Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS }); }
+});
+it.each(['web', 'android'] as const)('hides the card on %s even with a supported native mock', async (os) => {
+  const originalOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+  try {
+    jest.mocked(getObjectCaptureSupport).mockReturnValue('supported');
+    const screen = await render(wrap());
+    expect(screen.queryByTestId('scan-product-entry')).toBeNull();
+    expect(getObjectCaptureSupport).not.toHaveBeenCalled();
+    await screen.unmount();
+  } finally { Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS }); }
+});
+
+it.each(['PENDING', 'SUSPENDED'] as const)('hides the scan card for a supported iOS %s vendor', async (status) => {
+  const originalOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  try {
+    mockVendor!.status = status;
+    jest.mocked(getObjectCaptureSupport).mockReturnValue('supported');
+    const screen = await render(wrap());
+    expect(getObjectCaptureSupport).toHaveBeenCalled(); expect(screen.queryByTestId('scan-product-entry')).toBeNull();
+    await screen.unmount();
+  } finally { Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS }); }
 });

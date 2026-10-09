@@ -26,6 +26,7 @@ it.each(['VENDOR_USER', 'ADMIN'] as const)('excludes every customer screen befor
   }
   expect(screen.queryByText('messages/[id]') !== null).toBe(role === 'VENDOR_USER');
   expect(screen.getByText('settings/account')).toBeTruthy();
+  for (const route of ['vendor-scan/index', 'vendor-scan/status']) expect(!!screen.queryByText(route)).toBe(role === 'VENDOR_USER');
 });
 
 it.each(['END_USER', undefined] as const)('keeps the customer routes for %s', async (role) => {
@@ -35,6 +36,8 @@ it.each(['END_USER', undefined] as const)('keeps the customer routes for %s', as
   expect(screen.getByText('favorites')).toBeTruthy();
   expect(screen.queryByText('(vendor)')).toBeNull();
   expect(screen.queryByText('(admin)')).toBeNull();
+  expect(screen.queryByText('vendor-scan/index')).toBeNull();
+  expect(screen.queryByText('vendor-scan/status')).toBeNull();
 });
 
 it('does not mount routes until the session role is restored', async () => {
