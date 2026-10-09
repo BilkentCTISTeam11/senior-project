@@ -1,11 +1,17 @@
 import RoomPlan
 import simd
 
-/// Explicit whitelist for CaptureResult v1. Never encode CapturedRoom or export USDZ/media.
+/// Explicit whitelist for CaptureResult v2. Never encode CapturedRoom or export USDZ/media.
 enum RoomCaptureSerializer {
-  static func serialize(_ room: CapturedRoom) -> [String: Any] {
+  static func serialize(_ room: CapturedRoom, session: [String: Any]) -> [String: Any] {
     [
-      "version": 1,
+      "version": 2,
+      "story": room.story,
+      "sections": room.sections.compactMap { section -> [String: Any]? in
+        guard isFinite(section.center) else { return nil }
+        return ["label": sectionLabel(section.label), "center": vector(section.center), "story": section.story]
+      },
+      "session": session,
       "walls": room.walls.map(surface),
       "doors": room.doors.map { door in
         var value = surface(door)
@@ -17,16 +23,157 @@ enum RoomCaptureSerializer {
       "objects": room.objects.map { object in
         var value = element(object.identifier, object.parentIdentifier, object.transform, object.dimensions)
         value["category"] = category(object.category)
+        value["confidence"] = confidence(object.confidence)
+        value["story"] = object.story
+        let attributes = attributes(object)
+        if !attributes.isEmpty { value["attributes"] = attributes }
         return value
       },
       "floors": room.floors.map { floor in
-        ["transform": matrix(floor.transform), "polygonCorners": floor.polygonCorners.map(vector)] as [String: Any]
+        [
+          "transform": matrix(floor.transform), "polygonCorners": floor.polygonCorners.map(vector),
+          "confidence": confidence(floor.confidence), "story": floor.story,
+        ] as [String: Any]
       },
     ]
   }
 
   private static func surface(_ surface: CapturedRoom.Surface) -> [String: Any] {
-    element(surface.identifier, surface.parentIdentifier, surface.transform, surface.dimensions)
+    var value = element(surface.identifier, surface.parentIdentifier, surface.transform, surface.dimensions)
+    value["confidence"] = confidence(surface.confidence)
+    value["story"] = surface.story
+    value["completedEdges"] = surface.completedEdges.compactMap(edge).sorted()
+    if !surface.polygonCorners.isEmpty && surface.polygonCorners.allSatisfy(isFinite) {
+      value["polygonCorners"] = surface.polygonCorners.map(vector)
+    }
+    if let source = surface.curve, let mapped = curve(source) { value["curve"] = mapped }
+    return value
+  }
+
+  private static func confidence(_ value: CapturedRoom.Confidence) -> String {
+    switch value {
+    case .high: return "high"
+    case .medium: return "medium"
+    case .low: return "low"
+    @unknown default: return "low"
+    }
+  }
+
+  private static func edge(_ value: CapturedRoom.Surface.Edge) -> String? {
+    switch value {
+    case .top: return "top"
+    case .right: return "right"
+    case .bottom: return "bottom"
+    case .left: return "left"
+    @unknown default: return nil
+    }
+  }
+
+  private static func sectionLabel(_ value: CapturedRoom.Section.Label) -> String {
+    switch value {
+    case .livingRoom: return "livingRoom"
+    case .bedroom: return "bedroom"
+    case .bathroom: return "bathroom"
+    case .kitchen: return "kitchen"
+    case .diningRoom: return "diningRoom"
+    case .unidentified: return "unidentified"
+    @unknown default: return "unidentified"
+    }
+  }
+
+  private static func attributes(_ object: CapturedRoom.Object) -> [String: String] {
+    var value: [String: String] = [:]
+    value["chairType"] = object.attribute(of: ChairType.self).flatMap(attribute)
+    value["chairLegType"] = object.attribute(of: ChairLegType.self).flatMap(attribute)
+    value["chairArmType"] = object.attribute(of: ChairArmType.self).flatMap(attribute)
+    value["chairBackType"] = object.attribute(of: ChairBackType.self).flatMap(attribute)
+    value["sofaType"] = object.attribute(of: SofaType.self).flatMap(attribute)
+    value["tableType"] = object.attribute(of: TableType.self).flatMap(attribute)
+    value["tableShapeType"] = object.attribute(of: TableShapeType.self).flatMap(attribute)
+    value["storageType"] = object.attribute(of: StorageType.self).flatMap(attribute)
+    return value
+  }
+
+  private static func attribute(_ value: ChairType) -> String? {
+    switch value {
+    case .dining: return "dining"
+    case .stool: return "stool"
+    case .swivel: return "swivel"
+    case .unidentified: return "unidentified"
+    @unknown default: return nil
+    }
+  }
+
+  private static func attribute(_ value: ChairLegType) -> String? {
+    switch value {
+    case .four: return "four"
+    case .star: return "star"
+    case .unidentified: return "unidentified"
+    @unknown default: return nil
+    }
+  }
+
+  private static func attribute(_ value: ChairArmType) -> String? {
+    switch value {
+    case .existing: return "existing"
+    case .missing: return "missing"
+    @unknown default: return nil
+    }
+  }
+
+  private static func attribute(_ value: ChairBackType) -> String? {
+    switch value {
+    case .existing: return "existing"
+    case .missing: return "missing"
+    @unknown default: return nil
+    }
+  }
+
+  private static func attribute(_ value: SofaType) -> String? {
+    switch value {
+    case .rectangular: return "rectangular"
+    case .lShaped: return "lShaped"
+    case .lShapedExtension: return "lShapedExtension"
+    case .singleSeat: return "singleSeat"
+    case .unidentified: return "unidentified"
+    @unknown default: return nil
+    }
+  }
+
+  private static func attribute(_ value: TableType) -> String? {
+    switch value {
+    case .coffee: return "coffee"
+    case .dining: return "dining"
+    case .unidentified: return "unidentified"
+    @unknown default: return nil
+    }
+  }
+
+  private static func attribute(_ value: TableShapeType) -> String? {
+    switch value {
+    case .rectangular: return "rectangular"
+    case .circularElliptic: return "circularElliptic"
+    case .lShaped: return "lShaped"
+    case .unidentified: return "unidentified"
+    @unknown default: return nil
+    }
+  }
+
+  private static func attribute(_ value: StorageType) -> String? {
+    switch value {
+    case .cabinet: return "cabinet"
+    case .shelf: return "shelf"
+    @unknown default: return nil
+    }
+  }
+
+  private static func curve(_ value: CapturedRoom.Surface.Curve) -> [String: Double]? {
+    let mapped = [
+      "centerX": Double(value.center.x), "centerY": Double(value.center.y), "radius": Double(value.radius),
+      "startAngle": value.startAngle.converted(to: .radians).value,
+      "endAngle": value.endAngle.converted(to: .radians).value,
+    ]
+    return mapped.values.allSatisfy { $0.isFinite } ? mapped : nil
   }
 
   private static func element(_ id: UUID, _ parent: UUID?, _ transform: simd_float4x4, _ dimensions: SIMD3<Float>) -> [String: Any] {
@@ -45,6 +192,10 @@ enum RoomCaptureSerializer {
 
   private static func vector(_ value: SIMD3<Float>) -> [String: Float] {
     ["x": value.x, "y": value.y, "z": value.z]
+  }
+
+  private static func isFinite(_ value: SIMD3<Float>) -> Bool {
+    value.x.isFinite && value.y.isFinite && value.z.isFinite
   }
 
   static func category(_ value: CapturedRoom.Object.Category) -> String {

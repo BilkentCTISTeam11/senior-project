@@ -13,6 +13,7 @@ import type { CaptureResult } from '../capture/types';
 import manifest from '../capture/__fixtures__/roomplan/manifest.json';
 
 interface GoldenRoom {
+  version?: 1 | 2;
   file: string;
   device: string;
   recordedAt: string;
@@ -43,41 +44,102 @@ if (!rooms.length) {
     const raw = JSON.parse(
       readFileSync(resolve(__dirname, '../capture/__fixtures__/roomplan', golden.file), 'utf8'),
     ) as CaptureResult;
-    expect(Object.keys(raw).sort()).toEqual([
-      'doors',
-      'floors',
-      'objects',
-      'openings',
-      'version',
-      'walls',
-      'windows',
-    ]);
-    expect(raw.version).toBe(1);
-    for (const element of [
-      ...raw.walls,
-      ...raw.doors,
-      ...raw.windows,
-      ...raw.openings,
-      ...raw.objects,
-    ]) {
-      expect(element.identifier).toEqual(expect.any(String));
-      expect(element.transform).toHaveLength(16);
-      expect(element.transform.every(Number.isFinite)).toBe(true);
-      expect(Object.keys(element.dimensions).sort()).toEqual(['x', 'y', 'z']);
-      const allowed = [
-        'identifier',
-        'parentIdentifier',
-        'transform',
-        'dimensions',
-        'category',
-        'isOpen',
-      ];
-      expect(Object.keys(element).every((key) => allowed.includes(key))).toBe(true);
+    const v2 = raw.version === 2;
+    expect(Object.keys(raw).sort()).toEqual(
+      [
+        'doors',
+        'floors',
+        'objects',
+        'openings',
+        'version',
+        'walls',
+        'windows',
+        ...(v2 ? ['sections', 'story', 'session'] : []),
+      ].sort(),
+    );
+    expect(raw.version).toBe(golden.version ?? 1);
+    const baseKeys = ['identifier', 'parentIdentifier', 'transform', 'dimensions'];
+    const surfaceKeys = [
+      ...baseKeys,
+      ...(v2 ? ['confidence', 'story', 'completedEdges', 'polygonCorners', 'curve'] : []),
+    ];
+    const categories = [
+      { elements: [...raw.walls, ...raw.windows, ...raw.openings], allowed: surfaceKeys },
+      { elements: raw.doors, allowed: [...surfaceKeys, 'isOpen'] },
+      {
+        elements: raw.objects,
+        allowed: [...baseKeys, 'category', ...(v2 ? ['confidence', 'story', 'attributes'] : [])],
+      },
+    ];
+    for (const { elements, allowed } of categories) {
+      for (const element of elements) {
+        expect(element.identifier).toEqual(expect.any(String));
+        expect(element.transform).toHaveLength(16);
+        expect(element.transform.every(Number.isFinite)).toBe(true);
+        expect(Object.keys(element.dimensions).sort()).toEqual(['x', 'y', 'z']);
+        expect(Object.keys(element).every((key) => allowed.includes(key))).toBe(true);
+      }
     }
     for (const floor of raw.floors) {
-      expect(Object.keys(floor).sort()).toEqual(['polygonCorners', 'transform']);
+      expect(Object.keys(floor).sort()).toEqual(
+        ['polygonCorners', 'transform', ...(v2 ? ['confidence', 'story'] : [])].sort(),
+      );
       expect(floor.transform).toHaveLength(16);
       expect(floor.polygonCorners.length).toBeGreaterThanOrEqual(3);
+      floor.polygonCorners.forEach((point) =>
+        expect(Object.keys(point).sort()).toEqual(['x', 'y', 'z']),
+      );
+    }
+    if (raw.version === 2) {
+      raw.sections.forEach((section) => {
+        expect(Object.keys(section).sort()).toEqual(['center', 'label', 'story']);
+        expect(Object.keys(section.center).sort()).toEqual(['x', 'y', 'z']);
+      });
+      expect(Object.keys(raw.session).sort()).toEqual(['durationSeconds', 'instructions']);
+      const instructionKeys = [
+        'moveCloseToWall',
+        'moveAwayFromWall',
+        'slowDown',
+        'turnOnLight',
+        'lowTexture',
+      ];
+      expect(
+        Object.keys(raw.session.instructions).every((key) => instructionKeys.includes(key)),
+      ).toBe(true);
+      Object.values(raw.session.instructions).forEach((stats) =>
+        expect(Object.keys(stats).sort()).toEqual(['seconds', 'transitions']),
+      );
+      const attributeKeys = [
+        'chairType',
+        'chairLegType',
+        'chairArmType',
+        'chairBackType',
+        'sofaType',
+        'tableType',
+        'tableShapeType',
+        'storageType',
+      ];
+      raw.objects.forEach((object) => {
+        if (object.attributes) {
+          expect(Object.keys(object.attributes).every((key) => attributeKeys.includes(key))).toBe(
+            true,
+          );
+        }
+      });
+      for (const surface of [...raw.walls, ...raw.doors, ...raw.windows, ...raw.openings]) {
+        if (surface.curve) {
+          expect(Object.keys(surface.curve).sort()).toEqual([
+            'centerX',
+            'centerY',
+            'endAngle',
+            'radius',
+            'startAngle',
+          ]);
+        }
+        surface.polygonCorners?.forEach((point) =>
+          expect(Object.keys(point).sort()).toEqual(['x', 'y', 'z']),
+        );
+      }
     }
     const { input, warnings } = normalizeCapture(raw);
     expect(validatePolygon(input.floorPolygon)).toEqual([]);

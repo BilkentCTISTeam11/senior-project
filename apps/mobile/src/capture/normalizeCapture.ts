@@ -19,7 +19,30 @@ import {
   type CaptureResult,
   type CaptureRoomInput,
   type CaptureTransform,
+  type CaptureMeta,
+  type CaptureAttributes,
 } from './types';
+
+const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
+  chairType: ['dining', 'stool', 'swivel', 'unidentified'],
+  chairLegType: ['four', 'star', 'unidentified'],
+  chairArmType: ['existing', 'missing'],
+  chairBackType: ['existing', 'missing'],
+  sofaType: ['rectangular', 'lShaped', 'lShapedExtension', 'singleSeat', 'unidentified'],
+  tableType: ['coffee', 'dining', 'unidentified'],
+  tableShapeType: ['rectangular', 'circularElliptic', 'lShaped', 'unidentified'],
+  storageType: ['cabinet', 'shelf'],
+};
+function sanitizeAttributes(value: CaptureAttributes | undefined): CaptureAttributes | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const entries = Object.entries(value).filter(
+    ([key, candidate]) =>
+      Object.hasOwn(attributeValues, key) &&
+      typeof candidate === 'string' &&
+      attributeValues[key as keyof CaptureAttributes].includes(candidate),
+  );
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
 
 const finite = (n: number) => Number.isFinite(n);
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
@@ -166,8 +189,10 @@ function simplify(input: Vec2[], openingSpans: OpeningSpan[]): Vec2[] {
 export function normalizeCapture(raw: CaptureResult): {
   input: CaptureRoomInput;
   warnings: CaptureWarning[];
+  meta: CaptureMeta;
 } {
-  if (raw.version !== 1) throw new CaptureNormalizationError('UNSUPPORTED_VERSION');
+  if (raw.version !== 1 && raw.version !== 2)
+    throw new CaptureNormalizationError('UNSUPPORTED_VERSION');
   if (!raw.floors.length) throw new CaptureNormalizationError('NO_FLOOR');
   const warnings: CaptureWarning[] = [];
   let openingsDropped = 0,
@@ -333,7 +358,8 @@ export function normalizeCapture(raw: CaptureResult): {
   }
   openingsDropped += Math.max(0, openings.length - 20);
   const capturedObjects: CaptureRoomInput['capturedObjects'] = [];
-  for (const object of raw.objects) {
+  const meta: CaptureMeta = { objects: [] };
+  for (const [index, object] of raw.objects.entries()) {
     const { x: width, y: height, z: depth } = object.dimensions;
     if (
       ![width, height, depth].every((n) => finite(n) && n >= 0.05 && n <= 10) ||
@@ -362,6 +388,18 @@ export function normalizeCapture(raw: CaptureResult): {
       visible: true,
       userCorrected: false,
     });
+    const source = raw.version === 2 ? raw.objects[index]! : undefined;
+    const attributes = sanitizeAttributes(source?.attributes);
+    meta.objects.push({
+      sourceId: object.identifier,
+      ...(source
+        ? {
+            confidence: source.confidence,
+            story: source.story,
+            ...(attributes ? { attributes } : {}),
+          }
+        : {}),
+    });
   }
   objectsDropped += Math.max(0, capturedObjects.length - 150);
   if (openingsDropped)
@@ -384,5 +422,5 @@ export function normalizeCapture(raw: CaptureResult): {
     capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, id: String(i) })),
   });
   if (!validated.success) throw new CaptureNormalizationError('INVALID_SCAN');
-  return { input, warnings };
+  return { input, warnings, meta: { objects: meta.objects.slice(0, 150) } };
 }

@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { startCapture } from '../capture/capture';
-import { sampleScan } from '../capture/sample';
+import { sampleScan, sampleScanV2 } from '../capture/sample';
 import i18n from '../i18n';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
@@ -50,13 +50,26 @@ it.each(['en', 'tr'])(
     });
   },
 );
-it.each(['BUSY', 'CAMERA_DENIED', 'CANCELLED', 'INTERRUPTED', 'PROCESSING_FAILED'])(
-  'preserves native %s errors',
-  async (code) => {
-    const error = Object.assign(new Error(code), { code });
-    (requireOptionalNativeModule as jest.Mock).mockReturnValue({
-      startCapture: jest.fn().mockRejectedValue(error),
-    });
-    await expect(startCapture()).rejects.toBe(error);
-  },
-);
+it('returns the unmodified v2 native contract', async () => {
+  const raw = sampleScanV2();
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue({
+    startCapture: jest.fn().mockResolvedValue(raw),
+  });
+  await expect(startCapture()).resolves.toBe(raw);
+});
+it.each([
+  'BUSY',
+  'CAMERA_DENIED',
+  'CANCELLED',
+  'INTERRUPTED',
+  'PROCESSING_FAILED',
+  'SCENE_TOO_LARGE',
+  'TOO_HOT',
+  'TRACKING_LOST',
+])('preserves native %s errors', async (code) => {
+  const error = Object.assign(new Error(code), { code });
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue({
+    startCapture: jest.fn().mockRejectedValue(error),
+  });
+  await expect(startCapture()).rejects.toBe(error);
+});

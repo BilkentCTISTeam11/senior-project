@@ -1,10 +1,11 @@
 import { footprintCorners, polygonArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type Vec3 } from '@keyif/scene-schema';
 import { normalizeCapture } from '../capture/normalizeCapture';
-import { captureTransform, sampleScan } from '../capture/sample';
+import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
 import {
   CaptureNormalizationError,
   type CaptureResult,
+  type CaptureResultV1,
   type CaptureRoomInput,
 } from '../capture/types';
 
@@ -385,4 +386,129 @@ it('returns typed polygon errors without English messages', () => {
     { x: 0, y: 0, z: 2 },
   ];
   expect(() => normalizeCapture(raw)).toThrow(new CaptureNormalizationError('INVALID_POLYGON'));
+});
+
+it('produces identical geometry and warnings for v2 and the same scan stripped to v1', () => {
+  const raw = sampleScanV2();
+  // Exercise warnings as well as the ordinary geometry path.
+  raw.walls.forEach((wall) => {
+    wall.dimensions.y = 7;
+  });
+  raw.objects.unshift({
+    ...raw.objects[0]!,
+    identifier: 'dropped',
+    dimensions: { x: 0.01, y: 1, z: 1 },
+  });
+  const element = ({
+    identifier,
+    parentIdentifier,
+    transform,
+    dimensions,
+  }: CaptureResultV1['walls'][number]) => ({
+    identifier,
+    ...(parentIdentifier ? { parentIdentifier } : {}),
+    transform,
+    dimensions,
+  });
+  const v1: CaptureResultV1 = {
+    version: 1,
+    walls: raw.walls.map(element),
+    doors: raw.doors.map((door) => ({ ...element(door), isOpen: door.isOpen })),
+    windows: raw.windows.map(element),
+    openings: raw.openings.map(element),
+    objects: raw.objects.map((object) => ({ ...element(object), category: object.category })),
+    floors: raw.floors.map(({ transform, polygonCorners }) => ({ transform, polygonCorners })),
+  };
+  const actual = normalizeCapture(raw);
+  const expected = normalizeCapture(v1);
+  expect(actual.input).toEqual(expected.input);
+  expect(actual.warnings).toEqual(expected.warnings);
+  expect(expected.meta.objects).toEqual([{ sourceId: 'sofa' }, { sourceId: 'table' }]);
+});
+it('keeps metadata parallel after dropping invalid and other-room objects and applying the 150 cap', () => {
+  const raw = sampleScanV2();
+  const sofa = raw.objects[0]!;
+  raw.objects = Array.from({ length: 160 }, (_, i) => ({
+    ...sofa,
+    identifier: `source-${i}`,
+    confidence: i % 2 ? 'low' : 'high',
+    story: i,
+    dimensions: { ...sofa.dimensions, x: 1 + i / 100 },
+    attributes: { sofaType: i % 2 ? 'lShaped' : 'rectangular' },
+  }));
+  raw.objects.splice(1, 0, { ...sofa, identifier: 'invalid', dimensions: { x: 0.01, y: 1, z: 1 } });
+  raw.objects.splice(3, 0, {
+    ...sofa,
+    identifier: 'outside',
+    transform: captureTransform(50, 0.45, 50),
+  });
+  const { input, meta, warnings } = normalizeCapture(raw);
+  expect(input.capturedObjects).toHaveLength(150);
+  expect(meta.objects).toHaveLength(150);
+  meta.objects.forEach((object, i) => {
+    expect(object).toEqual({
+      sourceId: `source-${i}`,
+      confidence: i % 2 ? 'low' : 'high',
+      story: i,
+      attributes: { sofaType: i % 2 ? 'lShaped' : 'rectangular' },
+    });
+    expect(input.capturedObjects[i]!.width).toBe(1 + i / 100);
+  });
+  expect(warnings).toContainEqual({ code: 'OBJECTS_DROPPED', params: { count: 12 } });
+});
+it('omits absent optional object attributes from v2 metadata', () => {
+  const raw = sampleScanV2();
+  delete raw.objects[0]!.attributes;
+  expect(normalizeCapture(raw).meta.objects[0]).toEqual({
+    sourceId: 'sofa',
+    confidence: 'medium',
+    story: 0,
+  });
+});
+it('rejects version 3 with UNSUPPORTED_VERSION', () => {
+  const raw = { ...sampleScanV2(), version: 3 } as unknown as CaptureResult;
+  expect(() => normalizeCapture(raw)).toThrow(new CaptureNormalizationError('UNSUPPORTED_VERSION'));
+});
+it('drops an unknown sofa attribute value without losing the object or adding attributes to meta', () => {
+  const raw = sampleScanV2();
+  raw.objects[0]!.attributes = { sofaType: 'sectional' } as unknown as NonNullable<
+    (typeof raw.objects)[0]
+  >['attributes'];
+  const { input, warnings, meta } = normalizeCapture(raw);
+  expect(input).toEqual(normalizeCapture(sampleScan()).input);
+  expect(warnings).toEqual([]);
+  expect(meta.objects[0]).toEqual({ sourceId: 'sofa', confidence: 'medium', story: 0 });
+  // Sanitizing metadata must not change the raw scan used for explicit sharing.
+  expect(raw.objects[0]!.attributes).toEqual({ sofaType: 'sectional' });
+});
+it('keeps valid attributes while dropping unknown keys, invalid values and non-string values', () => {
+  const raw = sampleScanV2();
+  raw.objects[0]!.attributes = {
+    sofaType: 'sectional',
+    chairType: 'dining',
+    storageType: 'shelf',
+    tableType: 42,
+    chairBackType: null,
+    toString: 'future',
+    material: 'wood',
+  } as unknown as NonNullable<(typeof raw.objects)[0]>['attributes'];
+  expect(normalizeCapture(raw).meta.objects[0]!.attributes).toEqual({
+    chairType: 'dining',
+    storageType: 'shelf',
+  });
+});
+it('preserves recognized values for all eight attribute keys', () => {
+  const raw = sampleScanV2();
+  const attributes = {
+    chairType: 'swivel',
+    chairLegType: 'star',
+    chairArmType: 'existing',
+    chairBackType: 'missing',
+    sofaType: 'lShapedExtension',
+    tableType: 'unidentified',
+    tableShapeType: 'circularElliptic',
+    storageType: 'cabinet',
+  } as const;
+  raw.objects[0]!.attributes = attributes;
+  expect(normalizeCapture(raw).meta.objects[0]!.attributes).toEqual(attributes);
 });

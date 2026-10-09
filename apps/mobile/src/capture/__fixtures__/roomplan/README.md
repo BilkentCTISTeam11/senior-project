@@ -6,7 +6,9 @@ Record 2–3 single rooms (a rectangle, an L shape if available, and a furnished
 Before scanning, measure each floor-outline edge, ceiling height and floor area. On the development review
 screen, tap **Share raw scan JSON**, AirDrop the text to the Mac, and save the exact JSON as `room-01.json`, etc.
 If the share target saves a `.txt` file, rename it to `.json`; do not wrap it in another JSON object. UUIDs contain
-no person identifiers. Check that the file contains only the CaptureResult v1 fields, with no media or addresses.
+no person identifiers. New recordings use CaptureResult v2 (including story, sections and session), with no
+media or addresses. Until M7-06b shares a real `.json` file, the text share above still works. Older v1 recordings
+remain supported; manifest `version` defaults to 1 when omitted.
 
 Add one entry per recording to `manifest.json`:
 
@@ -14,6 +16,7 @@ Add one entry per recording to `manifest.json`:
 [
   {
     "file": "room-01.json",
+    "version": 2,
     "device": "iPhone 17 Pro",
     "recordedAt": "YYYY-MM-DD",
     "wallLengths": [5.0, 4.0, 5.0, 4.0],

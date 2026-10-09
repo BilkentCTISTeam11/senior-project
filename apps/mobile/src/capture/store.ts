@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import { useSession } from '../auth/session';
 import { normalizeCapture } from './normalizeCapture';
-import type { CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
+import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
 
 interface CaptureState {
   rawScan: CaptureResult | null;
   input: CaptureRoomInput | null;
+  // meta.objects[].sourceId keeps raw RoomPlan ids in memory only, until discard or save.
+  meta: CaptureMeta | null;
   warnings: CaptureWarning[];
   consent: boolean;
   name: string;
@@ -15,6 +17,7 @@ interface CaptureState {
 const empty: CaptureState = {
   rawScan: null,
   input: null,
+  meta: null,
   warnings: [],
   consent: false,
   name: '',

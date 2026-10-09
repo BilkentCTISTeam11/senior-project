@@ -42,8 +42,8 @@ before 06c. See [M8-00-plan.md](M8-00-plan.md).
 
 | Part | Change | Status |
 |---|---|---|
-| 06a | CaptureResult v2 (sections, attributes, confidence, curves, session instructions), new error codes | spec next |
-| 06b | Raw scan library on the device (10 per account, 14 days), Settings → Raw scans, consent line | planned |
+| 06a | CaptureResult v2 (sections, attributes, confidence, curves, session instructions), new error codes | committed locally ([spec](M7-06a-capture-result-v2.md), [fixes](M7-06a-review-fixes.md), [verification](M7-06a-verification.md)); device QA pending |
+| 06b | Raw scan library on the device (10 per account, 14 days), Settings → Raw scans, consent line | spec reviewed, implementing |
 | 06c | Scan guidance, post-scan hints, localized category names | planned |
 | 06d | Room name in the editor menu, DimensionsTab stale-name fix | planned |
 

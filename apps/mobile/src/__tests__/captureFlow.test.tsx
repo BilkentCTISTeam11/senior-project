@@ -15,9 +15,9 @@ import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
 import { captureEntry, hasCaptureConsent, saveCapture } from '../capture/flow';
-import { discardCapture, reviewCapture, useCaptureStore } from '../capture/store';
+import { discardCapture, reviewCapture, setObjectVisible, useCaptureStore } from '../capture/store';
 import { normalizeCapture } from '../capture/normalizeCapture';
-import { sampleScan } from '../capture/sample';
+import { sampleScan, sampleScanV2 } from '../capture/sample';
 import { createDesign } from '../rooms/rooms.api';
 import { queryClient } from '../api/queryClient';
 import { Share } from 'react-native';
@@ -140,28 +140,37 @@ it('rejects native scanning with UNSUPPORTED when the dev client has no module',
   await expect(startCapture()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
 });
 
-it('shares the raw v1 contract only through an explicit development share action', async () => {
-  const raw = sampleScan();
-  reviewCapture(raw, true, 'Raw scan');
-  const input = useCaptureStore.getState().input!;
-  useCaptureStore.setState({ input: { ...input, ceilingHeight: 4 } });
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
-  const screen = await renderScreen(CaptureReview);
-  expect(share).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByTestId('capture-share-raw'));
-  expect(share.mock.calls[0]![0].message).toBe(JSON.stringify(raw, null, 2));
-  discardCapture();
-  expect(useCaptureStore.getState().rawScan).toBeNull();
-  share.mockRestore();
-});
+it.each([1, 2])(
+  'shares the raw v%s contract through an explicit development share action',
+  async (version) => {
+    const raw = version === 1 ? sampleScan() : sampleScanV2();
+    reviewCapture(raw, true, 'Raw scan');
+    const input = useCaptureStore.getState().input!;
+    useCaptureStore.setState({ input: { ...input, ceilingHeight: 4 } });
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+    const screen = await renderScreen(CaptureReview);
+    expect(share).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('capture-share-raw'));
+    expect(share.mock.calls[0]![0].message).toBe(JSON.stringify(raw, null, 2));
+    await act(() => discardCapture());
+    expect(useCaptureStore.getState().rawScan).toBeNull();
+    share.mockRestore();
+  },
+);
 
-it('production retains only normalized geometry and hides raw sharing', async () => {
+it('production retains geometry and metadata in memory and hides raw sharing', async () => {
   const previous = __DEV__;
   const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
   runtime.__DEV__ = false;
   try {
-    reviewCapture(sampleScan(), true, 'Production scan');
+    reviewCapture(sampleScanV2(), true, 'Production scan');
     expect(useCaptureStore.getState().rawScan).toBeNull();
+    expect(useCaptureStore.getState().meta?.objects[0]).toEqual({
+      sourceId: 'sofa',
+      confidence: 'medium',
+      story: 0,
+      attributes: { sofaType: 'rectangular' },
+    });
     const screen = await renderScreen(CaptureReview);
     expect(screen.queryByTestId('capture-share-raw')).toBeNull();
   } finally {
@@ -200,6 +209,41 @@ it('cancelling a native scan stays on consent without an error toast', async () 
   expect(router.replace).not.toHaveBeenCalled();
   native.mockRestore();
   show.mockRestore();
+});
+it.each(['SCENE_TOO_LARGE', 'TOO_HOT', 'TRACKING_LOST'])(
+  'shows the generic scan error for native %s and permits retry',
+  async (code) => {
+    const native = jest.spyOn(captureNative, 'startCapture').mockRejectedValueOnce({ code });
+    const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+    try {
+      const screen = await renderScreen(Capture);
+      await fireEvent.press(screen.getByTestId('capture-consent'));
+      await fireEvent.press(screen.getByTestId('capture-start'));
+      await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t('capture.scanError')));
+      expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(false);
+      expect(router.replace).not.toHaveBeenCalled();
+    } finally {
+      native.mockRestore();
+      show.mockRestore();
+    }
+  },
+);
+it('sets metadata on review, keeps visibility indices aligned, and clears metadata on discard', () => {
+  const raw = sampleScanV2();
+  raw.objects.unshift({
+    ...raw.objects[0]!,
+    identifier: 'invalid',
+    dimensions: { x: 0.01, y: 1, z: 1 },
+  });
+  reviewCapture(raw, true, 'Metadata');
+  const meta = useCaptureStore.getState().meta;
+  expect(meta).toEqual(normalizeCapture(raw).meta);
+  expect(meta?.objects.map((object) => object.sourceId)).toEqual(['sofa', 'table']);
+  setObjectVisible(1, false);
+  expect(useCaptureStore.getState().meta).toBe(meta);
+  expect(useCaptureStore.getState().input?.capturedObjects[1]).toMatchObject({ visible: false });
+  discardCapture();
+  expect(useCaptureStore.getState().meta).toBeNull();
 });
 it.each(['confirmed', 'cancelled'] as const)(
   'ignores same-frame Start taps and keeps controls blocked until the scan is %s',
@@ -278,72 +322,89 @@ it('discards a late native result after the account changes', async () => {
   expect(router.replace).not.toHaveBeenCalled();
   native.mockRestore();
 });
-it('review edits visibility, name and ceiling; keeps floor preview objects and place', async () => {
-  reviewCapture(sampleScan(), true, 'Scanned room');
-  (useLocalSearchParams as jest.Mock).mockReturnValue({
-    place: '11111111-1111-4111-8111-111111111111',
-  });
-  const screen = await renderScreen(CaptureReview);
-  expect(screen.getByTestId('capture-counts').props.children).toBe(
-    '4 walls · 3 openings · 2 furniture items',
-  );
-  await fireEvent.press(screen.getByTestId('capture-object-0'));
-  await fireEvent.press(screen.getByRole('button', { name: 'Raise ceiling' }));
-  await fireEvent.changeText(screen.getByTestId('capture-name'), 'My scan');
-  expect(useCaptureStore.getState().input?.capturedObjects[0]).toMatchObject({
-    visible: false,
-    userCorrected: true,
-  });
-  expect(useCaptureStore.getState().input?.ceilingHeight).toBe(2.8);
-  const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
-  expect(canvas.mock.calls.at(-1)![0].objects[0].visible).toBe(false);
-  await fireEvent.press(screen.getByTestId('capture-save'));
-  await waitFor(() =>
-    expect(router.replace).toHaveBeenCalledWith(
-      '/editor/design?place=11111111-1111-4111-8111-111111111111',
-    ),
-  );
-  expect(client.POST).toHaveBeenCalledWith('/api/v1/rooms/capture', {
-    body: expect.objectContaining({ name: 'My scan', consent: true, ceilingHeight: 2.8 }),
-  });
-  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
-  expect(Object.keys(body).sort()).toEqual([
-    'capturedObjects',
-    'ceilingHeight',
-    'consent',
-    'floorPolygon',
-    'name',
-    'openings',
-  ]);
-  for (const key of [
-    'floors',
-    'walls',
-    'doors',
-    'windows',
-    'objects',
-    'transform',
-    'raw',
-    'rawScan',
-    'images',
-    'pointCloud',
-    'mesh',
-    'usdz',
-  ])
-    expect(body).not.toHaveProperty(key);
-  for (const geometry of [...body.capturedObjects, ...body.openings]) {
+it.each([1, 2])(
+  'review v%s edits visibility, name and ceiling; saves only geometry and keeps place',
+  async (version) => {
+    reviewCapture(version === 1 ? sampleScan() : sampleScanV2(), true, 'Scanned room');
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      place: '11111111-1111-4111-8111-111111111111',
+    });
+    const screen = await renderScreen(CaptureReview);
+    expect(screen.getByTestId('capture-counts').props.children).toBe(
+      '4 walls · 3 openings · 2 furniture items',
+    );
+    await fireEvent.press(screen.getByTestId('capture-object-0'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Raise ceiling' }));
+    await fireEvent.changeText(screen.getByTestId('capture-name'), 'My scan');
+    expect(useCaptureStore.getState().input?.capturedObjects[0]).toMatchObject({
+      visible: false,
+      userCorrected: true,
+    });
+    expect(useCaptureStore.getState().input?.ceilingHeight).toBe(2.8);
+    const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+    expect(canvas.mock.calls.at(-1)![0].objects[0].visible).toBe(false);
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith(
+        '/editor/design?place=11111111-1111-4111-8111-111111111111',
+      ),
+    );
+    expect(client.POST).toHaveBeenCalledWith('/api/v1/rooms/capture', {
+      body: expect.objectContaining({ name: 'My scan', consent: true, ceilingHeight: 2.8 }),
+    });
+    const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+    expect(Object.keys(body).sort()).toEqual([
+      'capturedObjects',
+      'ceilingHeight',
+      'consent',
+      'floorPolygon',
+      'name',
+      'openings',
+    ]);
     for (const key of [
+      'floors',
+      'walls',
+      'doors',
+      'windows',
+      'objects',
       'transform',
-      'identifier',
-      'parentIdentifier',
-      'dimensions',
       'raw',
       'rawScan',
+      'images',
+      'pointCloud',
+      'mesh',
+      'usdz',
+      'meta',
+      'sourceId',
+      'sections',
+      'session',
+      'confidence',
+      'attributes',
+      'story',
+      'completedEdges',
+      'curve',
+      'polygonCorners',
     ])
-      expect(geometry).not.toHaveProperty(key);
-  }
-  expect(jest.requireMock('../rooms/rooms.api').refreshRooms).toHaveBeenCalled();
-  expect(useCaptureStore.getState().input).toBeNull();
-});
+      expect(body).not.toHaveProperty(key);
+    for (const geometry of [...body.capturedObjects, ...body.openings]) {
+      for (const key of [
+        'transform',
+        'identifier',
+        'parentIdentifier',
+        'dimensions',
+        'raw',
+        'rawScan',
+        'sourceId',
+        'confidence',
+        'attributes',
+      ])
+        expect(geometry).not.toHaveProperty(key);
+    }
+    expect(jest.requireMock('../rooms/rooms.api').refreshRooms).toHaveBeenCalled();
+    expect(useCaptureStore.getState().input).toBeNull();
+    expect(useCaptureStore.getState().meta).toBeNull();
+  },
+);
 it('design quota redirects to plans, retains room id and retries without a duplicate POST', async () => {
   reviewCapture(sampleScan(), true, 'Kept');
   (createDesign as jest.Mock).mockRejectedValueOnce(new ApiError(403, 'QUOTA_EXCEEDED', 'quota'));

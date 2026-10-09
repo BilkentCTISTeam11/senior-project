@@ -1,5 +1,6 @@
 import RoomPlan
 import UIKit
+import QuartzCore
 
 enum RoomCaptureOutcome {
   case success([String: Any])
@@ -20,6 +21,15 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var sceneObserver: NSObjectProtocol?
   private let sceneActivation = RoomCaptureSceneActivation()
   private var previousIdleTimerDisabled: Bool?
+  private struct InstructionStats {
+    var transitions = 0
+    var seconds: Double = 0
+  }
+  private var scanStartedAt: Double?
+  private var currentInstruction: String?
+  private var instructionStartedAt: Double?
+  private var instructionStats: [String: InstructionStats] = [:]
+  private var frozenSession: [String: Any]?
 
   init(labels: [String: String], completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
@@ -103,6 +113,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       self.previousIdleTimerDisabled = UIApplication.shared.isIdleTimerDisabled
       UIApplication.shared.isIdleTimerDisabled = true
       self.phase = .scanning
+      self.scanStartedAt = CACurrentMediaTime()
       self.captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
     }
   }
@@ -127,13 +138,14 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   @objc private func finish() {
     switch phase {
     case .scanning:
+      freezeSession(at: CACurrentMediaTime())
       phase = .processing
       finishButton.isEnabled = false
       statusLabel.text = labels["processing"]
       captureView.captureSession.stop()
     case .preview:
-      guard let room = processedRoom else { return }
-      let result = RoomCaptureSerializer.serialize(room)
+      guard let room = processedRoom, let session = frozenSession else { return }
+      let result = RoomCaptureSerializer.serialize(room, session: session)
       guard JSONSerialization.isValidJSONObject(result) else {
         end(.failure("PROCESSING_FAILED"))
         return
@@ -175,11 +187,69 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   }
 
   nonisolated func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: Error?) {
+    let hasError = error != nil
+    let code = Self.errorCode(error)
     DispatchQueue.main.async { [weak self] in
       guard let self, self.phase != .ended else { return }
       // An unexpected stop cannot be resumed. Normal Done stops proceed to built-in processing.
-      if error != nil || self.phase == .scanning { self.end(.failure("INTERRUPTED")) }
+      if hasError || self.phase == .scanning { self.end(.failure(code)) }
     }
+  }
+
+  nonisolated func captureSession(_ session: RoomCaptureSession, didProvide instruction: RoomCaptureSession.Instruction) {
+    let key: String?
+    switch instruction {
+    case .moveCloseToWall: key = "moveCloseToWall"
+    case .moveAwayFromWall: key = "moveAwayFromWall"
+    case .slowDown: key = "slowDown"
+    case .turnOnLight: key = "turnOnLight"
+    case .lowTexture: key = "lowTexture"
+    case .normal: key = nil
+    @unknown default: key = nil
+    }
+    let time = CACurrentMediaTime()
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.phase == .scanning else { return }
+      self.recordInstruction(key, at: time)
+    }
+  }
+
+  nonisolated private static func errorCode(_ error: Error?) -> String {
+    guard let error = error as? RoomCaptureSession.CaptureError else { return "INTERRUPTED" }
+    switch error {
+    case .exceedSceneSizeLimit: return "SCENE_TOO_LARGE"
+    case .deviceTooHot: return "TOO_HOT"
+    case .worldTrackingFailure: return "TRACKING_LOST"
+    case .invalidARConfiguration, .deviceNotSupported, .internalError: return "INTERRUPTED"
+    @unknown default: return "INTERRUPTED"
+    }
+  }
+
+  private func recordInstruction(_ key: String?, at time: Double) {
+    guard key != currentInstruction else { return }
+    closeInstruction(at: time)
+    currentInstruction = key
+    instructionStartedAt = key == nil ? nil : time
+    if let key { instructionStats[key, default: InstructionStats()].transitions += 1 }
+  }
+
+  private func closeInstruction(at time: Double) {
+    if let key = currentInstruction, let start = instructionStartedAt {
+      instructionStats[key, default: InstructionStats()].seconds += max(0, time - start)
+    }
+    currentInstruction = nil
+    instructionStartedAt = nil
+  }
+
+  private func freezeSession(at time: Double) {
+    closeInstruction(at: time)
+    let instructions = instructionStats.mapValues { stats in
+      ["transitions": stats.transitions, "seconds": (stats.seconds * 10).rounded() / 10] as [String: Any]
+    }
+    frozenSession = [
+      "durationSeconds": (max(0, time - (scanStartedAt ?? time)) * 10).rounded() / 10,
+      "instructions": instructions,
+    ]
   }
 
   private func end(_ outcome: RoomCaptureOutcome) {
@@ -195,6 +265,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     sceneActivation.cancel()
     completion = nil
     processedRoom = nil
+    scanStartedAt = nil
+    currentInstruction = nil
+    instructionStartedAt = nil
+    instructionStats.removeAll()
+    frozenSession = nil
     if let observer = sceneObserver { NotificationCenter.default.removeObserver(observer) }
     sceneObserver = nil
     if let previous = previousIdleTimerDisabled {

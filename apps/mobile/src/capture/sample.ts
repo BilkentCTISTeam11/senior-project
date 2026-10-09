@@ -1,4 +1,10 @@
-import type { CaptureElement, CaptureResult, CaptureTransform } from './types';
+import type {
+  CaptureElement,
+  CaptureResultV1,
+  CaptureResultV2,
+  CaptureSurfaceV2,
+  CaptureTransform,
+} from './types';
 export const captureTransform = (x = 0, y = 0, z = 0, yaw = 0): CaptureTransform => [
   Math.cos(yaw),
   0,
@@ -17,7 +23,7 @@ export const captureTransform = (x = 0, y = 0, z = 0, yaw = 0): CaptureTransform
   z,
   1,
 ];
-export function sampleScan(): CaptureResult {
+export function sampleScan(): CaptureResultV1 {
   const element = (
     identifier: string,
     x: number,
@@ -70,5 +76,50 @@ export function sampleScan(): CaptureResult {
         dimensions: { x: 1, y: 0.7, z: 0.6 },
       },
     ],
+  };
+}
+
+/** Synthetic contract example; never a real RoomPlan golden recording. */
+export function sampleScanV2(): CaptureResultV2 {
+  const raw = sampleScan();
+  const surface = (element: CaptureElement): CaptureSurfaceV2 => ({
+    ...element,
+    confidence: 'high',
+    story: 0,
+    completedEdges: ['bottom', 'left', 'right', 'top'],
+  });
+  const walls = raw.walls.map(surface);
+  walls[0]!.polygonCorners = [
+    { x: -2.5, y: -1.35, z: 0 },
+    { x: 2.5, y: -1.35, z: 0 },
+    { x: 2.5, y: 1.35, z: 0 },
+    { x: -2.5, y: 1.35, z: 0 },
+  ];
+  walls[0]!.curve = { centerX: 0, centerY: 0, radius: 2.5, startAngle: 0, endAngle: Math.PI };
+  return {
+    version: 2,
+    story: 0,
+    sections: [{ label: 'livingRoom', center: { x: 2.5, y: 0, z: 2 }, story: 0 }],
+    walls,
+    doors: raw.doors.map((door) => ({ ...surface(door), isOpen: door.isOpen })),
+    windows: raw.windows.map(surface),
+    openings: raw.openings.map(surface),
+    floors: raw.floors.map((floor) => ({ ...floor, confidence: 'high', story: 0 })),
+    objects: raw.objects.map((object) => ({
+      ...object,
+      confidence: 'medium',
+      story: 0,
+      attributes:
+        object.identifier === 'sofa'
+          ? { sofaType: 'rectangular' }
+          : { tableType: 'coffee', tableShapeType: 'rectangular' },
+    })),
+    session: {
+      durationSeconds: 42.3,
+      instructions: {
+        moveCloseToWall: { transitions: 2, seconds: 3.2 },
+        slowDown: { transitions: 1, seconds: 1.1 },
+      },
+    },
   };
 }
