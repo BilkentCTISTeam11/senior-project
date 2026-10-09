@@ -3,7 +3,7 @@ import UIKit
 import QuartzCore
 
 enum RoomCaptureOutcome {
-  case success([String: Any])
+  case success([String: Any], rawScan: [String: Any]?)
   case failure(String)
 }
 
@@ -12,6 +12,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private enum Phase { case ready, scanning, processing, preview, ended }
   private var phase: Phase = .ready
   private let labels: [String: String]
+  private let ownerKey: String
   private var completion: ((RoomCaptureOutcome) -> Void)?
   private let captureView = RoomCaptureView(frame: .zero)
   private let cancelButton = UIButton(type: .system)
@@ -31,8 +32,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var instructionStats: [String: InstructionStats] = [:]
   private var frozenSession: [String: Any]?
 
-  init(labels: [String: String], completion: @escaping (RoomCaptureOutcome) -> Void) {
+  init(labels: [String: String], ownerKey: String, completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
+    self.ownerKey = ownerKey
     self.completion = completion
     super.init(nibName: nil, bundle: nil)
   }
@@ -150,7 +152,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         end(.failure("PROCESSING_FAILED"))
         return
       }
-      end(.success(result))
+      let rawScan = try? RoomScanStore.save(ownerKey, json: result)
+      if rawScan == nil { NSLog("Room scan could not be stored; continuing to review") }
+      end(.success(result, rawScan: rawScan))
     default: break
     }
   }

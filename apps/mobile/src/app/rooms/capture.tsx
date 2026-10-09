@@ -40,17 +40,22 @@ export default function Capture() {
     const principalId = useSession.getState().principal?.id;
     captureRunning.current = true;
     setBusy(true);
+    let rawScanKept = false;
     try {
       const existing = useCaptureStore.getState();
       if (existing.input && !sample) useCaptureStore.setState({ consent: accepted });
       else {
-        const raw = sample ? sampleScan() : await startCapture();
+        const { scan, rawScan } = sample
+          ? { scan: sampleScan(), rawScan: null }
+          : await startCapture();
+        rawScanKept = rawScan !== null;
         // A native scan can outlive the authenticated screen/session that started it.
         if (useSession.getState().principal?.id !== principalId) return;
         reviewCapture(
-          raw,
+          scan,
           accepted,
           t('capture.defaultName', { date: new Date().toLocaleDateString(i18n.language) }),
+          rawScan?.id ?? null,
         );
       }
       router.replace(`/rooms/capture-review${placementSearch(place)}`);
@@ -72,7 +77,9 @@ export default function Capture() {
                 nativeCode === 'PROCESSING_FAILED'
               ? `capture.errors.${nativeCode}`
               : 'capture.scanError';
-      toast.show(t(messageKey));
+      toast.show(
+        t(messageKey) + (normalizerCode && rawScanKept ? ` ${t('capture.rawScanKept')}` : ''),
+      );
     } finally {
       captureRunning.current = false;
       setBusy(false);

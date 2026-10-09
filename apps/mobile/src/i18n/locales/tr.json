@@ -876,7 +876,7 @@
     "title": "Odanı tara",
     "entryBody": "Odanın duvarlarını, açıklıklarını ve mevcut mobilyalarını tara.",
     "premium": "Premium ile kullanılabilir",
-    "consentBody": "Oda taraması, oda ölçülerini ve mobilya kutularını telefonunda işler. Keyif’e yalnızca normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve mobilya kutuları) gönderilir. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur.",
+    "consentBody": "Oda taraması, oda ölçülerini ve mobilya kutularını telefonunda işler. Renoda’ya yalnızca normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve mobilya kutuları) gönderilir. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan paylaşabilir veya silebilirsin.",
     "accept": "Oda tarama geometrimin işlenmesine ve kaydedilmesine izin veriyorum.",
     "start": "Taramayı başlat",
     "sample": "Örnek tarama kullan",
@@ -916,7 +916,7 @@
       "BUSY": "Bir oda taraması zaten sürüyor. Önce bitir veya iptal et.",
       "PROCESSING_FAILED": "Tarama işlenemedi. Tek bir odayı yeniden taramayı dene."
     },
-    "shareRaw": "Ham tarama JSON’unu paylaş",
+    "shareRaw": "Ham taramayı paylaş",
     "native": {
       "cancel": "İptal",
       "done": "Bitir",
@@ -924,7 +924,8 @@
       "scanning": "Duvarları, açıklıkları ve mobilyaları taramak için tek bir odada yavaşça hareket et.",
       "processing": "Taraman işleniyor…",
       "preview": "Tarama önizlemesini kontrol et. Devam etmek için Taramayı kullan’a, silmek için İptal’e dokun."
-    }
+    },
+    "rawScanKept": "Ham taraman saklandı; Ayarlar → Ham taramalar’dan paylaşabilirsin."
   },
   "ar": {
     "viewInRoom": "Odanda gör",
@@ -1098,5 +1099,17 @@
     "UNKNOWN": "Model doğrulamadan geçemedi.",
     "USDZ_SOURCE_UNAVAILABLE": "USDZ yüklemek için 3D dönüştürücü gerekiyor; burada kullanılamıyor. Bunun yerine GLB yükleyin.",
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
+  },
+  "rawScans": {
+    "title": "Ham taramalar",
+    "empty": "Bu telefonda ham tarama yok.",
+    "size": "{{size}} KB",
+    "shareLabel": "{{date}} tarihli ham taramayı paylaş",
+    "deleteLabel": "{{date}} tarihli ham taramayı sil",
+    "delete": "Sil",
+    "deleteAll": "Tümünü sil",
+    "deleteConfirm": "Bu ham taramayı bu telefondan silmek istiyor musun?",
+    "deleteAllConfirm": "Bu telefondaki tüm ham taramalarını silmek istiyor musun?",
+    "retention": "Son 10 ham taraman bu telefonda en fazla 14 gün saklanır. Telefon, tüm hesaplar için en fazla 30 tarama tutar. Ham tarama dosyaları Renoda’ya gönderilmez."
   }
 }

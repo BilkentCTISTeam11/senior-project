@@ -3,6 +3,8 @@ import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument } from '@keyif/sc
 import { Share, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../../api/queryClient';
+import { useSession } from '../../auth/session';
+import { roomScanFileURL } from '../../capture/rawScans';
 import { captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, setObjectVisible, useCaptureStore } from '../../capture/store';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
@@ -14,7 +16,8 @@ import { AppBar, Button, Checkbox, Field, Screen, toast } from '../../ui';
 export default function CaptureReview() {
   const { place } = useLocalSearchParams<{ place?: string }>();
   const { t } = useTranslation();
-  const { input, warnings, name, saving, roomId, rawScan } = useCaptureStore();
+  const { input, warnings, name, saving, roomId, rawScanId } = useCaptureStore();
+  const ownerKey = useSession((state) => state.principal?.id);
   if (!input) return <Redirect href={`/rooms/capture${placementSearch(place)}`} />;
   const document: RoomDocument = {
     schemaVersion: 1,
@@ -114,16 +117,17 @@ export default function CaptureReview() {
           />
         ))}
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}
-        {__DEV__ && rawScan && (
+        {rawScanId && ownerKey && (
           <Button
             testID="capture-share-raw"
             variant="secondary"
             disabled={saving}
             onPress={() => {
-              void Share.share({
-                title: t('capture.shareRaw'),
-                message: JSON.stringify(rawScan, null, 2),
-              }).catch(() => toast.show(t('common.error')));
+              void roomScanFileURL(ownerKey, rawScanId)
+                .then((url) => {
+                  if (useSession.getState().principal?.id === ownerKey) return Share.share({ url });
+                })
+                .catch(() => toast.show(t('common.error')));
             }}
           >
             {t('capture.shareRaw')}

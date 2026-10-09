@@ -77,6 +77,7 @@ export default function RootLayout() {
           <Stack.Screen name="settings/account" />
           <Stack.Screen name="settings/password" />
           <Stack.Screen name="settings/language" />
+          <Stack.Screen name="settings/raw-scans" />
           <Stack.Protected guard={role !== 'ADMIN'}>
             <Stack.Screen name="messages/[id]" />
           </Stack.Protected>

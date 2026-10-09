@@ -24,6 +24,7 @@ public class CapabilitiesModule: Module {
   public func definition() -> ModuleDefinition {
     Name("KeyifCapabilities")
     OnCreate {
+      DispatchQueue.global(qos: .utility).async { RoomScanStore.prune() }
       #if !targetEnvironment(simulator)
       let cache = self.objectCaptureSupportCache
       let initialize = {
@@ -69,9 +70,27 @@ public class CapabilitiesModule: Module {
       return "B"
     }
 
-    AsyncFunction("startCapture") { (labels: [String: String], promise: Promise) in
-      self.startCapture(labels: labels, promise: promise)
+    AsyncFunction("startCapture") { (labels: [String: String], options: [String: String], promise: Promise) in
+      self.startCapture(labels: labels, ownerKey: options["ownerKey"] ?? "", promise: promise)
     }.runOnQueue(.main)
+
+    // Expo's default serial queue handles file work independently of the capture operation.
+    AsyncFunction("listRoomScans") { (ownerKey: String, promise: Promise) in
+      do { promise.resolve(try RoomScanStore.list(ownerKey)) }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scans unavailable") }
+    }
+    AsyncFunction("roomScanFileURL") { (ownerKey: String, id: String, promise: Promise) in
+      do { promise.resolve(try RoomScanStore.fileURL(ownerKey, id: id)) }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan unavailable") }
+    }
+    AsyncFunction("deleteRoomScan") { (ownerKey: String, id: String, promise: Promise) in
+      do { try RoomScanStore.delete(ownerKey, id: id); promise.resolve() }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan unavailable") }
+    }
+    AsyncFunction("deleteRoomScans") { (ownerKey: String, beforeEpochMs: Double?, promise: Promise) in
+      do { try RoomScanStore.deleteAll(ownerKey, beforeEpochMs: beforeEpochMs); promise.resolve() }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scans unavailable") }
+    }
 
     Function("getObjectCaptureSupport") { () -> String in self.objectCaptureSupportCache.value }
     AsyncFunction("startObjectCapture") { [self] (labels: [String: String], meta: [String: String], promise: Promise) in
@@ -169,7 +188,10 @@ public class CapabilitiesModule: Module {
     }
   }
 
-  private func startCapture(labels: [String: String], promise: Promise) {
+  private func startCapture(labels: [String: String], ownerKey: String, promise: Promise) {
+    guard (try? RoomScanStore.validateOwner(ownerKey)) != nil else {
+      promise.reject("INVALID_OWNER", "INVALID_OWNER"); return
+    }
     guard permitsCapabilityEntry(activeOperation) else {
       promise.reject("BUSY", "BUSY")
       return
@@ -195,16 +217,16 @@ public class CapabilitiesModule: Module {
       AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
         DispatchQueue.main.async {
           guard let self, self.captureID == id else { return }
-          if granted { self.presentCapture(labels: labels) }
+          if granted { self.presentCapture(labels: labels, ownerKey: ownerKey) }
           else { self.finishCapture(.failure("CAMERA_DENIED")) }
         }
       }
     } else {
-      presentCapture(labels: labels)
+      presentCapture(labels: labels, ownerKey: ownerKey)
     }
   }
 
-  private func presentCapture(labels: [String: String]) {
+  private func presentCapture(labels: [String: String], ownerKey: String) {
     // Expo's scene-aware utility chooses the current controller. Never use a global root window.
     guard #available(iOS 17.0, *),
       let presenter = appContext?.utilities?.currentViewController(),
@@ -224,7 +246,7 @@ public class CapabilitiesModule: Module {
         self.finishCapture(.failure("INTERRUPTED"))
         return
       }
-      let host = RoomCaptureHost(labels: labels) { [weak self] outcome in
+      let host = RoomCaptureHost(labels: labels, ownerKey: ownerKey) { [weak self] outcome in
         self?.finishCapture(outcome)
       }
       self.captureHost = host
@@ -260,7 +282,8 @@ public class CapabilitiesModule: Module {
       self.captureID = nil
       self.finishing = false
       switch outcome {
-      case .success(let result): promise.resolve(result)
+      case .success(let result, let rawScan):
+        promise.resolve(["result": result, "rawScan": (rawScan as Any?) ?? NSNull()])
       case .failure(let code): promise.reject(code, code)
       }
     }

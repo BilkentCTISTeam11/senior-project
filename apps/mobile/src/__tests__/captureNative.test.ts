@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { startCapture } from '../capture/capture';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
 import i18n from '../i18n';
+import { useSession } from '../auth/session';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
@@ -11,6 +12,10 @@ beforeEach(() => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   jest.requireMock('../capabilities').capabilityClass = 'A';
   (requireOptionalNativeModule as jest.Mock).mockReset();
+  useSession.setState({
+    status: 'authenticated',
+    principal: { id: 'customer-1', email: 'test@test.local', role: 'END_USER' },
+  });
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -38,7 +43,7 @@ it.each(['en', 'tr'])(
     const raw = sampleScan();
     const native = { startCapture: jest.fn().mockResolvedValue(raw) };
     (requireOptionalNativeModule as jest.Mock).mockReturnValue(native);
-    await expect(startCapture()).resolves.toBe(raw);
+    await expect(startCapture()).resolves.toEqual({ scan: raw, rawScan: null });
     expect(requireOptionalNativeModule).toHaveBeenCalledWith('KeyifCapabilities');
     expect(native.startCapture).toHaveBeenCalledWith({
       cancel: i18n.t('capture.native.cancel'),
@@ -48,6 +53,7 @@ it.each(['en', 'tr'])(
       processing: i18n.t('capture.native.processing'),
       preview: i18n.t('capture.native.preview'),
     });
+    expect(native.startCapture.mock.calls[0]).toHaveLength(1);
   },
 );
 it('returns the unmodified v2 native contract', async () => {
@@ -55,8 +61,30 @@ it('returns the unmodified v2 native contract', async () => {
   (requireOptionalNativeModule as jest.Mock).mockReturnValue({
     startCapture: jest.fn().mockResolvedValue(raw),
   });
-  await expect(startCapture()).resolves.toBe(raw);
+  await expect(startCapture()).resolves.toEqual({ scan: raw, rawScan: null });
 });
+it('requires an authenticated owner before calling native capture', async () => {
+  useSession.setState({ principal: null });
+  await expect(startCapture()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+  expect(requireOptionalNativeModule).not.toHaveBeenCalled();
+});
+it.each([{ id: 'scan-file', createdAt: '2026-10-09T12:00:00.000Z', bytes: 1234 }, null])(
+  'unwraps the new client envelope and passes ownerKey separately from labels: %s',
+  async (rawScan) => {
+    const scan = sampleScanV2();
+    const native = {
+      listRoomScans: jest.fn(),
+      startCapture: jest.fn().mockResolvedValue({ result: scan, rawScan }),
+    };
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(native);
+    await expect(startCapture()).resolves.toEqual({ scan, rawScan });
+    expect(native.startCapture).toHaveBeenCalledWith(
+      expect.not.objectContaining({ ownerKey: expect.anything() }),
+      { ownerKey: 'customer-1' },
+    );
+    expect(native.startCapture.mock.calls[0]).toHaveLength(2);
+  },
+);
 it.each([
   'BUSY',
   'CAMERA_DENIED',

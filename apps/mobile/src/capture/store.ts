@@ -4,7 +4,7 @@ import { normalizeCapture } from './normalizeCapture';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
 
 interface CaptureState {
-  rawScan: CaptureResult | null;
+  rawScanId: string | null;
   input: CaptureRoomInput | null;
   // meta.objects[].sourceId keeps raw RoomPlan ids in memory only, until discard or save.
   meta: CaptureMeta | null;
@@ -15,7 +15,7 @@ interface CaptureState {
   saving: boolean;
 }
 const empty: CaptureState = {
-  rawScan: null,
+  rawScanId: null,
   input: null,
   meta: null,
   warnings: [],
@@ -24,16 +24,21 @@ const empty: CaptureState = {
   roomId: null,
   saving: false,
 };
-/** Memory-only. Production discards raw scans; development retains one for explicit QA sharing. */
+/** Memory-only review geometry and a reference to the account's native scan file. */
 export const useCaptureStore = create<CaptureState>(() => ({ ...empty }));
 export function discardCapture() {
   useCaptureStore.setState({ ...empty });
 }
-export function reviewCapture(raw: CaptureResult, consent: boolean, name: string) {
+export function reviewCapture(
+  raw: CaptureResult,
+  consent: boolean,
+  name: string,
+  rawScanId: string | null = null,
+) {
   useCaptureStore.setState({
     ...empty,
     ...normalizeCapture(raw),
-    rawScan: __DEV__ ? raw : null,
+    rawScanId,
     consent,
     name,
   });

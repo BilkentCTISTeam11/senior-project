@@ -879,7 +879,7 @@
     "title": "Scan your room",
     "entryBody": "Capture your room’s walls, openings and existing furniture.",
     "premium": "Available on Premium",
-    "consentBody": "Room scanning processes room measurements and furniture bounding boxes on your phone. Only normalized room geometry (walls, openings and furniture boxes) is sent to Keyif. Images, point clouds, meshes and USDZ files stay on your phone. You can withdraw this consent in Settings; existing rooms remain.",
+    "consentBody": "Room scanning processes room measurements and furniture bounding boxes on your phone. Only normalized room geometry (walls, openings and furniture boxes) is sent to Renoda. Images, point clouds, meshes and USDZ files stay on your phone. You can withdraw this consent in Settings; existing rooms remain. Your last 10 raw scans stay on this phone for up to 14 days; these raw scan files are never sent to Renoda. You can share or delete them in Settings → Raw scans.",
     "accept": "I consent to processing and saving my room scan geometry.",
     "start": "Start scan",
     "sample": "Use sample scan",
@@ -919,7 +919,7 @@
       "BUSY": "A room scan is already running. Finish or cancel it first.",
       "PROCESSING_FAILED": "The scan could not be processed. Try scanning one room again."
     },
-    "shareRaw": "Share raw scan JSON",
+    "shareRaw": "Share raw scan",
     "native": {
       "cancel": "Cancel",
       "done": "Done",
@@ -927,7 +927,8 @@
       "scanning": "Move slowly around one room to capture its walls, openings and furniture.",
       "processing": "Processing your scan…",
       "preview": "Check the scan preview. Use scan to continue, or cancel to discard it."
-    }
+    },
+    "rawScanKept": "The raw scan was kept; you can share it from Settings → Raw scans."
   },
   "ar": {
     "viewInRoom": "View in your room",
@@ -1101,5 +1102,17 @@
     "UNKNOWN": "The model did not pass validation.",
     "USDZ_SOURCE_UNAVAILABLE": "USDZ uploads need the 3D converter, which is not available here. Upload a GLB instead.",
     "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
+  },
+  "rawScans": {
+    "title": "Raw scans",
+    "empty": "No raw scans on this phone.",
+    "size": "{{size}} KB",
+    "shareLabel": "Share raw scan from {{date}}",
+    "deleteLabel": "Delete raw scan from {{date}}",
+    "delete": "Delete",
+    "deleteAll": "Delete all",
+    "deleteConfirm": "Delete this raw scan from this phone?",
+    "deleteAllConfirm": "Delete all your raw scans from this phone?",
+    "retention": "Your newest 10 raw scans stay on this phone for up to 14 days. This phone keeps at most 30 scans across all accounts. Raw scan files are never sent to Renoda."
   }
 }

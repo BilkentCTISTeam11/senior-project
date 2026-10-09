@@ -10,7 +10,8 @@ import { useMe, client } from '../api/client';
 import { useSession } from '../auth/session';
 import * as captureNative from '../capture/capture';
 import { CaptureNormalizationError } from '../capture/types';
-import type { CaptureResult } from '../capture/types';
+import type { CaptureScan } from '../capture/capture';
+import * as rawScans from '../capture/rawScans';
 import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
@@ -140,42 +141,103 @@ it('rejects native scanning with UNSUPPORTED when the dev client has no module',
   await expect(startCapture()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
 });
 
+const storedScan = {
+  id: '1791547200000-AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE',
+  createdAt: '2026-10-09T12:00:00.000Z',
+  bytes: 1024,
+};
+it('carries the stored native scan id into review without retaining raw JSON', async () => {
+  const native = jest
+    .spyOn(captureNative, 'startCapture')
+    .mockResolvedValue({ scan: sampleScanV2(), rawScan: storedScan });
+  try {
+    const screen = await renderScreen(Capture);
+    await fireEvent.press(screen.getByTestId('capture-consent'));
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    expect(useCaptureStore.getState().rawScanId).toBe(storedScan.id);
+    expect(useCaptureStore.getState()).not.toHaveProperty('rawScan');
+    expect(router.replace).toHaveBeenCalledWith('/rooms/capture-review');
+  } finally {
+    native.mockRestore();
+  }
+});
 it.each([1, 2])(
-  'shares the raw v%s contract through an explicit development share action',
+  'shares v%s as a file URL in production without keeping the raw result in state',
   async (version) => {
-    const raw = version === 1 ? sampleScan() : sampleScanV2();
-    reviewCapture(raw, true, 'Raw scan');
-    const input = useCaptureStore.getState().input!;
-    useCaptureStore.setState({ input: { ...input, ceilingHeight: 4 } });
+    const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
+    const previous = runtime.__DEV__;
+    runtime.__DEV__ = false;
+    const url = 'file:///room-scans/account/scan.json';
+    const lookup = jest.spyOn(rawScans, 'roomScanFileURL').mockResolvedValue(url);
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
-    const screen = await renderScreen(CaptureReview);
-    expect(share).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('capture-share-raw'));
-    expect(share.mock.calls[0]![0].message).toBe(JSON.stringify(raw, null, 2));
-    await act(() => discardCapture());
-    expect(useCaptureStore.getState().rawScan).toBeNull();
-    share.mockRestore();
+    try {
+      reviewCapture(version === 1 ? sampleScan() : sampleScanV2(), true, 'Raw scan', storedScan.id);
+      expect(useCaptureStore.getState()).not.toHaveProperty('rawScan');
+      const screen = await renderScreen(CaptureReview);
+      expect(share).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByTestId('capture-share-raw'));
+      await waitFor(() => expect(share).toHaveBeenCalledWith({ url }));
+      expect(lookup).toHaveBeenCalledWith('customer', storedScan.id);
+      await act(() => discardCapture());
+      expect(useCaptureStore.getState().rawScanId).toBeNull();
+    } finally {
+      runtime.__DEV__ = previous;
+      lookup.mockRestore();
+      share.mockRestore();
+    }
   },
 );
-
-it('production retains geometry and metadata in memory and hides raw sharing', async () => {
-  const previous = __DEV__;
-  const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
-  runtime.__DEV__ = false;
+it('hides raw sharing without a stored file id', async () => {
+  reviewCapture(sampleScanV2(), true, 'No file', null);
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.queryByTestId('capture-share-raw')).toBeNull();
+  expect(useCaptureStore.getState().meta?.objects[0]?.sourceId).toBe('sofa');
+});
+it('shows the existing toast when review file sharing fails', async () => {
+  reviewCapture(sampleScanV2(), true, 'Missing file', storedScan.id);
+  const lookup = jest.spyOn(rawScans, 'roomScanFileURL').mockRejectedValue({ code: 'NOT_FOUND' });
+  const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
   try {
-    reviewCapture(sampleScanV2(), true, 'Production scan');
-    expect(useCaptureStore.getState().rawScan).toBeNull();
-    expect(useCaptureStore.getState().meta?.objects[0]).toEqual({
-      sourceId: 'sofa',
-      confidence: 'medium',
-      story: 0,
-      attributes: { sofaType: 'rectangular' },
-    });
     const screen = await renderScreen(CaptureReview);
-    expect(screen.queryByTestId('capture-share-raw')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-share-raw'));
+    await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t('common.error')));
   } finally {
-    runtime.__DEV__ = previous;
+    lookup.mockRestore();
+    show.mockRestore();
   }
+});
+it.each([true, false])(
+  'adds the kept-file hint on a normalizer failure only when a file was stored: %s',
+  async (kept) => {
+    const native = jest.spyOn(captureNative, 'startCapture').mockResolvedValue({
+      scan: { ...sampleScanV2(), floors: [] },
+      rawScan: kept ? storedScan : null,
+    });
+    const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+    try {
+      const screen = await renderScreen(Capture);
+      await fireEvent.press(screen.getByTestId('capture-consent'));
+      await fireEvent.press(screen.getByTestId('capture-start'));
+      await waitFor(() =>
+        expect(show).toHaveBeenCalledWith(
+          i18n.t('capture.errors.NO_FLOOR') + (kept ? ` ${i18n.t('capture.rawScanKept')}` : ''),
+        ),
+      );
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(useCaptureStore.getState().input).toBeNull();
+    } finally {
+      native.mockRestore();
+      show.mockRestore();
+    }
+  },
+);
+it('clears rawScanId on an account switch without deleting the account files', () => {
+  reviewCapture(sampleScanV2(), true, 'Kept', storedScan.id);
+  const deletion = jest.spyOn(rawScans, 'deleteRoomScans');
+  useSession.setState({ principal: { id: 'other', role: 'END_USER', email: 'other@test.local' } });
+  expect(useCaptureStore.getState().rawScanId).toBeNull();
+  expect(deletion).not.toHaveBeenCalled();
+  deletion.mockRestore();
 });
 
 it.each(['CAMERA_DENIED', 'INTERRUPTED', 'BUSY', 'PROCESSING_FAILED'])(
@@ -248,9 +310,9 @@ it('sets metadata on review, keeps visibility indices aligned, and clears metada
 it.each(['confirmed', 'cancelled'] as const)(
   'ignores same-frame Start taps and keeps controls blocked until the scan is %s',
   async (outcome) => {
-    let confirm!: (raw: CaptureResult) => void;
+    let confirm!: (raw: CaptureScan) => void;
     let cancel!: (error: { code: string }) => void;
-    const pending = new Promise<CaptureResult>((resolve, reject) => {
+    const pending = new Promise<CaptureScan>((resolve, reject) => {
       confirm = resolve;
       cancel = reject;
     });
@@ -280,7 +342,7 @@ it.each(['confirmed', 'cancelled'] as const)(
       await act(() => start({} as Parameters<typeof start>[0]));
       expect(native).toHaveBeenCalledTimes(1);
       await act(async () => {
-        if (outcome === 'confirmed') confirm(sampleScan());
+        if (outcome === 'confirmed') confirm({ scan: sampleScan(), rawScan: null });
         else cancel({ code: 'CANCELLED' });
       });
       expect(screen.getByTestId('capture-start').props.accessibilityState).toMatchObject({
@@ -302,9 +364,9 @@ it.each(['confirmed', 'cancelled'] as const)(
   },
 );
 it('discards a late native result after the account changes', async () => {
-  let complete!: (raw: CaptureResult) => void;
+  let complete!: (raw: CaptureScan) => void;
   const native = jest.spyOn(captureNative, 'startCapture').mockReturnValueOnce(
-    new Promise<CaptureResult>((resolve) => {
+    new Promise<CaptureScan>((resolve) => {
       complete = resolve;
     }),
   );
@@ -315,17 +377,22 @@ it('discards a late native result after the account changes', async () => {
     useSession.setState({
       principal: { id: 'another-customer', role: 'END_USER', email: 'another@test.local' },
     });
-    complete(sampleScan());
+    complete({ scan: sampleScan(), rawScan: null });
   });
   expect(useCaptureStore.getState().input).toBeNull();
-  expect(useCaptureStore.getState().rawScan).toBeNull();
+  expect(useCaptureStore.getState().rawScanId).toBeNull();
   expect(router.replace).not.toHaveBeenCalled();
   native.mockRestore();
 });
 it.each([1, 2])(
   'review v%s edits visibility, name and ceiling; saves only geometry and keeps place',
   async (version) => {
-    reviewCapture(version === 1 ? sampleScan() : sampleScanV2(), true, 'Scanned room');
+    reviewCapture(
+      version === 1 ? sampleScan() : sampleScanV2(),
+      true,
+      'Scanned room',
+      storedScan.id,
+    );
     (useLocalSearchParams as jest.Mock).mockReturnValue({
       place: '11111111-1111-4111-8111-111111111111',
     });
@@ -370,6 +437,7 @@ it.each([1, 2])(
       'transform',
       'raw',
       'rawScan',
+      'rawScanId',
       'images',
       'pointCloud',
       'mesh',
@@ -394,6 +462,7 @@ it.each([1, 2])(
         'dimensions',
         'raw',
         'rawScan',
+        'rawScanId',
         'sourceId',
         'confidence',
         'attributes',
@@ -403,6 +472,7 @@ it.each([1, 2])(
     expect(jest.requireMock('../rooms/rooms.api').refreshRooms).toHaveBeenCalled();
     expect(useCaptureStore.getState().input).toBeNull();
     expect(useCaptureStore.getState().meta).toBeNull();
+    expect(useCaptureStore.getState().rawScanId).toBeNull();
   },
 );
 it('design quota redirects to plans, retains room id and retries without a duplicate POST', async () => {
