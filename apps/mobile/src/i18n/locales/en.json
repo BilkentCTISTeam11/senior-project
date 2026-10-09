@@ -940,5 +940,56 @@
       "busy": "Close the current preview or room scan, then try again.",
       "interrupted": "Couldn't open AR. Try again."
     }
+  },
+  "objectCapture": {
+    "native": {
+      "cancel": "Cancel",
+      "detect": "Detect object",
+      "start": "Start capture",
+      "reset": "Detect again",
+      "manualShot": "Take a photo",
+      "newPass": "Start another pass",
+      "flip": "Flip object",
+      "confirmFlip": "Start after flipping",
+      "cancelFlip": "Keep this side",
+      "finish": "Finish capture",
+      "initializing": "Starting camera…",
+      "ready": "Ready to detect",
+      "detecting": "Check the outline, then start",
+      "capturing": "Capturing the object",
+      "finishing": "Saving photos…",
+      "images": "Photos",
+      "trackingUnavailable": "Hold steady while tracking becomes available.",
+      "trackingInitializing": "Hold still while camera tracking starts.",
+      "trackingLost": "Move slowly and show the object and the surface beneath it again.",
+      "trackingFeatures": "Keep textured surfaces around the object in view.",
+      "cameraTimeout": "The camera could not stabilize. Hold the iPhone steady and keep the object and its supporting surface in view.",
+      "tooClose": "Step back a little and keep the whole object visible.",
+      "tooFar": "Move closer to the object.",
+      "movingTooFast": "Move more slowly.",
+      "lowLight": "Move to a brighter area for better capture.",
+      "tooDark": "More light is needed to detect the object.",
+      "outOfView": "Point the camera fully at the object.",
+      "notFlippable": "This object cannot be flipped for another pass.",
+      "overCapturing": "Enough photos have been taken from this angle.",
+      "notDetected": "Move slowly around the object and keep its supporting surface visible.",
+      "detectHint": "Center the object and keep some table or floor visible, then detect it.",
+      "warmup": "Hold steady while the camera understands the surface.",
+      "passComplete": "Pass complete. Finish, make another pass, or flip the object.",
+      "walkHint": "Walk slowly around the object and keep it in view.",
+      "flipHint": "Flip the object while capture is paused, then start the next pass.",
+      "detectionRetry": "Detection could not lock onto the object. Re-center it, keep some table or floor visible, and try again."
+    },
+    "errors": {
+      "unsupported": "Object capture is not available on this device.",
+      "cameraDenied": "Allow camera access in Settings to scan a product.",
+      "storageFull": "Free at least 1.5 GB on your phone before starting.",
+      "cancelled": "Object capture was cancelled.",
+      "interrupted": "The scan was interrupted. Your saved photos are kept; try again.",
+      "busy": "Close the current scan or preview, or finish reconstruction, then try again.",
+      "captureFailed": "The object could not be captured. Try again.",
+      "notFound": "This saved capture could not be found.",
+      "reconstructionFailed": "The 3D model could not be created. Your photos are kept; try again."
+    }
   }
 }

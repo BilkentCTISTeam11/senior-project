@@ -27,6 +27,14 @@ final class ARQuickLookPresentation: NSObject, QLPreviewControllerDataSource, QL
       finish(code: "INVALID_FILE")
       return
     }
+    if remote.isFileURL {
+      guard let file = localObjectCapturePreview(remote), ARUsdzDownload.validFile(file, maxBytes: Int64.max) else {
+        finish(code: "INVALID_FILE")
+        return
+      }
+      present(file: file, title: title)
+      return
+    }
     do {
       let directory = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
                                                   appropriateFor: nil, create: true).appendingPathComponent("ar")
@@ -154,6 +162,7 @@ private final class ARUsdzDownload: NSObject, URLSessionDownloadDelegate {
   }
 
   static func allowed(_ url: URL) -> Bool {
+    if url.isFileURL { return localObjectCapturePreview(url) != nil }
     guard url.host != nil, url.user == nil, url.password == nil else { return false }
     if url.scheme?.lowercased() == "https" { return true }
     guard url.scheme?.lowercased() == "http",
@@ -162,9 +171,9 @@ private final class ARUsdzDownload: NSObject, URLSessionDownloadDelegate {
     return url.host?.lowercased() == origin.host?.lowercased() && url.port == origin.port && origin.scheme == "http"
   }
 
-  static func validFile(_ url: URL) -> Bool {
+  static func validFile(_ url: URL, maxBytes: Int64 = arMaxBytes) -> Bool {
     guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-      let size = attributes[.size] as? NSNumber, size.int64Value > 30, size.int64Value <= arMaxBytes,
+      let size = attributes[.size] as? NSNumber, size.int64Value > 30, size.int64Value <= maxBytes,
       let handle = try? FileHandle(forReadingFrom: url) else { return false }
     defer { try? handle.close() }
     guard let prefix = try? handle.read(upToCount: 1024), prefix.count >= 30,
@@ -199,7 +208,7 @@ private final class ARUsdzDownload: NSObject, URLSessionDownloadDelegate {
   }
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                   newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-    if let url = request.url, Self.allowed(url) { completionHandler(request) }
+    if let url = request.url, !url.isFileURL, Self.allowed(url) { completionHandler(request) }
     else { failure = "INVALID_FILE"; completionHandler(nil); task.cancel() }
   }
   func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,

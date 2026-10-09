@@ -14,15 +14,36 @@ public class CapabilitiesModule: Module {
   private var dismissalAfterPresentation: (() -> Void)?
   private var finishing = false
   private var arPreview: ARQuickLookPresentation?
+  private var activeOperation: CapabilityOperation?
+  private let objectCaptureSupportCache = ObjectCaptureSupportCache()
+  #if !targetEnvironment(simulator)
+  private var objectCapture: ObjectCapturePresentation?
+  private var reconstruction: ObjectReconstruction?
+  #endif
 
   public func definition() -> ModuleDefinition {
     Name("KeyifCapabilities")
+    OnCreate {
+      #if !targetEnvironment(simulator)
+      let cache = self.objectCaptureSupportCache
+      let initialize = {
+        MainActor.assumeIsolated { cache.store(ObjectCapturePresentation.isSupported) }
+      }
+      if Thread.isMainThread { initialize() }
+      else { DispatchQueue.main.async { initialize() } }
+      #endif
+    }
     Function("isARSupported") { () -> Bool in ARWorldTrackingConfiguration.isSupported }
-    AsyncFunction("cancelARQuickLook") {
+    Events("onObjectReconstructionProgress")
+    AsyncFunction("cancelARQuickLook") { (promise: Promise) in
+      guard permitsCapabilityEntry(self.activeOperation, cancelling: .ar) else {
+        promise.reject("BUSY", "BUSY"); return
+      }
       self.arPreview?.cancelIfPending()
+      promise.resolve()
     }.runOnQueue(.main)
     AsyncFunction("presentARQuickLook") { [self] (url: String, title: String, promise: Promise) in
-      guard self.capturePromise == nil, self.arPreview == nil else {
+      guard permitsCapabilityEntry(self.activeOperation) else {
         promise.reject("BUSY", "BUSY")
         return
       }
@@ -34,8 +55,10 @@ public class CapabilitiesModule: Module {
         self?.appContext?.utilities?.currentViewController()
       }) { [weak self] code in
         self?.arPreview = nil
+        self?.activeOperation = nil
         if let code { promise.reject(code, code) } else { promise.resolve() }
       }
+      self.activeOperation = .ar
       self.arPreview = operation
       operation.start(url: url, title: title)
     }.runOnQueue(.main)
@@ -50,16 +73,104 @@ public class CapabilitiesModule: Module {
       self.startCapture(labels: labels, promise: promise)
     }.runOnQueue(.main)
 
+    Function("getObjectCaptureSupport") { () -> String in self.objectCaptureSupportCache.value }
+    AsyncFunction("startObjectCapture") { [self] (labels: [String: String], meta: [String: String], promise: Promise) in
+      MainActor.assumeIsolated {
+        #if targetEnvironment(simulator)
+        promise.reject("UNSUPPORTED", "UNSUPPORTED")
+        #else
+        guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+        guard ObjectCapturePresentation.isSupported else { promise.reject("UNSUPPORTED", "UNSUPPORTED"); return }
+        self.activeOperation = .objectCapture
+        let operation = ObjectCapturePresentation(presenter: { [weak self] in
+          self?.appContext?.utilities?.currentViewController()
+        }, onReleased: { [weak self] in
+          self?.objectCapture = nil; self?.activeOperation = nil
+        }) { result, code in
+          if let code { promise.reject(code, code) } else { promise.resolve(result) }
+        }
+        self.objectCapture = operation
+        operation.start(labels: labels, meta: meta)
+        #endif
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("reconstructObject") { [self] (captureId: String, promise: Promise) in
+      MainActor.assumeIsolated {
+        #if targetEnvironment(simulator)
+        promise.reject("UNSUPPORTED", "UNSUPPORTED")
+        #else
+        guard (try? captureUUID(captureId)) != nil else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
+        guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+        guard ObjectCapturePresentation.isSupported else { promise.reject("UNSUPPORTED", "UNSUPPORTED"); return }
+        guard let store = try? ObjectCaptureStore.existing(captureId) else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
+        self.activeOperation = .reconstruction
+        let operation = ObjectReconstruction(store: store, progress: { [weak self] fraction in
+          self?.sendEvent("onObjectReconstructionProgress", ["captureId": store.id.uuidString, "fraction": fraction])
+        }) { [weak self] result, code in
+          self?.reconstruction = nil; self?.activeOperation = nil
+          if let code { promise.reject(code, code) } else { promise.resolve(result) }
+        }
+        self.reconstruction = operation
+        operation.start()
+        #endif
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("cancelReconstruction") { (captureId: String, promise: Promise) in
+      MainActor.assumeIsolated {
+        #if targetEnvironment(simulator)
+        promise.reject("UNSUPPORTED", "UNSUPPORTED")
+        #else
+        guard let id = try? captureUUID(captureId) else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
+        guard permitsCapabilityEntry(self.activeOperation, cancelling: .reconstruction) else { promise.reject("BUSY", "BUSY"); return }
+        guard let operation = self.reconstruction, operation.captureId == id.uuidString else {
+          let code = self.activeOperation == .reconstruction ? "BUSY" : "NOT_FOUND"
+          promise.reject(code, code); return
+        }
+        operation.cancel()
+        promise.resolve()
+        #endif
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("discardObjectCapture") { (captureId: String, promise: Promise) in
+      MainActor.assumeIsolated {
+        #if targetEnvironment(simulator)
+        promise.reject("UNSUPPORTED", "UNSUPPORTED")
+        #else
+        guard (try? captureUUID(captureId)) != nil else { promise.reject("NOT_FOUND", "NOT_FOUND"); return }
+        guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+        do { try ObjectCaptureStore.existing(captureId).discard(); promise.resolve() }
+        catch { promise.reject("NOT_FOUND", "NOT_FOUND") }
+        #endif
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("listObjectCaptures") { (promise: Promise) in
+      MainActor.assumeIsolated {
+        #if targetEnvironment(simulator)
+        promise.reject("UNSUPPORTED", "UNSUPPORTED")
+        #else
+        guard permitsCapabilityEntry(self.activeOperation) else { promise.reject("BUSY", "BUSY"); return }
+        do { promise.resolve(try ObjectCaptureStore.list()) }
+        catch { promise.reject("CAPTURE_FAILED", "CAPTURE_FAILED") }
+        #endif
+      }
+    }.runOnQueue(.main)
+
     OnDestroy {
       DispatchQueue.main.async {
         self.finishCapture(.failure("INTERRUPTED"))
         self.arPreview?.finish(code: "INTERRUPTED")
+        MainActor.assumeIsolated {
+          #if !targetEnvironment(simulator)
+          self.objectCapture?.interrupt()
+          self.reconstruction?.cancel(code: "INTERRUPTED")
+          #endif
+        }
       }
     }
   }
 
   private func startCapture(labels: [String: String], promise: Promise) {
-    guard capturePromise == nil, arPreview == nil else {
+    guard permitsCapabilityEntry(activeOperation) else {
       promise.reject("BUSY", "BUSY")
       return
     }
@@ -73,6 +184,7 @@ public class CapabilitiesModule: Module {
       return
     }
     let id = UUID()
+    activeOperation = .room
     captureID = id
     capturePromise = promise
     backgroundObserver = NotificationCenter.default.addObserver(
@@ -144,6 +256,7 @@ public class CapabilitiesModule: Module {
       self.dismissalAfterPresentation = nil
       self.captureHost = nil
       self.capturePromise = nil
+      self.activeOperation = nil
       self.captureID = nil
       self.finishing = false
       switch outcome {

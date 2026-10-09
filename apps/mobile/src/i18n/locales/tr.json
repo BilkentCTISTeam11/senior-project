@@ -937,5 +937,56 @@
       "busy": "Açık önizlemeyi veya oda taramasını kapatıp tekrar dene.",
       "interrupted": "AR açılamadı, tekrar dene."
     }
+  },
+  "objectCapture": {
+    "native": {
+      "cancel": "Vazgeç",
+      "detect": "Nesneyi algıla",
+      "start": "Taramayı başlat",
+      "reset": "Yeniden algıla",
+      "manualShot": "Fotoğraf çek",
+      "newPass": "Yeni tur başlat",
+      "flip": "Nesneyi çevir",
+      "confirmFlip": "Çevirdikten sonra başlat",
+      "cancelFlip": "Bu tarafta devam et",
+      "finish": "Taramayı bitir",
+      "initializing": "Kamera açılıyor…",
+      "ready": "Algılamaya hazır",
+      "detecting": "Çerçeveyi kontrol et, sonra başlat",
+      "capturing": "Nesne taranıyor",
+      "finishing": "Fotoğraflar kaydediliyor…",
+      "images": "Fotoğraflar",
+      "trackingUnavailable": "Takip başlayana kadar telefonu sabit tut.",
+      "trackingInitializing": "Kamera takibi başlarken sabit dur.",
+      "trackingLost": "Yavaş hareket et, nesneyi ve altındaki yüzeyi yeniden göster.",
+      "trackingFeatures": "Nesnenin etrafındaki dokulu yüzeyleri kadrajda tut.",
+      "cameraTimeout": "Kamera sabitlenemedi. iPhone’u sabit tut, nesneyi ve altındaki yüzeyi kadrajda tut.",
+      "tooClose": "Biraz geri çekil ve nesnenin tamamını kadrajda tut.",
+      "tooFar": "Nesneye biraz yaklaş.",
+      "movingTooFast": "Daha yavaş hareket et.",
+      "lowLight": "Daha iyi taramak için daha aydınlık bir yere geç.",
+      "tooDark": "Nesneyi algılamak için daha fazla ışık gerekiyor.",
+      "outOfView": "Kamerayı nesnenin tamamına doğrult.",
+      "notFlippable": "Bu nesne başka bir tur için çevrilemiyor.",
+      "overCapturing": "Bu açıdan yeterince fotoğraf çekildi.",
+      "notDetected": "Nesnenin etrafında yavaşça hareket et ve altındaki yüzeyi kadrajda tut.",
+      "detectHint": "Nesneyi ortala, masa veya zeminin bir kısmını kadrajda tut, sonra algıla.",
+      "warmup": "Kamera yüzeyi tanırken sabit dur.",
+      "passComplete": "Tur tamamlandı. Bitir, yeni tur başlat veya nesneyi çevir.",
+      "walkHint": "Nesnenin etrafında yavaşça dolaş ve kadrajda tut.",
+      "flipHint": "Tarama duraklatılmışken nesneyi çevir, sonra yeni turu başlat.",
+      "detectionRetry": "Nesne algılanamadı. Yeniden ortala, masa veya zeminin bir kısmını kadrajda tut ve tekrar dene."
+    },
+    "errors": {
+      "unsupported": "Bu cihazda nesne taraması kullanılamıyor.",
+      "cameraDenied": "Ürün taramak için Ayarlar’dan kamera erişimine izin ver.",
+      "storageFull": "Başlamadan önce telefonunda en az 1,5 GB yer aç.",
+      "cancelled": "Nesne taramasından vazgeçildi.",
+      "interrupted": "Tarama kesildi. Kaydedilen fotoğrafların duruyor; tekrar dene.",
+      "busy": "Açık taramayı ya da önizlemeyi kapat veya model oluşturmanın bitmesini bekle, sonra tekrar dene.",
+      "captureFailed": "Nesne taranamadı. Tekrar dene.",
+      "notFound": "Bu kayıtlı tarama bulunamadı.",
+      "reconstructionFailed": "3D model oluşturulamadı. Fotoğrafların duruyor; tekrar dene."
+    }
   }
 }
