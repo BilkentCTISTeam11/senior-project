@@ -1,6 +1,6 @@
 # M8 — Room capture v2: a faithful, editable twin of a real home
 
-Status: brief. The planning session turns it into specs (owner approved the order on 2026-10-09).
+Status: planned (2026-10-09). The planning session approved the spec list below; specs are written one at a time.
 
 **Read first:**
 - [M7-field-test-1-room-capture.md](M7-field-test-1-room-capture.md): the evidence;
@@ -32,6 +32,13 @@ Status: brief. The planning session turns it into specs (owner approved the orde
    walkway). Capture must map columns, wall stubs and bulkheads onto that model. Coordinate through ClickUp before
    defining a schema of our own; ask the owner before posting.
 6. **Models:** any Claude model and effort except Fable. In Codex, "codex astra" may be used.
+7. **Raw scans are a production feature** (planning session, 2026-10-09). The last 10 per account are kept on the
+   device for 14 days. The CAPTURE consent text gains a line, and "Keyif" becomes "Renoda" in it.
+8. **Detection spike data:** the owner's walkthrough video, processed only on the owner's Mac (never in the repo,
+   the cloud or a Claude session), plus a dev-only on-device build that logs detections and numbers only.
+9. **Q1 answered: yes.** Average colours sampled from the camera, stored as hex only; the consent text gains a line.
+10. **Consent text version:** before colours or detection ship, the consent gets a text version and existing users
+    accept the new text once.
 
 ## Constraints that stay
 - **CON-12:** never store a reconstructed mesh or camera images of the home. Derived numbers are fine: boxes,
@@ -55,7 +62,7 @@ Status: brief. The planning session turns it into specs (owner approved the orde
    - object `attributes` (sofa/chair/table/storage types);
    - `sections` (kitchen / living / dining / … with centres);
    - `story`;
-   - all walls, including interior ones, with `polygonCorners` / curve;
+   - wall `polygonCorners` / curve (all walls are already exported; the normalizer drops interior ones);
    - confidence;
    - door `isOpen`.
 
@@ -100,7 +107,11 @@ Status: brief. The planning session turns it into specs (owner approved the orde
     - fixed-vocabulary detectors trained on large indoor vocabularies (for example Objects365-trained RT-DETR / D-FINE,
       Apache-2.0);
     - open-vocabulary detectors (OWL-ViT/OWLv2);
-    - region proposals + zero-shot crop classification (Apple MobileCLIP).
+    - region proposals + zero-shot crop classification (SigLIP 2, Apple Vision `ClassifyImageRequest`, Create ML).
+
+    Licence research (2026-10-09): Objects365 is academic-only, so weights trained on it (most RT-DETR / D-FINE /
+    Grounding DINO / OWL checkpoints) are grey and used for measurement only. MobileCLIP weights, DEIMv2, YOLO-World,
+    YOLOv9 and Ultralytics are excluded.
 
     Wall items (paintings, mirrors, AC) may also use plane + rectangle detection. Measure precision/recall per class
     and position error on field scans before shipping.
@@ -114,10 +125,44 @@ Status: brief. The planning session turns it into specs (owner approved the orde
 14. **Manual "my items"** for anything still unrecognised (generic lights, decor, curtains), placed by hand.
 
 ## Open questions for the owner (ask before the related spec)
-- **Q1:** may we sample average colours from the camera during a scan? Only hex values are kept; the consent text
-  gains a line. (Asked on 2026-10-09; not answered yet.)
+- **Q1:** answered on 2026-10-09: yes, hex only (decision 9).
 - **Q2:** P3 multi-storey: when should the team plan it? Who owns the editor side?
 - **Q3:** should captured "my items" ever count toward vendor analytics? (Default: no; they are not products.)
+
+## Approved spec list (2026-10-09)
+Full Turkish plan: `~/.claude/plans/bu-oturum-renoda-mobil-typed-hamster.md`.
+
+**M7-06 (P1, `feature/mobile-m7`):**
+- **06a** CaptureResult v2: Swift serializer, error codes, v1/v2 normalizer with `meta`, golden test per version.
+- **06b** Raw scan library: native store, Settings → Raw scans, review-screen share, consent line.
+- **06c** Scan guidance, post-scan hints, localized category names. Thresholds are tuned on a real v2 scan.
+- **06d** Room name in the editor menu, plus the DimensionsTab stale-name fix.
+
+**M8 (P2, `feature/mobile-m8`) — gates:**
+- **G1:** `feature/editor` merged.
+- **G2:** Arda's columns model (ask the owner before posting to ClickUp).
+- **G3:** spike go/no-go.
+- **G4:** consent text version.
+
+**M8 specs:**
+1. M8-01a: spike on the Mac (2D).
+2. M8-02: frame tap + phase 0 probe.
+3. M8-01b/c: on-device 3D measurement and results.
+4. M8-03: taxonomy constants.
+5. M8-04: opening corrections in review.
+6. M8-05: additive schema + DTO + anchor-aware obstacle rule.
+7. M8-06: retype / hide in review.
+8. M8-07: consent version and re-consent.
+9. M8-08: colour sampling.
+10. M8-09: detection in product (G3).
+11. M8-10: structure as `kind=structure` (G1, G2).
+12. M8-11: level change with `RaisedArea.inverted` (G1).
+13. M8-12: captured items selectable in the editor, with per-design `capturedEdits` (G1; confirm with the owner
+    first).
+14. M8-13: proxy templates (G1).
+15. M8-14: gate.
+
+**Moved out of M8:** floor zones go to P3 (see [P3-multi-room-draft.md](P3-multi-room-draft.md)).
 
 ## Way of working
 See the memory file `user-workflow` (it is kept in sync):

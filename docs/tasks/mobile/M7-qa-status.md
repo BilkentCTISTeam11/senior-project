@@ -33,8 +33,21 @@ Status as of 2026-10-09. Keep this file up to date: tick tests when the owner re
 | E1–E5 | Object capture interruptions; Android shows no card | NOT RUN | |
 
 **Remaining before the M7 PR:**
-- B3 (after M8 P1-1), then B4–B6, all of C, D and E;
+- B3 (after M7-06b), then B4–B6, all of C, D and E;
 - 2–3 real raw RoomPlan scans for the golden tests (`pnpm --filter @keyif/mobile test --runInBand captureGolden`).
+
+## M7-06 — room capture v2, P1 (planned 2026-10-09)
+Unblocks B3. Specs follow the order below. The owner rebuilds the dev client after 06b and makes one smoke scan
+before 06c. See [M8-00-plan.md](M8-00-plan.md).
+
+| Part | Change | Status |
+|---|---|---|
+| 06a | CaptureResult v2 (sections, attributes, confidence, curves, session instructions), new error codes | spec next |
+| 06b | Raw scan library on the device (10 per account, 14 days), Settings → Raw scans, consent line | planned |
+| 06c | Scan guidance, post-scan hints, localized category names | planned |
+| 06d | Room name in the editor menu, DimensionsTab stale-name fix | planned |
+
+New phone tests (F…) are added to the checklist artifact after 06d.
 
 ## Other open items in M7
 - **M7-04 visual search.**

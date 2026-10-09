@@ -68,7 +68,7 @@ The space is not one room. From the video, it has:
 | Wall paint, parquet, kitchen tiles not reflected | RoomPlan has no colour or material. `SceneDocument` has one floor material and wall finishes from a library | us |
 | Furniture drawn as grey boxes, not "wrappers" | our M7-01a decision. `ProxyMeshTemplate` (A23, admin-curated, per category with size ranges) exists and is unused by capture | us |
 | Captured items cannot be tapped | M7-01a disabled raycast so placement is not blocked | us (editor) |
-| Room cannot be renamed inside the editor | the rename exists only in the My Rooms list menu | us |
+| Room cannot be renamed inside the editor | correction (2026-10-09): it exists but is hidden: Customise → Customise room → Dimensions tab. The editor menu shows only the design name | us (M7-06d) |
 | Raw scan cannot be shared after leaving the review screen | it is kept only in memory | us (P1-1) |
 
 ## Code facts
