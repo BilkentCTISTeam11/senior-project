@@ -1,11 +1,11 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { CaptureNormalizationError } from '../../capture/types';
-import { startCapture } from '../../capture/capture';
+import { captureNativeErrorCode, startCapture } from '../../capture/capture';
 import { hasCaptureConsent } from '../../capture/flow';
 import { sampleScan } from '../../capture/sample';
 import { reviewCapture, useCaptureStore } from '../../capture/store';
@@ -20,6 +20,7 @@ export default function Capture() {
   const me = useMe();
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const captureRunning = useRef(false);
   const active = hasCaptureConsent(me.data?.consents);
   if (status === 'guest')
     return (
@@ -31,34 +32,49 @@ export default function Capture() {
       />
     );
   async function capture(sample: boolean) {
-    if (busy || (!active && !accepted)) return;
+    if (captureRunning.current || (!active && !accepted)) return;
     if (!me.data?.entitlements.captureEnabled) {
       router.push('/plans?reason=capture');
       return;
     }
+    const principalId = useSession.getState().principal?.id;
+    captureRunning.current = true;
     setBusy(true);
     try {
       const existing = useCaptureStore.getState();
       if (existing.input && !sample) useCaptureStore.setState({ consent: accepted });
-      else
+      else {
+        const raw = sample ? sampleScan() : await startCapture();
+        // A native scan can outlive the authenticated screen/session that started it.
+        if (useSession.getState().principal?.id !== principalId) return;
         reviewCapture(
-          sample ? sampleScan() : await startCapture(),
+          raw,
           accepted,
           t('capture.defaultName', { date: new Date().toLocaleDateString(i18n.language) }),
         );
+      }
       router.replace(`/rooms/capture-review${placementSearch(place)}`);
     } catch (error) {
+      if (useSession.getState().principal?.id !== principalId) return;
+      const nativeCode = captureNativeErrorCode(error);
+      if (nativeCode === 'CANCELLED') return;
       const normalizerCode = error instanceof CaptureNormalizationError ? error.code : undefined;
       const messageKey =
         normalizerCode === 'NO_FLOOR' ||
         normalizerCode === 'TOO_COMPLEX' ||
         normalizerCode === 'INVALID_POLYGON'
           ? `capture.errors.${normalizerCode}`
-          : error instanceof Error && error.message === 'UNSUPPORTED'
+          : nativeCode === 'UNSUPPORTED'
             ? 'capture.unsupported'
-            : 'capture.scanError';
+            : nativeCode === 'CAMERA_DENIED' ||
+                nativeCode === 'INTERRUPTED' ||
+                nativeCode === 'BUSY' ||
+                nativeCode === 'PROCESSING_FAILED'
+              ? `capture.errors.${nativeCode}`
+              : 'capture.scanError';
       toast.show(t(messageKey));
     } finally {
+      captureRunning.current = false;
       setBusy(false);
     }
   }

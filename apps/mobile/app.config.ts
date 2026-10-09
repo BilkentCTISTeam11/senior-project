@@ -1,4 +1,5 @@
 import type { ExpoConfig } from 'expo/config';
+import cameraEnglish from './locales/en.json';
 
 const config: ExpoConfig = {
   name: 'Renoda',
@@ -8,7 +9,12 @@ const config: ExpoConfig = {
   userInterfaceStyle: 'light',
   ios: {
     bundleIdentifier: 'com.keyif.app',
+    infoPlist: {
+      NSCameraUsageDescription: cameraEnglish.NSCameraUsageDescription,
+      CFBundleAllowMixedLocalizations: true,
+    },
   },
+  locales: { en: './locales/en.json', tr: './locales/tr.json' },
   android: {
     package: 'com.keyif.app',
   },

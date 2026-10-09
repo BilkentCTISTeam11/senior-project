@@ -1,6 +1,6 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument } from '@keyif/scene-schema';
-import { Text, View } from 'react-native';
+import { Share, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../../api/queryClient';
 import { captureErrorRoute, saveCapture } from '../../capture/flow';
@@ -14,7 +14,7 @@ import { AppBar, Button, Checkbox, Field, Screen, toast } from '../../ui';
 export default function CaptureReview() {
   const { place } = useLocalSearchParams<{ place?: string }>();
   const { t } = useTranslation();
-  const { input, warnings, name, saving, roomId } = useCaptureStore();
+  const { input, warnings, name, saving, roomId, rawScan } = useCaptureStore();
   if (!input) return <Redirect href={`/rooms/capture${placementSearch(place)}`} />;
   const document: RoomDocument = {
     schemaVersion: 1,
@@ -114,6 +114,21 @@ export default function CaptureReview() {
           />
         ))}
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}
+        {__DEV__ && rawScan && (
+          <Button
+            testID="capture-share-raw"
+            variant="secondary"
+            disabled={saving}
+            onPress={() => {
+              void Share.share({
+                title: t('capture.shareRaw'),
+                message: JSON.stringify(rawScan, null, 2),
+              }).catch(() => toast.show(t('common.error')));
+            }}
+          >
+            {t('capture.shareRaw')}
+          </Button>
+        )}
         <Button
           testID="capture-save"
           block

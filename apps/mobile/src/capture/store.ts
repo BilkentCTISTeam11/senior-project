@@ -4,6 +4,7 @@ import { normalizeCapture } from './normalizeCapture';
 import type { CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
 
 interface CaptureState {
+  rawScan: CaptureResult | null;
   input: CaptureRoomInput | null;
   warnings: CaptureWarning[];
   consent: boolean;
@@ -12,6 +13,7 @@ interface CaptureState {
   saving: boolean;
 }
 const empty: CaptureState = {
+  rawScan: null,
   input: null,
   warnings: [],
   consent: false,
@@ -19,13 +21,19 @@ const empty: CaptureState = {
   roomId: null,
   saving: false,
 };
-/** Deliberately memory-only: raw scan is discarded immediately after normalization. */
+/** Memory-only. Production discards raw scans; development retains one for explicit QA sharing. */
 export const useCaptureStore = create<CaptureState>(() => ({ ...empty }));
 export function discardCapture() {
   useCaptureStore.setState({ ...empty });
 }
 export function reviewCapture(raw: CaptureResult, consent: boolean, name: string) {
-  useCaptureStore.setState({ ...empty, ...normalizeCapture(raw), consent, name });
+  useCaptureStore.setState({
+    ...empty,
+    ...normalizeCapture(raw),
+    rawScan: __DEV__ ? raw : null,
+    consent,
+    name,
+  });
 }
 export function setObjectVisible(index: number, visible: boolean) {
   const { input, roomId } = useCaptureStore.getState();

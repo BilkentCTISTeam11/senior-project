@@ -910,7 +910,20 @@
     "errors": {
       "NO_FLOOR": "Tarama bir zemin oluşturmadı. Yeniden dene.",
       "TOO_COMPLEX": "Oda çok karmaşık; her seferinde tek bir oda tara.",
-      "INVALID_POLYGON": "Zemin sınırı geçerli değil. Yeniden dene."
+      "INVALID_POLYGON": "Zemin sınırı geçerli değil. Yeniden dene.",
+      "CAMERA_DENIED": "iPhone Ayarları’nda Renoda için kamera erişimine izin ver ve tekrar dene.",
+      "INTERRUPTED": "Tarama kesintiye uğradı. Devam ettiremezsin; yeni bir tarama başlat.",
+      "BUSY": "Bir oda taraması zaten sürüyor. Önce bitir veya iptal et.",
+      "PROCESSING_FAILED": "Tarama işlenemedi. Tek bir odayı yeniden taramayı dene."
+    },
+    "shareRaw": "Ham tarama JSON’unu paylaş",
+    "native": {
+      "cancel": "İptal",
+      "done": "Bitir",
+      "confirm": "Taramayı kullan",
+      "scanning": "Duvarları, açıklıkları ve mobilyaları taramak için tek bir odada yavaşça hareket et.",
+      "processing": "Taraman işleniyor…",
+      "preview": "Tarama önizlemesini kontrol et. Devam etmek için Taramayı kullan’a, silmek için İptal’e dokun."
     }
   }
 }

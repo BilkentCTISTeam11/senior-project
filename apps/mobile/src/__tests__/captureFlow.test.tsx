@@ -10,7 +10,8 @@ import { useMe, client } from '../api/client';
 import { useSession } from '../auth/session';
 import * as captureNative from '../capture/capture';
 import { CaptureNormalizationError } from '../capture/types';
-import { toast } from '../ui';
+import type { CaptureResult } from '../capture/types';
+import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
 import { captureEntry, hasCaptureConsent, saveCapture } from '../capture/flow';
@@ -19,6 +20,7 @@ import { normalizeCapture } from '../capture/normalizeCapture';
 import { sampleScan } from '../capture/sample';
 import { createDesign } from '../rooms/rooms.api';
 import { queryClient } from '../api/queryClient';
+import { Share } from 'react-native';
 import i18n from '../i18n';
 
 jest.mock('expo-router', () => ({
@@ -36,6 +38,15 @@ jest.mock('../rooms/rooms.api', () => ({
 }));
 jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
+jest.mock('../ui', () => {
+  const ui = jest.requireActual('../ui');
+  const React = jest.requireActual('react');
+  return {
+    ...ui,
+    // Preserve the actual UI while exposing the rendered callback for a same-frame tap burst.
+    Button: jest.fn((props: Parameters<typeof Button>[0]) => React.createElement(ui.Button, props)),
+  };
+});
 const me = (
   enabled = true,
   consents: { type: string; grantedAt: string; withdrawnAt: string | null }[] = [],
@@ -125,8 +136,147 @@ it('active consent permits a sample without a new grant', async () => {
   await fireEvent.press(screen.getByTestId('capture-sample'));
   expect(useCaptureStore.getState().consent).toBe(false);
 });
-it('rejects native scanning with UNSUPPORTED on every platform', async () => {
+it('rejects native scanning with UNSUPPORTED when the dev client has no module', async () => {
   await expect(startCapture()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+});
+
+it('shares the raw v1 contract only through an explicit development share action', async () => {
+  const raw = sampleScan();
+  reviewCapture(raw, true, 'Raw scan');
+  const input = useCaptureStore.getState().input!;
+  useCaptureStore.setState({ input: { ...input, ceilingHeight: 4 } });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  const screen = await renderScreen(CaptureReview);
+  expect(share).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('capture-share-raw'));
+  expect(share.mock.calls[0]![0].message).toBe(JSON.stringify(raw, null, 2));
+  discardCapture();
+  expect(useCaptureStore.getState().rawScan).toBeNull();
+  share.mockRestore();
+});
+
+it('production retains only normalized geometry and hides raw sharing', async () => {
+  const previous = __DEV__;
+  const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
+  runtime.__DEV__ = false;
+  try {
+    reviewCapture(sampleScan(), true, 'Production scan');
+    expect(useCaptureStore.getState().rawScan).toBeNull();
+    const screen = await renderScreen(CaptureReview);
+    expect(screen.queryByTestId('capture-share-raw')).toBeNull();
+  } finally {
+    runtime.__DEV__ = previous;
+  }
+});
+
+it.each(['CAMERA_DENIED', 'INTERRUPTED', 'BUSY', 'PROCESSING_FAILED'])(
+  'shows the translated native %s error and permits retry',
+  async (code) => {
+    const native = jest.spyOn(captureNative, 'startCapture').mockRejectedValueOnce({ code });
+    const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+    const screen = await renderScreen(Capture);
+    await fireEvent.press(screen.getByTestId('capture-consent'));
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t(`capture.errors.${code}`)));
+    expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(false);
+    expect(router.replace).not.toHaveBeenCalled();
+    native.mockRestore();
+    show.mockRestore();
+  },
+);
+it('cancelling a native scan stays on consent without an error toast', async () => {
+  const native = jest
+    .spyOn(captureNative, 'startCapture')
+    .mockRejectedValueOnce({ code: 'CANCELLED' });
+  const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+  const screen = await renderScreen(Capture);
+  await fireEvent.press(screen.getByTestId('capture-consent'));
+  await fireEvent.press(screen.getByTestId('capture-start'));
+  await waitFor(() =>
+    expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(false),
+  );
+  expect(show).not.toHaveBeenCalled();
+  expect(useCaptureStore.getState().input).toBeNull();
+  expect(router.replace).not.toHaveBeenCalled();
+  native.mockRestore();
+  show.mockRestore();
+});
+it.each(['confirmed', 'cancelled'] as const)(
+  'ignores same-frame Start taps and keeps controls blocked until the scan is %s',
+  async (outcome) => {
+    let confirm!: (raw: CaptureResult) => void;
+    let cancel!: (error: { code: string }) => void;
+    const pending = new Promise<CaptureResult>((resolve, reject) => {
+      confirm = resolve;
+      cancel = reject;
+    });
+    const native = jest.spyOn(captureNative, 'startCapture').mockReturnValue(pending);
+    const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+    try {
+      const screen = await renderScreen(Capture);
+      await fireEvent.press(screen.getByTestId('capture-consent'));
+      // Invoke the same rendered handlers before React can commit the busy state.
+      const buttons = jest.mocked(Button).mock.calls.map(([props]) => props);
+      const start = buttons.findLast((props) => props.testID === 'capture-start')!.onPress!;
+      const sample = buttons.findLast((props) => props.testID === 'capture-sample')!.onPress!;
+      await act(() => {
+        start({} as Parameters<typeof start>[0]);
+        start({} as Parameters<typeof start>[0]);
+        sample({} as Parameters<typeof sample>[0]);
+      });
+      expect(native).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('capture-start').props.accessibilityState).toMatchObject({
+        busy: true,
+        disabled: true,
+      });
+      expect(screen.getByTestId('capture-sample').props.accessibilityState.disabled).toBe(true);
+      expect(useCaptureStore.getState().input).toBeNull();
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(show).not.toHaveBeenCalled();
+      await act(() => start({} as Parameters<typeof start>[0]));
+      expect(native).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        if (outcome === 'confirmed') confirm(sampleScan());
+        else cancel({ code: 'CANCELLED' });
+      });
+      expect(screen.getByTestId('capture-start').props.accessibilityState).toMatchObject({
+        busy: false,
+        disabled: false,
+      });
+      expect(show).not.toHaveBeenCalled();
+      if (outcome === 'confirmed') expect(router.replace).toHaveBeenCalledTimes(1);
+      else expect(router.replace).not.toHaveBeenCalled();
+      discardCapture();
+      native.mockRejectedValueOnce({ code: 'CANCELLED' });
+      await fireEvent.press(screen.getByTestId('capture-start'));
+      expect(native).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(false);
+    } finally {
+      native.mockRestore();
+      show.mockRestore();
+    }
+  },
+);
+it('discards a late native result after the account changes', async () => {
+  let complete!: (raw: CaptureResult) => void;
+  const native = jest.spyOn(captureNative, 'startCapture').mockReturnValueOnce(
+    new Promise<CaptureResult>((resolve) => {
+      complete = resolve;
+    }),
+  );
+  const screen = await renderScreen(Capture);
+  await fireEvent.press(screen.getByTestId('capture-consent'));
+  await fireEvent.press(screen.getByTestId('capture-start'));
+  await act(async () => {
+    useSession.setState({
+      principal: { id: 'another-customer', role: 'END_USER', email: 'another@test.local' },
+    });
+    complete(sampleScan());
+  });
+  expect(useCaptureStore.getState().input).toBeNull();
+  expect(useCaptureStore.getState().rawScan).toBeNull();
+  expect(router.replace).not.toHaveBeenCalled();
+  native.mockRestore();
 });
 it('review edits visibility, name and ceiling; keeps floor preview objects and place', async () => {
   reviewCapture(sampleScan(), true, 'Scanned room');

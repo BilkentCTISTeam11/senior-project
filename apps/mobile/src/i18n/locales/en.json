@@ -913,7 +913,20 @@
     "errors": {
       "NO_FLOOR": "The scan did not produce a floor. Try again.",
       "TOO_COMPLEX": "Room too complex; scan one room at a time.",
-      "INVALID_POLYGON": "The floor outline is not valid. Try again."
+      "INVALID_POLYGON": "The floor outline is not valid. Try again.",
+      "CAMERA_DENIED": "Allow camera access for Renoda in iPhone Settings, then try again.",
+      "INTERRUPTED": "The scan was interrupted. Start a new scan; it cannot be resumed.",
+      "BUSY": "A room scan is already running. Finish or cancel it first.",
+      "PROCESSING_FAILED": "The scan could not be processed. Try scanning one room again."
+    },
+    "shareRaw": "Share raw scan JSON",
+    "native": {
+      "cancel": "Cancel",
+      "done": "Done",
+      "confirm": "Use scan",
+      "scanning": "Move slowly around one room to capture its walls, openings and furniture.",
+      "processing": "Processing your scan…",
+      "preview": "Check the scan preview. Use scan to continue, or cancel to discard it."
     }
   }
 }
