@@ -1,7 +1,10 @@
 import { useTranslation } from 'react-i18next';
-import { VENDOR_REASONS } from '../api';
+import { type ReasonCode, VENDOR_REASONS } from '../api';
 import { useVendorDecision, type VendorAction } from '../vendors.api';
 import { type Decision, DecisionModal } from './DecisionModal';
+
+/** Lifting a suspension is only ever "resolved" or "other"; the suspension/rejection reasons don't apply. */
+const REINSTATE_REASONS: readonly ReasonCode[] = ['RESOLVED', 'OTHER'];
 
 /**
  * The vendor account decisions (approve, reject, suspend, reinstate, reopen) through the shared decision modal.
@@ -32,7 +35,10 @@ export function VendorDecisionModal({
       tone={positive ? 'primary' : 'danger'}
       optional={action === 'approve'}
       noteLabel={t('admin.vendors.modal.noteLabel')}
-      reasons={VENDOR_REASONS}
+      // Reopen takes a note only: a rejected application has no reason category to pick from.
+      reasons={
+        action === 'reinstate' ? REINSTATE_REASONS : action === 'reopen' ? [] : VENDOR_REASONS
+      }
       initial={initial}
       pending={decide.isPending}
       error={decide.error}

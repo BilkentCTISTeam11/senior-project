@@ -85,7 +85,7 @@ export function AdminPlansPage() {
           <ErrorState error={plans.error} onRetry={() => void plans.refetch()} />
         </AdminCard>
       ) : (
-        <div className="grid items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
           <AdminCard title={t(`admin.plans.tabs.${tab}`)} subtitle={tab === 'ai' ? t('admin.plans.aiNote', { vendor: columns.reduce((n, p) => n + (p.usage?.ai ?? 0), 0), user: plans.data.endUserAiThisMonth }) : t('admin.plans.matrixHint')}>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-[13px]">

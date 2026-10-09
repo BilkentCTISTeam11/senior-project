@@ -72,7 +72,7 @@ export function VendorInquiriesPage() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="w-full min-w-0 md:w-auto md:flex-1">
           <h1 className="text-[28px] font-bold leading-[41px] tracking-tight text-ink-950">
             {t('vendorInquiries.title')}
           </h1>
