@@ -1,6 +1,10 @@
 # M7-04 — Visual search: options for the team to decide
 
-Status: **waiting for a team decision.** No code is written until the team decides (M7-00 decision 3).
+Status: **decided by the product owner on 2026-10-09: the recommendation below.**
+1. Option A (open model in our worker), chosen after the measurement in `M7-04a-visual-search-measurement.md`.
+2. The query photo stays on our servers and is never stored; only the event is logged.
+3. All signed-in users can search, with a limit of 30 searches per user per day.
+4. V27 applies from day one: vendors over their visual-search quota are left out of results.
 
 Feature: FR-REC-09. A customer takes or picks a photo of a piece of furniture, and the app lists similar products from
 the catalogue. Image-to-image search. Text search already exists.
