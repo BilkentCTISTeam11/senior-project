@@ -1,0 +1,132 @@
+# M8 — Room capture v2: a faithful, editable twin of a real home
+
+Status: brief. The planning session turns it into specs (owner approved the order on 2026-10-09).
+
+**Read first:**
+- [M7-field-test-1-room-capture.md](M7-field-test-1-room-capture.md): the evidence;
+- [M7-qa-status.md](M7-qa-status.md): open M7 tests;
+- the M7-01a/01b specs and verification docs: current capture code.
+
+**Owner-facing analysis:** https://claude.ai/artifact/TCRrqxgGYGgzGwKdhMWsKb.
+
+## Owner decisions (2026-10-09 — do not change)
+1. **Order:** P1, then P2, then P3, as listed below. P1 starts now.
+2. **Recognise what RoomPlan misses, specifically:**
+   - white goods (refrigerator, oven, hob, hood, dishwasher, washing machine, dryer, microwave);
+   - air conditioners;
+   - chandeliers and other lights (spots, pendants, lamps);
+   - and the rest seen in field test 1: paintings, mirrors, curtains, rugs, plants, TV units.
+
+   Each must come out as its own category, not as a generic "storage".
+3. **Product principle.**
+   - Every product a vendor can add must be usable in the editor against a scanned room, fitting the room and
+     RoomPlan's data.
+   - A scanned room's own contents and features are represented **by appearance, not as catalogue products**.
+   - They stay **open to change**: move, resize, hide, change type, recolour, and **replace with a catalogue product**
+     of the same kind.
+4. **Measurements:**
+   - the owner measures doors including the frame;
+   - the wall between the kitchen and the corridor door is 0.33 m thick (the 1.14 m edge in the scan).
+5. **Columns:** columns in the editor are ClickUp [z8tj1hbrua](https://app.clickup.com/t/z8tj1hbrua), assigned to
+   Arda. The draft there plans `columns` in the room document (rectangular or round, floor to ceiling, collision and
+   walkway). Capture must map columns, wall stubs and bulkheads onto that model. Coordinate through ClickUp before
+   defining a schema of our own; ask the owner before posting.
+6. **Models:** any Claude model and effort except Fable. In Codex, "codex astra" may be used.
+
+## Constraints that stay
+- **CON-12:** never store a reconstructed mesh or camera images of the home. Derived numbers are fine: boxes,
+  polygons, category labels, and (if the owner approves, see Q1) average colours.
+- **Privacy:**
+  - the CAPTURE consent text must describe anything new we derive;
+  - raw scans stay on the device unless the user shares them.
+- **Single flat floor today:** the room model has one `floorPolygon`, one `ceilingHeight` and `raisedAreas`
+  (axis-aligned, positive elevation). The editor features on `feature/editor` (not merged yet) add `ceilingAreas` and
+  `ceilingFrame` (tray ceiling).
+- Wall thickness in the editor is a fixed 10 cm body drawn outward. There is no per-wall thickness yet.
+
+## Scope draft (the planning session refines this; it is not a spec)
+
+### P1 — small, unblocks more field scans (ships with M7 as M7-06 on `feature/mobile-m7`)
+1. **Keep raw scans on the device.**
+   - Keep the last 10 for 14 days, excluded from backup.
+   - Settings → "Raw scans" lists them with share and delete.
+   - It fixes M7 test B3.
+2. **Export more from RoomPlan (CaptureResult v2):**
+   - object `attributes` (sofa/chair/table/storage types);
+   - `sections` (kitchen / living / dining / … with centres);
+   - `story`;
+   - all walls, including interior ones, with `polygonCorners` / curve;
+   - confidence;
+   - door `isOpen`.
+
+   The normalizer ignores what it does not use yet. Golden fixtures keep v1 and v2.
+3. **Better scanning guidance.**
+   - Before the scan: open curtains, keep doors open, walk along walls slowly, pause at steps and bulkheads, scan an
+     open-plan floor zone by zone.
+   - After the scan: hints such as "steps found, there may be a level change" and "this room looks open-plan".
+4. **Rename the room inside the editor.**
+
+### P2 — fidelity and editability (`feature/mobile-m8`, mobile + editor + schema)
+5. **Review-screen corrections:**
+   - opening width and type;
+   - split a window into window + door;
+   - object type, including structure types (wall stub, column, bulkhead, counter, stairs);
+   - hide.
+6. **Level changes:** low `stairs` objects (< 0.6 m) propose a level change. The user confirms the area and the
+   height. It is stored with `raisedAreas`: the lowest level is the base and the rest is raised.
+7. **Structure from scan:**
+   - RoomPlan's interior walls, wall stubs and their thickness (measured where both faces are seen);
+   - bulkheads: a high, thin "storage" whose top touches the ceiling;
+   - columns.
+
+   Map them onto Arda's `columns` / the editor's ceiling areas.
+8. **Editor:**
+   - captured items can be selected (what it is; hide / retype / replace with a product);
+   - structure, furniture and stairs look different.
+9. **Appearance (the "wrapper"):**
+   - the type + attribute selects a `ProxyMeshTemplate` (A23), scaled to the box;
+   - fallback to a box;
+   - seed starter templates from the team's existing models.
+10. **Colour and material** (needs Q1): average colours of walls, floor zones and objects, sampled on the device
+    during the scan (custom `ARSession`, iOS 17), stored as hex only. Kitchen/wet zones from `sections` become floor
+    zones with their own material.
+11. **Recognition of missing classes** (owner decision 2). The research spike comes first:
+    - on-device detection on ARFrames during the RoomPlan session;
+    - 3D placement via LiDAR depth / raycast onto RoomPlan's wall, ceiling and floor surfaces;
+    - fusion across frames;
+    - output: new `capturedObjects` with specific categories and an anchor (floor / wall / ceiling).
+
+    Candidates to verify (licences matter: no AGPL/GPL in the app):
+    - fixed-vocabulary detectors trained on large indoor vocabularies (for example Objects365-trained RT-DETR / D-FINE,
+      Apache-2.0);
+    - open-vocabulary detectors (OWL-ViT/OWLv2);
+    - region proposals + zero-shot crop classification (Apple MobileCLIP).
+
+    Wall items (paintings, mirrors, AC) may also use plane + rectangle detection. Measure precision/recall per class
+    and position error on field scans before shipping.
+12. **Shared taxonomy:** one canonical category list maps RoomPlan classes, detector classes, catalogue categories
+    (`Category`, `CategoryPlacementRule`) and proxy templates. A scanned item and a vendor product of the same kind
+    are interchangeable in the editor (owner decision 3).
+
+### P3 — separate phase, team decision
+13. **Multi-room and multi-storey capture** (RoomPlan `StructureBuilder` → `CapturedStructure`) and an editor that
+    holds several rooms and floors with stair voids. This changes the web editor architecture: plan it with the team.
+14. **Manual "my items"** for anything still unrecognised (generic lights, decor, curtains), placed by hand.
+
+## Open questions for the owner (ask before the related spec)
+- **Q1:** may we sample average colours from the camera during a scan? Only hex values are kept; the consent text
+  gains a line. (Asked on 2026-10-09; not answered yet.)
+- **Q2:** P3 multi-storey: when should the team plan it? Who owns the editor side?
+- **Q3:** should captured "my items" ever count toward vendor analytics? (Default: no; they are not products.)
+
+## Way of working
+See the memory file `user-workflow` (it is kept in sync):
+- specs in this folder;
+- an Opus architect review before Codex gets a spec;
+- Codex in tmux;
+- reviewers after each part;
+- a fixes doc, then commit;
+- phone tests at the end with an artifact checklist;
+- this folder's status docs updated;
+- one ClickUp comment per milestone;
+- push and PR only after the phone tests.
