@@ -44,8 +44,8 @@ before 06c. See [M8-00-plan.md](M8-00-plan.md).
 |---|---|---|
 | 06a | CaptureResult v2 (sections, attributes, confidence, curves, session instructions), new error codes | committed locally ([spec](M7-06a-capture-result-v2.md), [fixes](M7-06a-review-fixes.md), [verification](M7-06a-verification.md)); device QA pending |
 | 06b | Raw scan library on the device (10 per account, up to 14 days), Settings → Raw scans, consent line (owner OK'd "en fazla 14 gün") | committed locally ([spec](M7-06b-raw-scan-library.md), [fixes](M7-06b-review-fixes.md), [verification](M7-06b-verification.md)); device QA pending |
-| 06c | Scan guidance, post-scan hints, localized category names | planned |
-| 06d | Room name in the editor menu, DimensionsTab stale-name fix | planned |
+| 06c | Scan guidance, post-scan hints, localized category names | waiting for the owner's first v2 scan (new dev client) to tune thresholds |
+| 06d | Room name in the editor menu, DimensionsTab stale-name fix, host-back closes the menu (web) | committed locally ([spec](M7-06d-room-name-in-editor.md), [fixes](M7-06d-review-fixes.md), [verification](M7-06d-verification.md)); phone QA pending. Announce the web change in the PR |
 
 New phone tests (F…) are added to the checklist artifact after 06d.
 

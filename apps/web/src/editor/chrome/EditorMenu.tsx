@@ -1,13 +1,92 @@
 import { ChevronLeft, Menu } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { cn } from '../../lib/cn';
+import { Alert } from '../../components/ui/Alert';
+import { toErrorText } from '../../lib/errorText';
+import { useUpdateRoom } from '../../rooms/rooms.api';
+import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { Fab, FLOAT_SHADOW } from './Fab';
 
 const itemClass =
   'flex h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm text-ink-950 hover:bg-ink-100 md:h-10';
+const inputClass =
+  'mb-2 mt-1.5 h-10 w-full rounded-lg border border-ink-500 bg-white px-3 text-sm font-medium normal-case tracking-normal text-ink-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600';
+
+/** Mounted only while the disclosure is open: host-back discards an uncommitted draft. */
+function RoomNameField({ roomId }: { roomId: string }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const roomQuery = useRoom(roomId);
+  const update = useUpdateRoom();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const errorId = useId();
+  const committing = useRef(false);
+
+  const commit = async () => {
+    if (committing.current || draft === null || !roomQuery.data) return;
+    const name = draft.trim();
+    if (!name || name.length > 80) {
+      setError(t('editor.roomNameInvalid'));
+      return;
+    }
+    setError('');
+    if (name === roomQuery.data.name) {
+      setDraft(null);
+      return;
+    }
+    committing.current = true;
+    try {
+      const result = await update.mutateAsync({ id: roomId, input: { name } });
+      // Captured id and query client survive disclosure unmount; never replace editor geometry.
+      qc.setQueryData(['room', roomId], result);
+      setDraft(null);
+    } catch (error) {
+      setError(toErrorText(t, error, 'editor'));
+    } finally {
+      committing.current = false;
+    }
+  };
+
+  if (roomQuery.isPending || !roomQuery.data) return null;
+  return (
+    <div className="px-3">
+      <label className="block pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-700">
+        {t('editor.roomNameLabel')}
+        <input
+          value={draft ?? roomQuery.data.name}
+          maxLength={80}
+          readOnly={update.isPending}
+          aria-busy={update.isPending}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setError('');
+          }}
+          onBlur={() => void commit()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void commit();
+            } else if (e.key === 'Escape' && (draft !== null || error)) {
+              setDraft(null);
+              setError('');
+              e.stopPropagation();
+            }
+          }}
+          className={inputClass}
+        />
+      </label>
+      {error && <div id={errorId}><Alert tone="danger">{error}</Alert></div>}
+    </div>
+  );
+}
 
 /**
  * Figma editor "TopLeft / IconButton": hamburger with the design name and the way back to My Rooms.
@@ -22,12 +101,14 @@ export function EditorMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const name = useEditorStore((s) => s.name);
   const setName = useEditorStore((s) => s.setName);
+  const roomId = useEditorStore((s) => s.roomId);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      setOpen(false);
+      // Unmount before moving focus: host-back must discard rather than blur-commit the draft.
+      flushSync(() => setOpen(false));
       trigger.current?.focus();
     };
     window.addEventListener('keydown', onKey);
@@ -50,6 +131,7 @@ export function EditorMenu() {
           <div className="fixed inset-0 z-10" aria-hidden onClick={() => setOpen(false)} />
           <div
             role="group"
+            data-editor-menu-open
             aria-label={t('editor.menu')}
             className={cn(
               'absolute left-0 top-[52px] z-20 w-72 rounded-2xl bg-ink-50 p-2 md:top-14',
@@ -61,9 +143,10 @@ export function EditorMenu() {
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="mb-2 mt-1.5 h-10 w-full rounded-lg border border-ink-500 bg-white px-3 text-sm font-medium normal-case tracking-normal text-ink-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600"
+                className={inputClass}
               />
             </label>
+            {roomId && <RoomNameField key={roomId} roomId={roomId} />}
             <Link to="/rooms" className={itemClass}>
               <ChevronLeft className="size-4 text-ink-500" aria-hidden />
               {t('editor.backToRooms')}

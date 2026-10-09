@@ -2667,6 +2667,7 @@
     "wallLengthN": "{{n}}. duvar (cm)",
     "polygonNote": "Serbest çizilen oda: her duvarın uzunluğunu ayrı ayrı değiştirebilirsin.",
     "roomNameLabel": "Oda adı",
+    "roomNameInvalid": "Oda adı 1–80 karakter olmalıdır.",
     "raisedArea": {
       "title": "Yükseltilmiş alan",
       "add": "Alan ekle",

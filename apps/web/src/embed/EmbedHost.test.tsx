@@ -111,4 +111,30 @@ describe('EmbedHost', () => {
     expect(posted(postMessage)).toContainEqual({ type: 'nav', path: '/rooms' });
     view.unmount();
   });
+
+  it('embedded: host back dispatches Escape for the editor disclosure marker before navigating', () => {
+    const postMessage = vi.fn();
+    window.ReactNativeWebView = { postMessage };
+    const view = renderEditorRoute();
+    const panel = document.createElement('div');
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('data-editor-menu-open', '');
+    view.container.appendChild(panel);
+    const escape = vi.fn((event: KeyboardEvent) => {
+      if (event.key === 'Escape') panel.remove();
+    });
+    window.addEventListener('keydown', escape);
+    try {
+      act(() => window.__keyifHostReceive?.({ type: 'host/back' }));
+      expect(escape).toHaveBeenCalledTimes(1);
+      expect(escape.mock.calls[0]![0].key).toBe('Escape');
+      expect(view.container.querySelector('[data-editor-menu-open]')).toBeNull();
+      expect(posted(postMessage).filter((m) => m.type === 'nav')).toEqual([]);
+      act(() => window.__keyifHostReceive?.({ type: 'host/back' }));
+      expect(posted(postMessage)).toContainEqual({ type: 'nav', path: '/rooms' });
+    } finally {
+      window.removeEventListener('keydown', escape);
+      view.unmount();
+    }
+  });
 });
