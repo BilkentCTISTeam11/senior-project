@@ -172,7 +172,7 @@ function Body({ data }: { data: Analytics }) {
         <StatTile label={t('admin.analytics.cards.activeVendors')} value={cards.activeVendors.value} tone="neutral" hint={t('admin.analytics.cards.newlyApproved', { count: cards.activeVendors.newlyApproved })} />
       </div>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
         <AdminCard title={t('admin.analytics.trend')} actions={<span className="text-xs font-semibold text-copper-600">{t(`admin.analytics.bucket.${data.period.bucket}`)}</span>}>
           <BarChart bars={bars} caption={t('admin.analytics.trend')} emptyNote={t('admin.analytics.emptyTrend')} />
           <p className="mt-3 text-xs text-ink-500">{t('admin.analytics.trendHint')}</p>

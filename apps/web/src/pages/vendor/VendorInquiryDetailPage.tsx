@@ -179,7 +179,7 @@ export function VendorInquiryDetailPage() {
                     <img src={product.thumbnailUrl} alt="" className="size-full object-cover" />
                   )}
                 </div>
-                <div className="w-full min-w-0 md:w-auto md:flex-1">
+                <div className="min-w-0 flex-1">
                   <Link
                     to={`/vendor/products/${product.id}`}
                     className="text-sm font-semibold text-ink-950 hover:underline"

@@ -97,7 +97,7 @@ export function AdminQueuePage() {
         />
         {counts.data && <span className="ml-auto text-xs font-semibold text-copper-600">{t('admin.queue.target', { hours: counts.data.targetHours })}</span>}
       </div>
-      <div className="grid items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
         <AdminTable
           title={t('admin.queue.listTitle')}
           list={list}

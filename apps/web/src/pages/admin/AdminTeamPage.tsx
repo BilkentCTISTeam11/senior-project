@@ -71,7 +71,7 @@ export function AdminTeamPage() {
             <StatTile label={t('admin.team.cards.disabled')} value={team.data.counts.disabled} tone="neutral" />
             <StatTile label={t('admin.team.cards.sessions')} value={team.data.counts.activeSessions} hint={t('admin.team.cards.sessionsHint')} />
           </div>
-          <div className="grid items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
+          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
             <div className="space-y-6">
               <Members members={team.data.members} selfId={me.data?.id} canManage={canManage} onManage={setManaging} />
               <Invites invites={team.data.invites} canManage={canManage} />

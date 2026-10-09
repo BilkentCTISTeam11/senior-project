@@ -57,9 +57,11 @@ export function DecisionModal({
   const [note, setNote] = useState(initial?.note ?? '');
   const [touched, setTouched] = useState(false);
   const firstField = useRef<HTMLSelectElement>(null);
+  const noteField = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    firstField.current?.focus();
+    // Focus the reason when there is one, otherwise the note (reopen has only a note).
+    (firstField.current ?? noteField.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !pending) onClose();
     };
@@ -140,6 +142,7 @@ export function DecisionModal({
             {optional && <span className="font-normal text-ink-500"> · {t('admin.decision.optional')}</span>}
           </label>
           <textarea
+            ref={noteField}
             id={`${id}-note`}
             value={note}
             maxLength={500}
