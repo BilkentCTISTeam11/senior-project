@@ -67,7 +67,8 @@ export function AdminPage({
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center gap-4">
-        <div className="min-w-0 flex-1 space-y-1.5">
+        {/* Full width on phones so the description is not squeezed beside the actions. */}
+        <div className="w-full min-w-0 space-y-1.5 md:w-auto md:flex-1">
           <h1 className="text-[28px] font-bold leading-tight text-ink-950">{title}</h1>
           {description && <p className="text-sm text-ink-500">{description}</p>}
         </div>
