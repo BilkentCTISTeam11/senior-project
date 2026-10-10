@@ -15,6 +15,8 @@ export interface Bounds {
 }
 
 export interface GlbReport {
+  hasDefaultScene: boolean;
+  primitivesWithoutNormals: number;
   triangleCount: number;
   meshCount: number;
   textureCount: number;
@@ -55,7 +57,13 @@ export interface MobileDerivativeBudget {
   maxTexturePx: number;
 }
 
-export interface MobileDerivativeReport {
+export interface NormalRepairReport {
+  addedNormals: number;
+  skippedNormalPrimitives: number;
+}
+
+export interface MobileDerivativeReport extends NormalRepairReport {
+  addedDefaultScene: boolean;
   trianglesBefore: number;
   trianglesAfter: number;
   maxTexturePxBefore: number;
@@ -69,11 +77,13 @@ export async function buildMobileDerivative(
   source: Document,
   budget: MobileDerivativeBudget,
   sourceBytes?: number,
+  normalPass: typeof addMissingSmoothNormals = addMissingSmoothNormals,
 ): Promise<{ buffer: Buffer; report: MobileDerivativeReport }> {
   if (budget.maxTriangles < 1 || budget.maxTexturePx < 1) throw new Error('Invalid mobile derivative budget');
   const before = await inspectGlb(source);
   const doc = cloneDocument(source);
   const bytesBefore = sourceBytes ?? (await writeGlb(source)).length;
+  const addedDefaultScene = ensureDefaultScene(doc);
 
   if (before.triangleCount > budget.maxTriangles) {
     await MeshoptSimplifier.ready;
@@ -91,6 +101,8 @@ export async function buildMobileDerivative(
       throw new Error(`Could not simplify asset to ${budget.maxTriangles} triangles without losing topology`);
     }
   }
+
+  const normalReport = normalPass(doc);
 
   const detailMaps = new Set(
     doc.getRoot().listMaterials().flatMap((m) => [m.getNormalTexture(), m.getMetallicRoughnessTexture(), m.getOcclusionTexture()]).filter((t) => t !== null),
@@ -115,6 +127,8 @@ export async function buildMobileDerivative(
   return {
     buffer,
     report: {
+      addedDefaultScene,
+      ...normalReport,
       trianglesBefore: before.triangleCount,
       trianglesAfter: after.triangleCount,
       maxTexturePxBefore: before.maxTextureSize,
@@ -123,6 +137,77 @@ export async function buildMobileDerivative(
       bytesAfter: buffer.length,
     },
   };
+}
+
+/** Add the glTF default scene without reparenting nodes that already have a parent. */
+function ensureDefaultScene(doc: Document): boolean {
+  const root = doc.getRoot();
+  if (root.getDefaultScene()) return false;
+  let scene = root.listScenes()[0];
+  if (!scene) {
+    scene = doc.createScene('scene');
+    for (const node of root.listNodes()) if (!node.getParentNode()) scene.addChild(node);
+  }
+  root.setDefaultScene(scene);
+  return true;
+}
+
+/** Area-weighted smooth normals over the existing topology; never unweld or replace authored normals. */
+export function addMissingSmoothNormals(doc: Document): NormalRepairReport {
+  let addedNormals = 0, skippedNormalPrimitives = 0;
+  for (const mesh of doc.getRoot().listMeshes()) for (const prim of mesh.listPrimitives()) {
+    if (prim.getMode() !== Primitive.Mode.TRIANGLES || prim.getAttribute('NORMAL')) continue;
+    const positions = prim.getAttribute('POSITION');
+    if (!positions || positions.getType() !== 'VEC3' || !positions.getCount()) { skippedNormalPrimitives++; continue; }
+    const vertexCount = positions.getCount();
+    const indices = prim.getIndices();
+    const count = indices?.getCount() ?? vertexCount;
+    const sums = new Float64Array(vertexCount * 3);
+    const a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0];
+    let invalid = false;
+    for (let i = 0; i < vertexCount; i++) {
+      positions.getElement(i, a);
+      if (!a.every(Number.isFinite)) { invalid = true; break; }
+    }
+    if (indices) for (let i = 0; !invalid && i < count; i++) {
+      const index = indices.getScalar(i);
+      if (!Number.isInteger(index) || index < 0 || index >= vertexCount) invalid = true;
+    }
+    if (invalid) { skippedNormalPrimitives++; continue; }
+    for (let i = 0; i + 2 < count; i += 3) {
+      const ia = indices ? indices.getScalar(i) : i;
+      const ib = indices ? indices.getScalar(i + 1) : i + 1;
+      const ic = indices ? indices.getScalar(i + 2) : i + 2;
+      positions.getElement(ia, a); positions.getElement(ib, b); positions.getElement(ic, c);
+      const abx = b[0]! - a[0]!, aby = b[1]! - a[1]!, abz = b[2]! - a[2]!;
+      const acx = c[0]! - a[0]!, acy = c[1]! - a[1]!, acz = c[2]! - a[2]!;
+      // The unnormalized cross product weights each contribution by triangle area.
+      const nx = aby * acz - abz * acy, ny = abz * acx - abx * acz, nz = abx * acy - aby * acx;
+      if (![nx, ny, nz].every(Number.isFinite)) { invalid = true; break; }
+      for (const index of [ia, ib, ic]) {
+        sums[index * 3] = sums[index * 3]! + nx;
+        sums[index * 3 + 1] = sums[index * 3 + 1]! + ny;
+        sums[index * 3 + 2] = sums[index * 3 + 2]! + nz;
+      }
+    }
+    if (invalid) { skippedNormalPrimitives++; continue; }
+    const normals = new Float32Array(vertexCount * 3);
+    for (let i = 0; i < vertexCount; i++) {
+      const x = sums[i * 3]!, y = sums[i * 3 + 1]!, z = sums[i * 3 + 2]!;
+      const length = Math.hypot(x, y, z);
+      if (!Number.isFinite(length)) { invalid = true; break; }
+      // Isolated vertices / degenerate faces have no direction; keep a finite unit fallback.
+      normals[i * 3] = length ? x / length : 0;
+      normals[i * 3 + 1] = length ? y / length : 1;
+      normals[i * 3 + 2] = length ? z / length : 0;
+    }
+    if (invalid) { skippedNormalPrimitives++; continue; }
+    // Morph targets retain their positions; no target NORMAL deltas are added (valid glTF).
+    const buffer = positions.getBuffer() ?? doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
+    prim.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(normals).setBuffer(buffer));
+    addedNormals++;
+  }
+  return { addedNormals, skippedNormalPrimitives };
 }
 
 function primitiveTriangles(prim: Primitive): number {
@@ -174,8 +259,12 @@ export function computeBounds(doc: Document): Bounds {
 
 export async function inspectGlb(doc: Document): Promise<GlbReport> {
   let triangleCount = 0;
+  let primitivesWithoutNormals = 0;
   const meshes = doc.getRoot().listMeshes();
-  for (const mesh of meshes) for (const prim of mesh.listPrimitives()) triangleCount += primitiveTriangles(prim);
+  for (const mesh of meshes) for (const prim of mesh.listPrimitives()) {
+    triangleCount += primitiveTriangles(prim);
+    if (!prim.getAttribute('NORMAL')) primitivesWithoutNormals++;
+  }
 
   let maxTextureSize = 0;
   const textures = doc.getRoot().listTextures();
@@ -193,6 +282,8 @@ export async function inspectGlb(doc: Document): Promise<GlbReport> {
 
   const bounds = computeBounds(doc);
   return {
+    hasDefaultScene: doc.getRoot().getDefaultScene() !== null,
+    primitivesWithoutNormals,
     triangleCount,
     meshCount: meshes.length,
     textureCount: textures.length,
@@ -212,6 +303,7 @@ export async function inspectGlb(doc: Document): Promise<GlbReport> {
  * (Vendors never see coordinate systems — NFR-USE-02.)
  */
 export async function normalizeGlb(doc: Document): Promise<Document> {
+  ensureDefaultScene(doc);
   await doc.transform(flatten(), dedup(), resample(), prune());
   const bounds = computeBounds(doc);
   const cx = (bounds.min[0] + bounds.max[0]) / 2;
@@ -342,5 +434,6 @@ export async function buildParametricBox(
   const mesh = doc.createMesh('placeholder').addPrimitive(prim);
   const node = doc.createNode('placeholder').setMesh(mesh);
   doc.createScene('scene').addChild(node);
+  ensureDefaultScene(doc);
   return writeGlb(doc);
 }

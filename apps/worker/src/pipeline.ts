@@ -8,7 +8,7 @@
 import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
 import { config } from './config.js';
-import { ConversionError, fbxToGlb, glbToUsdz, gltfJsonToGlb, objToGlb, usdzObjectKey, usdzToGlb } from './convert.js';
+import { ConversionError, fbxToGlb, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
 import { pool, promoteAsset, updateAsset } from './db.js';
 import { buildMobileDerivative, buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { getObject, putObject } from './storage.js';
@@ -35,7 +35,7 @@ export async function tryBuildMobileDerivative(
 ): Promise<void> {
   try {
     const { buffer, report } = await buildMobileDerivative(await readGlb(glb), mobileBudget, glb.length);
-    const url = await putObject(`products/${productId}/assets/${assetId}.mobile.glb`, buffer, 'model/gltf-binary');
+    const url = await putObject(mobileGlbObjectKey(assetId, productId, buffer), buffer, 'model/gltf-binary');
     await updateAsset(assetId, { status, mobileGlbUrl: url });
     log.info({ assetId, ...report }, 'mobile derivative ready');
   } catch (err) {
@@ -105,6 +105,10 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       doc = await readGlb(glb);
     } catch (err) {
       throw new ConversionError(`The file is not a valid glTF binary: ${(err as Error).message.split('\n')[0]}`, 'GLB_INVALID');
+    }
+    const sourceReport = await inspectGlb(doc);
+    if (!sourceReport.hasDefaultScene || sourceReport.primitivesWithoutNormals > 0) {
+      log.warn({ assetId: job.assetId, hasDefaultScene: sourceReport.hasDefaultScene, primitivesWithoutNormals: sourceReport.primitivesWithoutNormals }, 'GLB scene/normal gaps; reported only, mobile derivative repairs supported triangles');
     }
     doc = await normalizeGlb(doc);
     const out = await writeGlb(doc);

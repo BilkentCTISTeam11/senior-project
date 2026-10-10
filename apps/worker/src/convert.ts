@@ -140,6 +140,12 @@ export function usdzObjectKey(assetId: string, productId: string, usdz: Buffer):
   return `products/${productId}/assets/${assetId}.${hash}.usdz`;
 }
 
+/** Mobile GLBs are immutable too: identical content reuses a key, new bytes get a new URL. */
+export function mobileGlbObjectKey(assetId: string, productId: string, buffer: Buffer): string {
+  const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 12);
+  return `products/${productId}/assets/${assetId}.mobile.${hash}.glb`;
+}
+
 /** Blender imports glTF into Z-up internally; explicitly export Y-up, in metres. */
 export async function glbToUsdz(glb: Buffer): Promise<Buffer> {
   if (config.BLENDER_MODE === 'off') {

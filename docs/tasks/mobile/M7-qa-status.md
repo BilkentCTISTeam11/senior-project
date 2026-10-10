@@ -35,7 +35,7 @@ Status as of 2026-10-10. Keep this file up to date: tick tests when the owner re
 | C2 | True scale, no resizing | PASS | Measured. |
 | C3 | Close, reopen, from the 3D preview | PASS | |
 | C4 | Leave the page during the download | PASS | |
-| C5 | Scene Viewer on the S24 | **FAIL** | "Couldn't load object", then "Google isn't responding". The dev GLB URL is plain `http://…local:9000`, which Scene Viewer cannot load. It needs HTTPS hosting. |
+| C5 | Scene Viewer on the S24 | **FAIL** | "Couldn't load object". 2026-10-10 tunnel test (HTTPS, `adb`): the chair GLBs still fail and have **no default `scene`**; the spike sofa loads but looks washed out and has **no normals**. Meshopt and WebP work. Fix: M7-06f, then retest. |
 | C6 | Product without a 3D model | PASS | |
 | D1 | Vendor card | PASS | |
 | D2 | Pick a product and tips | PASS | |
@@ -56,6 +56,7 @@ before 06c. See [M8-00-plan.md](M8-00-plan.md).
 | 06a | CaptureResult v2 (sections, attributes, confidence, curves, session instructions), new error codes | committed locally ([spec](M7-06a-capture-result-v2.md), [fixes](M7-06a-review-fixes.md), [verification](M7-06a-verification.md)); device QA pending |
 | 06b | Raw scan library on the device (10 per account, up to 14 days), Settings → Raw scans, consent line (owner OK'd "en fazla 14 gün") | committed locally ([spec](M7-06b-raw-scan-library.md), [fixes](M7-06b-review-fixes.md), [verification](M7-06b-verification.md)); device QA pending |
 | 06c | Scan guidance (8 tips), post-scan hints, localized category names, error messages | committed locally ([spec](M7-06c-scan-guidance-hints.md), [fixes](M7-06c-review-fixes.md), [verification](M7-06c-verification.md)); thresholds in `hintThresholds.ts` are provisional, to be tuned on the owner's first v2 scan |
+| 06f | Mobile GLB derivatives get a default scene and smooth normals; content-hashed keys; guarded backfill (`--all --confirm`) | committed locally ([spec](M7-06f-scene-viewer-glb.md), [fixes](M7-06f-review-fixes.md), [verification](M7-06f-verification.md)); backfill of 27 dev assets pending the owner's OK, then the C5 retest |
 | 06e | Phone-test fixes: B5 inline interruption message, D3 low light no longer blocks Detect (plain-surface tip), B1 scan summary in My Rooms ⋯ | committed locally ([spec](M7-06e-phone-test-fixes.md), [fixes](M7-06e-review-fixes.md), [verification](M7-06e-verification.md)); a new dev client is needed (Swift) |
 | 06d | Room name in the editor menu, DimensionsTab stale-name fix, host-back closes the menu (web) | committed locally ([spec](M7-06d-room-name-in-editor.md), [fixes](M7-06d-review-fixes.md), [verification](M7-06d-verification.md)); phone QA pending. Announce the web change in the PR |
 
