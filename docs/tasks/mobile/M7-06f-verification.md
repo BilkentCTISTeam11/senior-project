@@ -142,3 +142,89 @@ Phone Scene Viewer, lighting, the real storage/DB backfill and WebView rendering
 - Missing normals on strips/fans or other unsupported draw modes remain report-only unless simplification converts them to triangles. Any additional topology conversion needs separate review.
 
 No dependencies, commits, server restarts or dev DB/storage writes were performed.
+
+## M7-06g — indexed mobile geometry (2026-10-10)
+
+Implemented on `feature/mobile-m7`, starting at `8c6c251`. Changes are limited to
+`apps/worker/src/glb.ts`, `apps/worker/src/glb.test.ts` and this appended section.
+
+### Owner phone evidence
+
+The owner tested on a Galaxy S24 with Scene Viewer over an HTTPS tunnel. The regenerated
+chair still showed “Couldn't load object” despite `addedDefaultScene: true`. Its two
+Kenney primitives had no indices. The same file loaded after `weld()` added indices and
+meshopt was reapplied. The regenerated sofa with normals added by 06f now renders correctly.
+This evidence identifies missing TRIANGLES indices as the chair failure; the default scene
+was not its cause. The default-scene repair remains in place. This supersedes the earlier
+chair diagnosis above; these phone results were supplied by the owner, not reproduced here.
+
+### Implementation and verification
+
+`buildMobileDerivative` now indexes non-indexed TRIANGLES on the cloned document before
+simplification, smooth-normal generation and meshopt. It calls `weldPrimitive`, the
+per-primitive implementation used by the installed `weld()` transform, so only eligible
+TRIANGLES are processed. Bitwise comparison includes all vertex attributes, including
+authored normals, preserving hard-edge splits. Morph-target primitives receive sequential
+indices instead, preserving their existing vertex correspondence without compacting streams.
+Already-indexed primitives are skipped by this pass. `MobileDerivativeReport` now includes
+`indexedPrimitives`, counting primitives indexed by this pass.
+
+The source document/full GLB remains unchanged, verified by serialized source comparisons.
+`normalizeGlb` is unchanged. Indexing full GLBs remains a separate follow-up alongside
+immutable full-GLB keys; existing stored full GLBs and Android's full-GLB fallback can still
+have unindexed geometry.
+
+Four new tests cover welding before the normal pass, unchanged triangle counts, authored
+per-face normals surviving welding and compressed readback, already-indexed geometry
+remaining untouched by the indexing pass (`indexedPrimitives: 0`), sequential morph-target
+indexing, source immutability and retained `EXT_meshopt_compression`.
+
+All requested checks passed:
+
+- Worker tests: **76 passed, 2 skipped** (7 test files passed, 1 skipped). The existing opt-in
+  Blender integration tests remain skipped; backfill unit tests use mocks.
+- Worker typecheck: passed.
+- Worker ESLint with zero warnings: passed.
+- `git diff --check`: passed.
+
+Commands run from the repository root:
+
+```bash
+mkdir -p /tmp/keyif-m7-06g-tmp
+TMPDIR=/tmp/keyif-m7-06g-tmp pnpm --filter @keyif/worker test
+pnpm --filter @keyif/worker typecheck
+pnpm exec eslint apps/worker/src --max-warnings 0
+git diff --check
+```
+
+Logs: `/tmp/keyif-m7-06g-worker-test.log`, `/tmp/keyif-m7-06g-worker-typecheck.log`,
+`/tmp/keyif-m7-06g-worker-lint.log`.
+
+### Backfill rerun after the owner commits — not executed
+
+From `/Users/ulasctmac/projects/keyif-mobile`, run the plan and review its asset IDs/count:
+
+```bash
+pnpm --filter @keyif/worker mobile:backfill --all
+```
+
+Then regenerate the selected derivatives:
+
+```bash
+pnpm --filter @keyif/worker mobile:backfill --all --confirm
+```
+
+Refresh catalog/product responses and repeat the chair/sofa Scene Viewer and WebView checks
+above using the newly generated hashed mobile URLs. The chair should now load with indexed
+TRIANGLES, and sofa shading should remain correct. Record the backfill summary and device
+results; this new implementation has not yet been retested on the phone.
+
+No backfill command (including the plan), dev DB/storage operation, dependency addition,
+server restart or commit was performed for M7-06g. `M7-qa-status.md` was not edited.
+
+### M7-06g review follow-ups (Code Reviewer, non-blocking)
+- **Morph-target primitives:** sequential indexing may stop `simplify` from reducing an over-budget morph-target
+  primitive under `lockBorder: true`. No catalogue asset has morph targets today. Add an over-budget morph test
+  before vendors upload animated models.
+- **Coverage gaps:** strip, fan and line primitives staying untouched; the >65535-vertex `Uint32Array` branch; two
+  primitives sharing one POSITION accessor.

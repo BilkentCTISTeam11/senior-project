@@ -4,7 +4,7 @@
  */
 import { Document, NodeIO, Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
-import { cloneDocument, dedup, flatten, meshopt, prune, resample, simplify } from '@gltf-transform/functions';
+import { cloneDocument, dedup, flatten, meshopt, prune, resample, simplify, weldPrimitive } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import { type AssetBudget } from '@keyif/jobs';
@@ -64,6 +64,7 @@ export interface NormalRepairReport {
 
 export interface MobileDerivativeReport extends NormalRepairReport {
   addedDefaultScene: boolean;
+  indexedPrimitives: number;
   trianglesBefore: number;
   trianglesAfter: number;
   maxTexturePxBefore: number;
@@ -84,6 +85,7 @@ export async function buildMobileDerivative(
   const doc = cloneDocument(source);
   const bytesBefore = sourceBytes ?? (await writeGlb(source)).length;
   const addedDefaultScene = ensureDefaultScene(doc);
+  const indexedPrimitives = indexMobileTriangles(doc);
 
   if (before.triangleCount > budget.maxTriangles) {
     await MeshoptSimplifier.ready;
@@ -128,6 +130,7 @@ export async function buildMobileDerivative(
     buffer,
     report: {
       addedDefaultScene,
+      indexedPrimitives,
       ...normalReport,
       trianglesBefore: before.triangleCount,
       trianglesAfter: after.triangleCount,
@@ -137,6 +140,29 @@ export async function buildMobileDerivative(
       bytesAfter: buffer.length,
     },
   };
+}
+
+/** Scene Viewer requires indexed triangles. Apply weld()'s implementation only to eligible primitives. */
+function indexMobileTriangles(doc: Document): number {
+  let indexedPrimitives = 0;
+  for (const mesh of doc.getRoot().listMeshes()) for (const prim of mesh.listPrimitives()) {
+    if (prim.getMode() !== Primitive.Mode.TRIANGLES || prim.getIndices()) continue;
+    const positions = prim.getAttribute('POSITION');
+    if (!positions) continue;
+    if (prim.listTargets().length) {
+      // Preserve morph target vertex correspondence without compacting any attribute streams.
+      const count = positions.getCount();
+      const indices = count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
+      for (let i = 0; i < count; i++) indices[i] = i;
+      const buffer = positions.getBuffer() ?? doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
+      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(indices).setBuffer(buffer));
+    } else {
+      // Bitwise comparison includes every attribute (NORMAL, UVs, etc.), preserving authored hard edges.
+      weldPrimitive(prim, { overwrite: false });
+    }
+    indexedPrimitives++;
+  }
+  return indexedPrimitives;
 }
 
 /** Add the glTF default scene without reparenting nodes that already have a parent. */
