@@ -29,7 +29,7 @@ Status as of 2026-10-10. Keep this file up to date: tick tests when the owner re
 | F4 | Post-scan hints | PASS | Hints were detailed on both floors and the stairs were recognised. Rerun on both raw files: open plan → LEVEL_CHANGE 40 cm, STAIRS 2, OPEN_PLAN (living, dining, kitchen), POSSIBLE_BULKHEAD 3; ground floor → LEVEL_CHANGE 30 cm, STAIRS 1, OPEN_PLAN (living, bathroom). The thresholds need no change. |
 | F5 | Turkish category names | PASS | Screenshot shows "dolap", "yemek masası", "sandalye", "merdiven". |
 | F6 | Room name in the editor menu | PASS | |
-| F7 | Android back closes the menu | **FAIL (expectation)** | The owner says the name saves without pressing a save button: the field commits on blur. The owner wants an explicit save. To decide and fix in M7-06e. |
+| F7 | Android back closes the menu | ACCEPTED | The name commits on blur, without a save button. The owner decided on 2026-10-10 to keep this; it matches the design-name field. |
 | F8 | Large area warning | SKIPPED | No warning on a ground floor with more than 3 rooms; RoomPlan did not hit its limit. |
 | C1 | Quick Look in the app | PASS | |
 | C2 | True scale, no resizing | PASS | Measured. |
@@ -44,7 +44,7 @@ Status as of 2026-10-10. Keep this file up to date: tick tests when the owner re
 | E1–E5 | Object capture interruptions; Android shows no card | NOT RUN | |
 
 **Remaining before the M7 PR:**
-- M7-06e fixes (B5, F7, D3), then D3–D8, E1–E5 and a C5 retest over HTTPS;
+- M7-06e fixes (B5, D3, plus the B1 scan summary), then D3–D8, E1–E5 and a C5 retest over HTTPS;
 - 2–3 real raw RoomPlan scans for the golden tests (`pnpm --filter @keyif/mobile test --runInBand captureGolden`).
 
 ## M7-06 — room capture v2, P1 (planned 2026-10-09)

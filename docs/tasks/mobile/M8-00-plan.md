@@ -189,6 +189,10 @@ Full Turkish plan: `~/.claude/plans/bu-oturum-renoda-mobil-typed-hamster.md`.
 - surface-texture milestone (decision 11, research report §5 and §6.4);
 - Android spec (decision 13);
 - vendor object-capture guidance for shiny products (research report §8 item 9);
+- **completing products that cannot be flipped** (owner request, 2026-10-10, phone test D3). Many products cannot
+  be turned over during object capture, so their bottom and back are never seen. The pipeline (AI or worker) must
+  close them in a way that fits the product, e.g. a planar base cap plus hole filling in the worker's Blender step,
+  or the neural pipeline (decision 15). Research and spec come after M7; ask the owner before choosing.
 - **shiny-product neural pipeline** (decision 15): a server-side GPU worker using NeRO (MIT) or Ref-NeRF
   (Apache-2.0) turns 100–200 guided frames into shape + PBR material → GLB, then the existing checks and admin review
   run. It starts with a pilot of 5–10 real shiny products. Ask the owner about GPU hosting (Turkey or abroad) and
