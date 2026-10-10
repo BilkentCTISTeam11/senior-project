@@ -34,8 +34,8 @@ beforeEach(() => {
 });
 afterEach(() => { platform(originalOS); jest.restoreAllMocks(); });
 
-it('encodes the exact approved HTTPS Scene Viewer entry and prefers mobile GLB', () => {
-  expect(sceneViewerUrl(product)).toBe('https://arvr.google.com/scene-viewer/1.2?file=https%3A%2F%2Fcdn.test%2Fmobile%20chair.glb%3Fx%3D1%26y%3D2&mode=ar_preferred&resizable=false&title=Chair%20%26%20blue%20%2F%2050%25');
+it('encodes the exact approved HTTPS Scene Viewer entry with occlusion disabled and prefers mobile GLB', () => {
+  expect(sceneViewerUrl(product)).toBe('https://arvr.google.com/scene-viewer/1.2?file=https%3A%2F%2Fcdn.test%2Fmobile%20chair.glb%3Fx%3D1%26y%3D2&mode=ar_preferred&resizable=false&title=Chair%20%26%20blue%20%2F%2050%25&disable_occlusion=true');
   expect(sceneViewerUrl({ ...product, asset: { ...product.asset!, mobileGlbUrl: null } })).toContain('file=https%3A%2F%2Fcdn.test%2Ffull.glb');
 });
 it('shows the accessible iOS button only with USDZ and world tracking', async () => {

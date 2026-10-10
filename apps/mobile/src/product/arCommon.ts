@@ -5,7 +5,7 @@ export type ARProduct = Pick<ProductDetail, 'name' | 'asset'>;
 /** HTTPS is intentional: RN Linking does not parse intent:// into an Android Intent. */
 export function sceneViewerUrl(product: ARProduct): string {
   const glb = product.asset?.mobileGlbUrl || product.asset?.glbUrl || '';
-  return `https://arvr.google.com/scene-viewer/1.2?file=${encodeURIComponent(glb)}&mode=ar_preferred&resizable=false&title=${encodeURIComponent(product.name)}`;
+  return `https://arvr.google.com/scene-viewer/1.2?file=${encodeURIComponent(glb)}&mode=ar_preferred&resizable=false&title=${encodeURIComponent(product.name)}&disable_occlusion=true`;
 }
 
 export function arErrorKey(error: unknown): string | null {
