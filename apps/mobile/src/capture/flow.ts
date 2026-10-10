@@ -1,6 +1,8 @@
 import { ApiError, type Me } from '@keyif/api-client';
 import { createDesign } from '../rooms/rooms.api';
 import { createCaptureRoom } from './capture.api';
+import { useSession } from '../auth/session';
+import { upsertCaptureSummary } from './summaryStorage';
 import { useCaptureStore } from './store';
 
 export function hasCaptureConsent(consents: Me['consents'] | undefined) {
@@ -26,6 +28,7 @@ export function captureErrorRoute(error: unknown): 'capture' | 'quota' | 'consen
 export async function saveCapture(): Promise<string | null> {
   const state = useCaptureStore.getState();
   if (!state.input || state.saving) return null;
+  const principalId = useSession.getState().principal?.id;
   useCaptureStore.setState({ saving: true });
   try {
     let roomId = state.roomId;
@@ -38,6 +41,15 @@ export async function saveCapture(): Promise<string | null> {
       if (useCaptureStore.getState().input !== state.input) return null;
       roomId = room.id;
       useCaptureStore.setState({ roomId });
+      if (principalId) {
+        void upsertCaptureSummary(principalId, {
+          roomId, savedAt: Date.now(), hints: state.hints, warnings: state.warnings,
+          objects: state.input.capturedObjects.map((object, index) => ({
+            category: object.category,
+            ...(state.meta?.objects[index]?.attributes ? { attributes: state.meta.objects[index]!.attributes } : {}),
+          })),
+        }).catch(() => {});
+      }
     }
     const design = await createDesign(roomId, state.name.trim());
     return useCaptureStore.getState().input === state.input ? design.id : null;

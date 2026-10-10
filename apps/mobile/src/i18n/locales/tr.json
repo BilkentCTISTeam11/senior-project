@@ -1071,7 +1071,7 @@
       "loadMore": "Daha fazla yükle",
       "tips": {
         "lighting": "Sabit ve dengeli ışık kullan.",
-        "surface": "Nesneyi sade bir yüzeye koy.",
+        "surface": "Nesneyi düz, mat ve nesneden farklı renkte bir zemine koy (desenli halı olmasın).",
         "walk": "Nesnenin etrafında yavaşça dolaş ve kadrajda tut.",
         "flip": "Alt yüzeyi önemliyse yeni turda nesneyi çevir."
       },
@@ -1151,5 +1151,20 @@
     "deleteConfirm": "Bu ham taramayı bu telefondan silmek istiyor musun?",
     "deleteAllConfirm": "Bu telefondaki tüm ham taramalarını silmek istiyor musun?",
     "retention": "Son 10 ham taraman bu telefonda en fazla 14 gün saklanır. Telefon, tüm hesaplar için en fazla 30 tarama tutar. Ham tarama dosyaları Renoda’ya gönderilmez."
+  },
+  "scanSummary": {
+    "consentRequired": "İpuçları için oda tarama onayı gerekir.",
+    "originalScan": "Bu ipuçları ilk taramayı anlatır.",
+    "hints": "Tarama ipuçları",
+    "title": "Tarama özeti",
+    "currentRoom": "Bu özet, editördeki değişiklikler dahil odanın şu anki halini gösterir.",
+    "area": "Oda alanı: {{area}} m²",
+    "object": "{{category}} {{index}} · {{visibility}}",
+    "visible": "Görünür",
+    "hidden": "Gizli",
+    "noObjects": "Eşya yok.",
+    "noHints": "Tarama ipucu veya uyarısı yok.",
+    "onlyThisPhone": "İpuçları yalnızca bu odayı tarayan telefonda bulunur.",
+    "loadError": "Oda özeti yüklenemedi. Tekrar dene."
   }
 }

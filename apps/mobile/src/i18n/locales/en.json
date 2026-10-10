@@ -1077,7 +1077,7 @@
       "loadMore": "Load more",
       "tips": {
         "lighting": "Use steady, even lighting.",
-        "surface": "Place the object on a plain surface.",
+        "surface": "Place the object on a plain, matte surface that contrasts with it (not a patterned rug).",
         "walk": "Walk slowly around the object and keep it in view.",
         "flip": "Flip the object during a new pass if its bottom matters."
       },
@@ -1157,5 +1157,20 @@
     "deleteConfirm": "Delete this raw scan from this phone?",
     "deleteAllConfirm": "Delete all your raw scans from this phone?",
     "retention": "Your newest 10 raw scans stay on this phone for up to 14 days. This phone keeps at most 30 scans across all accounts. Raw scan files are never sent to Renoda."
+  },
+  "scanSummary": {
+    "consentRequired": "Hints need room scan consent.",
+    "originalScan": "These hints describe the original scan.",
+    "hints": "Scan hints",
+    "title": "Scan summary",
+    "currentRoom": "This summary shows the room as it is now, including editor changes.",
+    "area": "Room area: {{area}} m²",
+    "object": "{{category}} {{index}} · {{visibility}}",
+    "visible": "Visible",
+    "hidden": "Hidden",
+    "noObjects": "No furniture items.",
+    "noHints": "No scan hints or warnings.",
+    "onlyThisPhone": "Hints are only available on the phone that scanned this room.",
+    "loadError": "The room summary could not be loaded. Try again."
   }
 }

@@ -21,7 +21,10 @@ import { normalizeCapture } from '../capture/normalizeCapture';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
 import { createDesign } from '../rooms/rooms.api';
 import { queryClient } from '../api/queryClient';
-import { Share } from 'react-native';
+import { AccessibilityInfo, AppState, Share, type AppStateStatus } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as summaryStorage from '../capture/summaryStorage';
+import { captureSummaryKey, readCaptureSummaries } from '../capture/summaryStorage';
 import i18n from '../i18n';
 import { guidanceScan } from '../capture/__fixtures__/scanGuidance';
 import { scanHints } from '../capture/scanHints';
@@ -77,6 +80,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   jest.clearAllMocks();
+  AppState.currentState = 'active';
   discardCapture();
   useSession.setState({
     status: 'authenticated',
@@ -732,5 +736,126 @@ it('keeps hints on Continue review, then clears them on discard and v1 review', 
     expect(useCaptureStore.getState().hints).toEqual([]);
   } finally {
     native.mockRestore();
+  }
+});
+
+
+it.each(['active', 'inactive', 'background'] as const)('retains interruption inline while %s and clears on Start', async (state) => {
+  AppState.currentState = state;
+  let change!: (state: AppStateStatus) => void;
+  const subscription = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, callback) => {
+    change = callback;
+    return { remove: jest.fn() };
+  });
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const native = jest.spyOn(captureNative, 'startCapture').mockRejectedValueOnce({ code: 'INTERRUPTED' });
+  const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+  try {
+    const screen = await renderScreen(Capture);
+    await fireEvent.press(screen.getByTestId('capture-consent'));
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    const text = i18n.t('capture.errors.INTERRUPTED');
+    await waitFor(() => expect(screen.getByTestId('capture-error').props.children).toBe(text));
+    expect(screen.getByTestId('capture-error').props.accessibilityRole).toBe('alert');
+    expect(show).toHaveBeenCalledTimes(state === 'active' ? 1 : 0);
+    if (state === 'active') expect(show).toHaveBeenCalledWith(text);
+    AppState.currentState = 'active';
+    await act(() => change('active'));
+    expect(announce).toHaveBeenCalledTimes(state === 'active' ? 0 : 1);
+    if (state !== 'active') expect(announce).toHaveBeenCalledWith(text);
+    await act(() => { change('background'); change('active'); });
+    expect(announce).toHaveBeenCalledTimes(state === 'active' ? 0 : 1);
+    expect(screen.getByText(text)).toBeTruthy();
+    native.mockRejectedValueOnce({ code: 'CANCELLED' });
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    await waitFor(() => expect(screen.queryByTestId('capture-error')).toBeNull());
+    await act(() => { change('background'); change('active'); });
+    expect(announce).toHaveBeenCalledTimes(state === 'active' ? 0 : 1);
+  } finally {
+    subscription.mockRestore(); announce.mockRestore(); native.mockRestore(); show.mockRestore();
+  }
+});
+
+it('stores summary as soon as the room exists, even when design creation fails; retry is idempotent', async () => {
+  await AsyncStorage.clear();
+  reviewCapture(guidanceScan(), true, 'Saved');
+  const { input, meta } = useCaptureStore.getState();
+  expect(meta?.objects.some((object) => object.attributes)).toBe(true);
+  const expectedObjects = input!.capturedObjects.map((object, index) => ({
+    category: object.category,
+    ...(meta?.objects[index]?.attributes ? { attributes: meta.objects[index]!.attributes } : {}),
+  }));
+  (createDesign as jest.Mock).mockRejectedValueOnce(new Error('quota'));
+  await expect(saveCapture()).rejects.toThrow('quota');
+  const entries = await readCaptureSummaries('customer');
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({ roomId: 'room', hints: useCaptureStore.getState().hints });
+  expect(entries[0]?.objects).toEqual(expectedObjects);
+  const json = (await AsyncStorage.getItem(captureSummaryKey('customer')))!;
+  expect(JSON.parse(json)[0].objects).toEqual(expectedObjects);
+  expect(json).not.toMatch(/sourceId|identifier/);
+  await saveCapture();
+  expect(await readCaptureSummaries('customer')).toEqual(entries);
+  expect(client.POST).toHaveBeenCalledTimes(1);
+});
+
+it.each(['disk write', 'upsert rejection'] as const)('storage %s failure never fails save or leaks an unhandled rejection', async (failure) => {
+  await AsyncStorage.clear();
+  const unhandled = jest.fn();
+  process.on('unhandledRejection', unhandled);
+  const storage = failure === 'disk write'
+    ? jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'))
+    : jest.spyOn(summaryStorage, 'upsertCaptureSummary').mockRejectedValueOnce(new Error('storage unavailable'));
+  try {
+    reviewCapture(sampleScanV2(), true, 'Saved');
+    await expect(saveCapture()).resolves.toBe('design');
+    // Let the event loop surface any unhandled rejection before reading through the storage queue.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await readCaptureSummaries('customer');
+    expect(storage).toHaveBeenCalled();
+    expect(unhandled).not.toHaveBeenCalled();
+  } finally {
+    process.removeListener('unhandledRejection', unhandled);
+    storage.mockRestore();
+  }
+});
+
+it('does not store a late save after capture input is discarded', async () => {
+  await AsyncStorage.clear();
+  reviewCapture(sampleScanV2(), true, 'Discarded');
+  let complete!: (value: unknown) => void;
+  (client.POST as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
+  const pending = saveCapture();
+  discardCapture();
+  complete({ data: { id: 'orphan' }, response: { ok: true, status: 201 } });
+  await expect(pending).resolves.toBeNull();
+  expect(await AsyncStorage.getItem(captureSummaryKey('customer'))).toBeNull();
+});
+
+
+it('clears a pending announcement when Start is tapped before returning to active', async () => {
+  AppState.currentState = 'background';
+  let change!: (state: AppStateStatus) => void;
+  const subscription = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, callback) => {
+    change = callback;
+    return { remove: jest.fn() };
+  });
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const native = jest.spyOn(captureNative, 'startCapture')
+    .mockRejectedValueOnce({ code: 'INTERRUPTED' }).mockRejectedValueOnce({ code: 'CANCELLED' });
+  const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+  try {
+    const screen = await renderScreen(Capture);
+    await fireEvent.press(screen.getByTestId('capture-consent'));
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    await waitFor(() => expect(screen.getByTestId('capture-error')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    await waitFor(() => expect(screen.queryByTestId('capture-error')).toBeNull());
+    AppState.currentState = 'active';
+    await act(() => change('active'));
+    expect(announce).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+  } finally {
+    subscription.mockRestore(); announce.mockRestore(); native.mockRestore(); show.mockRestore();
   }
 });

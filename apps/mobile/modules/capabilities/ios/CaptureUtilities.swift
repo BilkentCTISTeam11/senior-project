@@ -113,3 +113,8 @@ final class ObjectCaptureSupportCache: @unchecked Sendable {
     supported = value
   }
 }
+
+// Mapped keys keep this policy testable without the ObjectCapture SDK on the host.
+func blocksObjectCaptureDetection(_ feedbackKeys: [String]) -> Bool {
+  feedbackKeys.contains { ["tooDark", "outOfView", "tooClose", "tooFar", "notDetected"].contains($0) }
+}

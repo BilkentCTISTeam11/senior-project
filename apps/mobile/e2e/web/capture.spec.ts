@@ -27,6 +27,9 @@ test('web hides scan card; dev sample saves geometry, editor proxies, and settin
   await page.getByRole('checkbox').first().click();
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
   await expect(page).toHaveURL('http://localhost:8081/');
+  await page.goto('http://localhost:8081/rooms');
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(page).toHaveURL('http://localhost:8081/rooms');
   await page.goto('http://localhost:8081/rooms/new');
   await expect(page.getByTestId('rooms-new-build')).toBeVisible();
   await expect(page.getByTestId('rooms-new-capture')).toHaveCount(0);
@@ -154,11 +157,35 @@ test('web hides scan card; dev sample saves geometry, editor proxies, and settin
         opacity: 0.4,
       },
     ]);
+  await page.goto('http://localhost:8081/rooms');
+  await expect(page.getByTestId(`room-row-${room.id}`)).toBeVisible();
+  await page.getByTestId(`room-row-${room.id}`).getByRole('button', { name: 'Actions for Sample scanned room' }).click();
+  await page.getByRole('button', { name: 'Scan summary', exact: true }).click();
+  await expect(page).toHaveURL(`http://localhost:8081/rooms/${room.id}/scan-summary`);
+  await expect(page.getByTestId('scan-summary')).toBeVisible();
+  await expect(page.getByTestId('quick-preview')).toBeVisible();
+  await expect(page.getByTestId('scan-summary-counts')).toHaveText('4 walls · 3 openings · 2 furniture items');
+  await expect(page.getByTestId('scan-summary-object-0')).toHaveText('sofa 1 · Visible');
+  await expect(page.getByTestId('scan-summary-object-1')).toHaveText('table 2 · Hidden');
+  await expect(page.getByText('No scan hints or warnings.')).toBeVisible();
+  await expect(page.getByText('These hints describe the original scan.')).toBeVisible();
+  await expect(page.getByText('This summary shows the room as it is now, including editor changes.')).toBeVisible();
+  await page.screenshot({ path: '/tmp/keyif-m7-06e-scan-summary.png', fullPage: true });
   await page.goto('http://localhost:8081/settings');
   await page.getByRole('button', { name: 'Room scan consent', exact: true }).click();
   await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Room scan consent', exact: true })).toHaveCount(0);
+  await page.goto(`http://localhost:8081/rooms/${room.id}/scan-summary`);
+  await expect(page.getByText('Hints need room scan consent.')).toBeVisible();
+  await expect(page.getByText('Hints are only available on the phone that scanned this room.')).toHaveCount(0);
   await page.goto('http://localhost:8081/rooms/capture');
   await expect(page.getByTestId('capture-consent')).toBeVisible();
   await expect(page.getByTestId('capture-sample')).toBeDisabled();
+});
+
+
+test('guest scan-summary deep link redirects through the rooms gate', async ({ page }) => {
+  await page.goto('http://localhost:8081/rooms/11111111-1111-4111-8111-111111111111/scan-summary');
+  await expect(page).toHaveURL(/\/auth\/gate/);
+  await expect(page.getByTestId('scan-summary')).toHaveCount(0);
 });

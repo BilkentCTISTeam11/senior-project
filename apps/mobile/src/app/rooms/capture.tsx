@@ -1,6 +1,6 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, AppState, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
 import { useMe } from '../../api/client';
@@ -28,6 +28,18 @@ export default function Capture() {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const captureRunning = useRef(false);
+  const pendingAnnounce = useRef<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && pendingAnnounce.current) {
+        const text = pendingAnnounce.current;
+        pendingAnnounce.current = null;
+        AccessibilityInfo.announceForAccessibility(text);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
   const active = hasCaptureConsent(me.data?.consents);
   if (status === 'guest')
     return (
@@ -45,6 +57,8 @@ export default function Capture() {
       return;
     }
     const principalId = useSession.getState().principal?.id;
+    pendingAnnounce.current = null;
+    setMessage(null);
     captureRunning.current = true;
     setBusy(true);
     let rawScanKept = false;
@@ -87,9 +101,10 @@ export default function Capture() {
                 nativeCode === 'TRACKING_LOST'
               ? `capture.errors.${nativeCode}`
               : 'capture.scanError';
-      toast.show(
-        t(messageKey) + (normalizerCode && rawScanKept ? ` ${t('capture.rawScanKept')}` : ''),
-      );
+      const text = t(messageKey) + (normalizerCode && rawScanKept ? ` ${t('capture.rawScanKept')}` : '');
+      pendingAnnounce.current = AppState.currentState === 'active' ? null : text;
+      setMessage(text);
+      if (AppState.currentState === 'active') toast.show(text);
     } finally {
       captureRunning.current = false;
       setBusy(false);
@@ -136,6 +151,7 @@ export default function Capture() {
                 label={t('capture.accept')}
               />
             )}
+            {message && <Card><Text testID="capture-error" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{message}</Text></Card>}
             <Button
               testID="capture-start"
               loading={busy}

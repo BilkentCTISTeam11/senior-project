@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import type { Me } from '@keyif/api-client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
+import { purgeCaptureSummaries } from './summaryStorage';
 import { useCaptureStore } from './store';
 
 export interface RawScanRecord {
@@ -54,10 +55,14 @@ export async function deleteRoomScans(ownerKey: string, beforeEpochMs?: number):
   try {
     await native()?.deleteRoomScans?.(ownerKey, beforeEpochMs ?? null);
   } finally {
-    await afterDelete(
-      ownerKey,
-      (id) => beforeEpochMs === undefined || Number(id.split('-')[0]) < beforeEpochMs,
-    );
+    try {
+      await purgeCaptureSummaries(ownerKey, beforeEpochMs);
+    } finally {
+      await afterDelete(
+        ownerKey,
+        (id) => beforeEpochMs === undefined || Number(id.split('-')[0]) < beforeEpochMs,
+      );
+    }
   }
 }
 

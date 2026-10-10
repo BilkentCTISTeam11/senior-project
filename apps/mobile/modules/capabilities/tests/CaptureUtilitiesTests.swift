@@ -4,6 +4,11 @@ import Foundation
 @main
 struct CaptureUtilitiesTests {
   static func main() throws {
+    assert(!blocksObjectCaptureDetection([]))
+    assert(!blocksObjectCaptureDetection(["lowLight", "movingTooFast", "notFlippable", "overCapturing"]))
+    for key in ["tooDark", "outOfView", "tooClose", "tooFar", "notDetected"] {
+      assert(blocksObjectCaptureDetection(["lowLight", key]))
+    }
     let id = UUID()
     let parsed = try captureUUID(id.uuidString.lowercased())
     assert(parsed == id)
@@ -17,7 +22,7 @@ struct CaptureUtilitiesTests {
     assert(captureLabel(["cancel": "Vazgeç"], "cancel") == "Vazgeç")
     assert(captureLabel([:], "cancel") == "")
 
-    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("capture-utilities-" + id.uuidString)
+    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("keyif-m7-06e-capture-utilities-" + id.uuidString)
     defer { try? FileManager.default.removeItem(at: temporary) }
     let root = temporary.appendingPathComponent("root")
     let outside = temporary.appendingPathComponent("outside")
@@ -97,6 +102,6 @@ struct CaptureUtilitiesTests {
     DispatchQueue.concurrentPerform(iterations: 100) { _ in assert(cache.value == "supported") }
     cache.store(false)
     assert(cache.value == "unsupported")
-    print("PASS: UUID, space, labels, containment, throttle, BUSY, sticky interruption/grace, empty-folder cleanup, timeout settlement/late release, support cache")
+    print("PASS: detection blocking/low-light warning, UUID, space, labels, containment, throttle, BUSY, sticky interruption/grace, empty-folder cleanup, timeout settlement/late release, support cache")
   }
 }

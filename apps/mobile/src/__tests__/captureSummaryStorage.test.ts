@@ -1,0 +1,81 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
+import { captureSummaryKey, pruneCaptureSummaries, readCaptureSummaries, removeCaptureSummary, summaryObjectAttributes, upsertCaptureSummary, type CaptureSummary } from '../capture/summaryStorage';
+import { deleteRoomScans } from '../capture/rawScans';
+import { useSession } from '../auth/session';
+
+jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
+jest.mock('../capabilities', () => ({}));
+const entry = (roomId: string, savedAt: number): CaptureSummary => ({ roomId, savedAt, hints: [{ code: 'LOW_LIGHT' }], warnings: [{ code: 'OBJECTS_DROPPED', params: { count: 2 } }], objects: [{ category: 'table', attributes: { tableType: 'coffee' } }] });
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue(null);
+});
+afterEach(() => jest.restoreAllMocks());
+
+it('whitelists nested data and stores one account key without raw geometry or identifiers', async () => {
+  const unsafe = { ...entry('room', 1), rawScanId: 'raw', geometry: [], objects: [{ category: 'table', sourceId: 'identifier', position: { x: 1 }, attributes: { tableType: 'coffee', identifier: 'raw', transform: [] } }], hints: [{ code: 'STAIRS', params: { count: 2, sourceId: 'raw' }, raw: {} }], warnings: [{ code: 'OBJECTS_DROPPED', params: { count: 2, identifier: 'raw' } }] };
+  await upsertCaptureSummary('a', unsafe as CaptureSummary);
+  const stored = JSON.parse((await AsyncStorage.getItem(captureSummaryKey('a')))!);
+  expect(stored).toEqual([{ roomId: 'room', savedAt: 1, hints: [{ code: 'STAIRS', params: { count: 2 } }], warnings: [{ code: 'OBJECTS_DROPPED', params: { count: 2 } }], objects: [{ category: 'table', attributes: { tableType: 'coffee' } }] }]);
+});
+it('serializes concurrent upserts, keeps 50 newest, and replaces by room id within each account', async () => {
+  await Promise.all(Array.from({ length: 52 }, (_, i) => upsertCaptureSummary('a', entry(`room-${i}`, i))));
+  const entries = await readCaptureSummaries('a');
+  expect(entries).toHaveLength(50);
+  expect(entries[0]?.roomId).toBe('room-2');
+  await upsertCaptureSummary('a', entry('room-51', 60));
+  await upsertCaptureSummary('b', entry('room-51', 1));
+  expect(await readCaptureSummaries('a')).toHaveLength(50);
+  expect(await readCaptureSummaries('b')).toHaveLength(1);
+  await pruneCaptureSummaries('a', ['room-51'], 100_000);
+  expect(await readCaptureSummaries('a')).toEqual([entry('room-51', 60)]);
+  await removeCaptureSummary('a', 'room-51');
+  expect(await AsyncStorage.getItem(captureSummaryKey('a'))).toBeNull();
+  expect(await readCaptureSummaries('b')).toHaveLength(1);
+});
+it.each(['absent', 'throwing'] as const)('purges strictly before cutoff and all summaries with native %s', async (mode) => {
+  if (mode === 'throwing') (requireOptionalNativeModule as jest.Mock).mockReturnValue({ deleteRoomScans: async () => { throw new Error('native'); } });
+  await upsertCaptureSummary('a', entry('old', 99));
+  await upsertCaptureSummary('a', entry('boundary', 100));
+  await upsertCaptureSummary('b', entry('other', 1));
+  await deleteRoomScans('a', 100).catch(() => {});
+  expect(await readCaptureSummaries('a')).toEqual([entry('boundary', 100)]);
+  await deleteRoomScans('a').catch(() => {});
+  expect(await readCaptureSummaries('a')).toEqual([]);
+  expect(await readCaptureSummaries('b')).toHaveLength(1);
+});
+it('keeps per-account entries across logout/account deletion session reset', async () => {
+  await upsertCaptureSummary('a', entry('room', 1));
+  useSession.setState({ status: 'guest', principal: null });
+  expect(await readCaptureSummaries('a')).toHaveLength(1);
+});
+it('rejects invalid attributes and ignores corrupt storage', async () => {
+  await expect(upsertCaptureSummary('a', { ...entry('room', 1), objects: [{ category: 'table', attributes: { tableType: 'identifier' } }] } as unknown as CaptureSummary)).rejects.toThrow();
+  await AsyncStorage.setItem(captureSummaryKey('a'), 'invalid json');
+  expect(await readCaptureSummaries('a')).toEqual([]);
+});
+it('uses attributes only with matching category and array length', () => {
+  const summary = entry('room', 1);
+  const objects = [{ category: 'table' }] as Parameters<typeof summaryObjectAttributes>[1];
+  expect(summaryObjectAttributes(summary, objects, 0)).toEqual({ tableType: 'coffee' });
+  expect(summaryObjectAttributes(summary, [{ category: 'sofa' }] as typeof objects, 0)).toBeUndefined();
+  expect(summaryObjectAttributes(summary, [...objects, ...objects], 0)).toBeUndefined();
+});
+
+
+it('preserves fresh orphans at the exact refetch grace boundary while pruning older ones', async () => {
+  await upsertCaptureSummary('a', entry('old-orphan', 39_999));
+  await upsertCaptureSummary('a', entry('boundary-orphan', 40_000));
+  await upsertCaptureSummary('a', entry('written-during-refetch', 100_001));
+  await upsertCaptureSummary('a', entry('listed-room', 1));
+  await pruneCaptureSummaries('a', ['listed-room'], 100_000);
+  expect((await readCaptureSummaries('a')).map((value) => value.roomId)).toEqual([
+    'listed-room', 'boundary-orphan', 'written-during-refetch',
+  ]);
+  // A later successful fetch can prune the same unlisted entries once they are old enough.
+  await pruneCaptureSummaries('a', ['listed-room'], 200_000);
+  expect(await readCaptureSummaries('a')).toEqual([entry('listed-room', 1)]);
+});

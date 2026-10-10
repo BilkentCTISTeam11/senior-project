@@ -100,7 +100,7 @@ it('shows the current model, tips and own-product capture metadata, then reviews
   const screen = await render(wrap(<ObjectCaptureScanScreen />));
   expect(screen.getByText('Current model: Live')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Scan Chair in 3D' }));
-  expect(screen.getByText('Place the object on a plain surface.')).toBeTruthy();
+  expect(screen.getByText('Place the object on a plain, matte surface that contrasts with it (not a patterned rug).')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
   await waitFor(() => expect(screen.getByText('Model size: 2 MB')).toBeTruthy());
   expect(capture.startObjectCapture).toHaveBeenCalledWith({ productId: mockProduct.id, productName: 'Chair', vendorId: 'vendor' });

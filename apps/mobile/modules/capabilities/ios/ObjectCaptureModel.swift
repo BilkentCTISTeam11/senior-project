@@ -133,12 +133,10 @@ final class ObjectCaptureModel: ObservableObject {
       (.environmentLowLight, "lowLight"), (.environmentTooDark, "tooDark"),
       (.outOfFieldOfView, "outOfView"), (.objectNotFlippable, "notFlippable"), (.overCapturing, "overCapturing")
     ]
-    for (value, key) in mapping where feedback.contains(value) { messages.append(text(key)) }
-    var detectionBlocked = feedback.contains(.outOfFieldOfView) || feedback.contains(.objectTooClose) ||
-      feedback.contains(.objectTooFar) || feedback.contains(.environmentTooDark) || feedback.contains(.environmentLowLight)
-    if #available(iOS 17.4, *), feedback.contains(.objectNotDetected) {
-      messages.append(text("notDetected")); detectionBlocked = true
-    }
+    var feedbackKeys = mapping.filter { feedback.contains($0.0) }.map { $0.1 }
+    if #available(iOS 17.4, *), feedback.contains(.objectNotDetected) { feedbackKeys.append("notDetected") }
+    messages.append(contentsOf: feedbackKeys.map { text($0) })
+    let detectionBlocked = blocksObjectCaptureDetection(feedbackKeys)
     let isPaused = capture.isPaused || inactive
     let passComplete = capture.userCompletedScanPass
     let finishEnabled = phase == "capturing" && passComplete && !isPaused
@@ -151,6 +149,7 @@ final class ObjectCaptureModel: ObservableObject {
     publish(\.canShoot, phase == "capturing" && capture.canRequestImageCapture && !passComplete && reliable && !isPaused)
     publish(\.canFinish, finishEnabled)
     publish(\.canFlip, finishEnabled && !feedback.contains(.objectNotFlippable))
+    if phase == "ready" && canDetect && feedbackKeys.contains("lowLight") { messages.append(text("detectHint")) }
     if phase == "ready" && messages.isEmpty {
       messages.append(text(now < retryAfter ? "detectionRetry" : (canDetect ? "detectHint" : "warmup")))
     }
