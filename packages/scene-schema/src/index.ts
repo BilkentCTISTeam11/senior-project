@@ -124,6 +124,32 @@ export const CeilingFrameSchema = z.object({
 });
 export type CeilingFrame = z.infer<typeof CeilingFrameSchema>;
 
+/**
+ * Task 40: a fixed, floor-to-ceiling part of the building inside the room — a structural column
+ * ("kolon") or an interior wall that juts into the room (e.g. a partition beside a niche). Both are a
+ * footprint extruded to the full ceiling height, so they share geometry, rendering and collision;
+ * only the editor presents them differently.
+ *
+ * `x`/`z` are the footprint's centre in room coordinates and `rotationY` turns it like a placed
+ * item's footprint. A WALL is always `RECT`: `width` is its length and `depth` its thickness. A
+ * `ROUND` column is a cylinder of diameter `width` (`depth` is kept equal to it).
+ */
+export const StructureKindSchema = z.enum(['COLUMN', 'WALL']);
+export type StructureKind = z.infer<typeof StructureKindSchema>;
+export const StructureShapeSchema = z.enum(['RECT', 'ROUND']);
+export type StructureShape = z.infer<typeof StructureShapeSchema>;
+export const RoomStructureSchema = z.object({
+  id: z.string().min(1),
+  kind: StructureKindSchema,
+  shape: StructureShapeSchema.default('RECT'),
+  x: z.number().finite(),
+  z: z.number().finite(),
+  width: z.number().finite().positive(),
+  depth: z.number().finite().positive(),
+  rotationY: z.number().finite().default(0),
+});
+export type RoomStructure = z.infer<typeof RoomStructureSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -143,6 +169,8 @@ export const RoomDocumentSchema = z.object({
   ceilingAreas: z.array(CeilingAreaSchema).default([]),
   /** Optional: absent means no tray-ceiling border around the room (task 15 follow-up). */
   ceilingFrame: CeilingFrameSchema.optional(),
+  /** Columns and interior walls (task 40). Absent/empty means none, so older documents are unchanged. */
+  structures: z.array(RoomStructureSchema).optional(),
 });
 export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 

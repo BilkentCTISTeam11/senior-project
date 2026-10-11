@@ -917,6 +917,56 @@
         "CEILING_FRAME_SCHEMA": "The ceiling frame dimensions are invalid."
       }
     },
+    "structures": {
+      "title": "Columns & walls",
+      "hint": "Add the room’s columns and the walls that reach into it. They run from floor to ceiling; nothing can be placed inside them, and furniture snaps against them.",
+      "addColumn": "Add column",
+      "addWall": "Add interior wall",
+      "empty": "This room has no columns or interior walls.",
+      "columnN": "Column {{n}}",
+      "wallN": "Interior wall {{n}}",
+      "unsaved": "not saved",
+      "shape": "Shape",
+      "shapes": {
+        "RECT": "Square-edged",
+        "ROUND": "Round"
+      },
+      "width": "Width (cm)",
+      "depth": "Depth (cm)",
+      "diameter": "Diameter (cm)",
+      "x": "Centre X (from left, cm)",
+      "z": "Centre Z (from top, cm)",
+      "angle": "Angle (°)",
+      "placement": "Placement",
+      "placements": {
+        "attached": "From a wall",
+        "free": "Free-standing"
+      },
+      "fromWall": "Starts at",
+      "offset": "Position along the wall",
+      "offsetCm": "Position (cm)",
+      "length": "Length (cm)",
+      "thickness": "Thickness (cm)",
+      "addToRoom": "Add to room",
+      "save": "Save",
+      "revert": "Undo changes",
+      "remove": "Remove",
+      "saved": "Saved.",
+      "removed": "Removed.",
+      "invalidNumbers": "Sizes and positions must be valid numbers greater than zero.",
+      "blocksOpening": "A column or interior wall is in the way here; move the door or window elsewhere.",
+      "blocksResize": "A column or interior wall does not fit this size: {{reason}} Fix it in the Columns & walls panel first.",
+      "errors": {
+        "TOO_MANY_STRUCTURES": "A room can have at most {{max}} columns and interior walls.",
+        "STRUCTURE_SHAPE": "An interior wall must be square-edged.",
+        "STRUCTURE_SIZE_RANGE_COLUMN": "Each side of a column must be 10–300 cm.",
+        "STRUCTURE_SIZE_RANGE_WALL": "An interior wall must be 20–3000 cm long and 5–50 cm thick.",
+        "STRUCTURE_OUTSIDE": "It must lie completely inside the room.",
+        "STRUCTURE_BLOCKS_OPENING": "It covers a door or window.",
+        "STRUCTURE_DOOR_SWING": "It is in the way of a door opening.",
+        "STRUCTURE_SCHEMA": "The sizes are not valid."
+      }
+    },
     "issues": {
       "ROOM_BOUNDARY": "Part of this item is outside the room.",
       "VERTICAL_BOUNDARY": "Part of this item is below the floor or above the ceiling.",
@@ -930,6 +980,7 @@
       "CAPTURED_OVERLAP": "This item overlaps furniture you already own.",
       "WALL_PENETRATION": "This item goes through the wall.",
       "OPENING_FRAME_COLLISION": "This item collides with a door or window frame.",
+      "STRUCTURE_COLLISION": "This item goes into a column or interior wall.",
       "CURTAIN_NOT_ON_WINDOW": "This curtain is not on a wall with a window.",
       "UNKNOWN_PRODUCT": "This product is no longer available."
     }

@@ -26,14 +26,18 @@ interface WallProjection {
  * Candidates are ordered by their original clearance, then checked again after
  * each movement so snapping into a corner cannot overshoot a non-perpendicular
  * neighbouring wall.
+ *
+ * `extraWalls` are further faces to snap against — the sides of columns and interior walls
+ * (`structureFaces`, task 40), whose `inwardNormal` points away from the structure into the room.
  */
 export function snapFootprintToWalls(
   footprint: Footprint,
   polygon: readonly Vec2[],
   threshold = SNAP_THRESHOLD,
   context?: OpeningSnapContext,
+  extraWalls: readonly WallSegment[] = [],
 ): { cx: number; cz: number; walls: number[] } {
-  const walls = wallsOf(polygon);
+  const walls = [...wallsOf(polygon), ...extraWalls];
   const candidates = walls
     .map((wall) => ({ wall, ...wallProjection(footprint.cx, footprint.cz, footprint, wall) }))
     .filter(({ gap, overlaps }) => overlaps && gap >= 0 && gap <= threshold)

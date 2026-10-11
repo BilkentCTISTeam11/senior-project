@@ -1,5 +1,5 @@
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
 import { sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
@@ -49,10 +49,20 @@ function SceneContents() {
   const sheet = useEditorStore((s) => s.sheet);
   const wallPick = useEditorStore((s) => s.wallPick);
   const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
+  const structureDrafts = useEditorStore((s) => s.structureDrafts);
+  const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const { invalidate } = useThree();
-  useEffect(() => invalidate(), [scene, selectedId, validation, mode, invalidate]);
+  useEffect(
+    () => invalidate(),
+    [scene, selectedId, validation, mode, structureDrafts, activeStructureId, invalidate],
+  );
+  // Task 40: while the structures panel has unsaved edits, draw those instead of the saved ones.
+  const shellRoom = useMemo(
+    () => (room && structureDrafts ? { ...room, structures: structureDrafts } : room),
+    [room, structureDrafts],
+  );
 
-  if (!room || !scene) return null;
+  if (!room || !shellRoom || !scene) return null;
   const blocked = new Set(
     validation?.issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => i.itemIds) ?? [],
   );
@@ -75,7 +85,7 @@ function SceneContents() {
       ) : (
         <CameraRig room={room} mode={mode} />
       )}
-      <RoomShell room={room} scene={scene} />
+      <RoomShell room={shellRoom} scene={scene} />
       {sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />

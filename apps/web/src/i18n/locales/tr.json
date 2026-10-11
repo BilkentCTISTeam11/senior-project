@@ -917,6 +917,56 @@
         "CEILING_FRAME_SCHEMA": "Tavan çerçevesinin ölçüleri geçersiz."
       }
     },
+    "structures": {
+      "title": "Kolon & duvar",
+      "hint": "Odadaki kolonları ve odanın içine uzanan duvarları ekle. Zeminden tavana uzanırlar; içlerine eşya konamaz, mobilyalar yüzeylerine mıknatıs gibi yaslanır.",
+      "addColumn": "Kolon ekle",
+      "addWall": "İç duvar ekle",
+      "empty": "Bu odada kolon veya iç duvar yok.",
+      "columnN": "Kolon {{n}}",
+      "wallN": "İç duvar {{n}}",
+      "unsaved": "kaydedilmedi",
+      "shape": "Şekil",
+      "shapes": {
+        "RECT": "Köşeli",
+        "ROUND": "Yuvarlak"
+      },
+      "width": "Genişlik (cm)",
+      "depth": "Derinlik (cm)",
+      "diameter": "Çap (cm)",
+      "x": "Merkez X (soldan, cm)",
+      "z": "Merkez Z (üstten, cm)",
+      "angle": "Açı (°)",
+      "placement": "Yerleşim",
+      "placements": {
+        "attached": "Duvardan çıkan",
+        "free": "Serbest"
+      },
+      "fromWall": "Çıktığı duvar",
+      "offset": "Duvar boyunca konum",
+      "offsetCm": "Konum (cm)",
+      "length": "Uzunluk (cm)",
+      "thickness": "Kalınlık (cm)",
+      "addToRoom": "Odaya ekle",
+      "save": "Kaydet",
+      "revert": "Geri al",
+      "remove": "Kaldır",
+      "saved": "Kaydedildi.",
+      "removed": "Kaldırıldı.",
+      "invalidNumbers": "Ölçüler geçerli sayılar olmalı ve sıfırdan büyük olmalı.",
+      "blocksOpening": "Bu konumda bir kolon veya iç duvar var; kapıyı veya pencereyi başka bir yere taşı.",
+      "blocksResize": "Bu ölçüyle bir kolon veya iç duvar sorun çıkarıyor: {{reason}} Önce Kolon & duvar panelinden düzelt.",
+      "errors": {
+        "TOO_MANY_STRUCTURES": "Bir odaya en fazla {{max}} kolon veya iç duvar eklenebilir.",
+        "STRUCTURE_SHAPE": "İç duvar köşeli olmalı.",
+        "STRUCTURE_SIZE_RANGE_COLUMN": "Kolonun her kenarı 10–300 cm arasında olmalı.",
+        "STRUCTURE_SIZE_RANGE_WALL": "İç duvar 20–3000 cm uzunluğunda, 5–50 cm kalınlığında olmalı.",
+        "STRUCTURE_OUTSIDE": "Tamamen odanın içinde olmalı.",
+        "STRUCTURE_BLOCKS_OPENING": "Bir kapıyı veya pencereyi kapatıyor.",
+        "STRUCTURE_DOOR_SWING": "Bir kapının açılma alanında kalıyor.",
+        "STRUCTURE_SCHEMA": "Ölçüler geçersiz."
+      }
+    },
     "issues": {
       "ROOM_BOUNDARY": "Bu eşyanın bir kısmı odanın dışında.",
       "VERTICAL_BOUNDARY": "Bu eşyanın bir kısmı zeminin altında veya tavanın üstünde.",
@@ -930,6 +980,7 @@
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
       "WALL_PENETRATION": "Bu eşya duvarın içine giriyor.",
       "OPENING_FRAME_COLLISION": "Bu eşya bir kapı veya pencere çerçevesiyle çakışıyor.",
+      "STRUCTURE_COLLISION": "Bu eşya bir kolonun veya iç duvarın içine giriyor.",
       "CURTAIN_NOT_ON_WINDOW": "Bu perde, penceresi olan bir duvarda değil.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
     }

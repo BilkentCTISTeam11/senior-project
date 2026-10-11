@@ -51,9 +51,33 @@
       },
       "BatchAssetResponse": {
         "properties": {
+          "boundsDepth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "boundsHeight": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "boundsWidth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "glbUrl": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "heightMap": {
+            "type": [
+              "object",
               "null"
             ]
           },
@@ -83,7 +107,11 @@
           "version",
           "tier",
           "glbUrl",
-          "mobileGlbUrl"
+          "mobileGlbUrl",
+          "heightMap",
+          "boundsWidth",
+          "boundsDepth",
+          "boundsHeight"
         ],
         "type": "object"
       },
@@ -120,6 +148,38 @@
           "value",
           "priceDelta",
           "available"
+        ],
+        "type": "object"
+      },
+      "BundleMemberInputDto": {
+        "properties": {
+          "offsetX": {
+            "default": 0,
+            "description": "metres",
+            "type": "number"
+          },
+          "offsetY": {
+            "default": 0,
+            "description": "metres",
+            "type": "number"
+          },
+          "offsetZ": {
+            "default": 0,
+            "description": "metres",
+            "type": "number"
+          },
+          "productId": {
+            "description": "The vendor's own product id to include as a bundle member",
+            "type": "string"
+          },
+          "rotationDelta": {
+            "default": 0,
+            "description": "radians",
+            "type": "number"
+          }
+        },
+        "required": [
+          "productId"
         ],
         "type": "object"
       },
@@ -240,6 +300,53 @@
       },
       "CreatePolygonRoomDto": {
         "properties": {
+          "ceilingAreas": {
+            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ceilingFrame": {
+            "description": "Whole-room tray-ceiling border (\"asma tavan\"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape",
+            "properties": {
+              "elevation": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
           "ceilingHeight": {
             "description": "metres",
             "example": 2.7,
@@ -325,6 +432,59 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "structures": {
+            "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "COLUMN",
+                    "WALL"
+                  ],
+                  "type": "string"
+                },
+                "rotationY": {
+                  "default": 0,
+                  "type": "number"
+                },
+                "shape": {
+                  "default": "RECT",
+                  "enum": [
+                    "RECT",
+                    "ROUND"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "metres; the length of an interior wall, the diameter of a round column",
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "x",
+                "z",
+                "width",
+                "depth"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -345,6 +505,12 @@
               "SURFACE"
             ],
             "type": "string"
+          },
+          "bundleMembers": {
+            "items": {
+              "$ref": "#/components/schemas/BundleMemberInputDto"
+            },
+            "type": "array"
           },
           "categoryId": {
             "description": "Leaf category id",
@@ -390,6 +556,11 @@
             "description": "metres",
             "example": 0.85,
             "type": "number"
+          },
+          "isBundle": {
+            "default": false,
+            "description": "Task 19: this product is a set of other products, placed together with one click",
+            "type": "boolean"
           },
           "materials": {
             "example": [
@@ -444,6 +615,53 @@
       },
       "CreateRectRoomDto": {
         "properties": {
+          "ceilingAreas": {
+            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ceilingFrame": {
+            "description": "Whole-room tray-ceiling border (\"asma tavan\"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape",
+            "properties": {
+              "elevation": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
           "ceilingHeight": {
             "description": "metres",
             "example": 2.7,
@@ -503,6 +721,59 @@
                 "width",
                 "depth",
                 "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "structures": {
+            "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "COLUMN",
+                    "WALL"
+                  ],
+                  "type": "string"
+                },
+                "rotationY": {
+                  "default": 0,
+                  "type": "number"
+                },
+                "shape": {
+                  "default": "RECT",
+                  "enum": [
+                    "RECT",
+                    "ROUND"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "metres; the length of an interior wall, the diameter of a round column",
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "x",
+                "z",
+                "width",
+                "depth"
               ],
               "type": "object"
             },
@@ -800,6 +1071,10 @@
             "description": "metres",
             "type": "number"
           },
+          "id": {
+            "description": "Keep an existing opening's id when re-sending it unchanged, so its scene-level style/colour overrides (keyed by this id) survive the update; a new id is generated when omitted.",
+            "type": "string"
+          },
           "offset": {
             "description": "distance from the wall start, metres",
             "type": "number"
@@ -1076,6 +1351,9 @@
           "averageScore": {
             "type": "number"
           },
+          "bundleItemCount": {
+            "type": "number"
+          },
           "category": {
             "$ref": "#/components/schemas/ProductCategoryResponse"
           },
@@ -1099,6 +1377,9 @@
               "$ref": "#/components/schemas/ProductImageResponse"
             },
             "type": "array"
+          },
+          "isBundle": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -1138,6 +1419,8 @@
           "thumbnailUrl",
           "images",
           "has3d",
+          "isBundle",
+          "bundleItemCount",
           "averageScore",
           "reviewCount",
           "vendor",
@@ -1166,9 +1449,33 @@
       },
       "ProductDetailAssetResponse": {
         "properties": {
+          "boundsDepth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "boundsHeight": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "boundsWidth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "glbUrl": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "heightMap": {
+            "type": [
+              "object",
               "null"
             ]
           },
@@ -1217,6 +1524,10 @@
           "tier",
           "glbUrl",
           "mobileGlbUrl",
+          "heightMap",
+          "boundsWidth",
+          "boundsDepth",
+          "boundsHeight",
           "usdzUrl",
           "thumbnailUrl",
           "triangleCount"
@@ -2023,6 +2334,12 @@
             ],
             "type": "string"
           },
+          "bundleMembers": {
+            "items": {
+              "$ref": "#/components/schemas/BundleMemberInputDto"
+            },
+            "type": "array"
+          },
           "categoryId": {
             "description": "Leaf category id",
             "type": "string"
@@ -2068,6 +2385,11 @@
             "example": 0.85,
             "type": "number"
           },
+          "isBundle": {
+            "default": false,
+            "description": "Task 19: this product is a set of other products, placed together with one click",
+            "type": "boolean"
+          },
           "materials": {
             "example": [
               "kadife",
@@ -2112,6 +2434,53 @@
       },
       "UpdateRoomDto": {
         "properties": {
+          "ceilingAreas": {
+            "description": "Replaces the dropped ceiling rectangle (empty array removes it)",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "ceilingFrame": {
+            "description": "Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it)",
+            "properties": {
+              "elevation": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
           "ceilingHeight": {
             "description": "metres",
             "type": "number"
@@ -2165,6 +2534,59 @@
                 "width",
                 "depth",
                 "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "structures": {
+            "description": "Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all",
+            "items": {
+              "properties": {
+                "depth": {
+                  "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "COLUMN",
+                    "WALL"
+                  ],
+                  "type": "string"
+                },
+                "rotationY": {
+                  "default": 0,
+                  "type": "number"
+                },
+                "shape": {
+                  "default": "RECT",
+                  "enum": [
+                    "RECT",
+                    "ROUND"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "metres; the length of an interior wall, the diameter of a round column",
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "x",
+                "z",
+                "width",
+                "depth"
               ],
               "type": "object"
             },
@@ -3831,6 +4253,21 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Placement behaviour (editor replace flow)",
+            "in": "query",
+            "name": "anchorType",
+            "required": false,
+            "schema": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING",
+                "SURFACE"
+              ],
+              "type": "string"
             }
           },
           {

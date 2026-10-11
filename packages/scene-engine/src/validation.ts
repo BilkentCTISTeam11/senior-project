@@ -26,6 +26,7 @@ import {
 import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
+import { structureCorners } from './structures';
 import { walkwayClearance } from './walkway';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 
@@ -80,6 +81,7 @@ export type IssueCode =
   | 'WALKWAY_CLEARANCE'
   | 'ITEM_OVERLAP'
   | 'CAPTURED_OVERLAP'
+  | 'STRUCTURE_COLLISION'
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
   | 'CURTAIN_NOT_ON_WINDOW'
@@ -199,6 +201,9 @@ export function validateScene(
         rotationY: c.rotationY,
       }),
     }));
+
+  // Columns and interior walls (task 40) are solid from floor to ceiling.
+  const structures = (room.structures ?? []).map((s) => ({ id: s.id, corners: structureCorners(s) }));
 
   const doorArcs = room.openings
     .filter((o) => o.type === 'DOOR')
@@ -400,6 +405,21 @@ export function validateScene(
       break;
     }
 
+    // Column / interior wall (BLOCK, task 40): they reach from the floor to the ceiling, so nothing —
+    // floor, wall, surface or ceiling item — can share their footprint. A rug is flat like the
+    // other overlap rules treat it, and a flush fit (edge contact) is not an overlap.
+    if (productKind(p.dims) !== 'rug') {
+      const hit = structures.find((s) => convexPolygonsOverlap(p.corners, s.corners));
+      if (hit) {
+        issues.push({
+          code: 'STRUCTURE_COLLISION',
+          severity: 'BLOCK',
+          itemIds: [p.id],
+          message: 'This item goes into a column or wall.',
+        });
+      }
+    }
+
     // Door swing (BLOCK) — solid floor items only; a rug under the arc and wall/ceiling items above it are fine.
     if (p.anchor === 'FLOOR' && productKind(p.dims) !== 'rug') {
       let inArc = false;
@@ -510,6 +530,7 @@ export function validateScene(
     const obstacles = [
       ...floorItems.filter((p) => productKind(p.dims) !== 'rug').map((p) => p.corners),
       ...captured.map((c) => c.corners),
+      ...structures.map((s) => s.corners),
     ];
     const blocked = walkwayClearance(polygon, room.openings, obstacles, opt.walkwayWidth);
     if (blocked.length > 0) {

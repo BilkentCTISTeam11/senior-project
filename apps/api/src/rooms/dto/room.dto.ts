@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { type SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import { Type } from 'class-transformer';
 import {
   Allow,
@@ -45,6 +46,25 @@ export class OpeningInputDto {
   @IsEnum(SwingDirection)
   swing?: SwingDirection;
 }
+
+/** OpenAPI shape of one `RoomDocument.structures` item; the service validates it with the zod schema. */
+const STRUCTURE_ITEM_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['id', 'kind', 'x', 'z', 'width', 'depth'],
+  properties: {
+    id: { type: 'string' },
+    kind: { type: 'string', enum: ['COLUMN', 'WALL'] },
+    shape: { type: 'string', enum: ['RECT', 'ROUND'], default: 'RECT' },
+    x: { type: 'number' },
+    z: { type: 'number' },
+    width: {
+      type: 'number',
+      description: 'metres; the length of an interior wall, the diameter of a round column',
+    },
+    depth: { type: 'number', description: 'metres; the thickness of an interior wall' },
+    rotationY: { type: 'number', default: 0 },
+  },
+};
 
 class RoomBaseDto {
   @ApiProperty({ example: 'Yatak odam' }) @IsString() @Length(1, 80) name!: string;
@@ -113,6 +133,14 @@ class RoomBaseDto {
   })
   @Allow()
   ceilingFrame?: unknown;
+  @ApiPropertyOptional({
+    description:
+      'Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres',
+    type: 'array',
+    items: STRUCTURE_ITEM_SCHEMA,
+  })
+  @Allow()
+  structures?: unknown;
 }
 
 /** FR-ROOM-01: quick rectangular mode. */
@@ -213,4 +241,12 @@ export class UpdateRoomDto {
   })
   @Allow()
   ceilingFrame?: unknown;
+  @ApiPropertyOptional({
+    description:
+      'Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all',
+    type: 'array',
+    items: STRUCTURE_ITEM_SCHEMA,
+  })
+  @Allow()
+  structures?: unknown;
 }

@@ -7,6 +7,7 @@ import {
   DEFAULT_BASEBOARD_THICKNESS,
   type RoomDocument,
   type RoomOpening,
+  type RoomStructure,
   type Vec2,
 } from '@keyif/scene-schema';
 export {
@@ -18,6 +19,7 @@ import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
+import { structureCorners } from './structures';
 
 /** Fixed wall body thickness in metres. It grows outwards from the authored room polygon. */
 export const WALL_THICKNESS = 0.1;
@@ -88,6 +90,12 @@ export interface CornerMesh {
   next: MeshData;
 }
 
+export interface StructureMesh {
+  id: string;
+  sides: MeshData;
+  top: MeshData;
+}
+
 export interface RoomGeometry {
   floor: MeshData;
   /**
@@ -133,6 +141,12 @@ export interface RoomGeometry {
   /** The frame's open-centre edge, facing inward — its outer edge needs no riser, since it always
    * coincides with a room wall, which already provides that vertical surface up to the full height. */
   ceilingFrameRisers: MeshData[];
+  /**
+   * Columns and interior walls (task 40), one entry per `room.structures` item in the same order:
+   * the floor-to-ceiling side faces (UVs in metres, like the walls) and the top face at ceiling
+   * height, which only shows once the ceiling is hidden (top-down / dollhouse).
+   */
+  structures: StructureMesh[];
   /** Metres. */
   area: number;
   perimeter: number;
@@ -270,7 +284,9 @@ function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
  */
 export function extrudeRoom(
   room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight'> &
-    Partial<Pick<RoomDocument, 'raisedAreas' | 'ceilingAreas' | 'ceilingFrame' | 'openings'>>,
+    Partial<
+      Pick<RoomDocument, 'raisedAreas' | 'ceilingAreas' | 'ceilingFrame' | 'openings' | 'structures'>
+    >,
   wallThickness = WALL_THICKNESS,
 ): RoomGeometry {
   const poly = ensureCounterClockwise(room.floorPolygon);
@@ -595,9 +611,56 @@ export function extrudeRoom(
     droppedCeilingRisers,
     ceilingFrameTops,
     ceilingFrameRisers,
+    structures: (room.structures ?? []).map((s) => structureMesh(s, h)),
     area,
     perimeter: walls.reduce((s, w) => s + w.length, 0),
   };
+}
+
+/**
+ * A column / interior wall body from the floor to height `h`. A rectangle gets one flat quad per
+ * side; a round column gets smooth (radial) normals so the cylinder shades round, not faceted.
+ */
+export function structureMesh(structure: RoomStructure, h: number): StructureMesh {
+  const outline = structureCorners(structure);
+  const n = outline.length;
+  const parts: MeshData[] = [];
+  let u = 0;
+  const radial = (p: Vec2): V3 => {
+    const dx = p[0] - structure.x;
+    const dz = p[1] - structure.z;
+    const len = Math.hypot(dx, dz) || 1;
+    return [dx / len, 0, dz / len];
+  };
+  for (let i = 0; i < n; i++) {
+    const a = outline[i]!;
+    const b = outline[(i + 1) % n]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 1e-9) continue;
+    // The outline runs counter-clockwise, so the outside lies to the right of each edge.
+    const outward: V3 = [(b[1] - a[1]) / length, 0, -(b[0] - a[0]) / length];
+    const quad = facingQuad(
+      [
+        [a[0], 0, a[1]],
+        [b[0], 0, b[1]],
+        [b[0], h, b[1]],
+        [a[0], h, a[1]],
+      ],
+      outward,
+      [
+        [u, 0],
+        [u + length, 0],
+        [u + length, h],
+        [u, h],
+      ],
+    );
+    if (structure.shape === 'ROUND') {
+      quad.normals.set([...radial(a), ...radial(b), ...radial(b), ...radial(a)]);
+    }
+    parts.push(quad);
+    u += length;
+  }
+  return { id: structure.id, sides: mergeMeshData(parts), top: planeMesh(outline, h, true) };
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   geometricSize,
   placedItemRotationY,
   polygonArea,
+  structureCorners,
   wallsOf,
 } from '@keyif/scene-engine';
 import { useEditorStore } from './editor.store';
@@ -25,6 +26,7 @@ export function FloorPlanView() {
   const validation = useEditorStore((s) => s.validation);
   const measurements = useEditorStore((s) => s.measurements);
   const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
+  const structureDrafts = useEditorStore((s) => s.structureDrafts);
 
   if (!room || !scene) return null;
 
@@ -193,6 +195,20 @@ export function FloorPlanView() {
             </g>
           );
         })}
+        {/* Columns and interior walls (task 40): solid, drawn like the room's wall line. */}
+        {(structureDrafts ?? room.structures ?? []).map((s) => (
+          <polygon
+            key={s.id}
+            data-testid="structure-plan"
+            data-kind={s.kind}
+            points={structureCorners(s)
+              .map((p) => p.join(','))
+              .join(' ')}
+            fill="#5f574d"
+            stroke="#1f1b16"
+            strokeWidth={0.02}
+          />
+        ))}
         {/* Captured objects (proxies) */}
         {room.capturedObjects
           .filter((c) => c.visible)

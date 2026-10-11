@@ -4,6 +4,7 @@ import {
   type CeilingFrame,
   type RoomDocument,
   type RaisedArea,
+  type RoomStructure,
   type RoomOpening,
   type RoomSource,
   type SceneDocument,
@@ -133,6 +134,7 @@ export const useUpdateRoom = () =>
         raisedAreas?: RaisedArea[];
         ceilingAreas?: CeilingArea[];
         ceilingFrame?: CeilingFrame | null;
+        structures?: RoomStructure[];
       };
     }) => api<RoomView>(`/rooms/${id}`, { method: 'PATCH', body: input }),
   );

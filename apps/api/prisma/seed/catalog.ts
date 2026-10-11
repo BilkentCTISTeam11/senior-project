@@ -8,7 +8,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getBounds, NodeIO } from '@gltf-transform/core';
 import { RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
-import argon2 from 'argon2';
+import { hashPassword } from '../../src/auth/password';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -336,7 +336,7 @@ async function seedVendors(prisma: PrismaClient, vendors: VendorSeed[]): Promise
   let locationCount = 0;
 
   for (const vendor of vendors) {
-    const passwordHash = await argon2.hash(vendor.password);
+    const passwordHash = await hashPassword(vendor.password);
     const user = await prisma.user.upsert({
       where: { email: vendor.email },
       create: {

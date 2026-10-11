@@ -5,6 +5,7 @@ import {
   CeilingAreaSchema,
   CeilingFrameSchema,
   RaisedAreaSchema,
+  RoomStructureSchema,
   SCHEMA_VERSION,
   rectangularRoomPolygon,
   type Vec2,
@@ -12,9 +13,11 @@ import {
 import {
   ensureCounterClockwise,
   openingsOverlap,
+  reanchorStructures,
   validateCeilingAreas,
   validatePolygon,
   validateRaisedAreas,
+  validateStructures,
   wallsOf,
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
@@ -94,6 +97,7 @@ export class RoomsService {
       dto.raisedAreas === undefined ? [] : dto.raisedAreas,
       dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
       dto.ceilingFrame,
+      dto.structures === undefined ? [] : dto.structures,
     );
   }
 
@@ -109,6 +113,7 @@ export class RoomsService {
       dto.raisedAreas === undefined ? [] : dto.raisedAreas,
       dto.ceilingAreas === undefined ? [] : dto.ceilingAreas,
       dto.ceilingFrame,
+      dto.structures === undefined ? [] : dto.structures,
     );
   }
 
@@ -130,6 +135,7 @@ export class RoomsService {
       doc.raisedAreas,
       doc.ceilingAreas,
       doc.ceilingFrame,
+      doc.structures ?? [],
     );
   }
 
@@ -165,6 +171,14 @@ export class RoomsService {
     // No x/z of its own (it spans the whole room), so unlike raisedAreas/ceilingAreas it needs no
     // shift into a new polygon's frame when only the floor polygon changes.
     const ceilingFrameInput = dto.ceilingFrame !== undefined ? dto.ceilingFrame : current.ceilingFrame;
+    // When only the polygon is re-sent, columns keep their place like the areas, and an interior
+    // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
+    const structuresInput =
+      dto.structures !== undefined
+        ? dto.structures
+        : dto.floorPolygon
+          ? reanchorStructures(current.structures ?? [], current.floorPolygon, dto.floorPolygon)
+          : (current.structures ?? []);
     const document = this.buildDocument(
       existing.source,
       existing.originClass,
@@ -175,6 +189,7 @@ export class RoomsService {
       raisedAreasInput,
       ceilingAreasInput,
       ceilingFrameInput,
+      structuresInput,
     );
     const room = await this.prisma.$transaction(async (tx) => {
       if (dto.openings) {
@@ -223,6 +238,7 @@ export class RoomsService {
     raisedAreasInput: unknown,
     ceilingAreasInput: unknown,
     ceilingFrameInput: unknown,
+    structuresInput: unknown,
   ): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
     const openings = this.buildOpenings(polygon, openingsInput);
@@ -236,6 +252,7 @@ export class RoomsService {
       raisedAreasInput,
       ceilingAreasInput,
       ceilingFrameInput,
+      structuresInput,
     );
     const room = await this.prisma.room.create({
       data: {
@@ -264,6 +281,7 @@ export class RoomsService {
     raisedAreasInput: unknown,
     ceilingAreasInput: unknown,
     ceilingFrameInput: unknown,
+    structuresInput: unknown,
   ): RoomDocument {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
@@ -364,6 +382,21 @@ export class RoomsService {
         details,
       });
     }
+    const parsedStructures = RoomStructureSchema.array().safeParse(structuresInput);
+    if (!parsedStructures.success) {
+      const details = parsedStructures.error.issues.map((issue) => ({
+        code: 'STRUCTURE_SCHEMA',
+        path: issue.path.join('.'),
+        message: issue.message,
+      }));
+      throw new BadRequestException({
+        code: 'STRUCTURE_INVALID',
+        message: details[0]!.message,
+        details,
+      });
+    }
+    // Not rounded like the areas: a wall attached at an angle must stay exactly on its room wall.
+    const structures = parsedStructures.data.map((s) => ({ ...s, x: s.x - minX, z: s.z - minZ }));
     const document = RoomDocumentSchema.parse({
       schemaVersion: SCHEMA_VERSION,
       source,
@@ -375,6 +408,8 @@ export class RoomsService {
       raisedAreas,
       ceilingAreas,
       ceilingFrame: parsedCeilingFrame.data,
+      // Omitted when empty, so a room without any stays byte-for-byte what it was before task 40.
+      ...(structures.length > 0 ? { structures } : {}),
     });
     const raisedIssues = validateRaisedAreas(document);
     if (raisedIssues.length > 0) {
@@ -390,6 +425,14 @@ export class RoomsService {
         code: 'CEILING_AREA_INVALID',
         message: ceilingIssues[0]!.message,
         details: ceilingIssues,
+      });
+    }
+    const structureIssues = validateStructures(document);
+    if (structureIssues.length > 0) {
+      throw new BadRequestException({
+        code: 'STRUCTURE_INVALID',
+        message: structureIssues[0]!.message,
+        details: structureIssues,
       });
     }
     return document;

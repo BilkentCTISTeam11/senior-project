@@ -3,6 +3,7 @@ export * from './offset';
 export * from './geometry';
 export * from './raisedAreas';
 export * from './ceilingAreas';
+export * from './structures';
 export * from './extrude';
 export * from './validation';
 export * from './walkway';

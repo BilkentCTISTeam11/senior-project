@@ -9,6 +9,7 @@ import {
   wallsOf,
   type CeilingAreaIssue,
   type RaisedAreaIssue,
+  type StructureIssue,
 } from '@keyif/scene-engine';
 import { type CeilingFrame, type RaisedArea, type Vec2 } from '@keyif/scene-schema';
 import { isApiError } from '../../api/client';
@@ -255,6 +256,22 @@ export function DimensionsTab() {
         const details = error.details as CeilingAreaIssue[];
         setServerCeilingAreaIssues(details.filter((d) => !d.code.startsWith('CEILING_FRAME')));
         setServerFrameIssues(details.filter((d) => d.code.startsWith('CEILING_FRAME')));
+      } else if (
+        isApiError(error) &&
+        error.code === 'STRUCTURE_INVALID' &&
+        Array.isArray(error.details) &&
+        error.details.length > 0
+      ) {
+        // The new size leaves a column / interior wall outside the room or over a door (task 40).
+        const issue = error.details[0] as StructureIssue;
+        const kind = room.structures?.find((s) => s.id === issue.structureId)?.kind ?? 'COLUMN';
+        const reason = t(
+          issue.code === 'STRUCTURE_SIZE_RANGE'
+            ? `editor.structures.errors.STRUCTURE_SIZE_RANGE_${kind}`
+            : `editor.structures.errors.${issue.code}`,
+          { defaultValue: error.message },
+        );
+        setFieldError(t('editor.structures.blocksResize', { reason }));
       } else {
         setFieldError(isApiError(error) ? error.message : t('common.error'));
       }

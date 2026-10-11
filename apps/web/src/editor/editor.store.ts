@@ -7,6 +7,7 @@ import {
   type PlacedItem,
   type RoomDocument,
   type RoomOpening,
+  type RoomStructure,
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
@@ -21,6 +22,7 @@ import {
   placedItemRotationY,
   resolveExterior,
   snapFootprintToWalls,
+  structureFaces,
   wallsOf,
   type ProductDims,
   type ValidationResult,
@@ -50,6 +52,7 @@ export type Sheet =
   | 'wall'
   | 'ceiling'
   | 'openings'
+  | 'structures'
   | 'lighting'
   | 'variant'
   | 'cost';
@@ -91,6 +94,14 @@ interface EditorState {
   /** A newly added, not-yet-saved opening: present in `room.openings` (so it renders and is
    * draggable), but only PATCHed to the room once the user confirms its position. */
   draftOpeningId: string | null;
+  /**
+   * Task 40: the columns / interior walls as currently typed in the structures panel, drawn live in
+   * place of `room.structures` until saved (null = draw the saved ones). Rendering only — validation
+   * and collision keep using the saved room.
+   */
+  structureDrafts: RoomStructure[] | null;
+  /** The structure whose card is being edited (highlighted in 3D); a click on one in 3D picks it. */
+  activeStructureId: string | null;
   /** Center of the selection toolbar in viewport pixels; null uses the bottom-center default. */
   toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
@@ -221,6 +232,8 @@ interface EditorState {
   confirmOpeningDraft: (room: RoomDocument) => void;
   /** Drops the draft flag without changing the room (used by older local flows). */
   clearDraftOpening: () => void;
+  setStructureDrafts: (structures: RoomStructure[] | null) => void;
+  setActiveStructure: (id: string | null) => void;
 }
 
 /** Move (or discard) a draft finish in both the current scene and its undo history. */
@@ -314,6 +327,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   planZoom: 1,
   measurements: readMeasurementsPref(),
   draftOpeningId: null,
+  structureDrafts: null,
+  activeStructureId: null,
 
   load: ({ designId, roomId, name, version, room, scene, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
@@ -332,6 +347,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       hoveredItemId: null,
       hoveredHandle: null,
       orbiting: false,
+      structureDrafts: null,
+      activeStructureId: null,
       elevationWall: 0,
       dragging: false,
       dragStartScene: null,
@@ -633,6 +650,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
             room.floorPolygon,
             undefined,
             { openings: room.openings, y: position.y, height: size.height, heightMap: product.asset?.heightMap },
+            // Columns and interior walls attract furniture like the room's own walls (task 40).
+            structureFaces(room.structures ?? []),
           );
           position = { ...position, x: snapped.cx, z: snapped.cz };
         }
@@ -1117,6 +1136,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     });
   },
   clearDraftOpening: () => set({ draftOpeningId: null }),
+  setStructureDrafts: (structureDrafts) => set({ structureDrafts }),
+  setActiveStructure: (activeStructureId) => set({ activeStructureId }),
 }));
 
 function normalizeAngle(a: number): number {

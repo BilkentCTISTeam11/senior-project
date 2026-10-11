@@ -267,6 +267,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     () => geometry.ceilingFrameRisers.map(toGeometry),
     [geometry],
   );
+  // Task 40: columns and interior walls, floor to ceiling.
+  const structureGeos = useMemo(
+    () =>
+      geometry.structures.map((s) => ({
+        id: s.id,
+        sides: toGeometry(s.sides),
+        top: toGeometry(s.top),
+      })),
+    [geometry],
+  );
   // Stable per room: a fresh array on every render would rebuild (and leak) an arc geometry per door.
   const doorArcs = useMemo(
     () =>
@@ -344,6 +354,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       droppedCeilingRiserGeos.forEach((geo) => geo.dispose());
       ceilingFrameTopGeos.forEach((geo) => geo.dispose());
       ceilingFrameRiserGeos.forEach((geo) => geo.dispose());
+      structureGeos.forEach(({ sides, top }) => {
+        sides.dispose();
+        top.dispose();
+      });
       wallGeos.forEach(({ inner, outer, cap, startCap, endCap, reveals }) => {
         inner.dispose();
         outer.dispose();
@@ -371,6 +385,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       droppedCeilingRiserGeos,
       ceilingFrameTopGeos,
       ceilingFrameRiserGeos,
+      structureGeos,
       wallGeos,
       cornerGeos,
       baseboardGeos,
@@ -401,6 +416,17 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
   }, []);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
+  const activeStructureId = useEditorStore((s) => s.activeStructureId);
+  const setActiveStructure = useEditorStore((s) => s.setActiveStructure);
+  // A column / interior wall is solid: a click on it never reaches what stands behind it. With the
+  // structures panel open it picks that structure's card; otherwise it clears the selection like
+  // a click on the floor.
+  const clickStructure = (id: string) => (e: ThreeEvent<MouseEvent>) => {
+    if (e.intersections[0]?.eventObject !== e.eventObject) return;
+    e.stopPropagation();
+    if (sheet === 'structures') setActiveStructure(id);
+    else if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
+  };
   const { camera, gl } = useThree();
   const clickGesture = useRef<{ x: number; y: number; time: number } | null>(null);
   useEffect(() => {
@@ -892,6 +918,25 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           </group>
         );
       })}
+      {/*
+        Task 40: columns and interior walls, painted like the room's default wall. Unlike the room's
+        own walls they never fade — they stand inside the room, so there is no "outside" to look in
+        from. The top face sits at ceiling height and only shows once the ceiling is hidden.
+      */}
+      {structureGeos.map(({ id, sides, top }) => (
+        <group key={`structure-${id}`}>
+          <mesh geometry={sides} receiveShadow onClick={clickStructure(id)}>
+            <SurfaceMaterial
+              materialKey={scene.defaultWall.key}
+              highlighted={sheet === 'structures' && activeStructureId === id}
+            />
+          </mesh>
+          <SurfaceTransitionOverlay geometry={sides} materialKey={scene.defaultWall.key} />
+          <mesh geometry={top} receiveShadow raycast={() => null}>
+            <meshStandardMaterial color={materialByKey(scene.defaultWall.key).color} roughness={0.9} />
+          </mesh>
+        </group>
+      ))}
       {/* Task 17: shadow-only occluders for the exterior sun — see `ShadowCaster` above. Deliberately
           siblings of the fading groups above, not children of them, so a faded wall or hidden
           ceiling still blocks the sun; the visible surfaces above stay non-casting. */}
@@ -921,6 +966,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         ))}
         {ceilingFrameRiserGeos.map((geo, i) => (
           <ShadowCaster key={`shadow-frame-riser-${i}`} geometry={geo} />
+        ))}
+        {structureGeos.map(({ id, sides }) => (
+          <ShadowCaster key={`shadow-structure-${id}`} geometry={sides} />
         ))}
         {scene.baseboard &&
           baseboardGeos.strips.map((b, i) => (

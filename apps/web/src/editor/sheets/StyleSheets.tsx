@@ -42,10 +42,12 @@ import {
 import { availableVariants } from '../variants';
 import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
 import { DimensionsTab } from './DimensionsTab';
+import { StructuresTab } from './StructuresTab';
 import { Sheet } from './Sheet';
 import { cachedSurfacePreview, surfacePreviewUrl } from '../three/surfaceTextures';
 
-export type RoomTab = 'room' | 'floor' | 'wall' | 'ceiling' | 'openings' | 'lighting';
+export type RoomTab =
+  'room' | 'floor' | 'wall' | 'ceiling' | 'openings' | 'structures' | 'lighting';
 /** Panel title per tool: the rail already names the tool, so the panel repeats just that name. */
 const ROOM_TAB_LABEL: Record<RoomTab, string> = {
   room: 'editor.dimensions',
@@ -53,6 +55,7 @@ const ROOM_TAB_LABEL: Record<RoomTab, string> = {
   wall: 'editor.wall',
   ceiling: 'editor.ceiling',
   openings: 'editor.openings',
+  structures: 'editor.structures.title',
   lighting: 'editor.lighting',
 };
 
@@ -427,7 +430,13 @@ function OpeningsTab() {
       else setRoom(result.document);
       return true;
     } catch (e) {
-      onError(isApiError(e) ? e.message : t('common.error'));
+      onError(
+        !isApiError(e)
+          ? t('common.error')
+          : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
+            ? t('editor.structures.blocksOpening')
+            : e.message,
+      );
       return false;
     }
   };
@@ -1174,6 +1183,7 @@ export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void 
         {tab === 'wall' && <WallTab />}
         {tab === 'ceiling' && <CeilingTab />}
         {tab === 'openings' && <OpeningsTab />}
+        {tab === 'structures' && <StructuresTab />}
         {tab === 'lighting' && <LightingTab />}
       </div>
     </Sheet>

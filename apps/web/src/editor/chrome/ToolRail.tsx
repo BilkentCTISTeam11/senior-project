@@ -1,5 +1,6 @@
 import {
   BrickWall,
+  Columns3,
   DoorOpen,
   Flower2,
   LayoutGrid,
@@ -26,6 +27,7 @@ const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'wall', Icon: BrickWall, labelKey: 'editor.wall' },
   { key: 'ceiling', Icon: PanelTop, labelKey: 'editor.ceiling' },
   { key: 'openings', Icon: DoorOpen, labelKey: 'editor.openings' },
+  { key: 'structures', Icon: Columns3, labelKey: 'editor.structures.title' },
   { key: 'lighting', Icon: Lightbulb, labelKey: 'editor.lighting' },
   { key: 'decor', Icon: Flower2, labelKey: 'editor.decor' },
 ];
