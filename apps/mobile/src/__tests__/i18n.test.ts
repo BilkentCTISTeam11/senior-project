@@ -22,6 +22,18 @@ it('keeps Turkish and English keys in parity', () => {
   expect(keys(tr)).toEqual(keys(en));
 });
 
+it.each([
+  ['en', en, 'Opening', 'Unknown'],
+  ['tr', tr, 'Açıklık', 'Bilinmiyor'],
+] as const)('defines capture opening labels in the top-level configurator for %s', (language, locale, opening, unknown) => {
+  expect(locale.configurator.OPENING).toBe(opening);
+  expect(locale.configurator.swings.NONE).toBe(unknown);
+  expect(i18n.exists('configurator.OPENING', { lng: language })).toBe(true);
+  expect(i18n.exists('configurator.swings.NONE', { lng: language })).toBe(true);
+  expect(locale.rooms.openings).not.toHaveProperty('OPENING');
+  expect(locale.rooms.openings.swings).not.toHaveProperty('NONE');
+});
+
 it.each(['en', 'tr'])('parses raw %s translations without duplicate keys at any object level', (language) => {
   const raw = readFileSync(resolve(__dirname, `../i18n/locales/${language}.json`), 'utf8');
   expect(parseWithoutDuplicateKeys(raw)).toEqual(JSON.parse(raw));

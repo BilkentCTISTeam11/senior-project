@@ -286,7 +286,7 @@ export function normalizeCapture(raw: CaptureResult): {
       params: { min: ROOM_CEILING_MIN, max: ROOM_CEILING_MAX },
     });
   const walls = wallsOf(floorPolygon);
-  const openings: CaptureRoomInput['openings'] = [];
+  const openingPairs: { opening: CaptureRoomInput['openings'][number]; meta: CaptureMeta['openings'][number] }[] = [];
   for (const [type, entries] of [
     ['DOOR', raw.doors],
     ['WINDOW', raw.windows],
@@ -343,9 +343,9 @@ export function normalizeCapture(raw: CaptureResult): {
         openingsDropped++;
         continue;
       }
-      const sillHeight = type === 'DOOR' ? 0 : clamp(point.y - height / 2 - floorY, 0, 3);
-      if (type !== 'DOOR' && sillHeight !== point.y - height / 2 - floorY) sillsClamped++;
-      openings.push({
+      const sillHeight = type === 'WINDOW' ? clamp(point.y - height / 2 - floorY, 0, 3) : 0;
+      if (type === 'WINDOW' && sillHeight !== point.y - height / 2 - floorY) sillsClamped++;
+      openingPairs.push({ opening: {
         type,
         width,
         height,
@@ -353,12 +353,14 @@ export function normalizeCapture(raw: CaptureResult): {
         offset: clamp(match.along - width / 2, 0, match.wall.length - width),
         wallIndex: match.wall.index,
         swing: 'NONE',
-      });
+      }, meta: raw.version === 2 && 'confidence' in entry
+        ? { confidence: entry.confidence as CaptureMeta['openings'][number]['confidence'] } : {} });
     }
   }
-  openingsDropped += Math.max(0, openings.length - 20);
+  openingsDropped += Math.max(0, openingPairs.length - 20);
+  const keptOpenings = openingPairs.sort((a, b) => b.opening.width * b.opening.height - a.opening.width * a.opening.height).slice(0, 20);
   const capturedObjects: CaptureRoomInput['capturedObjects'] = [];
-  const meta: CaptureMeta = { objects: [] };
+  const meta: CaptureMeta = { objects: [], openings: keptOpenings.map((pair) => pair.meta) };
   for (const [index, object] of raw.objects.entries()) {
     const { x: width, y: height, z: depth } = object.dimensions;
     if (
@@ -409,7 +411,7 @@ export function normalizeCapture(raw: CaptureResult): {
   const input = {
     ceilingHeight,
     floorPolygon,
-    openings: openings.sort((a, b) => b.width * b.height - a.width * a.height).slice(0, 20),
+    openings: keptOpenings.map((pair) => pair.opening),
     capturedObjects: capturedObjects.slice(0, 150),
   };
   // Check the contract with temporary local ids, which are never sent to the server.
@@ -422,5 +424,5 @@ export function normalizeCapture(raw: CaptureResult): {
     capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, id: String(i) })),
   });
   if (!validated.success) throw new CaptureNormalizationError('INVALID_SCAN');
-  return { input, warnings, meta: { objects: meta.objects.slice(0, 150) } };
+  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings } };
 }

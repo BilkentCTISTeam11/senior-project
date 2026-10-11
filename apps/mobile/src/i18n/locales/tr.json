@@ -682,6 +682,7 @@
     "select": "Duvar seç",
     "DOOR": "Kapı",
     "WINDOW": "Pencere",
+    "OPENING": "Açıklık",
     "selectedWall": "Seçili duvar {{value}} m",
     "wallLength": "Duvar uzunluğu (m)",
     "apply": "Uygula",
@@ -711,6 +712,7 @@
     "designRetry": "Odan kaydedildi. Tasarımını açmak için tekrar dene.",
     "retryDesign": "Tasarımı tekrar dene",
     "swings": {
+      "NONE": "Bilinmiyor",
       "INWARD_LEFT": "İçe, sol menteşe",
       "INWARD_RIGHT": "İçe, sağ menteşe",
       "OUTWARD_LEFT": "Dışa, sol menteşe",
@@ -873,6 +875,36 @@
     }
   },
   "capture": {
+    "openings": {
+      "title": "Kapılar ve pencereler",
+      "empty": "Düzeltecek açıklık yok.",
+      "row": "{{type}} · Duvar {{wall}} · {{width}} m",
+      "edited": "Düzenlendi",
+      "lowConfidence": "Düşük güven — bu açıklığı kontrol et",
+      "editTitle": "Açıklığı düzenle",
+      "type": "Tür",
+      "frameHelp": "RoomPlan kapıyı kasanın içinden ölçer. Kasayla ölçtüysen kasa payını çıkar.",
+      "split": "Kapı + kalan bölüm olarak böl",
+      "splitHint": "Böl",
+      "doorWidth": "Kapı genişliği (m)",
+      "doorSide": "İçeriden bakınca kapının tarafı",
+      "start": "Sol (duvarın başı)",
+      "end": "Sağ (duvarın sonu)",
+      "splitInvalid": "İki parça da en az 0,3 m genişliğinde olmalı ve duvara sığmalı.",
+      "entranceChanges": "Bu işlem giriş kapısını değiştirir.",
+      "hideEntranceChanges": "Gizlersen giriş kapısı değişir",
+      "hide": "Bu açıklığı gizle",
+      "invalidSummary": "Kaydetmeden önce açıklıkları kontrol et. {{reasons}}",
+      "reasons": {
+        "WALL": "Var olan bir duvar seç.",
+        "RANGE": "Genişlik ve yükseklik 0,3–6 m, pencere eşiği 0–3 m, başlangıç uzaklığı en az 0 olmalı. Açıklıkta eşik olmaz.",
+        "FIT": "Bu açıklık duvara sığmıyor.",
+        "SWING": "Kapının açılma yönünü seç veya Bilinmiyor de. Pencere ve açıklıkta açılma yönü olmaz.",
+        "COUNT": "Bir odada en fazla 20 açıklık olabilir.",
+        "OVERLAP": "Bu açıklıklar üst üste geliyor. Genişliklerini ve yerlerini kontrol et.",
+        "HEIGHT": "Bu açıklık tavanı aşıyor. Yüksekliğini ve eşiğini kontrol et."
+      }
+    },
     "probe": {
       "title": "Ölçüm deneyi",
       "off": "Kapalı",

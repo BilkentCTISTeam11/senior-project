@@ -16,12 +16,12 @@ import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
 import { captureEntry, hasCaptureConsent, saveCapture } from '../capture/flow';
-import { discardCapture, reviewCapture, setObjectVisible, useCaptureStore } from '../capture/store';
+import { discardCapture, reviewCapture, setObjectVisible, updateOpening, useCaptureStore } from '../capture/store';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
 import { createDesign } from '../rooms/rooms.api';
 import { queryClient } from '../api/queryClient';
-import { AccessibilityInfo, AppState, Share, type AppStateStatus } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as summaryStorage from '../capture/summaryStorage';
 import { captureSummaryKey, readCaptureSummaries } from '../capture/summaryStorage';
@@ -451,6 +451,8 @@ it.each([1, 2])(
       'mesh',
       'usdz',
       'meta',
+      'openingEdited',
+      'meta.openings',
       'hints',
       'sourceId',
       'sections',
@@ -474,6 +476,8 @@ it.each([1, 2])(
         'rawScanId',
         'sourceId',
         'confidence',
+        'openingEdited',
+        'meta',
         'attributes',
         'hints',
       ])
@@ -881,4 +885,260 @@ it('hides the probe selector in production', async () => {
   } finally {
     Object.defineProperty(globalThis, '__DEV__', { value: original, configurable: true, writable: true });
   }
+});
+
+it('edits a draft only on Done, preserves Cancel, exposes modal/header/labels and highlights selection', async () => {
+  reviewCapture(sampleScanV2(), true, 'Corrections');
+  const screen = await renderScreen(CaptureReview);
+  const original = useCaptureStore.getState().input!.openings[0]!;
+  const row = screen.getByTestId('capture-opening-0');
+  expect(row.props.accessibilityRole).toBe('button');
+  const visible = i18n.t('capture.openings.row', { type: i18n.t(`configurator.${original.type}`), wall: original.wallIndex + 1,
+    width: original.width.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) });
+  expect(row.props.accessibilityLabel.startsWith(visible)).toBe(true);
+  expect(screen.getByText(visible)).toBeTruthy();
+  await fireEvent.press(row);
+  expect(screen.getByTestId('capture-opening-modal').props.accessibilityViewIsModal).toBe(true);
+  expect(screen.getByRole('header', { name: i18n.t('capture.openings.editTitle') })).toBeTruthy();
+  const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe('opening-0');
+  await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1,1');
+  expect(useCaptureStore.getState().input!.openings[0]).toEqual(original);
+  await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
+  expect(useCaptureStore.getState().input!.openings[0]).toEqual(original);
+  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBeUndefined();
+  await fireEvent.press(screen.getByTestId('capture-opening-0'));
+  await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1.1');
+  await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  expect(useCaptureStore.getState().openingEdited[0]).toBe(true);
+  expect(screen.getByText(i18n.t('capture.openings.edited'))).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('capture-save'));
+  await waitFor(() => expect(client.POST).toHaveBeenCalled());
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(body.openings[0].width).toBe(1.1);
+  expect(body).not.toHaveProperty('openingEdited');
+  expect(body).not.toHaveProperty('meta');
+  body.openings.forEach((opening: object) => expect(opening).not.toHaveProperty('confidence'));
+});
+it('Hide closes the sheet, clears the highlight and removes the opening from the POST', async () => {
+  reviewCapture(sampleScanV2(), true, 'Hide');
+  const original = useCaptureStore.getState().input!.openings;
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId('capture-opening-0'));
+  await fireEvent.press(screen.getByTestId('capture-opening-hide'));
+  expect(screen.queryByTestId('capture-opening-modal')).toBeNull();
+  expect(useCaptureStore.getState().input!.openings).toEqual(original.slice(1));
+  const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBeUndefined();
+  await fireEvent.press(screen.getByTestId('capture-save'));
+  await waitFor(() => expect(client.POST).toHaveBeenCalled());
+  expect((client.POST as jest.Mock).mock.calls[0]![1].body.openings).toEqual(original.slice(1));
+});
+it('targets the current widest window from the hint and removes the action after correction', async () => {
+  const raw = guidanceScan();
+  reviewCapture(raw, true, 'Split');
+  const screen = await renderScreen(CaptureReview);
+  const index = useCaptureStore.getState().input!.openings.findIndex((opening) => opening.type === 'WINDOW');
+  await fireEvent.press(screen.getByTestId('capture-opening-split-hint'));
+  const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe(`opening-${index}`);
+  await fireEvent.press(screen.getByTestId('capture-opening-split'));
+  await fireEvent.changeText(screen.getByTestId('capture-split-width'), '1.5');
+  await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  const openings = useCaptureStore.getState().input!.openings;
+  expect(openings[index]!.type).toBe('WINDOW');
+  expect(openings[index + 1]!.type).toBe('DOOR');
+  expect(screen.queryByTestId('capture-opening-split-hint')).toBeNull();
+  expect(useCaptureStore.getState().meta!.openings).toHaveLength(openings.length);
+  await fireEvent.press(screen.getByTestId('capture-save'));
+  await waitFor(() => expect(client.POST).toHaveBeenCalled());
+  expect((client.POST as jest.Mock).mock.calls[0]![1].body.openings).toEqual(openings);
+});
+it('blocks invalid drafts with a specific announced error and blocks invalid stored geometry/name', async () => {
+  reviewCapture(sampleScanV2(), true, 'Invalid');
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId('capture-opening-0'));
+  await fireEvent.changeText(screen.getByTestId('capture-opening-width'), 'bad');
+  expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(true);
+  expect(screen.getByTestId('capture-opening-error').props.children).toContain(i18n.t('capture.openings.reasons.RANGE'));
+  expect(announce).toHaveBeenCalledWith(expect.stringContaining(i18n.t('capture.openings.reasons.RANGE')));
+  await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1.2');
+  expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(false);
+  await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
+  await act(() => updateOpening(0, { width: 10 }));
+  expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
+  expect(screen.getByTestId('capture-openings-summary')).toBeTruthy();
+  expect(await saveCapture()).toBeNull();
+  expect(client.POST).not.toHaveBeenCalled();
+  await act(() => updateOpening(0, { width: 1 }));
+  await fireEvent.changeText(screen.getByTestId('capture-name'), ' ');
+  expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
+  announce.mockRestore();
+});
+it('height and overlap warnings never block saving; ceiling changes refresh height warnings', async () => {
+  reviewCapture(sampleScanV2(), true, 'Warnings');
+  const state = useCaptureStore.getState();
+  useCaptureStore.setState({ input: { ...state.input!, openings: [{ ...state.input!.openings[0]!, type: 'WINDOW', height: 2.7, sillHeight: 0 }] },
+    meta: { ...state.meta!, openings: [{}] }, openingEdited: [false] });
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.queryByText(i18n.t('capture.openings.reasons.HEIGHT'))).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: i18n.t('capture.lowerCeiling') }));
+  expect(screen.getByText(i18n.t('capture.openings.reasons.HEIGHT'))).toBeTruthy();
+  expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+  await act(() => {
+    const current = useCaptureStore.getState();
+    useCaptureStore.setState({ input: { ...current.input!, openings: [...current.input!.openings, { ...current.input!.openings[0]! }] } });
+  });
+  expect(screen.getAllByText(i18n.t('capture.openings.reasons.OVERLAP'))).toHaveLength(2);
+  expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+});
+it('marks retained low confidence and notes an entrance change without blocking', async () => {
+  const raw = sampleScanV2();
+  raw.doors[0]!.confidence = 'low';
+  reviewCapture(raw, true, 'Entrance');
+  const index = useCaptureStore.getState().input!.openings.findIndex((opening) => opening.type === 'DOOR');
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.getByTestId(`capture-opening-${index}`).props.accessibilityLabel).toContain(i18n.t('capture.openings.lowConfidence'));
+  await fireEvent.press(screen.getByTestId(`capture-opening-${index}`));
+  expect(screen.getByText(i18n.t('capture.openings.frameHelp'))).toBeTruthy();
+  expect(screen.queryByTestId('capture-opening-entrance-note')).toBeNull();
+  expect(screen.getByText('Hiding this changes the entrance')).toBeTruthy();
+  await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1.1');
+  expect(screen.queryByTestId('capture-opening-entrance-note')).toBeNull();
+  await fireEvent.press(screen.getByTestId('capture-opening-type'));
+  await fireEvent.press(screen.getByRole('button', { name: i18n.t('configurator.OPENING') }));
+  expect(screen.getByTestId('capture-opening-entrance-note')).toBeTruthy();
+  expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(false);
+  await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  expect(useCaptureStore.getState().input!.openings[index]).toMatchObject({ type: 'OPENING', sillHeight: 0, swing: 'NONE' });
+});
+
+it.each([
+  ['en', /^Opening · Wall/, 'Opening, Type', 'Unknown, Door swing'],
+  ['tr', /^Açıklık · Duvar/, 'Açıklık, Tür', 'Bilinmiyor, Kapı açılış yönü'],
+] as const)('renders literal opening and unknown swing labels in %s', async (language, rowName, typeLabel, swingLabel) => {
+  await act(() => i18n.changeLanguage(language));
+  try {
+    reviewCapture(sampleScanV2(), true, 'Labels');
+    const state = useCaptureStore.getState();
+    const source = state.input!.openings[0]!;
+    useCaptureStore.setState({ input: { ...state.input!, openings: [
+      { ...source, type: 'OPENING', sillHeight: 0, swing: 'NONE' },
+      { ...source, type: 'DOOR', sillHeight: 0, swing: 'NONE' },
+    ] }, meta: { ...state.meta!, openings: [{}, {}] }, openingEdited: [false, false] });
+    const screen = await renderScreen(CaptureReview);
+    await fireEvent.press(screen.getByRole('button', { name: rowName }));
+    expect(screen.getByRole('button', { name: typeLabel })).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
+    await fireEvent.press(screen.getByTestId('capture-opening-1'));
+    expect(screen.getByRole('button', { name: swingLabel })).toBeTruthy();
+    expect(screen.queryByTestId('capture-opening-entrance-note')).toBeNull();
+    expect(screen.getByText(language === 'en' ? 'Hiding this changes the entrance' : 'Gizlersen giriş kapısı değişir')).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('en'));
+  }
+});
+
+it.each(['0.5', 'bad'])('allows leaving split mode after source width becomes %s', async (width) => {
+  reviewCapture(sampleScanV2(), true, 'Split recovery');
+  const index = useCaptureStore.getState().input!.openings.findIndex((opening) => opening.type === 'WINDOW');
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId(`capture-opening-${index}`));
+  await fireEvent.press(screen.getByTestId('capture-opening-split'));
+  await fireEvent.changeText(screen.getByTestId('capture-opening-width'), width);
+  expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(true);
+  expect(screen.getByTestId('capture-opening-split').props.accessibilityState.disabled).toBe(false);
+  await fireEvent.press(screen.getByTestId('capture-opening-split'));
+  expect(screen.queryByTestId('capture-split-width')).toBeNull();
+  expect(screen.getByTestId('capture-opening-split').props.accessibilityState.disabled).toBe(true);
+  await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '1.2');
+  expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(false);
+});
+
+it('splits a passage into a passage and door and warns when the door becomes the entrance', async () => {
+  reviewCapture(sampleScanV2(), true, 'Passage');
+  const state = useCaptureStore.getState();
+  const source = state.input!.openings[0]!;
+  useCaptureStore.setState({ input: { ...state.input!, openings: [
+    { ...source, type: 'OPENING', width: 2, sillHeight: 0, swing: 'NONE', offset: 0 },
+    { ...source, type: 'DOOR', width: 0.9, sillHeight: 0, swing: 'NONE', offset: 2 },
+  ] }, meta: { ...state.meta!, openings: [{}, {}] }, openingEdited: [false, false] });
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId('capture-opening-0'));
+  expect(screen.queryByTestId('capture-opening-entrance-note')).toBeNull();
+  expect(screen.queryByTestId('capture-opening-hide-entrance-note')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Split into door + rest' }));
+  expect(screen.getByText('This changes which door is the entrance.')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  expect(useCaptureStore.getState().input!.openings.map((opening) => opening.type)).toEqual(['OPENING', 'DOOR', 'DOOR']);
+  expect(useCaptureStore.getState().input!.openings[0]).toMatchObject({ sillHeight: 0, swing: 'NONE' });
+});
+
+it('announces the save summary once per changed blocking reasons, without repeating on other edits', async () => {
+  expect(Platform.OS).toBe('ios');
+  reviewCapture(sampleScanV2(), true, 'Summary');
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  try {
+    const screen = await renderScreen(CaptureReview);
+    expect(announce).not.toHaveBeenCalled();
+    await act(() => updateOpening(0, { width: 10 }));
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenLastCalledWith(screen.getByTestId('capture-openings-summary').props.children);
+    await fireEvent.changeText(screen.getByTestId('capture-name'), 'Other name');
+    await fireEvent.press(screen.getByRole('button', { name: 'Lower ceiling' }));
+    expect(announce).toHaveBeenCalledTimes(1);
+    await act(() => updateOpening(0, { width: 1 }));
+    await act(() => updateOpening(0, { offset: 20 }));
+    expect(announce).toHaveBeenCalledTimes(2);
+    await act(() => updateOpening(0, { offset: 0 }));
+    expect(screen.queryByTestId('capture-openings-summary')).toBeNull();
+    expect(announce).toHaveBeenCalledTimes(2);
+  } finally {
+    announce.mockRestore();
+  }
+});
+
+it('uses the current widest retained window for the hint even when another window is first', async () => {
+  reviewCapture(guidanceScan(), true, 'Widest');
+  const state = useCaptureStore.getState();
+  const window = state.input!.openings.find((opening) => opening.type === 'WINDOW')!;
+  useCaptureStore.setState({ input: { ...state.input!, openings: [{ ...window, width: 2.5 }, { ...window, width: 3.2 }] },
+    meta: { ...state.meta!, openings: [{ confidence: 'high' }, { confidence: 'low' }] }, openingEdited: [false, false] });
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId('capture-opening-split-hint'));
+  const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe('opening-1');
+  await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
+  await act(() => updateOpening(1, { width: 1 }));
+  await fireEvent.press(screen.getByTestId('capture-opening-split-hint'));
+  expect(canvas.mock.calls.at(-1)![0].highlightOpeningId).toBe('opening-0');
+});
+it('disables splitting under 0.6 m and uses the smaller default near the minimum', async () => {
+  reviewCapture(sampleScanV2(), true, 'Small');
+  const index = useCaptureStore.getState().input!.openings.findIndex((opening) => opening.type === 'WINDOW');
+  updateOpening(index, { width: 0.5 });
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId(`capture-opening-${index}`));
+  expect(screen.getByTestId('capture-opening-split').props.accessibilityState.disabled).toBe(true);
+  await fireEvent.changeText(screen.getByTestId('capture-opening-width'), '0.7');
+  await fireEvent.press(screen.getByTestId('capture-opening-split'));
+  expect(Number(screen.getByTestId('capture-split-width').props.value.replace(',', '.'))).toBe(0.4);
+  await fireEvent.changeText(screen.getByTestId('capture-split-width'), '0.5');
+  expect(screen.getByTestId('capture-opening-done').props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-opening-cancel'));
+  expect(useCaptureStore.getState().input!.openings[index]!.width).toBe(0.5);
+});
+it('wall and swing choices commit a centered opening with an explicit offset', async () => {
+  reviewCapture(sampleScanV2(), true, 'Measures');
+  const index = useCaptureStore.getState().input!.openings.findIndex((opening) => opening.type === 'DOOR');
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId(`capture-opening-${index}`));
+  await fireEvent.press(screen.getByTestId('capture-opening-wall'));
+  await fireEvent.press(screen.getByRole('button', { name: i18n.t('configurator.wallNumber', { number: 2 }) }));
+  await fireEvent.changeText(screen.getByTestId('capture-opening-offset'), '0.2');
+  await fireEvent.press(screen.getByTestId('capture-opening-swing'));
+  await fireEvent.press(screen.getByRole('button', { name: i18n.t('configurator.swings.INWARD_LEFT') }));
+  await fireEvent.press(screen.getByTestId('capture-opening-done'));
+  expect(useCaptureStore.getState().input!.openings[index]).toMatchObject({ wallIndex: 1, offset: 0.2, swing: 'INWARD_LEFT' });
 });

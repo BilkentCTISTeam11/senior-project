@@ -1,6 +1,7 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument } from '@keyif/scene-schema';
 import { Share, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye } from 'lucide-react-native';
 import { queryClient } from '../../api/queryClient';
@@ -9,18 +10,31 @@ import { roomScanFileURL } from '../../capture/rawScans';
 import { categoryLabel } from '../../capture/categoryLabel';
 import { captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, setObjectVisible, useCaptureStore } from '../../capture/store';
+import { OpeningCorrections } from '../../capture/OpeningCorrections';
+import { hintThresholds } from '../../capture/hintThresholds';
+import { validateCapturedOpenings } from '../../rooms/configurator';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
 import { placementSearch } from '../../rooms/placement';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
+import { announceError } from '../../ui/announceError';
 import { colors, spacing } from '../../theme';
 import { AppBar, Button, Card, Checkbox, Field, Screen, toast } from '../../ui';
 
 export default function CaptureReview() {
   const { place } = useLocalSearchParams<{ place?: string }>();
   const { t } = useTranslation();
-  const { input, meta, warnings, hints, name, saving, roomId, rawScanId } = useCaptureStore();
+  const { input, meta, openingEdited, warnings, hints, name, saving, roomId, rawScanId } = useCaptureStore();
+  const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
   const ownerKey = useSession((state) => state.principal?.id);
+  const openingIssues = input ? validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight) : [];
+  const blockingOpenings = openingIssues.filter((issue) => issue.blocking);
+  const blockingReasons = [...new Set(blockingOpenings.map((issue) => t(`capture.openings.reasons.${issue.reason}`)))].join(' ');
+  const openingSummary = blockingReasons ? t('capture.openings.invalidSummary', { reasons: blockingReasons }) : '';
+  useEffect(() => { if (openingSummary) announceError(openingSummary); }, [openingSummary]);
   if (!input) return <Redirect href={`/rooms/capture${placementSearch(place)}`} />;
+  const widestWindow = input.openings.reduce((best, opening, index) => opening.type === 'WINDOW'
+    && opening.width > hintThresholds.wideWindowMinWidth && (best === null || opening.width > input.openings[best]!.width)
+    ? index : best, null as number | null);
   const document: RoomDocument = {
     schemaVersion: 1,
     source: 'CAPTURE',
@@ -68,7 +82,10 @@ export default function CaptureReview() {
     <Screen scroll>
       <AppBar title={t('capture.review')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
-        <FloorPlanCanvas document={document} objects={document.capturedObjects} />
+        <FloorPlanCanvas document={document} objects={document.capturedObjects}
+          highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} />
+        <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
+          selected={selectedOpening} onSelect={setSelectedOpening} issues={openingIssues} />
         <Text testID="capture-counts">
           {t('capture.counts', {
             walls: input.floorPolygon.length,
@@ -88,11 +105,17 @@ export default function CaptureReview() {
                   : t('capture.hints.OPEN_PLAN_AREA')
                 : t(`capture.hints.${hint.code}`, hint.params);
               return (
-                <View key={hint.code} accessible accessibilityLabel={text} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3] }}>
+                <View key={hint.code} style={{ gap: spacing[2] }}>
+                <View accessible accessibilityLabel={text} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3] }}>
                   <View testID={`capture-hint-icon-${hint.code}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
                     <Eye size={20} color={colors.ink[700]} />
                   </View>
                   <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flexShrink: 1, color: colors.ink[700] }}>{text}</Text>
+                </View>
+                {hint.code === 'WIDE_WINDOW' && widestWindow !== null && <Button testID="capture-opening-split-hint"
+                  variant="secondary" disabled={!!roomId || saving} onPress={() => setSelectedOpening(widestWindow)}>
+                  {t('capture.openings.splitHint')}
+                </Button>}
                 </View>
               );
             })}
@@ -160,11 +183,13 @@ export default function CaptureReview() {
             {t('capture.shareRaw')}
           </Button>
         )}
+        {!!blockingOpenings.length && <Text testID="capture-openings-summary" accessibilityRole="alert" accessibilityLiveRegion="polite"
+          maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{openingSummary}</Text>}
         <Button
           testID="capture-save"
           block
           loading={saving}
-          disabled={!name.trim()}
+          disabled={!name.trim() || !!blockingOpenings.length || selectedOpening !== null}
           onPress={() => {
             void save();
           }}

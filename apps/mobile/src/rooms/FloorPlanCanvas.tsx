@@ -28,9 +28,10 @@ function WallLengthLabel({ start, end, inwardNormal, corners, text, scale, width
   });
   return <AnimatedText testID={`wall-label-${index}`} animatedProps={props} textAnchor="middle" alignmentBaseline="middle" fill={danger ? colors.danger : colors.ink[700]}>{text}</AnimatedText>;
 }
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, onPoint, onWall, objects = [] }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightOpeningId, onPoint, onWall, objects = [] }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   onPoint?: (point: Vec2) => void; onWall?: (index: number) => void;
+  highlightOpeningId?: string;
 }) {
   const { t, i18n } = useTranslation();
   const [width, setWidth] = useState(360);
@@ -107,7 +108,10 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
               });
               return <G key={opening.id}>
                 <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke={colors.white} strokeWidth={8} />
-                <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke={colors.copper[500]} strokeWidth={opening.type === 'WINDOW' ? 5 : 2} />
+                <Line testID={`opening-stroke-${opening.id}`} x1={x1} y1={y1} x2={x2} y2={y2}
+                  stroke={highlightOpeningId === opening.id ? colors.copper[600] : colors.copper[500]}
+                  strokeWidth={highlightOpeningId === opening.id ? 8 : opening.type === 'WINDOW' ? 5 : 2}
+                  strokeDasharray={opening.type === 'OPENING' ? '6 4' : undefined} />
                 {opening.type === 'DOOR' && opening.swing !== 'NONE' && <Polyline points={[project(hinge), ...arc, project(hinge)].map((p) => p.join(',')).join(' ')} fill="none" stroke={colors.copper[600]} strokeWidth={2} />}
               </G>;
             })}

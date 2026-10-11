@@ -1,5 +1,6 @@
 import { ensureCounterClockwise, wallsOf } from '@keyif/scene-engine';
 import type { CapabilityClass, RoomDocument, RoomOpening, Vec2 } from '@keyif/scene-schema';
+import type { CaptureRoomInput } from '../capture/types';
 
 export const MAX_OPENINGS = 20;
 export const SWINGS = ['INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const;
@@ -48,6 +49,52 @@ export function validateOpenings(polygon: Vec2[], openings: RoomOpening[]): stri
       || o.offset < 0 || o.offset + o.width > wall.length + 1e-6
       || (o.type === 'DOOR' ? !SWINGS.includes(o.swing as typeof SWINGS[number]) : o.swing !== 'NONE');
   }).map((o) => o.id);
+}
+
+/** Match the API's millimetre-rounded polygon and shifted coordinates, not a rounded scalar length. */
+export function capturedWalls(polygon: Vec2[]) {
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  const points = polygon.map(([x, z]): Vec2 => [round(x), round(z)]);
+  const minX = Math.min(...points.map(([x]) => x)), minZ = Math.min(...points.map(([, z]) => z));
+  return wallsOf(points.map(([x, z]): Vec2 => [round(x - minX), round(z - minZ)]));
+}
+
+export interface CapturedOpeningIssue {
+  index: number;
+  reason: 'WALL' | 'RANGE' | 'FIT' | 'SWING' | 'COUNT' | 'OVERLAP' | 'HEIGHT';
+  blocking: boolean;
+}
+
+/** Capture accepts unknown door swing and passages; overlap/ceiling exceedance only warn. */
+export function validateCapturedOpenings(
+  polygon: Vec2[], openings: CaptureRoomInput['openings'], ceilingHeight = Infinity,
+): CapturedOpeningIssue[] {
+  const walls = capturedWalls(polygon);
+  const issues: CapturedOpeningIssue[] = [];
+  const add = (index: number, reason: CapturedOpeningIssue['reason'], blocking = true) => {
+    if (!issues.some((issue) => issue.index === index && issue.reason === reason)) issues.push({ index, reason, blocking });
+  };
+  openings.forEach((opening, index) => {
+    const sill = opening.sillHeight ?? 0, swing = opening.swing ?? 'NONE';
+    const wall = walls[opening.wallIndex];
+    if (openings.length > MAX_OPENINGS) add(index, 'COUNT');
+    if (!wall || !Number.isInteger(opening.wallIndex) || wall.length <= 0) add(index, 'WALL');
+    if (![opening.width, opening.height, opening.offset, sill].every(Number.isFinite)
+      || opening.width < 0.3 || opening.width > 6 || opening.height < 0.3 || opening.height > 6
+      || sill < 0 || sill > 3 || opening.offset < 0 || !['DOOR', 'WINDOW', 'OPENING'].includes(opening.type)
+      || (opening.type === 'OPENING' && sill !== 0)) add(index, 'RANGE');
+    if (wall && opening.offset + opening.width > wall.length + 1e-6) add(index, 'FIT');
+    if (opening.type === 'DOOR'
+      ? swing !== 'NONE' && !SWINGS.includes(swing as typeof SWINGS[number])
+      : swing !== 'NONE') add(index, 'SWING');
+    if (Number.isFinite(sill + opening.height) && sill + opening.height > ceilingHeight) add(index, 'HEIGHT', false);
+    openings.slice(0, index).forEach((other, otherIndex) => {
+      if (opening.wallIndex !== other.wallIndex || !wall) return;
+      const overlap = Math.min(opening.offset + opening.width, other.offset + other.width) - Math.max(opening.offset, other.offset);
+      if (overlap > 0.001 + 1e-9) { add(index, 'OVERLAP', false); add(otherIndex, 'OVERLAP', false); }
+    });
+  });
+  return issues;
 }
 /** Accept untrusted API details as well as scene-engine issues. */
 export function invalidEdges(issues: unknown): number[] {

@@ -105,6 +105,7 @@ export interface CapturedObjectMeta {
 }
 export interface CaptureMeta {
   objects: CapturedObjectMeta[];
+  openings: { confidence?: Confidence }[];
 }
 export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon'> & {
   floorPolygon: Vec2[];

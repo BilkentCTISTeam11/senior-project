@@ -3,12 +3,16 @@ import { useSession } from '../auth/session';
 import { normalizeCapture } from './normalizeCapture';
 import { scanHints, type ScanHint } from './scanHints';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } from './types';
+import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
+import { editedOpening, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
+import type { CapturedOpening } from './openingEdits';
 
 interface CaptureState {
   rawScanId: string | null;
   input: CaptureRoomInput | null;
   // meta.objects[].sourceId keeps raw RoomPlan ids in memory only, until discard or save.
   meta: CaptureMeta | null;
+  openingEdited: boolean[];
   warnings: CaptureWarning[];
   hints: ScanHint[];
   consent: boolean;
@@ -20,6 +24,7 @@ const empty: CaptureState = {
   rawScanId: null,
   input: null,
   meta: null,
+  openingEdited: [],
   warnings: [],
   hints: [],
   consent: false,
@@ -42,6 +47,7 @@ export function reviewCapture(
   useCaptureStore.setState({
     ...empty,
     ...normalized,
+    openingEdited: normalized.input.openings.map(() => false),
     hints: scanHints(raw, normalized),
     rawScanId,
     consent,
@@ -49,8 +55,8 @@ export function reviewCapture(
   });
 }
 export function setObjectVisible(index: number, visible: boolean) {
-  const { input, roomId } = useCaptureStore.getState();
-  if (!input || roomId) return;
+  const { input, roomId, saving } = useCaptureStore.getState();
+  if (!input || roomId || saving) return;
   useCaptureStore.setState({
     input: {
       ...input,
@@ -59,6 +65,63 @@ export function setObjectVisible(index: number, visible: boolean) {
       ),
     },
   });
+}
+
+export function updateOpening(index: number, patch: OpeningPatch): boolean {
+  const { input, roomId, saving, openingEdited } = useCaptureStore.getState();
+  const original = input?.openings[index];
+  if (!input || roomId || saving || !Number.isInteger(index) || !original) return false;
+  const opening = editedOpening(input.floorPolygon, original, patch);
+  if (Object.keys(opening).every((key) => Object.is(opening[key as keyof typeof opening], original[key as keyof typeof original]))) return true;
+  useCaptureStore.setState({
+    input: { ...input, openings: input.openings.map((value, i) => i === index ? opening : value) },
+    openingEdited: input.openings.map((_, i) => i === index || !!openingEdited[i]),
+  });
+  return true;
+}
+
+export function removeOpening(index: number): boolean {
+  const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
+  if (!input || roomId || saving || !Number.isInteger(index) || !input.openings[index]) return false;
+  useCaptureStore.setState({
+    input: { ...input, openings: input.openings.filter((_, i) => i !== index) },
+    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) => i === index ? [] : [meta?.openings[i] ?? {}]) },
+    openingEdited: input.openings.flatMap((_, i) => i === index ? [] : [!!openingEdited[i]]),
+  });
+  return true;
+}
+
+export function splitOpening(index: number, split: OpeningSplit): boolean {
+  const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
+  const original = input?.openings[index];
+  if (!input || roomId || saving || !Number.isInteger(index) || !original || input.openings.length >= MAX_OPENINGS) return false;
+  const parts = splitCapturedOpening(input, original, split);
+  if (!parts) return false;
+  useCaptureStore.setState({
+    // Source remainder stays at its index; the new door follows it. Never re-sort.
+    input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts : [value]) },
+    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+      i === index ? [{ ...meta?.openings[i] }, { ...meta?.openings[i] }] : [meta?.openings[i] ?? {}]) },
+    openingEdited: input.openings.flatMap((_, i) => i === index ? [true, true] : [!!openingEdited[i]]),
+  });
+  return true;
+}
+
+/** Atomically commit a normalized sheet draft, preserving its explicit offset. */
+export function applyOpeningCorrection(index: number, draft: CapturedOpening, split?: OpeningSplit): boolean {
+  const { input, roomId, saving, meta, openingEdited } = useCaptureStore.getState();
+  if (!input || roomId || saving || !Number.isInteger(index) || !input.openings[index]) return false;
+  if (split && input.openings.length >= MAX_OPENINGS) return false;
+  const parts = split ? splitCapturedOpening(input, draft, split) : [draft];
+  if (!parts || validateCapturedOpenings(input.floorPolygon, parts, input.ceilingHeight).some((issue) => issue.blocking)) return false;
+  const changed = !!split || Object.keys(draft).some((key) => !Object.is(draft[key as keyof CapturedOpening], input.openings[index]![key as keyof CapturedOpening]));
+  useCaptureStore.setState({
+    input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts.map((part) => ({ ...part })) : [value]) },
+    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+      i === index ? parts.map(() => ({ ...meta?.openings[i] })) : [meta?.openings[i] ?? {}]) },
+    openingEdited: input.openings.flatMap((_, i) => i === index ? parts.map(() => changed || !!openingEdited[i]) : [!!openingEdited[i]]),
+  });
+  return true;
 }
 // An account switch must not hand another account an unsaved room / granted consent.
 useSession.subscribe((state, previous) => {

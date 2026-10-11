@@ -521,3 +521,28 @@ it('ignores the DEBUG probe throughout normalization and upload input', () => {
   expect(normalizeCapture(scan)).toEqual(baseline);
   expect(baseline.input).not.toHaveProperty('probe');
 });
+
+it('keeps opening confidence aligned through drops, area sorting and the 20 cap', () => {
+  const raw = sampleScanV2();
+  raw.doors = [];
+  raw.windows = Array.from({ length: 25 }, (_, index) => ({
+    ...raw.windows[0]!, identifier: `window-${index}`,
+    confidence: (index % 2 ? 'low' : 'high') as 'low' | 'high',
+    dimensions: { ...raw.windows[0]!.dimensions, x: 0.5 + index * 0.02 },
+  }));
+  raw.windows.unshift({ ...raw.windows[0]!, identifier: 'dropped', confidence: 'medium', dimensions: { x: 9, y: 1, z: 0.1 } });
+  const { input, meta } = normalizeCapture(raw);
+  expect(input.openings).toHaveLength(20);
+  expect(meta.openings).toHaveLength(20);
+  input.openings.forEach((opening, index) => {
+    const rawIndex = 24 - index;
+    expect(opening.width).toBeCloseTo(0.5 + rawIndex * 0.02);
+    expect(meta.openings[index]).toEqual({ confidence: rawIndex % 2 ? 'low' : 'high' });
+  });
+  expect(normalizeCapture(sampleScan()).meta.openings).toEqual(normalizeCapture(sampleScan()).input.openings.map(() => ({})));
+});
+it('normalizes a passage to no sill and unknown swing', () => {
+  const raw = sampleScanV2();
+  raw.openings = [{ ...raw.windows[0]!, identifier: 'passage' }];
+  expect(normalizeCapture(raw).input.openings.find((opening) => opening.type === 'OPENING')).toMatchObject({ sillHeight: 0, swing: 'NONE' });
+});

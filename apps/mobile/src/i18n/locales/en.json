@@ -685,6 +685,7 @@
     "select": "Select wall",
     "DOOR": "Door",
     "WINDOW": "Window",
+    "OPENING": "Opening",
     "selectedWall": "Selected wall {{value}} m",
     "wallLength": "Wall length (m)",
     "apply": "Apply",
@@ -714,6 +715,7 @@
     "designRetry": "Your room was saved. Retry to open its design.",
     "retryDesign": "Retry design",
     "swings": {
+      "NONE": "Unknown",
       "INWARD_LEFT": "Inward, left hinge",
       "INWARD_RIGHT": "Inward, right hinge",
       "OUTWARD_LEFT": "Outward, left hinge",
@@ -876,6 +878,36 @@
     }
   },
   "capture": {
+    "openings": {
+      "title": "Doors and windows",
+      "empty": "No openings to correct.",
+      "row": "{{type}} · Wall {{wall}} · {{width}} m",
+      "edited": "Edited",
+      "lowConfidence": "Low confidence — check this opening",
+      "editTitle": "Edit opening",
+      "type": "Type",
+      "frameHelp": "RoomPlan measures doors inside the frame. If you measured with the frame, subtract the frame width.",
+      "split": "Split into door + rest",
+      "splitHint": "Split it",
+      "doorWidth": "Door width (m)",
+      "doorSide": "Door side, as seen from inside",
+      "start": "Left (wall start)",
+      "end": "Right (wall end)",
+      "splitInvalid": "Both parts must be at least 0.3 m wide and fit on the wall.",
+      "entranceChanges": "This changes which door is the entrance.",
+      "hideEntranceChanges": "Hiding this changes the entrance",
+      "hide": "Hide this opening",
+      "invalidSummary": "Check the openings before saving. {{reasons}}",
+      "reasons": {
+        "WALL": "Choose an existing wall.",
+        "RANGE": "Width and height must be 0.3–6 m, sill 0–3 m, and offset at least 0. An opening has no sill.",
+        "FIT": "This opening does not fit on the wall.",
+        "SWING": "Choose a door swing or Unknown. Windows and openings have no swing.",
+        "COUNT": "A room can have at most 20 openings.",
+        "OVERLAP": "These openings overlap. Check their widths and positions.",
+        "HEIGHT": "This opening extends above the ceiling. Check its height and sill."
+      }
+    },
     "probe": {
       "title": "Probe",
       "off": "Off",

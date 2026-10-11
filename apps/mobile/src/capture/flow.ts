@@ -4,6 +4,7 @@ import { createCaptureRoom } from './capture.api';
 import { useSession } from '../auth/session';
 import { upsertCaptureSummary } from './summaryStorage';
 import { useCaptureStore } from './store';
+import { validateCapturedOpenings } from '../rooms/configurator';
 
 export function hasCaptureConsent(consents: Me['consents'] | undefined) {
   return !!consents?.some((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
@@ -28,6 +29,7 @@ export function captureErrorRoute(error: unknown): 'capture' | 'quota' | 'consen
 export async function saveCapture(): Promise<string | null> {
   const state = useCaptureStore.getState();
   if (!state.input || state.saving) return null;
+  if (!state.name.trim() || validateCapturedOpenings(state.input.floorPolygon, state.input.openings, state.input.ceilingHeight).some((issue) => issue.blocking)) return null;
   const principalId = useSession.getState().principal?.id;
   useCaptureStore.setState({ saving: true });
   try {
