@@ -32,7 +32,8 @@ Status as of 2026-10-11. Keep this file up to date, like `M7-qa-status.md`.
 | Commit | Change | Spec / evidence |
 |---|---|---|
 | ec39bea | M8-02: RoomPlan frame tap (polling, single in-flight, thermal-aware; idle when no consumer) and the dev-only phase 0 probe (depth availability, frame rate, live vs processed wall drift) | [spec](M8-02-frame-tap-probe.md), [fixes](M8-02-review-fixes.md), [verification](M8-02-verification.md) |
-| 6cb875f | M8-03: capture taxonomy first draft (160 keys), waiting for the owner's comments | [draft](M8-03-taxonomy-draft.md) |
+| 6cb875f | M8-03: capture taxonomy first draft (160 keys); accepted by the owner on 2026-10-11 | [draft](M8-03-taxonomy-draft.md) |
+| (next) | M8-03: taxonomy registry in `@keyif/scene-schema` (178 keys, search with Turkish folding, retype candidates, RoomPlan base mapping) and `captureCategoryName` (not wired yet) | [spec](M8-03-taxonomy-constants.md), [fixes](M8-03-review-fixes.md), [verification](M8-03-verification.md) |
 | cefcbeb | M8-04: correct doors and windows on the review screen: type and size, split into door + rest, hide; non-blocking overlap and height warnings | [spec](M8-04-review-opening-corrections.md), [fixes](M8-04-review-fixes.md), [verification](M8-04-verification.md) |
 | 2dedb0a | M8-07: capture consent text version and one-time re-consent (legacy rows count as v2), "update the app" check, what's-new line | [spec](M8-07-consent-text-version.md), [fixes](M8-07-review-fixes.md), [verification](M8-07-verification.md) |
 
@@ -40,11 +41,11 @@ Status as of 2026-10-11. Keep this file up to date, like `M7-qa-status.md`.
 Apply it with `pnpm --filter @keyif/api exec prisma migrate deploy` before testing M8 on the phone.
 
 ## Next (not blocked by the editor)
-1. **M8-03 / M8-05:** taxonomy, then the additive schema fields (`kind`, `subtype`, `anchor`, `source`, `colorHex`)
-   with the anchor-aware obstacle rule. This waits for the owner's taxonomy review.
+1. **M8-03 / M8-05:** taxonomy accepted by the owner (2026-10-11). M8-03 = registry in `@keyif/scene-schema`; M8-05 =
+   additive `rawCategory`, `anchor`, `source` with registry keys in `category`, and the anchor-aware obstacle rule.
 2. **M8-06:** retype and hide captured objects on the review screen (after M8-05).
-3. **M8-08:** colour sampling (after M8-05). It raises the consent text to v3 with the colour line and a
-   `consentChanges.v3` entry.
+3. **M8-08:** colour sampling (after M8-05). It raises the consent text to v3, naming item types, details and colours,
+   with a `consentChanges.v3` entry; `colorHex` (and RoomPlan `attributes`, if needed) are sent only from then.
 4. **M8-01b/c:** phone 3D measurement for detection, after the M7 phone tests. The Mac phase (M8-01a) runs from the
    M7 worktree.
 5. **M8-17:** room validation worker (after M8-05).

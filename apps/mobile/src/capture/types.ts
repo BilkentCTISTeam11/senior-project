@@ -49,7 +49,7 @@ export interface CaptureCurve {
   startAngle: number;
   endAngle: number;
 }
-export interface CaptureAttributes {
+export type CaptureAttributes = {
   chairType?: 'dining' | 'stool' | 'swivel' | 'unidentified';
   chairLegType?: 'four' | 'star' | 'unidentified';
   chairArmType?: 'existing' | 'missing';
@@ -58,7 +58,7 @@ export interface CaptureAttributes {
   tableType?: 'coffee' | 'dining' | 'unidentified';
   tableShapeType?: 'rectangular' | 'circularElliptic' | 'lShaped' | 'unidentified';
   storageType?: 'cabinet' | 'shelf';
-}
+};
 export type CaptureInstruction =
   'moveCloseToWall' | 'moveAwayFromWall' | 'slowDown' | 'turnOnLight' | 'lowTexture';
 export interface CaptureSession {
