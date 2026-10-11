@@ -1,3 +1,4 @@
+import { captureProbe } from '../test-utils/captureProbe';
 import { footprintCorners, polygonArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type Vec3 } from '@keyif/scene-schema';
 import { normalizeCapture } from '../capture/normalizeCapture';
@@ -511,4 +512,12 @@ it('preserves recognized values for all eight attribute keys', () => {
   } as const;
   raw.objects[0]!.attributes = attributes;
   expect(normalizeCapture(raw).meta.objects[0]!.attributes).toEqual(attributes);
+});
+
+it('ignores the DEBUG probe throughout normalization and upload input', () => {
+  const scan = sampleScanV2();
+  const baseline = normalizeCapture(scan);
+  scan.probe = captureProbe();
+  expect(normalizeCapture(scan)).toEqual(baseline);
+  expect(baseline.input).not.toHaveProperty('probe');
 });

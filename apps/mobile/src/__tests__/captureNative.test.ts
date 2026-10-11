@@ -101,3 +101,31 @@ it.each([
   });
   await expect(startCapture()).rejects.toBe(error);
 });
+
+it.each(['off', 'default', 'customSession', 'customSessionRerun'] as const)(
+  'passes the DEBUG probe option %s with the unchanged two native arguments', async (probe) => {
+    const native = { listRoomScans: jest.fn(), startCapture: jest.fn().mockResolvedValue(sampleScanV2()) };
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(native);
+    await startCapture({ probe });
+    expect(native.startCapture).toHaveBeenCalledWith(expect.any(Object), { ownerKey: 'customer-1', probe });
+    expect(native.startCapture.mock.calls[0]).toHaveLength(2);
+  },
+);
+it('omits probe in production even if explicitly requested', async () => {
+  const original = __DEV__;
+  Object.defineProperty(globalThis, '__DEV__', { value: false, configurable: true, writable: true });
+  try {
+    const native = { listRoomScans: jest.fn(), startCapture: jest.fn().mockResolvedValue(sampleScanV2()) };
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(native);
+    await startCapture({ probe: 'customSessionRerun' });
+    expect(native.startCapture).toHaveBeenCalledWith(expect.any(Object), { ownerKey: 'customer-1' });
+  } finally {
+    Object.defineProperty(globalThis, '__DEV__', { value: original, configurable: true, writable: true });
+  }
+});
+it('keeps old-client feature detection when a probe is requested', async () => {
+  const native = { startCapture: jest.fn().mockResolvedValue(sampleScanV2()) };
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue(native);
+  await startCapture({ probe: 'default' });
+  expect(native.startCapture.mock.calls[0]).toHaveLength(1);
+});

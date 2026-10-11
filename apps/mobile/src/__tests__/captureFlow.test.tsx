@@ -859,3 +859,26 @@ it('clears a pending announcement when Start is tapped before returning to activ
     subscription.mockRestore(); announce.mockRestore(); native.mockRestore(); show.mockRestore();
   }
 });
+
+it('selects a DEBUG probe and passes it to capture', async () => {
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  (useMe as jest.Mock).mockReturnValue(me(true, [consent]));
+  const native = jest.spyOn(captureNative, 'startCapture').mockRejectedValueOnce({ code: 'CANCELLED' });
+  const screen = await renderScreen(Capture);
+  expect(screen.getByTestId('capture-probe-off').props.accessibilityState.checked).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-probe-customSessionRerun'));
+  expect(screen.getByTestId('capture-probe-customSessionRerun').props.accessibilityState.checked).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-start'));
+  await waitFor(() => expect(native).toHaveBeenCalledWith({ probe: 'customSessionRerun' }));
+});
+it('hides the probe selector in production', async () => {
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  const original = __DEV__;
+  Object.defineProperty(globalThis, '__DEV__', { value: false, configurable: true, writable: true });
+  try {
+    const screen = await renderScreen(Capture);
+    expect(screen.queryByTestId('capture-probe')).toBeNull();
+  } finally {
+    Object.defineProperty(globalThis, '__DEV__', { value: original, configurable: true, writable: true });
+  }
+});

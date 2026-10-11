@@ -93,6 +93,8 @@ export interface CaptureResultV2 {
     story: number;
   }[];
   session: CaptureSession;
+  /** Native DEBUG builds only; ignored by normalization. */
+  probe?: CaptureProbe;
 }
 export type CaptureResult = CaptureResultV1 | CaptureResultV2;
 export interface CapturedObjectMeta {
@@ -129,3 +131,76 @@ export type CaptureWarning =
   | { code: 'OPENINGS_DROPPED'; params: { count: number } }
   | { code: 'SILLS_CLAMPED'; params: { count: number } }
   | { code: 'OBJECTS_DROPPED'; params: { count: number } };
+
+/** Development-only setup; native Release ignores this option. */
+export type CaptureProbeSetup = 'off' | 'default' | 'customSession' | 'customSessionRerun';
+export interface CaptureProbeConfiguration {
+  seconds: number;
+  available: boolean;
+  worldTracking: boolean;
+  frameSemantics: number;
+  planeDetection: number;
+  sceneReconstruction: number;
+  videoWidth: number;
+  videoHeight: number;
+  videoFps: number;
+}
+export interface CaptureProbeSecond {
+  second: number;
+  durationSeconds: number;
+  rateHz: number;
+  /** 0 nominal, 1 fair, 2 serious, 3 critical. */
+  thermal: number;
+  sampled: number;
+  dropped: number;
+  nilFrames: number;
+  duplicates: number;
+  sceneDepth: number;
+  smoothedSceneDepth: number;
+  tracking: Record<'normal' | 'unavailable' | 'initializing' | 'excessiveMotion' |
+    'insufficientFeatures' | 'relocalizing' | 'unknown', number>;
+  slowSamples: number;
+  maxProcessingMs: number;
+  maxFrameGapMs: number;
+}
+export interface CaptureProbe {
+  /** 1 default, 2 injected session, 3 injected session + rerun. */
+  setup: number;
+  durationSeconds: number;
+  configurations: CaptureProbeConfiguration[];
+  rerun: {
+    /** 0 not requested, 1 ran, 2 missing configuration, 3 wrong configuration type. */
+    status: number;
+    sceneDepthSupported: boolean;
+    smoothedSceneDepthSupported: boolean;
+  };
+  seconds: CaptureProbeSecond[];
+  pixelBuffer: { available: boolean; format: number; width: number; height: number };
+  walls: {
+    liveCount: number;
+    processedCount: number;
+    matchedByIdentifier: number;
+    unmatchedLive: number;
+    unmatchedProcessed: number;
+    pairs: { byIdentifier: boolean; centroidCm: number; yawDegrees: number }[];
+    medianCentroidCm: number;
+    maxCentroidCm: number;
+    medianYawDegrees: number;
+    maxYawDegrees: number;
+    fit: {
+      available: boolean;
+      yawDegrees: number;
+      translationXCm: number;
+      translationYCm: number;
+      translationZCm: number;
+      rmsCm: number;
+    };
+  };
+  outcome: {
+    started: boolean;
+    processingSucceeded: boolean;
+    instructionTransitions: number;
+    deviceTooHot: boolean;
+    errors: { seconds: number; code: number; roomPlanCode: number }[];
+  };
+}

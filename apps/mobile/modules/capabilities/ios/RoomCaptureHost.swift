@@ -1,3 +1,4 @@
+import ARKit
 import RoomPlan
 import UIKit
 import QuartzCore
@@ -8,13 +9,23 @@ enum RoomCaptureOutcome {
 }
 
 /// Uses RoomCaptureView's own builder and preview. There is no second RoomBuilder or media export.
+@MainActor
 final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
   private enum Phase { case ready, scanning, processing, preview, ended }
   private var phase: Phase = .ready
   private let labels: [String: String]
   private let ownerKey: String
   private var completion: ((RoomCaptureOutcome) -> Void)?
-  private let captureView = RoomCaptureView(frame: .zero)
+  private let captureView: RoomCaptureView
+  private let frameTap = RoomFrameTap()
+  #if DEBUG
+  private let probe: ProbeConsumer?
+  private nonisolated let latestRoom = RoomProbeLatestRoom()
+  private nonisolated let probeEnabled: Bool
+  private var liveWalls: [RoomWallSnapshot] = []
+  private var configurationCheck: DispatchWorkItem?
+  private var probeDidStart = false
+  #endif
   private let cancelButton = UIButton(type: .system)
   private let finishButton = UIButton(type: .system)
   private let statusLabel = UILabel()
@@ -32,12 +43,29 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var instructionStats: [String: InstructionStats] = [:]
   private var frozenSession: [String: Any]?
 
+  #if DEBUG
+  init(labels: [String: String], ownerKey: String, probeSetup: RoomProbeSetup = .off,
+       completion: @escaping (RoomCaptureOutcome) -> Void) {
+    self.labels = labels
+    self.ownerKey = ownerKey
+    self.completion = completion
+    probeEnabled = probeSetup != .off
+    probe = probeEnabled ? ProbeConsumer(setup: probeSetup) : nil
+    // Inject an un-run ARSession. RoomPlan owns its initial configuration/run.
+    captureView = probeSetup == .customSession || probeSetup == .customSessionRerun
+      ? RoomCaptureView(frame: .zero, arSession: ARSession()) : RoomCaptureView(frame: .zero)
+    super.init(nibName: nil, bundle: nil)
+    if let probe { frameTap.register(probe); frameTap.observer = probe }
+  }
+  #else
   init(labels: [String: String], ownerKey: String, completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
     self.completion = completion
+    captureView = RoomCaptureView(frame: .zero)
     super.init(nibName: nil, bundle: nil)
   }
+  #endif
 
   // RoomCaptureViewDelegate inherits NSCoding. Capture controllers are intentionally never restored.
   required init?(coder: NSCoder) { return nil }
@@ -105,7 +133,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
     sceneObserver = NotificationCenter.default.addObserver(
       forName: UIScene.didEnterBackgroundNotification, object: scene, queue: .main
-    ) { [weak self] _ in self?.end(.failure("INTERRUPTED")) }
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.end(.failure("INTERRUPTED")) }
+    }
     sceneActivation.wait(for: scene) { [weak self] foreground in
       guard let self, self.phase == .ready else { return }
       guard foreground else {
@@ -117,6 +147,12 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       self.phase = .scanning
       self.scanStartedAt = CACurrentMediaTime()
       self.captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+      self.frameTap.start(session: self.captureView.captureSession.arSession) { [weak self] in
+        self?.phase == .scanning
+      }
+      #if DEBUG
+      self.probe?.start(tap: self.frameTap)
+      #endif
     }
   }
 
@@ -142,29 +178,88 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     case .scanning:
       freezeSession(at: CACurrentMediaTime())
       phase = .processing
+      stopFrameSampling()
+      #if DEBUG
+      if let live = latestRoom.close() { liveWalls = ProbeConsumer.walls(live) }
+      #endif
       finishButton.isEnabled = false
       statusLabel.text = labels["processing"]
       captureView.captureSession.stop()
     case .preview:
       guard let room = processedRoom, let session = frozenSession else { return }
-      let result = RoomCaptureSerializer.serialize(room, session: session)
-      guard JSONSerialization.isValidJSONObject(result) else {
-        end(.failure("PROCESSING_FAILED"))
-        return
+      finishButton.isEnabled = false
+      frameTap.whenIdle { [weak self] in
+        guard let self, self.phase == .preview else { return }
+        self.completeScan(room, session: session)
       }
-      let rawScan = try? RoomScanStore.save(ownerKey, json: result)
-      if rawScan == nil { NSLog("Room scan could not be stored; continuing to review") }
-      end(.success(result, rawScan: rawScan))
     default: break
     }
   }
+
+  private func completeScan(_ room: CapturedRoom, session: [String: Any]) {
+    var result = RoomCaptureSerializer.serialize(room, session: session)
+    #if DEBUG
+    if let probe { result["probe"] = probe.result(live: liveWalls, processed: room) }
+    #endif
+    guard JSONSerialization.isValidJSONObject(result) else {
+      end(.failure("PROCESSING_FAILED")); return
+    }
+    let rawScan = try? RoomScanStore.save(ownerKey, json: result)
+    if rawScan == nil { NSLog("Room scan could not be stored; continuing to review") }
+    end(.success(result, rawScan: rawScan))
+  }
+
+  private func stopFrameSampling() {
+    frameTap.stop()
+    #if DEBUG
+    configurationCheck?.cancel(); configurationCheck = nil
+    probe?.stop(tap: frameTap)
+    #endif
+  }
+
+  #if DEBUG
+  nonisolated func captureSession(_ session: RoomCaptureSession, didStartWith configuration: RoomCaptureSession.Configuration) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.phase == .scanning, !self.probeDidStart, let probe = self.probe else { return }
+      self.probeDidStart = true
+      probe.didStart(session: self.captureView.captureSession.arSession)
+      let check = DispatchWorkItem { [weak self] in
+        guard let self, self.phase == .scanning else { return }
+        self.probe?.recordConfiguration(self.captureView.captureSession.arSession)
+      }
+      self.configurationCheck = check
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: check)
+    }
+  }
+
+  nonisolated func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
+    guard probeEnabled else { return }
+    latestRoom.offer(room)
+  }
+
+  nonisolated private static func probeRoomPlanCode(_ error: Error?) -> Int {
+    guard let error = error as? RoomCaptureSession.CaptureError else { return 0 }
+    switch error {
+    case .exceedSceneSizeLimit: return 1
+    case .deviceTooHot: return 2
+    case .worldTrackingFailure: return 3
+    case .invalidARConfiguration: return 4
+    case .deviceNotSupported: return 5
+    case .internalError: return 6
+    @unknown default: return 0
+    }
+  }
+  #endif
 
   nonisolated func captureView(shouldPresent roomDataForProcessing: CapturedRoomData, error: Error?) -> Bool {
     // The return value is synchronous. UIKit/state are always accessed on the main queue.
     let decide = {
       MainActor.assumeIsolated { () -> Bool in
         guard self.phase == .processing else { return false }
-        if error != nil {
+        if let error {
+          #if DEBUG
+          self.probe?.recordError(code: (error as NSError).code, roomPlanCode: Self.probeRoomPlanCode(error))
+          #endif
           self.end(.failure("PROCESSING_FAILED"))
           return false
         }
@@ -178,9 +273,15 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     DispatchQueue.main.async { [weak self] in
       guard let self, self.phase == .processing else { return }
       guard error == nil else {
+        #if DEBUG
+        self.probe?.recordError(code: (error! as NSError).code, roomPlanCode: Self.probeRoomPlanCode(error))
+        #endif
         self.end(.failure("PROCESSING_FAILED"))
         return
       }
+      #if DEBUG
+      self.probe?.didProcess()
+      #endif
       self.processedRoom = processedResult
       self.phase = .preview
       self.configure(self.finishButton, title: self.labels["confirm"])
@@ -193,8 +294,15 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   nonisolated func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: Error?) {
     let hasError = error != nil
     let code = Self.errorCode(error)
+    #if DEBUG
+    let numericCode = error.map { ($0 as NSError).code }
+    let roomPlanCode = Self.probeRoomPlanCode(error)
+    #endif
     DispatchQueue.main.async { [weak self] in
       guard let self, self.phase != .ended else { return }
+      #if DEBUG
+      if let numericCode { self.probe?.recordError(code: numericCode, roomPlanCode: roomPlanCode) }
+      #endif
       // An unexpected stop cannot be resumed. Normal Done stops proceed to built-in processing.
       if hasError || self.phase == .scanning { self.end(.failure(code)) }
     }
@@ -231,6 +339,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
 
   private func recordInstruction(_ key: String?, at time: Double) {
     guard key != currentInstruction else { return }
+    #if DEBUG
+    probe?.recordInstructionTransition()
+    #endif
     closeInstruction(at: time)
     currentInstruction = key
     instructionStartedAt = key == nil ? nil : time
@@ -266,6 +377,12 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   func tearDown() {
     guard phase != .ended else { return }
     phase = .ended
+    // Invalidate both timers before stop can trigger any delegate callback.
+    stopFrameSampling()
+    #if DEBUG
+    _ = latestRoom.close()
+    liveWalls.removeAll()
+    #endif
     sceneActivation.cancel()
     completion = nil
     processedRoom = nil

@@ -118,3 +118,137 @@ final class ObjectCaptureSupportCache: @unchecked Sendable {
 func blocksObjectCaptureDetection(_ feedbackKeys: [String]) -> Bool {
   feedbackKeys.contains { ["tooDark", "outOfView", "tooClose", "tooFar", "notDetected"].contains($0) }
 }
+
+enum RoomFrameThermalState: Int { case nominal, fair, serious, critical }
+
+func shouldStartRoomFrameTap(consumerCount: Int) -> Bool { consumerCount > 0 }
+
+func roomFrameRate(configured: Double, thermal: RoomFrameThermalState) -> Double {
+  let rate = configured.isFinite ? min(3, max(0.1, configured)) : 2
+  switch thermal {
+  case .nominal: return rate
+  case .fair: return min(rate, 1)
+  case .serious, .critical: return 0
+  }
+}
+
+/// One admission shared by the main-thread poller and serial consumer queue.
+final class RoomFrameBusyGate: @unchecked Sendable {
+  private let lock = NSLock()
+  private var busy = false
+  func take() -> Bool {
+    lock.lock(); defer { lock.unlock() }
+    guard !busy else { return false }
+    busy = true
+    return true
+  }
+  func release() {
+    lock.lock(); defer { lock.unlock() }
+    busy = false
+  }
+}
+
+struct RoomWallSnapshot {
+  let identifier: String
+  let x: Double
+  let y: Double
+  let z: Double
+  // Y-up: atan2(-X-column.z, X-column.x). Facing is compared modulo pi.
+  let yaw: Double
+  let width: Double
+  let height: Double
+  let depth: Double
+  var isFinite: Bool { [x, y, z, yaw, width, height, depth].allSatisfy { $0.isFinite } }
+}
+
+func roomWallYawDifference(_ a: Double, _ b: Double) -> Double {
+  guard a.isFinite, b.isFinite else { return .infinity }
+  let difference = abs((a - b).remainder(dividingBy: .pi))
+  return min(difference, .pi - difference)
+}
+
+struct RoomWallMatch {
+  let live: RoomWallSnapshot
+  let processed: RoomWallSnapshot
+  let byIdentifier: Bool
+  var distance: Double {
+    hypot(hypot(live.x - processed.x, live.z - processed.z), live.y - processed.y)
+  }
+  var yawDifference: Double { roomWallYawDifference(live.yaw, processed.yaw) }
+}
+
+/// Reserve all identifiers first. Remaining one-to-one pairs use nearest centroids,
+/// within 2 m and 15 degrees modulo pi; deterministic ties use array order.
+func matchRoomWalls(live: [RoomWallSnapshot], processed: [RoomWallSnapshot]) -> [RoomWallMatch] {
+  let live = live.filter { $0.isFinite }
+  let processed = processed.filter { $0.isFinite }
+  var usedLive = Set<Int>(), usedProcessed = Set<Int>()
+  var matches: [RoomWallMatch] = []
+  for (i, wall) in live.enumerated() {
+    if let j = processed.indices.first(where: {
+      !usedProcessed.contains($0) && processed[$0].identifier == wall.identifier
+    }) {
+      usedLive.insert(i); usedProcessed.insert(j)
+      matches.append(RoomWallMatch(live: wall, processed: processed[j], byIdentifier: true))
+    }
+  }
+  var candidates: [(Int, Int, Double)] = []
+  for i in live.indices where !usedLive.contains(i) {
+    for j in processed.indices where !usedProcessed.contains(j) {
+      let pair = RoomWallMatch(live: live[i], processed: processed[j], byIdentifier: false)
+      if pair.distance <= 2 && pair.yawDifference <= .pi / 12 {
+        candidates.append((i, j, pair.distance))
+      }
+    }
+  }
+  candidates.sort {
+    if $0.2 != $1.2 { return $0.2 < $1.2 }
+    if $0.0 != $1.0 { return $0.0 < $1.0 }
+    return $0.1 < $1.1
+  }
+  for (i, j, _) in candidates where !usedLive.contains(i) && !usedProcessed.contains(j) {
+    usedLive.insert(i); usedProcessed.insert(j)
+    matches.append(RoomWallMatch(live: live[i], processed: processed[j], byIdentifier: false))
+  }
+  return matches
+}
+
+struct RoomRigidFit {
+  let yaw: Double
+  let translationX: Double
+  let translationY: Double
+  let translationZ: Double
+  let rms: Double
+}
+
+/// Least-squares live -> processed fit. Positive yaw rotates X toward -Z.
+/// No scale, pitch or roll; Y translation is the mean height difference.
+/// Coincident/insufficient centroids cannot determine yaw and return nil.
+func fitRoomWalls(_ matches: [RoomWallMatch]) -> RoomRigidFit? {
+  guard matches.count >= 2 else { return nil }
+  let n = Double(matches.count)
+  let lx = matches.reduce(0) { $0 + $1.live.x } / n
+  let lz = matches.reduce(0) { $0 + $1.live.z } / n
+  let px = matches.reduce(0) { $0 + $1.processed.x } / n
+  let pz = matches.reduce(0) { $0 + $1.processed.z } / n
+  var dot = 0.0, cross = 0.0
+  for pair in matches {
+    let x = pair.live.x - lx, z = pair.live.z - lz
+    let u = pair.processed.x - px, v = pair.processed.z - pz
+    dot += x * u + z * v
+    cross += z * u - x * v
+  }
+  guard hypot(dot, cross) > 1e-12 else { return nil }
+  let yaw = atan2(cross, dot), c = cos(yaw), s = sin(yaw)
+  let tx = px - c * lx - s * lz, tz = pz + s * lx - c * lz
+  let ty = matches.reduce(0) { $0 + $1.processed.y - $1.live.y } / n
+  let sum = matches.reduce(0.0) { total, pair in
+    let dx = c * pair.live.x + s * pair.live.z + tx - pair.processed.x
+    let dz = -s * pair.live.x + c * pair.live.z + tz - pair.processed.z
+    let dy = pair.live.y + ty - pair.processed.y
+    return total + dx * dx + dy * dy + dz * dz
+  }
+  let values = [yaw, tx, ty, tz, sqrt(sum / n)]
+  guard values.allSatisfy({ $0.isFinite }) else { return nil }
+  return RoomRigidFit(yaw: yaw, translationX: tx, translationY: ty, translationZ: tz, rms: values[4])
+}

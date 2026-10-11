@@ -1,3 +1,4 @@
+import { captureProbe } from '../test-utils/captureProbe';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
 import type { CaptureAttributes, CaptureResultV2 } from '../capture/types';
 
@@ -42,7 +43,40 @@ function whitelist(raw: CaptureResultV2) {
     'openings',
     'objects',
     'floors',
+    ...(raw.probe ? ['probe'] : []),
   ]);
+  if (raw.probe) {
+    const probe = raw.probe;
+    exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome']);
+    probe.configurations.forEach((configuration) => exactKeys(configuration, [
+      'seconds', 'available', 'worldTracking', 'frameSemantics', 'planeDetection', 'sceneReconstruction',
+      'videoWidth', 'videoHeight', 'videoFps',
+    ]));
+    exactKeys(probe.rerun, ['status', 'sceneDepthSupported', 'smoothedSceneDepthSupported']);
+    probe.seconds.forEach((second) => {
+      exactKeys(second, ['second', 'durationSeconds', 'rateHz', 'thermal', 'sampled', 'dropped',
+        'nilFrames', 'duplicates', 'sceneDepth', 'smoothedSceneDepth', 'tracking',
+        'slowSamples', 'maxProcessingMs', 'maxFrameGapMs']);
+      exactKeys(second.tracking, ['normal', 'unavailable', 'initializing', 'excessiveMotion',
+        'insufficientFeatures', 'relocalizing', 'unknown']);
+    });
+    exactKeys(probe.pixelBuffer, ['available', 'format', 'width', 'height']);
+    exactKeys(probe.walls, ['liveCount', 'processedCount', 'matchedByIdentifier', 'unmatchedLive',
+      'unmatchedProcessed', 'pairs', 'medianCentroidCm', 'maxCentroidCm', 'medianYawDegrees', 'maxYawDegrees', 'fit']);
+    probe.walls.pairs.forEach((pair) => exactKeys(pair, ['byIdentifier', 'centroidCm', 'yawDegrees']));
+    exactKeys(probe.walls.fit, ['available', 'yawDegrees', 'translationXCm', 'translationYCm', 'translationZCm', 'rmsCm']);
+    exactKeys(probe.outcome, ['started', 'processingSucceeded', 'instructionTransitions', 'deviceTooHot', 'errors']);
+    probe.outcome.errors.forEach((error) => exactKeys(error, ['seconds', 'code', 'roomPlanCode']));
+    const numericOnly = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(numericOnly);
+      else if (value !== null && typeof value === 'object') Object.values(value).forEach(numericOnly);
+      else {
+        expect(['number', 'boolean']).toContain(typeof value);
+        if (typeof value === 'number') expect(Number.isFinite(value)).toBe(true);
+      }
+    };
+    numericOnly(probe);
+  }
   expect(raw.version).toBe(2);
   expect(Number.isInteger(raw.story)).toBe(true);
   raw.sections.forEach((section) => {
@@ -189,4 +223,22 @@ it('accepts empty arrays and omitted optionals while keeping the closed attribut
   );
   delete raw.objects[0]!.attributes;
   whitelist(raw);
+});
+
+it('allows only the exact numeric DEBUG probe keys', () => {
+  const raw = { ...sampleScanV2(), probe: captureProbe() };
+  whitelist(raw);
+  expect(JSON.parse(JSON.stringify(raw)).probe).toEqual(raw.probe);
+});
+it.each(['image', 'depthMap', 'pixelBufferBytes'])('rejects extra probe data: %s', (key) => {
+  const raw = { ...sampleScanV2(), probe: { ...captureProbe(), [key]: 123 } };
+  expect(() => whitelist(raw)).toThrow();
+});
+it('rejects extra nested probe keys and nonfinite numbers', () => {
+  const raw = { ...sampleScanV2(), probe: captureProbe() };
+  Object.assign(raw.probe.pixelBuffer, { bytes: 1 });
+  expect(() => whitelist(raw)).toThrow();
+  raw.probe = captureProbe();
+  raw.probe.walls.fit.rmsCm = Infinity;
+  expect(() => whitelist(raw)).toThrow();
 });

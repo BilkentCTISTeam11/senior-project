@@ -13,5 +13,8 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   s.frameworks = 'RoomPlan', 'AVFoundation', 'UIKit', 'QuickLook', 'ARKit', 'RealityKit'
   s.source_files = '**/*.{h,m,swift}'
-  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'SWIFT_COMPILATION_MODE' => 'wholemodule' }
+  # The explicit condition documents that the probe compiles only in Debug;
+  # CocoaPods already supplies DEBUG, so this is intentionally redundant.
+  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'SWIFT_COMPILATION_MODE' => 'wholemodule',
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]' => '$(inherited) DEBUG' }
 end

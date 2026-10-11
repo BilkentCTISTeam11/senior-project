@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
 import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
-import { CaptureNormalizationError } from '../../capture/types';
+import { CaptureNormalizationError, type CaptureProbeSetup } from '../../capture/types';
 import { captureNativeErrorCode, startCapture } from '../../capture/capture';
 import { hasCaptureConsent } from '../../capture/flow';
 import { sampleScan } from '../../capture/sample';
@@ -14,6 +14,8 @@ import { placementSearch } from '../../rooms/placement';
 import { colors, spacing } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { AppBar, Button, Card, Checkbox, Screen, Spinner, toast } from '../../ui';
+
+const probeSetups: CaptureProbeSetup[] = ['off', 'default', 'customSession', 'customSessionRerun'];
 
 const tips = [
   ['curtains', Eye], ['doors', ChevronRight], ['walk', Compass], ['steps', Box], ['zones', LayoutTemplate],
@@ -25,6 +27,7 @@ export default function Capture() {
   const { t, i18n } = useTranslation();
   const status = useSession((s) => s.status);
   const me = useMe();
+  const [probe, setProbe] = useState<CaptureProbeSetup>('off');
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const captureRunning = useRef(false);
@@ -68,7 +71,7 @@ export default function Capture() {
       else {
         const { scan, rawScan } = sample
           ? { scan: sampleScan(), rawScan: null }
-          : await startCapture();
+          : await startCapture(__DEV__ ? { probe } : undefined);
         rawScanKept = rawScan !== null;
         // A native scan can outlive the authenticated screen/session that started it.
         if (useSession.getState().principal?.id !== principalId) return;
@@ -162,6 +165,18 @@ export default function Capture() {
             >
               {t(useCaptureStore.getState().input ? 'capture.continueReview' : 'capture.start')}
             </Button>
+            {__DEV__ && (
+              <Card testID="capture-probe" style={{ gap: spacing[2] }}>
+                <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.probe.title')}</Text>
+                {probeSetups.map((setup) => (
+                  <Button key={setup} testID={`capture-probe-${setup}`} variant="secondary"
+                    accessibilityRole="radio" accessibilityState={{ checked: probe === setup }}
+                    disabled={busy} onPress={() => setProbe(setup)}>
+                    {t(`capture.probe.${setup}`)}
+                  </Button>
+                ))}
+              </Card>
+            )}
             {__DEV__ && (
               <Button
                 testID="capture-sample"

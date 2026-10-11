@@ -873,6 +873,13 @@
     }
   },
   "capture": {
+    "probe": {
+      "title": "Ölçüm deneyi",
+      "off": "Kapalı",
+      "default": "Varsayılan oturum",
+      "customSession": "Özel oturum",
+      "customSessionRerun": "Özel oturum + yeniden çalıştır"
+    },
     "title": "Odanı tara",
     "entryBody": "Odanın duvarlarını, açıklıklarını ve mevcut mobilyalarını tara.",
     "premium": "Premium ile kullanılabilir",

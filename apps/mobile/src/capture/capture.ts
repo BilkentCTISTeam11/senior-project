@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { capabilityClass } from '../capabilities';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
-import type { CaptureResult } from './types';
+import type { CaptureProbeSetup, CaptureResult } from './types';
 import type { RawScanRecord } from './rawScans';
 
 export interface CaptureScan {
@@ -11,16 +11,18 @@ export interface CaptureScan {
   rawScan: RawScanRecord | null;
 }
 
+export interface CaptureOptions { probe?: CaptureProbeSetup }
+
 type RoomCaptureModule = {
   startCapture(
     labels: Record<string, string>,
-    options?: { ownerKey: string },
+    options?: { ownerKey: string; probe?: CaptureProbeSetup },
   ): Promise<CaptureResult | { result: CaptureResult; rawScan: RawScanRecord | null }>;
   listRoomScans?: unknown;
 };
 
 /** Android, web and older dev clients retain the unsupported fallback. */
-export async function startCapture(): Promise<CaptureScan> {
+export async function startCapture(options: CaptureOptions = {}): Promise<CaptureScan> {
   const ownerKey = useSession.getState().principal?.id;
   if (!ownerKey) throw Object.assign(new Error('UNSUPPORTED'), { code: 'UNSUPPORTED' });
   const native =
@@ -39,8 +41,9 @@ export async function startCapture(): Promise<CaptureScan> {
     preview: i18n.t('capture.native.preview'),
   };
   // Expo rejects extra arguments on old clients, so feature-detect before calling.
+  const nativeOptions = { ownerKey, ...(__DEV__ && options.probe ? { probe: options.probe } : {}) };
   const result = native.listRoomScans
-    ? await native.startCapture(labels, { ownerKey })
+    ? await native.startCapture(labels, nativeOptions)
     : await native.startCapture(labels);
   return 'version' in result
     ? { scan: result, rawScan: null }

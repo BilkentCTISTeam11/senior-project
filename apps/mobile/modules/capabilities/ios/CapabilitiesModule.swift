@@ -71,7 +71,7 @@ public class CapabilitiesModule: Module {
     }
 
     AsyncFunction("startCapture") { (labels: [String: String], options: [String: String], promise: Promise) in
-      self.startCapture(labels: labels, ownerKey: options["ownerKey"] ?? "", promise: promise)
+      self.startCapture(labels: labels, options: options, promise: promise)
     }.runOnQueue(.main)
 
     // Expo's default serial queue handles file work independently of the capture operation.
@@ -188,7 +188,12 @@ public class CapabilitiesModule: Module {
     }
   }
 
-  private func startCapture(labels: [String: String], ownerKey: String, promise: Promise) {
+  #if DEBUG
+  private var roomProbeSetup: RoomProbeSetup = .off
+  #endif
+
+  private func startCapture(labels: [String: String], options: [String: String], promise: Promise) {
+    let ownerKey = options["ownerKey"] ?? ""
     guard (try? RoomScanStore.validateOwner(ownerKey)) != nil else {
       promise.reject("INVALID_OWNER", "INVALID_OWNER"); return
     }
@@ -208,6 +213,9 @@ public class CapabilitiesModule: Module {
     let id = UUID()
     activeOperation = .room
     captureID = id
+    #if DEBUG
+    roomProbeSetup = RoomProbeSetup(rawValue: options["probe"] ?? "off") ?? .off
+    #endif
     capturePromise = promise
     backgroundObserver = NotificationCenter.default.addObserver(
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
@@ -246,9 +254,19 @@ public class CapabilitiesModule: Module {
         self.finishCapture(.failure("INTERRUPTED"))
         return
       }
-      let host = RoomCaptureHost(labels: labels, ownerKey: ownerKey) { [weak self] outcome in
-        self?.finishCapture(outcome)
+      #if DEBUG
+      let host = MainActor.assumeIsolated {
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, probeSetup: self.roomProbeSetup) { [weak self] outcome in
+          self?.finishCapture(outcome)
+        }
       }
+      #else
+      let host = MainActor.assumeIsolated {
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey) { [weak self] outcome in
+          self?.finishCapture(outcome)
+        }
+      }
+      #endif
       self.captureHost = host
       host.modalPresentationStyle = .fullScreen
       host.isModalInPresentation = true
@@ -259,7 +277,7 @@ public class CapabilitiesModule: Module {
           self.dismissalAfterPresentation = nil
           dismiss?()
         } else {
-          host.dismissIfEnded()
+          MainActor.assumeIsolated { host.dismissIfEnded() }
         }
       }
     }
@@ -272,7 +290,7 @@ public class CapabilitiesModule: Module {
     // The host marks itself ended before stop(), so callbacks decline further processing.
     if let observer = backgroundObserver { NotificationCenter.default.removeObserver(observer) }
     backgroundObserver = nil
-    captureHost?.tearDown()
+    MainActor.assumeIsolated { captureHost?.tearDown() }
     let settle = {
       guard self.finishing, self.captureID == id else { return }
       self.dismissalAfterPresentation = nil

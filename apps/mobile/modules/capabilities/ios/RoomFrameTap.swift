@@ -1,0 +1,166 @@
+import ARKit
+import CoreVideo
+import QuartzCore
+
+/// Immutable metadata plus one retained capturedImage reference (no copy). Unchecked
+/// Sendable because CoreVideo/ARKit annotations predate Swift concurrency. The single
+/// utility queue owns consumption; consumers MUST NOT retain this sample or buffer.
+final class FrameSample: @unchecked Sendable {
+  let timestamp: TimeInterval
+  let cameraTransform: simd_float4x4
+  let intrinsics: simd_float3x3
+  let imageResolution: CGSize
+  let capturedImage: CVPixelBuffer
+  let trackingState: ARCamera.TrackingState
+  let hasSceneDepth: Bool
+  let hasSmoothedSceneDepth: Bool
+
+  init(frame: ARFrame) {
+    timestamp = frame.timestamp
+    cameraTransform = frame.camera.transform
+    intrinsics = frame.camera.intrinsics
+    imageResolution = frame.camera.imageResolution
+    capturedImage = frame.capturedImage
+    trackingState = frame.camera.trackingState
+    hasSceneDepth = frame.sceneDepth != nil
+    hasSmoothedSceneDepth = frame.smoothedSceneDepth != nil
+  }
+}
+
+protocol RoomFrameConsumer: AnyObject, Sendable {
+  /// Called on one serial utility queue with only an immutable sample, never the
+  /// MainActor tap. Do not retain the sample or its pixel buffer.
+  func roomFrameTap(didSample frame: FrameSample)
+}
+
+@MainActor
+final class RoomFrameTap {
+  private let queue = DispatchQueue(label: "com.keyif.room-frame-tap", qos: .utility)
+  private let gate = RoomFrameBusyGate()
+  private var consumers: [RoomFrameConsumer] = []
+  private var timer: Timer?
+  private var thermalObserver: NSObjectProtocol?
+  private weak var session: ARSession?
+  private var scanning: (() -> Bool)?
+  private var running = false
+  private var lastTimestamp: TimeInterval?
+  private(set) var duplicateTicks = 0
+  private let configuredRate: Double
+  #if DEBUG
+  var observer: ProbeConsumer?
+  #endif
+
+  init(rate: Double = 2) { configuredRate = rate }
+
+  func register(_ consumer: RoomFrameConsumer) {
+    precondition(!running, "Register consumers before scanning")
+    consumers.append(consumer)
+  }
+
+  static var thermal: RoomFrameThermalState {
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: return .nominal
+    case .fair: return .fair
+    case .serious: return .serious
+    case .critical: return .critical
+    @unknown default: return .critical
+    }
+  }
+
+  var effectiveRate: Double { roomFrameRate(configured: configuredRate, thermal: Self.thermal) }
+
+  func start(session: ARSession, scanning: @escaping () -> Bool) {
+    stop()
+    guard shouldStartRoomFrameTap(consumerCount: consumers.count) else { return }
+    self.session = session
+    self.scanning = scanning
+    running = true
+    lastTimestamp = nil
+    duplicateTicks = 0
+    thermalObserver = NotificationCenter.default.addObserver(
+      forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: nil
+    ) { [weak self] _ in
+      DispatchQueue.main.async {
+        guard let self, self.running, self.scanning?() == true else { return }
+        self.updateTimer()
+      }
+    }
+    updateTimer()
+  }
+
+  private func updateTimer() {
+    timer?.invalidate()
+    timer = nil
+    guard running, scanning?() == true, effectiveRate > 0 else { return }
+    let timer = Timer(timeInterval: 1 / effectiveRate, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.tick() }
+    }
+    timer.tolerance = 0.025
+    RunLoop.main.add(timer, forMode: .common)
+    self.timer = timer
+  }
+
+  private func tick() {
+    guard running, scanning?() == true else { stop(); return }
+    // Re-read thermal state even if a notification's main hop is still pending.
+    guard effectiveRate > 0 else { updateTimer(); return }
+    guard gate.take() else {
+      #if DEBUG
+      observer?.recordTick(.dropped)
+      #endif
+      return
+    }
+    guard let frame = session?.currentFrame, frame.timestamp.isFinite else {
+      gate.release()
+      #if DEBUG
+      observer?.recordTick(.nilFrame)
+      #endif
+      return
+    }
+    guard frame.timestamp != lastTimestamp else {
+      gate.release()
+      duplicateTicks += 1
+      #if DEBUG
+      observer?.recordTick(.duplicate)
+      #endif
+      return
+    }
+    lastTimestamp = frame.timestamp
+    let sample = FrameSample(frame: frame)
+    let consumers = self.consumers
+    let gate = self.gate
+    #if DEBUG
+    let observer = self.observer
+    observer?.recordSample(sample)
+    #endif
+    // Capture only the sample, never ARFrame. The busy gate is released AFTER the
+    // work closure (and its retained pixel buffer) has gone out of scope.
+    queue.async { [sample, consumers] in
+      let start = CACurrentMediaTime()
+      autoreleasepool {
+        for consumer in consumers { consumer.roomFrameTap(didSample: sample) }
+      }
+      let duration = (CACurrentMediaTime() - start) * 1000
+      if duration > 150 { NSLog("RoomFrameTap slow sample: %.1f ms", duration) }
+      #if DEBUG
+      observer?.recordProcessing(milliseconds: duration)
+      #endif
+    }
+    queue.async { gate.release() }
+  }
+
+  /// Confirm waits for the final consumer without blocking the main thread.
+  func whenIdle(_ completion: @escaping @MainActor () -> Void) {
+    queue.async { DispatchQueue.main.async { completion() } }
+  }
+
+  func stop() {
+    running = false
+    timer?.invalidate()
+    timer = nil
+    if let observer = thermalObserver { NotificationCenter.default.removeObserver(observer) }
+    thermalObserver = nil
+    session = nil
+    scanning = nil
+  }
+}

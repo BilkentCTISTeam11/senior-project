@@ -876,6 +876,13 @@
     }
   },
   "capture": {
+    "probe": {
+      "title": "Probe",
+      "off": "Off",
+      "default": "Default session",
+      "customSession": "Custom session",
+      "customSessionRerun": "Custom session + rerun"
+    },
     "title": "Scan your room",
     "entryBody": "Capture your room’s walls, openings and existing furniture.",
     "premium": "Available on Premium",

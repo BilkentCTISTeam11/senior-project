@@ -9,6 +9,61 @@ struct CaptureUtilitiesTests {
     for key in ["tooDark", "outOfView", "tooClose", "tooFar", "notDetected"] {
       assert(blocksObjectCaptureDetection(["lowLight", key]))
     }
+    assert(!shouldStartRoomFrameTap(consumerCount: 0))
+    assert(shouldStartRoomFrameTap(consumerCount: 1))
+    assert(shouldStartRoomFrameTap(consumerCount: 2))
+    assert(roomFrameRate(configured: 2, thermal: .nominal) == 2)
+    assert(roomFrameRate(configured: 10, thermal: .nominal) == 3)
+    assert(roomFrameRate(configured: .nan, thermal: .nominal) == 2)
+    assert(roomFrameRate(configured: 3, thermal: .fair) == 1)
+    assert(roomFrameRate(configured: 0.5, thermal: .fair) == 0.5)
+    assert(roomFrameRate(configured: 2, thermal: .serious) == 0)
+    assert(roomFrameRate(configured: 2, thermal: .critical) == 0)
+    // Improvement resumes the configured rate, including after a paused state.
+    assert(roomFrameRate(configured: 3, thermal: .nominal) == 3)
+    let frameGate = RoomFrameBusyGate()
+    assert(frameGate.take())
+    DispatchQueue.concurrentPerform(iterations: 100) { _ in assert(!frameGate.take()) }
+    frameGate.release()
+    assert(frameGate.take())
+    frameGate.release()
+    func wall(_ id: String, _ x: Double, _ z: Double, yaw: Double = 0, y: Double = 1) -> RoomWallSnapshot {
+      RoomWallSnapshot(identifier: id, x: x, y: y, z: z, yaw: yaw, width: 3, height: 2, depth: 0.1)
+    }
+    assert(roomWallYawDifference(0, .pi) < 1e-10)
+    assert(abs(roomWallYawDifference(.pi - 0.1, 0.1) - 0.2) < 1e-10)
+    assert(roomWallYawDifference(.nan, 0) == .infinity)
+    // IDs have priority even when another live centroid is closer to that wall.
+    let matched = matchRoomWalls(live: [wall("id", 0, 0), wall("other", 1, 0)],
+      processed: [wall("id", 1, 0), wall("fallback", 0, 0, yaw: .pi)])
+    assert(matched.count == 2 && matched[0].byIdentifier && !matched[1].byIdentifier)
+    assert(matched[0].live.identifier == "id" && matched[1].processed.identifier == "fallback")
+    assert(matchRoomWalls(live: [wall("a", 0, 0)], processed: [wall("b", 0, 0, yaw: .pi / 2)]).isEmpty)
+    assert(matchRoomWalls(live: [wall("a", 0, 0)], processed: [wall("b", 3, 0)]).isEmpty)
+    assert(matchRoomWalls(live: [wall("a", .nan, 0)], processed: [wall("a", 0, 0)]).isEmpty)
+    assert(matchRoomWalls(live: [], processed: []).isEmpty)
+    let nearest = matchRoomWalls(live: [wall("a", 0, 0), wall("b", 0.3, 0)],
+      processed: [wall("c", 0.2, 0)])
+    assert(nearest.count == 1 && nearest[0].live.identifier == "b")
+    let originals = [wall("a", -1, 0), wall("b", 1, 2), wall("c", 2, -1)]
+    let yaw = 0.37, tx = 0.4, ty = 0.2, tz = -0.3
+    let shifted = originals.map {
+      wall($0.identifier, cos(yaw) * $0.x + sin(yaw) * $0.z + tx,
+           -sin(yaw) * $0.x + cos(yaw) * $0.z + tz, yaw: yaw + .pi, y: $0.y + ty)
+    }
+    let fitted = fitRoomWalls(matchRoomWalls(live: originals, processed: shifted))!
+    assert(abs(fitted.yaw - yaw) < 1e-10)
+    assert(abs(fitted.translationX - tx) < 1e-10 && abs(fitted.translationY - ty) < 1e-10)
+    assert(abs(fitted.translationZ - tz) < 1e-10 && fitted.rms < 1e-10)
+    assert(fitRoomWalls([]) == nil)
+    assert(fitRoomWalls(matchRoomWalls(live: [originals[0]], processed: [shifted[0]])) == nil)
+    assert(fitRoomWalls(matchRoomWalls(live: [wall("a", 0, 0), wall("b", 0, 0)],
+      processed: [wall("a", 1, 0), wall("b", 1, 0)])) == nil)
+    let identity = fitRoomWalls(matchRoomWalls(live: originals, processed: originals))!
+    assert(abs(identity.yaw) < 1e-10 && identity.rms < 1e-10)
+    let noisy = [shifted[0], shifted[1], wall("c", shifted[2].x + 0.1, shifted[2].z)]
+    assert(fitRoomWalls(matchRoomWalls(live: originals, processed: noisy))!.rms > 0)
+
     let id = UUID()
     let parsed = try captureUUID(id.uuidString.lowercased())
     assert(parsed == id)
@@ -102,6 +157,6 @@ struct CaptureUtilitiesTests {
     DispatchQueue.concurrentPerform(iterations: 100) { _ in assert(cache.value == "supported") }
     cache.store(false)
     assert(cache.value == "unsupported")
-    print("PASS: detection blocking/low-light warning, UUID, space, labels, containment, throttle, BUSY, sticky interruption/grace, empty-folder cleanup, timeout settlement/late release, support cache")
+    print("PASS: frame thermal/rate, busy gate, wall matching/mod-pi yaw/rigid fit; detection blocking/low-light warning, UUID, space, labels, containment, throttle, BUSY, sticky interruption/grace, empty-folder cleanup, timeout settlement/late release, support cache")
   }
 }
