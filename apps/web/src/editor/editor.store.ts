@@ -29,6 +29,7 @@ import {
   validateScene,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
+import { isHeightAdjustable, pinFixedItems, pinnedHeight } from './heightRules';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
 import {
   type MeasurementKind,
@@ -330,8 +331,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   structureDrafts: null,
   activeStructureId: null,
 
-  load: ({ designId, roomId, name, version, room, scene, products }) => {
+  load: ({ designId, roomId, name, version, room, scene: saved, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
+    // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
+    const scene = pinFixedItems(room, saved, map);
     set({
       designId,
       roomId,
@@ -508,7 +511,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       anchor === 'CEILING'
         ? maxY
         : anchor === 'WALL'
-          ? Math.min(1.4, maxY)
+          ? (isHeightAdjustable(product) ? Math.min(1.4, maxY) : maxY)
           : floorElevationAt(room, cx, cz);
     const item: PlacedItem = {
       id,
@@ -571,7 +574,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         anchor === 'CEILING'
           ? maxY
           : anchor === 'WALL'
-            ? Math.min(1.4, maxY)
+            ? (isHeightAdjustable(product) ? Math.min(1.4, maxY) : maxY)
             : floorElevationAt(room, mx, mz);
       return {
         id: newId(),
@@ -606,7 +609,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       item.anchor === 'CEILING'
         ? maxY
         : item.anchor === 'WALL'
-          ? Math.min(item.position.y, maxY)
+          ? (isHeightAdjustable(product) ? Math.min(item.position.y, maxY) : maxY)
           : floorElevationAt(room, item.position.x, item.position.z);
     const isFixture = product.fixtureType !== 'NONE';
     get().commit((s) => ({
@@ -658,6 +661,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
           position = { ...position, y: floorElevationAt(room, position.x, position.z) };
         }
+        // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
+        const pinned = item && room && product ? pinnedHeight(room, { position }, product) : null;
+        if (pinned !== null) position = { ...position, y: pinned };
         // Never let a floor/surface/ceiling item leave the room — wall items are already
         // confined to their wall's own length in Draggable, and to a wall's plane by construction.
         if (item && room && product && item.anchor !== 'WALL') {
@@ -696,6 +702,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const item = get().scene?.items.find((i) => i.id === id);
     const product = item && products[item.productId];
     if (!room || !item || !product || (item.anchor !== 'WALL' && item.anchor !== 'CEILING')) return;
+    // A spot or curtain has no height of its own; it stays at the ceiling (task 43).
+    if (!isHeightAdjustable(product)) return;
     const size = geometricSize(product);
     const maxY = Math.max(
       0,
@@ -1018,20 +1026,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setName: (name) => set({ name, dirty: true }),
   setRoom: (room) =>
     set((s) => {
-      const relevel = (scene: SceneDocument): SceneDocument => ({
-        ...scene,
-        items: scene.items.map((item) =>
-          item.anchor === 'FLOOR' || item.anchor === 'SURFACE'
-            ? {
-                ...item,
-                position: {
-                  ...item.position,
-                  y: floorElevationAt(room, item.position.x, item.position.z),
-                },
-              }
-            : item,
-        ),
-      });
+      // Floor items follow the floor; spots and curtains follow the ceiling (task 43).
+      const relevel = (original: SceneDocument): SceneDocument => {
+        const scene = pinFixedItems(room, original, s.products);
+        return {
+          ...scene,
+          items: scene.items.map((item) =>
+            item.anchor === 'FLOOR' || item.anchor === 'SURFACE'
+              ? {
+                  ...item,
+                  position: {
+                    ...item.position,
+                    y: floorElevationAt(room, item.position.x, item.position.z),
+                  },
+                }
+              : item,
+          ),
+        };
+      };
       const scene = s.scene ? relevel(s.scene) : null;
       return {
         room,

@@ -21,6 +21,7 @@ import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
 import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
+import { isHeightAdjustable } from '../heightRules';
 import { loadProxyTexture } from './proxyTexture';
 
 interface Props {
@@ -91,7 +92,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
       {props.selected &&
         props.editable &&
         room &&
-        (props.item.anchor === 'WALL' || props.item.anchor === 'CEILING') && (
+        (props.item.anchor === 'WALL' || props.item.anchor === 'CEILING') &&
+        isHeightAdjustable(props.product) && (
           <VerticalHeightHandle item={props.item} product={props.product} />
         )}
     </Draggable>
@@ -233,7 +235,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             <RotationAngleInput item={item} />
           </>
         )}
-        {(item.anchor === 'WALL' || item.anchor === 'CEILING') && (
+        {(item.anchor === 'WALL' || item.anchor === 'CEILING') && isHeightAdjustable(product) && (
           <HeightInput item={item} product={product} />
         )}
         {availableVariants(product).length > 0 && (

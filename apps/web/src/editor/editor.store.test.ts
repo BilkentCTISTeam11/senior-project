@@ -325,6 +325,98 @@ describe('drag history and height bounds', () => {
   });
 });
 
+describe('fixed-height items: spots and curtains stay at the ceiling (task 43)', () => {
+  const spot: EditorProduct = {
+    ...wallProduct,
+    id: 'spot',
+    anchorType: 'CEILING',
+    fixtureType: 'SPOT',
+    width: 0.09,
+    depth: 0.09,
+    height: 0.06,
+  };
+  const curtain: EditorProduct = {
+    ...wallProduct,
+    id: 'curtain',
+    anchorType: 'WALL',
+    categorySlug: 'perde',
+    width: 1.4,
+    depth: 0.1,
+    height: 2.3,
+  };
+  const reset = () =>
+    useEditorStore.setState({
+      scene: { ...scene, items: [] },
+      room,
+      products: {},
+      past: [],
+      future: [],
+      dirty: false,
+      dragging: false,
+      dragStartScene: null,
+    });
+  const yOf = (id: string) =>
+    useEditorStore.getState().scene?.items.find((i) => i.id === id)?.position.y;
+
+  it('places a spot flush and ignores any height change', () => {
+    reset();
+    const store = useEditorStore.getState();
+    const id = store.addItem(spot);
+    expect(yOf(id)).toBeCloseTo(2.64);
+    store.setItemHeight(id, 1.2);
+    expect(yOf(id)).toBeCloseTo(2.64);
+    expect(useEditorStore.getState().past).toHaveLength(1); // only the add; no height entry
+  });
+
+  it('hangs a curtain from the ceiling instead of at 1.4 m, and keeps it there', () => {
+    reset();
+    const store = useEditorStore.getState();
+    const id = store.addItem(curtain);
+    expect(yOf(id)).toBeCloseTo(0.4); // 2.7 - 2.3
+    store.setItemHeight(id, 0);
+    expect(yOf(id)).toBeCloseTo(0.4);
+  });
+
+  it('puts a spot or curtain pulled down in an older design back at the ceiling on load', () => {
+    const lowered: SceneDocument = {
+      ...scene,
+      items: [
+        {
+          ...scene.items[0]!,
+          id: 's',
+          productId: 'spot',
+          anchor: 'CEILING',
+          wallIndex: undefined,
+          position: { x: 2, y: 1, z: 1.5 },
+        },
+        { ...scene.items[0]!, id: 'c', productId: 'curtain', position: { x: 2, y: 0.1, z: 0.05 } },
+      ],
+    };
+    useEditorStore.getState().load({
+      designId: 'd',
+      roomId: 'room',
+      name: 'Old design',
+      version: 3,
+      room,
+      scene: lowered,
+      products: [spot, curtain],
+    });
+    expect(yOf('s')).toBeCloseTo(2.64);
+    expect(yOf('c')).toBeCloseTo(0.4);
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+
+  it('carries spots and curtains along when the ceiling height changes', () => {
+    reset();
+    const store = useEditorStore.getState();
+    const s = store.addItem(spot);
+    const c = store.addItem(curtain);
+    store.setRoom({ ...room, ceilingHeight: 3 });
+    expect(yOf(s)).toBeCloseTo(2.94);
+    expect(yOf(c)).toBeCloseTo(0.7);
+  });
+});
+
 describe('floor drag snapping', () => {
   const reset = (items = scene.items) =>
     useEditorStore.setState({
