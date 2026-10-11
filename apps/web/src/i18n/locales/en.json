@@ -2667,6 +2667,7 @@
     "wallLengthN": "Wall {{n}} (cm)",
     "polygonNote": "Free-form room: adjust each wall length separately.",
     "roomNameLabel": "Room name",
+    "roomNameSaved": "Saved",
     "roomNameInvalid": "Room name must be 1–80 characters.",
     "raisedArea": {
       "title": "Raised floor area",

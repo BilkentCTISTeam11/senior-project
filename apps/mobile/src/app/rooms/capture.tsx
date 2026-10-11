@@ -1,6 +1,6 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
 import { useMe } from '../../api/client';
@@ -13,7 +13,8 @@ import { reviewCapture, useCaptureStore } from '../../capture/store';
 import { placementSearch } from '../../rooms/placement';
 import { colors, spacing } from '../../theme';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
-import { AppBar, Button, Card, Checkbox, Screen, Spinner, toast } from '../../ui';
+import { AppBar, Button, Card, Checkbox, Screen, Spinner } from '../../ui';
+import { ErrorText } from '../../ui/ErrorText';
 
 const tips = [
   ['curtains', Eye], ['doors', ChevronRight], ['walk', Compass], ['steps', Box], ['zones', LayoutTemplate],
@@ -28,18 +29,7 @@ export default function Capture() {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const captureRunning = useRef(false);
-  const pendingAnnounce = useRef<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && pendingAnnounce.current) {
-        const text = pendingAnnounce.current;
-        pendingAnnounce.current = null;
-        AccessibilityInfo.announceForAccessibility(text);
-      }
-    });
-    return () => subscription.remove();
-  }, []);
   const active = hasCaptureConsent(me.data?.consents);
   if (status === 'guest')
     return (
@@ -57,7 +47,6 @@ export default function Capture() {
       return;
     }
     const principalId = useSession.getState().principal?.id;
-    pendingAnnounce.current = null;
     setMessage(null);
     captureRunning.current = true;
     setBusy(true);
@@ -102,9 +91,7 @@ export default function Capture() {
               ? `capture.errors.${nativeCode}`
               : 'capture.scanError';
       const text = t(messageKey) + (normalizerCode && rawScanKept ? ` ${t('capture.rawScanKept')}` : '');
-      pendingAnnounce.current = AppState.currentState === 'active' ? null : text;
       setMessage(text);
-      if (AppState.currentState === 'active') toast.show(text);
     } finally {
       captureRunning.current = false;
       setBusy(false);
@@ -131,6 +118,9 @@ export default function Capture() {
             );
           })}
         </Card>
+        <Card style={!message ? { padding: 0, borderWidth: 0, backgroundColor: colors.transparent } : undefined}>
+          <ErrorText testID="capture-error">{message}</ErrorText>
+        </Card>
         {me.isPending ? (
           <Spinner />
         ) : me.isError ? (
@@ -151,11 +141,11 @@ export default function Capture() {
                 label={t('capture.accept')}
               />
             )}
-            {message && <Card><Text testID="capture-error" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{message}</Text></Card>}
             <Button
               testID="capture-start"
               loading={busy}
               disabled={!active && !accepted}
+              accessibilityHint={!active && !accepted ? t('capture.consentHint') : undefined}
               onPress={() => {
                 void capture(false);
               }}

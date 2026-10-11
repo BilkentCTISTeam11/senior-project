@@ -201,7 +201,7 @@ it('keeps the privacy header for active consent on web without showing a Raw sca
   (useMe as jest.Mock).mockReturnValue(me([activeConsent]));
   const screen = await render(<Settings />, { wrapper });
   expect(screen.getByText(i18n.t('capture.privacy'))).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Room scan consent' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Room scan consent, Withdraw' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Raw scans' })).toBeNull();
 });
 it('withdraws locally before the API even if the API fails, clearing the deleted review id', async () => {
@@ -212,7 +212,7 @@ it('withdraws locally before the API even if the API fails, clearing the deleted
     .mockRejectedValue(new Error('offline'));
   const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
   const screen = await render(<Settings />, { wrapper });
-  await fireEvent.press(screen.getByRole('button', { name: 'Room scan consent' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Room scan consent, Withdraw' }));
   const before = Date.now();
   await fireEvent.press(screen.getByRole('button', { name: 'Withdraw' }));
   await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t('common.error')));
@@ -231,7 +231,7 @@ it('reports local deletion failure and still calls the withdrawal API', async ()
   const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
   const withdrawal = jest.spyOn(captureApi, 'withdrawCaptureConsent').mockResolvedValue(undefined);
   const screen = await render(<Settings />, { wrapper });
-  await fireEvent.press(screen.getByRole('button', { name: 'Room scan consent' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Room scan consent, Withdraw' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Withdraw' }));
   await waitFor(() => expect(withdrawal).toHaveBeenCalledTimes(1));
   expect(show).toHaveBeenCalledWith(i18n.t('common.error'));

@@ -67,10 +67,26 @@ it('opens the native USDZ once for rapid taps, displays progress, and unlocks on
   expect(native.presentARQuickLook).toHaveBeenCalledTimes(1);
   expect(native.presentARQuickLook).toHaveBeenCalledWith(product.asset!.usdzUrl, product.name);
   expect(screen.getByText('Opening AR…')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Opening AR…' })).toBeTruthy();
   expect(screen.getByTestId('view-in-ar').props.accessibilityState.busy).toBe(true);
   await act(() => dismiss());
   expect(screen.getByTestId('view-in-ar').props.accessibilityState.busy).toBe(false);
   expect(toast.show).not.toHaveBeenCalled();
+});
+
+it.each(['en', 'tr'])('keeps the AR accessible name aligned with its visible idle and busy text in %s', async (language) => {
+  await act(async () => { await i18n.changeLanguage(language); });
+  try {
+    let dismiss!: () => void;
+    native.presentARQuickLook.mockReturnValue(new Promise<void>((resolve) => { dismiss = resolve; }));
+    const screen = await render(<ARButton product={product} />);
+    expect(i18n.t('ar.accessibilityLabel').startsWith(i18n.t('ar.viewInRoom'))).toBe(true);
+    expect(screen.getByRole('button', { name: i18n.t('ar.accessibilityLabel') })).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('view-in-ar'));
+    expect(screen.getByRole('button', { name: i18n.t('ar.opening') })).toBeTruthy();
+    expect(screen.getByText(i18n.t('ar.opening'))).toBeTruthy();
+    await act(() => dismiss());
+  } finally { await act(async () => { await i18n.changeLanguage('en'); }); }
 });
 it.each([
   ['UNSUPPORTED', 'AR is not available on this device'],

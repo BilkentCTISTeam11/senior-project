@@ -68,7 +68,7 @@ export default function CaptureReview() {
     <Screen scroll>
       <AppBar title={t('capture.review')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
-        <FloorPlanCanvas document={document} objects={document.capturedObjects} />
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={document.capturedObjects} /></View>
         <Text testID="capture-counts">
           {t('capture.counts', {
             walls: input.floorPolygon.length,
@@ -110,7 +110,13 @@ export default function CaptureReview() {
           editable={!roomId && !saving}
           onChangeText={(value) => useCaptureStore.setState({ name: value })}
         />
-        <Text>{t('capture.ceiling', { height: input.ceilingHeight.toFixed(1) })}</Text>
+        <Text testID="capture-ceiling" accessible accessibilityRole="adjustable" maxFontSizeMultiplier={MAX_FONT_SCALE}
+          accessibilityLabel={t('capture.ceilingLabel')}
+          accessibilityState={{ disabled: !!roomId || saving }}
+          accessibilityValue={{ min: ROOM_CEILING_MIN, max: ROOM_CEILING_MAX, now: input.ceilingHeight, text: t('capture.ceilingValue', { height: input.ceilingHeight.toFixed(1) }) }}
+          accessibilityActions={[{ name: 'increment', label: t('capture.raiseCeiling') }, { name: 'decrement', label: t('capture.lowerCeiling') }]}
+          onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'increment') ceiling(0.1); else if (nativeEvent.actionName === 'decrement') ceiling(-0.1); }}
+        >{t('capture.ceiling', { height: input.ceilingHeight.toFixed(1) })}</Text>
         <View style={{ flexDirection: 'row', gap: spacing[3] }}>
           <Button
             style={{ flex: 1 }}

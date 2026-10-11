@@ -144,6 +144,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       phase = .processing
       finishButton.isEnabled = false
       statusLabel.text = labels["processing"]
+      UIAccessibility.post(notification: .announcement, argument: statusLabel.text)
       captureView.captureSession.stop()
     case .preview:
       guard let room = processedRoom, let session = frozenSession else { return }

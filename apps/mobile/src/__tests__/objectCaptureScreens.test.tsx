@@ -3,7 +3,8 @@ import { rememberUncertainUpload, rememberUpload, readUploadReceipt } from '../o
 import { usePreventRemove } from 'expo-router/react-navigation';
 import type * as ReactModule from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { AccessibilityInfo, AppState, Platform } from 'react-native';
+import type * as ReactNative from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
 import { ObjectCaptureScanScreen } from '../objectCapture/ScanScreen';
@@ -49,6 +50,7 @@ const originalOS = Platform.OS;
 const wrap = (screen: React.ReactNode) => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{screen}</SafeAreaProvider>;
 beforeEach(async () => {
   jest.clearAllMocks(); await AsyncStorage.clear(); mockVendor.status = 'APPROVED'; Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  AppState.currentState = 'active';
   await i18n.changeLanguage('en');
   jest.mocked(recoverSentUpload).mockResolvedValue(null);
   jest.mocked(capture.getObjectCaptureSupport).mockReturnValue('supported');
@@ -59,6 +61,74 @@ beforeEach(async () => {
   jest.mocked(capture.startObjectCapture).mockResolvedValue({ captureId: saved().captureId, imageCount: 24 });
 });
 afterEach(() => Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS }));
+
+it.each(['en', 'tr'])('starts capture control names with visible labels and focuses step titles in %s', async (language) => {
+  await i18n.changeLanguage(language);
+  const focus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+  const handle = jest.spyOn(jest.requireActual<typeof ReactNative>('react-native'), 'findNodeHandle').mockReturnValue(123);
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
+  try {
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    for (const [label, visible] of [['continueCapture', 'continue'], ['discardCapture', 'discard']] as const) {
+      const name = i18n.t(`objectCapture.flow.${label}`, { name: 'Chair' });
+      expect(name.startsWith(i18n.t(`objectCapture.flow.${visible}`))).toBe(true);
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+    expect(i18n.t('objectCapture.flow.reloadSaved').startsWith(i18n.t('common.retry'))).toBe(true);
+    expect(screen.getByRole('button', { name: i18n.t('objectCapture.flow.reloadSaved') })).toBeTruthy();
+    focus.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: i18n.t('objectCapture.flow.pickAnother') }));
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith(123);
+    const name = i18n.t('objectCapture.flow.selectProduct', { name: 'Chair' });
+    expect(name.startsWith(i18n.t('objectCapture.flow.select'))).toBe(true);
+    await fireEvent.press(screen.getByRole('button', { name }));
+    expect(screen.getByRole('header', { name: i18n.t('objectCapture.flow.tips.title') })).toBeTruthy();
+    expect(focus).toHaveBeenCalledTimes(2);
+  } finally { focus.mockRestore(); handle.mockRestore(); }
+});
+
+it('queues only the object-capture error, without re-announcing its title', async () => {
+  jest.mocked(capture.listObjectCaptures).mockRejectedValueOnce({ code: 'CAPTURE_FAILED' });
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+  try {
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    const error = screen.getByRole('alert').props.children;
+    expect(screen.getByRole('alert').props.accessibilityLiveRegion).toBe('assertive');
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith(error, { queue: true });
+  } finally { announce.mockRestore(); }
+});
+
+it.each(['ios', 'android'])('moves focus to the title on a step change on %s without speaking titles', async (os) => {
+  // Enter the iOS-only capability gate, then exercise the shared flow's platform-specific effect.
+  jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
+  const focus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+  const handle = jest.spyOn(jest.requireActual<typeof ReactNative>('react-native'), 'findNodeHandle').mockReturnValue(321);
+  const speech = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+  try {
+    const screen = await render(wrap(<ObjectCaptureScanScreen />));
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+    focus.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: i18n.t('objectCapture.flow.pickAnother') }));
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith(321);
+    expect(handle).toHaveBeenCalled();
+    expect(speech).not.toHaveBeenCalled();
+  } finally { focus.mockRestore(); handle.mockRestore(); speech.mockRestore(); }
+});
+
+it('keeps the capture error region mounted while an asynchronous error arrives', async () => {
+  let reject!: (error: unknown) => void;
+  jest.mocked(capture.listObjectCaptures).mockReturnValueOnce(new Promise((_resolve, fail) => { reject = fail; }));
+  const screen = await render(wrap(<ObjectCaptureScanScreen />));
+  const region = screen.getByTestId('object-capture-error');
+  expect(region.props.children).toBe('');
+  expect(region.props.accessibilityLiveRegion).toBe('assertive');
+  await act(() => reject({ code: 'CAPTURE_FAILED' }));
+  expect(screen.getByTestId('object-capture-error')).toBe(region);
+  expect(region.props.children).not.toBe('');
+});
 it('shows saved scans before the picker, and another vendor gets only Discard', async () => {
   jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('other')]);
   const screen = await render(wrap(<ObjectCaptureScanScreen />));
@@ -99,7 +169,7 @@ it('shows reconstruction progress and cancels back to retained resume controls',
 it('shows the current model, tips and own-product capture metadata, then reviews the result', async () => {
   const screen = await render(wrap(<ObjectCaptureScanScreen />));
   expect(screen.getByText('Current model: Live')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Scan Chair in 3D' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
   expect(screen.getByText('Place the object on a plain, matte surface that contrasts with it (not a patterned rug).')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
   await waitFor(() => expect(screen.getByText('Model size: 2 MB')).toBeTruthy());
@@ -161,7 +231,7 @@ it('only continues the own capture in a mixed resume list', async () => {
   await waitFor(() => expect(screen.getByText('Saved scan from another account')).toBeTruthy());
   expect(screen.getAllByRole('button', { name: /Continue scanning/ })).toHaveLength(1);
   expect(screen.getAllByRole('button', { name: /Discard saved scan/ })).toHaveLength(2);
-  expect(screen.getByRole('button', { name: 'Reload saved scans' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Retry: reload saved scans' })).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Continue scanning Chair' }));
   expect(capture.reconstructObject).toHaveBeenCalledWith(saved().captureId);
   expect(capture.reconstructObject).toHaveBeenCalledTimes(1);
@@ -200,7 +270,7 @@ it('silently removes an uploaded capture when cleanup succeeds on entry', async 
 it('double tapping Start calls native capture only once', async () => {
   jest.mocked(capture.startObjectCapture).mockReturnValue(new Promise(() => {}));
   const screen = await render(wrap(<ObjectCaptureScanScreen />));
-  await fireEvent.press(screen.getByRole('button', { name: 'Scan Chair in 3D' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
   const start = screen.getByRole('button', { name: 'Start product scan' });
   await fireEvent.press(start); await fireEvent.press(start);
   expect(capture.startObjectCapture).toHaveBeenCalledTimes(1);
@@ -251,10 +321,10 @@ it('offers Check again before Upload again when acceptance is uncertain, then op
 });
 it('Back steps from tips to picker and review to saved scans', async () => {
   const screen = await render(wrap(<ObjectCaptureScanScreen />));
-  await fireEvent.press(screen.getByRole('button', { name: 'Scan Chair in 3D' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByLabelText('Search your products')).toBeTruthy(); expect(router.back).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByRole('button', { name: 'Scan Chair in 3D' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
   await waitFor(() => expect(screen.getByText('Model size: 2 MB')).toBeTruthy());
   jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved('vendor', true)]);
@@ -265,7 +335,7 @@ it('Back steps from tips to picker and review to saved scans', async () => {
 it.each(['CANCELLED', 'CAPTURE_FAILED', 'INTERRUPTED'])('returns capture %s to the correct step with the same product', async (code) => {
   jest.mocked(capture.startObjectCapture).mockRejectedValue({ code });
   const screen = await render(wrap(<ObjectCaptureScanScreen />));
-  await fireEvent.press(screen.getByRole('button', { name: 'Scan Chair in 3D' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Select product: Chair' }));
   jest.mocked(capture.listObjectCaptures).mockResolvedValue([saved()]);
   await fireEvent.press(screen.getByRole('button', { name: 'Start product scan' }));
   if (code === 'INTERRUPTED') await waitFor(() => expect(screen.getByRole('button', { name: 'Continue scanning Chair' })).toBeTruthy());

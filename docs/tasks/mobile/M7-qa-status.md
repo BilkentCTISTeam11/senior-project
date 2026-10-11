@@ -105,8 +105,10 @@ New phone tests F1–F8 are in the checklist artifact (version 2).
 | 9cc1a55 | M7-06h: Scene Viewer without depth occlusion | [spec](M7-06h-scene-viewer-occlusion.md), [verification](M7-06h-verification.md) |
 
 **Gate M7-05 (2026-10-11):**
-- **Accessibility audit:** two blockers (iOS VoiceOver does not hear errors; label-in-name mismatches) and several
-  should-fix items, in [M7-05-gate-fixes.md](M7-05-gate-fixes.md). Fixes are queued for Codex after M7-06i.
+- **Accessibility audit:** two blockers (iOS VoiceOver did not hear errors; label-in-name mismatches) and several
+  should-fix items, in [M7-05-gate-fixes.md](M7-05-gate-fixes.md). **Fixed** after a re-audit
+  ([fixes](M7-05-review-fixes.md), [verification](M7-05-verification.md)). The owner's VoiceOver / TalkBack checks
+  are pending (new dev client).
 - **Reality Checker: NEEDS WORK.** It is mainly device evidence that is missing:
   - D3–D8 and E1–E5;
   - the 06e retests (B5, scan summary);

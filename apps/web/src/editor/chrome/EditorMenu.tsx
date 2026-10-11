@@ -25,11 +25,13 @@ function RoomNameField({ roomId }: { roomId: string }) {
   const update = useUpdateRoom();
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
   const errorId = useId();
   const committing = useRef(false);
 
   const commit = async () => {
     if (committing.current || draft === null || !roomQuery.data) return;
+    setSaved(false);
     const name = draft.trim();
     if (!name || name.length > 80) {
       setError(t('editor.roomNameInvalid'));
@@ -46,6 +48,7 @@ function RoomNameField({ roomId }: { roomId: string }) {
       // Captured id and query client survive disclosure unmount; never replace editor geometry.
       qc.setQueryData(['room', roomId], result);
       setDraft(null);
+      setSaved(true);
     } catch (error) {
       setError(toErrorText(t, error, 'editor'));
     } finally {
@@ -68,6 +71,7 @@ function RoomNameField({ roomId }: { roomId: string }) {
           onChange={(e) => {
             setDraft(e.target.value);
             setError('');
+            setSaved(false);
           }}
           onBlur={() => void commit()}
           onKeyDown={(e) => {
@@ -84,6 +88,7 @@ function RoomNameField({ roomId }: { roomId: string }) {
         />
       </label>
       {error && <div id={errorId}><Alert tone="danger">{error}</Alert></div>}
+      <div role="status" className="text-sm text-ink-700">{saved ? t('editor.roomNameSaved') : ''}</div>
     </div>
   );
 }

@@ -136,6 +136,9 @@ describe('EditorMenu room name', () => {
     expect(roomInput().readOnly).toBe(false);
     expect(roomInput().getAttribute('aria-busy')).toBe('false');
     expect(document.activeElement).toBe(roomInput());
+    expect(container.querySelector('[role="status"]')!.textContent).toBe('editor.roomNameSaved');
+    change(roomInput(), 'Dining room');
+    expect(container.querySelector('[role="status"]')!.textContent).toBe('');
   });
 
   it.each(['', '   ', 'x'.repeat(81)])('keeps invalid input %j and links the inline error until Escape reverts', async (value) => {

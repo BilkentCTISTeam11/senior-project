@@ -4,7 +4,7 @@ const unique = () =>
   `capture-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}@test.local`;
 test('web hides scan card; dev sample saves geometry, editor proxies, and settings withdraws consent', async ({
   page,
-}) => {
+}, testInfo) => {
   // Chromium can omit streaming Request bodies from its network record. Inspect a clone
   // at the actual fetch boundary, before transmission, without consuming the sent body.
   await page.addInitScript(() => {
@@ -170,11 +170,11 @@ test('web hides scan card; dev sample saves geometry, editor proxies, and settin
   await expect(page.getByText('No scan hints or warnings.')).toBeVisible();
   await expect(page.getByText('These hints describe the original scan.')).toBeVisible();
   await expect(page.getByText('This summary shows the room as it is now, including editor changes.')).toBeVisible();
-  await page.screenshot({ path: '/tmp/keyif-m7-06e-scan-summary.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('scan-summary.png'), fullPage: true });
   await page.goto('http://localhost:8081/settings');
-  await page.getByRole('button', { name: 'Room scan consent', exact: true }).click();
+  await page.getByRole('button', { name: 'Room scan consent, Withdraw', exact: true }).click();
   await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Room scan consent', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Room scan consent, Withdraw', exact: true })).toHaveCount(0);
   await page.goto(`http://localhost:8081/rooms/${room.id}/scan-summary`);
   await expect(page.getByText('Hints need room scan consent.')).toBeVisible();
   await expect(page.getByText('Hints are only available on the phone that scanned this room.')).toHaveCount(0);

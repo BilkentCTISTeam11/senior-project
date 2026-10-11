@@ -38,25 +38,25 @@ export default function ScanSummary() {
     {room.isPending ? <Spinner /> : room.isError || !document ?
       <EmptyState title={t('common.error')} body={t('scanSummary.loadError')} action={<Button onPress={() => { void room.refetch(); }}>{t('common.retry')}</Button>} /> :
       <View testID="scan-summary" style={{ gap: spacing[4] }}>
-        <Text accessibilityRole="header">{room.data?.name}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{room.data?.name}</Text>
         <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.currentRoom')}</Text>
-        <FloorPlanCanvas document={document} objects={document.capturedObjects.filter((object) => object.visible)} />
-        <Text testID="scan-summary-counts">{t('capture.counts', { walls: document.floorPolygon.length, openings: document.openings.length, objects: document.capturedObjects.length })}</Text>
-        <Text>{t('capture.ceiling', { height: document.ceilingHeight.toFixed(1) })}</Text>
-        <Text>{t('scanSummary.area', { area: room.data?.area.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) })}</Text>
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={document.capturedObjects.filter((object) => object.visible)} /></View>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE} testID="scan-summary-counts">{t('capture.counts', { walls: document.floorPolygon.length, openings: document.openings.length, objects: document.capturedObjects.length })}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.ceiling', { height: document.ceilingHeight.toFixed(1) })}</Text>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.area', { area: room.data?.area.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) })}</Text>
         <Card style={{ gap: spacing[3] }}>
-          <Text accessibilityRole="header">{t('capture.furniture')}</Text>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{t('capture.furniture')}</Text>
           {document.capturedObjects.map((object, index) => {
             const key = categoryLabel(object.category, summaryObjectAttributes(summary, document.capturedObjects, index));
             return <Text key={object.id} testID={`scan-summary-object-${index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.object', { category: key ? t(key) : object.category, index: index + 1, visibility: t(object.visible ? 'scanSummary.visible' : 'scanSummary.hidden') })}</Text>;
           })}
-          {!document.capturedObjects.length && <Text>{t('scanSummary.noObjects')}</Text>}
+          {!document.capturedObjects.length && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.noObjects')}</Text>}
         </Card>
         <Card testID="scan-summary-hints" style={{ gap: spacing[3] }}>
-          <Text accessibilityRole="header">{t('scanSummary.hints')}</Text>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} accessibilityRole="header">{t('scanSummary.hints')}</Text>
           <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.originalScan')}</Text>
-          {me.isPending || !purged ? <Spinner /> : !consent ? <Text>{t('scanSummary.consentRequired')}</Text> : local.isPending ? <Spinner /> : !summary ? <Text>{t('scanSummary.onlyThisPhone')}</Text> : <>
-            {!summary.hints.length && !summary.warnings.length && <Text>{t('scanSummary.noHints')}</Text>}
+          {me.isPending || !purged ? <Spinner /> : !consent ? <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.consentRequired')}</Text> : local.isPending ? <Spinner /> : !summary ? <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.onlyThisPhone')}</Text> : <>
+            {!summary.hints.length && !summary.warnings.length && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.noHints')}</Text>}
             {summary.hints.map((hint, index) => <Text key={`${hint.code}-${index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{hint.code === 'OPEN_PLAN'
               ? hint.params.labels.length ? t('capture.hints.OPEN_PLAN', { labels: hint.params.labels.map((label) => t(`capture.sections.${label}`)).join(', ') }) : t('capture.hints.OPEN_PLAN_AREA')
               : t(`capture.hints.${hint.code}`, 'params' in hint ? hint.params : undefined)}</Text>)}

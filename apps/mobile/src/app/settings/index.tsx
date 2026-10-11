@@ -46,7 +46,7 @@ export default function Settings() {
     <Screen scroll padded={false}>
       <AppBar title={t('settings.title')} back safeArea={false} />
       <View style={{ paddingHorizontal: spacing.gutter, gap: spacing[4] }}>
-        <Text style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>
+        <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
           {t('profile.account')}
         </Text>
         <ListGroup>
@@ -62,7 +62,7 @@ export default function Settings() {
             onPress={() => router.push('/settings/password')}
           />
         </ListGroup>
-        <Text style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>
+        <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
           {t('account.appSection')}
         </Text>
         <ListGroup>
@@ -79,7 +79,7 @@ export default function Settings() {
         </ListGroup>
         {(activeConsent || showRawScans) && (
           <>
-            <Text style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>
+            <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
               {t('capture.privacy')}
             </Text>
             <ListGroup>
