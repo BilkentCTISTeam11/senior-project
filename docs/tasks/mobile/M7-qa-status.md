@@ -101,6 +101,7 @@ New phone tests F1–F8 are in the checklist artifact (version 2).
 | 7ab3acb | M7-06e: inline interruption message, object capture not blocked in low light, scan summary in My Rooms | [spec](M7-06e-phone-test-fixes.md), [verification](M7-06e-verification.md) |
 | 8c6c251 | M7-06f (worker): mobile GLB default scene + smooth normals, content-hashed keys, guarded backfill | [spec](M7-06f-scene-viewer-glb.md), [verification](M7-06f-verification.md) |
 | d306d7e | M7-06g (worker): index non-indexed geometry in mobile GLBs (Scene Viewer) | [spec](M7-06g-indexed-geometry.md) |
+| (06i) | M7-06i: the owner's two real v2 scans as hint and contract regression fixtures; full GLBs get content-hashed keys and indexed geometry | [spec](M7-06i-field-fixtures-and-glb-followups.md), [verification](M7-06i-verification.md) |
 | 9cc1a55 | M7-06h: Scene Viewer without depth occlusion | [spec](M7-06h-scene-viewer-occlusion.md), [verification](M7-06h-verification.md) |
 
 **Gate M7-05 (2026-10-11):**

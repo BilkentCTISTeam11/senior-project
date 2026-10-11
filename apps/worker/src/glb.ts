@@ -85,7 +85,7 @@ export async function buildMobileDerivative(
   const doc = cloneDocument(source);
   const bytesBefore = sourceBytes ?? (await writeGlb(source)).length;
   const addedDefaultScene = ensureDefaultScene(doc);
-  const indexedPrimitives = indexMobileTriangles(doc);
+  const indexedPrimitives = indexTriangles(doc);
 
   if (before.triangleCount > budget.maxTriangles) {
     await MeshoptSimplifier.ready;
@@ -142,16 +142,19 @@ export async function buildMobileDerivative(
   };
 }
 
-/** Scene Viewer requires indexed triangles. Apply weld()'s implementation only to eligible primitives. */
-function indexMobileTriangles(doc: Document): number {
+/** Scene Viewer requires indexed triangles. The optional welding limit bounds full-GLB work. */
+export function indexTriangles(doc: Document, maxWeldVertices = Infinity): number {
   let indexedPrimitives = 0;
   for (const mesh of doc.getRoot().listMeshes()) for (const prim of mesh.listPrimitives()) {
     if (prim.getMode() !== Primitive.Mode.TRIANGLES || prim.getIndices()) continue;
     const positions = prim.getAttribute('POSITION');
     if (!positions) continue;
-    if (prim.listTargets().length) {
-      // Preserve morph target vertex correspondence without compacting any attribute streams.
-      const count = positions.getCount();
+    const count = positions.getCount();
+    if (count > maxWeldVertices) {
+      doc.getLogger().warn(`Skipping triangle welding: ${count} vertices exceeds the ${maxWeldVertices} vertex limit; using sequential indices.`);
+    }
+    if (prim.listTargets().length || count > maxWeldVertices) {
+      // Preserve morph target correspondence, and avoid expensive welding of oversized primitives.
       const indices = count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
       for (let i = 0; i < count; i++) indices[i] = i;
       const buffer = positions.getBuffer() ?? doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
@@ -330,6 +333,7 @@ export async function inspectGlb(doc: Document): Promise<GlbReport> {
  */
 export async function normalizeGlb(doc: Document): Promise<Document> {
   ensureDefaultScene(doc);
+  indexTriangles(doc, 500_000);
   await doc.transform(flatten(), dedup(), resample(), prune());
   const bounds = computeBounds(doc);
   const cx = (bounds.min[0] + bounds.max[0]) / 2;

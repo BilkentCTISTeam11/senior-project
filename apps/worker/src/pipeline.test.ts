@@ -19,9 +19,32 @@ describe('mobile derivative failure', () => {
   });
 });
 
-import { ConversionError, mobileGlbObjectKey, usdzObjectKey } from './convert.js';
+import { ConversionError, fullGlbObjectKey, mobileGlbObjectKey, usdzObjectKey } from './convert.js';
 beforeEach(() => { vi.clearAllMocks(); });
 const logger = () => ({ warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() });
+
+describe('immutable full GLB pipeline writes', () => {
+  it.each(['process-asset', 'generate-parametric'] as const)('stores and persists the full content key for %s', async (type) => {
+    const declared = { width: 1, depth: 1, height: 1 };
+    getObject.mockResolvedValue(await buildParametricBox(declared));
+    usdz.mockRejectedValue(new ConversionError('off', 'USDZ_UNAVAILABLE'));
+    putObject.mockImplementation(async (key: string) => `https://cdn/${key}`);
+    const job = type === 'process-asset'
+      ? { type, assetId: 'asset', productId: 'product', declared, sourceFormat: 'GLB' as const, rawObjectKey: 'raw.glb' }
+      : { type, assetId: 'asset', productId: 'product', declared };
+    const result = await handleJob(job, logger() as never);
+    const full = putObject.mock.calls.find((call) => /^products\/product\/assets\/asset\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
+    expect(full).toBeDefined();
+    const [key, buffer, mime] = full;
+    expect(key).toBe(fullGlbObjectKey('asset', 'product', buffer));
+    expect(mime).toBe('model/gltf-binary');
+    expect(result).toMatchObject({ glbObjectKey: key, status: type === 'process-asset' ? 'ADMIN_REVIEW' : 'VALIDATED' });
+    expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ glbObjectKey: key, glbUrl: `https://cdn/${key}` }));
+    expect(usdz).toHaveBeenCalledWith(buffer);
+    expect(query).not.toHaveBeenCalled();
+  });
+});
+
 describe('USDZ derivatives preserve the source', () => {
   it('logs conversion failure without changing asset status or any field', async () => {
     usdz.mockRejectedValue(new ConversionError('bad USDZ', 'USDZ_CONVERSION'));
@@ -51,7 +74,7 @@ describe('USDZ derivatives preserve the source', () => {
     const result = await handleJob({ type: 'process-asset', assetId: 'asset', productId: 'product', rawObjectKey: 'raw.glb', sourceFormat: 'GLB', declared: { width: 1, height: 1, depth: 1 } }, logger() as never);
     expect(result.status).toBe('ADMIN_REVIEW');
     expect(updateAsset).toHaveBeenCalledWith('asset', expect.objectContaining({ status: 'ADMIN_REVIEW', mobileGlbUrl: null, usdzUrl: null }));
-    const uploadedFull = putObject.mock.calls.find((call) => call[0] === 'products/product/assets/asset.glb')!;
+    const uploadedFull = putObject.mock.calls.find((call) => /^products\/product\/assets\/asset\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     expect(usdz).toHaveBeenCalledWith(uploadedFull[1]);
   });
   it('still completes a validated pipeline job when USDZ fails and uses the full GLB after clearing its stale USDZ URL', async () => {
@@ -60,7 +83,7 @@ describe('USDZ derivatives preserve the source', () => {
     const result = await handleJob({ type: 'generate-parametric', assetId: 'asset', productId: 'product', declared: { width: 1, depth: 1, height: 1 } }, logger() as never);
     expect(result.status).toBe('VALIDATED');
     expect(updateAsset.mock.calls.map((call) => call[1].status)).toEqual(['CONVERTING', 'VALIDATED', 'VALIDATED']);
-    const full = putObject.mock.calls.find((call) => call[0] === 'products/product/assets/asset.glb')!;
+    const full = putObject.mock.calls.find((call) => /^products\/product\/assets\/asset\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     const mobile = putObject.mock.calls.find((call) => /\.mobile\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     expect(usdz).toHaveBeenCalledWith(full[1]);
     expect(usdz.mock.calls[0]![0]).not.toBe(mobile[1]);
@@ -118,8 +141,10 @@ describe('Scene Viewer mobile derivatives', () => {
     const result = await handleJob({ type: 'process-asset', assetId: 'asset', productId: 'product', rawObjectKey: 'raw.glb', sourceFormat: 'GLB' }, log as never);
     expect(result.status).toBe('ADMIN_REVIEW');
     expect(log.warn).toHaveBeenCalledWith(expect.objectContaining({ hasDefaultScene: false, primitivesWithoutNormals: 1 }), expect.any(String));
-    const full = putObject.mock.calls.find((call) => call[0] === 'products/product/assets/asset.glb')!;
-    expect((await readGlb(full[1])).getRoot().getDefaultScene()).toBeTruthy();
+    const full = putObject.mock.calls.find((call) => /^products\/product\/assets\/asset\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
+    const fullDoc = await readGlb(full[1]);
+    expect(fullDoc.getRoot().getDefaultScene()).toBeTruthy();
+    expect(fullDoc.getRoot().listMeshes()[0]!.listPrimitives()[0]!.getAttribute('NORMAL')).toBeNull();
     const mobile = putObject.mock.calls.find((call) => /\.mobile\.[a-f0-9]{12}\.glb$/.test(call[0]))!;
     expect((await readGlb(mobile[1])).getRoot().listMeshes()[0]!.listPrimitives()[0]!.getAttribute('NORMAL')).toBeTruthy();
   });

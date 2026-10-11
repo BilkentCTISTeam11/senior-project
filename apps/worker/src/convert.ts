@@ -140,6 +140,12 @@ export function usdzObjectKey(assetId: string, productId: string, usdz: Buffer):
   return `products/${productId}/assets/${assetId}.${hash}.usdz`;
 }
 
+/** Full GLBs are immutable: identical content reuses a key, new bytes get a new URL. */
+export function fullGlbObjectKey(assetId: string, productId: string, buffer: Buffer): string {
+  const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 12);
+  return `products/${productId}/assets/${assetId}.${hash}.glb`;
+}
+
 /** Mobile GLBs are immutable too: identical content reuses a key, new bytes get a new URL. */
 export function mobileGlbObjectKey(assetId: string, productId: string, buffer: Buffer): string {
   const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 12);

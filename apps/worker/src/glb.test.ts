@@ -133,6 +133,77 @@ function glbJson(buffer: Buffer) {
   return JSON.parse(buffer.subarray(20, 20 + length).toString());
 }
 
+describe('Scene Viewer indexed full geometry', () => {
+  // Already centred and on the floor: bounds changes here would come from indexing.
+  const positions = [-1, 0, -1, 1, 0, -1, 0, 1, 1, -1, 0, -1, 1, 0, -1, 0, 1, 1];
+
+  it('serializes welded indices without changing triangles or bounds, or generating full-GLB normals', async () => {
+    const { doc, prim } = triangleDocument(positions);
+    const before = await inspectGlb(doc);
+    expect(prim.getIndices()).toBeNull();
+    const bytes = await writeGlb(await normalizeGlb(doc));
+    const out = await readGlb(bytes);
+    const after = await inspectGlb(out);
+    const primitive = out.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(glbJson(bytes).meshes[0].primitives[0].indices).toEqual(expect.any(Number));
+    expect(Array.from(primitive.getIndices()!.getArray()!)).toEqual([0, 1, 2, 0, 1, 2]);
+    expect(primitive.getAttribute('POSITION')!.getCount()).toBe(3);
+    expect(primitive.getAttribute('NORMAL')).toBeNull();
+    expect(after.triangleCount).toBe(before.triangleCount);
+    expect(after.bounds).toEqual(before.bounds);
+    expect(after.hasDefaultScene).toBe(true);
+  });
+
+  it('preserves morph target vertex correspondence with sequential indices', async () => {
+    const { doc, prim, buffer } = triangleDocument(positions);
+    const deltas = positions.map((_, i) => i / 8);
+    prim.addTarget(doc.createPrimitiveTarget().setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(deltas)).setBuffer(buffer)));
+    const before = await inspectGlb(doc);
+    const out = await readGlb(await writeGlb(await normalizeGlb(doc)));
+    const primitive = out.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(Array.from(primitive.getIndices()!.getArray()!)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(Array.from(primitive.getAttribute('POSITION')!.getArray()!)).toEqual(positions);
+    expect(Array.from(primitive.listTargets()[0]!.getAttribute('POSITION')!.getArray()!)).toEqual(deltas);
+    const after = await inspectGlb(out);
+    expect(after.triangleCount).toBe(before.triangleCount);
+    expect(after.bounds).toEqual(before.bounds);
+  });
+
+  it.each([Primitive.Mode.LINES, Primitive.Mode.TRIANGLE_STRIP, Primitive.Mode.TRIANGLE_FAN])('preserves non-TRIANGLES mode %s without indexing', async (mode) => {
+    const { doc, prim } = triangleDocument(positions);
+    prim.setMode(mode);
+    const before = await inspectGlb(doc);
+    const out = await readGlb(await writeGlb(await normalizeGlb(doc)));
+    const primitive = out.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+    expect(primitive.getMode()).toBe(mode);
+    expect(primitive.getIndices()).toBeNull();
+    expect(Array.from(primitive.getAttribute('POSITION')!.getArray()!)).toEqual(positions);
+    const after = await inspectGlb(out);
+    expect(after.triangleCount).toBe(before.triangleCount);
+    expect(after.bounds).toEqual(before.bounds);
+  });
+
+  it('logs and skips welding above 500k vertices while retaining indexed topology', async () => {
+    const { doc, prim } = triangleDocument([]);
+    const vertexCount = 500_001;
+    const values = new Float32Array(vertexCount * 3);
+    prim.getAttribute('POSITION')!.setArray(values);
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    doc.setLogger(logger);
+    const before = await inspectGlb(doc);
+    await normalizeGlb(doc);
+    expect(prim.getAttribute('POSITION')!.getArray()).toBe(values);
+    expect(prim.getAttribute('POSITION')!.getCount()).toBe(vertexCount);
+    expect(prim.getIndices()!.getArray()).toBeInstanceOf(Uint32Array);
+    expect(prim.getIndices()!.getCount()).toBe(vertexCount);
+    expect(prim.getIndices()!.getScalar(vertexCount - 1)).toBe(vertexCount - 1);
+    expect(logger.warn).toHaveBeenCalledWith('Skipping triangle welding: 500001 vertices exceeds the 500000 vertex limit; using sequential indices.');
+    const after = await inspectGlb(doc);
+    expect(after.triangleCount).toBe(before.triangleCount);
+    expect(after.bounds).toEqual(before.bounds);
+  });
+});
+
 describe('Scene Viewer indexed mobile geometry', () => {
   it('welds unindexed triangles before generating normals, retaining triangles and meshopt without changing the source', async () => {
     const { doc, prim } = triangleDocument([
