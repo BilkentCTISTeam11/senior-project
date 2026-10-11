@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { VIEWER_ACTIONS, useEditorStore } from './editor.store';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -1413,5 +1413,33 @@ describe('hover state', () => {
     useEditorStore.getState().setOrbiting(true);
     expect(useEditorStore.getState().orbiting).toBe(true);
     expect(useEditorStore.getState().hoveredHandle).toBe('height'); // unrelated to orbiting
+  });
+});
+
+
+describe('read-only sharing guard', () => {
+  it('blocks every editing action before any scene, room, selection or history mutation', () => {
+    const store = useEditorStore.getState();
+    store.load({ designId: 'shared', roomId: 'room', name: 'Shared', version: 0, room, scene, products: [], readOnly: true });
+    const before = useEditorStore.getState();
+    for (const [name, action] of Object.entries(before)) {
+      if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
+      Reflect.apply(action, undefined, [() => { throw new Error(`Editing action ${name} escaped the guard`); }]);
+      expect(useEditorStore.getState(), name).toBe(before);
+    }
+    store.openSheet('catalog');
+    expect(useEditorStore.getState().sheet).toBeNull();
+    store.openSheet('cost');
+    expect(useEditorStore.getState().sheet).toBe('cost');
+    store.setCameraMode('FLOOR_PLAN');
+    expect(useEditorStore.getState().cameraMode).toBe('FLOOR_PLAN');
+    store.enterWalkthrough(); store.exitWalkthrough();
+    expect(useEditorStore.getState().cameraMode).toBe('FLOOR_PLAN');
+    expect(useEditorStore.getState().scene).toBe(before.scene);
+    expect(useEditorStore.getState().room).toBe(before.room);
+    store.load({ designId: 'normal', roomId: 'room', name: 'Normal', version: 1, room, scene, products: [] });
+    expect(useEditorStore.getState().readOnly).toBe(false);
+    store.setFloor('floor/changed');
+    expect(useEditorStore.getState().scene?.floor.key).toBe('floor/changed');
   });
 });

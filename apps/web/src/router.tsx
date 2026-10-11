@@ -1,5 +1,7 @@
 import { createBrowserRouter } from 'react-router';
 import { RequireAuth, RequireRole } from './auth/RequireAuth';
+import { SharePage } from './pages/SharePage';
+import { InvitePage } from './pages/InvitePage';
 import { EditorPage } from './editor/EditorPage';
 import { EmbedHost } from './embed/EmbedHost';
 import { MessagesPage } from './pages/messages/MessagesPage';
@@ -49,6 +51,7 @@ import { VendorProductsPage } from './pages/vendor/VendorProductsPage';
  *   /admin     admin console (ADMIN)
  */
 export const router = createBrowserRouter([
+  { path: '/share/:token', Component: SharePage },
   {
     path: '/',
     Component: AppLayout,
@@ -117,6 +120,7 @@ export const router = createBrowserRouter([
       },
       { path: 'profile', Component: ProfilePage },
       { path: 'plans', Component: PlansPage },
+      { path: 'invite/:code', element: <RequireAuth><InvitePage /></RequireAuth> },
       {
         path: 'settings',
         element: (

@@ -71,15 +71,17 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   /** Skip the bearer header (login/register). */
   anonymous?: boolean;
+  /** Truly public reads: omit cookies/bearer and never attempt a refresh. */
+  auth?: boolean;
 }
 
 export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, anonymous, headers, ...rest } = options;
+  const { body, anonymous, auth = true, headers, ...rest } = options;
   const run = async (): Promise<Response> => {
-    const token = anonymous ? null : useAuthStore.getState().accessToken;
+    const token = anonymous || !auth ? null : useAuthStore.getState().accessToken;
     return fetch(`${API_BASE}${path}`, {
       ...rest,
-      credentials: 'include',
+      credentials: auth ? 'include' : 'omit',
       headers: {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -90,7 +92,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   };
 
   let res = await run();
-  if (res.status === 401 && !anonymous) {
+  if (res.status === 401 && !anonymous && auth) {
     const refreshed = await tryRefresh();
     if (refreshed) res = await run();
   }

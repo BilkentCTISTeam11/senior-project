@@ -541,9 +541,15 @@
     },
     "dialogs": {
       "name": "Name",
-      "newDesign": { "title": "New design" },
-      "renameRoom": { "title": "Rename room" },
-      "renameDesign": { "title": "Rename design" },
+      "newDesign": {
+        "title": "New design"
+      },
+      "renameRoom": {
+        "title": "Rename room"
+      },
+      "renameDesign": {
+        "title": "Rename design"
+      },
       "deleteRoom": {
         "title": "Delete room?",
         "body": "“{{name}}” and all its designs will be deleted."
@@ -725,7 +731,6 @@
       "turnRight": "Turn right",
       "run": "Run"
     },
-
     "openings": "Doors & windows",
     "noOpenings": "This room has no doors or windows.",
     "addOpening": "+ Add",
@@ -983,7 +988,8 @@
       "STRUCTURE_COLLISION": "This item goes into a column or interior wall.",
       "CURTAIN_NOT_ON_WINDOW": "This curtain is not on a wall with a window.",
       "UNKNOWN_PRODUCT": "This product is no longer available."
-    }
+    },
+    "share": "Share"
   },
   "messages": {
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",
@@ -1040,5 +1046,62 @@
     "verify": "Your e-mail address is not verified yet",
     "plan": "Your plan: {{name}}",
     "now": "now"
+  },
+  "share": {
+    "tabs": {
+      "link": "Link",
+      "invite": "Copy to account",
+      "image": "Image"
+    },
+    "expiry": "Expiry",
+    "forever": "No expiry",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "createLink": "Create link",
+    "createInvite": "Create invite",
+    "oneTime": "The link is only shown when created. Copy it now.",
+    "inviteInfo": "The invite is valid for 7 days and can only be used once.",
+    "unsaved": "This link and invite share the last saved version. Unsaved changes are not included.",
+    "url": "Sharing URL",
+    "copy": "Copy",
+    "copied": "Link copied",
+    "existing": "Existing shares",
+    "expires": "Expires: {{date}}",
+    "status": {
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked",
+      "used": "Used"
+    },
+    "revoke": "Revoke",
+    "cancelInvite": "Cancel",
+    "linkLimit": "This design can have up to 20 active links. Revoke a link first.",
+    "inviteLimit": "This design can have up to 20 active invites. Cancel an invite first.",
+    "error": "Sharing could not be loaded. Please try again.",
+    "retry": "Try again",
+    "invalid": "This link is invalid or has been removed",
+    "home": "Go home",
+    "readOnly": "Read only",
+    "designYourRoom": "Design your own room",
+    "myRooms": "My rooms",
+    "productLink": "View product",
+    "imageInfo": "The image includes the current 3D view and unsaved changes.",
+    "image3dOnly": "Image sharing works only in 3D views.",
+    "shareImage": "Share as image"
+  },
+  "invite": {
+    "title": "Copy this design to your account",
+    "room": "Room: {{name}}",
+    "items_one": "{{count}} product",
+    "items_other": "{{count}} products",
+    "accept": "Copy to my account",
+    "invalid": "This invite is invalid, used or expired",
+    "ownDesign": "You already own this design",
+    "quota": "Your current plan allows up to {{limit}} {{action}}. This action would use {{used}}.",
+    "rooms": "rooms",
+    "designs": "designs",
+    "placements": "placed products",
+    "plans": "Compare plans",
+    "accepted": "Design copied to your account"
   }
 }

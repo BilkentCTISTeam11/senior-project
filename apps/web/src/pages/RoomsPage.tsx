@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   Copy,
+  Share2,
   DoorOpen,
   Edit3,
   FolderPlus,
@@ -32,6 +33,8 @@ import {
   useUpdateRoom,
 } from '../rooms/rooms.api';
 
+import { ShareDialog } from '../editor/share/ShareDialog';
+
 type DialogState =
   | { kind: 'newDesign'; room: RoomView; name: string }
   | { kind: 'renameRoom'; room: RoomView; name: string }
@@ -53,6 +56,7 @@ export function RoomsPage() {
   const duplicateDesign = useDuplicateDesign();
   const deleteRoom = useDeleteRoom();
   const deleteDesign = useDeleteDesign();
+  const [sharedDesign, setSharedDesign] = useState<DesignView | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [actionError, setActionError] = useState<unknown>();
   const dismissed = sessionStorage.getItem(ONBOARDING_DISMISSED_KEY) === 'true';
@@ -302,6 +306,7 @@ export function RoomsPage() {
                           >
                             <Copy className="size-4" aria-hidden />
                           </Button>
+                          <Button size="sm" variant="ghost" aria-label={t('editor.share')} onClick={() => setSharedDesign(design)}><Share2 className="size-4" aria-hidden /></Button>
                           <Button
                             size="sm"
                             variant="ghost"
@@ -322,6 +327,7 @@ export function RoomsPage() {
         })}
       </div>
 
+      {sharedDesign && <ShareDialog designId={sharedDesign.id} name={sharedDesign.name} onClose={() => setSharedDesign(null)} />}
       {dialog && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/40 p-4"

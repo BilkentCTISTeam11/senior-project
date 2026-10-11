@@ -411,6 +411,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const wallKeyOf = (index: number): string =>
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
+  const readOnly = useEditorStore((s) => s.readOnly);
   const select = useEditorStore((s) => s.select);
   const sheet = useEditorStore((s) => s.sheet);
   const wallPick = useEditorStore((s) => s.wallPick);
@@ -422,7 +423,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   // mesh under the ray, so only act when the floor itself is the nearest hit — clicking an item that
   // stands on the floor must keep that item selected.
   const deselectOnFloorClick = (e: ThreeEvent<MouseEvent>) => {
-    if (e.intersections[0]?.eventObject !== e.eventObject) return;
+    if (readOnly || e.intersections[0]?.eventObject !== e.eventObject) return;
     if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
   };
   const [highlightedWall, setHighlightedWall] = useState<number | null>(null);
@@ -437,7 +438,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   // structures panel open it picks that structure's card; otherwise it clears the selection like
   // a click on the floor.
   const clickStructure = (id: string) => (e: ThreeEvent<MouseEvent>) => {
-    if (e.intersections[0]?.eventObject !== e.eventObject) return;
+    if (readOnly || e.intersections[0]?.eventObject !== e.eventObject) return;
     e.stopPropagation();
     if (sheet === 'structures') setActiveStructure(id);
     else if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
@@ -481,6 +482,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   }, [gl]);
 
   const activateWall = (index: number) => {
+    if (readOnly) return;
     if (wallPick) finishWallPick(index);
     else setWallTarget(index);
     setHighlightedWall(index);
@@ -852,7 +854,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 event.stopPropagation();
                 if (useEditorStore.getState().hoveredWall === index) setHoveredWall(null);
               } : undefined}
-              onClick={sheet === 'wall' || wallPick ? (event) => {
+              onClick={!readOnly && (sheet === 'wall' || wallPick) ? (event) => {
                 const gesture = clickGesture.current;
                 if (!gesture || performance.now() - gesture.time > 450 ||
                   Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 8) return;

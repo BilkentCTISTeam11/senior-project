@@ -23,6 +23,7 @@ const FpsSchema = z.object({
 /** Web → host. */
 export const WebToHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready') }),
+  z.object({ type: z.literal('share/image'), filename: z.string().min(1), mimeType: z.literal('image/png'), dataBase64: z.string().min(1).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/) }),
   z.object({ type: z.literal('auth/refresh'), requestId: z.string().min(1) }),
   z.object({
     type: z.literal('nav'),
