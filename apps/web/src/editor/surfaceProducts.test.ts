@@ -1,0 +1,145 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../api/client';
+import { fetchProductsBatch } from './editor.api';
+import { useEditorStore } from './editor.store';
+import { editorProductIds, productSurfaceRef, resolveSurface, surfaceRef } from './surfaceProducts';
+import { oak, paint, surfaceRoom, surfaceScene } from './surfaceProducts.fixtures';
+
+vi.mock('../api/client', () => ({ api: vi.fn() }));
+vi.mock('../lib/device', () => ({ deviceTier: () => 'desktop' }));
+
+beforeEach(() => {
+  useEditorStore
+    .getState()
+    .load({
+      designId: 'design',
+      roomId: 'room',
+      name: 'Design',
+      version: 1,
+      room: surfaceRoom,
+      scene: surfaceScene(),
+      products: [oak, paint],
+    });
+});
+
+describe('surface store picks', () => {
+  it('keeps the fallback key and records one undo entry per product and library pick', () => {
+    const s = useEditorStore.getState();
+    const ref = productSurfaceRef(s.scene!.floor, oak.id, oak.variants[0]!.id);
+    s.setFloor(ref);
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    expect(useEditorStore.getState().scene!.floor).toEqual({
+      key: 'floor/oak-light',
+      productId: oak.id,
+      variantId: oak.variants[0]!.id,
+    });
+    s.setFloor('floor/oak-dark');
+    expect(useEditorStore.getState().past).toHaveLength(2);
+    expect(useEditorStore.getState().scene!.floor).toEqual({ key: 'floor/oak-dark' });
+    s.undo();
+    expect(useEditorStore.getState().scene!.floor).toEqual(ref);
+    s.undo();
+    expect(useEditorStore.getState().scene!.floor).toEqual({ key: 'floor/oak-light' });
+    s.redo();
+    expect(useEditorStore.getState().scene!.floor).toEqual(ref);
+  });
+  it('a per-wall pick changes only that wall and all-wall picks clear overrides in one step', () => {
+    const s = useEditorStore.getState();
+    s.setWall('wall/paint-sage', 1);
+    const before = useEditorStore.getState().scene!;
+    const ref = productSurfaceRef(before.defaultWall, paint.id);
+    s.setWall(ref, 0);
+    const scene = useEditorStore.getState().scene!;
+    expect(scene.walls.find((w) => w.wallIndex === 1)).toEqual(before.walls[0]);
+    expect(scene.defaultWall).toEqual(before.defaultWall);
+    expect(useEditorStore.getState().past).toHaveLength(2);
+    expect(surfaceRef(scene, 'WALL', 0)).toEqual(ref);
+    expect(surfaceRef(scene, 'WALL', 2)).toEqual(before.defaultWall);
+    s.setWall(ref);
+    expect(useEditorStore.getState().past).toHaveLength(3);
+    expect(useEditorStore.getState().scene!.walls).toEqual([]);
+    s.undo();
+    expect(useEditorStore.getState().scene!.walls).toEqual(scene.walls);
+  });
+  it('ceiling picks keep the resolved fallback and library picks remove the product', () => {
+    const s = useEditorStore.getState();
+    const fallback = surfaceRef(s.scene!, 'CEILING');
+    s.setCeiling(productSurfaceRef(fallback, paint.id));
+    expect(useEditorStore.getState().scene!.ceiling).toEqual({ ...fallback, productId: paint.id });
+    s.setCeiling(fallback.key);
+    expect(useEditorStore.getState().past).toHaveLength(2);
+    expect(useEditorStore.getState().scene!.ceiling).toEqual(fallback);
+  });
+});
+
+describe('surface resolution and batch loading', () => {
+  it('loads item, floor, wall override/default and ceiling products together without duplicates', () => {
+    const scene = surfaceScene();
+    scene.items = [
+      {
+        id: 'item',
+        productId: oak.id,
+        variantId: null,
+        assetVersion: 1,
+        position: { x: 0, y: 0, z: 0 },
+        rotationY: 0,
+        anchor: 'FLOOR',
+        origin: 'MANUAL',
+      },
+    ];
+    scene.floor = productSurfaceRef(scene.floor, oak.id);
+    scene.defaultWall = productSurfaceRef(scene.defaultWall, paint.id);
+    scene.ceiling = { key: 'ceiling/white', productId: paint.id };
+    scene.walls = [{ wallIndex: 99, material: { key: 'wall/paint-white', productId: 'ignored' } }];
+    expect(editorProductIds(scene, surfaceRoom)).toEqual([oak.id, paint.id]);
+  });
+  it('resolves the saved floor product from the same batch response after loading the design', async () => {
+    const scene = surfaceScene();
+    scene.floor = productSurfaceRef(scene.floor, oak.id);
+    vi.mocked(api).mockResolvedValueOnce([oak]);
+    const products = await fetchProductsBatch(editorProductIds(scene, surfaceRoom));
+    expect(api).toHaveBeenCalledWith(`/products/batch?ids=${oak.id}`, { anonymous: true });
+    useEditorStore
+      .getState()
+      .load({
+        designId: 'saved',
+        roomId: 'room',
+        name: 'Saved',
+        version: 2,
+        room: surfaceRoom,
+        scene,
+        products,
+      });
+    const loaded = useEditorStore.getState();
+    expect(resolveSurface(loaded.scene!.floor, loaded.products, 'FLOOR').product).toEqual(oak);
+    expect(loaded.scene!.floor.productId).toBe(oak.id);
+  });
+  it('splits large reference sets into requests within the 100-ID API limit', async () => {
+    vi.mocked(api).mockClear().mockResolvedValue([]);
+    const ids = Array.from({ length: 101 }, (_, i) => `product-${i}`);
+    await fetchProductsBatch([...ids, ids[0]!]);
+    expect(api).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(api).mock.calls[1]?.[0]).toBe('/products/batch?ids=product-100');
+  });
+  it('resolves variants and falls back for missing, unavailable or wrong-target products', () => {
+    const ref = productSurfaceRef({ key: 'floor/oak-dark' }, oak.id, oak.variants[0]!.id);
+    expect(resolveSurface(ref, { [oak.id]: oak }, 'FLOOR')).toMatchObject({
+      key: ref.key,
+      product: oak,
+      variant: oak.variants[0],
+      unavailable: false,
+    });
+    for (const products of [
+      {},
+      { [oak.id]: { ...oak, available: false } },
+      { [oak.id]: { ...oak, surface: { ...oak.surface!, targets: ['WALL'] as ['WALL'] } } },
+    ]) {
+      expect(resolveSurface(ref, products, 'FLOOR')).toMatchObject({
+        key: ref.key,
+        product: undefined,
+        unavailable: true,
+      });
+    }
+    expect(resolveSurface({ key: 'floor/oak-dark' }, {}, 'FLOOR').unavailable).toBe(false);
+  });
+});

@@ -15,6 +15,7 @@ import { WalkthroughExit } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
+import { editorProductIds } from './surfaceProducts';
 import { issueText } from './issues';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
@@ -46,7 +47,7 @@ export function EditorPage() {
   // Load: design + room + catalog snapshot for every product in the scene.
   useEffect(() => {
     if (!design.data || !room.data || loaded) return;
-    const ids = [...new Set(design.data.scene.items.map((i) => i.productId))];
+    const ids = editorProductIds(design.data.scene, room.data.document);
     fetchProductsBatch(ids)
       .then((products) => {
         useEditorStore.getState().load({

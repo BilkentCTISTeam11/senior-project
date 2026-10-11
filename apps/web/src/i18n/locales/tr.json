@@ -612,6 +612,17 @@
     "captureSoon": "LiDAR ile oda taraması telefonda yakında."
   },
   "editor": {
+    "surfaceProducts": {
+      "source": "Malzeme kaynağı",
+      "library": "Kütüphane",
+      "catalog": "Katalog",
+      "returnToLibrary": "Kütüphaneye dön",
+      "unavailable": "Ürün artık satışta değil",
+      "search": "Yüzey malzemesi ara",
+      "variants": "Ürün seçenekleri",
+      "empty": "Bu yüzey için ürün bulunamadı.",
+      "costGroup": "Zemin, duvar ve tavan"
+    },
     "addProduct": "Ürün ekle",
     "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
     "placements": "{{count}} ürün yerleştirildi",

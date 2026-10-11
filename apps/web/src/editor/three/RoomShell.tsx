@@ -26,6 +26,9 @@ import { clickClearsSelection } from './deselect';
 import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { resolveSurface, surfaceRef } from '../surfaceProducts';
+import { type EditorProduct } from '../editor.api';
+import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
 
@@ -50,8 +53,12 @@ function SurfaceMaterial({
   doubleSided = false,
   materialRef,
   highlighted = false,
+  product,
+  variantId,
 }: {
   materialKey: string;
+  product?: EditorProduct;
+  variantId?: string;
   wall?: boolean;
   opacity?: number;
   /** A leaving surface: three compiles an opaque material without alpha, so it must start transparent. */
@@ -65,16 +72,20 @@ function SurfaceMaterial({
 }) {
   const material = materialByKey(materialKey);
   const maps = surfaceMaps(materialKey);
+  const productMaps = useProductSurfaceMaps(product, variantId);
+  const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface : undefined;
+  const tint = product ? surfaceVariantAppearance(product, variantId).tint : '#ffffff';
   return (
     <meshStandardMaterial
       ref={materialRef}
-      map={maps.map}
-      map-repeat={[maps.repeat, maps.repeat]}
-      bumpMap={maps.bumpMap}
-      bumpMap-repeat={[maps.repeat, maps.repeat]}
+      color={paint?.paintHex ?? (productMaps ? tint : '#ffffff')}
+      map={paint ? null : productMaps?.map ?? maps.map}
+      normalMap={productMaps?.normalMap ?? null}
+      roughnessMap={productMaps?.roughnessMap ?? null}
+      bumpMap={paint || productMaps?.normalMap ? null : maps.bumpMap}
       bumpScale={maps.bumpScale}
-      roughness={material.roughness}
-      metalness={material.metalness ?? 0}
+      roughness={paint ? materialByKey('wall/paint-white').roughness : material.roughness}
+      metalness={paint ? 0 : material.metalness ?? 0}
       emissive="#34d399"
       emissiveIntensity={highlighted ? 0.3 : 0}
       transparent={transparent || wall || fading || opacity < 1}
@@ -239,6 +250,9 @@ function applyAlpha(group: Group, alpha: number): void {
  * the user turns the camera behind fades out (IKEA-Kreativ style), the others fade back in.
  */
 export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
+  const products = useEditorStore((s) => s.products);
+  const floorSurface = resolveSurface(scene.floor, products, 'FLOOR');
+  const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
   const geometry = useMemo(() => extrudeRoom(room), [room]);
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
   // Task 14: the floor/ceiling slab's own thickness — underside, topside, and perimeter edge.
@@ -627,7 +641,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         receiveShadow
         onClick={deselectOnFloorClick}
       >
-        <SurfaceMaterial materialKey={scene.floor.key} />
+        <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
       </mesh>
       <SurfaceTransitionOverlay geometry={floorGeo} materialKey={scene.floor.key} />
       {/*
@@ -652,7 +666,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             receiveShadow
             onClick={deselectOnFloorClick}
           >
-            <SurfaceMaterial materialKey={scene.floor.key} />
+            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
         </group>
@@ -666,7 +680,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             geometry={geo}
             receiveShadow
           >
-            <SurfaceMaterial materialKey={scene.floor.key} doubleSided />
+            <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={scene.floor.key} />
         </group>
@@ -683,7 +697,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             receiveShadow
             raycast={() => null}
           >
-            <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -698,7 +712,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             receiveShadow
             raycast={() => null}
           >
-            <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -715,7 +729,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             receiveShadow
             raycast={() => null}
           >
-            <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -730,7 +744,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             receiveShadow
             raycast={() => null}
           >
-            <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+            <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
           <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
         </group>
@@ -742,7 +756,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         receiveShadow
         raycast={() => null}
       >
-        {ceilingKey === DEFAULT_CEILING_KEY ? (
+        {ceilingKey === DEFAULT_CEILING_KEY && !ceilingSurface.product ? (
           // Drawn flat, as before this was selectable: the paint texture would add roller noise and
           // change how every saved room without an explicit ceiling looks.
           <meshStandardMaterial
@@ -752,7 +766,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             transparent
           />
         ) : (
-          <SurfaceMaterial materialKey={ceilingKey} transparent doubleSided />
+          <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
         )}
       </mesh>
       {/* Task 14: the ceiling slab's flat topside — same flat-colour convention as the floor slab's
@@ -823,6 +837,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         </group>
       ))}
       {wallGeos.map(({ index, inner, outer, cap, startCap, endCap, reveals }) => {
+        const ref = surfaceRef(scene, 'WALL', index);
+        const wallSurface = resolveSurface(ref, products, 'WALL');
         const key = wallKeyOf(index);
         const wall = walls[index];
         // The rest of the wall body — outer face, top, both ends, opening reveals — is one solid
@@ -861,7 +877,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 activateWall(index);
               } : undefined}
             >
-              <SurfaceMaterial materialKey={key} wall highlighted={
+              <SurfaceMaterial product={wallSurface.product} variantId={ref.variantId} materialKey={key} wall highlighted={
                 (sheet === 'wall' && highlightedWall === index) || (wallPick && hoveredWall === index)
               } />
             </mesh>
@@ -971,6 +987,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           <mesh geometry={sides} receiveShadow onClick={clickStructure(id)}>
             <SurfaceMaterial
               materialKey={scene.defaultWall.key}
+              product={resolveSurface(scene.defaultWall, products, 'WALL').product}
+              variantId={scene.defaultWall.variantId}
               highlighted={sheet === 'structures' && activeStructureId === id}
             />
           </mesh>

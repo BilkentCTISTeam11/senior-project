@@ -5,17 +5,20 @@ import { type PricedProduct, summarizeCost } from '@keyif/scene-engine';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
 import { useEditorStore } from '../editor.store';
+import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
 
 /** Client-side mirror of the server summary (same engine); the server figure is authoritative at save/inquiry time. */
 export function useCostSummary() {
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
+  const room = useEditorStore((s) => s.room);
   return useMemo(() => {
     if (!scene) return null;
     const priced = new Map<string, PricedProduct>();
     for (const p of Object.values(products)) {
       priced.set(p.id, {
+        surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
         productId: p.id,
         name: p.name,
         price: p.price,
@@ -28,8 +31,8 @@ export function useCostSummary() {
         })),
       });
     }
-    return summarizeCost(scene, priced);
-  }, [scene, products]);
+    return summarizeCost(scene, priced, room ?? undefined);
+  }, [scene, products, room]);
 }
 
 /** Screen 13 — Cost summary panel [FR-DSN-15/16 · FR-SCAN-10 · NFR-LEG-05]: one group per vendor, grand total, "Satıcılara sor". */
@@ -78,6 +81,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
                   );
                 })}
             </ul>
+            <SurfaceCostLines lines={(cost.surfaceLines ?? []).filter((line) => line.vendorId === v.vendorId)} currency={cost.currency} />
             <p className="mt-2 text-right text-xs text-ink-500">
               {t('editor.subtotal')}{' '}
               <strong className="text-ink-950">{formatPrice(v.subtotal, cost.currency)}</strong>

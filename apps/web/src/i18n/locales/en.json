@@ -612,6 +612,17 @@
     "captureSoon": "LiDAR room capture is coming to the phone app."
   },
   "editor": {
+    "surfaceProducts": {
+      "source": "Material source",
+      "library": "Library",
+      "catalog": "Catalog",
+      "returnToLibrary": "Return to library",
+      "unavailable": "This product is no longer available",
+      "search": "Search surface materials",
+      "variants": "Product variants",
+      "empty": "No products found for this surface.",
+      "costGroup": "Floor, walls and ceiling"
+    },
     "addProduct": "Add product",
     "no3dModel": "This product has no 3D model, so it can't be added to a room.",
     "placements": "{{count}} items placed",

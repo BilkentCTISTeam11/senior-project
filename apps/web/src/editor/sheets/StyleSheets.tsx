@@ -43,6 +43,7 @@ import { availableVariants } from '../variants';
 import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
 import { DimensionsTab } from './DimensionsTab';
 import { StructuresTab } from './StructuresTab';
+import { SurfacePicker } from './SurfaceCatalog';
 import { Sheet } from './Sheet';
 import { cachedSurfacePreview, surfacePreviewUrl } from '../three/surfaceTextures';
 
@@ -149,9 +150,12 @@ function Swatches({
 
 /** FR-DSN-06: floor material from the library, applied within 1 s (it is a colour swap). */
 function FloorTab() {
-  const key = useEditorStore((s) => s.scene?.floor.key ?? '');
+  const current = useEditorStore((s) => s.scene?.floor);
   const setFloor = useEditorStore((s) => s.setFloor);
-  return <Swatches items={FLOOR_MATERIALS} current={key} onPick={setFloor} />;
+  if (!current) return null;
+  return <SurfacePicker target="FLOOR" current={current} onPick={setFloor}>
+    <Swatches items={FLOOR_MATERIALS} current={current.productId ? '' : current.key} onPick={setFloor} />
+  </SurfacePicker>;
 }
 
 const WALL_GROUPS: MaterialGroup[] = ['paint', 'brick', 'wallpaper'];
@@ -209,8 +213,8 @@ function WallTab() {
   const walls = wallsOf(room.floorPolygon);
   const current =
     target === 'all'
-      ? scene.defaultWall.key
-      : (scene.walls.find((w) => w.wallIndex === target)?.material.key ?? scene.defaultWall.key);
+      ? scene.defaultWall
+      : (scene.walls.find((w) => w.wallIndex === target)?.material ?? scene.defaultWall);
   return (
     <>
       <Button variant="secondary" size="sm" className="mb-3" onClick={startWallPick}>
@@ -231,10 +235,9 @@ function WallTab() {
           </Chip>
         ))}
       </ChipRow>
-      <WallMaterialPicker
-        current={current}
-        onPick={(k) => setWall(k, target === 'all' ? undefined : target)}
-      />
+      <SurfacePicker target="WALL" current={current} onPick={(material) => setWall(material, target === 'all' ? undefined : target)}>
+        <WallMaterialPicker current={current.productId ? '' : current.key} onPick={(k) => setWall(k, target === 'all' ? undefined : target)} />
+      </SurfacePicker>
       <BaseboardSection />
     </>
   );
@@ -327,18 +330,20 @@ function BaseboardSection() {
 
 /** New choices use the wall library; legacy ceiling keys remain visible and render unchanged. */
 function CeilingTab() {
-  const key = useEditorStore((s) => resolveCeilingKey(s.scene?.ceiling?.key));
+  const ceiling = useEditorStore((s) => s.scene?.ceiling);
+  const key = resolveCeilingKey(ceiling?.key);
+  const current = { ...ceiling, key };
   const setCeiling = useEditorStore((s) => s.setCeiling);
   const legacy = CEILING_MATERIALS.find((m) => m.key === key);
   return (
-    <>
+    <SurfacePicker target="CEILING" current={current} onPick={setCeiling}>
       {legacy && (
         <div className="mb-4">
-          <Swatches items={[legacy]} current={key} onPick={setCeiling} />
+          <Swatches items={[legacy]} current={current.productId ? '' : key} onPick={setCeiling} />
         </div>
       )}
-      <WallMaterialPicker current={key} onPick={setCeiling} />
-    </>
+      <WallMaterialPicker current={current.productId ? '' : key} onPick={setCeiling} />
+    </SurfacePicker>
   );
 }
 

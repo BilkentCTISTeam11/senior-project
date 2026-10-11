@@ -32,6 +32,8 @@ export interface ProductPage {
 }
 
 export interface ProductQuery {
+  kind?: 'OBJECT' | 'SURFACE';
+  surfaceTarget?: 'FLOOR' | 'WALL' | 'CEILING';
   q?: string;
   category?: string;
   priceMin?: number;

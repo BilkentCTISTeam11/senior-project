@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  type MaterialRef,
   type ExteriorLight,
   type FixtureLight,
   type OpeningFinish,
@@ -179,9 +180,9 @@ interface EditorState {
   setRotation: (id: string, radians: number) => void;
   removeItem: (id: string) => void;
   setVariant: (id: string, variantId: string | null) => void;
-  setFloor: (key: string) => void;
-  setWall: (key: string, wallIndex?: number) => void;
-  setCeiling: (key: string) => void;
+  setFloor: (material: string | MaterialRef) => void;
+  setWall: (material: string | MaterialRef, wallIndex?: number) => void;
+  setCeiling: (material: string | MaterialRef) => void;
   /** `null` turns the baseboard off; a key turns it on (or changes its colour), keeping its
    * existing dimensions if it was already on, else using the defaults. */
   setBaseboardMaterial: (key: string | null) => void;
@@ -758,20 +759,20 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       ...s,
       items: s.items.map((i) => (i.id === id ? { ...i, variantId } : i)),
     })),
-  setFloor: (key) => get().commit((s) => ({ ...s, floor: { key } })),
-  setWall: (key, wallIndex) =>
+  setFloor: (material) => get().commit((s) => ({ ...s, floor: typeof material === 'string' ? { key: material } : { ...material } })),
+  setWall: (material, wallIndex) =>
     get().commit((s) =>
       wallIndex === undefined
-        ? { ...s, defaultWall: { key }, walls: [] }
+        ? { ...s, defaultWall: typeof material === 'string' ? { key: material } : { ...material }, walls: [] }
         : {
             ...s,
             walls: [
               ...s.walls.filter((w) => w.wallIndex !== wallIndex),
-              { wallIndex, material: { key } },
+              { wallIndex, material: typeof material === 'string' ? { key: material } : { ...material } },
             ],
           },
     ),
-  setCeiling: (key) => get().commit((s) => ({ ...s, ceiling: { key } })),
+  setCeiling: (material) => get().commit((s) => ({ ...s, ceiling: typeof material === 'string' ? { key: material } : { ...material } })),
   setBaseboardMaterial: (key) =>
     get().commit((s) => {
       if (key === null) {
