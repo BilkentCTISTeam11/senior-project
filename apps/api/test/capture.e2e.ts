@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../src/users/consent';
 import {
   adminToken,
   bearer,
@@ -71,6 +72,7 @@ describe('normalized room capture', () => {
         where: { userId: user.id, type: 'CAPTURE', withdrawnAt: null },
       }),
     ).toBe(1);
+    expect(await t.prisma.userConsent.findFirst({ where: { userId: user.id, type: 'CAPTURE' } })).toMatchObject({ textVersion: 2 });
     const second = await capture(user.accessToken, input()).expect(201);
     expect(second.body.document.capturedObjects[0].id).not.toBe(
       first.body.document.capturedObjects[0].id,
@@ -96,6 +98,12 @@ describe('normalized room capture', () => {
         (c: { type: string; withdrawnAt: string | null }) => c.type === 'CAPTURE' && !c.withdrawnAt,
       ),
     ).toHaveLength(1);
+  });
+  it('stores a supplied consent version above the required version without reducing it', async () => {
+    const user = await premium();
+    await capture(user.accessToken, { ...input(), consent: true, consentVersion: 5 }).expect(201);
+    expect(await t.prisma.userConsent.findMany({ where: { userId: user.id, type: 'CAPTURE' } }))
+      .toEqual([expect.objectContaining({ textVersion: 5, withdrawnAt: null })]);
   });
   it('checks DTO then entitlement then consent, before quota and geometry', async () => {
     const free = await registerUser(t);
@@ -270,5 +278,93 @@ describe('normalized room capture', () => {
         .set(bearer(token))
         .expect(403);
     }
+  });
+
+  it('accepts a legacy null row at requirement 2, including alongside an outdated row', async () => {
+    const user = await premium();
+    await t.prisma.userConsent.createMany({ data: [
+      { userId: user.id, type: 'CAPTURE', textVersion: 1 },
+      { userId: user.id, type: 'CAPTURE', textVersion: null },
+    ] });
+    await capture(user.accessToken, input()).expect(201);
+    // consentVersion is irrelevant when current consent already exists.
+    await capture(user.accessToken, { ...input(), consent: true, consentVersion: 1 }).expect(201);
+    expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(2);
+    const me = await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200);
+    expect(me.body.consentRequirements).toEqual({ CAPTURE: 2 });
+    expect(me.body.consents).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'CAPTURE', textVersion: null, withdrawnAt: null }),
+      expect.objectContaining({ type: 'CAPTURE', textVersion: 1, withdrawnAt: null }),
+    ]));
+  });
+
+  it('requires re-consent for v1, retains old rows, exposes versions and withdraws every active row', async () => {
+    const user = await premium();
+    const old = await t.prisma.userConsent.create({ data: { userId: user.id, type: 'CAPTURE', textVersion: 1, grantedAt: new Date('2026-01-01') } });
+    for (const extra of [{}, { consent: false, consentVersion: 2 }]) {
+      const response = await capture(user.accessToken, { ...input(), ...extra }).expect(400);
+      expect(response.body).toMatchObject({ code: 'CAPTURE_CONSENT_REQUIRED', details: { requiredVersion: 2 } });
+      expect(await t.prisma.userConsent.findMany({ where: { userId: user.id, type: 'CAPTURE' } })).toEqual([old]);
+      expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
+    }
+    await capture(user.accessToken, { ...input(), consent: true, consentVersion: 2 }).expect(201);
+    expect(await t.prisma.userConsent.findUnique({ where: { id: old.id } })).toEqual(old);
+    const me = await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200);
+    expect(me.body.consentRequirements).toEqual({ CAPTURE: 2 });
+    const consents = me.body.consents.filter((row: { type: string }) => row.type === 'CAPTURE');
+    expect(consents.map((row: { textVersion: number }) => row.textVersion)).toEqual([2, 1]);
+    expect(consents.every((row: { withdrawnAt: string | null }) => row.withdrawnAt === null)).toBe(true);
+    await t.http().post('/api/v1/users/me/consents/capture/withdraw').set(bearer(user.accessToken)).expect(204);
+    const rows = await t.prisma.userConsent.findMany({ where: { userId: user.id, type: 'CAPTURE' } });
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.withdrawnAt !== null)).toBe(true);
+    expect((await capture(user.accessToken, input()).expect(400)).body.details).toEqual({ requiredVersion: 2 });
+  });
+
+  it('outdated requests and geometry failure during re-consent add no rows and leave v1 untouched', async () => {
+    const user = await premium();
+    const old = await t.prisma.userConsent.create({ data: { userId: user.id, type: 'CAPTURE', textVersion: 1 } });
+    const outdated = await capture(user.accessToken, { ...input(), consent: true, consentVersion: 1 }).expect(400);
+    expect(outdated.body).toMatchObject({ code: 'CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 2 } });
+    expect(await t.prisma.userConsent.findMany({ where: { userId: user.id, type: 'CAPTURE' } })).toEqual([old]);
+    expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
+    const geometry = await capture(user.accessToken, { ...input(), consent: true, consentVersion: 2,
+      floorPolygon: [[0, 0], [2, 2], [2, 0], [0, 2]],
+    }).expect(400);
+    expect(geometry.body.code).toBe('POLYGON_INVALID');
+    expect(await t.prisma.userConsent.findMany({ where: { userId: user.id, type: 'CAPTURE' } })).toEqual([old]);
+    expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it.each(['2', 0, 1001, 2.5, true])('rejects non-integer or out-of-range consentVersion %s', async (consentVersion) => {
+    const user = await premium();
+    const response = await capture(user.accessToken, { ...input(), consent: true, consentVersion }).expect(400);
+    expect(response.body.code).toBe('VALIDATION_FAILED');
+    expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(0);
+  });
+});
+
+describe('higher capture consent requirement via DI override', () => {
+  let t: TestApp;
+  beforeAll(async () => { t = await createTestApp([{ token: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 }]); });
+  afterAll(async () => { await t.close(); });
+
+  it('treats missing version as 2, refuses legacy regrant at required 3 and accepts v3 without altering history', async () => {
+    const user = await registerUser(t);
+    await t.http().post('/api/v1/users/me/plan').set(bearer(user.accessToken)).send({ planCode: 'user_premium_monthly' }).expect(201);
+    const account = await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } });
+    const old = await t.prisma.userConsent.create({ data: { userId: account.id, type: 'CAPTURE' } });
+    const capture = (extra: object) => t.http().post('/api/v1/rooms/capture').set(bearer(user.accessToken)).send({ ...input(), ...extra });
+    expect((await capture({}).expect(400)).body).toMatchObject({ code: 'CAPTURE_CONSENT_REQUIRED', details: { requiredVersion: 3 } });
+    for (const extra of [{ consent: true }, { consent: true, consentVersion: 2 }]) {
+      expect((await capture(extra).expect(400)).body).toMatchObject({ code: 'CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 3 } });
+      expect(await t.prisma.userConsent.findMany({ where: { userId: account.id, type: 'CAPTURE' } })).toEqual([old]);
+      expect(await t.prisma.room.count({ where: { userId: account.id } })).toBe(0);
+    }
+    await capture({ consent: true, consentVersion: 3 }).expect(201);
+    await capture({}).expect(201);
+    expect(await t.prisma.userConsent.count({ where: { userId: account.id, type: 'CAPTURE' } })).toBe(2);
+    expect(await t.prisma.userConsent.findUnique({ where: { id: old.id } })).toEqual(old);
+    expect((await t.http().get('/api/v1/users/me').set(bearer(user.accessToken)).expect(200)).body.consentRequirements).toEqual({ CAPTURE: 3 });
   });
 });

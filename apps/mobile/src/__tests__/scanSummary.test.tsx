@@ -81,6 +81,13 @@ it('shows missing local metadata note', async () => {
   const screen = await render(<ScanSummary />, { wrapper });
   await waitFor(() => expect(screen.getByText(i18n.t('scanSummary.onlyThisPhone'))).toBeTruthy());
 });
+it('keeps existing hints visible with active outdated consent', async () => {
+  (useMe as jest.Mock).mockReturnValue({ data: { consents: [{ ...active, textVersion: 1 }], consentRequirements: { CAPTURE: 2 } }, isPending: false });
+  await upsertCaptureSummary('customer', { roomId: 'room', savedAt: 1, hints: [{ code: 'LOW_LIGHT' }], warnings: [], objects: [] });
+  const screen = await render(<ScanSummary />, { wrapper });
+  await waitFor(() => expect(screen.getByText(i18n.t('capture.hints.LOW_LIGHT'))).toBeTruthy());
+  expect(screen.queryByText(i18n.t('scanSummary.consentRequired'))).toBeNull();
+});
 it('fails safely for an invalid server document', async () => {
   (useRoom as jest.Mock).mockReturnValue({ data: { document: { floorPolygon: [] } }, isPending: false, isError: false });
   const screen = await render(<ScanSummary />, { wrapper });

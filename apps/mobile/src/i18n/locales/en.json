@@ -938,6 +938,10 @@
     "roomSaved": "Your room is saved. Continue to create its design.",
     "privacy": "Privacy",
     "settingsConsent": "Room scan consent",
+    "reconsent": "The room scan consent text has changed. Please read it and confirm again.",
+    "updateRequired": "Update the app to continue scanning.",
+    "consentGiven": "Given on {{date}}",
+    "consentNeedsConfirmation": "Needs your confirmation on the next scan",
     "withdraw": "Withdraw",
     "withdrawConfirm": "Withdraw room scan consent? Your existing rooms stay. We will ask for consent before your next scan.",
     "warnings": {

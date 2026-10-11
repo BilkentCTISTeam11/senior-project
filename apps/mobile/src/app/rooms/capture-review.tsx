@@ -1,14 +1,17 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument } from '@keyif/scene-schema';
+import { ApiError } from '@keyif/api-client';
 import { Share, Text, View } from 'react-native';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye } from 'lucide-react-native';
 import { queryClient } from '../../api/queryClient';
+import { useMe } from '../../api/client';
+import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useSession } from '../../auth/session';
 import { roomScanFileURL } from '../../capture/rawScans';
 import { categoryLabel } from '../../capture/categoryLabel';
-import { captureErrorRoute, saveCapture } from '../../capture/flow';
+import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, setObjectVisible, useCaptureStore } from '../../capture/store';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
 import { hintThresholds } from '../../capture/hintThresholds';
@@ -25,6 +28,9 @@ export default function CaptureReview() {
   const { t } = useTranslation();
   const { input, meta, openingEdited, warnings, hints, name, saving, roomId, rawScanId } = useCaptureStore();
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
+  const me = useMe();
+  const [serverNeedsUpdate, setServerNeedsUpdate] = useState(false);
+  const updateRequired = serverNeedsUpdate || captureConsentRequiredVersion(me.data) > CAPTURE_CONSENT_TEXT_VERSION;
   const ownerKey = useSession((state) => state.principal?.id);
   const openingIssues = input ? validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight) : [];
   const blockingOpenings = openingIssues.filter((issue) => issue.blocking);
@@ -54,6 +60,7 @@ export default function CaptureReview() {
     raisedAreas: [],
   };
   async function save() {
+    if (updateRequired) return;
     try {
       const designId = await saveCapture();
       if (designId) {
@@ -66,6 +73,14 @@ export default function CaptureReview() {
         useCaptureStore.setState({ consent: false });
         await queryClient.invalidateQueries({ queryKey: ['me'], refetchType: 'all' });
         router.replace(`/rooms/capture${placementSearch(place)}`);
+      } else if (reason === 'outdated') {
+        if (error instanceof ApiError && error.details && typeof error.details === 'object'
+          && 'requiredVersion' in error.details && typeof error.details.requiredVersion === 'number'
+          && error.details.requiredVersion > CAPTURE_CONSENT_TEXT_VERSION) {
+          setServerNeedsUpdate(true);
+          announceError(t('capture.updateRequired'));
+        }
+        await queryClient.invalidateQueries({ queryKey: ['me'], refetchType: 'all' });
       } else if (reason) router.push(`/plans?reason=${reason}`);
       else toast.show(t('common.error'));
     }
@@ -82,6 +97,7 @@ export default function CaptureReview() {
     <Screen scroll>
       <AppBar title={t('capture.review')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
+        {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
         <FloorPlanCanvas document={document} objects={document.capturedObjects}
           highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
@@ -189,7 +205,7 @@ export default function CaptureReview() {
           testID="capture-save"
           block
           loading={saving}
-          disabled={!name.trim() || !!blockingOpenings.length || selectedOpening !== null}
+          disabled={updateRequired || !name.trim() || !!blockingOpenings.length || selectedOpening !== null}
           onPress={() => {
             void save();
           }}

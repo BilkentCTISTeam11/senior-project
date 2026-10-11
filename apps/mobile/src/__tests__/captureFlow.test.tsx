@@ -15,7 +15,7 @@ import * as rawScans from '../capture/rawScans';
 import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
-import { captureEntry, hasCaptureConsent, saveCapture } from '../capture/flow';
+import { captureConsentRequiredVersion, captureEntry, captureErrorRoute, hasActiveCaptureConsent, hasCurrentCaptureConsent, saveCapture } from '../capture/flow';
 import { discardCapture, reviewCapture, setObjectVisible, updateOpening, useCaptureStore } from '../capture/store';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { sampleScan, sampleScanV2 } from '../capture/sample';
@@ -25,7 +25,8 @@ import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus } fro
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as summaryStorage from '../capture/summaryStorage';
 import { captureSummaryKey, readCaptureSummaries } from '../capture/summaryStorage';
-import i18n from '../i18n';
+import i18n, { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
+import * as consentCopy from '../i18n';
 import { guidanceScan } from '../capture/__fixtures__/scanGuidance';
 import { scanHints } from '../capture/scanHints';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
@@ -57,7 +58,7 @@ jest.mock('../ui', () => {
 });
 const me = (
   enabled = true,
-  consents: { type: string; grantedAt: string; withdrawnAt: string | null }[] = [],
+  consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion: number | null }[] = [],
 ) => ({
   data: { role: 'END_USER', entitlements: { captureEnabled: enabled }, consents },
   isPending: false,
@@ -74,7 +75,7 @@ const renderScreen = (Component: typeof Capture) =>
       <Component />
     </SafeAreaProvider>,
   );
-const consent = { type: 'CAPTURE', grantedAt: '2026-10-08', withdrawnAt: null };
+const consent = { type: 'CAPTURE', grantedAt: '2026-10-08', withdrawnAt: null, textVersion: null };
 beforeAll(async () => {
   await i18n.changeLanguage('en');
 });
@@ -135,8 +136,8 @@ it('requires consent before sample; active consent skips checkbox and withdrawn 
   expect(useCaptureStore.getState().consent).toBe(true);
   expect(useCaptureStore.getState().input?.capturedObjects).toHaveLength(2);
   expect(router.replace).toHaveBeenCalledWith('/rooms/capture-review');
-  expect(hasCaptureConsent([consent])).toBe(true);
-  expect(hasCaptureConsent([{ ...consent, withdrawnAt: 'now' }])).toBe(false);
+  expect(hasActiveCaptureConsent([consent])).toBe(true);
+  expect(hasActiveCaptureConsent([{ ...consent, withdrawnAt: 'now' }])).toBe(false);
 });
 it('active consent permits a sample without a new grant', async () => {
   (useMe as jest.Mock).mockReturnValue(me(true, [consent]));
@@ -425,13 +426,14 @@ it.each([1, 2])(
       ),
     );
     expect(client.POST).toHaveBeenCalledWith('/api/v1/rooms/capture', {
-      body: expect.objectContaining({ name: 'My scan', consent: true, ceilingHeight: 2.8 }),
+      body: expect.objectContaining({ name: 'My scan', consent: true, consentVersion: 2, ceilingHeight: 2.8 }),
     });
     const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
     expect(Object.keys(body).sort()).toEqual([
       'capturedObjects',
       'ceilingHeight',
       'consent',
+      'consentVersion',
       'floorPolygon',
       'name',
       'openings',
@@ -518,7 +520,7 @@ it('withdrawal confirms, calls API, invalidates me and clears pending consent', 
   (useMe as jest.Mock).mockReturnValue(me(true, [consent]));
   reviewCapture(sampleScan(), true, 'Kept');
   const screen = await renderScreen(Settings);
-  await fireEvent.press(screen.getByRole('button', { name: 'Room scan consent' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Room scan consent/ }));
   expect(client.POST).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Withdraw' }));
   await waitFor(() =>
@@ -554,7 +556,7 @@ it('ceiling stepper stops at shared bounds and concurrent saves issue one POST',
 });
 it('API body contains only normalized geometry and me is refreshed by withdrawal', async () => {
   const input = normalizeCapture(sampleScan()).input;
-  await createCaptureRoom({ ...input, name: 'Normalized', consent: true });
+  await createCaptureRoom({ ...input, name: 'Normalized', consent: true, consentVersion: CAPTURE_CONSENT_TEXT_VERSION });
   const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
   expect(body).not.toHaveProperty('floors');
   expect(body).not.toHaveProperty('transform');
@@ -1141,4 +1143,211 @@ it('wall and swing choices commit a centered opening with an explicit offset', a
   await fireEvent.press(screen.getByRole('button', { name: i18n.t('configurator.swings.INWARD_LEFT') }));
   await fireEvent.press(screen.getByTestId('capture-opening-done'));
   expect(useCaptureStore.getState().input!.openings[index]).toMatchObject({ wallIndex: 1, offset: 0.2, swing: 'INWARD_LEFT' });
+});
+
+it('distinguishes active and current consent, with fixed legacy v2 and older API fallback', () => {
+  expect(captureConsentRequiredVersion(undefined)).toBe(CAPTURE_CONSENT_TEXT_VERSION);
+  expect(captureConsentRequiredVersion({})).toBe(CAPTURE_CONSENT_TEXT_VERSION);
+  expect(captureConsentRequiredVersion({ consentRequirements: { CAPTURE: 3 } })).toBe(3);
+  expect(hasActiveCaptureConsent(undefined)).toBe(false);
+  expect(hasCurrentCaptureConsent(undefined, 2)).toBe(false);
+  expect(hasCurrentCaptureConsent([consent], 2)).toBe(true);
+  expect(hasCurrentCaptureConsent([consent], 3)).toBe(false);
+  const outdated = { ...consent, textVersion: 1 };
+  expect(hasActiveCaptureConsent([outdated])).toBe(true);
+  expect(hasCurrentCaptureConsent([outdated], 2)).toBe(false);
+  expect(hasCurrentCaptureConsent([outdated, { ...consent, textVersion: 3 }], 3)).toBe(true);
+  expect(hasCurrentCaptureConsent([{ ...consent, textVersion: 3, withdrawnAt: 'now' }], 2)).toBe(false);
+  expect(hasActiveCaptureConsent([{ ...consent, type: 'PRIVACY' }])).toBe(false);
+  expect(hasCurrentCaptureConsent([{ ...consent, type: 'PRIVACY', textVersion: 3 }], 2)).toBe(false);
+});
+
+it.each(['en', 'tr'])('asks for re-consent in %s, reuses the scan and saves the displayed version', async (language) => {
+  await act(() => i18n.changeLanguage(language));
+  try {
+    const account = me(true, [{ ...consent, textVersion: 1 }]);
+    (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 2 } } });
+    reviewCapture(sampleScanV2(), false, 'Kept scan', storedScan.id);
+    const input = useCaptureStore.getState().input;
+    const native = jest.spyOn(captureNative, 'startCapture');
+    try {
+      const screen = await renderScreen(Capture);
+      expect(screen.getByTestId('capture-reconsent').props.children).toBe(i18n.t('capture.reconsent'));
+      expect(screen.getByTestId('capture-consent')).toBeTruthy();
+      expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(true);
+      await fireEvent.press(screen.getByTestId('capture-consent'));
+      await fireEvent.press(screen.getByTestId('capture-start'));
+      expect(native).not.toHaveBeenCalled();
+      expect(useCaptureStore.getState().input).toBe(input);
+      expect(useCaptureStore.getState().rawScanId).toBe(storedScan.id);
+      await act(async () => { await saveCapture(); });
+      expect(client.POST).toHaveBeenCalledWith('/api/v1/rooms/capture', { body: expect.objectContaining({ consent: true, consentVersion: 2 }) });
+    } finally { native.mockRestore(); }
+  } finally { await act(() => i18n.changeLanguage('en')); }
+});
+
+it.each([
+  { consents: [] },
+  { consents: [{ ...consent, textVersion: 1 }] },
+  { consents: [{ ...consent, textVersion: 3 }] },
+])('blocks scanning when the server needs newer text, even with current consent: %j', async ({ consents }) => {
+  const account = me(true, consents);
+  (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 3 } } });
+  const native = jest.spyOn(captureNative, 'startCapture');
+  try {
+    const screen = await renderScreen(Capture);
+    expect(screen.getByTestId('capture-update-required').props.children).toBe('Update the app to continue scanning.');
+    expect(screen.queryByTestId('capture-consent')).toBeNull();
+    for (const id of ['capture-start', 'capture-sample']) {
+      expect(screen.getByTestId(id).props.accessibilityState.disabled).toBe(true);
+      await fireEvent.press(screen.getByTestId(id));
+    }
+    expect(native).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(useCaptureStore.getState().input).toBeNull();
+  } finally { native.mockRestore(); }
+});
+
+it.each(['en', 'tr'])('keeps review data on OUTDATED in %s without navigating or retrying', async (language) => {
+  await act(() => i18n.changeLanguage(language));
+  try {
+    const error = new ApiError(400, 'CAPTURE_CONSENT_OUTDATED', 'Old text', { requiredVersion: 3 });
+    expect(captureErrorRoute(error)).toBe('outdated');
+    reviewCapture(sampleScanV2(), true, 'Kept', storedScan.id);
+    const before = useCaptureStore.getState();
+    (client.POST as jest.Mock).mockResolvedValueOnce({
+      error: { code: error.code, message: error.message, details: error.details },
+      response: { ok: false, status: 400 },
+    });
+    (queryClient.invalidateQueries as jest.Mock).mockImplementationOnce(async () => {
+      const account = me(true, [consent]);
+      (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 3 } } });
+    });
+    const screen = await renderScreen(CaptureReview);
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(screen.getByTestId('capture-update-required').props.children).toBe(i18n.t('capture.updateRequired')));
+    expect(useCaptureStore.getState()).toMatchObject({ input: before.input, meta: before.meta, hints: before.hints, name: 'Kept', rawScanId: storedScan.id, roomId: null, saving: false });
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'], refetchType: 'all' });
+    expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    expect(client.POST).toHaveBeenCalledTimes(1);
+    await screen.unmount();
+    const capture = await renderScreen(Capture);
+    expect(capture.getByTestId('capture-update-required').props.children).toBe(i18n.t('capture.updateRequired'));
+    expect(capture.getByTestId('capture-start').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(capture.getByTestId('capture-start'));
+    await capture.unmount();
+    const revisit = await renderScreen(CaptureReview);
+    expect(revisit.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(revisit.getByTestId('capture-save'));
+    expect(client.POST).toHaveBeenCalledTimes(1);
+  } finally { await act(() => i18n.changeLanguage('en')); }
+});
+
+it.each(['en', 'tr'])('shows the newest active grant date in %s and still withdraws outdated consent', async (language) => {
+  await act(() => i18n.changeLanguage(language));
+  try {
+    const newest = { ...consent, textVersion: 1, grantedAt: '2026-10-11T12:00:00Z' };
+    (useMe as jest.Mock).mockReturnValue(me(true, [
+      { ...consent, textVersion: 2, grantedAt: '2026-10-12T12:00:00Z', withdrawnAt: '2026-10-12T13:00:00Z' },
+      newest,
+      { ...consent, textVersion: 1 },
+    ]));
+    const screen = await renderScreen(Settings);
+    expect(screen.getByText(i18n.t('capture.consentGiven', { date: new Date(newest.grantedAt).toLocaleDateString(language) }))).toBeTruthy();
+    expect(screen.getByText(i18n.t('capture.consentNeedsConfirmation'))).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: new RegExp(`^${i18n.t('capture.settingsConsent')}`) }));
+    await fireEvent.press(screen.getByRole('button', { name: i18n.t('capture.withdraw') }));
+    await waitFor(() => expect(client.POST).toHaveBeenCalledWith('/api/v1/users/me/consents/capture/withdraw'));
+  } finally { await act(() => i18n.changeLanguage('en')); }
+});
+
+it('does not continue an existing review with outdated consent until the checkbox is ticked', async () => {
+  (useMe as jest.Mock).mockReturnValue(me(true, [{ ...consent, textVersion: 1 }]));
+  reviewCapture(sampleScanV2(), true, 'Existing review', storedScan.id);
+  const before = useCaptureStore.getState();
+  const native = jest.spyOn(captureNative, 'startCapture');
+  try {
+    const screen = await renderScreen(Capture);
+    expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(true);
+    expect(screen.queryByTestId('capture-consent-change')).toBeNull();
+    await fireEvent.press(screen.getByTestId('capture-start'));
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(native).not.toHaveBeenCalled();
+    expect(client.POST).not.toHaveBeenCalled();
+    expect(useCaptureStore.getState()).toBe(before);
+  } finally { native.mockRestore(); }
+});
+
+it('learns a higher requirement on REQUIRED and blocks returning to review', async () => {
+  reviewCapture(sampleScanV2(), false, 'Kept scan', storedScan.id);
+  const before = useCaptureStore.getState();
+  (client.POST as jest.Mock).mockResolvedValueOnce({
+    error: { code: 'CAPTURE_CONSENT_REQUIRED', message: 'Consent required', details: { requiredVersion: 3 } },
+    response: { ok: false, status: 400 },
+  });
+  (queryClient.invalidateQueries as jest.Mock).mockImplementationOnce(async () => {
+    const account = me(true, [{ ...consent, textVersion: 1 }]);
+    (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 3 } } });
+  });
+  const review = await renderScreen(CaptureReview);
+  await fireEvent.press(review.getByTestId('capture-save'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/rooms/capture'));
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'], refetchType: 'all' });
+  await review.unmount();
+  const capture = await renderScreen(Capture);
+  expect(capture.getByTestId('capture-update-required').props.children).toBe(i18n.t('capture.updateRequired'));
+  expect(capture.getByTestId('capture-start').props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(capture.getByTestId('capture-start'));
+  expect(router.replace).toHaveBeenCalledTimes(1);
+  expect(client.POST).toHaveBeenCalledTimes(1);
+  expect(useCaptureStore.getState()).toMatchObject({ input: before.input, meta: before.meta, rawScanId: storedScan.id, roomId: null });
+});
+
+it.each([1, null, 2, 3])('lists only published changes after newest active version %s up to the displayed text', async (textVersion) => {
+  const version = jest.replaceProperty(consentCopy as { CAPTURE_CONSENT_TEXT_VERSION: number }, 'CAPTURE_CONSENT_TEXT_VERSION', 3);
+  i18n.addResource('en', 'translation', 'capture.consentChanges.v2', 'Test-only previous change.');
+  i18n.addResource('en', 'translation', 'capture.consentChanges.v3', 'Average room colours are now included.');
+  i18n.addResource('en', 'translation', 'capture.consentChanges.v4', 'A future change.');
+  try {
+    const account = me(true, [
+      { ...consent, textVersion: 4, withdrawnAt: 'now' },
+      { ...consent, textVersion },
+      { ...consent, textVersion: 1, grantedAt: '2026-10-01' },
+    ]);
+    (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 3 } } });
+    const screen = await renderScreen(Capture);
+    if (textVersion === 3) {
+      expect(screen.queryByTestId('capture-reconsent')).toBeNull();
+      expect(screen.queryByTestId('capture-consent-change')).toBeNull();
+    } else {
+      expect(screen.getAllByTestId('capture-consent-change')).toHaveLength(textVersion === 1 ? 2 : 1);
+      if (textVersion === 1) expect(screen.getByText('• Test-only previous change.')).toBeTruthy();
+      else expect(screen.queryByText('• Test-only previous change.')).toBeNull();
+      expect(screen.getByText('• Average room colours are now included.')).toBeTruthy();
+    }
+    expect(screen.queryByText('• A future change.')).toBeNull();
+    expect(screen.queryByText('capture.consentChanges.v2')).toBeNull();
+  } finally {
+    version.restore();
+    delete i18n.getResourceBundle('en', 'translation').capture.consentChanges;
+  }
+});
+
+it.each(['en', 'tr'])('announces the grant date in the consent row and shows the update notice in %s', async (language) => {
+  await act(() => i18n.changeLanguage(language));
+  try {
+    const account = me(true, [{ ...consent, textVersion: 1 }]);
+    (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 3 } } });
+    const screen = await renderScreen(Settings);
+    const date = i18n.t('capture.consentGiven', { date: new Date(consent.grantedAt).toLocaleDateString(language) });
+    const row = screen.getByRole('button', { name: `${i18n.t('capture.settingsConsent')}. ${date}\n${i18n.t('capture.updateRequired')}` });
+    expect(row.props.accessibilityLabel).toContain(date);
+    expect(screen.getByText(i18n.t('capture.updateRequired'))).toBeTruthy();
+    expect(screen.queryByText(i18n.t('capture.consentNeedsConfirmation'))).toBeNull();
+    await fireEvent.press(row);
+    expect(screen.getByRole('button', { name: i18n.t('capture.withdraw') })).toBeTruthy();
+  } finally { await act(() => i18n.changeLanguage('en')); }
 });

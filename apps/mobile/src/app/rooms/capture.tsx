@@ -7,7 +7,8 @@ import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { CaptureNormalizationError, type CaptureProbeSetup } from '../../capture/types';
 import { captureNativeErrorCode, startCapture } from '../../capture/capture';
-import { hasCaptureConsent } from '../../capture/flow';
+import { captureConsentRequiredVersion, hasActiveCaptureConsent, hasCurrentCaptureConsent } from '../../capture/flow';
+import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { sampleScan } from '../../capture/sample';
 import { reviewCapture, useCaptureStore } from '../../capture/store';
 import { placementSearch } from '../../rooms/placement';
@@ -43,7 +44,18 @@ export default function Capture() {
     });
     return () => subscription.remove();
   }, []);
-  const active = hasCaptureConsent(me.data?.consents);
+  const requiredVersion = captureConsentRequiredVersion(me.data);
+  const current = hasCurrentCaptureConsent(me.data?.consents, requiredVersion);
+  const outdated = hasActiveCaptureConsent(me.data?.consents) && !current;
+  const updateRequired = requiredVersion > CAPTURE_CONSENT_TEXT_VERSION;
+  const newestActiveConsent = me.data?.consents.find((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
+  const consentChanges: string[] = [];
+  if (outdated && newestActiveConsent) {
+    for (let version = (newestActiveConsent.textVersion ?? 2) + 1; version <= CAPTURE_CONSENT_TEXT_VERSION; version++) {
+      const key = `capture.consentChanges.v${version}`;
+      if (i18n.exists(key)) consentChanges.push(t(key));
+    }
+  }
   if (status === 'guest')
     return (
       <Redirect
@@ -54,7 +66,7 @@ export default function Capture() {
       />
     );
   async function capture(sample: boolean) {
-    if (captureRunning.current || (!active && !accepted)) return;
+    if (captureRunning.current || updateRequired || (!current && !accepted)) return;
     if (!me.data?.entitlements.captureEnabled) {
       router.push('/plans?reason=capture');
       return;
@@ -117,6 +129,14 @@ export default function Capture() {
     <Screen scroll>
       <AppBar title={t('capture.title')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
+        {updateRequired ? (
+          <Card><Text testID="capture-update-required" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>
+        ) : outdated && (
+          <Card style={{ gap: spacing[2] }}>
+            <Text testID="capture-reconsent" accessibilityRole="alert" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.reconsent')}</Text>
+            {consentChanges.map((change, index) => <Text key={index} testID="capture-consent-change" maxFontSizeMultiplier={MAX_FONT_SCALE}>• {change}</Text>)}
+          </Card>
+        )}
         <Text>{t('capture.consentBody')}</Text>
         <Card testID="capture-tips" style={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>
@@ -146,7 +166,7 @@ export default function Capture() {
           </Button>
         ) : (
           <>
-            {!active && (
+            {!current && !updateRequired && (
               <Checkbox
                 testID="capture-consent"
                 checked={accepted}
@@ -158,7 +178,7 @@ export default function Capture() {
             <Button
               testID="capture-start"
               loading={busy}
-              disabled={!active && !accepted}
+              disabled={updateRequired || (!current && !accepted)}
               onPress={() => {
                 void capture(false);
               }}
@@ -181,7 +201,7 @@ export default function Capture() {
               <Button
                 testID="capture-sample"
                 variant="secondary"
-                disabled={busy || (!active && !accepted)}
+                disabled={busy || updateRequired || (!current && !accepted)}
                 onPress={() => {
                   void capture(true);
                 }}

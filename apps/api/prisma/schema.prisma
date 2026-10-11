@@ -166,6 +166,7 @@ model UserConsent {
   type        ConsentType
   grantedAt   DateTime    @default(now()) @map("granted_at")
   withdrawnAt DateTime?   @map("withdrawn_at")
+  textVersion Int?        @map("text_version")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

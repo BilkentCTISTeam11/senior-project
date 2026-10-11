@@ -313,6 +313,11 @@
           "consent": {
             "type": "boolean"
           },
+          "consentVersion": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
           "floorPolygon": {
             "items": {
               "items": {
@@ -498,11 +503,28 @@
         ],
         "type": "object"
       },
+      "ConsentRequirementsResponse": {
+        "properties": {
+          "CAPTURE": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "CAPTURE"
+        ],
+        "type": "object"
+      },
       "ConsentResponse": {
         "properties": {
           "grantedAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "textVersion": {
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "type": {
             "type": "string"
@@ -518,7 +540,8 @@
         "required": [
           "type",
           "grantedAt",
-          "withdrawnAt"
+          "withdrawnAt",
+          "textVersion"
         ],
         "type": "object"
       },
@@ -2226,6 +2249,9 @@
       },
       "MeResponseDto": {
         "properties": {
+          "consentRequirements": {
+            "$ref": "#/components/schemas/ConsentRequirementsResponse"
+          },
           "consents": {
             "items": {
               "$ref": "#/components/schemas/ConsentResponse"
@@ -2291,7 +2317,8 @@
           "createdAt",
           "vendor",
           "entitlements",
-          "consents"
+          "consents",
+          "consentRequirements"
         ],
         "type": "object"
       },

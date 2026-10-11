@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useMe } from '../../../api/client';
 import { useSession } from '../../../auth/session';
 import { categoryLabel } from '../../../capture/categoryLabel';
-import { hasCaptureConsent } from '../../../capture/flow';
+import { hasActiveCaptureConsent } from '../../../capture/flow';
 import { usePurgeWithdrawnRoomScans } from '../../../capture/rawScans';
 import { captureSummaryQueryKey, readCaptureSummaries, summaryObjectAttributes } from '../../../capture/summaryStorage';
 import { FloorPlanCanvas } from '../../../rooms/FloorPlanCanvas';
@@ -23,7 +23,7 @@ export default function ScanSummary() {
   const me = useMe();
   const room = useRoom(id, authenticated);
   const purged = usePurgeWithdrawnRoomScans(me.data?.consents);
-  const consent = hasCaptureConsent(me.data?.consents);
+  const consent = hasActiveCaptureConsent(me.data?.consents);
   const local = useQuery({
     queryKey: captureSummaryQueryKey(owner),
     queryFn: () => readCaptureSummaries(owner!),

@@ -5,7 +5,7 @@ import { refreshRooms } from '../rooms/rooms.api';
 import type { CaptureRoomInput } from './types';
 
 export async function createCaptureRoom(
-  body: CaptureRoomInput & { name: string; consent?: boolean },
+  body: CaptureRoomInput & { name: string; consent?: boolean; consentVersion?: number },
 ) {
   const room = await unwrap<Room>(client.POST('/api/v1/rooms/capture', { body }));
   // Cache failures must never conceal a successful POST and cause a duplicate save.

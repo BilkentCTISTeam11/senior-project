@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   type RoomDocument,
   RoomDocumentSchema,
@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
   type CaptureRoomDto,
   type CapturedObjectInputDto,
@@ -51,6 +52,7 @@ export class RoomsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
+    @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -131,14 +133,19 @@ export class RoomsService {
   async createCapture(userId: string, dto: CaptureRoomDto): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'capture');
     return this.prisma.$transaction(async (tx) => {
-      const active = await tx.userConsent.findFirst({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
-      if (!active && dto.consent !== true) {
-        throw new BadRequestException({ code: 'CAPTURE_CONSENT_REQUIRED', message: 'Room capture consent is required.' });
+      const active = await tx.userConsent.findMany({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
+      const current = active.some((row) => isCurrentConsent(row, this.requiredConsentVersion));
+      const consentVersion = dto.consentVersion ?? LEGACY_CAPTURE_CONSENT_VERSION;
+      if (!current && dto.consent !== true) {
+        throw new BadRequestException({ code: 'CAPTURE_CONSENT_REQUIRED', message: 'Room capture consent is required.', details: { requiredVersion: this.requiredConsentVersion } });
+      }
+      if (!current && consentVersion < this.requiredConsentVersion) {
+        throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'The room capture consent text is outdated.', details: { requiredVersion: this.requiredConsentVersion } });
       }
       // create checks quota before geometry. A failure rolls back both room and consent.
       const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
         dto.floorPolygon, dto.ceilingHeight, dto.openings, [], dto.capturedObjects, tx);
-      if (!active) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE } });
+      if (!current) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
       return room;
     });
   }

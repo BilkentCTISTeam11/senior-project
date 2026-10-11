@@ -3962,6 +3962,7 @@ export interface components {
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
             ceilingHeight: number;
             consent?: boolean;
+            consentVersion?: number;
             floorPolygon: number[][];
             name: string;
             openings: components["schemas"]["OpeningInputDto"][];
@@ -4002,9 +4003,13 @@ export interface components {
             /** @enum {string} */
             item: "contact" | "tax" | "location" | "catalog";
         };
+        ConsentRequirementsResponse: {
+            CAPTURE: number;
+        };
         ConsentResponse: {
             /** Format: date-time */
             grantedAt: string;
+            textVersion: number | null;
             type: string;
             /** Format: date-time */
             withdrawnAt: string | null;
@@ -4501,6 +4506,7 @@ export interface components {
             slug: string;
         };
         MeResponseDto: {
+            consentRequirements: components["schemas"]["ConsentRequirementsResponse"];
             consents: components["schemas"]["ConsentResponse"][];
             /** Format: date-time */
             createdAt: string;

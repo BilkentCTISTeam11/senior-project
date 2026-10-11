@@ -935,6 +935,10 @@
     "roomSaved": "Odan kaydedildi. Tasarımını oluşturmak için devam et.",
     "privacy": "Gizlilik",
     "settingsConsent": "Oda tarama izni",
+    "reconsent": "Oda tarama onay metni değişti. Lütfen oku ve yeniden onayla.",
+    "updateRequired": "Taramaya devam etmek için uygulamayı güncelle.",
+    "consentGiven": "{{date}} tarihinde verildi",
+    "consentNeedsConfirmation": "Bir sonraki taramada yeniden onaylaman gerekiyor",
     "withdraw": "Geri çek",
     "withdrawConfirm": "Oda tarama iznini geri çekmek istiyor musun? Mevcut odaların korunur. Sonraki taramadan önce tekrar izin isteriz.",
     "warnings": {

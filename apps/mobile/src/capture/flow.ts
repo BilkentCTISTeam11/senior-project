@@ -5,9 +5,17 @@ import { useSession } from '../auth/session';
 import { upsertCaptureSummary } from './summaryStorage';
 import { useCaptureStore } from './store';
 import { validateCapturedOpenings } from '../rooms/configurator';
+import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 
-export function hasCaptureConsent(consents: Me['consents'] | undefined) {
+export function hasActiveCaptureConsent(consents: Me['consents'] | undefined) {
   return !!consents?.some((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
+}
+export function hasCurrentCaptureConsent(consents: Me['consents'] | undefined, required: number) {
+  // Legacy rows accepted v2; this fallback must stay 2 when the displayed text advances.
+  return !!consents?.some((c) => c.type === 'CAPTURE' && c.withdrawnAt === null && (c.textVersion ?? 2) >= required);
+}
+export function captureConsentRequiredVersion(me: Partial<Pick<Me, 'consentRequirements'>> | undefined) {
+  return me?.consentRequirements?.CAPTURE ?? CAPTURE_CONSENT_TEXT_VERSION;
 }
 export function captureEntry(capability: 'A' | 'B' | 'C', enabled: boolean | undefined) {
   if (capability === 'A' && enabled === undefined) return 'hidden';
@@ -19,11 +27,12 @@ export function captureEntry(capability: 'A' | 'B' | 'C', enabled: boolean | und
       ? 'depth'
       : 'hidden';
 }
-export function captureErrorRoute(error: unknown): 'capture' | 'quota' | 'consent' | null {
+export function captureErrorRoute(error: unknown): 'capture' | 'quota' | 'consent' | 'outdated' | null {
   if (!(error instanceof ApiError)) return null;
   if (error.code === 'FEATURE_NOT_IN_PLAN') return 'capture';
   if (error.code === 'QUOTA_EXCEEDED') return 'quota';
   if (error.code === 'CAPTURE_CONSENT_REQUIRED') return 'consent';
+  if (error.code === 'CAPTURE_CONSENT_OUTDATED') return 'outdated';
   return null;
 }
 export async function saveCapture(): Promise<string | null> {
@@ -38,7 +47,7 @@ export async function saveCapture(): Promise<string | null> {
       const room = await createCaptureRoom({
         ...state.input,
         name: state.name.trim(),
-        ...(state.consent ? { consent: true } : {}),
+        ...(state.consent ? { consent: true, consentVersion: CAPTURE_CONSENT_TEXT_VERSION } : {}),
       });
       if (useCaptureStore.getState().input !== state.input) return null;
       roomId = room.id;

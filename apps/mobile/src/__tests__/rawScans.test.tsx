@@ -50,7 +50,7 @@ const native = {
   deleteRoomScan: jest.fn(),
   deleteRoomScans: jest.fn(),
 };
-const activeConsent = { type: 'CAPTURE', grantedAt: '2026-10-01', withdrawnAt: null };
+const activeConsent = { type: 'CAPTURE', grantedAt: '2026-10-01', withdrawnAt: null, textVersion: null as number | null };
 const me = (consents: (typeof activeConsent)[] = []) => ({
   data: { role: 'END_USER', consents },
   isPending: false,
@@ -201,7 +201,7 @@ it('keeps the privacy header for active consent on web without showing a Raw sca
   (useMe as jest.Mock).mockReturnValue(me([activeConsent]));
   const screen = await render(<Settings />, { wrapper });
   expect(screen.getByText(i18n.t('capture.privacy'))).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Room scan consent' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Room scan consent/ })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Raw scans' })).toBeNull();
 });
 it('withdraws locally before the API even if the API fails, clearing the deleted review id', async () => {
@@ -212,7 +212,7 @@ it('withdraws locally before the API even if the API fails, clearing the deleted
     .mockRejectedValue(new Error('offline'));
   const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
   const screen = await render(<Settings />, { wrapper });
-  await fireEvent.press(screen.getByRole('button', { name: 'Room scan consent' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Room scan consent/ }));
   const before = Date.now();
   await fireEvent.press(screen.getByRole('button', { name: 'Withdraw' }));
   await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t('common.error')));
@@ -231,7 +231,7 @@ it('reports local deletion failure and still calls the withdrawal API', async ()
   const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
   const withdrawal = jest.spyOn(captureApi, 'withdrawCaptureConsent').mockResolvedValue(undefined);
   const screen = await render(<Settings />, { wrapper });
-  await fireEvent.press(screen.getByRole('button', { name: 'Room scan consent' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Room scan consent/ }));
   await fireEvent.press(screen.getByRole('button', { name: 'Withdraw' }));
   await waitFor(() => expect(withdrawal).toHaveBeenCalledTimes(1));
   expect(show).toHaveBeenCalledWith(i18n.t('common.error'));
@@ -253,11 +253,11 @@ it('purges withdrawn-elsewhere files once per session using the latest cutoff, p
   await render(<Settings />, { wrapper });
   expect(native.deleteRoomScans).toHaveBeenCalledTimes(1);
 });
-it('does not purge withdrawn history when there is an active CAPTURE consent', async () => {
+it.each([null, 1])('does not purge withdrawn history with active CAPTURE consent version %s', async (textVersion) => {
   (useMe as jest.Mock).mockReturnValue(
     me([
       { ...activeConsent, withdrawnAt: '2026-10-08T12:00:00Z' },
-      activeConsent,
+      { ...activeConsent, textVersion },
     ] as unknown as (typeof activeConsent)[]),
   );
   await render(<Settings />, { wrapper });
