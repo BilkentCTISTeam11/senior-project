@@ -708,60 +708,65 @@ describe('extrudeRoom floor/ceiling slab (§14)', () => {
     },
   );
 
-  // ceilingTop/ceilingEdge follow the wall body's *outer* line (flush with the wall's own outer
-  // face and `cap`), not `ceiling`'s own footprint — a smaller, WALL_THICKNESS-wider area than the
-  // floor's, and a thinner CEILING_EDGE_THICKNESS slab (user feedback: full WALL_THICKNESS read as
-  // an oversized cap, and aligning to the inner `floorPolygon` left a visible ledge at the wall top).
+  // Task 44: the roof slab is split so each piece fades with what it sits on. The pieces' tops
+  // must still cover the wall body's outer footprint exactly — no hole at a corner, no overlap.
+  const ROOF_Y = 2.7 + CEILING_EDGE_THICKNESS;
+  /** Area of a mesh's horizontal triangles at height `y` (a roof piece's top, without its sides). */
+  function topArea(mesh: { positions: Float32Array; indices: Uint32Array }, y: number): number {
+    const level = (i: number) => Math.abs(mesh.positions[i * 3 + 1]! - y) < 1e-6;
+    const tops: number[] = [];
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const tri = [mesh.indices[t]!, mesh.indices[t + 1]!, mesh.indices[t + 2]!];
+      if (tri.every(level)) tops.push(...tri);
+    }
+    return meshArea({ positions: mesh.positions, indices: new Uint32Array(tops) });
+  }
+
   it.each([[rectangle], [lShape]])(
-    'gives ceilingTop the wall body\'s outer footprint area, CEILING_EDGE_THICKNESS above ceiling, for %#',
+    "tiles the roof's outer footprint with the room part, one band per wall and one square per convex corner, for %#",
     (poly) => {
       const geometry = extrudeRoom(room(poly));
       const outer = offsetPolygon(poly, WALL_THICKNESS);
-      expect(meshArea(geometry.ceilingTop)).toBeCloseTo(polygonArea(outer), 5);
-      expect(geometry.ceilingTop.positions[1]).toBeCloseTo(2.7 + CEILING_EDGE_THICKNESS, 6);
+      expect(geometry.roofBands).toHaveLength(wallsOf(poly).length);
+      const total =
+        topArea(geometry.ceilingTop, ROOF_Y) +
+        geometry.roofBands.reduce((s, b) => s + topArea(b.mesh, ROOF_Y), 0) +
+        geometry.corners.reduce((s, c) => s + topArea(c.roof, ROOF_Y), 0);
+      expect(total).toBeCloseTo(polygonArea(outer), 5);
+      expect(topArea(geometry.ceilingTop, ROOF_Y)).toBeCloseTo(polygonArea(poly), 5);
     },
   );
 
   it.each([[rectangle], [lShape]])(
-    'gives ceilingEdge one strip per wall, total area = outer perimeter × CEILING_EDGE_THICKNESS, for %#',
+    'closes the room part of the roof along every inner wall line, so a faded wall leaves no open edge, for %#',
     (poly) => {
       const geometry = extrudeRoom(room(poly));
-      const outerWalls = wallsOf(offsetPolygon(poly, WALL_THICKNESS));
-      expect(geometry.ceilingEdge).toHaveLength(outerWalls.length);
-      const outerPerimeter = outerWalls.reduce((s, w) => s + w.length, 0);
-      const totalArea = geometry.ceilingEdge.reduce((s, strip) => s + meshArea(strip.mesh), 0);
-      expect(totalArea).toBeCloseTo(outerPerimeter * CEILING_EDGE_THICKNESS, 5);
+      const perimeter = wallsOf(poly).reduce((s, w) => s + w.length, 0);
+      const sides = meshArea(geometry.ceilingTop) - topArea(geometry.ceilingTop, ROOF_Y);
+      expect(sides).toBeCloseTo(perimeter * CEILING_EDGE_THICKNESS, 5);
     },
   );
 
-  it.each([[rectangle], [lShape]])(
-    "has no gap or overlap between adjacent walls' ceiling-edge strips — corners meet exactly for %#",
-    (poly) => {
-      const geometry = extrudeRoom(room(poly));
-      const outerWalls = wallsOf(offsetPolygon(poly, WALL_THICKNESS));
-      for (let i = 0; i < outerWalls.length; i++) {
-        const next = (i + 1) % outerWalls.length;
-        const thisStrip = geometry.ceilingEdge.find((s) => s.wallIndex === i)!;
-        const nextStrip = geometry.ceilingEdge.find((s) => s.wallIndex === next)!;
-        const endOfThis = vertex(thisStrip.mesh.positions, 1);
-        const startOfNext = vertex(nextStrip.mesh.positions, 0);
-        expect(endOfThis[0]).toBeCloseTo(startOfNext[0], 6);
-        expect(endOfThis[1]).toBeCloseTo(startOfNext[1], 6);
-      }
-    },
-  );
-
-  it("sits flush with the wall body's own outer face — no ledge at the wall top (rectangle)", () => {
+  it('gives each wall band an outer edge and two end faces, and each corner square its two outer edges (rectangle)', () => {
     const geometry = extrudeRoom(room(rectangle));
-    // Each strip's bottom rim (y = ceilingHeight) lands exactly on that wall body's own outer
-    // line — the same line the wall's `cap` already ends on — not on the room's authored
-    // `floorPolygon`, which would sit WALL_THICKNESS inward and read as a recessed ledge.
-    const outerWalls = wallsOf(offsetPolygon(rectangle, WALL_THICKNESS));
-    for (let i = 0; i < outerWalls.length; i++) {
-      const strip = geometry.ceilingEdge.find((s) => s.wallIndex === i)!;
-      const rimStart = vertex(strip.mesh.positions, 0);
-      expect(rimStart[0]).toBeCloseTo(outerWalls[i]!.start[0], 6);
-      expect(rimStart[1]).toBeCloseTo(outerWalls[i]!.start[1], 6);
+    for (const band of geometry.roofBands) {
+      const wall = wallsOf(rectangle)[band.wallIndex]!;
+      const sides = meshArea(band.mesh) - topArea(band.mesh, ROOF_Y);
+      // Square corners: the outer edge runs the wall's own length, each end face spans the thickness.
+      expect(sides).toBeCloseTo((wall.length + 2 * WALL_THICKNESS) * CEILING_EDGE_THICKNESS, 5);
     }
+    expect(geometry.corners).toHaveLength(4);
+    for (const corner of geometry.corners) {
+      expect(topArea(corner.roof, ROOF_Y)).toBeCloseTo(WALL_THICKNESS * WALL_THICKNESS, 6);
+      const sides = meshArea(corner.roof) - topArea(corner.roof, ROOF_Y);
+      expect(sides).toBeCloseTo(2 * WALL_THICKNESS * CEILING_EDGE_THICKNESS, 6);
+    }
+  });
+
+  it.each([[rectangle], [lShape]])('winds every roof piece toward its declared normals for %#', (poly) => {
+    const geometry = extrudeRoom(room(poly));
+    expectWindingMatchesNormals(geometry.ceilingTop);
+    geometry.roofBands.forEach((b) => expectWindingMatchesNormals(b.mesh));
+    geometry.corners.forEach((c) => expectWindingMatchesNormals(c.roof));
   });
 });

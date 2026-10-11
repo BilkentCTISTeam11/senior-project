@@ -246,10 +246,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorBottomGeo = useMemo(() => toGeometry(geometry.floorBottom), [geometry]);
   const floorEdgeGeo = useMemo(() => toGeometry(geometry.floorEdge), [geometry]);
   const ceilingTopGeo = useMemo(() => toGeometry(geometry.ceilingTop), [geometry]);
-  // One geometry per wall, rendered inside that wall's own fade group (see wallGeos below) — a roof
-  // edge over a wall that has faded away to reveal the interior would otherwise float there alone.
-  const ceilingEdgeGeos = useMemo(
-    () => geometry.ceilingEdge.map((s) => ({ wallIndex: s.wallIndex, geo: toGeometry(s.mesh) })),
+  // Task 44: the roof over each wall body, rendered inside that wall's own fade group (see wallGeos
+  // below), and over each corner block, inside that corner's group — a roof piece over a wall that
+  // has faded away would otherwise hang in the air with a hole under its corner.
+  const roofBandGeos = useMemo(
+    () => geometry.roofBands.map((b) => ({ wallIndex: b.wallIndex, geo: toGeometry(b.mesh) })),
     [geometry],
   );
   const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
@@ -308,6 +309,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         nextWall: c.nextWall,
         prev: toGeometry(c.prev),
         next: toGeometry(c.next),
+        roof: toGeometry(c.roof),
       })),
     [geometry],
   );
@@ -338,7 +340,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     return [
       ...cornerGeos.map((c) => ({ ...c, baseboard: null })),
       ...baseboardGeos.corners
-        .map((c) => ({ ...c, prev: null, next: null, baseboard: c.geo })),
+        .map((c) => ({ ...c, prev: null, next: null, roof: null, baseboard: c.geo })),
     ];
   }, [cornerGeos, baseboardGeos]);
   useEffect(
@@ -347,7 +349,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorBottomGeo.dispose();
       floorEdgeGeo.dispose();
       ceilingTopGeo.dispose();
-      ceilingEdgeGeos.forEach(({ geo }) => geo.dispose());
+      roofBandGeos.forEach(({ geo }) => geo.dispose());
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
       droppedCeilingTopGeos.forEach((geo) => geo.dispose());
@@ -366,9 +368,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         endCap.dispose();
         reveals.dispose();
       });
-      cornerGeos.forEach(({ prev, next }) => {
+      cornerGeos.forEach(({ prev, next, roof }) => {
         prev.dispose();
         next.dispose();
+        roof.dispose();
       });
       baseboardGeos.strips.forEach(({ geo }) => geo.dispose());
       baseboardGeos.corners.forEach(({ geo }) => geo.dispose());
@@ -378,7 +381,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorBottomGeo,
       floorEdgeGeo,
       ceilingTopGeo,
-      ceilingEdgeGeos,
+      roofBandGeos,
       raisedTopGeos,
       raisedRiserGeos,
       droppedCeilingTopGeos,
@@ -588,10 +591,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       g.visible = a > 0.02;
       applyAlpha(g, a);
     }
-    // Task 14: the roof panel (ceilingTop) is dollhouse-only and fades in/out with the mode like
-    // the ceiling below it, at the same resting alpha as the walls. Its perimeter edge is a
-    // separate piece per wall, rendered inside that wall's own group above — it fades with that
-    // wall directly, so an edge never floats over a wall that has faded away to reveal the interior.
+    // Task 14: the roof over the room (ceilingTop) is dollhouse-only and fades in/out with the mode
+    // like the ceiling below it, at the same resting alpha as the walls. Task 44: the roof over each
+    // wall body and corner block is rendered inside that wall's or corner's own group above and fades
+    // with it, so no roof piece floats over a wall that has faded away to reveal the interior.
     const roofTarget = cameraMode === 'DOLLHOUSE' ? base : 0;
     const roofNext = MathUtils.damp(roofAlpha.current, roofTarget, FADE_SPEED, delta);
     roofAlpha.current = Math.abs(roofNext - roofTarget) < 0.005 ? roofTarget : roofNext;
@@ -757,7 +760,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           transparent
         />
       </mesh>
-      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, baseboard }, k) => (
+      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, baseboard }, k) => (
         <group
           key={`corner-${vertexIndex}`}
           ref={(el) => {
@@ -780,6 +783,17 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               />
             </mesh>
           ))}
+          {/* Task 44: the roof over this corner block — dollhouse-only, like the wall bands below. */}
+          {roof && (
+            <mesh geometry={roof} receiveShadow raycast={() => null}>
+              <meshStandardMaterial
+                color={materialByKey(ceilingKey).color}
+                roughness={0.9}
+                transparent
+                userData={{ base: cameraMode === 'DOLLHOUSE' ? 1 : 0 }}
+              />
+            </mesh>
+          )}
           {baseboard && scene.baseboard && (
             <mesh geometry={baseboard} receiveShadow>
               <meshStandardMaterial
@@ -855,14 +869,14 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 />
               </mesh>
             ))}
-            {/* Task 14: this wall's own piece of the roof's perimeter edge — dollhouse-only (`base:
-                0` elsewhere zeroes it out regardless of the wall's own alpha) and fading with this
-                wall via the same `applyAlpha` traversal as the wall body above, so the edge never
-                outlives the wall it sits on. */}
-            {ceilingEdgeGeos
+            {/* Task 44: the roof over this wall body (top, outer edge, end faces) — dollhouse-only
+                (`base: 0` elsewhere zeroes it out regardless of the wall's own alpha) and fading with
+                this wall via the same `applyAlpha` traversal as the wall body above, so the roof
+                never outlives the wall it sits on. */}
+            {roofBandGeos
               .filter((c) => c.wallIndex === index)
               .map((c) => (
-                <mesh key={`ceiling-edge-${index}`} geometry={c.geo} receiveShadow raycast={() => null}>
+                <mesh key={`roof-band-${index}`} geometry={c.geo} receiveShadow raycast={() => null}>
                   <meshStandardMaterial
                     color={materialByKey(ceilingKey).color}
                     roughness={0.9}
@@ -946,8 +960,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         <ShadowCaster geometry={floorEdgeGeo} />
         <ShadowCaster geometry={floorGeo} position={[0, room.ceilingHeight, 0]} />
         <ShadowCaster geometry={ceilingTopGeo} />
-        {ceilingEdgeGeos.map((c, i) => (
-          <ShadowCaster key={`shadow-ceiling-edge-${i}`} geometry={c.geo} />
+        {roofBandGeos.map((c, i) => (
+          <ShadowCaster key={`shadow-roof-band-${i}`} geometry={c.geo} />
+        ))}
+        {cornerGeos.map((c, i) => (
+          <ShadowCaster key={`shadow-roof-corner-${i}`} geometry={c.roof} />
         ))}
         {raisedTopGeos.map((geo, i) => (
           <ShadowCaster key={`shadow-raised-top-${i}`} geometry={geo} />
