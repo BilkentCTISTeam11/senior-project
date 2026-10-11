@@ -201,6 +201,8 @@ export const PlacedItemSchema = z.object({
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
 export const MaterialRefSchema = z.object({
+  productId: z.string().uuid().optional(),
+  variantId: z.string().uuid().optional(),
   /** Key into the platform material library (e.g. "floor/oak-light"). */
   key: z.string().min(1),
 });
@@ -280,6 +282,8 @@ export type OpeningStyle = z.infer<typeof OpeningStyleSchema>;
 
 /** Per-opening finish chosen in the design (the opening itself lives in the room document). */
 export const OpeningFinishSchema = z.object({
+  productId: z.string().uuid().optional(),
+  variantId: z.string().uuid().optional(),
   openingId: z.string().min(1),
   style: OpeningStyleSchema.optional(),
   /** Key into the editor's opening colour palette (e.g. 'white', 'oak'). */

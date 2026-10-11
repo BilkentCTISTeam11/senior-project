@@ -562,6 +562,13 @@
             "description": "Task 19: this product is a set of other products, placed together with one click",
             "type": "boolean"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "materials": {
             "example": [
               "kadife",
@@ -576,6 +583,16 @@
             "example": "Nordic üçlü kanepe",
             "type": "string"
           },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "price": {
             "example": 18999.9,
             "type": "number"
@@ -589,6 +606,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "surface": {
+            "$ref": "#/components/schemas/SurfaceSpecDto"
           },
           "variants": {
             "items": {
@@ -1119,6 +1139,62 @@
         ],
         "type": "object"
       },
+      "OpeningSpecDto": {
+        "properties": {
+          "openingType": {
+            "enum": [
+              "DOOR",
+              "WINDOW"
+            ],
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "SINGLE_LEAF",
+              "DOUBLE_LEAF",
+              "SLIDING",
+              "FIXED",
+              "TILT_TURN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "openingType",
+          "operation"
+        ],
+        "type": "object"
+      },
+      "OpeningSpecResponse": {
+        "properties": {
+          "openingType": {
+            "enum": [
+              "DOOR",
+              "WINDOW"
+            ],
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "SINGLE_LEAF",
+              "DOUBLE_LEAF",
+              "SLIDING",
+              "FIXED",
+              "TILT_TURN"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "openingType",
+          "operation",
+          "productId"
+        ],
+        "type": "object"
+      },
       "ParametricDto": {
         "properties": {
           "usePhoto": {
@@ -1288,14 +1364,41 @@
           "id": {
             "type": "string"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "price": {
             "type": "number"
           },
           "slug": {
             "type": "string"
+          },
+          "surface": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfaceSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "thumbnailUrl": {
             "type": [
@@ -1317,6 +1420,9 @@
           }
         },
         "required": [
+          "kind",
+          "surface",
+          "opening",
           "id",
           "slug",
           "name",
@@ -1666,6 +1772,13 @@
             },
             "type": "array"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "materials": {
             "items": {
               "type": "string"
@@ -1674,6 +1787,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "otherFromVendor": {
             "items": {
@@ -1696,6 +1819,16 @@
             },
             "type": "array"
           },
+          "surface": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfaceSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "variants": {
             "items": {
               "$ref": "#/components/schemas/ProductDetailVariantResponse"
@@ -1710,6 +1843,9 @@
           }
         },
         "required": [
+          "kind",
+          "surface",
+          "opening",
           "id",
           "slug",
           "name",
@@ -2279,6 +2415,136 @@
         ],
         "type": "object"
       },
+      "SurfaceSpecDto": {
+        "properties": {
+          "coats": {
+            "default": 2,
+            "type": "number"
+          },
+          "coverageM2PerLitre": {
+            "type": "number"
+          },
+          "paintCode": {
+            "type": "string"
+          },
+          "paintHex": {
+            "type": "string"
+          },
+          "priceUnit": {
+            "enum": [
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "repeatHeight": {
+            "type": "number"
+          },
+          "repeatWidth": {
+            "type": "number"
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "priceUnit",
+          "repeatWidth",
+          "repeatHeight"
+        ],
+        "type": "object"
+      },
+      "SurfaceSpecResponse": {
+        "properties": {
+          "coats": {
+            "default": 2,
+            "type": "number"
+          },
+          "colorMapUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coverageM2PerLitre": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "normalMapUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paintCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paintHex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priceUnit": {
+            "enum": [
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "repeatHeight": {
+            "type": "number"
+          },
+          "repeatWidth": {
+            "type": "number"
+          },
+          "roughnessMapUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "priceUnit",
+          "repeatWidth",
+          "repeatHeight",
+          "productId",
+          "colorMapUrl",
+          "normalMapUrl",
+          "roughnessMapUrl"
+        ],
+        "type": "object"
+      },
       "SwitchPlanDto": {
         "properties": {
           "planCode": {
@@ -2390,6 +2656,13 @@
             "description": "Task 19: this product is a set of other products, placed together with one click",
             "type": "boolean"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "materials": {
             "example": [
               "kadife",
@@ -2404,6 +2677,16 @@
             "example": "Nordic üçlü kanepe",
             "type": "string"
           },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "price": {
             "example": 18999.9,
             "type": "number"
@@ -2417,6 +2700,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "surface": {
+            "$ref": "#/components/schemas/SurfaceSpecDto"
           },
           "variants": {
             "items": {
@@ -4160,6 +4446,31 @@
         "operationId": "ProductsController_list_v1",
         "parameters": [
           {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "OBJECT",
+                "SURFACE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "surfaceTarget",
+            "required": false,
+            "schema": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Full-text query (Turkish-tolerant)",
             "in": "query",
             "name": "q",
@@ -5317,6 +5628,92 @@
           }
         ],
         "summary": "Remove a photograph",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/surface-textures/{slot}": {
+      "delete": {
+        "operationId": "VendorSurfaceTexturesController_deleteTexture_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorSurfaceTexturesController_uploadTexture_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "tags": [
           "vendor"
         ]

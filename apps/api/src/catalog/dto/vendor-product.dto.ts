@@ -1,3 +1,4 @@
+import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -17,7 +18,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { AnchorType, FixtureType, VariantType } from '../../generated/prisma/client';
+import { AnchorType, FixtureType, ProductKind, VariantType } from '../../generated/prisma/client';
 
 export class VariantInputDto {
   @ApiPropertyOptional({ description: 'Omit to create; include to update an existing variant' })
@@ -79,6 +80,18 @@ export class BundleMemberInputDto {
 
 /** FR-VND-01: listing fields. Dimensions in metres (CON-07); shared across variants (FR-VND-06). */
 export class CreateProductDto {
+  @ApiPropertyOptional({ enum: ProductKind }) @IsOptional() @IsEnum(ProductKind) kind?: ProductKind;
+  @ApiPropertyOptional({ type: SurfaceSpecDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SurfaceSpecDto)
+  surface?: SurfaceSpecDto;
+  @ApiPropertyOptional({ type: OpeningSpecDto, nullable: true })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => OpeningSpecDto)
+  opening?: OpeningSpecDto | null;
+
   @ApiProperty({ example: 'Nordic üçlü kanepe' })
   @IsString()
   @Length(2, 140)

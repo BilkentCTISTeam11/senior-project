@@ -1,3 +1,6 @@
+import { SurfaceSpecFields } from '../../vendor/SurfaceSpecFields';
+import { OpeningSpecFields } from '../../vendor/OpeningSpecFields';
+import { defaultSurface, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
 import {
   ArrowDown,
   ArrowLeft,
@@ -55,6 +58,9 @@ interface BundleMemberFormInput {
 }
 
 interface ProductFormState {
+  kind: 'OBJECT' | 'SURFACE';
+  surface: SurfaceSpec;
+  opening?: OpeningSpec;
   name: string;
   description: string;
   categoryId: string;
@@ -100,6 +106,8 @@ function formatFileSize(bytes: number | null): string {
 }
 
 const emptyForm = (): ProductFormState => ({
+  kind: 'OBJECT',
+  surface: defaultSurface(),
   name: '',
   description: '',
   categoryId: '',
@@ -151,6 +159,25 @@ function categoryOptions(tree: CategoryNode[], path: string[], level: number): C
 
 function inputFromForm(form: ProductFormState): ProductInput {
   return {
+    kind: form.kind,
+    surface:
+      form.kind === 'SURFACE'
+        ? {
+            targets: form.surface.targets,
+            priceUnit: form.surface.priceUnit,
+            repeatWidth: form.surface.repeatWidth,
+            repeatHeight: form.surface.repeatHeight,
+            ...(form.surface.priceUnit === 'LITRE'
+              ? {
+                  paintHex: form.surface.paintHex,
+                  paintCode: form.surface.paintCode,
+                  coverageM2PerLitre: form.surface.coverageM2PerLitre,
+                  coats: form.surface.coats,
+                }
+              : {}),
+          }
+        : undefined,
+    opening: form.kind === 'OBJECT' ? (form.opening ?? null) : undefined,
     name: form.name.trim(),
     description: form.description.trim() || undefined,
     categoryId: form.categoryId,
@@ -223,6 +250,9 @@ export function VendorProductEditPage() {
     if (!id || !product.data || !categories.data || hydratedId.current === id) return;
     const value = product.data;
     setForm({
+      kind: value.kind ?? 'OBJECT',
+      surface: value.surface ?? defaultSurface(),
+      opening: value.opening ?? undefined,
       name: value.name,
       description: value.description ?? '',
       categoryId: value.categoryId,
@@ -398,6 +428,12 @@ export function VendorProductEditPage() {
       ...current,
       categoryPath: nextPath,
       categoryId: selected && selected.children.length === 0 ? selected.id : '',
+      opening:
+        selected?.slug === 'kapi' || selected?.slug === 'pencere'
+          ? { openingType: selected.slug === 'kapi' ? 'DOOR' : 'WINDOW', operation: 'SINGLE_LEAF' }
+          : undefined,
+      anchorType:
+        selected?.slug === 'kapi' || selected?.slug === 'pencere' ? 'WALL' : current.anchorType,
     }));
     setErrors((current) => ({ ...current, categoryId: undefined }));
   };
@@ -577,6 +613,33 @@ export function VendorProductEditPage() {
           </Alert>
         )}
 
+        <FormSection title={t('surfaceProducts.kind')}>
+          <fieldset>
+            <legend>{t('surfaceProducts.kind')}</legend>
+            {(['OBJECT', 'SURFACE'] as const).map((kind) => (
+              <label key={kind} className="mr-4 inline-flex gap-2">
+                <input
+                  type="radio"
+                  name="productKind"
+                  checked={form.kind === kind}
+                  onChange={() => setForm((current) => ({ ...current, kind, isBundle: false }))}
+                />
+                {t(`surfaceProducts.${kind}`)}
+              </label>
+            ))}
+          </fieldset>
+          {form.kind === 'SURFACE' && (
+            <SurfaceSpecFields
+              value={form.surface}
+              onChange={(v) => setField('surface', v)}
+              productId={id}
+              textures={product.data?.surface}
+            />
+          )}
+          {form.kind === 'OBJECT' && form.opening && (
+            <OpeningSpecFields value={form.opening} onChange={(v) => setField('opening', v)} />
+          )}
+        </FormSection>
         <FormSection title={t('vendorProducts.form.sections.basics')}>
           <div className="grid gap-4 md:grid-cols-2">
             <Field
@@ -596,7 +659,13 @@ export function VendorProductEditPage() {
               onChange={(event) => setField('description', event.target.value)}
             />
             <SteppedNumberField
-              label={t('vendorProducts.fields.price')}
+              label={
+                form.kind === 'SURFACE'
+                  ? t('surfaceProducts.unitPrice', {
+                      unit: form.surface.priceUnit === 'M2' ? 'm²' : t('surfaceProducts.litre'),
+                    })
+                  : t('vendorProducts.fields.price')
+              }
               min={0}
               max={10000000}
               baseStep={100}
@@ -1042,6 +1111,7 @@ export function VendorProductEditPage() {
           )}
         </FormSection>
 
+        {form.kind === 'OBJECT' && (
         <FormSection
           title={t('vendorProducts.form.sections.asset')}
           description={editing ? t('vendorProducts.asset.hint') : t('vendorProducts.photos.saveFirst')}
@@ -1100,6 +1170,7 @@ export function VendorProductEditPage() {
             </Card>
           )}
         </FormSection>
+        )}
 
         <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-2xl border border-ink-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center">
           <p className="min-h-5 flex-1 text-sm text-ink-500" role="status">

@@ -1,3 +1,4 @@
+import { assertProductSpecs, assertSurfaceSpec, surfaceUpdateData } from './surface-spec';
 import {
   BadRequestException,
   Body,
@@ -92,6 +93,8 @@ export class VendorProductsController {
         skip: (page - 1) * pageSize,
         take: pageSize,
         include: {
+          surface: true,
+          opening: true,
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
           assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
@@ -103,6 +106,9 @@ export class VendorProductsController {
     ]);
     return {
       items: items.map((p) => ({
+        kind: p.kind,
+        surface: p.surface,
+        opening: p.opening,
         id: p.id,
         slug: p.slug,
         name: p.name,
@@ -130,12 +136,15 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Create a listing (stays DRAFT until activated; FR-VND-01)' })
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
     await this.assertLeafCategory(dto.categoryId);
-    const { variants, bundleMembers, isBundle, ...fields } = dto;
+    const { surface, opening, variants, bundleMembers, isBundle, ...fields } = dto;
+    assertProductSpecs(dto);
     if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
     const product = await this.prisma.product.create({
       data: {
         vendorId,
         ...fields,
+        surface: surface ? { create: surface } : undefined,
+        opening: opening ? { create: opening } : undefined,
         isBundle: isBundle ?? false,
         description: fields.description ?? '',
         slug: await this.uniqueSlug(dto.name),
@@ -148,7 +157,7 @@ export class VendorProductsController {
             ? { create: bundleMembers.map((m, i) => this.bundleMemberCreateData(m, i)) }
             : undefined,
       },
-      include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
     return this.serialize(this.shapeBundleMembers(product));
   }
@@ -171,7 +180,8 @@ export class VendorProductsController {
   ) {
     const product = await this.owned(id, vendorId, user, req);
     if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
-    const { variants, bundleMembers, isBundle, ...fields } = dto;
+    const { variants, bundleMembers, isBundle } = dto;
+    const { fields, specs } = surfaceUpdateData(product, dto);
     const nextIsBundle = isBundle ?? product.isBundle;
     const turningOn = isBundle === true && !product.isBundle;
     const turningOff = isBundle === false && product.isBundle;
@@ -208,8 +218,10 @@ export class VendorProductsController {
       }
       return tx.product.update({
         where: { id: product.id },
-        data: { ...fields, ...(isBundle !== undefined ? { isBundle } : {}) },
+        data: { ...fields, ...(isBundle !== undefined ? { isBundle } : {}), ...specs },
         include: {
+          surface: true,
+          opening: true,
           variants: { orderBy: { sortOrder: 'asc' } },
           images: { orderBy: { sortOrder: 'asc' } },
           bundleMembers: this.bundleMembersInclude,
@@ -223,6 +235,7 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image' })
   async activate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
+    assertSurfaceSpec(product.kind, product.surface, true);
     if (product.status === ProductStatus.ACTIVE) return this.serialize(this.shapeBundleMembers(product));
     const imageCount = await this.prisma.productImage.count({ where: { productId: product.id } });
     if (imageCount === 0) {
@@ -232,7 +245,7 @@ export class VendorProductsController {
     const updated = await this.prisma.product.update({
       where: { id: product.id },
       data: { status: ProductStatus.ACTIVE },
-      include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
     return this.serialize(this.shapeBundleMembers(updated));
   }
@@ -244,7 +257,7 @@ export class VendorProductsController {
     const updated = await this.prisma.product.update({
       where: { id: product.id },
       data: { status: ProductStatus.INACTIVE },
-      include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
     return this.serialize(this.shapeBundleMembers(updated));
   }
@@ -343,6 +356,8 @@ export class VendorProductsController {
     const row = await this.prisma.product.findFirst({
       where: { id, deletedAt: null },
       include: {
+        surface: true,
+        opening: true,
         variants: { orderBy: { sortOrder: 'asc' } },
         images: { orderBy: { sortOrder: 'asc' } },
         bundleMembers: this.bundleMembersInclude,

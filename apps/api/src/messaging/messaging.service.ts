@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { SceneDocumentSchema } from '@keyif/scene-schema';
+import { SceneDocumentSchema, RoomDocumentSchema } from '@keyif/scene-schema';
 import { summarizeCost } from '@keyif/scene-engine';
 import { type AuthUser } from '../auth/auth.types';
 import { InquiryStatus, InteractionType, type Prisma, Role } from '../generated/prisma/client';
@@ -175,16 +175,17 @@ export class MessagingService {
 
   /** FR-MSG-04: snapshot of the design's product list and prices, restricted to the design owner. */
   private async designAttachment(userId: string, designId: string, _vendorId: string) {
-    const design = await this.prisma.design.findFirst({ where: { id: designId, userId, deletedAt: null }, include: { room: { select: { name: true } } } });
+    const design = await this.prisma.design.findFirst({ where: { id: designId, userId, deletedAt: null }, include: { room: { select: { name: true, document: true } } } });
     if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
     const scene = SceneDocumentSchema.parse(design.scene);
     const { priced } = await this.designs.catalogFor(scene);
-    const cost = summarizeCost(scene, priced);
+    const cost = summarizeCost(scene, priced, RoomDocumentSchema.parse(design.room.document));
     const snapshot = {
       designName: design.name,
       roomName: design.room.name,
       version: design.version,
       capturedAt: new Date().toISOString(),
+      surfaceLines: cost.surfaceLines,
       currency: cost.currency,
       total: cost.total,
       vendors: cost.vendors,

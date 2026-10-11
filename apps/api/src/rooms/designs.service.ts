@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import {
   emptyScene,
@@ -15,6 +16,8 @@ import {
   type PricedProduct,
   type ProductDims,
   summarizeCost,
+  surfaceProductIds,
+  surfaceReferences,
   geometricSize,
   validateScene,
   type ValidationResult,
@@ -118,6 +121,33 @@ export class DesignsService {
         message: 'Scene belongs to a different room.',
       });
 
+    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
+    const roomDoc = RoomDocumentSchema.parse(room.document);
+    const previous = surfaceReferences(SceneDocumentSchema.parse(design.scene), roomDoc);
+    const refs = surfaceReferences(scene, roomDoc).filter((ref) => {
+      const old = previous.find((r) => r.target === ref.target && r.wallIndex === ref.wallIndex);
+      return JSON.stringify(old?.material) !== JSON.stringify(ref.material);
+    });
+    const surfaceRows = await this.prisma.product.findMany({
+      where: { id: { in: refs.flatMap((r) => r.material.productId ? [r.material.productId] : []) } },
+      include: { surface: true },
+    });
+    for (const ref of refs) {
+      if (!ref.material.productId) continue;
+      const p = surfaceRows.find((p) => p.id === ref.material.productId);
+      if (
+        !p ||
+        p.status !== 'ACTIVE' ||
+        p.deletedAt ||
+        p.kind !== 'SURFACE' ||
+        !p.surface?.targets.includes(ref.target)
+      )
+        throw new UnprocessableEntityException({
+          code: 'SURFACE_PRODUCT_INVALID',
+          field: ref.target,
+          message: 'Choose an active surface product for this target.',
+        });
+    }
     await this.entitlements.assertUser(userId, 'design.place', scene.items.length); // FR-SUB-10 placement quota
     const { validation, cost, dims } = await this.evaluate(design.roomId, scene);
     if (!validation.ok) {
@@ -204,11 +234,12 @@ export class DesignsService {
   async catalogFor(
     scene: SceneDocument,
   ): Promise<{ dims: Map<string, ProductDims>; priced: Map<string, PricedProduct> }> {
-    const ids = [...new Set(scene.items.map((i) => i.productId))];
+    const ids = [...new Set([...scene.items.map((i) => i.productId), ...surfaceProductIds(scene)])];
     const rows = ids.length
       ? await this.prisma.product.findMany({
           where: { id: { in: ids }, deletedAt: null },
           include: {
+            surface: true,
             vendor: { select: { id: true, slug: true, companyName: true } },
             category: { select: { slug: true } },
             variants: { select: { id: true, name: true, priceDelta: true } },
@@ -228,6 +259,7 @@ export class DesignsService {
         heightMap: p.assets[0]?.heightMap as ProductDims['heightMap'],
       });
       priced.set(p.id, {
+        surface: p.kind === 'SURFACE' && p.status === 'ACTIVE' ? p.surface ?? undefined : undefined,
         productId: p.id,
         name: p.name,
         price: Number(p.price),
@@ -248,7 +280,7 @@ export class DesignsService {
     const roomDoc = RoomDocumentSchema.parse(room.document);
     const { dims, priced } = await this.catalogFor(scene);
     const validation = validateScene(roomDoc, scene, dims);
-    const cost = summarizeCost(scene, priced);
+    const cost = summarizeCost(scene, priced, roomDoc);
     return { validation, cost, dims };
   }
 

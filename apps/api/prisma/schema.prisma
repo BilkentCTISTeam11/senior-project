@@ -276,6 +276,53 @@ enum FixtureType {
   SCONCE
 }
 
+enum ProductKind {
+  OBJECT
+  SURFACE
+}
+enum SurfaceTarget {
+  FLOOR
+  WALL
+  CEILING
+}
+enum SurfacePriceUnit {
+  M2
+  LITRE
+}
+enum OpeningProductType {
+  DOOR
+  WINDOW
+}
+enum OpeningOperation {
+  SINGLE_LEAF
+  DOUBLE_LEAF
+  SLIDING
+  FIXED
+  TILT_TURN
+}
+model ProductSurfaceSpec {
+  productId String @id @map("product_id")
+  targets SurfaceTarget[]
+  priceUnit SurfacePriceUnit @map("price_unit")
+  repeatWidth Float @map("repeat_width")
+  repeatHeight Float @map("repeat_height")
+  colorMapUrl String? @map("color_map_url")
+  normalMapUrl String? @map("normal_map_url")
+  roughnessMapUrl String? @map("roughness_map_url")
+  paintHex String? @map("paint_hex")
+  paintCode String? @map("paint_code")
+  coverageM2PerLitre Float? @map("coverage_m2_per_litre")
+  coats Int @default(2)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@map("product_surface_specs")
+}
+model ProductOpeningSpec {
+  productId String @id @map("product_id")
+  openingType OpeningProductType @map("opening_type")
+  operation OpeningOperation
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@map("product_opening_specs")
+}
 model Product {
   id           String        @id @default(uuid(7))
   vendorId     String        @map("vendor_id")
@@ -308,6 +355,10 @@ model Product {
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
   deletedAt    DateTime?     @map("deleted_at")
+
+  kind ProductKind @default(OBJECT)
+  surface ProductSurfaceSpec?
+  opening ProductOpeningSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])

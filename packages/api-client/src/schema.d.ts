@@ -953,6 +953,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/products/{id}/surface-textures/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VendorSurfaceTexturesController_uploadTexture_v1"];
+        delete: operations["VendorSurfaceTexturesController_deleteTexture_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products/{productId}/assets": {
         parameters: {
             query?: never;
@@ -1264,6 +1280,8 @@ export interface components {
              * @default false
              */
             isBundle: boolean;
+            /** @enum {string} */
+            kind?: "OBJECT" | "SURFACE";
             /**
              * @example [
              *       "kadife",
@@ -1273,6 +1291,7 @@ export interface components {
             materials?: string[];
             /** @example Nordic üçlü kanepe */
             name: string;
+            opening?: components["schemas"]["OpeningSpecDto"] | null;
             /** @example 18999.9 */
             price: number;
             /**
@@ -1282,6 +1301,7 @@ export interface components {
              *     ]
              */
             styleTags?: string[];
+            surface?: components["schemas"]["SurfaceSpecDto"];
             variants?: components["schemas"]["VariantInputDto"][];
             /**
              * @description metres
@@ -1449,6 +1469,19 @@ export interface components {
             /** @description metres */
             width: number;
         };
+        OpeningSpecDto: {
+            /** @enum {string} */
+            openingType: "DOOR" | "WINDOW";
+            /** @enum {string} */
+            operation: "SINGLE_LEAF" | "DOUBLE_LEAF" | "SLIDING" | "FIXED" | "TILT_TURN";
+        };
+        OpeningSpecResponse: {
+            /** @enum {string} */
+            openingType: "DOOR" | "WINDOW";
+            /** @enum {string} */
+            operation: "SINGLE_LEAF" | "DOUBLE_LEAF" | "SLIDING" | "FIXED" | "TILT_TURN";
+            productId: string;
+        };
         ParametricDto: {
             /**
              * @description Texture the front face with the first product photo
@@ -1492,9 +1525,13 @@ export interface components {
             fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
             height: number;
             id: string;
+            /** @enum {string} */
+            kind: "OBJECT" | "SURFACE";
             name: string;
+            opening: components["schemas"]["OpeningSpecResponse"] | null;
             price: number;
             slug: string;
+            surface: components["schemas"]["SurfaceSpecResponse"] | null;
             thumbnailUrl: string | null;
             variants: components["schemas"]["BatchVariantResponse"][];
             vendor: components["schemas"]["ProductVendorResponse"];
@@ -1569,13 +1606,17 @@ export interface components {
             height: number;
             id: string;
             images: components["schemas"]["ProductDetailImageResponse"][];
+            /** @enum {string} */
+            kind: "OBJECT" | "SURFACE";
             materials: string[];
             name: string;
+            opening: components["schemas"]["OpeningSpecResponse"] | null;
             otherFromVendor: components["schemas"]["ProductCardResponse"][];
             price: number;
             reviewCount: number;
             slug: string;
             styleTags: string[];
+            surface: components["schemas"]["SurfaceSpecResponse"] | null;
             variants: components["schemas"]["ProductDetailVariantResponse"][];
             vendor: components["schemas"]["ProductDetailVendorResponse"];
             width: number;
@@ -1733,6 +1774,34 @@ export interface components {
             /** @example Kadıköy Mağaza */
             name: string;
         };
+        SurfaceSpecDto: {
+            /** @default 2 */
+            coats: number;
+            coverageM2PerLitre?: number;
+            paintCode?: string;
+            paintHex?: string;
+            /** @enum {string} */
+            priceUnit: "M2" | "LITRE";
+            repeatHeight: number;
+            repeatWidth: number;
+            targets: ("FLOOR" | "WALL" | "CEILING")[];
+        };
+        SurfaceSpecResponse: {
+            /** @default 2 */
+            coats: number;
+            colorMapUrl: string | null;
+            coverageM2PerLitre?: number | null;
+            normalMapUrl: string | null;
+            paintCode?: string | null;
+            paintHex?: string | null;
+            /** @enum {string} */
+            priceUnit: "M2" | "LITRE";
+            productId: string;
+            repeatHeight: number;
+            repeatWidth: number;
+            roughnessMapUrl: string | null;
+            targets: ("FLOOR" | "WALL" | "CEILING")[];
+        };
         SwitchPlanDto: {
             /** @example user_premium_monthly */
             planCode: string;
@@ -1784,6 +1853,8 @@ export interface components {
              * @default false
              */
             isBundle: boolean;
+            /** @enum {string} */
+            kind?: "OBJECT" | "SURFACE";
             /**
              * @example [
              *       "kadife",
@@ -1793,6 +1864,7 @@ export interface components {
             materials?: string[];
             /** @example Nordic üçlü kanepe */
             name?: string;
+            opening?: components["schemas"]["OpeningSpecDto"] | null;
             /** @example 18999.9 */
             price?: number;
             /**
@@ -1802,6 +1874,7 @@ export interface components {
              *     ]
              */
             styleTags?: string[];
+            surface?: components["schemas"]["SurfaceSpecDto"];
             variants?: components["schemas"]["VariantInputDto"][];
             /**
              * @description metres
@@ -2846,6 +2919,8 @@ export interface operations {
     ProductsController_list_v1: {
         parameters: {
             query?: {
+                kind?: "OBJECT" | "SURFACE";
+                surfaceTarget?: "FLOOR" | "WALL" | "CEILING";
                 /** @description Full-text query (Turkish-tolerant) */
                 q?: string;
                 /** @description Category slug; includes descendants */
@@ -3553,6 +3628,53 @@ export interface operations {
         requestBody?: never;
         responses: {
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorSurfaceTexturesController_uploadTexture_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorSurfaceTexturesController_deleteTexture_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
