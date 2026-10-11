@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
+import { redactUrl } from './common/redact-url';
 import { AdminModule } from './admin/admin.module';
 import { AssetsModule } from './assets/assets.module';
 import { AuthModule } from './auth/auth.module';
@@ -35,6 +36,12 @@ import { VendorModule } from './vendor/vendor.module';
             ? undefined
             : { target: 'pino-pretty', options: { singleLine: true, colorize: true } },
           redact: ['req.headers.authorization', 'req.headers.cookie'],
+          serializers: {
+            req: (req) => {
+              const url = redactUrl(req.url);
+              return { ...req, url, ...(url !== req.url ? { params: undefined, query: undefined } : {}) };
+            },
+          },
           autoLogging: { ignore: (req) => req.url?.startsWith('/api/v1/health') ?? false },
         },
       }),

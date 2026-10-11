@@ -98,6 +98,7 @@ export class SharingService {
   }
 
   async publicShare(token: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw missing();
     const share = await this.prisma.designShare.findFirst({
       where: {
         tokenHash: hashToken(token),
@@ -109,14 +110,18 @@ export class SharingService {
     });
     if (!share) throw missing();
     const scene = SceneDocumentSchema.parse(share.design.scene);
-    const { cost } = await this.designs.evaluate(share.design.roomId, scene);
     const ids = [...new Set(scene.items.map((i) => i.productId))];
     const published = await this.prisma.product.findMany({
       where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
       select: { id: true },
     });
+    const publishedIds = new Set(published.map((p) => p.id));
+    const { cost } = await this.designs.evaluate(share.design.roomId, scene, publishedIds);
     return {
-      design: toPublicDesign(share.design, cost),
+      design: {
+        ...toPublicDesign(share.design, cost),
+        scene: { ...scene, items: scene.items.filter((i) => publishedIds.has(i.productId)) },
+      },
       room: toPublicRoom(share.design.room),
       products: await this.products.editorBatch(published.map((p) => p.id)),
     };
@@ -181,6 +186,7 @@ export class SharingService {
   }
 
   private async invite(db: Prisma.TransactionClient, code: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) throw missing();
     const invite = await db.designCopyInvite.findFirst({
       where: {
         codeHash: hashToken(code),
@@ -205,6 +211,7 @@ export class SharingService {
   }
 
   async accept(userId: string, code: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) throw missing();
     return this.prisma.$transaction(async (tx) => {
       // Serialise claims of one invite and copies into one account before checking quotas.
       await tx.$queryRaw`SELECT id FROM design_copy_invites WHERE code_hash = ${hashToken(code)} FOR UPDATE`;

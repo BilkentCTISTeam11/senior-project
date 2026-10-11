@@ -4,8 +4,10 @@ import { isApiError } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { showToast } from '../components/ui/Toast';
 import { useAcceptInvite, useInvitePreview } from '../editor/share/share.api';
+import { useReferrerPolicy } from '../lib/useReferrerPolicy';
 
 export function InvitePage() {
+  useReferrerPolicy();
   const { t, i18n } = useTranslation();
   const { code } = useParams();
   const preview = useInvitePreview(code);

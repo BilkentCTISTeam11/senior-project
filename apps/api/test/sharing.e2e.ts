@@ -161,11 +161,23 @@ describe('design sharing', () => {
     expect(latest.body.design.name).toBe('Latest saved design');
   });
 
-  it('omits unpublished products from public product hydration', async () => {
+  it('omits unpublished product and vendor details from the entire public payload', async () => {
     const product = await t.prisma.product.findUniqueOrThrow({ where: { id: productId } });
+    await makeUser();
+    const sourceVendor = await t.prisma.vendorProfile.findUniqueOrThrow({ where: { id: product.vendorId } });
+    const vendor = await t.prisma.vendorProfile.create({
+      data: {
+        userId: users[users.length - 1]!,
+        companyName: 'Private sharing fixture vendor',
+        slug: `sharing-vendor-${Date.now()}`,
+        taxId: 'sharing-fixture-tax',
+        planId: sourceVendor.planId,
+        status: 'APPROVED',
+      },
+    });
     const draft = await t.prisma.product.create({
       data: {
-        vendorId: product.vendorId,
+        vendorId: vendor.id,
         categoryId: product.categoryId,
         name: 'Unpublished sharing fixture',
         slug: `sharing-draft-${Date.now()}`,
@@ -173,7 +185,7 @@ describe('design sharing', () => {
         width: 1,
         depth: 1,
         height: 1,
-        status: 'DRAFT',
+        status: 'ACTIVE',
       },
     });
     const original = await t.prisma.design.findUniqueOrThrow({ where: { id: designId } });
@@ -184,15 +196,27 @@ describe('design sharing', () => {
         where: { id: designId },
         data: { scene: scene as unknown as Prisma.InputJsonValue, itemCount: 2 },
       });
+      await t.prisma.product.update({ where: { id: draft.id }, data: { status: 'DRAFT' } });
       const s = await share();
       const response = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
       expect(response.body.products.map((p: { id: string }) => p.id)).toEqual([productId]);
+      expect(response.body.design.scene.items.map((i: { productId: string }) => i.productId)).toEqual([productId]);
+      expect(response.body.design.cost.lines.map((line: { productId: string }) => line.productId)).toEqual([productId]);
+      expect(response.body.design.cost.vendors.map((v: { vendorId: string }) => v.vendorId)).toEqual([product.vendorId]);
+      expect(response.body.design.cost.unpriced).toEqual(['unpublished-item']);
+      const publicText = JSON.stringify(response.body);
+      for (const secret of [draft.id, draft.name, vendor.id, vendor.companyName, vendor.slug])
+        expect(publicText).not.toContain(secret);
+      const owned = await t.http().get(`${path}/designs/${designId}`).set(bearer(a.accessToken)).expect(200);
+      expect(owned.body.cost.lines.map((line: { productId: string }) => line.productId)).toContain(draft.id);
+      expect(owned.body.scene.items).toHaveLength(2);
     } finally {
       await t.prisma.design.update({
         where: { id: designId },
         data: { scene: original.scene as Prisma.InputJsonValue, itemCount: original.itemCount },
       });
       await t.prisma.product.delete({ where: { id: draft.id } });
+      await t.prisma.vendorProfile.delete({ where: { id: vendor.id } });
     }
   });
 
@@ -223,6 +247,17 @@ describe('design sharing', () => {
       revoked.body,
     );
     await t.prisma.room.update({ where: { id: roomId }, data: { deletedAt: null } });
+  });
+
+  it('returns uniform 404 for malformed share tokens and invite codes', async () => {
+    const s = await share();
+    await t.http().delete(`${path}/shares/${s.id}`).set(bearer(a.accessToken)).expect(204);
+    const missing = (await t.http().get(`${path}/public/shares/${s.token}`).expect(404)).body;
+    for (const invalid of ['short', 'a'.repeat(42), 'a'.repeat(44), '!'.repeat(43)]) {
+      expect((await t.http().get(`${path}/public/shares/${invalid}`).expect(404)).body).toEqual(missing);
+      expect((await t.http().get(`${path}/copy-invites/${invalid}`).set(bearer(b.accessToken)).expect(404)).body).toEqual(missing);
+      expect((await t.http().post(`${path}/copy-invites/${invalid}/accept`).set(bearer(b.accessToken)).expect(404)).body).toEqual(missing);
+    }
   });
 
   it('rejects IDOR with 404 and lists metadata without secrets', async () => {

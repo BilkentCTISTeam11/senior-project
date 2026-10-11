@@ -11,8 +11,10 @@ import { mapMobileAssetUrls, type EditorProduct } from '../editor/editor.api';
 import { useEditorStore } from '../editor/editor.store';
 import { usePublicShare } from '../editor/share/share.api';
 import { deviceTier } from '../lib/device';
+import { useReferrerPolicy } from '../lib/useReferrerPolicy';
 
 export function SharePage() {
+  useReferrerPolicy();
   const { t } = useTranslation();
   const { token } = useParams();
   const share = usePublicShare(token);

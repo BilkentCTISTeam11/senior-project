@@ -98,6 +98,7 @@ it('mounts a share read-only, omits credentials, preserves camera/cost controls 
   expect(container.textContent).not.toContain('Ürün ekle');
   expect(document.title).toBe(payload.design.name);
   expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex');
+  expect(document.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe('strict-origin');
   expect(fetcher.mock.calls[0]![1]).toMatchObject({ credentials: 'omit', headers: {} });
   act(() => {
     s.select('item');
@@ -120,6 +121,23 @@ it('mounts a share read-only, omits credentials, preserves camera/cost controls 
   root = undefined;
   expect(document.title).toBe(previousTitle);
   expect(document.querySelector('meta[name="robots"]')).toBeNull();
+  expect(document.querySelector('meta[name="referrer"]')).toBeNull();
+});
+
+it('restores an existing referrer policy on unmount', async () => {
+  const meta = document.createElement('meta');
+  meta.name = 'referrer';
+  meta.content = 'no-referrer';
+  document.head.append(meta);
+  try {
+    await mount(fallback);
+    expect(meta.content).toBe('strict-origin');
+    act(() => root!.unmount());
+    root = undefined;
+    expect(meta.content).toBe('no-referrer');
+  } finally {
+    meta.remove();
+  }
 });
 
 it('shows a friendly invalid-link page after 404', async () => {
