@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import argon2 from 'argon2';
+import { hashPassword, verifyPassword } from './password';
 import { createHash, randomBytes } from 'node:crypto';
 import { AppConfigService } from '../config/app-config.service';
 import {
@@ -71,7 +71,7 @@ export class AuthService {
   async registerUser(dto: RegisterUserDto, userAgent?: string): Promise<TokenPair> {
     const email = dto.email.toLowerCase().trim();
     await this.assertEmailFree(email);
-    const passwordHash = await argon2.hash(dto.password);
+    const passwordHash = await hashPassword(dto.password);
     const plan = await this.defaultPlan(PlanAudience.END_USER);
 
     const user = await this.prisma.user.create({
@@ -98,7 +98,7 @@ export class AuthService {
   async registerVendor(dto: RegisterVendorDto, userAgent?: string): Promise<TokenPair> {
     const email = dto.email.toLowerCase().trim();
     await this.assertEmailFree(email);
-    const passwordHash = await argon2.hash(dto.password);
+    const passwordHash = await hashPassword(dto.password);
     const plan = await this.defaultPlan(PlanAudience.VENDOR);
     const slug = await this.uniqueVendorSlug(dto.companyName);
 
@@ -153,13 +153,13 @@ export class AuthService {
     });
     if (!user || user.deletedAt) {
       // Constant-time-ish: still run a hash verify so timing does not leak existence.
-      await argon2.verify(
+      await verifyPassword(
         '$argon2id$v=19$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
         dto.password,
       ).catch(() => false);
       throw invalid;
     }
-    const ok = await argon2.verify(user.passwordHash, dto.password);
+    const ok = await verifyPassword(user.passwordHash, dto.password);
     if (!ok) throw invalid;
     return this.issueTokens(await this.principal(user.id), userAgent);
   }
