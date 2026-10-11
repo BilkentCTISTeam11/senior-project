@@ -20,6 +20,7 @@ import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
 import { wallUnderRay } from './wallDrag';
+import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
 
 interface Props {
@@ -39,6 +40,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
   // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
   const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
+  const dragging = useEditorStore((s) => s.dragging);
   const [touch] = useState(isTouchFirst);
   const url =
     props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
@@ -82,6 +84,9 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
           product={props.product}
           ceilingHeight={ceilingElevationAt(room, props.item.position.x, props.item.position.z)}
         />
+      )}
+      {props.item.anchor === 'CEILING' && props.selected && dragging && (
+        <FloorTargetMarker itemY={props.item.position.y} />
       )}
       {props.selected &&
         props.editable &&
@@ -752,6 +757,25 @@ function ItemOutline({ product, selected }: { product: EditorProduct; selected: 
   );
 }
 
+/**
+ * While a ceiling item is dragged, a ring on the floor straight below it shows where it is going:
+ * the drag follows the floor point under the cursor (task 42), so this ring stays under the cursor.
+ */
+function FloorTargetMarker({ itemY }: { itemY: number }) {
+  return (
+    <group position={[0, -itemY + 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh raycast={() => null}>
+        <ringGeometry args={[0.1, 0.13, 40]} />
+        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
+      </mesh>
+      <mesh raycast={() => null}>
+        <circleGeometry args={[0.025, 20]} />
+        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
 function SuspensionRod({
   item,
   product,
@@ -940,7 +964,11 @@ function Draggable({
     }
     dragState.current = {
       plane,
-      offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
+      // A ceiling item has no grab offset: it goes straight above the floor point under the cursor.
+      offset:
+        item.anchor === 'CEILING'
+          ? new Vector3()
+          : new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
       wallIndex: item.wallIndex,
       alongOffset,
     };
@@ -1008,6 +1036,8 @@ function Draggable({
         floorElevationAt(room, raisedHit.x + d.offset.x, raisedHit.z + d.offset.z) === elevation;
       const level = onRaised ? elevation : 0;
       if (!raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -level), hit)) return;
+    } else if (item.anchor === 'CEILING') {
+      if (!ceilingDragTarget(raycaster.ray, 0, item.position.y, hit)) return;
     } else if (!raycaster.ray.intersectPlane(d.plane, hit)) return;
     let x = hit.x + d.offset.x;
     let z = hit.z + d.offset.z;
