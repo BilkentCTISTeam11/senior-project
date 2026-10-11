@@ -199,6 +199,15 @@ Full Turkish plan: `~/.claude/plans/bu-oturum-renoda-mobil-typed-hamster.md`.
   cost before the pilot. Inria 3DGS and 3DGS-DR are excluded (licences). Rooms never use NeRF (CON-12, mirrors,
   not editable).
 
+**Taxonomy candidates seen during the spike review** (2026-10-11, for M8-03; not spike classes):
+- entrance furniture: coat rack, shoe cabinet;
+- decor: vase / jug;
+- structure: wall niche, cornice (already in decision 14);
+- utilities: cable trunking, combi boiler, water heater;
+- products that replace scanned elements: steel front door, interior doors, windows;
+- surface materials (parquet, tile, paint, wallpaper) as vendor products. This is a team decision (catalogue and
+  editor).
+
 **Moved out of M8:** floor zones go to P3 (see [P3-multi-room-draft.md](P3-multi-room-draft.md)).
 
 ## Way of working
