@@ -1,0 +1,58 @@
+# M8 — status, decisions, changes and phone tests
+
+Status as of 2026-10-11. Keep this file up to date, like `M7-qa-status.md`.
+
+**Where the work lives**
+- Branch `feature/mobile-m8`, worktree `~/projects/keyif-mobile-m8`, tmux window `renoda:m8-dev`: an orchestrating
+  Claude pane plus the M8 Codex pane.
+- Local commits only. No push or PR until the M8 phone tests are done.
+- Device tests for M8 wait until the M7 phone tests finish: both dev clients use `com.keyif.app`, so installing one
+  replaces the other.
+
+## Decisions since the plan
+
+**2026-10-11 — Arda's PR #18 (`feature/editor`) was closed without merging.**
+- Gate G1 will not open soon.
+- **Owner decision:** the editor-side M8 items are **deferred**. M8 stays on the capture and review side for now. The
+  deferred items are:
+  - M8-10 structure in the editor (columns, interior walls);
+  - M8-11 level changes;
+  - M8-12 selecting captured items and replacing them with products;
+  - M8-13 proxy templates.
+
+  They are revisited when the editor team's plan is clear.
+- The `structures` / `ceilingAreas` models from PR #18 are not on any branch we build on.
+- **ClickUp stays as it is.** Dilara and Arda continue on the editor together. The owner keeps the two tasks
+  assigned to Dilara unchanged:
+  - [Oda ve tasarım paylaşımı](https://app.clickup.com/t/z8tj1hg5ry);
+  - [Katalog + editör: yüzey malzemeleri ve kapı/pencere](https://app.clickup.com/t/z8tj1hg5rz).
+
+## Changes (commits on `feature/mobile-m8`)
+
+| Commit | Change | Spec / evidence |
+|---|---|---|
+| ec39bea | M8-02: RoomPlan frame tap (polling, single in-flight, thermal-aware; idle when no consumer) and the dev-only phase 0 probe (depth availability, frame rate, live vs processed wall drift) | [spec](M8-02-frame-tap-probe.md), [fixes](M8-02-review-fixes.md), [verification](M8-02-verification.md) |
+| 6cb875f | M8-03: capture taxonomy first draft (160 keys), waiting for the owner's comments | [draft](M8-03-taxonomy-draft.md) |
+| cefcbeb | M8-04: correct doors and windows on the review screen: type and size, split into door + rest, hide; non-blocking overlap and height warnings | [spec](M8-04-review-opening-corrections.md), [fixes](M8-04-review-fixes.md), [verification](M8-04-verification.md) |
+| 2dedb0a | M8-07: capture consent text version and one-time re-consent (legacy rows count as v2), "update the app" check, what's-new line | [spec](M8-07-consent-text-version.md), [fixes](M8-07-review-fixes.md), [verification](M8-07-verification.md) |
+
+**Dev DB:** the M8-07 migration `20261011120000_consent_text_version` (one nullable column) is **not applied** yet.
+Apply it with `pnpm --filter @keyif/api exec prisma migrate deploy` before testing M8 on the phone.
+
+## Next (not blocked by the editor)
+1. **M8-03 / M8-05:** taxonomy, then the additive schema fields (`kind`, `subtype`, `anchor`, `source`, `colorHex`)
+   with the anchor-aware obstacle rule. This waits for the owner's taxonomy review.
+2. **M8-06:** retype and hide captured objects on the review screen (after M8-05).
+3. **M8-08:** colour sampling (after M8-05). It raises the consent text to v3 with the colour line and a
+   `consentChanges.v3` entry.
+4. **M8-01b/c:** phone 3D measurement for detection, after the M7 phone tests. The Mac phase (M8-01a) runs from the
+   M7 worktree.
+5. **M8-17:** room validation worker (after M8-05).
+
+## Phone tests
+None yet. The checklist artifact is created at the end of M8.
+
+## Merge notes
+- `announceError` exists on both branches: M8-04 here, and M7-05 on `feature/mobile-m7`. Keep one when merging M7
+  into M8.
+- `ListRow` gained subtitle support in M8-07.
