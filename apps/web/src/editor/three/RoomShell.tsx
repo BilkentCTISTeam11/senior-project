@@ -253,6 +253,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     () => geometry.roofBands.map((b) => ({ wallIndex: b.wallIndex, geo: toGeometry(b.mesh) })),
     [geometry],
   );
+  // Task 45: the floor slab under each wall body, in that wall's own fade group like its roof band.
+  const floorBandGeos = useMemo(
+    () => geometry.floorBands.map((b) => ({ wallIndex: b.wallIndex, geo: toGeometry(b.mesh) })),
+    [geometry],
+  );
   const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
   const raisedRiserGeos = useMemo(() => geometry.raisedRisers.map(toGeometry), [geometry]);
   const droppedCeilingTopGeos = useMemo(
@@ -310,6 +315,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         prev: toGeometry(c.prev),
         next: toGeometry(c.next),
         roof: toGeometry(c.roof),
+        floor: toGeometry(c.floor),
       })),
     [geometry],
   );
@@ -340,7 +346,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     return [
       ...cornerGeos.map((c) => ({ ...c, baseboard: null })),
       ...baseboardGeos.corners
-        .map((c) => ({ ...c, prev: null, next: null, roof: null, baseboard: c.geo })),
+        .map((c) => ({ ...c, prev: null, next: null, roof: null, floor: null, baseboard: c.geo })),
     ];
   }, [cornerGeos, baseboardGeos]);
   useEffect(
@@ -350,6 +356,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorEdgeGeo.dispose();
       ceilingTopGeo.dispose();
       roofBandGeos.forEach(({ geo }) => geo.dispose());
+      floorBandGeos.forEach(({ geo }) => geo.dispose());
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
       droppedCeilingTopGeos.forEach((geo) => geo.dispose());
@@ -368,10 +375,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         endCap.dispose();
         reveals.dispose();
       });
-      cornerGeos.forEach(({ prev, next, roof }) => {
+      cornerGeos.forEach(({ prev, next, roof, floor }) => {
         prev.dispose();
         next.dispose();
         roof.dispose();
+        floor.dispose();
       });
       baseboardGeos.strips.forEach(({ geo }) => geo.dispose());
       baseboardGeos.corners.forEach(({ geo }) => geo.dispose());
@@ -382,6 +390,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorEdgeGeo,
       ceilingTopGeo,
       roofBandGeos,
+      floorBandGeos,
       raisedTopGeos,
       raisedRiserGeos,
       droppedCeilingTopGeos,
@@ -396,6 +405,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
+  // Task 45: the roof slab's cut over the walls shows in every mode the camera can rise above the
+  // ceiling in — only the first-person walkthrough stays inside, under the ceiling.
+  const roofSectionBase = cameraMode === 'WALKTHROUGH' ? 0 : 1;
   const wallKeyOf = (index: number): string =>
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
@@ -497,8 +509,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const ceilingAlpha = useRef(1);
   // Task 14: the slab's outward-facing parts (underside/topside/edge) — dollhouse view only, never
   // during ordinary interior use, so this never touches the wall-fade or click behaviour above.
-  const floorBottomMesh = useRef<Mesh | null>(null);
-  const floorEdgeMesh = useRef<Mesh | null>(null);
   const ceilingTopMesh = useRef<Mesh | null>(null);
   const ceilingTopMaterial = useRef<(Material & { opacity: number }) | null>(null);
   const roofAlpha = useRef(0);
@@ -514,11 +524,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     raisedRiserMeshes.current.forEach((mesh) => {
       if (mesh) mesh.visible = floorVisibility.current;
     });
-
-    // Task 14: the floor slab's underside/edge only ever show in dollhouse view.
-    const floorExteriorVisible = cameraMode === 'DOLLHOUSE';
-    if (floorBottomMesh.current) floorBottomMesh.current.visible = floorExteriorVisible;
-    if (floorEdgeMesh.current) floorEdgeMesh.current.visible = floorExteriorVisible;
 
     ceilingVisibility.current = surfaceVisible(
       cam.y,
@@ -628,12 +633,13 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       {/*
         Task 14: the floor slab's underside and perimeter edge — a flat, textureless colour (no
         SurfaceMaterial/texture map), matching how the wall body's own outer/cap faces are drawn.
-        Hidden in ordinary interior use; only shown from outside the slab or in dollhouse view.
+        Task 45: shown in every camera mode, like the wall body's own thickness — it can only be
+        seen from outside the room anyway.
       */}
-      <mesh ref={floorBottomMesh} geometry={floorBottomGeo} receiveShadow raycast={() => null}>
+      <mesh geometry={floorBottomGeo} receiveShadow raycast={() => null}>
         <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
       </mesh>
-      <mesh ref={floorEdgeMesh} geometry={floorEdgeGeo} receiveShadow raycast={() => null}>
+      <mesh geometry={floorEdgeGeo} receiveShadow raycast={() => null}>
         <meshStandardMaterial color={materialByKey(scene.floor.key).color} roughness={0.9} />
       </mesh>
       {raisedTopGeos.map((geo, index) => (
@@ -760,7 +766,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           transparent
         />
       </mesh>
-      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, baseboard }, k) => (
+      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, floor, baseboard }, k) => (
         <group
           key={`corner-${vertexIndex}`}
           ref={(el) => {
@@ -783,14 +789,24 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               />
             </mesh>
           ))}
-          {/* Task 44: the roof over this corner block — dollhouse-only, like the wall bands below. */}
+          {/* Task 44: the roof over this corner block, and (task 45) the floor slab under it. */}
           {roof && (
             <mesh geometry={roof} receiveShadow raycast={() => null}>
               <meshStandardMaterial
                 color={materialByKey(ceilingKey).color}
                 roughness={0.9}
                 transparent
-                userData={{ base: cameraMode === 'DOLLHOUSE' ? 1 : 0 }}
+                userData={{ base: roofSectionBase }}
+              />
+            </mesh>
+          )}
+          {floor && (
+            <mesh geometry={floor} receiveShadow raycast={() => null}>
+              <meshStandardMaterial
+                color={materialByKey(scene.floor.key).color}
+                roughness={0.9}
+                transparent
+                userData={{ base: 1 }}
               />
             </mesh>
           )}
@@ -869,10 +885,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 />
               </mesh>
             ))}
-            {/* Task 44: the roof over this wall body (top, outer edge, end faces) — dollhouse-only
-                (`base: 0` elsewhere zeroes it out regardless of the wall's own alpha) and fading with
-                this wall via the same `applyAlpha` traversal as the wall body above, so the roof
-                never outlives the wall it sits on. */}
+            {/* Task 44: the roof over this wall body (top, outer edge, end faces), fading with this
+                wall via the same `applyAlpha` traversal as the wall body above, so the roof never
+                outlives the wall it sits on. Task 45: shown wherever the camera can be above the
+                ceiling (`roofSectionBase`), so the slab's cut tops the walls like their own caps.
+                The floor slab under the wall comes right after it. */}
             {roofBandGeos
               .filter((c) => c.wallIndex === index)
               .map((c) => (
@@ -881,7 +898,19 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                     color={materialByKey(ceilingKey).color}
                     roughness={0.9}
                     transparent
-                    userData={{ base: cameraMode === 'DOLLHOUSE' ? 1 : 0 }}
+                    userData={{ base: roofSectionBase }}
+                  />
+                </mesh>
+              ))}
+            {floorBandGeos
+              .filter((c) => c.wallIndex === index)
+              .map((c) => (
+                <mesh key={`floor-band-${index}`} geometry={c.geo} receiveShadow raycast={() => null}>
+                  <meshStandardMaterial
+                    color={materialByKey(scene.floor.key).color}
+                    roughness={0.9}
+                    transparent
+                    userData={{ base: 1 }}
                   />
                 </mesh>
               ))}

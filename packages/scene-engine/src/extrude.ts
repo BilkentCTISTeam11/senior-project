@@ -93,6 +93,8 @@ export interface CornerMesh {
    * goes with the block instead of hanging in the air once a neighbouring wall has faded.
    */
   roof: MeshData;
+  /** The floor slab under this block (task 45): its bottom, top and two outer edges. */
+  floor: MeshData;
 }
 
 export interface StructureMesh {
@@ -110,6 +112,12 @@ export interface RoomGeometry {
   floorBottom: MeshData;
   /** Vertical strip around the floor slab's perimeter, from `floor` down to `floorBottom`. */
   floorEdge: MeshData;
+  /**
+   * Task 45: the floor slab under each wall body (top, bottom, outer edge, both end faces), so the
+   * slab reaches the wall's outer face like the roof does instead of stopping 10 cm short under it.
+   * `CornerMesh.floor` fills each convex corner. Fades with its wall, like `roofBands`.
+   */
+  floorBands: RoofBand[];
   ceiling: MeshData;
   /**
    * The roof slab (task 14) is `CEILING_EDGE_THICKNESS` thick and reaches the wall body's outer line,
@@ -118,7 +126,8 @@ export interface RoomGeometry {
    * and a hole under the corner:
    * - `ceilingTop`: the part over the room itself (`floorPolygon`), plus a thin face along each
    *   inner wall line that closes its edge once the wall beside it has faded. Never fades per wall.
-   * - `roofBands`: per wall, the part over the wall body — top, outer edge and both end faces.
+   * - `roofBands`: per wall, the part over the wall body — top, outer edge, both end faces and
+   *   (task 45) the face toward the room, which shows the slab's cut once the room part is hidden.
    * - `CornerMesh.roof`: per convex corner, the part over the corner block.
    * Together the tops cover the outer polygon exactly. Visible only in dollhouse view.
    */
@@ -461,6 +470,24 @@ export function extrudeRoom(
         sideStrip(outerStart, outerEnd, h, roofY, out),
         crossSection(w.start, outerStart, roofY, [-w.dir[0], -w.dir[1]], h),
         crossSection(w.end, outerEnd, roofY, w.dir, h),
+        sideStrip(w.start, w.end, h, roofY, w.inwardNormal),
+      ]),
+    };
+  });
+  // Task 45: the floor slab under each wall body — the floor's counterpart of the roof bands.
+  const floorY = -wallThickness;
+  const floorBands: RoofBand[] = wallList.map((w) => {
+    const out = outwardOf(w);
+    const outerStart = outerEndAt(w.index, w.start, out);
+    const outerEnd = outerEndAt((w.index + 1) % count, w.end, out);
+    return {
+      wallIndex: w.index,
+      mesh: mergeMeshData([
+        roofQuad(w.start, w.end, outerEnd, outerStart, 0),
+        floorQuad(w.start, w.end, outerEnd, outerStart, floorY),
+        sideStrip(outerStart, outerEnd, floorY, 0, out),
+        crossSection(w.start, outerStart, 0, [-w.dir[0], -w.dir[1]], floorY),
+        crossSection(w.end, outerEnd, 0, w.dir, floorY),
       ]),
     };
   });
@@ -490,6 +517,12 @@ export function extrudeRoom(
         roofQuad(corner, prevEdge, tip, nextEdge, roofY),
         sideStrip(prevEdge, tip, h, roofY, prevOut),
         sideStrip(tip, nextEdge, h, roofY, nextOut),
+      ]),
+      floor: mergeMeshData([
+        roofQuad(corner, prevEdge, tip, nextEdge, 0),
+        floorQuad(corner, prevEdge, tip, nextEdge, -wallThickness),
+        sideStrip(prevEdge, tip, -wallThickness, 0, prevOut),
+        sideStrip(tip, nextEdge, -wallThickness, 0, nextOut),
       ]),
     });
   });
@@ -629,6 +662,7 @@ export function extrudeRoom(
       ...wallList.map((w) => sideStrip(w.start, w.end, h, roofY, outwardOf(w))),
     ]),
     roofBands,
+    floorBands,
     walls,
     corners,
     raisedTops,
@@ -722,10 +756,21 @@ function crossSection(
 }
 
 const UP: V3 = [0, 1, 0];
+const DOWN: V3 = [0, -1, 0];
 
 /** A flat, upward-facing quad over the footprint a → b → c → d at height `y` (a roof piece's top). */
 function roofQuad(a: Vec2, b: Vec2, c: Vec2, d: Vec2, y: number): MeshData {
   return facingQuad([[a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], [d[0], y, d[1]]], UP, [
+    a,
+    b,
+    c,
+    d,
+  ]);
+}
+
+/** A flat, downward-facing quad over the footprint a → b → c → d at height `y` (a slab's underside). */
+function floorQuad(a: Vec2, b: Vec2, c: Vec2, d: Vec2, y: number): MeshData {
+  return facingQuad([[a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], [d[0], y, d[1]]], DOWN, [
     a,
     b,
     c,

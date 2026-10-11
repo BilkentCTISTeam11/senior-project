@@ -747,13 +747,14 @@ describe('extrudeRoom floor/ceiling slab (§14)', () => {
     },
   );
 
-  it('gives each wall band an outer edge and two end faces, and each corner square its two outer edges (rectangle)', () => {
+  it('gives each wall band an outer edge, two end faces and a face toward the room, and each corner square its two outer edges (rectangle)', () => {
     const geometry = extrudeRoom(room(rectangle));
     for (const band of geometry.roofBands) {
       const wall = wallsOf(rectangle)[band.wallIndex]!;
       const sides = meshArea(band.mesh) - topArea(band.mesh, ROOF_Y);
-      // Square corners: the outer edge runs the wall's own length, each end face spans the thickness.
-      expect(sides).toBeCloseTo((wall.length + 2 * WALL_THICKNESS) * CEILING_EDGE_THICKNESS, 5);
+      // Square corners: the outer edge and the face toward the room run the wall's own length, each
+      // end face spans the thickness.
+      expect(sides).toBeCloseTo((2 * wall.length + 2 * WALL_THICKNESS) * CEILING_EDGE_THICKNESS, 5);
     }
     expect(geometry.corners).toHaveLength(4);
     for (const corner of geometry.corners) {
@@ -768,5 +769,45 @@ describe('extrudeRoom floor/ceiling slab (§14)', () => {
     expectWindingMatchesNormals(geometry.ceilingTop);
     geometry.roofBands.forEach((b) => expectWindingMatchesNormals(b.mesh));
     geometry.corners.forEach((c) => expectWindingMatchesNormals(c.roof));
+  });
+
+  // Task 45: the floor slab reaches the wall body's outer line too, split the same way.
+  const FLOOR_Y = -WALL_THICKNESS;
+  it.each([[rectangle], [lShape]])(
+    "tiles the floor slab's underside out to the wall body's outer line, for %#",
+    (poly) => {
+      const geometry = extrudeRoom(room(poly));
+      const outer = offsetPolygon(poly, WALL_THICKNESS);
+      expect(geometry.floorBands).toHaveLength(wallsOf(poly).length);
+      const total =
+        topArea(geometry.floorBottom, FLOOR_Y) +
+        geometry.floorBands.reduce((s, b) => s + topArea(b.mesh, FLOOR_Y), 0) +
+        geometry.corners.reduce((s, c) => s + topArea(c.floor, FLOOR_Y), 0);
+      expect(total).toBeCloseTo(polygonArea(outer), 5);
+      // Each band and corner piece also closes its own top, under the wall body (y = 0).
+      const tops =
+        geometry.floorBands.reduce((s, b) => s + topArea(b.mesh, 0), 0) +
+        geometry.corners.reduce((s, c) => s + topArea(c.floor, 0), 0);
+      expect(tops).toBeCloseTo(polygonArea(outer) - polygonArea(poly), 5);
+    },
+  );
+
+  it('gives each floor band an outer edge and two end faces, and each corner piece two outer edges (rectangle)', () => {
+    const geometry = extrudeRoom(room(rectangle));
+    for (const band of geometry.floorBands) {
+      const wall = wallsOf(rectangle)[band.wallIndex]!;
+      const sides = meshArea(band.mesh) - topArea(band.mesh, 0) - topArea(band.mesh, FLOOR_Y);
+      expect(sides).toBeCloseTo((wall.length + 2 * WALL_THICKNESS) * WALL_THICKNESS, 5);
+    }
+    for (const corner of geometry.corners) {
+      const sides = meshArea(corner.floor) - topArea(corner.floor, 0) - topArea(corner.floor, FLOOR_Y);
+      expect(sides).toBeCloseTo(2 * WALL_THICKNESS * WALL_THICKNESS, 6);
+    }
+  });
+
+  it.each([[rectangle], [lShape]])('winds every floor slab piece toward its declared normals for %#', (poly) => {
+    const geometry = extrudeRoom(room(poly));
+    geometry.floorBands.forEach((b) => expectWindingMatchesNormals(b.mesh));
+    geometry.corners.forEach((c) => expectWindingMatchesNormals(c.floor));
   });
 });
