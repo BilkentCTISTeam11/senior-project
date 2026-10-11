@@ -94,6 +94,30 @@ New phone tests F1–F8 are in the checklist artifact (version 2).
 | c7a67b3 | M7-03b part 2: vendor "Scan a product in 3D" flow, XHR upload, status polling, resume, no duplicate uploads | [fixes](M7-03b-part2-review-fixes.md), [verification](M7-03b-verification.md) |
 | 87c62aa, 1faae04, 39d6b97 | M7-04: visual search options, decisions, measurement | see above |
 
+| 445b93e | M7-06a: RoomPlan CaptureResult v2 (sections, attributes, confidence, curves, scan instructions), specific scan error codes | [spec](M7-06a-capture-result-v2.md), [verification](M7-06a-verification.md) |
+| 92f9af0 | M7-06b: raw scan library on the device, Settings → Raw scans, `.json` sharing, consent line | [spec](M7-06b-raw-scan-library.md), [verification](M7-06b-verification.md) |
+| 153c517 | M7-06d (web): room name in the editor menu, DimensionsTab stale-name fix, host-back closes the menu | [spec](M7-06d-room-name-in-editor.md), [verification](M7-06d-verification.md) |
+| bcfd92f | M7-06c: pre-scan tips, post-scan hints, Turkish category names, error messages | [spec](M7-06c-scan-guidance-hints.md), [verification](M7-06c-verification.md) |
+| 7ab3acb | M7-06e: inline interruption message, object capture not blocked in low light, scan summary in My Rooms | [spec](M7-06e-phone-test-fixes.md), [verification](M7-06e-verification.md) |
+| 8c6c251 | M7-06f (worker): mobile GLB default scene + smooth normals, content-hashed keys, guarded backfill | [spec](M7-06f-scene-viewer-glb.md), [verification](M7-06f-verification.md) |
+| d306d7e | M7-06g (worker): index non-indexed geometry in mobile GLBs (Scene Viewer) | [spec](M7-06g-indexed-geometry.md) |
+| 9cc1a55 | M7-06h: Scene Viewer without depth occlusion | [spec](M7-06h-scene-viewer-occlusion.md), [verification](M7-06h-verification.md) |
+
+**Gate M7-05 (2026-10-11):**
+- **Accessibility audit:** two blockers (iOS VoiceOver does not hear errors; label-in-name mismatches) and several
+  should-fix items, in [M7-05-gate-fixes.md](M7-05-gate-fixes.md). Fixes are queued for Codex after M7-06i.
+- **Reality Checker: NEEDS WORK.** It is mainly device evidence that is missing:
+  - D3–D8 and E1–E5;
+  - the 06e retests (B5, scan summary);
+  - C5 in the app over HTTPS, and whether the Google-app link honours `disable_occlusion`;
+  - real goldens (2–3 measured single rooms).
+- **Before the PR:**
+  - merge `origin/main` (4 commits behind, PR #17), regenerate the api-client and rerun every test suite;
+  - write a deploy runbook: migration, a Blender-capable worker, both backfills with `--confirm`, storage cleanup;
+  - announce the web, API and worker changes;
+  - agree the merge order with PR #18. Collisions: `rooms.service.ts`, `room.dto.ts`, `Viewport.tsx`, worker
+    `glb.ts` / `pipeline.ts`, the api-client, `scene-schema`, `schema.prisma` (#18 also edits an old migration).
+
 **Dev data changes:**
 - 27 seed assets have USDZ derivatives with versioned keys; the old objects remain.
 - The USDZ migration is applied to `keyif_mobile`.
