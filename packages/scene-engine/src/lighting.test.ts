@@ -4,6 +4,7 @@ import {
   DAY_PRESET,
   DEFAULT_EXTERIOR,
   exteriorLight,
+  FIXTURE_PROFILES,
   INTERIOR_SLOTS,
   kelvinToHex,
   lightBudget,
@@ -16,6 +17,7 @@ import {
   SCENE_BACKGROUND_NIGHT,
   sceneBackground,
   SPOT_DEFAULT_ANGLE_DEG,
+  SPOT_PENUMBRA,
   sunAngles,
   sunHandleRadius,
   sunVector,
@@ -272,6 +274,19 @@ describe('lighting helpers', () => {
     });
     expect(chandelier!.angle).toBeUndefined();
     expect(chandelier!.target).toBeUndefined();
+  });
+
+  it('lights a wide, sharp-edged pool on the floor under a 2.6–3 m ceiling by default (task 41)', () => {
+    const coreRadius = (ceiling: number) =>
+      ceiling * Math.tan(((SPOT_DEFAULT_ANGLE_DEG * (1 - SPOT_PENUMBRA)) * Math.PI) / 180);
+    // The fully lit core alone spans at least ~2 m radius; it was ~1.2 m before task 41.
+    expect(coreRadius(2.6)).toBeGreaterThan(1.9);
+    expect(coreRadius(3)).toBeGreaterThan(2.2);
+    // The light still reaches the floor from the highest ceiling the task covers.
+    expect(FIXTURE_PROFILES.SPOT.distance).toBeGreaterThan(3 / Math.cos((SPOT_DEFAULT_ANGLE_DEG * Math.PI) / 180));
+    // Brighter than before, but never brighter than the room's main light.
+    expect(FIXTURE_PROFILES.SPOT.gain).toBeGreaterThan(0.5);
+    expect(FIXTURE_PROFILES.SPOT.gain).toBeLessThanOrEqual(FIXTURE_PROFILES.CHANDELIER.gain);
   });
 
   it('clamps colour temperature and fits an exterior source around the room', () => {

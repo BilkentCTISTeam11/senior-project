@@ -34,7 +34,8 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
     shadowRank: 0,
   },
   PENDANT: { heightFactor: 0, offsetY: -0.05, offsetOut: 0, gain: 0.8, distance: 8, shadowRank: 1 },
-  SPOT: { heightFactor: 0, offsetY: -0.02, offsetOut: 0, gain: 0.5, distance: 6, shadowRank: 2 },
+  // gain 0.5 → 0.9 (task 41): at 0.5 the pool under a 2.6–3 m ceiling was a faint smudge.
+  SPOT: { heightFactor: 0, offsetY: -0.02, offsetOut: 0, gain: 0.9, distance: 6, shadowRank: 2 },
   LED_STRIP: {
     heightFactor: 0.5,
     offsetY: 0,
@@ -66,10 +67,16 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
 // non-shadow-casting slot is still a real, cheap point/spot light; `LightBudget.interiorShadows`
 // (unchanged) is what actually bounds the expensive part (shadow maps).
 export const INTERIOR_SLOTS = 6;
-/** SPOT fixtures only: default cone half-angle when no per-item override is set. */
-export const SPOT_DEFAULT_ANGLE_DEG = 40;
-/** SPOT fixtures only: fixed soft-edge fraction (not user-editable, task 11 decision). */
-export const SPOT_PENUMBRA = 0.4;
+/**
+ * SPOT fixtures only: default cone half-angle when no per-item override is set. 40° → 50° (task 41):
+ * under a 2.8 m ceiling the floor pool grows from ~2.3 m to ~3.3 m radius.
+ */
+export const SPOT_DEFAULT_ANGLE_DEG = 50;
+/**
+ * SPOT fixtures only: fixed soft-edge fraction (not user-editable, task 11 decision). 0.4 → 0.25
+ * (task 41) so the fully lit core covers more of the cone and the pool has a visible edge.
+ */
+export const SPOT_PENUMBRA = 0.25;
 export const POINT_DECAY = 2;
 export const EXTERIOR_DAYLIGHT_INTENSITY = 1.6;
 export const DAYLIGHT_WHITE = '#fff6e6';

@@ -118,7 +118,7 @@ test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists
 
   // Placing a SPOT auto-selects it: its toolbar carries a cone-angle field no other fixture has.
   const angle = page.getByRole('spinbutton', { name: 'Spot koni açısı (derece)' });
-  await expect(angle).toHaveValue('40'); // SPOT_DEFAULT_ANGLE_DEG
+  await expect(angle).toHaveValue('50'); // SPOT_DEFAULT_ANGLE_DEG
   await angle.fill('25');
   await angle.blur();
   await expect(angle).toHaveValue('25');
