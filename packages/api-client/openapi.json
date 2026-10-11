@@ -793,6 +793,17 @@
         ],
         "type": "object"
       },
+      "CreateShareDto": {
+        "properties": {
+          "expiresInDays": {
+            "description": "Omitted means no expiry.",
+            "maximum": 365,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "DecisionDto": {
         "properties": {
           "reason": {
@@ -856,6 +867,103 @@
         "required": [
           "status",
           "time"
+        ],
+        "type": "object"
+      },
+      "InviteAcceptedResponse": {
+        "properties": {
+          "designId": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "roomId",
+          "designId"
+        ],
+        "type": "object"
+      },
+      "InviteCreatedResponse": {
+        "properties": {
+          "code": {
+            "description": "256-bit base64url code; returned only on creation.",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "url",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "InviteListResponse": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "usedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "expiresAt",
+          "usedAt",
+          "active"
+        ],
+        "type": "object"
+      },
+      "InvitePreviewResponse": {
+        "properties": {
+          "designName": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "roomName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "designName",
+          "roomName",
+          "itemCount",
+          "expiresAt"
         ],
         "type": "object"
       },
@@ -1937,6 +2045,89 @@
         ],
         "type": "object"
       },
+      "PublicDesignResponse": {
+        "properties": {
+          "cost": {
+            "additionalProperties": true,
+            "description": "Authoritative scene-engine CostSummary.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "description": "SceneDocument v1.",
+            "type": "object"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scene",
+          "updatedAt",
+          "cost"
+        ],
+        "type": "object"
+      },
+      "PublicRoomResponse": {
+        "properties": {
+          "area": {
+            "type": "number"
+          },
+          "ceilingHeight": {
+            "type": "number"
+          },
+          "document": {
+            "additionalProperties": true,
+            "description": "Room geometry and finishes; excludes source, originClass and capturedObjects.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "area",
+          "ceilingHeight",
+          "document"
+        ],
+        "type": "object"
+      },
+      "PublicShareResponse": {
+        "properties": {
+          "design": {
+            "$ref": "#/components/schemas/PublicDesignResponse"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductBatchResponse"
+            },
+            "type": "array"
+          },
+          "room": {
+            "$ref": "#/components/schemas/PublicRoomResponse"
+          }
+        },
+        "required": [
+          "design",
+          "room",
+          "products"
+        ],
+        "type": "object"
+      },
       "PublicVendorLocationResponse": {
         "properties": {
           "address": {
@@ -2243,6 +2434,75 @@
           "id",
           "email",
           "role"
+        ],
+        "type": "object"
+      },
+      "ShareCreatedResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "token": {
+            "description": "256-bit base64url token; returned only on creation.",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "token",
+          "url",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "ShareListResponse": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "expiresAt",
+          "revokedAt",
+          "active"
         ],
         "type": "object"
       },
@@ -3356,6 +3616,137 @@
         ]
       }
     },
+    "/api/v1/copy-invites/{code}": {
+      "get": {
+        "operationId": "SharingController_preview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePreviewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Preview a valid copy invite; requires login",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
+    "/api/v1/copy-invites/{code}/accept": {
+      "post": {
+        "operationId": "SharingController_accept_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteAcceptedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Copy room and design into your account atomically; enforces quotas and single use",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
+    "/api/v1/copy-invites/{id}": {
+      "delete": {
+        "operationId": "SharingController_revokeInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Expire an unused invite (owner only; idempotent)",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
     "/api/v1/designs": {
       "get": {
         "operationId": "DesignsController_list_v1",
@@ -3582,6 +3973,99 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/copy-invites": {
+      "get": {
+        "operationId": "SharingController_listInvites_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InviteListResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List copy invite metadata, newest first (no codes)",
+        "tags": [
+          "sharing"
+        ]
+      },
+      "post": {
+        "operationId": "SharingController_createInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a single-use copy invite valid for seven days (owner only; max 20 active)",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/duplicate": {
       "post": {
         "operationId": "DesignsController_duplicate_v1",
@@ -3608,6 +4092,109 @@
         "summary": "Duplicate (quota enforced)",
         "tags": [
           "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/shares": {
+      "get": {
+        "operationId": "SharingController_listShares_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShareListResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List share metadata, newest first (no tokens)",
+        "tags": [
+          "sharing"
+        ]
+      },
+      "post": {
+        "operationId": "SharingController_createShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShareDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a read-only link to the current saved design (owner only; max 20 active)",
+        "tags": [
+          "sharing"
         ]
       }
     },
@@ -4417,6 +5004,47 @@
         ]
       }
     },
+    "/api/v1/public/shares/{token}": {
+      "get": {
+        "operationId": "SharingController_publicShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShareResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Read the current saved design without a session; invalid/revoked/expired links return 404",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
     "/api/v1/rooms": {
       "get": {
         "operationId": "RoomsController_list_v1",
@@ -4632,6 +5260,45 @@
         "summary": "Rename / edit geometry or openings",
         "tags": [
           "rooms"
+        ]
+      }
+    },
+    "/api/v1/shares/{id}": {
+      "delete": {
+        "operationId": "SharingController_revokeShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke a share (owner only; idempotent)",
+        "tags": [
+          "sharing"
         ]
       }
     },

@@ -242,6 +242,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/copy-invites/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview a valid copy invite; requires login */
+        get: operations["SharingController_preview_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/copy-invites/{code}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy room and design into your account atomically; enforces quotas and single use */
+        post: operations["SharingController_accept_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/copy-invites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Expire an unused invite (owner only; idempotent) */
+        delete: operations["SharingController_revokeInvite_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs": {
         parameters: {
             query?: never;
@@ -297,6 +348,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/designs/{id}/copy-invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List copy invite metadata, newest first (no codes) */
+        get: operations["SharingController_listInvites_v1"];
+        put?: never;
+        /** Create a single-use copy invite valid for seven days (owner only; max 20 active) */
+        post: operations["SharingController_createInvite_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/duplicate": {
         parameters: {
             query?: never;
@@ -308,6 +377,24 @@ export interface paths {
         put?: never;
         /** Duplicate (quota enforced) */
         post: operations["DesignsController_duplicate_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List share metadata, newest first (no tokens) */
+        get: operations["SharingController_listShares_v1"];
+        put?: never;
+        /** Create a read-only link to the current saved design (owner only; max 20 active) */
+        post: operations["SharingController_createShare_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -588,6 +675,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/shares/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the current saved design without a session; invalid/revoked/expired links return 404 */
+        get: operations["SharingController_publicShare_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rooms": {
         parameters: {
             query?: never;
@@ -690,6 +794,23 @@ export interface paths {
         head?: never;
         /** Rename / edit geometry or openings */
         patch: operations["RoomsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/shares/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a share (owner only; idempotent) */
+        delete: operations["SharingController_revokeShare_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/users/me": {
@@ -1356,6 +1477,10 @@ export interface components {
              */
             width: number;
         };
+        CreateShareDto: {
+            /** @description Omitted means no expiry. */
+            expiresInDays?: number;
+        };
         DecisionDto: {
             /** @description Shown to the applicant (required when rejecting). */
             reason?: string;
@@ -1375,6 +1500,35 @@ export interface components {
             status: "ok";
             /** Format: date-time */
             time: string;
+        };
+        InviteAcceptedResponse: {
+            designId: string;
+            roomId: string;
+        };
+        InviteCreatedResponse: {
+            /** @description 256-bit base64url code; returned only on creation. */
+            code: string;
+            /** Format: date-time */
+            expiresAt: string;
+            id: string;
+            url: string;
+        };
+        InviteListResponse: {
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            id: string;
+            /** Format: date-time */
+            usedAt: string | null;
+        };
+        InvitePreviewResponse: {
+            designName: string;
+            /** Format: date-time */
+            expiresAt: string;
+            itemCount: number;
+            roomName: string;
         };
         LoginDto: {
             email: string;
@@ -1624,6 +1778,35 @@ export interface components {
             id: string;
             slug: string;
         };
+        PublicDesignResponse: {
+            /** @description Authoritative scene-engine CostSummary. */
+            cost: {
+                [key: string]: unknown;
+            };
+            id: string;
+            name: string;
+            /** @description SceneDocument v1. */
+            scene: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PublicRoomResponse: {
+            area: number;
+            ceilingHeight: number;
+            /** @description Room geometry and finishes; excludes source, originClass and capturedObjects. */
+            document: {
+                [key: string]: unknown;
+            };
+            id: string;
+            name: string;
+        };
+        PublicShareResponse: {
+            design: components["schemas"]["PublicDesignResponse"];
+            products: components["schemas"]["ProductBatchResponse"][];
+            room: components["schemas"]["PublicRoomResponse"];
+        };
         PublicVendorLocationResponse: {
             address: string;
             city: string;
@@ -1719,6 +1902,26 @@ export interface components {
             vendorId?: string;
             /** @enum {string} */
             vendorStatus?: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+        };
+        ShareCreatedResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            id: string;
+            /** @description 256-bit base64url token; returned only on creation. */
+            token: string;
+            url: string;
+        };
+        ShareListResponse: {
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            id: string;
+            /** Format: date-time */
+            revokedAt: string | null;
         };
         StoreLocationInputDto: {
             /** @example Caferağa Mah. Moda Cad. No:12 */
@@ -2307,6 +2510,91 @@ export interface operations {
             };
         };
     };
+    SharingController_preview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePreviewResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SharingController_accept_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteAcceptedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SharingController_revokeInvite_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     DesignsController_list_v1: {
         parameters: {
             query?: {
@@ -2454,6 +2742,64 @@ export interface operations {
             };
         };
     };
+    SharingController_listInvites_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteListResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SharingController_createInvite_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCreatedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     DesignsController_duplicate_v1: {
         parameters: {
             query?: never;
@@ -2470,6 +2816,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    SharingController_listShares_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareListResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SharingController_createShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateShareDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareCreatedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -2951,6 +3359,35 @@ export interface operations {
             };
         };
     };
+    SharingController_publicShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicShareResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     RoomsController_list_v1: {
         parameters: {
             query?: never;
@@ -3106,6 +3543,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    SharingController_revokeShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };

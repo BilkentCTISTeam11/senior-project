@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { PlanAudience, SubscriptionStatus } from '../generated/prisma/client';
+import { PlanAudience, type Prisma, SubscriptionStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
@@ -55,11 +55,11 @@ export class EntitlementsService {
 
   // ───────────────────────── end users ─────────────────────────
 
-  async forUser(userId: string): Promise<UserEntitlements> {
-    const sub = await this.activeSubscription(userId);
+  async forUser(userId: string, db: Prisma.TransactionClient = this.prisma): Promise<UserEntitlements> {
+    const sub = await this.activeSubscription(userId, db);
     const [rooms, designs] = await Promise.all([
-      this.prisma.room.count({ where: { userId, deletedAt: null } }),
-      this.prisma.design.count({ where: { userId, deletedAt: null } }),
+      db.room.count({ where: { userId, deletedAt: null } }),
+      db.design.count({ where: { userId, deletedAt: null } }),
     ]);
     const plan = sub.plan;
     return {
@@ -78,8 +78,8 @@ export class EntitlementsService {
    * Throws 403 with a machine-readable code when the action is not allowed.
    * `count` is the number that would exist after the action (e.g. items in the design being saved).
    */
-  async assertUser(userId: string, action: UserAction, count?: number): Promise<void> {
-    const ent = await this.forUser(userId);
+  async assertUser(userId: string, action: UserAction, count?: number, db: Prisma.TransactionClient = this.prisma): Promise<void> {
+    const ent = await this.forUser(userId, db);
     switch (action) {
       case 'room.create':
         this.check(action, { used: ent.rooms.used + 1, limit: ent.rooms.limit });
@@ -159,18 +159,18 @@ export class EntitlementsService {
     if (line.limit !== null && line.used > line.limit) throw new QuotaExceededException(action, line);
   }
 
-  private async activeSubscription(userId: string) {
-    const sub = await this.prisma.userSubscription.findFirst({
+  private async activeSubscription(userId: string, db: Prisma.TransactionClient) {
+    const sub = await db.userSubscription.findFirst({
       where: { userId, status: SubscriptionStatus.ACTIVE },
       orderBy: { startedAt: 'desc' },
       include: { plan: true },
     });
     if (sub) return sub;
     // Legacy/vendor accounts without a subscription fall back to the default end-user plan.
-    const plan = await this.prisma.planDefinition.findFirstOrThrow({
+    const plan = await db.planDefinition.findFirstOrThrow({
       where: { audience: PlanAudience.END_USER, isDefault: true },
     });
-    return this.prisma.userSubscription.create({
+    return db.userSubscription.create({
       data: { userId, planId: plan.id, aiAllowanceRemaining: plan.aiAllowance },
       include: { plan: true },
     });

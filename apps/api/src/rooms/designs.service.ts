@@ -243,7 +243,7 @@ export class DesignsService {
     return { dims, priced };
   }
 
-  private async evaluate(roomId: string, scene: SceneDocument) {
+  async evaluate(roomId: string, scene: SceneDocument) {
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
     const { dims, priced } = await this.catalogFor(scene);

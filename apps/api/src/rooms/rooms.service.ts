@@ -254,20 +254,45 @@ export class RoomsService {
       ceilingFrameInput,
       structuresInput,
     );
-    const room = await this.prisma.room.create({
+    const room = await this.persistDocument(this.prisma, userId, name, document);
+    return this.view(room, 0);
+  }
+
+  /** Internal copy path: remap opening ids with the scene and omit captured object data. */
+  async copyDocument(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    room: Room,
+    openingIds: Map<string, string>,
+  ): Promise<Room> {
+    const document = RoomDocumentSchema.parse(room.document);
+    return this.persistDocument(tx, userId, room.name, {
+      ...document,
+      capturedObjects: [],
+      openings: document.openings.map((o) => ({ ...o, id: openingIds.get(o.id)! })),
+    });
+  }
+
+  private persistDocument(
+    db: Prisma.TransactionClient,
+    userId: string,
+    name: string,
+    document: RoomDocument,
+  ) {
+    // Opening ids are globally unique rows; copied documents need new ids (remapped in the scene).
+    return db.room.create({
       data: {
         userId,
         name,
-        source,
-        originClass,
+        source: document.source,
+        originClass: document.originClass,
         floorPolygon: document.floorPolygon,
-        ceilingHeight,
+        ceilingHeight: document.ceilingHeight,
         document: document as unknown as Prisma.InputJsonValue,
         schemaVersion: SCHEMA_VERSION,
         openings: { create: document.openings.map((o) => ({ id: o.id, ...openingRow(o) })) },
       },
     });
-    return this.view(room, 0);
   }
 
   /** Normalises winding, validates the polygon (FR-ROOM-02) and produces the frozen v1 document. */
