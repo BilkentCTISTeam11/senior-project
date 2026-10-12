@@ -52,6 +52,17 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
     - Detection still depends on G3.
     - Skirting maps onto `feature/editor`'s `baseboard` (height and thickness) after G1. Cornice has no editor model
       yet (team).
+16. **After the M8-01a spike (2026-10-12, [results](M8-01a-results.md)):** no licence-clean candidate passes.
+    - The best clean recipe (SigLIP 2 on Apple Vision proposals) reaches 8.7 % macro AP50 and finds 0/35 objects.
+      The Objects365-trained D-FINE reaches 34.8 % and 20/35, but stays measurement-only.
+    - The bottleneck is localisation: clean proposals cover 16 % of objects, against 69 % for D-FINE proposals.
+    - Owner decisions:
+      1. Chandeliers, spots, curtains and glass doors start as **manual "my items"** (elle yerleştirme) in the first
+         release.
+      2. **M8-01b becomes research:** proposals from RoomPlan surfaces + ARKit gravity, classified by SigLIP 2, on
+         the phone, after the M7 phone tests.
+      3. **Plan a licence-clean detector of our own** (option C).
+      4. **Legal review of Objects365 weights is deferred**; product features come first.
 15. **Shiny-product neural pipeline:** a milestone after M8, starting with a 5–10 product pilot (research report
     §4.1). It is not part of M8.
 
