@@ -1,0 +1,137 @@
+# renoda-data (M8-18c Part 1)
+
+Python 3.12 tooling for consented home/store video labelling, independent of pnpm.
+Part 2 exports, public metadata downloads and D-FINE remain out of scope.
+Spike extraction, inference, fusion, review and additive migration code was refactored from
+`/tmp/keyif-spike/scripts/`. No spike data is read by development or tests.
+
+## Install and verify
+
+From this directory:
+
+```sh
+uv sync --frozen
+uv run pytest -q
+uv run ruff check
+```
+
+The shared `uv.lock` selects the explicit cu128 Torch index on Linux and PyPI on Mac.
+Set `UV_OFFLINE=1` and `UV_PYTHON_DOWNLOADS=never` for cached, offline verification.
+Tests use temporary roots, numeric metadata, mocked teachers and the Node DOM simulation.
+Video integration tests need ffmpeg and generate `lavfi testsrc` videos with drawn rectangles.
+They are skipped when ffmpeg is absent; no tests fetch weights or use real photographs.
+
+## Commands and consent input
+
+The review fixes replace the original spec's `--consent-ref <text>` parameter:
+
+| Command | Updated interface |
+| --- | --- |
+| `init` | `init <CODE> --site <id> --kind home\|store --role train\|test\|calibration --consent-uses train,test --consent-date YYYY-MM-DD [--consent-ref-file <root>/inbox/<name>.txt]` |
+| Consent input | Read the file inside `inbox`, store its contents in meta and leave the file for the owner. If omitted, use an interactive `getpass` prompt. Consent contents never appear in process arguments or output. |
+
+```sh
+uv run renoda-data models fetch
+uv run renoda-data init E01 --site place_01 --kind home --role train \
+  --consent-uses train,test --consent-date 2026-10-12 \
+  --consent-ref-file "$HOME/renoda-veri/inbox/consent.txt"
+uv run renoda-data ingest E01 "$HOME/renoda-veri/inbox/capture.mov"
+uv run renoda-data extract E01 --keyframes 60
+uv run renoda-data prelabel E01 --teachers dino,owl,florence
+uv run renoda-data review E01 --port 8765
+uv run renoda-data status --json
+uv run renoda-data forget E01 --confirm E01
+```
+
+`models fetch` is the only network-enabled command. It stores public weights and their
+revisions in `~/renoda/models`. Private commands enforce HF offline mode and block outbound
+Python sockets and DNS. Video decoding uses an extension-selected demuxer and FFmpeg's
+`protocol_whitelist=file`; a playlist renamed as a video is refused.
+
+The shipped `classes.json` contains the 40 target audit keys. `RENODA_CLASSES_CONFIG` can
+select a JSON configuration inside the private root. Per-teacher progress reports only the
+teacher id, completed frame count, box count and elapsed seconds; library output is suppressed.
+
+## Private root and file safety
+
+The default root is `~/renoda-veri`. The mount must have a `CRYPT-LUKS…` dm uuid and the fixed
+dm name `renoda-veri`; missing/locked/wrong devices and unsafe paths exit with code 3.
+There is no CLI encryption bypass. Test roots may use `RENODA_PRIVATE_ROOT` and
+`RENODA_TEST_UNENCRYPTED_ROOT=1`, but only under the OS temporary base and outside the account's
+real home. The temporary base comes from `/tmp` on Linux or `CS_DARWIN_USER_TEMP_DIR` on macOS,
+and the real home comes from `pwd.getpwuid`; TMPDIR/HOME cannot widen the bypass.
+`RENODA_CRYPT_NAME` is read only in this test mode.
+
+Private commands redirect temporary files and caches into the root, disable core dumps and,
+on Linux, call `prctl(PR_SET_DUMPABLE, 0)`. Paths reject symlinks and other mounted devices.
+Private files are created exclusively with no-follow semantics and mode 600; JSON and image
+writes use a temporary file and atomic replacement. Directories use mode 700.
+
+Extraction scratch files live in `.tmp/extract-<CODE>/` and are cleared at extraction start,
+on failure/interrupt, on successful completion and by forget. All filtered candidates from
+all clips participate in one global time-stratified selection; non-keyframes are deleted.
+Frame ids derive from video index and milliseconds. Drop tombstones carry the video SHA256
+and timestamp, and re-extraction skips candidates within one sampling stride of those times.
+Extraction refuses once labels exist. Any labels, prelabels or teacher predictions freeze a
+home's role, and review seeds teacher boxes only for training homes.
+
+## Review
+
+Review binds only to `127.0.0.1`. Open the URL printed by the review command:
+
+```text
+http://127.0.0.1:8765/?t=<token>
+```
+
+The token is printed only for review. Bootstrap sets an `HttpOnly; SameSite=Strict` cookie
+and redirects to `/` so the token leaves the address bar. The page, state API and frame reads
+require the cookie. The server accepts exact `127.0.0.1:<port>` and `localhost:<port>` Host
+headers, rejects cross-site fetch metadata and retains Origin checks, POST tokens, CSP,
+`Cache-Control: no-store`, `Cross-Origin-Resource-Policy: same-origin` and muted request logs.
+
+The sole inventory remains `labels.objects`. The server computes origin and provenance,
+resets exhaustive flags on edits and freezes `exhaustive_classes` when enabled. Box-id history
+prevents deleted teacher ids being reintroduced as owner boxes. Drop immediately deletes the
+frame and prunes the manifest, labels, prelabels, teacher files, history and all label backups.
+
+Each review holds `homes/<CODE>/.review.lock` with its PID. Ctrl-C, SIGHUP and SIGTERM run
+cleanup and exit successfully. Dead-PID locks and tokens are removed under the pipeline lock;
+live, malformed or inaccessible PIDs fail closed with `ReviewLocked`.
+
+## Status and forgetting
+
+`status` is read-only and does not acquire the pipeline lock. It reports counts by home/role,
+G3 thresholds and origin shares, with no consent references, frame paths or pixels. Instances
+and homes are grouped by site pseudonym so repeat visits do not inflate G3. Other mutations
+use a nonblocking exclusive pipeline lock and report `PipelineBusy` if it is occupied.
+
+Forget refuses a live review, taints matching runs, durably records a tombstone and deletes
+the extraction scratch, entire home and any matching export/eval folders. It refuses
+`UnreadableExport` before deletion if an export/eval directory lacks readable `export.json`
+with a valid `codes` field. After a tombstone has been written, retries skip the ledger and
+tombstone steps and finish deletions; completed forget operations can be repeated.
+Counts and tainted run ids are the only forget output.
+
+Deployment and private execution on ai-server belong to the orchestrator. Development makes
+no remote connection, creates no commit and changes no files outside this package.
+
+## Local verification after review fixes (2026-10-12)
+
+All commands ran offline on the Mac with Python 3.12:
+
+| Check | Result |
+| --- | --- |
+| `uv sync --frozen` | Passed; 37 packages checked |
+| `uv run pytest -q` | 45 passed, 3 skipped, 7 subtests passed |
+| `uv run ruff check` | All checks passed |
+
+The three skipped tests require ffmpeg: the two video integration tests and the lavfi
+extraction/prelabelling command test with socket creation blocked. ffmpeg is not installed
+on this Mac. Training prelabelling with fake teachers and blocked sockets, disguised-playlist
+rejection, synthetic decoder/image writing and timestamp/drop exclusion tests did run.
+Linux-specific dumpable control is mocked here; the orchestrator verifies it on ai-server.
+
+There are no implementation deviations from the review-fixes document. For compatibility
+with this CPython build's incomplete `confstr_names` mapping, macOS uses the SDK-defined
+numeric constant 65537 for the same `CS_DARWIN_USER_TEMP_DIR` query. No remote hosts or real
+photos were used, no commit was made and all source/document changes stay in this package.

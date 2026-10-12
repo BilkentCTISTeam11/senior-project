@@ -1,6 +1,6 @@
 # M8-18c — Multi-home labelling and dataset pipeline (ai-server)
 
-Status: spec, revised after the architect review (2026-10-12).
+Status: Part 1 implemented, reviewed and verified on ai-server (2026-10-12): 48/48 tests pass on Linux, ruff clean, and an end-to-end self-test passed on the encrypted root ([fixes](M8-18c-review-fixes.md)). Spec revised after the architect review.
 - **Part 1** (labelling: `init` → `review`, `status`, `forget`) is implemented now.
 - **Part 2** (export, public metadata, the D-FINE teacher) follows in a second Codex task.
 
@@ -122,7 +122,7 @@ A POST that changes `origin` or `provenance` is rejected with 400. Provenance en
 ## Part 1 commands (implement now)
 | Command | Does |
 |---|---|
-| `init <CODE> --site <id> --kind home\|store --role train\|test\|calibration --consent-uses train,test --consent-date YYYY-MM-DD --consent-ref <text>` | Creates `meta.json` and enforces the role rules. |
+| `init <CODE> --site <id> --kind home\|store --role train\|test\|calibration --consent-uses train,test --consent-date YYYY-MM-DD [--consent-ref-file <root>/inbox/<name>.txt]` (no file → hidden prompt; review fix 15) | Creates `meta.json` and enforces the role rules. |
 | `ingest <CODE> <files…>` | Sources must already be inside `<root>/inbox/`; refuses anything outside the root. Moves the files into `videos/`, records sha256, and refuses a hash already used by another code or by a tombstone. |
 | `extract <CODE> [--keyframes 60]` | Time-stratified keyframes as in the spike (default 60, `extract_frames.py:85`), with sharpness (variance of Laplacian) and near-duplicate (dHash) filters, rotation and the HDR note. Frames that are not keyframes are deleted after selection. Refuses once labels exist. |
 | `models fetch` | Downloads teacher weights to `~/renoda/models` and records revisions. It is the only networked command in Part 1. |

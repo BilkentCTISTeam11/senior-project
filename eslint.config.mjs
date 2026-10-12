@@ -17,6 +17,7 @@ export default tseslint.config(
       'apps/api/src/generated/**',
       'infra/data/**',
       'seed/assets/**',
+      'ml/**',
     ],
   },
   eslint.configs.recommended,
