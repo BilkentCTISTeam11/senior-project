@@ -875,6 +875,19 @@
     }
   },
   "capture": {
+    "objects": {
+      "title": "Eşyalar ve sabit elemanlar",
+      "row": "{{name}} · {{size}}",
+      "size": "{{width}} × {{depth}} × {{height}} m",
+      "edited": "düzenlendi",
+      "hidden": "gizli",
+      "show": "Odada göster",
+      "suggestions": "Öneriler",
+      "structures": "Yapı elemanları",
+      "search": "Eşya türü ara",
+      "restore": "Taranan türe dön",
+      "changed": "Tür {{name}} olarak değiştirildi"
+    },
     "openings": {
       "title": "Kapılar ve pencereler",
       "empty": "Düzeltecek açıklık yok.",
@@ -984,6 +997,7 @@
       "mirrors": "Telefonu aynalara ve cam kapılara uzun süre tutma."
     },
     "hints": {
+      "original": "Bu ipuçları ilk taramayı anlatır.",
       "title": "Kaydetmeden önce kontrol et",
       "LEVEL_CHANGE": "Basamak ya da seviye farkı bulundu ({{heightCm}} cm). Seviye düzenleme sonraki güncellemede gelecek.",
       "STAIRS": "Merdiven bulundu. Şimdilik kutu olarak gösteriliyor.",

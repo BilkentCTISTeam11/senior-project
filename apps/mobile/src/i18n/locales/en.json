@@ -878,6 +878,19 @@
     }
   },
   "capture": {
+    "objects": {
+      "title": "Furniture and fittings",
+      "row": "{{name}} · {{size}}",
+      "size": "{{width}} × {{depth}} × {{height}} m",
+      "edited": "edited",
+      "hidden": "hidden",
+      "show": "Show in the room",
+      "suggestions": "Suggestions",
+      "structures": "Building parts",
+      "search": "Search item types",
+      "restore": "Restore scanned type",
+      "changed": "Type changed to {{name}}"
+    },
     "openings": {
       "title": "Doors and windows",
       "empty": "No openings to correct.",
@@ -988,6 +1001,7 @@
     },
     "hints": {
       "title": "Check before saving",
+      "original": "These hints describe the original scan.",
       "LEVEL_CHANGE": "Steps or a level change found ({{heightCm}} cm). Level editing comes in a later update.",
       "STAIRS_one": "Stairs found. They are shown as a box for now.",
       "STAIRS_other": "Stairs found. They are shown as boxes for now.",

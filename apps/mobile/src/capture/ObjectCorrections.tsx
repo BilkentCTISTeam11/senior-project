@@ -1,0 +1,130 @@
+import { useState } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import {
+  captureKeyLabel, captureParentKey, getCaptureKeyDef, retypeCandidates,
+  roomPlanBaseKey, searchCaptureKeys, toCaptureKey,
+} from '@keyif/scene-schema';
+import { formatLength } from '../rooms/configurator';
+import { colors, spacing } from '../theme';
+import { Card } from '../ui';
+import { announce } from '../ui/announceError';
+import { MAX_FONT_SCALE } from '../ui/fontScale';
+import { captureCategoryName, captureLocale } from './captureCategoryName';
+import { applyObjectCorrection } from './store';
+import type { CaptureAttributes, CaptureMeta, CaptureRoomInput } from './types';
+
+const buildingParts = [
+  'structure.wall', 'structure.half_wall', 'structure.column', 'structure.bulkhead',
+  'structure.beam', 'structure.stairs', 'structure.step', 'utilities.duct_box',
+];
+function pickable(key: string): boolean {
+  const def = getCaptureKeyDef(key);
+  return key !== 'unknown' && def?.key === key && def.role !== 'opening' && def.role !== 'surface';
+}
+type CaptureObject = CaptureRoomInput['capturedObjects'][number];
+function objectName(object: CaptureObject, attrs?: CaptureAttributes): string {
+  return captureCategoryName(object.category, attrs, captureLocale(), object.rawCategory)
+    ?? object.rawCategory ?? object.category;
+}
+
+/** Local rows keep multi-line labels and badges readable with the review's font cap. */
+function ObjectRow({ label, testID, disabled = false, selected, checked, onPress }: {
+  label: string; testID?: string; disabled?: boolean;
+  selected?: boolean; checked?: boolean; onPress: () => void;
+}) {
+  return <Pressable testID={testID} accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
+    accessibilityLabel={label} accessibilityState={{ disabled, ...(selected === undefined ? {} : { selected }), ...(checked === undefined ? {} : { checked }) }}
+    aria-checked={checked} disabled={disabled} onPress={() => { if (!disabled) onPress(); }}
+    style={{ minHeight: 44, minWidth: 44, padding: spacing[3], borderWidth: 1, borderRadius: 8,
+      borderColor: selected || checked ? colors.copper[600] : colors.ink[200], opacity: disabled ? 0.6 : 1,
+      flexDirection: checked === undefined ? 'column' : 'row', alignItems: checked === undefined ? 'stretch' : 'center', gap: spacing[2] }}>
+    {checked !== undefined && <View accessible={false} style={{ width: 24, height: 24, borderWidth: 2,
+      borderColor: colors.ink[700], alignItems: 'center', justifyContent: 'center' }}>
+      {checked && <Text accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE}>✓</Text>}
+    </View>}
+    <Text accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flexShrink: 1 }}>{label}</Text>
+  </Pressable>;
+}
+
+interface Props {
+  input: CaptureRoomInput;
+  meta: CaptureMeta | null;
+  edited: boolean[];
+  disabled: boolean;
+  selected: number | null;
+  onSelect: (index: number | null) => void;
+}
+export function ObjectCorrections({ input, meta, edited, disabled, selected, onSelect }: Props) {
+  const { t, i18n } = useTranslation();
+  return <Card testID="capture-objects" style={{ gap: spacing[3] }}>
+    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.title')}</Text>
+    {input.capturedObjects.map((object, index) => {
+      const name = objectName(object, edited[index] ? undefined : meta?.objects[index]?.attributes);
+      const size = t('capture.objects.size', {
+        width: formatLength(object.width, i18n.language), depth: formatLength(object.depth, i18n.language), height: formatLength(object.height, i18n.language),
+      });
+      const row = t('capture.objects.row', { name, size });
+      const badges = [edited[index] ? t('capture.objects.edited') : '', !object.visible ? t('capture.objects.hidden') : ''].filter(Boolean);
+      return <ObjectRow key={index} testID={`capture-object-${index}`} label={[row, ...badges].join(' · ')} disabled={disabled} onPress={() => onSelect(index)} />;
+    })}
+    {selected !== null && input.capturedObjects[selected] && <ObjectEditor key={selected} index={selected}
+      original={input.capturedObjects[selected]!} attrs={meta?.objects[selected]?.attributes}
+      disabled={disabled} onClose={() => onSelect(null)} />}
+  </Card>;
+}
+
+function ObjectEditor({ index, original, attrs, disabled, onClose }: {
+  index: number; original: CaptureObject; attrs?: CaptureAttributes; disabled: boolean; onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const locale = captureLocale();
+  const currentKey = original.category;
+  const candidateKey = toCaptureKey(currentKey, attrs, original.rawCategory);
+  const [draft, setDraft] = useState({ category: currentKey, visible: original.visible });
+  const [query, setQuery] = useState('');
+  const eligible = (key: string) => key !== currentKey && pickable(key);
+  const suggestions = retypeCandidates(candidateKey, locale).filter(eligible).slice(0, 8);
+  const parent = captureParentKey(candidateKey);
+  if (parent && eligible(parent) && !suggestions.includes(parent)) suggestions.push(parent);
+  const search = query.trim() ? searchCaptureKeys(query, locale).filter(eligible).slice(0, 20) : [];
+  const scannedKey = original.rawCategory === undefined ? undefined : roomPlanBaseKey(original.rawCategory, attrs);
+  const options = (keys: string[], section: 'suggest' | 'structure' | 'search') => keys.map((key) =>
+    <ObjectRow key={key} testID={`capture-object-option-${section}-${key}`} label={captureKeyLabel(key, locale)}
+      selected={draft.category === key} disabled={disabled} onPress={() => setDraft((value) => ({ ...value, category: key }))} />);
+  return <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <KeyboardAvoidingView testID="capture-object-keyboard" behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
+      <View testID="capture-object-modal"
+        style={{ maxHeight: '60%', backgroundColor: colors.white, padding: spacing[4], paddingBottom: spacing[8] }}>
+        <ScrollView testID="capture-object-scroll" style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing[3] }}>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{objectName(original, attrs)}</Text>
+          <ObjectRow testID="capture-object-current" label={objectName(original, attrs)} selected={draft.category === currentKey}
+            disabled={disabled} onPress={() => setDraft((value) => ({ ...value, category: currentKey }))} />
+          <ObjectRow testID="capture-object-visible" label={t('capture.objects.show')} checked={draft.visible} disabled={disabled}
+            onPress={() => setDraft((value) => ({ ...value, visible: !value.visible }))} />
+          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.suggestions')}</Text>
+          {options(suggestions, 'suggest')}
+          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.structures')}</Text>
+          {options(buildingParts.filter(eligible), 'structure')}
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.search')}</Text>
+          <TextInput testID="capture-object-search" accessibilityLabel={t('capture.objects.search')}
+            maxFontSizeMultiplier={MAX_FONT_SCALE} value={query} onChangeText={setQuery} editable={!disabled}
+            autoCorrect={false} autoCapitalize="none" style={{ minHeight: 44, borderWidth: 1, borderColor: colors.ink[500], padding: spacing[3] }} />
+          {options(search, 'search')}
+          {scannedKey !== undefined && draft.category !== scannedKey && <ObjectRow testID="capture-object-restore"
+            label={t('capture.objects.restore')} disabled={disabled} onPress={() => setDraft((value) => ({ ...value, category: scannedKey }))} />}
+        </ScrollView>
+        <View testID="capture-object-footer" style={{ gap: spacing[3], paddingTop: spacing[3] }}>
+          <ObjectRow testID="capture-object-done" label={t('capture.native.done')} disabled={disabled} onPress={() => {
+            const result = applyObjectCorrection(index, draft);
+            if (result !== false) {
+              if (result === 'changed' && original.category !== draft.category) announce(t('capture.objects.changed', { name: captureKeyLabel(draft.category, locale) }));
+              onClose();
+            }
+          }} />
+          <ObjectRow testID="capture-object-cancel" label={t('common.cancel')} onPress={onClose} />
+        </View>
+      </View>
+    </KeyboardAvoidingView>
+  </Modal>;
+}

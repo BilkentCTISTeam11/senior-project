@@ -10,10 +10,10 @@ import { useMe } from '../../api/client';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useSession } from '../../auth/session';
 import { roomScanFileURL } from '../../capture/rawScans';
-import { captureCategoryName, captureLocale } from '../../capture/captureCategoryName';
 import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
-import { discardCapture, setObjectVisible, useCaptureStore } from '../../capture/store';
+import { discardCapture, useCaptureStore } from '../../capture/store';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
+import { ObjectCorrections } from '../../capture/ObjectCorrections';
 import { hintThresholds } from '../../capture/hintThresholds';
 import { validateCapturedOpenings } from '../../rooms/configurator';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
@@ -21,13 +21,16 @@ import { placementSearch } from '../../rooms/placement';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { announceError } from '../../ui/announceError';
 import { colors, spacing } from '../../theme';
-import { AppBar, Button, Card, Checkbox, Field, Screen, toast } from '../../ui';
+import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
 
 export default function CaptureReview() {
   const { place } = useLocalSearchParams<{ place?: string }>();
   const { t } = useTranslation();
-  const { input, meta, openingEdited, warnings, hints, name, saving, roomId, rawScanId } = useCaptureStore();
+  const { input, meta, openingEdited, objectEdited, warnings, hints, name, saving, roomId, rawScanId } = useCaptureStore();
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
+  const [selectedObject, setSelectedObject] = useState<number | null>(null);
+  const selectOpening = (index: number | null) => { setSelectedObject(null); setSelectedOpening(index); };
+  const selectObject = (index: number | null) => { setSelectedOpening(null); setSelectedObject(index); };
   const me = useMe();
   const [serverNeedsUpdate, setServerNeedsUpdate] = useState(false);
   const updateRequired = serverNeedsUpdate || captureConsentRequiredVersion(me.data) > CAPTURE_CONSENT_TEXT_VERSION;
@@ -99,9 +102,10 @@ export default function CaptureReview() {
       <View style={{ gap: spacing[4] }}>
         {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
         <FloorPlanCanvas document={document} objects={document.capturedObjects}
+          highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
           highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
-          selected={selectedOpening} onSelect={setSelectedOpening} issues={openingIssues} />
+          selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} />
         <Text testID="capture-counts">
           {t('capture.counts', {
             walls: input.floorPolygon.length,
@@ -114,6 +118,7 @@ export default function CaptureReview() {
             <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>
               {t('capture.hints.title')}
             </Text>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.hints.original')}</Text>
             {hints.map((hint) => {
               const text = hint.code === 'OPEN_PLAN'
                 ? hint.params.labels.length
@@ -129,7 +134,7 @@ export default function CaptureReview() {
                   <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flexShrink: 1, color: colors.ink[700] }}>{text}</Text>
                 </View>
                 {hint.code === 'WIDE_WINDOW' && widestWindow !== null && <Button testID="capture-opening-split-hint"
-                  variant="secondary" disabled={!!roomId || saving} onPress={() => setSelectedOpening(widestWindow)}>
+                  variant="secondary" disabled={!!roomId || saving} onPress={() => selectOpening(widestWindow)}>
                   {t('capture.openings.splitHint')}
                 </Button>}
                 </View>
@@ -168,20 +173,8 @@ export default function CaptureReview() {
             {t('capture.raiseCeiling')}
           </Button>
         </View>
-        <Text>{t('capture.furniture')}</Text>
-        {input.capturedObjects.map((object, index) => {
-          const label = captureCategoryName(object.category, meta?.objects[index]?.attributes, captureLocale(), object.rawCategory);
-          return (
-          <Checkbox
-            key={index}
-            testID={`capture-object-${index}`}
-            disabled={!!roomId || saving}
-            checked={object.visible}
-            label={t('capture.objectVisible', { category: label ?? object.rawCategory ?? object.category, index: index + 1 })}
-            onChange={(visible) => setObjectVisible(index, visible)}
-          />
-          );
-        })}
+        <ObjectCorrections input={input} meta={meta} edited={objectEdited} disabled={!!roomId || saving}
+          selected={selectedObject} onSelect={selectObject} />
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}
         {rawScanId && ownerKey && (
           <Button
@@ -205,7 +198,7 @@ export default function CaptureReview() {
           testID="capture-save"
           block
           loading={saving}
-          disabled={updateRequired || !name.trim() || !!blockingOpenings.length || selectedOpening !== null}
+          disabled={updateRequired || !name.trim() || !!blockingOpenings.length || selectedOpening !== null || selectedObject !== null}
           onPress={() => {
             void save();
           }}

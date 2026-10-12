@@ -43,6 +43,8 @@ test('web hides scan card; dev sample saves geometry, editor proxies, and settin
   await expect(page).toHaveURL(/\/rooms\/capture-review/);
   await expect(page.getByTestId('capture-counts')).toContainText('2 furniture items');
   await page.getByTestId('capture-object-1').click();
+  await page.getByTestId('capture-object-visible').click();
+  await page.getByTestId('capture-object-done').click();
   await page.getByTestId('capture-name').fill('Sample scanned room');
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/api/v1/rooms/capture') && r.request().method() === 'POST',
@@ -70,6 +72,7 @@ test('web hides scan card; dev sample saves geometry, editor proxies, and settin
     'capturedObjects',
     'ceilingHeight',
     'consent',
+    'consentVersion',
     'floorPolygon',
     'name',
     'openings',
@@ -165,12 +168,12 @@ test('web hides scan card; dev sample saves geometry, editor proxies, and settin
   await expect(page.getByTestId('scan-summary')).toBeVisible();
   await expect(page.getByTestId('quick-preview')).toBeVisible();
   await expect(page.getByTestId('scan-summary-counts')).toHaveText('4 walls · 3 openings · 2 furniture items');
-  await expect(page.getByTestId('scan-summary-object-0')).toHaveText('sofa 1 · Visible');
-  await expect(page.getByTestId('scan-summary-object-1')).toHaveText('table 2 · Hidden');
+  await expect(page.getByTestId('scan-summary-object-0')).toHaveText('Sofa 1 · Visible');
+  await expect(page.getByTestId('scan-summary-object-1')).toHaveText('Table 2 · Hidden');
   await expect(page.getByText('No scan hints or warnings.')).toBeVisible();
   await expect(page.getByText('These hints describe the original scan.')).toBeVisible();
   await expect(page.getByText('This summary shows the room as it is now, including editor changes.')).toBeVisible();
-  await page.screenshot({ path: '/tmp/keyif-m7-06e-scan-summary.png', fullPage: true });
+  await page.screenshot({ path: '/tmp/keyif-m8-06-scan-summary.png', fullPage: true });
   await page.goto('http://localhost:8081/settings');
   await page.getByRole('button', { name: 'Room scan consent', exact: true }).click();
   await page.getByRole('button', { name: 'Withdraw', exact: true }).click();

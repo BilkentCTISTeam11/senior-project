@@ -1,6 +1,6 @@
 import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
 import { capturedWalls, rectangle, validateCapturedOpenings, validateOpenings } from '../rooms/configurator';
-import { applyOpeningCorrection, discardCapture, removeOpening, reviewCapture, setObjectVisible, splitOpening, updateOpening, useCaptureStore } from '../capture/store';
+import { applyObjectCorrection, applyOpeningCorrection, discardCapture, removeOpening, reviewCapture, setObjectVisible, splitOpening, updateOpening, useCaptureStore } from '../capture/store';
 import { sampleScanV2 } from '../capture/sample';
 import type { CapturedOpening } from '../capture/openingEdits';
 
@@ -115,6 +115,7 @@ test.each([{ saving: true }, { roomId: 'saved' }])('guards all mutations with %s
   expect(removeOpening(1)).toBe(false);
   expect(splitOpening(1, { doorWidth: 0.9, doorSide: 'end' })).toBe(false);
   expect(applyOpeningCorrection(1, window)).toBe(false);
+  expect(applyObjectCorrection(0, { category: 'structure.bulkhead', visible: false })).toBe(false);
   setObjectVisible(0, false);
   expect(useCaptureStore.getState()).toBe(state);
 });

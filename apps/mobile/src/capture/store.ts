@@ -6,6 +6,10 @@ import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } fro
 import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
 import { editedOpening, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
 import type { CapturedOpening } from './openingEdits';
+import { getCaptureKeyDef } from '@keyif/scene-schema';
+
+type CapturedObject = CaptureRoomInput['capturedObjects'][number];
+export interface ObjectCorrection { category: string; visible: boolean }
 
 interface CaptureState {
   rawScanId: string | null;
@@ -13,6 +17,7 @@ interface CaptureState {
   // meta.objects[].sourceId keeps raw RoomPlan ids in memory only, until discard or save.
   meta: CaptureMeta | null;
   openingEdited: boolean[];
+  objectEdited: boolean[];
   warnings: CaptureWarning[];
   hints: ScanHint[];
   consent: boolean;
@@ -25,6 +30,7 @@ const empty: CaptureState = {
   input: null,
   meta: null,
   openingEdited: [],
+  objectEdited: [],
   warnings: [],
   hints: [],
   consent: false,
@@ -48,6 +54,7 @@ export function reviewCapture(
     ...empty,
     ...normalized,
     openingEdited: normalized.input.openings.map(() => false),
+    objectEdited: normalized.input.capturedObjects.map(() => false),
     hints: scanHints(raw, normalized),
     rawScanId,
     consent,
@@ -55,8 +62,9 @@ export function reviewCapture(
   });
 }
 export function setObjectVisible(index: number, visible: boolean) {
-  const { input, roomId, saving } = useCaptureStore.getState();
-  if (!input || roomId || saving) return;
+  const { input, roomId, saving, objectEdited } = useCaptureStore.getState();
+  const original = input?.capturedObjects[index];
+  if (!input || roomId || saving || !Number.isInteger(index) || !original || original.visible === visible) return;
   useCaptureStore.setState({
     input: {
       ...input,
@@ -64,7 +72,35 @@ export function setObjectVisible(index: number, visible: boolean) {
         i === index ? { ...o, visible, userCorrected: true } : o,
       ),
     },
+    objectEdited: input.capturedObjects.map((_, i) => i === index || !!objectEdited[i]),
   });
+}
+
+/** Validate a live canonical key and clear only an incompatible explicit anchor. */
+function retypeObject(object: CapturedObject, key: string): CapturedObject | null {
+  const canonical = key.trim().toLowerCase();
+  const definition = getCaptureKeyDef(canonical);
+  if (!definition || definition.key !== canonical || definition.role === 'opening' || definition.role === 'surface') return null;
+  if (object.category === definition.key) return object;
+  const next = { ...object, category: definition.key, source: object.source ?? 'ROOMPLAN', userCorrected: true };
+  if (next.anchor && !definition.allowedAnchors.includes(next.anchor)) delete next.anchor;
+  return next;
+}
+
+/** Done commits type and visibility together; unchanged drafts preserve the state reference. */
+export function applyObjectCorrection(index: number, draft: ObjectCorrection): 'changed' | 'unchanged' | false {
+  const { input, roomId, saving, objectEdited } = useCaptureStore.getState();
+  const original = input?.capturedObjects[index];
+  if (!input || roomId || saving || !Number.isInteger(index) || !original) return false;
+  const retyped = draft.category === original.category ? original : retypeObject(original, draft.category);
+  if (!retyped) return false;
+  if (retyped === original && original.visible === draft.visible) return 'unchanged';
+  const object = { ...retyped, visible: draft.visible, userCorrected: true };
+  useCaptureStore.setState({
+    input: { ...input, capturedObjects: input.capturedObjects.map((value, i) => i === index ? object : value) },
+    objectEdited: input.capturedObjects.map((_, i) => i === index || !!objectEdited[i]),
+  });
+  return 'changed';
 }
 
 export function updateOpening(index: number, patch: OpeningPatch): boolean {

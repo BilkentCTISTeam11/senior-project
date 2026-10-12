@@ -6,6 +6,7 @@ import { upsertCaptureSummary } from './summaryStorage';
 import { useCaptureStore } from './store';
 import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
+import { roomPlanBaseKey } from '@keyif/scene-schema';
 
 export function hasActiveCaptureConsent(consents: Me['consents'] | undefined) {
   return !!consents?.some((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
@@ -55,10 +56,15 @@ export async function saveCapture(): Promise<string | null> {
       if (principalId) {
         void upsertCaptureSummary(principalId, {
           roomId, savedAt: Date.now(), hints: state.hints, warnings: state.warnings,
-          objects: state.input.capturedObjects.map((object, index) => ({
-            category: object.category,
-            ...(state.meta?.objects[index]?.attributes ? { attributes: state.meta.objects[index]!.attributes } : {}),
-          })),
+          objects: state.input.capturedObjects.map((object, index) => {
+            const attrs = state.meta?.objects[index]?.attributes;
+            // V1 raw scans have no attributes; older stored objects also lack rawCategory.
+            return {
+              category: object.category,
+              ...(attrs && object.rawCategory !== undefined && object.category === roomPlanBaseKey(object.rawCategory, attrs)
+                ? { attributes: attrs } : {}),
+            };
+          }),
         }).catch(() => {});
       }
     }

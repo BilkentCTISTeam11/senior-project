@@ -4,3 +4,8 @@ import { AccessibilityInfo, Platform } from 'react-native';
 export function announceError(message: string) {
   if (Platform.OS !== 'web') AccessibilityInfo.announceForAccessibility(message);
 }
+
+/** Non-error updates are announced only to native screen readers. */
+export function announce(message: string) {
+  if (Platform.OS !== 'web') AccessibilityInfo.announceForAccessibility(message);
+}

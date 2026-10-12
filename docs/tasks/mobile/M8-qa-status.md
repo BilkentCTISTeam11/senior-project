@@ -37,17 +37,24 @@ Status as of 2026-10-12. Keep this file up to date, like `M7-qa-status.md`.
 | cefcbeb | M8-04: correct doors and windows on the review screen: type and size, split into door + rest, hide; non-blocking overlap and height warnings | [spec](M8-04-review-opening-corrections.md), [fixes](M8-04-review-fixes.md), [verification](M8-04-verification.md) |
 | 2dedb0a | M8-07: capture consent text version and one-time re-consent (legacy rows count as v2), "update the app" check, what's-new line | [spec](M8-07-consent-text-version.md), [fixes](M8-07-review-fixes.md), [verification](M8-07-verification.md) |
 | 4c3cc63 | M8-05: captured objects carry taxonomy keys in `category` plus `rawCategory` and `source` (no RoomPlan attributes, no stored anchor); the API accepts any well-formed key when `rawCategory` is present; walkway, overlap and clearance count only floor-anchored or floor-touching boxes under 1 m | [spec](M8-05-captured-object-keys.md), [fixes](M8-05-review-fixes.md), [verification](M8-05-verification.md) |
+| (m806) | M8-06: review screen lists captured objects with a correction sheet: retype (suggestions, a fixed building-parts list, Turkish-folded search), hide, restore the scanned type; plan highlight; stale RoomPlan attributes dropped from the summary after a retype | [spec](M8-06-review-object-retype.md), [fixes](M8-06-review-fixes.md), [verification](M8-06-verification.md) |
 
 **Dev DB:** the M8-07 migration `20261011120000_consent_text_version` (one nullable column) is **not applied** yet.
 Apply it with `pnpm --filter @keyif/api exec prisma migrate deploy` before testing M8 on the phone.
 
 ## Next (not blocked by the editor)
-1. **M8-06:** retype and hide captured objects on the review screen. Keep `rawCategory`, ignore stale RoomPlan
-   attributes, clear an explicit `anchor` outside the new key's `allowedAnchors`, compare keys via `toCaptureKey`.
+1. **M8-05b (proposed):** context classifier for captured objects (draft §3.2 context rules and storage rules S1–S15:
+   TV unit, bulkhead, column, kitchen cabinets, wardrobe, nightstand …) as suggestions with low confidence, so the
+   review list starts closer to the truth. Needs a spec.
 2. **M8-08:** colour sampling (after M8-05). It raises the consent text to v3, naming item types, details and colours,
    with a `consentChanges.v3` entry; `colorHex` (and RoomPlan `attributes`, if needed) are sent only from then.
-3. **M8-01b/c:** phone 3D measurement for detection, after the M7 phone tests. The Mac phase (M8-01a) runs from the
-   M7 worktree.
+3. **M8-01b (research, decision 16, 2026-10-12):** M8-01a (on `feature/mobile-m7`, `ff592ba`; results in
+   `M8-01a-results.md`) found no licence-clean candidate good enough (SigLIP2 + Apple proposals 8.7 % AP, 0/35); the
+   bottleneck is region proposals. M8-01b stays research: proposal boxes from RoomPlan surfaces + ARKit gravity,
+   SigLIP2 classification, on the phone, after the M7 phone tests. **Write its spec after M8-02's device QA.**
+   - First release: chandeliers, spots, curtains and glass doors are added by hand as "my items" (owner decision).
+   - A clean detector training track (C) is planned separately by the owner; the legal review is deferred.
+   - The decision docs arrive here when `feature/mobile-m7` is merged into this branch.
 4. **M8-17:** room validation worker (after M8-05).
 
 ## Phone tests

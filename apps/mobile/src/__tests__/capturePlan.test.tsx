@@ -31,3 +31,23 @@ test('passages are dashed, unknown doors solid, and only the selected stroke is 
   await screen.rerender(<FloorPlanCanvas document={document} />);
   expect(screen.getByTestId('opening-stroke-passage').props.strokeWidth).toBe(2);
 });
+
+test('highlights visible and selected hidden objects, leaving unselected hidden boxes out of the plan', async () => {
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const box = { id: 'visible', category: 'storage', rawCategory: 'storage', width: 1, depth: 0.6, height: 1,
+    position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false };
+  const objects = [box, { ...box, id: 'hidden', visible: false }, { ...box, id: 'other-hidden', visible: false }];
+  const screen = await render(<FloorPlanCanvas document={document} objects={objects} highlightObjectId="hidden" />);
+  expect(screen.getByTestId('captured-footprint-hidden').props.strokeDasharray).toEqual(['6', '4']);
+  expect(screen.getByTestId('captured-footprint-hidden').props.strokeWidth).toBe(4);
+  expect(screen.getByTestId('captured-footprint-hidden').props.stroke).toEqual({ type: 0, payload: (processColor(colors.copper[600]) as number) >>> 0 });
+  expect(screen.getByTestId('captured-footprint-hidden').props.fill).toBeNull();
+  expect(screen.queryByTestId('captured-footprint-other-hidden')).toBeNull();
+  expect(screen.getByTestId('captured-footprint-visible').props.strokeWidth).toBe(1);
+  await screen.rerender(<FloorPlanCanvas document={document} objects={objects} highlightObjectId="visible" />);
+  expect(screen.getByTestId('captured-footprint-visible').props.strokeWidth).toBe(4);
+  expect(screen.getByTestId('captured-footprint-visible').props.strokeDasharray).toBeUndefined();
+  expect(screen.queryByTestId('captured-footprint-hidden')).toBeNull();
+  await screen.rerender(<FloorPlanCanvas document={document} objects={objects} />);
+  expect(screen.getByTestId('captured-footprint-visible').props.strokeWidth).toBe(1);
+});
