@@ -26,6 +26,9 @@ videos live only on this machine), [M8-18a-results.md](M8-18a-results.md) (data 
   `ssh -L 8765:127.0.0.1:8765 ulas@ai-server`.
 - Setup script: `~/renoda-setup/renoda-setup.sh`. It covers the driver, ffmpeg, Tailscale, ufw, the container and
   the helpers.
+- Found 2026-10-12: an unencrypted 8 GB `/swap.img` and apport crash dumps could spill pixels to the plain disk.
+  `~/renoda-setup/renoda-harden.sh` (owner, sudo) replaces swap with zram and turns crash dumps off. `/tmp` is
+  already tmpfs.
 - The Mac spike folder `/tmp/keyif-spike` holds no frames or videos; it was checked for image and video files on
   2026-10-12.
 
