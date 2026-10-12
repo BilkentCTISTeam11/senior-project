@@ -73,3 +73,12 @@ These replace the M8-18a planning ranges for this machine. M8-18a assumed 40–1
    train/test flag, the training class list, home-grouped splits, a labels ledger, YOLOX/COCO export with ignore
    masks and a deletion-on-request command.
 3. Public data download (commercial-OK OI/LVIS IDs from M8-18a) into `~/renoda/data/public`.
+
+## Labelling pipeline smoke test (2026-10-12)
+- `renoda-data` (M8-18c part 1) is deployed at `~/renoda/detector-data`. Teacher weights are in `~/renoda/models`
+  (3.0 GB, revisions in `model-revisions.json`).
+- A synthetic 10-keyframe training home ran end to end on the encrypted root with DINO, OWLv2 and Florence-2 on CUDA:
+  48 s wall time including model loads, 4.6 GiB peak VRAM. It was then forgotten.
+- Two dependency fixes were found on the GPU box: torchvision must come from the cu128 index, and OWLv2 needs
+  `scipy`. Mocked teachers in the Mac tests could not catch either.
+- Self-test tombstones `selftest*` (E95–E99) remain in `ledger/forgotten.jsonl`. They hold no content.
