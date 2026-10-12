@@ -86,6 +86,16 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
     - **Data supply:** the owner has 3 stores (2 furniture), 5–10 homes and is looking for more. That is enough for
       a pilot model and active-learning loops, not yet for the G3 go/no-go (≥ 20 instances, ≥ 3 homes per class).
       Appliance, lighting, rug and curtain stores are the priority for the classes with no public clean data.
+18. **Teacher pre-labels and public data (2026-10-12).**
+    - **Teacher pre-labels:** the grey-licence spike teachers (Grounding DINO / OWLv2 / Florence-2, Objects365
+      D-FINE) may pre-label training frames, and the owner corrects them.
+      - Every box records its provenance (teacher, corrected, or owner-drawn) in a ledger.
+      - If the deferred legal review says no, models are retrained without teacher-originated boxes.
+      - Teachers never ship in the app.
+    - **Public data:** the commercial-OK public pool from M8-18a is downloaded to `ai-server:~/renoda/data/public`.
+      It contains 120,416 images: Open Images CC BY 2.0, plus LVIS/COCO licence IDs 4/5/7. Each image keeps its
+      licence and attribution in a manifest. Selection and balancing happen in M8-18c.
+    - Setup: [M8-18b-training-box.md](M8-18b-training-box.md).
 15. **Shiny-product neural pipeline:** a milestone after M8, starting with a 5–10 product pilot (research report
     §4.1). It is not part of M8.
 
