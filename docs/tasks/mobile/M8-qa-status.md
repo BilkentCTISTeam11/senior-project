@@ -45,8 +45,8 @@ Apply it with `pnpm --filter @keyif/api exec prisma migrate deploy` before testi
 
 ## Next (not blocked by the editor)
 1. **M8-19 (decision 17, path A):** mark items during the scan. The spec and architect review are done
-   ([spec](M8-19-scan-mark-items.md)). Codex implements it when its usage limit resets. Consent: the architect
-   recommends no bump (v2 covers marks), pending the owner.
+   ([spec](M8-19-scan-mark-items.md)). Codex implements it when its usage limit resets. Consent: no bump; v2 covers
+   marks (owner confirmed 2026-10-12). M8-08's v3 text adds "including items you mark yourself".
 2. **M8-08:** colour sampling (after M8-05). It raises the consent text to v3, naming item types, details and colours,
    with a `consentChanges.v3` entry; `colorHex` (and RoomPlan `attributes`, if needed) are sent only from then.
 3. **M8-01b (research, decision 16, 2026-10-12):** M8-01a (on `feature/mobile-m7`, `ff592ba`; results in

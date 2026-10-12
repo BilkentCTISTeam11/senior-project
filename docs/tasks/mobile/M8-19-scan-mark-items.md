@@ -261,7 +261,7 @@ Write `docs/tasks/mobile/M8-19-verification.md` with the owner's phone steps:
 - **Ceiling plane** = the **median** live wall top, matching the normalizer's median `ceilingHeight`. **Floor** =
   iOS 17 `floors`, else the lowest wall bottom.
 
-**B. Consent: no bump for M8-19; v2 covers marks** (pending the owner's confirmation).
+**B. Consent: no bump for M8-19; v2 covers marks** (owner confirmed 2026-10-12).
 - A mark leaves the phone only as a furniture box (`capturedObjects`) or an opening, and v2 names both ("walls,
   openings and furniture boxes").
 - Camera pose and intrinsics are used in memory only.
