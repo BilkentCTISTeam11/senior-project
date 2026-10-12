@@ -44,16 +44,19 @@ Status as of 2026-10-12. Keep this file up to date, like `M7-qa-status.md`.
 Apply it with `pnpm --filter @keyif/api exec prisma migrate deploy` before testing M8 on the phone.
 
 ## Next (not blocked by the editor)
-1. **M8-08:** colour sampling (after M8-05). It raises the consent text to v3, naming item types, details and colours,
+1. **M8-19 (decision 17, path A):** mark items during the scan. The spec and architect review are done
+   ([spec](M8-19-scan-mark-items.md)). Codex implements it when its usage limit resets. Consent: the architect
+   recommends no bump (v2 covers marks), pending the owner.
+2. **M8-08:** colour sampling (after M8-05). It raises the consent text to v3, naming item types, details and colours,
    with a `consentChanges.v3` entry; `colorHex` (and RoomPlan `attributes`, if needed) are sent only from then.
-2. **M8-01b (research, decision 16, 2026-10-12):** M8-01a (on `feature/mobile-m7`, `ff592ba`; results in
+3. **M8-01b (research, decision 16, 2026-10-12):** M8-01a (on `feature/mobile-m7`, `ff592ba`; results in
    `M8-01a-results.md`) found no licence-clean candidate good enough (SigLIP2 + Apple proposals 8.7 % AP, 0/35); the
    bottleneck is region proposals. M8-01b stays research: proposal boxes from RoomPlan surfaces + ARKit gravity,
    SigLIP2 classification, on the phone, after the M7 phone tests. **Write its spec after M8-02's device QA.**
    - First release: chandeliers, spots, curtains and glass doors are added by hand as "my items" (owner decision).
    - A clean detector training track (C) is planned separately by the owner; the legal review is deferred.
    - The decision docs arrive here when `feature/mobile-m7` is merged into this branch.
-3. **M8-17:** room validation worker (after M8-05).
+4. **M8-17:** room validation worker (after M8-05).
 
 ## Phone tests
 None yet. The checklist artifact is created at the end of M8.

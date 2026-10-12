@@ -54,6 +54,40 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
       yet (team).
 15. **Shiny-product neural pipeline:** a milestone after M8, starting with a 5–10 product pilot (research report
     §4.1). It is not part of M8.
+16. **After the M8-01a spike (2026-10-12, [results](M8-01a-results.md)):** no licence-clean candidate passes.
+    - The best clean recipe (SigLIP 2 on Apple Vision proposals) reaches 8.7 % macro AP50 and finds 0/35 objects.
+      The Objects365-trained D-FINE reaches 34.8 % and 20/35, but stays measurement-only.
+    - The bottleneck is localisation: clean proposals cover 16 % of objects, against 69 % for D-FINE proposals.
+    - Owner decisions:
+      1. Chandeliers, spots, curtains and glass doors start as **manual "my items"** (elle yerleştirme) in the first
+         release.
+      2. **M8-01b becomes research:** proposals from RoomPlan surfaces + ARKit gravity, classified by SigLIP 2, on
+         the phone, after the M7 phone tests.
+      3. **Plan a licence-clean detector of our own** (option C).
+      4. **Legal review of Objects365 weights is deferred**; product features come first.
+      5. **Other homes are recorded when needed**, with consent, for evaluation and testing. The first step is a
+         data and licence audit: [M8-18a](M8-18a-clean-detector-audit.md).
+17. **Unrecognised items, three paths, all in the app (2026-10-12).** RoomPlan's 16 categories cannot be extended,
+    so the owner wants all three:
+    - **A, manual mark during the scan (M8-19, in M8):** an "Add item" button; the user picks a taxonomy key and
+      taps the item on screen. The tap ray hits RoomPlan's live wall, ceiling or floor surface and the item is
+      saved with a 3D position and anchor (`source` = manual). No model is needed. This implements decision 16.1
+      (chandeliers, spots, curtains and glass doors as manual items) inside the capture flow. Post-scan "my items"
+      (P3-14) stays for later.
+    - **B, rules on RoomPlan boxes:** the M8-05b context classifier; new rules are added as the field data grows.
+    - **C, our own detector (option C, M8-18):** detections are placed with the same ray and anchor code as A.
+      Later, A only covers what the model misses.
+    - **Training data (changes decision 8 for training only):**
+      - Consented home and store videos and frames may be kept for training. They are stored only on the owner's
+        RTX 4070 Ti PC, on an encrypted disk. They never go to the cloud, the repo or Claude, and iCloud Photos is
+        off while collecting.
+      - Each home is either training or test, never both. Stores are training only.
+      - Written consent covers the use: training, test or both. A home's data is deleted on request.
+      - No people, family photos or documents are filmed.
+      - Field guide: capture-guide artifact https://claude.ai/artifact/WcUWtPatwo6yCmqq9aCKJK.
+    - **Data supply:** the owner has 3 stores (2 furniture), 5–10 homes and is looking for more. That is enough for
+      a pilot model and active-learning loops, not yet for the G3 go/no-go (≥ 20 instances, ≥ 3 homes per class).
+      Appliance, lighting, rug and curtain stores are the priority for the classes with no public clean data.
 
 ## Constraints that stay
 - **CON-12:** never store a reconstructed mesh or camera images of the home. Derived numbers are fine: boxes,
