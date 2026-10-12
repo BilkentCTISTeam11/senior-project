@@ -63,6 +63,8 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
          the phone, after the M7 phone tests.
       3. **Plan a licence-clean detector of our own** (option C).
       4. **Legal review of Objects365 weights is deferred**; product features come first.
+      5. **Other homes are recorded when needed**, with consent, for evaluation and testing. The first step is a
+         data and licence audit: [M8-18a](M8-18a-clean-detector-audit.md).
 15. **Shiny-product neural pipeline:** a milestone after M8, starting with a 5–10 product pilot (research report
     §4.1). It is not part of M8.
 
