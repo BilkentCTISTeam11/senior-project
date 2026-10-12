@@ -1,4 +1,5 @@
 import type { CaptureRoomBody } from '@keyif/api-client';
+import type { Classification } from '@keyif/scene-engine';
 import type { Vec2, Vec3 } from '@keyif/scene-schema';
 
 /** RoomPlan matrix: 16 column-major values, translation in indices 12–14. */
@@ -98,6 +99,7 @@ export interface CaptureResultV2 {
 }
 export type CaptureResult = CaptureResultV1 | CaptureResultV2;
 export interface CapturedObjectMeta {
+  classification?: Classification;
   sourceId: string;
   confidence?: Confidence;
   attributes?: CaptureAttributes;

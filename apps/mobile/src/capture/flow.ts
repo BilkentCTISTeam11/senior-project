@@ -61,7 +61,8 @@ export async function saveCapture(): Promise<string | null> {
             // V1 raw scans have no attributes; older stored objects also lack rawCategory.
             return {
               category: object.category,
-              ...(attrs && object.rawCategory !== undefined && object.category === roomPlanBaseKey(object.rawCategory, attrs)
+              ...(attrs && object.rawCategory !== undefined && (object.category === roomPlanBaseKey(object.rawCategory, attrs)
+                || object.category === state.meta?.objects[index]?.classification?.key)
                 ? { attributes: attrs } : {}),
             };
           }),

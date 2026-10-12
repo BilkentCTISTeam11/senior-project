@@ -886,6 +886,9 @@
       "structures": "Yapı elemanları",
       "search": "Eşya türü ara",
       "restore": "Taranan türe dön",
+      "check": "Kontrol et",
+      "suggested": "Taramadan tahmin edildi; doğrula ya da değiştir.",
+      "confirm": "Doğru",
       "changed": "Tür {{name}} olarak değiştirildi"
     },
     "openings": {

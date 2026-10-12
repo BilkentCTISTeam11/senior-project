@@ -4,7 +4,7 @@ import { AccessibilityInfo, Platform, StyleSheet, type KeyboardAvoidingViewProps
 import { getCaptureKeyDef } from '@keyif/scene-schema';
 import { ObjectCorrections } from '../capture/ObjectCorrections';
 import { applyObjectCorrection, discardCapture, reviewCapture, useCaptureStore } from '../capture/store';
-import { sampleScan, sampleScanV2 } from '../capture/sample';
+import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
 import i18n from '../i18n';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { colors } from '../theme';
@@ -228,4 +228,81 @@ test.each(['ios', 'web'] as const)('announces a committed type change only on na
     await fireEvent.press(screen.getByTestId('capture-object-done'));
     expect(announcement).not.toHaveBeenCalled();
   } finally { Platform.OS = oldOS; announcement.mockRestore(); }
+});
+
+function reviewSuggestedStep() {
+  const raw = sampleScanV2();
+  raw.objects[0] = { ...raw.objects[0]!, category: 'stairs', attributes: undefined,
+    dimensions: { x: 1, y: 0.3, z: 1 }, transform: captureTransform(2.5, 0.15, 3) };
+  reviewCapture(raw, true, 'Step');
+}
+test.each(['en', 'tr'] as const)('low confidence badge, explanation and Confirm commit visibility without announcement: %s', async (locale) => {
+  await i18n.changeLanguage(locale);
+  reviewSuggestedStep();
+  const before = useCaptureStore.getState();
+  const announcement = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  announcement.mockClear();
+  try {
+    const screen = await render(<Review />);
+    expect(screen.getByTestId('capture-object-0').props.accessibilityLabel).toContain(i18n.t('capture.objects.check'));
+    expect(screen.getByTestId('capture-object-1').props.accessibilityLabel).not.toContain(i18n.t('capture.objects.check'));
+    await fireEvent.press(screen.getByTestId('capture-object-0'));
+    expect(screen.getByText(i18n.t('capture.objects.suggested'))).toBeTruthy();
+    const footer = screen.getByTestId('capture-object-footer');
+    expect(within(footer).getByTestId('capture-object-confirm').props.accessibilityLabel).toBe(i18n.t('capture.objects.confirm'));
+    await fireEvent.press(screen.getByTestId('capture-object-visible'));
+    expect(useCaptureStore.getState()).toBe(before);
+    await fireEvent.press(screen.getByTestId('capture-object-confirm'));
+    expect(screen.queryByTestId('capture-object-modal')).toBeNull();
+    expect(useCaptureStore.getState().input!.capturedObjects[0]).toMatchObject({ category: 'structure.step', visible: false, userCorrected: true });
+    expect(useCaptureStore.getState().objectEdited).toEqual([true, false]);
+    expect(useCaptureStore.getState().meta).toBe(before.meta);
+    expect(useCaptureStore.getState().hints).toBe(before.hints);
+    expect(announcement).not.toHaveBeenCalled();
+    expect(screen.getByTestId('capture-object-0').props.accessibilityLabel).not.toContain(i18n.t('capture.objects.check'));
+    expect(screen.getByTestId('capture-object-0').props.accessibilityLabel).toContain(i18n.t('capture.objects.edited'));
+    await fireEvent.press(screen.getByTestId('capture-object-0'));
+    expect(screen.queryByTestId('capture-object-confirm')).toBeNull();
+  } finally { announcement.mockRestore(); }
+});
+
+test('Confirm follows unchanged draft key; Restore returns to base stairs and does not reclassify', async () => {
+  reviewSuggestedStep();
+  const screen = await render(<Review />);
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  expect(screen.getByTestId('capture-object-confirm')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('capture-object-option-structure-structure.column'));
+  expect(screen.queryByTestId('capture-object-confirm')).toBeNull();
+  await fireEvent.press(screen.getByTestId('capture-object-current'));
+  expect(screen.getByTestId('capture-object-confirm')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('capture-object-restore'));
+  expect(screen.queryByTestId('capture-object-confirm')).toBeNull();
+  await fireEvent.press(screen.getByTestId('capture-object-done'));
+  expect(useCaptureStore.getState().input!.capturedObjects[0]!.category).toBe('structure.stairs');
+  expect(useCaptureStore.getState().meta!.objects[0]!.classification?.key).toBe('structure.step');
+});
+
+test('Done without confirm leaves a low suggestion unreviewed; Cancel discards a hide draft', async () => {
+  reviewSuggestedStep();
+  const before = useCaptureStore.getState();
+  const screen = await render(<Review />);
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  await fireEvent.press(screen.getByTestId('capture-object-done'));
+  expect(useCaptureStore.getState()).toBe(before);
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  await fireEvent.press(screen.getByTestId('capture-object-visible'));
+  await fireEvent.press(screen.getByTestId('capture-object-cancel'));
+  expect(useCaptureStore.getState()).toBe(before);
+});
+
+test('Confirm disables during saving', async () => {
+  reviewSuggestedStep();
+  const screen = await render(<Review />);
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  await act(() => useCaptureStore.setState({ saving: true }));
+  await screen.rerender(<Review disabled />);
+  const before = useCaptureStore.getState();
+  expect(screen.getByTestId('capture-object-confirm').props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-object-confirm'));
+  expect(useCaptureStore.getState()).toBe(before);
 });

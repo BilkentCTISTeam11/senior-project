@@ -29,3 +29,16 @@ export function guidanceScan(): CaptureResultV2 {
   raw.session.instructions.turnOnLight = { transitions: 1, seconds: 4 };
   return raw;
 }
+
+/** Synthetic classifier variant: wall contact and nearest kitchen context are explicit. */
+export function classifiedGuidanceScan(): CaptureResultV2 {
+  const raw = guidanceScan();
+  raw.objects.slice(0, 2).forEach((object) => {
+    object.transform[14] = object.dimensions.z / 2;
+  });
+  raw.sections = [
+    { label: 'livingRoom', center: { x: 4.5, y: 0, z: 3 }, story: raw.story },
+    { label: 'kitchen', center: { x: 2.25, y: 0, z: 2 }, story: raw.story },
+  ];
+  return raw;
+}

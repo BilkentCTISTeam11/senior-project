@@ -889,6 +889,9 @@
       "structures": "Building parts",
       "search": "Search item types",
       "restore": "Restore scanned type",
+      "check": "Check this",
+      "suggested": "Suggested from the scan; confirm or change it.",
+      "confirm": "Confirm",
       "changed": "Type changed to {{name}}"
     },
     "openings": {

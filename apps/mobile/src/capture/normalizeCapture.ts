@@ -1,4 +1,5 @@
 import {
+  classifyCapturedObjects,
   ensureCounterClockwise,
   polygonArea,
   pointInPolygon,
@@ -418,6 +419,19 @@ export function normalizeCapture(raw: CaptureResult): {
     openings: keptOpenings.map((pair) => pair.opening),
     capturedObjects: capturedObjects.slice(0, 150),
   };
+  const classifications = classifyCapturedObjects(input.capturedObjects.map((object, index) => ({
+    ...object, attributes: meta.objects[index]?.attributes,
+  })), {
+    floorPolygon, ceilingHeight,
+    sections: raw.version === 2 ? raw.sections
+      .filter((section) => section.story === raw.story && section.label !== 'unidentified')
+      .map((section) => ({ label: section.label as Exclude<typeof section.label, 'unidentified'>, center: project(section.center) })) : [],
+    entrance: input.openings.find((opening) => opening.type === 'DOOR'),
+  });
+  classifications.forEach((classification, index) => {
+    input.capturedObjects[index]!.category = classification.key;
+    meta.objects[index]!.classification = classification;
+  });
   // Check the contract with temporary local ids, which are never sent to the server.
   const validated = RoomDocumentSchema.safeParse({
     schemaVersion: 1,

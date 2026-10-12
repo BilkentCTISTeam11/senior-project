@@ -425,9 +425,12 @@ it('produces identical geometry and warnings for v2 and the same scan stripped t
   const geometry = (input: CaptureRoomInput) => ({ ...input, capturedObjects: input.capturedObjects.map((object) => ({ ...object, category: undefined })) });
   expect(geometry(actual.input)).toEqual(geometry(expected.input));
   expect(actual.input.capturedObjects.map((o) => o.category)).toEqual(['seating.sofa', 'tables.coffee']);
-  expect(expected.input.capturedObjects.map((o) => o.category)).toEqual(['seating.sofa', 'tables']);
+  expect(expected.input.capturedObjects.map((o) => o.category)).toEqual(['seating.sofa', 'tables.dining']);
   expect(actual.warnings).toEqual(expected.warnings);
-  expect(expected.meta.objects).toEqual([{ sourceId: 'sofa' }, { sourceId: 'table' }]);
+  expect(expected.meta.objects).toEqual([
+    { sourceId: 'sofa', classification: { key: 'seating.sofa', ruleId: null, confidence: 'high' } },
+    { sourceId: 'table', classification: { key: 'tables.dining', ruleId: 'R-table-dining', confidence: 'high' } },
+  ]);
 });
 it('keeps metadata parallel after dropping invalid and other-room objects and applying the 150 cap', () => {
   const raw = sampleScanV2();
@@ -455,6 +458,7 @@ it('keeps metadata parallel after dropping invalid and other-room objects and ap
       confidence: i % 2 ? 'low' : 'high',
       story: i,
       attributes: { sofaType: i % 2 ? 'lShaped' : 'rectangular' },
+      classification: { key: i % 2 ? 'seating.corner_sofa' : 'seating.sofa', ruleId: null, confidence: 'high' },
     });
     expect(input.capturedObjects[i]!.width).toBe(1 + i / 100);
   });
@@ -467,6 +471,7 @@ it('omits absent optional object attributes from v2 metadata', () => {
     sourceId: 'sofa',
     confidence: 'medium',
     story: 0,
+    classification: { key: 'seating.sofa', ruleId: null, confidence: 'high' },
   });
 });
 it('rejects version 3 with UNSUPPORTED_VERSION', () => {
@@ -481,7 +486,8 @@ it('drops an unknown sofa attribute value without losing the object or adding at
   const { input, warnings, meta } = normalizeCapture(raw);
   expect(input.capturedObjects[0]).toEqual(normalizeCapture(sampleScan()).input.capturedObjects[0]);
   expect(warnings).toEqual([]);
-  expect(meta.objects[0]).toEqual({ sourceId: 'sofa', confidence: 'medium', story: 0 });
+  expect(meta.objects[0]).toEqual({ sourceId: 'sofa', confidence: 'medium', story: 0,
+    classification: { key: 'seating.sofa', ruleId: null, confidence: 'high' } });
   // Sanitizing metadata must not change the raw scan used for explicit sharing.
   expect(raw.objects[0]!.attributes).toEqual({ sofaType: 'sectional' });
 });

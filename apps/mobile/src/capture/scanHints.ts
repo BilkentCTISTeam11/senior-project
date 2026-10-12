@@ -19,7 +19,10 @@ export function scanHints(
 ): ScanHint[] {
   if (raw.version !== 2) return [];
   const hints: ScanHint[] = [];
-  const stairs = input.capturedObjects.filter((object) => toCaptureKey(object.category, undefined, object.rawCategory) === 'structure.stairs');
+  const stairs = input.capturedObjects.filter((object) => {
+    const key = toCaptureKey(object.category, undefined, object.rawCategory);
+    return object.rawCategory === 'stairs' || key === 'structure.stairs' || key === 'structure.step';
+  });
   const tallOrBelowFloor = (object: (typeof stairs)[number]) =>
     object.height >= thresholds.stairsLevelChangeMaxHeight ||
     object.position.y + object.height <= thresholds.stairsBelowFloorMaxTop;
@@ -43,7 +46,8 @@ export function scanHints(
   const bulkheads = input.capturedObjects.filter((object) => {
     const top = object.position.y + object.height;
     const key = toCaptureKey(object.category, undefined, object.rawCategory);
-    return (key === 'storage' || key.startsWith('storage.')) &&
+    return (object.rawCategory === 'storage' || key === 'structure.bulkhead' ||
+      (object.rawCategory === undefined && (key === 'storage' || key.startsWith('storage.')))) &&
       top >= input.ceilingHeight - thresholds.bulkheadCeilingGap &&
       top <= input.ceilingHeight + thresholds.bulkheadCeilingGap &&
       object.position.y >= thresholds.bulkheadMinBottom &&

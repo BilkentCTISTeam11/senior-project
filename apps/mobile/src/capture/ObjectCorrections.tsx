@@ -65,17 +65,18 @@ export function ObjectCorrections({ input, meta, edited, disabled, selected, onS
         width: formatLength(object.width, i18n.language), depth: formatLength(object.depth, i18n.language), height: formatLength(object.height, i18n.language),
       });
       const row = t('capture.objects.row', { name, size });
-      const badges = [edited[index] ? t('capture.objects.edited') : '', !object.visible ? t('capture.objects.hidden') : ''].filter(Boolean);
+      const badges = [edited[index] ? t('capture.objects.edited') : meta?.objects[index]?.classification?.confidence === 'low' ? t('capture.objects.check') : '', !object.visible ? t('capture.objects.hidden') : ''].filter(Boolean);
       return <ObjectRow key={index} testID={`capture-object-${index}`} label={[row, ...badges].join(' · ')} disabled={disabled} onPress={() => onSelect(index)} />;
     })}
     {selected !== null && input.capturedObjects[selected] && <ObjectEditor key={selected} index={selected}
       original={input.capturedObjects[selected]!} attrs={meta?.objects[selected]?.attributes}
+      needsConfirm={!edited[selected] && meta?.objects[selected]?.classification?.confidence === 'low'}
       disabled={disabled} onClose={() => onSelect(null)} />}
   </Card>;
 }
 
-function ObjectEditor({ index, original, attrs, disabled, onClose }: {
-  index: number; original: CaptureObject; attrs?: CaptureAttributes; disabled: boolean; onClose: () => void;
+function ObjectEditor({ index, original, attrs, needsConfirm, disabled, onClose }: {
+  index: number; original: CaptureObject; attrs?: CaptureAttributes; needsConfirm: boolean; disabled: boolean; onClose: () => void;
 }) {
   const { t } = useTranslation();
   const locale = captureLocale();
@@ -98,6 +99,7 @@ function ObjectEditor({ index, original, attrs, disabled, onClose }: {
         style={{ maxHeight: '60%', backgroundColor: colors.white, padding: spacing[4], paddingBottom: spacing[8] }}>
         <ScrollView testID="capture-object-scroll" style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{objectName(original, attrs)}</Text>
+          {needsConfirm && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.suggested')}</Text>}
           <ObjectRow testID="capture-object-current" label={objectName(original, attrs)} selected={draft.category === currentKey}
             disabled={disabled} onPress={() => setDraft((value) => ({ ...value, category: currentKey }))} />
           <ObjectRow testID="capture-object-visible" label={t('capture.objects.show')} checked={draft.visible} disabled={disabled}
@@ -115,6 +117,10 @@ function ObjectEditor({ index, original, attrs, disabled, onClose }: {
             label={t('capture.objects.restore')} disabled={disabled} onPress={() => setDraft((value) => ({ ...value, category: scannedKey }))} />}
         </ScrollView>
         <View testID="capture-object-footer" style={{ gap: spacing[3], paddingTop: spacing[3] }}>
+          {needsConfirm && draft.category === currentKey && <ObjectRow testID="capture-object-confirm"
+            label={t('capture.objects.confirm')} disabled={disabled} onPress={() => {
+              if (applyObjectCorrection(index, { ...draft, confirm: true }) !== false) onClose();
+            }} />}
           <ObjectRow testID="capture-object-done" label={t('capture.native.done')} disabled={disabled} onPress={() => {
             const result = applyObjectCorrection(index, draft);
             if (result !== false) {

@@ -18,7 +18,7 @@ import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.ap
 import { captureConsentRequiredVersion, captureEntry, captureErrorRoute, hasActiveCaptureConsent, hasCurrentCaptureConsent, saveCapture } from '../capture/flow';
 import { applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, updateOpening, useCaptureStore } from '../capture/store';
 import { normalizeCapture } from '../capture/normalizeCapture';
-import { sampleScan, sampleScanV2 } from '../capture/sample';
+import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
 import { createDesign } from '../rooms/rooms.api';
 import { queryClient } from '../api/queryClient';
 import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus } from 'react-native';
@@ -837,6 +837,30 @@ it('omits scanned attributes from retyped summaries but keeps them for a hidden 
   expect(body).not.toHaveProperty('objectEdited');
 });
 
+it('keeps attributes for context-classified and confirmed summaries while POST stays on the allow-list', async () => {
+  await AsyncStorage.clear();
+  const raw = sampleScanV2();
+  raw.objects[0] = { ...raw.objects[0]!, category: 'storage', attributes: { storageType: 'shelf' },
+    dimensions: { x: 1, y: 0.2, z: 0.4 }, transform: captureTransform(3, 0.8, 0.2) };
+  raw.objects[1] = { ...raw.objects[1]!, category: 'stairs', attributes: { tableType: 'coffee' },
+    dimensions: { x: 1, y: 0.3, z: 1 }, transform: captureTransform(2, 0.15, 2) };
+  reviewCapture(raw, true, 'Classified summary');
+  expect(useCaptureStore.getState().input!.capturedObjects[0]!.category).toBe('storage.wall_shelf');
+  expect(useCaptureStore.getState().meta!.objects[1]!.classification).toMatchObject({ key: 'structure.step', confidence: 'low' });
+  applyObjectCorrection(1, { category: 'structure.step', visible: false, confirm: true });
+  await saveCapture();
+  const entries = await readCaptureSummaries('customer');
+  expect(entries[0]!.objects).toEqual([
+    { category: 'storage.wall_shelf', attributes: { storageType: 'shelf' } },
+    { category: 'structure.step', attributes: { tableType: 'coffee' } },
+  ]);
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(JSON.stringify(body)).not.toMatch(/classification|ruleId|attributes|confidence|sourceId|meta/);
+  for (const object of body.capturedObjects) expect(Object.keys(object).sort()).toEqual(
+    ['category', 'rawCategory', 'width', 'depth', 'height', 'position', 'rotationY', 'visible', 'userCorrected', 'source'].sort());
+  expect(body.capturedObjects[1]).toMatchObject({ category: 'structure.step', visible: false, userCorrected: true });
+});
+
 it('sends only the object allow-list plus a retained allowed anchor after corrections', async () => {
   reviewCapture(sampleScanV2(), true, 'Anchors');
   const before = useCaptureStore.getState();
@@ -851,7 +875,7 @@ it('sends only the object allow-list plus a retained allowed anchor after correc
   expect(Object.keys(body.capturedObjects[1]).sort()).toEqual([...keys, 'anchor'].sort());
   expect(body.capturedObjects[1]).toMatchObject({ anchor: 'FLOOR', category: 'tables.dining', visible: false, userCorrected: true });
   expect(body).not.toHaveProperty('objectEdited');
-  expect(JSON.stringify(body)).not.toMatch(/objectEdited|openingEdited|confidence|sourceId|attributes|meta/);
+  expect(JSON.stringify(body)).not.toMatch(/objectEdited|openingEdited|confidence|sourceId|attributes|meta|classification|ruleId/);
 });
 
 it('object and opening sheets clear each other, gate Save, and highlight saved visibility until Done', async () => {

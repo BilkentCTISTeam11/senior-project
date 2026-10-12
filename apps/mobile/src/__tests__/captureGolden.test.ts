@@ -7,7 +7,7 @@ import {
   validatePolygon,
   wallsOf,
 } from '@keyif/scene-engine';
-import { RoomDocumentSchema, roomPlanBaseKey, type Vec2 } from '@keyif/scene-schema';
+import { RoomDocumentSchema, type Vec2 } from '@keyif/scene-schema';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import type { CaptureResult } from '../capture/types';
 import manifest from '../capture/__fixtures__/roomplan/manifest.json';
@@ -25,6 +25,7 @@ interface GoldenRoom {
   openingCount: number;
   objectCount: number;
   warningCodes: string[];
+  expectedKeys?: string[];
 }
 const rooms = manifest as GoldenRoom[];
 if (!rooms.length) {
@@ -158,6 +159,7 @@ if (!rooms.length) {
     );
     expect(input.openings).toHaveLength(golden.openingCount);
     expect(input.capturedObjects).toHaveLength(golden.objectCount);
+    if (golden.expectedKeys) expect(golden.expectedKeys).toHaveLength(golden.objectCount);
     expect(warnings.map((warning) => warning.code).sort()).toEqual([...golden.warningCodes].sort());
     expect(input.floorPolygon.length).toBeLessThanOrEqual(40);
     expect(input.ceilingHeight).toBeGreaterThanOrEqual(2);
@@ -180,7 +182,8 @@ if (!rooms.length) {
     for (const [index, object] of input.capturedObjects.entries()) {
       const source = raw.objects.find((o) => o.identifier === meta.objects[index]!.sourceId)!;
       expect(object.rawCategory).toBe(source.category.trim().toLowerCase());
-      expect(object.category).toBe(roomPlanBaseKey(object.rawCategory!, meta.objects[index]?.attributes));
+      expect(object.category).toBe(meta.objects[index]?.classification?.key);
+      if (golden.expectedKeys) expect(object.category).toBe(golden.expectedKeys[index]);
       expect(object.category.length).toBeLessThanOrEqual(40);
       expect(object.source).toBe('ROOMPLAN');
       expect(object).not.toHaveProperty('anchor');

@@ -537,6 +537,8 @@ describe('captured floor obstacles', () => {
     ['storage.tv_unit', 0, undefined, true], ['storage', 1.2, undefined, false],
     ['decor.vase', 0.15, 'SURFACE', true], ['decor.vase', 0.15001, 'SURFACE', false],
     ['seating.sofa', 0.99999, 'FLOOR', true],
+    ['storage', 0.5, undefined, true], ['storage.wall_shelf', 0.5, undefined, false],
+    ['storage.wall_shelf', 0.15, undefined, true], ['storage.wall_shelf', 0.15001, undefined, false],
   ] as const)('%s at %s follows the same overlap, clearance and walkway predicate', (category, y, anchor, obstacle) => {
     const captured = box(category, y, anchor);
     expect(isCapturedFloorObstacle(captured)).toBe(obstacle);

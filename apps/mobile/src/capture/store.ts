@@ -9,7 +9,7 @@ import type { CapturedOpening } from './openingEdits';
 import { getCaptureKeyDef } from '@keyif/scene-schema';
 
 type CapturedObject = CaptureRoomInput['capturedObjects'][number];
-export interface ObjectCorrection { category: string; visible: boolean }
+export interface ObjectCorrection { category: string; visible: boolean; confirm?: true }
 
 interface CaptureState {
   rawScanId: string | null;
@@ -94,7 +94,7 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
   if (!input || roomId || saving || !Number.isInteger(index) || !original) return false;
   const retyped = draft.category === original.category ? original : retypeObject(original, draft.category);
   if (!retyped) return false;
-  if (retyped === original && original.visible === draft.visible) return 'unchanged';
+  if (retyped === original && original.visible === draft.visible && !draft.confirm) return 'unchanged';
   const object = { ...retyped, visible: draft.visible, userCorrected: true };
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.map((value, i) => i === index ? object : value) },
