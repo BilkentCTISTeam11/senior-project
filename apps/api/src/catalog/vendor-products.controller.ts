@@ -26,7 +26,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { AssetStatus, ProductStatus, Role } from '../generated/prisma/client';
+import { AssetStatus, Prisma, ProductStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -50,6 +50,12 @@ type SerializableProduct = {
   bundleMembers?: unknown;
   [k: string]: unknown;
 };
+
+/** True when a write lost the race for a slug another write took after `uniqueSlug` found it free. */
+function isSlugConflict(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
+  return `${JSON.stringify(error.meta ?? {})} ${error.message}`.toLowerCase().includes('slug');
+}
 
 function slugify(input: string): string {
   return input
@@ -152,8 +158,8 @@ export class VendorProductsController {
     await this.assertSkuFree(vendorId, dto.sku);
     const { variants, bundleMembers, isBundle, ...fields } = dto;
     if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
-    const product = await this.prisma.product
-      .create({
+    const product = await this.withFreshSlug(dto.name, (slug) =>
+      this.prisma.product.create({
       data: {
         vendorId,
         ...fields,
@@ -161,7 +167,7 @@ export class VendorProductsController {
         sku: fields.sku?.trim() || null,
         brand: fields.brand?.trim() || null,
         description: fields.description ?? '',
-        slug: await this.uniqueSlug(dto.name),
+        slug,
         status: ProductStatus.DRAFT,
         variants: variants?.length
           ? { create: variants.map((v, i) => this.variantData(v, i)) }
@@ -172,8 +178,8 @@ export class VendorProductsController {
             : undefined,
       },
       include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
-    })
-      .catch(this.skuRace);
+    }),
+    ).catch(this.skuRace);
     return this.serialize(this.shapeBundleMembers(product));
   }
 
@@ -512,6 +518,20 @@ export class VendorProductsController {
       select: { id: true },
     });
     if (clash) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
+  }
+
+  /**
+   * Creates with a free slug. Two listings with the same name can both find the same slug free; the database takes the
+   * first, and the other picks the next free one (a few tries), so it then fails only for a real reason such as its SKU.
+   */
+  private async withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await create(await this.uniqueSlug(name));
+      } catch (error) {
+        if (attempt >= 3 || !isSlugConflict(error)) throw error;
+      }
+    }
   }
 
   private async uniqueSlug(name: string): Promise<string> {
