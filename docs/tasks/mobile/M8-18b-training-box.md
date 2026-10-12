@@ -32,6 +32,15 @@ videos live only on this machine), [M8-18a-results.md](M8-18a-results.md) (data 
 - The Mac spike folder `/tmp/keyif-spike` holds no frames or videos; it was checked for image and video files on
   2026-10-12.
 
+## Public data (2026-10-12)
+- `~/renoda/data/public/manifest.jsonl`: 120,416 commercial-OK images selected by the M8-18a filters. Each row
+  carries its licence, author and classes.
+  - Open Images: 107,433 train, 1,720 validation and 4,979 test, all CC BY 2.0.
+  - LVIS/COCO: 5,312 train and 972 val, with licence IDs 4, 5 and 7.
+- `images/<source>/<split>/<id>.jpg`: all 120,416 downloaded, 0 failures, 35.1 GB in 60 minutes. Checksums are in
+  `images/sha256.tsv`.
+- Script: `~/renoda/tools/public_download.py` (manifest + resumable fetch).
+
 ## GPU benchmark (2026-10-12)
 YOLOX-S, random init, 8 classes, 640×640, fp16 autocast, SGD. Synthetic tensors with 12 boxes per image.
 **Measured GPU-only:** no data loading, Mosaic or MixUp.
