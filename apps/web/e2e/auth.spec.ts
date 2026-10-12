@@ -3,14 +3,56 @@ import { expect, test } from '@playwright/test';
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 test.describe('guest first launch and account flows', () => {
-  test('first launch lands on Discover as a guest with no login screen (FR-ACC-07)', async ({ page }) => {
+  test('forgot password requests a link and resend requests another', async ({ page }) => {
+    let requests = 0;
+    await page.route('**/api/v1/auth/forgot-password', async (route) => {
+      requests++;
+      expect(route.request().postDataJSON()).toEqual({ email: 'reset@test.local' });
+      await route.fulfill({ status: 204 });
+    });
+    await page.goto('/forgot-password');
+    await page.getByRole('textbox', { name: 'E-posta' }).fill('reset@test.local');
+    await page.getByRole('button', { name: 'Bağlantı gönder' }).click();
+    await expect(page).toHaveURL('/forgot-password/sent');
+    await page.getByRole('button', { name: 'Gelmedi mi? Tekrar gönder' }).click();
+    await expect(page.getByText('Yeni bir bağlantı gönderdik.')).toBeVisible();
+    expect(requests).toBe(2);
+  });
+
+  test('reset page requires a token and handles used links', async ({ page }) => {
+    await page.goto('/reset-password');
+    await expect(page.getByRole('alert')).toContainText('eksik ya da hatalı');
+    await page.route('**/api/v1/auth/reset-password', async (route) => {
+      await route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          statusCode: 400,
+          code: 'TOKEN_INVALID',
+          message: 'This link is invalid or has expired.',
+        }),
+      });
+    });
+    await page.goto('/reset-password?token=used-token');
+    await page.getByLabel('Yeni şifre', { exact: true }).fill('new-password123');
+    await page.getByLabel('Yeni şifre (tekrar)').fill('new-password123');
+    await page.getByRole('button', { name: 'Şifreyi kaydet' }).click();
+    await expect(page.getByRole('alert')).toContainText('zaten kullanılmış');
+    await expect(page.getByRole('link', { name: 'Yeni bağlantı iste' })).toBeVisible();
+  });
+
+  test('first launch lands on Discover as a guest with no login screen (FR-ACC-07)', async ({
+    page,
+  }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Keyif' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Giriş yap' }).first()).toBeVisible();
     await expect(page).not.toHaveURL(/login/);
   });
 
-  test('guest opening My Rooms sees the sign-in gate, not onboarding (FR-ACC-08)', async ({ page }) => {
+  test('guest opening My Rooms sees the sign-in gate, not onboarding (FR-ACC-08)', async ({
+    page,
+  }) => {
     await page.goto('/rooms');
     await expect(page.getByRole('heading', { name: 'Devam etmek için giriş yap' })).toBeVisible();
     await expect(page.getByText('Odalarım için hesap gerekiyor')).toBeVisible();
@@ -49,7 +91,9 @@ test.describe('guest first launch and account flows', () => {
     await expect(page.getByRole('alert')).toContainText(/incorrect/i);
   });
 
-  test('vendor applies, lands on pending confirmation, portal shows PENDING (FR-ACC-02)', async ({ page }) => {
+  test('vendor applies, lands on pending confirmation, portal shows PENDING (FR-ACC-02)', async ({
+    page,
+  }) => {
     const email = `e2e-vendor-${stamp()}@test.local`;
     await page.goto('/register/vendor');
     await page.getByLabel('Firma adı').fill('E2E Mobilya');
@@ -89,7 +133,10 @@ test.describe('guest first launch and account flows', () => {
     await page.getByLabel('Şifre').fill('admin12345');
     await page.getByRole('button', { name: 'Giriş yap' }).click();
     await expect(page).toHaveURL('/admin');
-    const card = page.locator('div', { hasText: email }).filter({ has: page.getByRole('button', { name: 'Onayla' }) }).last();
+    const card = page
+      .locator('div', { hasText: email })
+      .filter({ has: page.getByRole('button', { name: 'Onayla' }) })
+      .last();
     await card.getByRole('button', { name: 'Onayla' }).click();
     await expect(page.getByText(email)).toHaveCount(0);
     await page.getByRole('button', { name: 'Onaylı' }).click();

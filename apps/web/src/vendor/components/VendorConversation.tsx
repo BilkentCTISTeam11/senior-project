@@ -1,0 +1,191 @@
+import { ChevronLeft, Flag } from 'lucide-react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
+import { cn } from '../../lib/cn';
+import { useMarkRead, useReply, useThread } from '../../messaging/messaging.api';
+import { DesignCard, ReportDialog } from '../../pages/messages/ThreadPage';
+import { useVendorAccess } from '../access';
+import { type InquiryContext, useCloseInquiry, useReopenInquiry } from '../inbox.api';
+import { toErrorText } from '../../lib/errorText';
+
+const QUICK_REPLIES = ['stock', 'design', 'returns'] as const;
+
+/**
+ * V09 Gelen Kutusu · Konuşma: the message list, quick replies and composer of one inquiry, with the
+ * priority badge and the close / reopen action in the header. Only an approved account may write.
+ */
+export function VendorConversation({
+  threadId,
+  context,
+}: {
+  threadId: string;
+  context?: InquiryContext;
+}) {
+  const { t, i18n } = useTranslation();
+  const { canPublish } = useVendorAccess();
+  const thread = useThread(threadId);
+  const reply = useReply(threadId);
+  const markRead = useMarkRead();
+  const close = useCloseInquiry();
+  const reopen = useReopenInquiry();
+  const [body, setBody] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  // FR-MSG-06: the vendor side may report too; a suspended account still can (it only cannot write).
+  const [reporting, setReporting] = useState(false);
+  const bottom = useRef<HTMLDivElement>(null);
+
+  const unread = thread.data?.thread.unreadCount ?? 0;
+  useEffect(() => {
+    if (unread > 0) markRead.mutate(threadId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId, unread]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: 'end' });
+  }, [thread.data?.messages.length]);
+
+  if (thread.isPending) return <p className="p-6 text-sm text-ink-500">{t('common.loading')}</p>;
+  if (thread.isError || !thread.data)
+    return <p className="p-6 text-sm text-danger-600">{toErrorText(t, thread.error)}</p>;
+
+  const { thread: th, messages } = thread.data;
+  const closed = th.status === 'CLOSED';
+  const canWrite = canPublish && !closed;
+  const time = (iso: string) =>
+    new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
+  const subject =
+    th.product?.name ??
+    (context?.design
+      ? t('vendorInbox.designSubject', { name: context.design.name })
+      : t('vendorInbox.storeSubject'));
+
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!body.trim() || !canWrite) return;
+    setError(null);
+    try {
+      await reply.mutateAsync({ body: body.trim() });
+      setBody('');
+    } catch (e) {
+      setError(toErrorText(t, e));
+    }
+  };
+
+  return (
+    <div className="flex h-full min-h-[480px] flex-col">
+      <header className="flex items-center gap-3 border-b border-ink-200 px-4 py-3">
+        <Link
+          to="/vendor/inbox"
+          aria-label={t('common.back')}
+          className="-ml-1 flex size-9 items-center justify-center rounded-full hover:bg-ink-100 lg:hidden"
+        >
+          <ChevronLeft className="size-5" />
+        </Link>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-base font-semibold text-ink-950">{th.user.name}</h2>
+          <p className="truncate text-[11px] text-ink-500">{subject}</p>
+        </div>
+        {context?.thread.awaitingReply && !closed && context && (
+          <span className="hidden rounded-full bg-copper-100 px-3 py-1 text-[11px] font-semibold text-copper-600 sm:inline">
+            {t('vendorInbox.waiting')}
+          </span>
+        )}
+        <button
+          type="button"
+          disabled={!canPublish || close.isPending || reopen.isPending}
+          onClick={() => (closed ? reopen.mutate(threadId) : close.mutate(threadId))}
+          className="rounded-full bg-ink-100 px-3.5 py-1.5 text-[11px] font-semibold text-ink-700 hover:bg-ink-200 disabled:opacity-50"
+        >
+          {closed ? t('vendorInbox.reopen') : t('vendorInbox.close')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setReporting(true)}
+          aria-label={t('messages.report.open')}
+          title={t('messages.report.open')}
+          className="flex size-9 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950"
+        >
+          <Flag className="size-4" aria-hidden />
+        </button>
+      </header>
+      {reporting && <ReportDialog threadId={threadId} onClose={() => setReporting(false)} />}
+
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        {messages.map((m) => (
+          <div key={m.id} className={cn('flex', m.mine ? 'justify-end' : 'justify-start')}>
+            <div
+              className={cn(
+                'max-w-[85%] rounded-xl px-3.5 py-2.5 text-[13px] lg:max-w-[70%]',
+                m.mine ? 'bg-emerald-500 text-white' : 'bg-ink-50 text-ink-950',
+              )}
+            >
+              <div className="mb-0.5 flex items-center justify-between gap-6 text-[11px]">
+                <span className="font-semibold">{m.mine ? t('messages.you') : m.senderName}</span>
+                <span className={m.mine ? 'text-emerald-100' : 'text-ink-500'}>
+                  {time(m.sentAt)}
+                </span>
+              </div>
+              <p className="whitespace-pre-wrap text-[12px] leading-[17px]">{m.body}</p>
+              {m.attachedDesign && (
+                <DesignCard design={m.attachedDesign} mine={m.mine} scope="vendor" />
+              )}
+              {m.mine && m.readAt && (
+                <p className="mt-1 text-[10px] text-white/70">{t('messages.read')}</p>
+              )}
+            </div>
+          </div>
+        ))}
+        <div ref={bottom} />
+      </div>
+
+      <form onSubmit={send} className="space-y-3 border-t border-ink-200 p-4">
+        <div className="flex flex-wrap gap-2" aria-label={t('vendorInbox.quick.label')}>
+          {QUICK_REPLIES.map((key) => (
+            <button
+              key={key}
+              type="button"
+              disabled={!canWrite}
+              onClick={() =>
+                setBody(
+                  (current) => (current ? `${current}\n` : '') + t(`vendorInbox.quick.${key}Text`),
+                )
+              }
+              className="h-[34px] rounded-full border border-ink-200 bg-white px-3.5 text-xs font-semibold text-ink-700 hover:bg-ink-100 disabled:opacity-50"
+            >
+              {t(`vendorInbox.quick.${key}`)}
+            </button>
+          ))}
+        </div>
+        {closed && <p className="text-xs text-ink-500">{t('vendorInbox.closedNote')}</p>}
+        {!canPublish && <p className="text-xs text-ink-500">{t('vendorPortal.readOnlyReply')}</p>}
+        {error && <p className="text-xs text-danger-600">{error}</p>}
+        <div className="rounded-[10px] border border-ink-200 bg-ink-50 p-3">
+          <textarea
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            rows={2}
+            disabled={!canWrite}
+            placeholder={t('vendorInbox.composer')}
+            aria-label={t('messages.placeholder')}
+            className="w-full resize-none bg-transparent text-[13px] placeholder:text-ink-500 focus:outline-none disabled:opacity-60"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                void send(event as unknown as FormEvent);
+              }
+            }}
+          />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={!canWrite || !body.trim() || reply.isPending}
+              className="h-[30px] rounded-full bg-emerald-500 px-5 text-[11px] font-semibold text-white hover:bg-emerald-600 disabled:bg-ink-300"
+            >
+              {t('messages.send')}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}

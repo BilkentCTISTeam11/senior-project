@@ -1,0 +1,407 @@
+import { ArrowLeft, Box } from 'lucide-react';
+import { type TFunction } from 'i18next';
+import { lazy, Suspense, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useParams } from 'react-router';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
+import { cn } from '../../lib/cn';
+import { useVendorAccess } from '../../vendor/access';
+import { toErrorText } from '../../lib/errorText';
+import { assetReasonText } from '../../lib/assetReason';
+import {
+  type AssetBudget,
+  type VendorAsset,
+  useMakeAssetCurrent,
+  useUploadAsset,
+  useVendorAssets,
+  useVendorProduct,
+} from '../../vendor/products.api';
+
+const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
+
+const ASSET_EXTENSIONS = ['.glb', '.gltf', '.obj', '.fbx'];
+const MAX_ASSET_BYTES = 60 * 1024 * 1024;
+const STEPS = [1, 2, 3, 4, 5] as const;
+type StepState = 'done' | 'active' | 'failed' | 'todo';
+
+/**
+ * Where a version is in the lifecycle: 1 Yüklendi → 2 Dönüştürüldü → 3 Doğrulanıyor → 4 Admin incelemesi → 5 Yayına hazır.
+ * `current` is the step being worked on; a rejection points at the step that failed (an admin decision = step 4).
+ */
+export function lifecycleOf(asset: Pick<VendorAsset, 'status' | 'reviewedAt'>): {
+  current: number;
+  failedAt?: number;
+} {
+  switch (asset.status) {
+    case 'PENDING':
+      return { current: 1 };
+    case 'CONVERTING':
+      return { current: 2 };
+    case 'VALIDATING':
+      return { current: 3 };
+    case 'ADMIN_REVIEW':
+      return { current: 4 };
+    case 'VALIDATED':
+      return { current: 6 }; // every step complete
+    case 'REJECTED':
+      return asset.reviewedAt ? { current: 4, failedAt: 4 } : { current: 3, failedAt: 3 };
+    case 'FAILED':
+      return { current: 3, failedAt: 3 };
+  }
+}
+
+const stepState = (step: number, life: { current: number; failedAt?: number }): StepState => {
+  if (life.failedAt === step) return 'failed';
+  if (life.failedAt !== undefined && step > life.failedAt) return 'todo';
+  if (step < life.current) return 'done';
+  return step === life.current ? 'active' : 'todo';
+};
+
+const formatBytes = (bytes: number | null): string => {
+  if (bytes === null) return '—';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+};
+
+/** Largest relative deviation between the measured model box and the declared product size. */
+function scaleDeviation(
+  asset: VendorAsset,
+  declared: { width: number; depth: number; height: number },
+): number | null {
+  const pairs: [number | null, number][] = [
+    [asset.boundsWidth, declared.width],
+    [asset.boundsDepth, declared.depth],
+    [asset.boundsHeight, declared.height],
+  ];
+  if (pairs.some(([measured]) => measured === null)) return null;
+  return Math.max(
+    ...pairs.map(([measured, wanted]) => Math.abs((measured as number) - wanted) / wanted),
+  );
+}
+
+/**
+ * V26 3D Model Yaşam Döngüsü [FR-AST-01/02/03]: the whole path of a model version — upload, conversion,
+ * automatic validation, admin review — with a live preview, the validation figures and the version history.
+ */
+export function VendorModelPage() {
+  const { id } = useParams<{ id: string }>();
+  const { t, i18n } = useTranslation();
+  const { canPublish } = useVendorAccess();
+  const product = useVendorProduct(id);
+  const assets = useVendorAssets(id);
+  const upload = useUploadAsset();
+  const makeCurrent = useMakeAssetCurrent();
+  const fileInput = useRef<HTMLInputElement>(null);
+  // A manual pick only holds while the newest upload is the one it was made against; a new upload takes the focus.
+  const [manualPick, setManualPick] = useState<{ id: string; newest: string | null } | null>(null);
+  const [wireframe, setWireframe] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+
+  const list = assets.data?.assets ?? [];
+  const budget: AssetBudget | undefined = assets.data?.budget;
+  // Follow the newest upload until the vendor picks a version by hand.
+  const newestId = list[0]?.id ?? null;
+  const pickedId = manualPick && manualPick.newest === newestId ? manualPick.id : null;
+  const selected = list.find((asset) => asset.id === pickedId) ?? list[0];
+  const life = selected ? lifecycleOf(selected) : null;
+  const date = (value: string) =>
+    new Date(value).toLocaleDateString(i18n.language, { day: 'numeric', month: 'short' });
+
+  const pick = async (file?: File) => {
+    if (!file || !id) return;
+    setFileError(null);
+    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+    if (!ASSET_EXTENSIONS.includes(ext) || file.size > MAX_ASSET_BYTES) {
+      setFileError(t('vendorProducts.asset.invalidFile'));
+      return;
+    }
+    try {
+      await upload.mutateAsync({ id, file });
+    } catch (error) {
+      setFileError(toErrorText(t, error));
+    }
+  };
+
+  if (product.isPending || assets.isPending)
+    return (
+      <p className="text-ink-500" role="status">
+        {t('common.loading')}
+      </p>
+    );
+  if (product.isError || assets.isError || !product.data)
+    return (
+      <div className="space-y-3" role="alert">
+        <Alert tone="danger">{t('common.error')}</Alert>
+        <Button variant="secondary" size="sm" onClick={() => void assets.refetch()}>
+          {t('common.retry')}
+        </Button>
+      </div>
+    );
+
+  const deviation = selected ? scaleDeviation(selected, product.data) : null;
+  const sizeOk =
+    selected?.fileSize != null && budget ? selected.fileSize <= budget.maxFileBytes : null;
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-full min-w-0 md:w-auto md:flex-1">
+          <Link
+            to={`/vendor/products/${product.data.id}`}
+            className="mb-1 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-950"
+          >
+            <ArrowLeft className="size-4" aria-hidden />
+            {product.data.name}
+          </Link>
+          <h1 className="text-[30px] font-bold leading-tight tracking-tight text-ink-950">
+            {t('vendorModel.title')}
+          </h1>
+          <p className="text-sm text-ink-500">{t('vendorModel.subtitle')}</p>
+        </div>
+        <Link
+          to="/vendor/3d-support"
+          className="inline-flex h-9 items-center rounded-[9px] border border-ink-200 bg-white px-4 text-[13px] font-semibold hover:bg-ink-100"
+        >
+          {t('vendorModel.support')}
+        </Link>
+        <Button
+          size="sm"
+          disabled={!canPublish}
+          loading={upload.isPending}
+          onClick={() => fileInput.current?.click()}
+        >
+          {t('vendorModel.upload')}
+        </Button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".glb,.gltf,.obj,.fbx"
+          className="sr-only"
+          data-testid="model-file"
+          aria-label={t('vendorModel.upload')}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            void pick(file);
+          }}
+        />
+      </div>
+      {fileError && <Alert tone="danger">{fileError}</Alert>}
+
+      <ol
+        aria-label={t('vendorModel.title')}
+        className="flex flex-wrap items-center gap-y-3 rounded-xl border border-ink-200 bg-white px-6 py-5"
+      >
+        {STEPS.map((step, index) => {
+          const state = life ? stepState(step, life) : 'todo';
+          return (
+            <li
+              key={step}
+              className="flex flex-1 items-center gap-3"
+              aria-current={state === 'active' ? 'step' : undefined}
+            >
+              <span
+                className={cn(
+                  'flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                  state === 'done' && 'bg-emerald-500 text-white',
+                  state === 'active' && 'bg-emerald-100 text-ink-950',
+                  state === 'failed' && 'bg-danger-600 text-white',
+                  state === 'todo' && 'bg-ink-100 text-ink-950',
+                )}
+              >
+                {step}
+              </span>
+              <span
+                className={cn(
+                  'text-[13px]',
+                  state === 'active' ? 'font-semibold text-emerald-500' : 'text-ink-700',
+                  state === 'failed' && 'font-semibold text-danger-600',
+                )}
+              >
+                {t(`vendorModel.steps.${step}`)}
+              </span>
+              {index < STEPS.length - 1 && (
+                <span
+                  aria-hidden
+                  className={cn(
+                    'mx-2 hidden h-0.5 min-w-6 flex-1 md:block',
+                    state === 'done' ? 'bg-emerald-500' : 'bg-ink-200',
+                  )}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ol>
+
+      {list.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-[14px] border border-ink-200 bg-white px-5 py-16 text-center">
+          <Box className="size-8 text-ink-300" aria-hidden />
+          <p className="font-semibold">{t('vendorModel.empty')}</p>
+          <p className="max-w-md text-sm text-ink-500">{t('vendorModel.emptyBody')}</p>
+        </div>
+      ) : (
+        selected &&
+        life && (
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+            <section className="rounded-[14px] border border-ink-200 bg-white p-5">
+              <div className="mb-3 flex flex-wrap items-center gap-3">
+                <h2 className="text-xl font-semibold text-ink-950">
+                  {t('vendorModel.preview', { version: selected.version })}
+                </h2>
+                <span className="rounded-full bg-emerald-100 px-3.5 py-1 text-xs font-semibold text-emerald-600">
+                  {selected.sourceFormat === 'GENERATED' ? 'GLB' : selected.sourceFormat} ·{' '}
+                  {formatBytes(selected.fileSize)}
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="ml-auto"
+                  disabled={!selected.glbUrl}
+                  onClick={() => setWireframe((v) => !v)}
+                >
+                  {wireframe ? t('vendorModel.solid') : t('vendorModel.wireframe')}
+                </Button>
+              </div>
+              <div className="flex h-[380px] items-center justify-center overflow-hidden rounded-xl bg-ink-100">
+                {selected.glbUrl ? (
+                  <Suspense
+                    fallback={<p className="text-sm text-ink-500">{t('common.loading')}</p>}
+                  >
+                    <ModelCanvas url={selected.glbUrl} wireframe={wireframe} />
+                  </Suspense>
+                ) : (
+                  <p className="px-6 text-center text-base font-semibold text-ink-500">
+                    {life.failedAt ? t('vendorModel.noPreview') : t('vendorModel.processing')}
+                  </p>
+                )}
+              </div>
+            </section>
+
+            <section className="rounded-[14px] border border-ink-200 bg-white p-5">
+              <h2 className="mb-3 text-xl font-semibold text-ink-950">
+                {t('vendorModel.validation.title')}
+              </h2>
+              <dl className="divide-y divide-ink-200 text-[13px]">
+                <Row
+                  label={t('vendorModel.validation.size')}
+                  value={
+                    sizeOk === null
+                      ? '—'
+                      : `${formatBytes(selected.fileSize)} · ${sizeOk ? t('vendorModel.validation.ok') : t('vendorModel.validation.over')}`
+                  }
+                  strong
+                />
+                <Row
+                  label={t('vendorModel.validation.triangles')}
+                  value={
+                    selected.triangleCount === null
+                      ? '—'
+                      : `${selected.triangleCount.toLocaleString(i18n.language)}${budget ? ` / ${budget.maxTriangles.toLocaleString(i18n.language)}` : ''}`
+                  }
+                />
+                <Row
+                  label={t('vendorModel.validation.scale')}
+                  value={
+                    deviation === null ? '—' : `%${(deviation * 100).toFixed(1).replace('.', ',')}`
+                  }
+                />
+                <Row
+                  label={t('vendorModel.validation.pivot')}
+                  value={t('vendorModel.validation.pivotValue')}
+                />
+              </dl>
+              <Lock asset={selected} />
+            </section>
+          </div>
+        )
+      )}
+
+      {list.length > 0 && (
+        <section className="rounded-[14px] border border-ink-200 bg-white p-5">
+          <h2 className="mb-3 text-lg font-semibold text-ink-950">{t('vendorModel.history')}</h2>
+          <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {list.map((asset) => {
+              const active = asset.id === selected?.id;
+              return (
+                <li key={asset.id}>
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setManualPick({ id: asset.id, newest: newestId })}
+                    className={cn(
+                      'flex min-h-[72px] w-full flex-col justify-center gap-1 rounded-[9px] border px-3.5 py-2 text-left text-[13px]',
+                      active
+                        ? 'border-ink-200 bg-emerald-100 font-semibold text-emerald-500'
+                        : 'border-ink-200 bg-white text-ink-700 hover:bg-ink-50',
+                    )}
+                  >
+                    <span>
+                      v{asset.version} · {versionLabel(asset, t)} · {date(asset.createdAt)}
+                    </span>
+                    {asset.status === 'REJECTED' && asset.rejectionReason && (
+                      <span className="line-clamp-2 text-xs font-normal text-danger-600">
+                        {assetReasonText(t, asset.rejectionReason)}
+                      </span>
+                    )}
+                  </button>
+                  {asset.status === 'VALIDATED' && !asset.isCurrent && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="mt-1"
+                      disabled={!canPublish}
+                      loading={makeCurrent.isPending}
+                      onClick={() => id && makeCurrent.mutate({ id, assetId: asset.id })}
+                    >
+                      {t('vendorProducts.asset.makeCurrent')}
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </section>
+  );
+}
+
+function versionLabel(asset: VendorAsset, t: TFunction): string {
+  if (asset.status === 'VALIDATED')
+    return asset.isCurrent ? t('vendorModel.version.current') : t('vendorModel.version.archive');
+  return t(`vendorModel.version.${asset.status}`);
+}
+
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-3">
+      <dt className={cn(strong ? 'font-semibold text-ink-950' : 'text-ink-700')}>{label}</dt>
+      <dd className={cn('text-right', strong ? 'font-semibold text-ink-950' : 'text-ink-700')}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/** "Yayın kilidi": the publish lock while a scan waits for the admin, and the outcome otherwise. */
+function Lock({ asset }: { asset: VendorAsset }) {
+  const { t } = useTranslation();
+  const tone =
+    asset.status === 'ADMIN_REVIEW'
+      ? 'bg-emerald-100 [&_p:first-child]:text-warning-600'
+      : asset.status === 'REJECTED' || asset.status === 'FAILED'
+        ? 'bg-danger-600/10 [&_p:first-child]:text-danger-600'
+        : 'bg-emerald-100 [&_p:first-child]:text-emerald-600';
+  return (
+    <div className={cn('mt-4 space-y-1.5 rounded-[10px] p-4 text-[13px]', tone)}>
+      <p className="font-semibold">{t(`vendorModel.lock.${asset.status}.title`)}</p>
+      <p className="text-ink-700">
+        {asset.status === 'REJECTED' && asset.rejectionReason
+          ? assetReasonText(t, asset.rejectionReason)
+          : t(`vendorModel.lock.${asset.status}.body`)}
+      </p>
+    </div>
+  );
+}

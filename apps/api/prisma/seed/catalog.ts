@@ -301,6 +301,17 @@ function validateCatalog(catalog: CatalogSeed): void {
   }
 }
 
+/** English names of the seeded categories (the same list as migration 20261006190000_category_name_en). */
+const CATEGORY_NAME_EN: Record<string, string> = {
+  mobilya: 'Furniture', aydinlatma: 'Lighting', dekorasyon: 'Decoration', 'yapi-elemanlari': 'Building Elements',
+  'avize-sarkit': 'Chandeliers & Pendants', hali: 'Rugs', kapi: 'Doors', ayna: 'Mirrors', lambader: 'Floor Lamps',
+  'oturma-grubu': 'Seating', pencere: 'Windows', 'duvar-kagidi': 'Wallpaper', 'masa-lambasi': 'Table Lamps', tablo: 'Wall Art',
+  'yatak-odasi': 'Bedroom', 'duvar-aplik': 'Wall Lights', 'masa-sandalye': 'Tables & Chairs', perde: 'Curtains',
+  depolama: 'Storage', spot: 'Spotlights', 'led-serit': 'LED Strips', set: 'Sets', kanepe: 'Sofas', kitaplik: 'Bookcases',
+  yatak: 'Beds', 'yemek-masasi': 'Dining Tables', koltuk: 'Armchairs', komodin: 'Nightstands', sandalye: 'Chairs',
+  berjer: 'Lounge Chairs', gardirop: 'Wardrobes', sehpa: 'Coffee Tables',
+};
+
 async function seedCategories(prisma: PrismaClient, categories: CategorySeed[]): Promise<void> {
   const depths = new Map<string, number>();
   for (const category of categories) {
@@ -314,6 +325,7 @@ async function seedCategories(prisma: PrismaClient, categories: CategorySeed[]):
       where: { slug: category.slug },
       create: {
         name: category.name,
+        nameEn: CATEGORY_NAME_EN[category.slug] ?? null,
         slug: category.slug,
         parentId: parent?.id ?? null,
         depth,

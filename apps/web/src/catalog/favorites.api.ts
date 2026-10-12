@@ -25,11 +25,16 @@ export const useFavorites = () => {
 
 export function useToggleFavorite() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ productId, favorited }: { productId: string; favorited: boolean }) => {
-      if (favorited) await api<void>(`/favorites/${productId}`, { method: 'DELETE' });
-      else await api<{ favorited: true }>(`/favorites/${productId}`, { method: 'POST', body: {} });
-    },
+  return useMutation<
+    unknown,
+    Error,
+    { productId: string; favorited: boolean },
+    { previous?: string[] }
+  >({
+    mutationFn: ({ productId, favorited }) =>
+      favorited
+        ? api<void>(`/favorites/${productId}`, { method: 'DELETE' })
+        : api<{ favorited: true }>(`/favorites/${productId}`, { method: 'POST', body: {} }),
     onMutate: async ({ productId, favorited }) => {
       await qc.cancelQueries({ queryKey: ['favorites', 'ids'] });
       const previous = qc.getQueryData<string[]>(['favorites', 'ids']);

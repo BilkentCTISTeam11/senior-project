@@ -8,9 +8,11 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { fetchProductsBatch } from '../editor/editor.api';
+import { placementSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
 import { Alert } from '../components/ui/Alert';
@@ -19,6 +21,7 @@ import { Card, SectionLabel } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
+import { toErrorText } from '../lib/errorText';
 import {
   type DesignView,
   type RoomView,
@@ -44,6 +47,14 @@ type DialogState =
 export function RoomsPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const place = placementSearch(new URLSearchParams(location.search).get('place') ?? (location.state as { placeProductId?: string } | null)?.placeProductId);
+  const [productName, setProductName] = useState('');
+  useEffect(() => {
+    let active = true;
+    if (place) void fetchProductsBatch([place.slice(7)]).then(([product]) => { if (active) setProductName(product?.name ?? ''); }).catch(() => {});
+    return () => { active = false; };
+  }, [place]);
   const me = useMe();
   const rooms = useRooms();
   const designs = useDesigns();
@@ -58,8 +69,8 @@ export function RoomsPage() {
   const dismissed = sessionStorage.getItem(ONBOARDING_DISMISSED_KEY) === 'true';
 
   if (me.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
-  if (me.data?.onboardingSeen === false && !dismissed) {
-    return <RoomsOnboarding onComplete={() => navigate('/rooms/new')} />;
+  if (!place && me.data?.onboardingSeen === false && !dismissed) {
+    return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${place}`)} />;
   }
 
   const failOrQuota = (error: unknown) => {
@@ -79,7 +90,7 @@ export function RoomsPage() {
           roomId: dialog.room.id,
           name: dialog.name.trim(),
         });
-        navigate(`/editor/${created.id}`);
+        navigate(`/editor/${created.id}${place}`);
         return;
       }
       if (dialog.kind === 'renameRoom')
@@ -105,7 +116,7 @@ export function RoomsPage() {
 
   const openRoom = (room: RoomView, roomDesigns: DesignView[]) => {
     const latest = [...roomDesigns].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-    if (latest) navigate(`/editor/${latest.id}`);
+    if (latest) navigate(`/editor/${latest.id}${place}`);
     else setDialog({ kind: 'newDesign', room, name: room.name });
   };
 
@@ -124,6 +135,7 @@ export function RoomsPage() {
 
   return (
     <section className="space-y-4">
+      {place && <Alert><div className="flex items-center justify-between gap-3"><span>{t('placement.choose', { name: productName || t('placement.product') })}</span><Button variant="ghost" onClick={() => navigate('/rooms', { replace: true, state: null })}>{t('common.cancel')}</Button></div></Alert>}
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{t('rooms.list.title')}</h1>
@@ -137,7 +149,7 @@ export function RoomsPage() {
           )}
         </div>
         <Link
-          to="/rooms/new"
+          to={`/rooms/new${place}`}
           className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-[13px] font-semibold text-white hover:bg-emerald-600"
         >
           <Plus className="size-4" aria-hidden />
@@ -146,7 +158,7 @@ export function RoomsPage() {
       </div>
       {Boolean(actionError) && (
         <Alert tone="danger">
-          {isApiError(actionError) ? actionError.message : t('common.error')}
+          {toErrorText(t, actionError)}
         </Alert>
       )}
       {(rooms.isPending || designs.isPending) && (
@@ -160,7 +172,7 @@ export function RoomsPage() {
           <h2 className="mt-3 text-lg font-semibold">{t('rooms.list.empty')}</h2>
           <p className="mt-1 text-sm text-ink-500">{t('rooms.list.emptyBody')}</p>
           <Link
-            to="/rooms/new"
+            to={`/rooms/new${place}`}
             className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-500 px-5 text-sm font-semibold text-white hover:bg-emerald-600"
           >
             <Plus className="size-4" aria-hidden />
@@ -173,7 +185,7 @@ export function RoomsPage() {
         {rooms.data?.map((room) => {
           const roomDesigns = designs.data?.filter((design) => design.roomId === room.id) ?? [];
           return (
-            <details key={room.id} className="group rounded-xl border border-ink-200 bg-ink-50">
+            <details key={room.id} open={Boolean(place)} className="group rounded-xl border border-ink-200 bg-ink-50">
               {/* <summary> must be the first child of <details>; the whole row toggles, "Aç" opens the editor. */}
               <summary className="flex cursor-pointer list-none items-center gap-3 p-3 marker:hidden md:gap-4 [&::-webkit-details-marker]:hidden">
                 <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-100">
@@ -209,7 +221,7 @@ export function RoomsPage() {
                   }}
                   className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
                 >
-                  {t('rooms.list.open')}
+                  {t(place ? 'placement.here' : 'rooms.list.open')}
                 </button>
                 <span
                   className="flex size-8 items-center justify-center rounded-full text-ink-500"
@@ -278,10 +290,10 @@ export function RoomsPage() {
                         </div>
                         <div className="flex flex-wrap gap-1">
                           <Link
-                            to={`/editor/${design.id}`}
+                            to={`/editor/${design.id}${place}`}
                             className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
                           >
-                            {t('rooms.actions.openDesign')}
+                            {t(place ? 'placement.here' : 'rooms.actions.openDesign')}
                           </Link>
                           <Button
                             size="sm"

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { planName } from '../lib/localNames';
 import { useLocation, useNavigate } from 'react-router';
 import { type PlanDefinition, useMe, usePlans, useSwitchPlan } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
@@ -57,7 +58,7 @@ export function PlansPage() {
                 hero ? 'border-emerald-500' : 'border-ink-200',
               )}
             >
-              <h2 className="text-sm font-semibold">{p.name}</h2>
+              <h2 className="text-sm font-semibold">{planName(t, p)}</h2>
               <p className="mt-1 text-lg font-semibold">
                 {p.price === 0
                   ? t('plans.free')

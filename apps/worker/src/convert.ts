@@ -14,6 +14,8 @@ const execFileAsync = promisify(execFile);
 export class ConversionError extends Error {
   constructor(
     message: string,
+    /** What went wrong, for the screens: OBJ_CONVERSION, FBX_CONVERSION, FBX_UNAVAILABLE, GLTF_UNREADABLE, GLB_INVALID. */
+    readonly code = 'CONVERSION_FAILED',
     readonly userFacing = true,
   ) {
     super(message);
@@ -33,7 +35,7 @@ export async function objToGlb(obj: Buffer): Promise<Buffer> {
     const glb = await obj2gltf(path, { binary: true, checkTransparency: false, unlit: false, secure: true });
     return Buffer.from(glb);
   } catch (err) {
-    throw new ConversionError(`OBJ could not be converted: ${(err as Error).message}`);
+    throw new ConversionError(`OBJ could not be converted: ${(err as Error).message}`, 'OBJ_CONVERSION');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -52,6 +54,7 @@ export async function fbxToGlb(fbx: Buffer): Promise<Buffer> {
   if (config.BLENDER_MODE === 'off') {
     throw new ConversionError(
       'FBX conversion is not available in this environment. Export your scan as GLB or OBJ, or contact support.',
+      'FBX_UNAVAILABLE',
     );
   }
   const dir = await mkdtemp(join(resolve(config.WORKER_TMP_DIR), 'fbx-'));
@@ -74,7 +77,7 @@ export async function fbxToGlb(fbx: Buffer): Promise<Buffer> {
     return await readFile(dst);
   } catch (err) {
     if (err instanceof ConversionError) throw err;
-    throw new ConversionError(`FBX could not be converted: ${(err as Error).message.split('\n')[0]}`);
+    throw new ConversionError(`FBX could not be converted: ${(err as Error).message.split('\n')[0]}`, 'FBX_CONVERSION');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -92,6 +95,7 @@ export async function gltfJsonToGlb(gltf: Buffer): Promise<Buffer> {
   } catch (err) {
     throw new ConversionError(
       `glTF could not be read (${(err as Error).message}). Upload a .glb, or a .gltf with embedded buffers and textures.`,
+      'GLTF_UNREADABLE',
     );
   }
 }

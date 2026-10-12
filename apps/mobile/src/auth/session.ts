@@ -5,6 +5,7 @@ import { create } from 'zustand';
 import { API_URL } from '../config';
 import { queryClient } from '../api/queryClient';
 import { tokenStorage } from './tokenStorage';
+import { fetchWithoutNativeCacheBuster } from '../api/nativeFetch';
 
 export interface Principal {
   id: string;
@@ -21,6 +22,7 @@ interface SessionState {
   principal: Principal | null;
   bootstrap: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
+  adoptTokens: (pair: TokenPair) => Promise<void>;
   logout: () => Promise<void>;
   getValidAccessToken: () => Promise<string | null>;
   refresh: () => Promise<string | null>;
@@ -39,10 +41,12 @@ let transientRefreshFailure = false;
 let latestRefreshToken: string | null = null;
 let pendingPair: { pair: TokenPair; issuedAt: number } | null = null;
 let retryStoredSession = false;
-const expiredListeners = new Set<() => void>();
+export type SessionEndReason = 'expired' | 'suspended';
+const expiredListeners = new Set<(reason: SessionEndReason) => void>();
+let sessionVersion = 0;
 const installedKey = 'keyif.installed';
 
-export function onSessionExpired(listener: () => void) {
+export function onSessionExpired(listener: (reason: SessionEndReason) => void) {
   expiredListeners.add(listener);
   return () => { expiredListeners.delete(listener); };
 }
@@ -68,10 +72,10 @@ function decodePrincipal(token: string): Principal {
   }
 }
 
-async function postAuth<T>(path: string, body: object): Promise<T> {
+export async function postAuth<T>(path: string, body: object): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(authUrl(path), {
+    response = await fetchWithoutNativeCacheBuster(authUrl(path), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'omit',
@@ -105,14 +109,18 @@ function scheduleRefresh(expiresAt: number) {
 function setPair(pair: TokenPair, set: (state: Partial<SessionState>) => void, issuedAt = Date.now()) {
   const expiresAt = issuedAt + pair.expiresIn * 1000;
   const principal = decodePrincipal(pair.accessToken);
+  const previous = useSession.getState().principal;
+  if (previous && previous.id !== principal.id) queryClient.clear();
+  sessionVersion += 1;
   expiredEmitted = false;
   transientRefreshFailure = false;
   retryStoredSession = false;
   set({ status: 'authenticated', accessToken: pair.accessToken, accessExpiresAt: expiresAt, principal });
-  scheduleRefresh(expiresAt);
+  return expiresAt;
 }
 
-async function clearSession(emitExpired: boolean, set: (state: Partial<SessionState>) => void) {
+async function clearSession(emitExpired: boolean, set: (state: Partial<SessionState>) => void, reason: SessionEndReason = 'expired') {
+  sessionVersion += 1;
   cancelRefreshTimer();
   latestRefreshToken = null;
   pendingPair = null;
@@ -121,7 +129,7 @@ async function clearSession(emitExpired: boolean, set: (state: Partial<SessionSt
   queryClient.clear();
   if (emitExpired && !expiredEmitted) {
     expiredEmitted = true;
-    expiredListeners.forEach((listener) => listener());
+    expiredListeners.forEach((listener) => listener(reason));
   }
   try {
     await tokenStorage.clear();
@@ -137,13 +145,15 @@ async function readLatestToken() {
   return latestRefreshToken;
 }
 
-async function persistPending(set: (state: Partial<SessionState>) => void) {
+async function persistPending(set: (state: Partial<SessionState>) => void, schedule = true) {
   const pending = pendingPair;
   if (!pending) return;
   await tokenStorage.set(pending.pair.refreshToken);
   if (pendingPair === pending) {
     pendingPair = null;
-    setPair(pending.pair, set, pending.issuedAt);
+    const expiresAt = setPair(pending.pair, set, pending.issuedAt);
+    if (schedule) scheduleRefresh(expiresAt);
+    return expiresAt;
   }
 }
 
@@ -180,14 +190,20 @@ export const useSession = create<SessionState>((set, get) => ({
     try {
       if (refreshFlight) await refreshFlight.catch(() => null);
       const pair = await postAuth<TokenPair>('login', { email, password });
-      latestRefreshToken = pair.refreshToken;
-      pendingPair = { pair, issuedAt: Date.now() };
-      await persistPending(set);
+      await get().adoptTokens(pair);
     } finally {
       loggingIn = false;
       const expiry = get().accessExpiresAt;
       if (get().status === 'authenticated' && expiry && !refreshTimer) scheduleRefresh(expiry);
     }
+  },
+  adoptTokens: async (pair) => {
+    if (refreshFlight) await refreshFlight.catch(() => null);
+    cancelRefreshTimer();
+    latestRefreshToken = pair.refreshToken;
+    pendingPair = { pair, issuedAt: Date.now() };
+    const expiresAt = await persistPending(set, false);
+    if (expiresAt !== undefined) scheduleRefresh(expiresAt);
   },
   logout: () => {
     if (!logoutFlight) {
@@ -227,6 +243,7 @@ export const useSession = create<SessionState>((set, get) => ({
     if (loggingOut) return refreshFlight ?? Promise.resolve(null);
     if (loggingIn) return refreshFlight ?? Promise.resolve(null);
     if (!refreshFlight) refreshFlight = (async () => {
+      let version = sessionVersion;
       try {
         const hadPending = !!pendingPair;
         await persistPending(set);
@@ -239,13 +256,20 @@ export const useSession = create<SessionState>((set, get) => ({
         if (hadPending && state.accessToken && state.accessExpiresAt && state.accessExpiresAt - Date.now() >= 60_000) {
           return state.accessToken;
         }
+        version = sessionVersion;
         const pair = await postAuth<TokenPair>('refresh', { refreshToken: token });
+        if (version !== sessionVersion) return null;
         // Rotation is destructive on the server: persist its replacement before exposing access.
         latestRefreshToken = pair.refreshToken;
         pendingPair = { pair, issuedAt: Date.now() };
         await persistPending(set);
         return pair.accessToken;
       } catch (error) {
+        if (version !== sessionVersion) return null;
+        if (error instanceof ApiError && error.statusCode === 403 && error.code === 'ACCOUNT_SUSPENDED') {
+          await clearSession(!loggingOut, set, 'suspended');
+          return null;
+        }
         if (error instanceof ApiError && error.statusCode === 401) {
           await clearSession(!loggingOut, set);
           return null;
@@ -281,3 +305,11 @@ export function handleAppStateChange(state: string) {
 }
 
 AppState.addEventListener('change', handleAppStateChange);
+
+export const getSessionVersion = () => sessionVersion;
+
+export async function signOutSuspended(version: number) {
+  if (version !== sessionVersion || loggingOut || useSession.getState().status !== 'authenticated') return;
+  // clearSession advances the version synchronously, so parallel failures sign out and emit once.
+  await clearSession(true, useSession.setState, 'suspended');
+}

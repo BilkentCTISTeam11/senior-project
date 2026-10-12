@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type TokenPair } from '../api/client';
+import { isEmbedded } from '../embed/host';
+import i18n from '../i18n';
 import { useAuthStore } from './auth.store';
 
 export interface QuotaLine {
@@ -79,11 +81,52 @@ function useTokenMutation<TVars>(path: string) {
     onSuccess: (pair) => {
       setTokens(pair);
       void qc.invalidateQueries({ queryKey: meQueryKey });
+      // The account's language (set at sign-up from the admin default, or chosen in Settings) applies on sign-in;
+      // in the mobile app the host decides the language.
+      if (!isEmbedded()) {
+        void qc
+          .fetchQuery({ queryKey: meQueryKey, queryFn: () => api<Me>('/users/me') })
+          .then((me) => {
+            if ((me.locale === 'tr' || me.locale === 'en') && me.locale !== i18n.resolvedLanguage) void i18n.changeLanguage(me.locale);
+          })
+          .catch(() => undefined);
+      }
     },
   });
 }
 
 export const useLogin = () => useTokenMutation<{ email: string; password: string }>('/auth/login');
+
+export const useForgotPassword = () =>
+  useMutation({
+    mutationFn: (email: string) =>
+      api<void>('/auth/forgot-password', { method: 'POST', body: { email }, anonymous: true }),
+  });
+
+export const useResetPassword = () =>
+  useMutation({
+    mutationFn: (vars: { token: string; password: string }) =>
+      api<void>('/auth/reset-password', { method: 'POST', body: vars, anonymous: true }),
+    onSuccess: () => useAuthStore.getState().clear(),
+  });
+
+export function useChangePassword() {
+  const setTokens = useAuthStore((s) => s.setTokens);
+  return useMutation({
+    mutationFn: (vars: { currentPassword: string; newPassword: string }) =>
+      api<TokenPair>('/auth/change-password', { method: 'POST', body: vars }),
+    onSuccess: (pair) => setTokens(pair),
+  });
+}
+
+export function useUpdateMe() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { name?: string; locale?: 'tr' | 'en' }) =>
+      api<Me>('/users/me', { method: 'PATCH', body: vars }),
+    onSuccess: (me) => qc.setQueryData(meQueryKey, me),
+  });
+}
 
 export const useRegisterUser = () =>
   useTokenMutation<{
@@ -107,6 +150,38 @@ export const useRegisterVendor = () =>
     privacyConsent: true;
     location: { name: string; address: string; city: string; district?: string };
   }>('/auth/register-vendor');
+
+export const useAcceptVendorInvite = () =>
+  useTokenMutation<{ token: string; password: string }>('/auth/vendor-invites/accept');
+
+/** A14: an invitation to the admin team (new account only; an existing e-mail is refused). */
+export const useAcceptAdminInvite = () => useTokenMutation<{ token: string; password: string }>('/auth/admin-invites/accept');
+
+export const useAdminInviteInfo = (token: string | null) =>
+  useQuery({
+    queryKey: ['admin-invite', token],
+    queryFn: () => api<{ email: string; name: string; role: string }>(`/auth/admin-invites/${encodeURIComponent(token ?? '')}`, { anonymous: true }),
+    enabled: Boolean(token),
+    retry: false,
+  });
+
+export const useVendorInviteInfo = (token: string | null) =>
+  useQuery({
+    queryKey: ['vendor-invite', token],
+    queryFn: () =>
+      api<{
+        email: string;
+        name: string;
+        companyName: string;
+        jobTitle: string | null;
+        existingAccount: boolean;
+      }>(
+        `/auth/vendor-invites/${encodeURIComponent(token ?? '')}`,
+        { anonymous: true },
+      ),
+    enabled: Boolean(token),
+    retry: false,
+  });
 
 export function useLogout() {
   const clear = useAuthStore((s) => s.clear);

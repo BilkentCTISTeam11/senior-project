@@ -171,6 +171,8 @@ export class CreatePolygonRoomDto extends RoomBaseDto {
 export class CreateFromTemplateDto {
   @ApiProperty({ example: 'bedroom-small' }) @IsString() templateKey!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) name?: string;
+  @ApiPropertyOptional({ enum: CapabilityClass, default: CapabilityClass.C })
+  @IsOptional() @IsEnum(CapabilityClass) originClass?: CapabilityClass;
 }
 
 export class UpdateRoomDto {
