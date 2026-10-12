@@ -75,6 +75,26 @@ const floorProduct: EditorProduct = {
   depth: 1,
 };
 
+it('preserves captured taxonomy fields across loading, scene edits and room updates', () => {
+  const capturedRoom: RoomDocument = {
+    ...room, source: 'CAPTURE', capturedObjects: [{
+      id: 'tv', category: 'electronics.television', rawCategory: 'television',
+      anchor: 'WALL', source: 'ROOMPLAN', width: 1, depth: 0.1, height: 0.6,
+      position: { x: 2, y: 1, z: 0.1 }, rotationY: 0, visible: true, userCorrected: false,
+    }],
+  };
+  useEditorStore.getState().load({
+    designId: 'captured-design', roomId: 'captured-room', name: 'Captured room',
+    version: 1, room: capturedRoom, scene, products: [wallProduct, floorProduct],
+  });
+  const expected = structuredClone(capturedRoom.capturedObjects);
+  useEditorStore.getState().rotateItem('floor', Math.PI / 12);
+  useEditorStore.getState().undo();
+  useEditorStore.getState().redo();
+  useEditorStore.getState().setRoom({ ...capturedRoom, ceilingHeight: 3 });
+  expect(useEditorStore.getState().room?.capturedObjects).toEqual(expected);
+});
+
 const fixtureProduct: EditorProduct = {
   ...wallProduct,
   id: 'fixture-product',

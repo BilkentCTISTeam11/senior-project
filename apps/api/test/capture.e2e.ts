@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { RoomDocumentSchema } from '@keyif/scene-schema';
+import { RoomDocumentSchema, toCaptureKey } from '@keyif/scene-schema';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../src/users/consent';
 import {
   adminToken,
@@ -59,7 +59,7 @@ describe('normalized room capture', () => {
     const first = await capture(user.accessToken, { ...input(), consent: true }).expect(201);
     expect(first.body.source).toBe('CAPTURE');
     expect(first.body.originClass).toBe('A');
-    expect(first.body.document.capturedObjects[0]).toMatchObject(input().capturedObjects[0]!);
+    expect(first.body.document.capturedObjects[0]).toEqual({ ...input().capturedObjects[0]!, id: expect.any(String) });
     for (const item of [...first.body.document.capturedObjects, ...first.body.document.openings])
       expect(item.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(RoomDocumentSchema.safeParse(first.body.document).success).toBe(true);
@@ -98,6 +98,54 @@ describe('normalized room capture', () => {
         (c: { type: string; withdrawnAt: string | null }) => c.type === 'CAPTURE' && !c.withdrawnAt,
       ),
     ).toHaveLength(1);
+  });
+  it('round-trips taxonomy fields through capture, read and polygon/name updates', async () => {
+    const user = await premium();
+    const body = { ...input(), consent: true, capturedObjects: [{ ...input().capturedObjects[0]!, category: 'seating.corner_sofa', rawCategory: 'sofa', anchor: 'FLOOR', source: 'ROOMPLAN' }] };
+    const created = await capture(user.accessToken, body).expect(201);
+    const original = created.body.document.capturedObjects[0];
+    expect(original).toEqual({ ...body.capturedObjects[0], id: expect.any(String) });
+    const updated = await t.http().patch(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).send({
+      name: 'Shifted capture', floorPolygon: [[1, 1], [6, 1], [6, 5], [1, 5]],
+    }).expect(200);
+    expect(updated.body.name).toBe('Shifted capture');
+    const shifted = { ...original, position: { ...original.position, x: original.position.x - 1, z: original.position.z - 1 } };
+    expect(updated.body.document.capturedObjects[0]).toEqual(shifted);
+    const read = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+    expect(read.body.document.capturedObjects[0]).toEqual(shifted);
+    const stored = await t.prisma.room.findUniqueOrThrow({ where: { id: created.body.id } });
+    expect(stored.document).toEqual(read.body.document);
+  });
+  it('accepts well-formed future roots and normalizes new keys without deriving anchors', async () => {
+    const user = await premium();
+    for (const category of ['storage.future_kind', 'unknown', 'hob', ' SEATING.SOFA ', 'foo.bar', 'garbage', 'sofa', 'a'.repeat(40)]) {
+      const object = { ...input().capturedObjects[0]!, category, rawCategory: 'storage', source: 'ROOMPLAN' };
+      const created = await capture(user.accessToken, { ...input(), consent: true, capturedObjects: [object] }).expect(201);
+      const expected = { ...object, category: category.trim().toLowerCase(), id: expect.any(String) };
+      expect(created.body.document.capturedObjects[0]).toEqual(expected);
+      const read = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+      expect(read.body.document.capturedObjects[0]).toEqual(expected);
+      if (category === 'foo.bar') expect(toCaptureKey(read.body.document.capturedObjects[0].category, undefined, object.rawCategory)).toBe('unknown');
+    }
+  });
+  it('preserves the exact category of legacy bodies without rawCategory', async () => {
+    const user = await premium();
+    const object = { ...input().capturedObjects[0]!, category: ' Sofa Label! ' };
+    const created = await capture(user.accessToken, { ...input(), consent: true, capturedObjects: [object] }).expect(201);
+    expect(created.body.document.capturedObjects[0]).toEqual({ ...object, id: expect.any(String) });
+  });
+  it('rejects invalid taxonomy fields and attributes with the usual validation shape', async () => {
+    const user = await premium();
+    for (const extra of [
+      ...['Foo Bar!', 'a..b', 'a.b.c.d', 'a'.repeat(41)].map((category) => ({ category, rawCategory: 'sofa' })),
+      { rawCategory: 123 }, { rawCategory: '' }, { rawCategory: 'a'.repeat(41) }, { rawCategory: null },
+      { anchor: 'TABLE' }, { anchor: null }, { source: 'CAMERA' }, { source: null },
+      { attributes: { sofaType: 'lShaped' } }, { attributes: {} },
+    ]) {
+      const response = await capture(user.accessToken, { ...input(), consent: true, capturedObjects: [{ ...input().capturedObjects[0]!, category: 'seating.sofa', ...extra }] }).expect(400);
+      expect(response.body).toMatchObject({ code: 'VALIDATION_FAILED', details: expect.any(Array) });
+    }
+    expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
   });
   it('stores a supplied consent version above the required version without reducing it', async () => {
     const user = await premium();

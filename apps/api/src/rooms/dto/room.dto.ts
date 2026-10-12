@@ -12,6 +12,9 @@ import {
   type ValidatorConstraintInterface,
   IsEnum,
   IsInt,
+  IsIn,
+  ValidateIf,
+  type ValidationArguments,
   IsNumber,
   IsOptional,
   IsString,
@@ -20,7 +23,10 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { ROOM_CEILING_MIN, ROOM_CEILING_MAX } from '@keyif/scene-schema';
+import {
+  ROOM_CEILING_MIN, ROOM_CEILING_MAX, AnchorTypeSchema, CapturedObjectSourceSchema,
+  type AnchorType, type CapturedObjectSource,
+} from '@keyif/scene-schema';
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
 
 export class OpeningInputDto {
@@ -171,8 +177,31 @@ export class CapturePositionDto {
   @ApiProperty() @IsNumber() z!: number;
 }
 
+@ValidatorConstraint({ name: 'captureKeyWithRawCategory', async: false })
+class CaptureKeyWithRawCategory implements ValidatorConstraintInterface {
+  validate(category: unknown, args: ValidationArguments): boolean {
+    const object = args.object as CapturedObjectInputDto;
+    return object.rawCategory === undefined || (typeof category === 'string'
+      && /^[a-z0-9_]+(\.[a-z0-9_]+){0,2}$/.test(category) && category.length <= 40);
+  }
+  defaultMessage(): string { return 'category must be a well-formed capture key when rawCategory is present'; }
+}
+
 export class CapturedObjectInputDto {
-  @ApiProperty({ maxLength: 40 }) @IsString() @Length(1, 40) category!: string;
+  @ApiProperty({ maxLength: 40 })
+  @Transform(({ obj, value }: { obj: Record<string, unknown>; value: unknown }) =>
+    obj.rawCategory !== undefined && typeof value === 'string' ? value.trim().toLowerCase() : value)
+  @IsString() @Length(1, 40) @Validate(CaptureKeyWithRawCategory) category!: string;
+  @ApiPropertyOptional({ minLength: 1, maxLength: 40 })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @IsString() @Length(1, 40) rawCategory?: string;
+  @ApiPropertyOptional({ enum: AnchorTypeSchema.options })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(AnchorTypeSchema.options) anchor?: AnchorType;
+  @ApiPropertyOptional({ enum: CapturedObjectSourceSchema.options })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(CapturedObjectSourceSchema.options) source?: CapturedObjectSource;
   @ApiProperty({ minimum: 0.05, maximum: 10 }) @IsNumber() @Min(0.05) @Max(10) width!: number;
   @ApiProperty({ minimum: 0.05, maximum: 10 }) @IsNumber() @Min(0.05) @Max(10) depth!: number;
   @ApiProperty({ minimum: 0.05, maximum: 10 }) @IsNumber() @Min(0.05) @Max(10) height!: number;
@@ -182,7 +211,7 @@ export class CapturedObjectInputDto {
   @ApiPropertyOptional({ required: false, default: false }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() userCorrected?: boolean;
 }
 
-/** Only normalized geometry leaves the device. All ids and provenance are server-owned. */
+/** Only normalized geometry leaves the device. Ids and room provenance are server-owned. */
 export class CaptureRoomDto {
   @ApiProperty() @IsString() @Length(1, 80) name!: string;
   @ApiProperty({ minimum: ROOM_CEILING_MIN, maximum: ROOM_CEILING_MAX })

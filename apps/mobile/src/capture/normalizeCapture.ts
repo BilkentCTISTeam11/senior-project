@@ -9,6 +9,7 @@ import {
   ROOM_CEILING_MIN,
   ROOM_CEILING_MAX,
   RoomDocumentSchema,
+  roomPlanBaseKey,
   type Vec2,
   type Vec3,
 } from '@keyif/scene-schema';
@@ -380,8 +381,13 @@ export function normalizeCapture(raw: CaptureResult): {
       objectsDropped++;
       continue;
     }
+    const source = raw.version === 2 ? raw.objects[index]! : undefined;
+    const attributes = sanitizeAttributes(source?.attributes);
+    const rawCategory = object.category.trim().toLowerCase();
     capturedObjects.push({
-      category: object.category.toLowerCase(),
+      category: roomPlanBaseKey(rawCategory, attributes),
+      rawCategory,
+      source: 'ROOMPLAN',
       width,
       height,
       depth,
@@ -390,8 +396,6 @@ export function normalizeCapture(raw: CaptureResult): {
       visible: true,
       userCorrected: false,
     });
-    const source = raw.version === 2 ? raw.objects[index]! : undefined;
-    const attributes = sanitizeAttributes(source?.attributes);
     meta.objects.push({
       sourceId: object.identifier,
       ...(source

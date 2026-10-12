@@ -7,7 +7,7 @@ import {
   validatePolygon,
   wallsOf,
 } from '@keyif/scene-engine';
-import { RoomDocumentSchema, type Vec2 } from '@keyif/scene-schema';
+import { RoomDocumentSchema, roomPlanBaseKey, type Vec2 } from '@keyif/scene-schema';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import type { CaptureResult } from '../capture/types';
 import manifest from '../capture/__fixtures__/roomplan/manifest.json';
@@ -141,7 +141,7 @@ if (!rooms.length) {
         );
       }
     }
-    const { input, warnings } = normalizeCapture(raw);
+    const { input, warnings, meta } = normalizeCapture(raw);
     expect(validatePolygon(input.floorPolygon)).toEqual([]);
     const walls = wallsOf(input.floorPolygon);
     const actualLengths = walls.map((wall) => wall.length).sort((a, b) => a - b);
@@ -177,7 +177,14 @@ if (!rooms.length) {
       expect(opening.sillHeight).toBeGreaterThanOrEqual(0);
       expect(opening.sillHeight).toBeLessThanOrEqual(3);
     }
-    for (const object of input.capturedObjects) {
+    for (const [index, object] of input.capturedObjects.entries()) {
+      const source = raw.objects.find((o) => o.identifier === meta.objects[index]!.sourceId)!;
+      expect(object.rawCategory).toBe(source.category.trim().toLowerCase());
+      expect(object.category).toBe(roomPlanBaseKey(object.rawCategory!, meta.objects[index]?.attributes));
+      expect(object.category.length).toBeLessThanOrEqual(40);
+      expect(object.source).toBe('ROOMPLAN');
+      expect(object).not.toHaveProperty('anchor');
+      expect(object).not.toHaveProperty('attributes');
       const centre: Vec2 = [object.position.x, object.position.z];
       const nearBoundary = walls.some(
         (wall) => distancePointToSegment(centre, wall.start, wall.end) <= 0.2 + 1e-6,

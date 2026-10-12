@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AnchorType } from '../index';
+import type { AnchorType, CapturedObject } from '../index';
 import { CAPTURE_REGISTRY } from './registry';
 
 export type CaptureKind = 'PLACED' | 'FIXED' | 'SURFACE';
@@ -67,7 +67,7 @@ export function captureKeyAncestors(key: string): string[] {
   return result;
 }
 /** Registry keys/aliases only: v1 RoomPlan labels (sofa → unknown) use roomPlanBaseKey.
- * Context-aware toCaptureKey belongs to M8-05. */
+ * Use toCaptureKey for captured records. */
 export function resolveCaptureKey(value: string): string {
   value = normalizeInput(value);
   const exact = getCaptureKeyDef(aliases.get(value) ?? value);
@@ -78,6 +78,18 @@ export function resolveCaptureKey(value: string): string {
   }
   return 'unknown';
 }
+/** rawCategory marks a new record: its key must never be reclassified by stale RoomPlan attributes. */
+export function toCaptureKey(category: string, attributes?: RoomPlanAttributes, rawCategory?: string): string {
+  const value = normalizeInput(category);
+  if (rawCategory !== undefined || (isCaptureKey(value) && value !== 'storage' && value !== 'unknown')
+    || aliases.has(value) || value.includes('.')) return resolveCaptureKey(value);
+  return resolveCaptureKey(roomPlanBaseKey(value, attributes));
+}
+
+export function effectiveAnchor(object: Pick<CapturedObject, 'category' | 'rawCategory' | 'anchor'>): AnchorType {
+  return object.anchor ?? getCaptureKeyDef(toCaptureKey(object.category, undefined, object.rawCategory))?.defaultAnchor ?? 'FLOOR';
+}
+
 export function childrenOf(key: string): string[] {
   const def = getCaptureKeyDef(key);
   return def ? CAPTURE_KEYS.filter((candidate) => captureParentKey(candidate) === def.key) : [];

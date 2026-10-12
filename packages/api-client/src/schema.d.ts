@@ -3968,11 +3968,16 @@ export interface components {
             openings: components["schemas"]["OpeningInputDto"][];
         };
         CapturedObjectInputDto: {
+            /** @enum {string} */
+            anchor?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             category: string;
             depth: number;
             height: number;
             position: components["schemas"]["CapturePositionDto"];
+            rawCategory?: string;
             rotationY: number;
+            /** @enum {string} */
+            source?: "ROOMPLAN" | "DETECTOR" | "MANUAL";
             /** @default false */
             userCorrected: boolean;
             visible: boolean;

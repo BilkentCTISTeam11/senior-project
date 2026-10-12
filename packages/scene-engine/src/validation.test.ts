@@ -3,7 +3,7 @@ import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@
 import { summarizeCost } from './cost';
 import { extrudeRoom, triangulate } from './extrude';
 import { doorSwingPolygon, footprintCorners } from './geometry';
-import { type ProductDims, validateScene } from './validation';
+import { type ProductDims, isCapturedFloorObstacle, validateScene } from './validation';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -522,5 +522,32 @@ describe('cost summary (FR-DSN-16)', () => {
     expect(s.lines[0]!.variantName).toBe('Kırmızı');
     expect(s.unpriced).toEqual(['d']);
     expect(s.itemCount).toBe(3);
+  });
+});
+
+describe('captured floor obstacles', () => {
+  const box = (category: string, y: number, anchor?: RoomDocument['capturedObjects'][number]['anchor']) => ({
+    id: 'captured', category, width: 4, depth: 0.6, height: 0.5, position: { x: 2, y, z: 1.5 }, rotationY: 0, visible: true, userCorrected: false, ...(anchor ? { anchor } : {}),
+  });
+  it.each([
+    ['electronics.television', 0.5, 'WALL', false], ['lighting.ceiling', 2, 'CEILING', false],
+    ['decor.vase', 0.5, 'SURFACE', false], ['seating.sofa', 1, 'FLOOR', false],
+    ['seating.sofa', 0, 'FLOOR', true], ['storage', 0, undefined, true],
+    ['television', 0.5, undefined, false], ['sink', 0, undefined, true], ['stove', 0, undefined, true],
+    ['storage.tv_unit', 0, undefined, true], ['storage', 1.2, undefined, false],
+    ['decor.vase', 0.15, 'SURFACE', true], ['decor.vase', 0.15001, 'SURFACE', false],
+    ['seating.sofa', 0.99999, 'FLOOR', true],
+  ] as const)('%s at %s follows the same overlap, clearance and walkway predicate', (category, y, anchor, obstacle) => {
+    const captured = box(category, y, anchor);
+    expect(isCapturedFloorObstacle(captured)).toBe(obstacle);
+    expect(isCapturedFloorObstacle({ ...captured, visible: false })).toBe(false);
+    const nextRoom = { ...room, capturedObjects: [captured] };
+    const result = validateScene(nextRoom, scene([item('table', 'table', 2, 1.5)]), products);
+    expect(result.issues.some((issue) => issue.code === 'CAPTURED_OVERLAP')).toBe(obstacle);
+    expect(result.clearances[0]!.neighbours.some((neighbour) => neighbour.id === captured.id)).toBe(obstacle);
+    const empty = validateScene(nextRoom, scene([]), products);
+    const base = validateScene(room, scene([]), products);
+    if (!obstacle) expect(empty).toEqual(base);
+    else expect(empty.issues.some((issue) => issue.code === 'WALKWAY_CLEARANCE')).toBe(true);
   });
 });

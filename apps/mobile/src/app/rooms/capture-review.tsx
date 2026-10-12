@@ -10,7 +10,7 @@ import { useMe } from '../../api/client';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useSession } from '../../auth/session';
 import { roomScanFileURL } from '../../capture/rawScans';
-import { categoryLabel } from '../../capture/categoryLabel';
+import { captureCategoryName, captureLocale } from '../../capture/captureCategoryName';
 import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, setObjectVisible, useCaptureStore } from '../../capture/store';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
@@ -170,14 +170,14 @@ export default function CaptureReview() {
         </View>
         <Text>{t('capture.furniture')}</Text>
         {input.capturedObjects.map((object, index) => {
-          const labelKey = categoryLabel(object.category, meta?.objects[index]?.attributes);
+          const label = captureCategoryName(object.category, meta?.objects[index]?.attributes, captureLocale(), object.rawCategory);
           return (
           <Checkbox
             key={index}
             testID={`capture-object-${index}`}
             disabled={!!roomId || saving}
             checked={object.visible}
-            label={t('capture.objectVisible', { category: labelKey ? t(labelKey) : object.category, index: index + 1 })}
+            label={t('capture.objectVisible', { category: label ?? object.rawCategory ?? object.category, index: index + 1 })}
             onChange={(visible) => setObjectVisible(index, visible)}
           />
           );

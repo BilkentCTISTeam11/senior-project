@@ -5,7 +5,7 @@ import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useMe } from '../../../api/client';
 import { useSession } from '../../../auth/session';
-import { categoryLabel } from '../../../capture/categoryLabel';
+import { captureCategoryName, captureLocale } from '../../../capture/captureCategoryName';
 import { hasActiveCaptureConsent } from '../../../capture/flow';
 import { usePurgeWithdrawnRoomScans } from '../../../capture/rawScans';
 import { captureSummaryQueryKey, readCaptureSummaries, summaryObjectAttributes } from '../../../capture/summaryStorage';
@@ -47,8 +47,8 @@ export default function ScanSummary() {
         <Card style={{ gap: spacing[3] }}>
           <Text accessibilityRole="header">{t('capture.furniture')}</Text>
           {document.capturedObjects.map((object, index) => {
-            const key = categoryLabel(object.category, summaryObjectAttributes(summary, document.capturedObjects, index));
-            return <Text key={object.id} testID={`scan-summary-object-${index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.object', { category: key ? t(key) : object.category, index: index + 1, visibility: t(object.visible ? 'scanSummary.visible' : 'scanSummary.hidden') })}</Text>;
+            const label = captureCategoryName(object.category, summaryObjectAttributes(summary, document.capturedObjects, index), captureLocale(), object.rawCategory);
+            return <Text key={object.id} testID={`scan-summary-object-${index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.object', { category: label ?? object.rawCategory ?? object.category, index: index + 1, visibility: t(object.visible ? 'scanSummary.visible' : 'scanSummary.hidden') })}</Text>;
           })}
           {!document.capturedObjects.length && <Text>{t('scanSummary.noObjects')}</Text>}
         </Card>

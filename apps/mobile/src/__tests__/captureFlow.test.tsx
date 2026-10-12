@@ -467,6 +467,10 @@ it.each([1, 2])(
       'polygonCorners',
     ])
       expect(body).not.toHaveProperty(key);
+    for (const object of body.capturedObjects) {
+      expect(Object.keys(object).sort()).toEqual(['category', 'rawCategory', 'width', 'depth', 'height', 'position', 'rotationY', 'visible', 'userCorrected', 'source'].sort());
+      expect(object.source).toBe('ROOMPLAN');
+    }
     for (const geometry of [...body.capturedObjects, ...body.openings]) {
       for (const key of [
         'transform',
@@ -683,7 +687,7 @@ it.each(['en', 'tr'])('renders translated hints and object names in %s, keeps hi
       expect(icon.props.importantForAccessibility).toBe('no-hide-descendants');
       expect(icon.props['aria-hidden']).toBe(true);
     }
-    expect(screen.getByRole('checkbox', { name: i18n.t('capture.objectVisible', { category: i18n.t('capture.categories.cabinet'), index: 1 }) })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: i18n.t('capture.objectVisible', { category: language === 'tr' ? 'Dolap' : 'Cabinet', index: 1 }) })).toBeTruthy();
     await fireEvent.press(screen.getByTestId('capture-object-0'));
     await fireEvent.press(screen.getByRole('button', { name: i18n.t('capture.lowerCeiling') }));
     expect(useCaptureStore.getState().hints).toBe(hints);
@@ -715,7 +719,7 @@ it('localizes attribute-specific object names and preserves unknown raw categori
   raw.objects[1]!.category = 'future furniture';
   reviewCapture(raw, true, 'Names');
   const screen = await renderScreen(CaptureReview);
-  expect(screen.getByRole('checkbox', { name: 'Show L-shaped sofa 1' })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: 'Show Corner sofa 1' })).toBeTruthy();
   expect(screen.getByRole('checkbox', { name: 'Show future furniture 2' })).toBeTruthy();
   expect(screen.queryByTestId('capture-hints')).toBeNull();
 });
@@ -1350,4 +1354,17 @@ it.each(['en', 'tr'])('announces the grant date in the consent row and shows the
     await fireEvent.press(row);
     expect(screen.getByRole('button', { name: i18n.t('capture.withdraw') })).toBeTruthy();
   } finally { await act(() => i18n.changeLanguage('en')); }
+});
+
+it.each(['en', 'tr'] as const)('review shows canonical types and raw unknown fallback in %s', async (language) => {
+  await i18n.changeLanguage(language);
+  const raw = sampleScanV2();
+  raw.objects[0]!.attributes = { sofaType: 'lShaped' };
+  raw.objects[1]!.category = 'future_label';
+  raw.objects.push({ ...raw.objects[1]!, identifier: 'unknown', category: 'unknown' });
+  reviewCapture(raw, true, 'Types');
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.getByTestId('capture-object-0').props.accessibilityLabel).toContain(language === 'tr' ? 'Köşe koltuk' : 'Corner sofa');
+  expect(screen.getByTestId('capture-object-1').props.accessibilityLabel).toContain('future_label');
+  expect(screen.getByTestId('capture-object-2').props.accessibilityLabel).toContain(language === 'tr' ? 'Bilinmeyen eşya' : 'Unknown item');
 });

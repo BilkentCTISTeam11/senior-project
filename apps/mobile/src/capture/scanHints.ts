@@ -1,3 +1,4 @@
+import { toCaptureKey } from '@keyif/scene-schema';
 import { polygonArea } from '@keyif/scene-engine';
 import { hintThresholds as thresholds } from './hintThresholds';
 import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureSectionLabel } from './types';
@@ -18,7 +19,7 @@ export function scanHints(
 ): ScanHint[] {
   if (raw.version !== 2) return [];
   const hints: ScanHint[] = [];
-  const stairs = input.capturedObjects.filter((object) => object.category === 'stairs');
+  const stairs = input.capturedObjects.filter((object) => toCaptureKey(object.category, undefined, object.rawCategory) === 'structure.stairs');
   const tallOrBelowFloor = (object: (typeof stairs)[number]) =>
     object.height >= thresholds.stairsLevelChangeMaxHeight ||
     object.position.y + object.height <= thresholds.stairsBelowFloorMaxTop;
@@ -41,7 +42,8 @@ export function scanHints(
     hints.push({ code: 'LOW_CONFIDENCE_OPENINGS', params: { count: lowOpenings } });
   const bulkheads = input.capturedObjects.filter((object) => {
     const top = object.position.y + object.height;
-    return object.category === 'storage' &&
+    const key = toCaptureKey(object.category, undefined, object.rawCategory);
+    return (key === 'storage' || key.startsWith('storage.')) &&
       top >= input.ceilingHeight - thresholds.bulkheadCeilingGap &&
       top <= input.ceilingHeight + thresholds.bulkheadCeilingGap &&
       object.position.y >= thresholds.bulkheadMinBottom &&

@@ -353,6 +353,15 @@
       },
       "CapturedObjectInputDto": {
         "properties": {
+          "anchor": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "category": {
             "maxLength": 40,
             "type": "string"
@@ -370,8 +379,21 @@
           "position": {
             "$ref": "#/components/schemas/CapturePositionDto"
           },
+          "rawCategory": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
           "rotationY": {
             "type": "number"
+          },
+          "source": {
+            "enum": [
+              "ROOMPLAN",
+              "DETECTOR",
+              "MANUAL"
+            ],
+            "type": "string"
           },
           "userCorrected": {
             "default": false,

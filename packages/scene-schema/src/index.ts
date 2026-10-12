@@ -86,9 +86,15 @@ export type RoomOpening = z.infer<typeof RoomOpeningSchema>;
  * volume, drawn with a proxy wrapper mesh — never a reconstructed mesh (CON-12).
  * Present in the contract from v1 so Second-Increment capture needs no bump.
  */
+export const CapturedObjectSourceSchema = z.enum(['ROOMPLAN', 'DETECTOR', 'MANUAL']);
+export type CapturedObjectSource = z.infer<typeof CapturedObjectSourceSchema>;
+
 export const CapturedObjectSchema = z.object({
   id: z.string().min(1),
   category: z.string().min(1),
+  rawCategory: z.string().min(1).max(40).optional(),
+  anchor: AnchorTypeSchema.optional(),
+  source: CapturedObjectSourceSchema.optional(),
   width: z.number().positive(),
   depth: z.number().positive(),
   height: z.number().positive(),

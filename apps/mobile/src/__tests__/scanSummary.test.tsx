@@ -28,7 +28,7 @@ jest.mock('expo-router', () => {
 });
 });
 const input = normalizeCapture(sampleScanV2()).input;
-const document = { ...input, schemaVersion: 1, source: 'CAPTURE', originClass: 'A', raisedAreas: [], openings: input.openings.map((o, i) => ({ ...o, id: `opening-${i}`, swing: 'NONE', sillHeight: o.sillHeight ?? 0 })), capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, id: `object-${i}`, visible: i === 0, userCorrected: false })) };
+const document = { ...input, schemaVersion: 1, source: 'CAPTURE', originClass: 'A', raisedAreas: [], openings: input.openings.map((o, i) => ({ ...o, id: `opening-${i}`, swing: 'NONE', sillHeight: o.sillHeight ?? 0 })), capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, category: o.rawCategory!, rawCategory: undefined, source: undefined, id: `object-${i}`, visible: i === 0, userCorrected: false })) };
 const active = { type: 'CAPTURE', grantedAt: '2026-10-01', withdrawnAt: null };
 function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}><SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>{children}</SafeAreaProvider></QueryClientProvider>;
@@ -140,4 +140,22 @@ it('renders repeated hint and warning codes independently', async () => {
     expect(screen.getByText(i18n.t('capture.hints.STAIRS', { count }))).toBeTruthy();
     expect(screen.getByText(i18n.t('capture.warnings.OBJECTS_DROPPED', { count }))).toBeTruthy();
   }
+});
+
+it.each(['en', 'tr'] as const)('shows canonical names and raw unknown fallback for new captured records in %s', async (language) => {
+  await i18n.changeLanguage(language);
+  const objects = [
+    { ...document.capturedObjects[0]!, category: 'storage', rawCategory: 'storage' },
+    { ...document.capturedObjects[1]!, category: 'storage.shelf', rawCategory: 'storage' },
+    { ...document.capturedObjects[0]!, id: 'unknown', category: 'unknown', rawCategory: 'future_label' },
+    { ...document.capturedObjects[0]!, id: 'unidentified', category: 'unknown', rawCategory: 'unknown' },
+  ];
+  (useRoom as jest.Mock).mockReturnValue({ data: { id: 'room', name: 'New capture', area: 19.25, document: { ...document, capturedObjects: objects } }, isPending: false, isError: false });
+  await upsertCaptureSummary('customer', { roomId: 'room', savedAt: 1, hints: [], warnings: [], objects: objects.map((o) => ({ category: o.category, attributes: { storageType: 'shelf' } })) });
+  const screen = await render(<ScanSummary />, { wrapper });
+  await waitFor(() => expect(screen.getByText(i18n.t('scanSummary.noHints'))).toBeTruthy());
+  expect(screen.getByTestId('scan-summary-object-0').props.children).toContain(language === 'tr' ? 'Depolama' : 'Storage');
+  expect(screen.getByTestId('scan-summary-object-1').props.children).toContain(language === 'tr' ? 'Raf' : 'Shelving unit');
+  expect(screen.getByTestId('scan-summary-object-2').props.children).toContain('future_label');
+  expect(screen.getByTestId('scan-summary-object-3').props.children).toContain(language === 'tr' ? 'Bilinmeyen eşya' : 'Unknown item');
 });

@@ -1,5 +1,5 @@
 import { roomPlanBaseKey, type RoomPlanAttributes } from '@keyif/scene-schema';
-import { captureCategoryName } from '../capture/captureCategoryName';
+import { captureCategoryName, captureLocale } from '../capture/captureCategoryName';
 import { categoryLabel } from '../capture/categoryLabel';
 import type { CaptureAttributes } from '../capture/types';
 import i18n from '../i18n';
@@ -42,4 +42,19 @@ it('normalizes registry and legacy input while preserving legacy attribute names
   expect(captureCategoryName(' SEATING.SOFA ', undefined, 'en')).toBe('Sofa');
   expect(captureCategoryName(' STORAGE ', { storageType: 'shelf' }, 'en')).toBe(i18n.t('capture.categories.shelf', { lng: 'en' }));
   expect(captureCategoryName(' SOFA ', { sofaType: 'lShaped' }, 'tr')).toBe(i18n.t('capture.categories.lShapedSofa', { lng: 'tr' }));
+});
+
+it.each(['tr', 'en'] as const)('new keys ignore stale local attributes in %s; unknown falls back to raw', (locale) => {
+  expect(captureCategoryName('storage', { storageType: 'shelf' }, locale, 'storage')).toBe(locale === 'tr' ? 'Depolama' : 'Storage');
+  expect(captureCategoryName('storage.shelf', { storageType: 'cabinet' }, locale, 'storage')).toBe(locale === 'tr' ? 'Raf' : 'Shelving unit');
+  expect(captureCategoryName('unknown', undefined, locale, 'future_label')).toBeNull();
+  expect(captureCategoryName('unknown', undefined, locale, 'unknown')).toBe(locale === 'tr' ? 'Bilinmeyen eşya' : 'Unknown item');
+});
+
+it.each(['tr', 'en'] as const)('selects the capture locale from the app language: %s', async (locale) => {
+  const previousLanguage = i18n.language;
+  try {
+    await i18n.changeLanguage(locale);
+    expect(captureLocale()).toBe(locale);
+  } finally { await i18n.changeLanguage(previousLanguage); }
 });
