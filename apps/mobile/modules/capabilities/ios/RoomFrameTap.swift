@@ -1,6 +1,7 @@
 import ARKit
 import CoreVideo
 import QuartzCore
+import UIKit
 
 /// Immutable metadata plus one retained capturedImage reference (no copy). Unchecked
 /// Sendable because CoreVideo/ARKit annotations predate Swift concurrency. The single
@@ -25,6 +26,15 @@ final class FrameSample: @unchecked Sendable {
     hasSceneDepth = frame.sceneDepth != nil
     hasSmoothedSceneDepth = frame.smoothedSceneDepth != nil
   }
+}
+
+/// Numbers only: no pixel buffer, depth data or retained ARFrame.
+struct FrameMetadata {
+  let cameraTransform: simd_float4x4
+  let intrinsics: simd_float3x3
+  let imageResolution: CGSize
+  let displayTransform: CGAffineTransform
+  let trackingState: ARCamera.TrackingState
 }
 
 protocol RoomFrameConsumer: AnyObject, Sendable {
@@ -55,6 +65,17 @@ final class RoomFrameTap {
   func register(_ consumer: RoomFrameConsumer) {
     precondition(!running, "Register consumers before scanning")
     consumers.append(consumer)
+  }
+
+  static func metadata(session: ARSession, viewport: CGSize, orientation: UIInterfaceOrientation) -> FrameMetadata? {
+    guard viewport.width > 0, viewport.height > 0, let frame = session.currentFrame else { return nil }
+    let camera = frame.camera
+    guard camera.intrinsics.columns.0.x.isFinite, camera.intrinsics.columns.0.x > 0,
+      camera.intrinsics.columns.1.y.isFinite, camera.intrinsics.columns.1.y > 0,
+      camera.imageResolution.width > 0, camera.imageResolution.height > 0 else { return nil }
+    return FrameMetadata(cameraTransform: frame.camera.transform, intrinsics: frame.camera.intrinsics,
+      imageResolution: frame.camera.imageResolution, displayTransform: frame.displayTransform(for: orientation, viewportSize: viewport),
+      trackingState: frame.camera.trackingState)
   }
 
   static var thermal: RoomFrameThermalState {

@@ -1,6 +1,6 @@
 import type { CaptureRoomBody } from '@keyif/api-client';
 import type { Classification } from '@keyif/scene-engine';
-import type { Vec2, Vec3 } from '@keyif/scene-schema';
+import type { AnchorType, Vec2, Vec3 } from '@keyif/scene-schema';
 
 /** RoomPlan matrix: 16 column-major values, translation in indices 12–14. */
 export type CaptureTransform = [
@@ -73,6 +73,21 @@ export interface CaptureSurfaceV2 extends CaptureElement {
   polygonCorners?: Vec3[];
   curve?: CaptureCurve;
 }
+export interface CaptureMark {
+  key: string;
+  anchor: AnchorType;
+  surface: 'wall' | 'floor' | 'ceiling';
+  position: [number, number, number];
+  surfaceId?: string;
+  method: 'capturedRoom' | 'arRaycast';
+  reseated: boolean;
+  arDeltaCm?: number;
+}
+export interface ManualMarkMeta {
+  manual?: true;
+  method?: CaptureMark['method'];
+  reseated?: boolean;
+}
 export interface CaptureResultV2 {
   version: 2;
   story: number;
@@ -94,20 +109,21 @@ export interface CaptureResultV2 {
     story: number;
   }[];
   session: CaptureSession;
+  marks?: CaptureMark[];
   /** Native DEBUG builds only; ignored by normalization. */
   probe?: CaptureProbe;
 }
 export type CaptureResult = CaptureResultV1 | CaptureResultV2;
-export interface CapturedObjectMeta {
+export interface CapturedObjectMeta extends ManualMarkMeta {
   classification?: Classification;
-  sourceId: string;
+  sourceId?: string;
   confidence?: Confidence;
   attributes?: CaptureAttributes;
   story?: number;
 }
 export interface CaptureMeta {
   objects: CapturedObjectMeta[];
-  openings: { confidence?: Confidence }[];
+  openings: (ManualMarkMeta & { confidence?: Confidence })[];
 }
 export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon'> & {
   floorPolygon: Vec2[];
@@ -133,6 +149,7 @@ export type CaptureWarning =
   | { code: 'AREA_CHANGED'; params: { percent: number } }
   | { code: 'OPENINGS_DROPPED'; params: { count: number } }
   | { code: 'SILLS_CLAMPED'; params: { count: number } }
+  | { code: 'MARKS_DROPPED'; params: { count: number } }
   | { code: 'OBJECTS_DROPPED'; params: { count: number } };
 
 /** Development-only setup; native Release ignores this option. */

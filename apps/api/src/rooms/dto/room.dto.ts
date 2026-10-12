@@ -181,16 +181,16 @@ export class CapturePositionDto {
 class CaptureKeyWithRawCategory implements ValidatorConstraintInterface {
   validate(category: unknown, args: ValidationArguments): boolean {
     const object = args.object as CapturedObjectInputDto;
-    return object.rawCategory === undefined || (typeof category === 'string'
+    return !(object.rawCategory !== undefined || object.source === 'MANUAL' || object.source === 'DETECTOR') || (typeof category === 'string'
       && /^[a-z0-9_]+(\.[a-z0-9_]+){0,2}$/.test(category) && category.length <= 40);
   }
-  defaultMessage(): string { return 'category must be a well-formed capture key when rawCategory is present'; }
+  defaultMessage(): string { return 'category must be a well-formed capture key for records with rawCategory, MANUAL or DETECTOR source'; }
 }
 
 export class CapturedObjectInputDto {
   @ApiProperty({ maxLength: 40 })
   @Transform(({ obj, value }: { obj: Record<string, unknown>; value: unknown }) =>
-    obj.rawCategory !== undefined && typeof value === 'string' ? value.trim().toLowerCase() : value)
+    (obj.rawCategory !== undefined || obj.source === 'MANUAL' || obj.source === 'DETECTOR') && typeof value === 'string' ? value.trim().toLowerCase() : value)
   @IsString() @Length(1, 40) @Validate(CaptureKeyWithRawCategory) category!: string;
   @ApiPropertyOptional({ minLength: 1, maxLength: 40 })
   @ValidateIf((_object, value: unknown) => value !== undefined)
@@ -204,7 +204,7 @@ export class CapturedObjectInputDto {
   @IsIn(CapturedObjectSourceSchema.options) source?: CapturedObjectSource;
   @ApiProperty({ minimum: 0.05, maximum: 10 }) @IsNumber() @Min(0.05) @Max(10) width!: number;
   @ApiProperty({ minimum: 0.05, maximum: 10 }) @IsNumber() @Min(0.05) @Max(10) depth!: number;
-  @ApiProperty({ minimum: 0.05, maximum: 10 }) @IsNumber() @Min(0.05) @Max(10) height!: number;
+  @ApiProperty({ minimum: 0.01, maximum: 10 }) @IsNumber() @Min(0.01) @Max(10) height!: number;
   @ApiProperty({ type: CapturePositionDto }) @IsDefined() @ValidateNested() @Type(() => CapturePositionDto) position!: CapturePositionDto;
   @ApiProperty() @IsNumber() rotationY!: number;
   @ApiProperty() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() visible!: boolean;

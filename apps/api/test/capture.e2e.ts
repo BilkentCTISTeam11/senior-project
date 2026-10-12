@@ -128,6 +128,33 @@ describe('normalized room capture', () => {
       if (category === 'foo.bar') expect(toCaptureKey(read.body.document.capturedObjects[0].category, undefined, object.rawCategory)).toBe('unknown');
     }
   });
+  it('stores a 1 cm manual rug without rawCategory and keeps width/depth minimums at 5 cm', async () => {
+    const user = await premium();
+    const rug = { ...input().capturedObjects[0]!, category: 'textiles.rug', source: 'MANUAL', anchor: 'FLOOR',
+      width: 2, depth: 1.4, height: 0.01, position: { x: 2, y: 0, z: 2 }, rotationY: 0, userCorrected: false };
+    const created = await capture(user.accessToken, { ...input(), consent: true, capturedObjects: [rug] }).expect(201);
+    const stored = created.body.document.capturedObjects[0];
+    expect(stored).toEqual({ ...rug, id: expect.any(String) });
+    expect(stored).not.toHaveProperty('rawCategory');
+    expect(RoomDocumentSchema.safeParse(created.body.document).success).toBe(true);
+    const read = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+    expect(read.body.document.capturedObjects[0]).toEqual(stored);
+    for (const patch of [{ height: 0.009 }, { width: 0.049 }, { depth: 0.049 }]) {
+      const invalid = await capture(user.accessToken, { ...input(), capturedObjects: [{ ...rug, ...patch }] }).expect(400);
+      expect(invalid.body.code).toBe('VALIDATION_FAILED');
+    }
+  });
+  it.each(['MANUAL', 'DETECTOR'])('validates and lowercases %s keys without rawCategory', async (source) => {
+    const user = await premium();
+    const object = { ...input().capturedObjects[0]!, category: ' Lighting.Chandelier ', source, anchor: 'CEILING' };
+    const result = await capture(user.accessToken, { ...input(), consent: true, capturedObjects: [object] }).expect(201);
+    expect(result.body.document.capturedObjects[0]).toMatchObject({ category: 'lighting.chandelier', source, anchor: 'CEILING' });
+    expect(result.body.document.capturedObjects[0]).not.toHaveProperty('rawCategory');
+    for (const category of ['Foo Bar!', 'a..b', 'a.b.c.d']) {
+      const invalid = await capture(user.accessToken, { ...input(), capturedObjects: [{ ...object, category }] }).expect(400);
+      expect(invalid.body.code).toBe('VALIDATION_FAILED');
+    }
+  });
   it('preserves the exact category of legacy bodies without rawCategory', async () => {
     const user = await premium();
     const object = { ...input().capturedObjects[0]!, category: ' Sofa Label! ' };

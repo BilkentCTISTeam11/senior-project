@@ -23,6 +23,16 @@ enum RoomScanStore {
     var key: String { owner + "/" + name }
   }
 
+  static func summary(_ json: [String: Any]) -> [String: Int]? {
+    guard let walls = json["walls"] as? [Any], let doors = json["doors"] as? [Any],
+      let windows = json["windows"] as? [Any], let openings = json["openings"] as? [Any],
+      let objects = json["objects"] as? [Any] else { return nil }
+    let marks = json["marks"] as? [[String: Any]] ?? []
+    let glassDoors = marks.filter { ($0["key"] as? String) == "openings.glass_door" }.count
+    return ["walls": walls.count, "openings": doors.count + windows.count + openings.count + glassDoors,
+      "objects": objects.count + marks.count - glassDoors, "marks": marks.count]
+  }
+
   static func validateOwner(_ ownerKey: String) throws {
     guard matches(ownerKey, "^[A-Za-z0-9_-]{1,64}$") else { throw RoomScanStoreError.invalidOwner }
   }
@@ -169,11 +179,7 @@ enum RoomScanStore {
       if let data = try? Data(contentsOf: url),
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
         if let version = json["version"] as? Int, version == 1 || version == 2 { entry["version"] = version }
-        if let walls = json["walls"] as? [Any], let doors = json["doors"] as? [Any],
-          let windows = json["windows"] as? [Any], let openings = json["openings"] as? [Any],
-          let objects = json["objects"] as? [Any] {
-          entry["summary"] = ["walls": walls.count, "openings": doors.count + windows.count + openings.count, "objects": objects.count]
-        }
+        if let summary = summary(json) { entry["summary"] = summary }
       }
       return entry
     }

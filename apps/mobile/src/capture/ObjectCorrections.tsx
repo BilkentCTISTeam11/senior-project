@@ -11,7 +11,8 @@ import { Card } from '../ui';
 import { announce } from '../ui/announceError';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { captureCategoryName, captureLocale } from './captureCategoryName';
-import { applyObjectCorrection } from './store';
+import { LengthField } from '../rooms/OpeningEditors';
+import { applyObjectCorrection, removeObject } from './store';
 import type { CaptureAttributes, CaptureMeta, CaptureRoomInput } from './types';
 
 const buildingParts = [
@@ -65,7 +66,7 @@ export function ObjectCorrections({ input, meta, edited, disabled, selected, onS
         width: formatLength(object.width, i18n.language), depth: formatLength(object.depth, i18n.language), height: formatLength(object.height, i18n.language),
       });
       const row = t('capture.objects.row', { name, size });
-      const badges = [edited[index] ? t('capture.objects.edited') : meta?.objects[index]?.classification?.confidence === 'low' ? t('capture.objects.check') : '', !object.visible ? t('capture.objects.hidden') : ''].filter(Boolean);
+      const badges = [object.source === 'MANUAL' ? t('capture.objects.manual') : '', edited[index] ? t('capture.objects.edited') : meta?.objects[index]?.classification?.confidence === 'low' ? t('capture.objects.check') : '', !object.visible ? t('capture.objects.hidden') : ''].filter(Boolean);
       return <ObjectRow key={index} testID={`capture-object-${index}`} label={[row, ...badges].join(' · ')} disabled={disabled} onPress={() => onSelect(index)} />;
     })}
     {selected !== null && input.capturedObjects[selected] && <ObjectEditor key={selected} index={selected}
@@ -82,9 +83,10 @@ function ObjectEditor({ index, original, attrs, needsConfirm, disabled, onClose 
   const locale = captureLocale();
   const currentKey = original.category;
   const candidateKey = toCaptureKey(currentKey, attrs, original.rawCategory);
-  const [draft, setDraft] = useState({ category: currentKey, visible: original.visible });
+  const manual = original.source === 'MANUAL';
+  const [draft, setDraft] = useState({ category: currentKey, visible: original.visible, ...(manual ? { width: original.width, depth: original.depth, height: original.height } : {}) });
   const [query, setQuery] = useState('');
-  const eligible = (key: string) => key !== currentKey && pickable(key);
+  const eligible = (key: string) => key !== currentKey && pickable(key) && (!manual || !original.anchor || !!getCaptureKeyDef(key)?.allowedAnchors.includes(original.anchor));
   const suggestions = retypeCandidates(candidateKey, locale).filter(eligible).slice(0, 8);
   const parent = captureParentKey(candidateKey);
   if (parent && eligible(parent) && !suggestions.includes(parent)) suggestions.push(parent);
@@ -99,6 +101,8 @@ function ObjectEditor({ index, original, attrs, needsConfirm, disabled, onClose 
         style={{ maxHeight: '60%', backgroundColor: colors.white, padding: spacing[4], paddingBottom: spacing[8] }}>
         <ScrollView testID="capture-object-scroll" style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{objectName(original, attrs)}</Text>
+          {manual && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.manual')}</Text>}
+          {manual && (['width', 'depth', 'height'] as const).map((field) => <LengthField key={field} testID={`capture-object-${field}`} label={t(`capture.objects.${field}`)} value={draft[field]!} onChange={(value) => setDraft((current) => ({ ...current, [field]: value }))} />)}
           {needsConfirm && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.suggested')}</Text>}
           <ObjectRow testID="capture-object-current" label={objectName(original, attrs)} selected={draft.category === currentKey}
             disabled={disabled} onPress={() => setDraft((value) => ({ ...value, category: currentKey }))} />
@@ -121,6 +125,10 @@ function ObjectEditor({ index, original, attrs, needsConfirm, disabled, onClose 
             label={t('capture.objects.confirm')} disabled={disabled} onPress={() => {
               if (applyObjectCorrection(index, { ...draft, confirm: true }) !== false) onClose();
             }} />}
+          {manual && <ObjectRow testID="capture-object-remove" label={t('capture.objects.remove')} disabled={disabled} onPress={() => {
+            // Clear the screen's selected index when splicing so it cannot point to the next object.
+            if (removeObject(index)) onClose();
+          }} />}
           <ObjectRow testID="capture-object-done" label={t('capture.native.done')} disabled={disabled} onPress={() => {
             const result = applyObjectCorrection(index, draft);
             if (result !== false) {

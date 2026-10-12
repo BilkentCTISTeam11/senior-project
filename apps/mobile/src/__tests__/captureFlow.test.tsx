@@ -1468,3 +1468,19 @@ it.each(['en', 'tr'] as const)('review shows canonical types and raw unknown fal
   expect(screen.getByTestId('capture-object-1').props.accessibilityLabel).toContain('future_label');
   expect(screen.getByTestId('capture-object-2').props.accessibilityLabel).toContain(language === 'tr' ? 'Bilinmeyen eşya' : 'Unknown item');
 });
+
+it('manual marks leave the phone only as objects/openings with no placement or camera metadata in the POST', async () => {
+  const raw = sampleScanV2();
+  raw.marks = [
+    { key: 'lighting.chandelier', anchor: 'CEILING', surface: 'ceiling', position: [2, 2.7, 2], method: 'arRaycast', reseated: true, arDeltaCm: 3 },
+    { key: 'openings.glass_door', anchor: 'WALL', surface: 'wall', position: [1, 1, 0], surfaceId: 'south', method: 'capturedRoom', reseated: true },
+  ];
+  reviewCapture(raw, true, 'Marked room');
+  (client.POST as jest.Mock).mockResolvedValue({ data: { id: 'manual-room' }, response: { ok: true, status: 201 } });
+  (createDesign as jest.Mock).mockResolvedValue({ id: 'manual-design' });
+  await saveCapture();
+  const body = (client.POST as jest.Mock).mock.calls.find(([path]) => path === '/api/v1/rooms/capture')![1].body;
+  expect(body.capturedObjects[0]).toMatchObject({ category: 'lighting.chandelier', source: 'MANUAL', anchor: 'CEILING' });
+  expect(body.capturedObjects[0]).not.toHaveProperty('rawCategory');
+  expect(JSON.stringify(body)).not.toMatch(/marks|method|surfaceId|arDeltaCm|reseated|cameraTransform|intrinsics|imageResolution|displayTransform|trackingState|capturedImage|depthMap|pixelBuffer/);
+});

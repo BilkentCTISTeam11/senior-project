@@ -213,6 +213,10 @@ public class CapabilitiesModule: Module {
     let id = UUID()
     activeOperation = .room
     captureID = id
+    roomMarkKeys = []
+    if let json = options["markKeys"], let data = json.data(using: .utf8), data.count <= 65536 {
+      roomMarkKeys = (try? JSONDecoder().decode([RoomMarkKey].self, from: data)) ?? []
+    }
     #if DEBUG
     roomProbeSetup = RoomProbeSetup(rawValue: options["probe"] ?? "off") ?? .off
     #endif
@@ -233,6 +237,8 @@ public class CapabilitiesModule: Module {
       presentCapture(labels: labels, ownerKey: ownerKey)
     }
   }
+
+  private var roomMarkKeys: [RoomMarkKey] = []
 
   private func presentCapture(labels: [String: String], ownerKey: String) {
     // Expo's scene-aware utility chooses the current controller. Never use a global root window.
@@ -256,13 +262,13 @@ public class CapabilitiesModule: Module {
       }
       #if DEBUG
       let host = MainActor.assumeIsolated {
-        RoomCaptureHost(labels: labels, ownerKey: ownerKey, probeSetup: self.roomProbeSetup) { [weak self] outcome in
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }
       #else
       let host = MainActor.assumeIsolated {
-        RoomCaptureHost(labels: labels, ownerKey: ownerKey) { [weak self] outcome in
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }

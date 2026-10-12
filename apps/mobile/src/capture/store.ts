@@ -9,7 +9,7 @@ import type { CapturedOpening } from './openingEdits';
 import { getCaptureKeyDef } from '@keyif/scene-schema';
 
 type CapturedObject = CaptureRoomInput['capturedObjects'][number];
-export interface ObjectCorrection { category: string; visible: boolean; confirm?: true }
+export interface ObjectCorrection { category: string; visible: boolean; confirm?: true; width?: number; depth?: number; height?: number }
 
 interface CaptureState {
   rawScanId: string | null;
@@ -83,7 +83,10 @@ function retypeObject(object: CapturedObject, key: string): CapturedObject | nul
   if (!definition || definition.key !== canonical || definition.role === 'opening' || definition.role === 'surface') return null;
   if (object.category === definition.key) return object;
   const next = { ...object, category: definition.key, source: object.source ?? 'ROOMPLAN', userCorrected: true };
-  if (next.anchor && !definition.allowedAnchors.includes(next.anchor)) delete next.anchor;
+  if (next.anchor && !definition.allowedAnchors.includes(next.anchor)) {
+    if (object.source === 'MANUAL') return null;
+    delete next.anchor;
+  }
   return next;
 }
 
@@ -94,13 +97,38 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
   if (!input || roomId || saving || !Number.isInteger(index) || !original) return false;
   const retyped = draft.category === original.category ? original : retypeObject(original, draft.category);
   if (!retyped) return false;
-  if (retyped === original && original.visible === draft.visible && !draft.confirm) return 'unchanged';
-  const object = { ...retyped, visible: draft.visible, userCorrected: true };
+  const size = original.source === 'MANUAL' ? { width: draft.width ?? original.width, depth: draft.depth ?? original.depth, height: draft.height ?? original.height } : {};
+  if (Object.entries(size).some(([key, n]) => !Number.isFinite(n) || n < (key === 'height' ? 0.01 : 0.05) || n > 10 || (key === 'height' && n > input.ceilingHeight))) return false;
+  const resized = Object.entries(size).some(([key, value]) => original[key as 'width' | 'depth' | 'height'] !== value);
+  if (retyped === original && !resized && original.visible === draft.visible && !draft.confirm) return 'unchanged';
+  const height = size.height ?? original.height;
+  const depthDelta = ((size.depth ?? original.depth) - original.depth) / 2;
+  const position = { ...retyped.position };
+  if (original.source === 'MANUAL' && resized) {
+    if (original.anchor === 'CEILING') position.y = input.ceilingHeight - height;
+    if (original.anchor === 'WALL') {
+      position.x += Math.sin(original.rotationY) * depthDelta;
+      position.z += Math.cos(original.rotationY) * depthDelta;
+      position.y = Math.max(0, Math.min(input.ceilingHeight - height, position.y + (original.height - height) / 2));
+    }
+  }
+  const object = { ...retyped, ...size, position, visible: draft.visible, userCorrected: true };
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.map((value, i) => i === index ? object : value) },
     objectEdited: input.capturedObjects.map((_, i) => i === index || !!objectEdited[i]),
   });
   return 'changed';
+}
+
+export function removeObject(index: number): boolean {
+  const { input, roomId, saving, meta, objectEdited } = useCaptureStore.getState();
+  if (!input || roomId || saving || !Number.isInteger(index) || input.capturedObjects[index]?.source !== 'MANUAL') return false;
+  useCaptureStore.setState({
+    input: { ...input, capturedObjects: input.capturedObjects.filter((_, i) => i !== index) },
+    meta: { openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
+    objectEdited: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!objectEdited[i]]),
+  });
+  return true;
 }
 
 export function updateOpening(index: number, patch: OpeningPatch): boolean {

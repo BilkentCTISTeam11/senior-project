@@ -4,6 +4,7 @@ import { capabilityClass } from '../capabilities';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import type { CaptureProbeSetup, CaptureResult } from './types';
+import { markKeysJSON } from './markDefaults';
 import type { RawScanRecord } from './rawScans';
 
 export interface CaptureScan {
@@ -16,7 +17,7 @@ export interface CaptureOptions { probe?: CaptureProbeSetup }
 type RoomCaptureModule = {
   startCapture(
     labels: Record<string, string>,
-    options?: { ownerKey: string; probe?: CaptureProbeSetup },
+    options?: { ownerKey: string; probe?: CaptureProbeSetup; markKeys: string },
   ): Promise<CaptureResult | { result: CaptureResult; rawScan: RawScanRecord | null }>;
   listRoomScans?: unknown;
 };
@@ -39,9 +40,10 @@ export async function startCapture(options: CaptureOptions = {}): Promise<Captur
     scanning: i18n.t('capture.native.scanning'),
     processing: i18n.t('capture.native.processing'),
     preview: i18n.t('capture.native.preview'),
+    ...Object.fromEntries(['addItem', 'searchItems', 'markPrompt', 'markCentre', 'markAdded', 'markMiss', 'markSteady', 'markLimit', 'markAnchor', 'undo', 'surfaceWall', 'surfaceFloor', 'surfaceCeiling', 'surfaceSurface'].map((key) => [key, i18n.t(`capture.native.${key}`)])),
   };
   // Expo rejects extra arguments on old clients, so feature-detect before calling.
-  const nativeOptions = { ownerKey, ...(__DEV__ && options.probe ? { probe: options.probe } : {}) };
+  const nativeOptions = { ownerKey, markKeys: markKeysJSON(i18n.language.startsWith('tr') ? 'tr' : 'en'), ...(__DEV__ && options.probe ? { probe: options.probe } : {}) };
   const result = native.listRoomScans
     ? await native.startCapture(labels, nativeOptions)
     : await native.startCapture(labels);

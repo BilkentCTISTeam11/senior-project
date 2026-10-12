@@ -18,11 +18,20 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var completion: ((RoomCaptureOutcome) -> Void)?
   private let captureView: RoomCaptureView
   private let frameTap = RoomFrameTap()
+  private nonisolated let latestRoom = LiveRoomMailbox()
+  private var liveWalls: [RoomWallSnapshot] = []
+  private let markKeys: [RoomMarkKey]
+  private var marks: [RoomMark] = []
+  private var selectedMarkKey: RoomMarkKey?
+  private var markOverlay: UIView?
+  private var markPanel: RoomMarkPicker?
+  private var undoTimer: Timer?
+  private let addButton = UIButton(type: .system)
+  private let centreButton = UIButton(type: .system)
+  private let undoButton = UIButton(type: .system)
   #if DEBUG
   private let probe: ProbeConsumer?
-  private nonisolated let latestRoom = RoomProbeLatestRoom()
   private nonisolated let probeEnabled: Bool
-  private var liveWalls: [RoomWallSnapshot] = []
   private var configurationCheck: DispatchWorkItem?
   private var probeDidStart = false
   #endif
@@ -44,10 +53,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var frozenSession: [String: Any]?
 
   #if DEBUG
-  init(labels: [String: String], ownerKey: String, probeSetup: RoomProbeSetup = .off,
+  init(labels: [String: String], ownerKey: String, markKeys: [RoomMarkKey], probeSetup: RoomProbeSetup = .off,
        completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
+    self.markKeys = markKeys
     self.completion = completion
     probeEnabled = probeSetup != .off
     probe = probeEnabled ? ProbeConsumer(setup: probeSetup) : nil
@@ -58,9 +68,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     if let probe { frameTap.register(probe); frameTap.observer = probe }
   }
   #else
-  init(labels: [String: String], ownerKey: String, completion: @escaping (RoomCaptureOutcome) -> Void) {
+  init(labels: [String: String], ownerKey: String, markKeys: [RoomMarkKey], completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
+    self.markKeys = markKeys
     self.completion = completion
     captureView = RoomCaptureView(frame: .zero)
     super.init(nibName: nil, bundle: nil)
@@ -79,12 +90,27 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     captureView.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(captureView)
 
+    configure(addButton, title: labels["addItem"])
+    addButton.isEnabled = false
+    addButton.addTarget(self, action: #selector(showMarkPicker), for: .touchUpInside)
+    configure(centreButton, title: labels["markCentre"])
+    configure(undoButton, title: labels["undo"])
+    centreButton.addTarget(self, action: #selector(markCentre), for: .touchUpInside)
+    undoButton.addTarget(self, action: #selector(undoMark), for: .touchUpInside)
+    centreButton.isHidden = true; undoButton.isHidden = true
+    let markActions = UIStackView(arrangedSubviews: [centreButton, undoButton])
+    markActions.axis = .horizontal; markActions.spacing = 12; markActions.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(markActions)
+    NSLayoutConstraint.activate([markActions.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      markActions.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+      markActions.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), centreButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      undoButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44), addButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)])
     configure(cancelButton, title: labels["cancel"])
     configure(finishButton, title: labels["done"])
     cancelButton.addTarget(self, action: #selector(cancel), for: .touchUpInside)
     finishButton.addTarget(self, action: #selector(finish), for: .touchUpInside)
     let spacer = UIView()
-    let controls = UIStackView(arrangedSubviews: [cancelButton, spacer, finishButton])
+    let controls = UIStackView(arrangedSubviews: [cancelButton, addButton, spacer, finishButton])
     controls.spacing = 12
     controls.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(controls)
@@ -98,6 +124,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     view.addSubview(statusLabel)
     let safe = view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
+      markActions.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -8),
       controls.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
       controls.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
       controls.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
@@ -115,13 +142,140 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     ])
   }
 
+  private func message(_ key: String, name: String = "", surface: String = "") {
+    statusLabel.text = (labels[key] ?? "").replacingOccurrences(of: "{name}", with: name).replacingOccurrences(of: "{surface}", with: surface)
+    UIAccessibility.post(notification: .announcement, argument: statusLabel.text)
+  }
+  private func updateMarkCount() {
+    configure(addButton, title: (labels["addItem"] ?? "") + (marks.isEmpty ? "" : " (\(marks.count))"))
+  }
+  @objc private func showMarkPicker() {
+    guard phase == .scanning else { return }
+    clearMarkMode()
+    guard marks.count < 40 else { message("markLimit"); return }
+    let panel = RoomMarkPicker(keys: markKeys, labels: labels, pick: { [weak self] key in
+      self?.enterMarkMode(key)
+    }, close: { [weak self] in self?.clearMarkMode() })
+    panel.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(panel); markPanel = panel
+    NSLayoutConstraint.activate([panel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+      panel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+      panel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+      panel.heightAnchor.constraint(equalTo: view.safeAreaLayoutGuide.heightAnchor, multiplier: 0.5)])
+    UIAccessibility.post(notification: .screenChanged, argument: panel)
+  }
+  private func enterMarkMode(_ key: RoomMarkKey) {
+    guard phase == .scanning else { return }
+    clearMarkMode(); selectedMarkKey = key
+    let overlay = UIView(); overlay.backgroundColor = .clear; overlay.isOpaque = false
+    overlay.isAccessibilityElement = false
+    overlay.translatesAutoresizingMaskIntoConstraints = false
+    overlay.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(markTap(_:))))
+    view.addSubview(overlay); markOverlay = overlay
+    NSLayoutConstraint.activate([overlay.leadingAnchor.constraint(equalTo: captureView.leadingAnchor), overlay.trailingAnchor.constraint(equalTo: captureView.trailingAnchor),
+      overlay.topAnchor.constraint(equalTo: captureView.topAnchor), overlay.bottomAnchor.constraint(equalTo: captureView.bottomAnchor)])
+    // The crosshair is drawn with layers, so it carries no untranslated user-facing string.
+    let crosshair = UIView(); crosshair.isUserInteractionEnabled = false; crosshair.isAccessibilityElement = false
+    crosshair.translatesAutoresizingMaskIntoConstraints = false
+    overlay.addSubview(crosshair)
+    NSLayoutConstraint.activate([crosshair.centerXAnchor.constraint(equalTo: overlay.centerXAnchor), crosshair.centerYAnchor.constraint(equalTo: overlay.centerYAnchor), crosshair.widthAnchor.constraint(equalToConstant: 24), crosshair.heightAnchor.constraint(equalToConstant: 24)])
+    for rect in [CGRect(x: 0, y: 11, width: 24, height: 2), CGRect(x: 11, y: 0, width: 2, height: 24)] {
+      let line = CALayer(); line.frame = rect; line.backgroundColor = UIColor.white.cgColor; line.shadowOpacity = 1; line.shadowRadius = 1
+      crosshair.layer.addSublayer(line)
+    }
+    if let actions = centreButton.superview { view.bringSubviewToFront(actions) }
+    centreButton.isHidden = false
+    message("markPrompt", name: key.name)
+    UIAccessibility.post(notification: .layoutChanged, argument: centreButton)
+  }
+  private func clearMarkMode() {
+    selectedMarkKey = nil
+    markOverlay?.removeFromSuperview(); markOverlay = nil
+    markPanel?.endEditing(true); markPanel?.removeFromSuperview(); markPanel = nil
+    centreButton.isHidden = true
+    if phase == .scanning { statusLabel.text = labels["scanning"] }
+  }
+  @objc private func markTap(_ recognizer: UITapGestureRecognizer) { mark(at: recognizer.location(in: captureView)) }
+  @objc private func markCentre() { mark(at: CGPoint(x: captureView.bounds.midX, y: captureView.bounds.midY)) }
+  private func mark(at point: CGPoint) {
+    guard phase == .scanning, let key = selectedMarkKey else { return }
+    guard marks.count < 40 else { message("markLimit"); return }
+    let session = captureView.captureSession.arSession
+    let orientation = view.window?.windowScene?.interfaceOrientation ?? .portrait
+    guard let frame = RoomFrameTap.metadata(session: session, viewport: captureView.bounds.size, orientation: orientation),
+      case .normal = frame.trackingState else { message("markSteady"); return }
+    let ray = placementRay(screenPoint: point, viewSize: captureView.bounds.size, frame: frame)
+    guard [ray.origin.x, ray.origin.y, ray.origin.z, ray.direction.x, ray.direction.y, ray.direction.z].allSatisfy({ $0.isFinite }) else { message("markMiss"); return }
+    let snapshot = latestRoom.peek().map { PlacementRoom($0) }
+    let captured = CapturedRoomSurfacePlacer().place(ray, snapshot: snapshot)
+    let query = ARRaycastQuery(origin: ray.origin, direction: ray.direction, allowing: .estimatedPlane, alignment: .any)
+    let arPoint = session.raycast(query).first.map { simd_float3($0.worldTransform.columns.3.x, $0.worldTransform.columns.3.y, $0.worldTransform.columns.3.z) }
+    let fallback = arPoint.flatMap { snapshot?.snap($0, origin: ray.origin) }
+    guard let hit = captured ?? fallback else { message("markMiss"); return }
+    guard placementAllows(anchors: key.anchors, surface: hit.kind) else {
+      let surfaces = key.anchors.compactMap { labels["surface" + $0.lowercased().capitalized] }.joined(separator: ", ")
+      message("markAnchor", name: key.name, surface: surfaces); return
+    }
+    let delta = captured.flatMap { captured in arPoint.map { simd_distance(captured.worldPoint, $0) * 100 } }
+    marks.append(RoomMark(key: key.key, hit: hit, position: hit.worldPoint, arDeltaCm: delta))
+    clearMarkMode()
+    #if DEBUG
+    let arSurface = fallback?.kind.rawValue ?? (arPoint == nil ? "unavailable" : "unsnapped")
+    NSLog("Room mark %ld method=%@ surface=%@ arSurface=%@ arDeltaCm=%@ point=(%.3f,%.3f,%.3f)", marks.count - 1,
+      hit.method.rawValue, hit.kind.rawValue, arSurface, delta.map { String($0) } ?? "unavailable", hit.worldPoint.x, hit.worldPoint.y, hit.worldPoint.z)
+    #endif
+    updateMarkCount()
+    message("markAdded", name: key.name, surface: labels["surface" + hit.kind.rawValue.capitalized] ?? "")
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    undoTimer?.invalidate(); undoButton.isHidden = false
+    let timer = Timer(timeInterval: 5, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.undoButton.isHidden = true; self?.undoTimer = nil }
+    }
+    undoTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
+  }
+  @objc private func undoMark() {
+    guard phase == .scanning, !undoButton.isHidden else { return }
+    _ = marks.popLast(); updateMarkCount(); undoTimer?.invalidate(); undoTimer = nil; undoButton.isHidden = true
+  }
+  private func reseatMarks(_ room: CapturedRoom) {
+    let snapshot = PlacementRoom(room)
+    let matches = matchRoomWalls(live: liveWalls, processed: snapshot.walls)
+    let fit = fitRoomWalls(matches)
+    for index in marks.indices {
+      let mark = marks[index]
+      #if DEBUG
+      var lookup: PlacementWallLookup = .none
+      #endif
+      if mark.hit.kind == .wall {
+        let selection = placementWallMatch(mark.position, surfaceId: mark.hit.surfaceId?.uuidString, live: liveWalls, matches: matches)
+        let match = selection.match
+        #if DEBUG
+        lookup = selection.lookup
+        #endif
+        let (point, reseated) = reseatPlacementWall(mark.position, match: match, fit: fit)
+        marks[index].position = point; marks[index].reseated = reseated
+      } else {
+        var point = fit.map { placementFitPoint(mark.position, fit: $0) } ?? mark.position
+        point.y = mark.hit.kind == .floor ? snapshot.floor : snapshot.ceiling
+        marks[index].position = point; marks[index].reseated = fit != nil
+      }
+      #if DEBUG
+      NSLog("Room mark %ld method=%@ wallLookup=%@ reseated=%d matches=%ld byIdentifier=%ld", index, mark.hit.method.rawValue,
+        lookup.rawValue, marks[index].reseated ? 1 : 0, matches.count, matches.filter { $0.byIdentifier }.count)
+      #endif
+    }
+  }
+
   private func configure(_ button: UIButton, title: String?) {
     button.setTitle(title, for: .normal)
     button.accessibilityLabel = title
     button.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(
       for: .systemFont(ofSize: 17, weight: .semibold), maximumPointSize: 17 * 1.6
     )
-    button.setContentCompressionResistancePriority(.required, for: .horizontal)
+    button.titleLabel?.numberOfLines = 0
+    button.titleLabel?.textAlignment = .center
+    button.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -145,6 +299,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       self.previousIdleTimerDisabled = UIApplication.shared.isIdleTimerDisabled
       UIApplication.shared.isIdleTimerDisabled = true
       self.phase = .scanning
+      self.addButton.isEnabled = !self.markKeys.isEmpty
       self.scanStartedAt = CACurrentMediaTime()
       self.captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
       self.frameTap.start(session: self.captureView.captureSession.arSession) { [weak self] in
@@ -179,9 +334,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       freezeSession(at: CACurrentMediaTime())
       phase = .processing
       stopFrameSampling()
-      #if DEBUG
-      if let live = latestRoom.close() { liveWalls = ProbeConsumer.walls(live) }
-      #endif
+      clearMarkMode(); addButton.isEnabled = false
+      undoTimer?.invalidate(); undoTimer = nil; undoButton.isHidden = true
+      if let live = latestRoom.close() { liveWalls = placementWalls(live) }
       finishButton.isEnabled = false
       statusLabel.text = labels["processing"]
       captureView.captureSession.stop()
@@ -198,6 +353,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
 
   private func completeScan(_ room: CapturedRoom, session: [String: Any]) {
     var result = RoomCaptureSerializer.serialize(room, session: session)
+    let finiteMarks = marks.filter { $0.isFinite }
+    let droppedMarks = marks.count - finiteMarks.count
+    if droppedMarks > 0 { NSLog("Room marks dropped nonfinite: %ld", droppedMarks) }
+    result["marks"] = finiteMarks.map { $0.json }
     #if DEBUG
     if let probe { result["probe"] = probe.result(live: liveWalls, processed: room) }
     #endif
@@ -232,11 +391,6 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
   }
 
-  nonisolated func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
-    guard probeEnabled else { return }
-    latestRoom.offer(room)
-  }
-
   nonisolated private static func probeRoomPlanCode(_ error: Error?) -> Int {
     guard let error = error as? RoomCaptureSession.CaptureError else { return 0 }
     switch error {
@@ -250,6 +404,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
   }
   #endif
+
+  nonisolated func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
+    latestRoom.offer(room)
+  }
 
   nonisolated func captureView(shouldPresent roomDataForProcessing: CapturedRoomData, error: Error?) -> Bool {
     // The return value is synchronous. UIKit/state are always accessed on the main queue.
@@ -282,6 +440,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       #if DEBUG
       self.probe?.didProcess()
       #endif
+      self.reseatMarks(processedResult)
       self.processedRoom = processedResult
       self.phase = .preview
       self.configure(self.finishButton, title: self.labels["confirm"])
@@ -379,10 +538,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     phase = .ended
     // Invalidate both timers before stop can trigger any delegate callback.
     stopFrameSampling()
-    #if DEBUG
-    _ = latestRoom.close()
-    liveWalls.removeAll()
-    #endif
+    clearMarkMode(); marks.removeAll(); undoTimer?.invalidate(); undoTimer = nil
+    undoButton.isHidden = true; addButton.isEnabled = false
+    _ = latestRoom.close(); liveWalls.removeAll()
     sceneActivation.cancel()
     completion = nil
     processedRoom = nil

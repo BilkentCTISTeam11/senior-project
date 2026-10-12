@@ -892,7 +892,12 @@
       "check": "Check this",
       "suggested": "Suggested from the scan; confirm or change it.",
       "confirm": "Confirm",
-      "changed": "Type changed to {{name}}"
+      "changed": "Type changed to {{name}}",
+      "manual": "Added by you",
+      "remove": "Remove",
+      "width": "Width",
+      "depth": "Depth",
+      "height": "Height"
     },
     "openings": {
       "title": "Doors and windows",
@@ -967,7 +972,8 @@
       "AREA_CHANGED": "Simplifying the floor changed its area by {{percent}}%. Check the outline before saving.",
       "OPENINGS_DROPPED": "{{count}} openings were omitted because they were too far away, did not fit, or exceeded the supported limits.",
       "SILLS_CLAMPED": "{{count}} window sill heights were adjusted to the supported range.",
-      "OBJECTS_DROPPED": "{{count}} furniture items were omitted because they were outside this room or exceeded the supported limits."
+      "OBJECTS_DROPPED": "{{count}} furniture items were omitted because they were outside this room or exceeded the supported limits.",
+      "MARKS_DROPPED": "{{count}} marked items could not be placed. Add them again."
     },
     "errors": {
       "NO_FLOOR": "The scan did not produce a floor. Try again.",
@@ -988,7 +994,21 @@
       "confirm": "Use scan",
       "scanning": "Move slowly around one room to capture its walls, openings and furniture.",
       "processing": "Processing your scan…",
-      "preview": "Check the scan preview. Use scan to continue, or cancel to discard it."
+      "preview": "Check the scan preview. Use scan to continue, or cancel to discard it.",
+      "addItem": "Add item",
+      "searchItems": "Search items",
+      "markPrompt": "Tap {name} on the screen",
+      "markCentre": "Mark at centre",
+      "markAdded": "{name} added ({surface})",
+      "markMiss": "Couldn’t find a surface there. Point at the item and try again.",
+      "markSteady": "Hold steady and try again.",
+      "markLimit": "You can mark at most 40 items per scan.",
+      "markAnchor": "{name} belongs on {surface}; tap that surface.",
+      "undo": "Undo",
+      "surfaceWall": "wall",
+      "surfaceFloor": "floor",
+      "surfaceCeiling": "ceiling",
+      "surfaceSurface": "support surface"
     },
     "rawScanKept": "The raw scan was kept; you can share it from Settings → Raw scans.",
     "tips": {

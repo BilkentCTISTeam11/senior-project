@@ -889,7 +889,12 @@
       "check": "Kontrol et",
       "suggested": "Taramadan tahmin edildi; doğrula ya da değiştir.",
       "confirm": "Doğru",
-      "changed": "Tür {{name}} olarak değiştirildi"
+      "changed": "Tür {{name}} olarak değiştirildi",
+      "manual": "Sen ekledin",
+      "remove": "Kaldır",
+      "width": "Genişlik",
+      "depth": "Derinlik",
+      "height": "Yükseklik"
     },
     "openings": {
       "title": "Kapılar ve pencereler",
@@ -964,7 +969,8 @@
       "AREA_CHANGED": "Zemin sadeleştirilirken alanı %{{percent}} değişti. Kaydetmeden önce sınırı kontrol et.",
       "OPENINGS_DROPPED": "{{count}} açıklık çok uzakta olduğu, sığmadığı veya desteklenen sınırları aştığı için çıkarıldı.",
       "SILLS_CLAMPED": "{{count}} pencere denizliği desteklenen aralığa ayarlandı.",
-      "OBJECTS_DROPPED": "{{count}} mobilya bu odanın dışında olduğu veya desteklenen sınırları aştığı için çıkarıldı."
+      "OBJECTS_DROPPED": "{{count}} mobilya bu odanın dışında olduğu veya desteklenen sınırları aştığı için çıkarıldı.",
+      "MARKS_DROPPED": "{{count}} işaretlenen eşya yerleştirilemedi. Tekrar ekle."
     },
     "errors": {
       "NO_FLOOR": "Tarama bir zemin oluşturmadı. Yeniden dene.",
@@ -985,7 +991,21 @@
       "confirm": "Taramayı kullan",
       "scanning": "Duvarları, açıklıkları ve mobilyaları taramak için tek bir odada yavaşça hareket et.",
       "processing": "Taraman işleniyor…",
-      "preview": "Tarama önizlemesini kontrol et. Devam etmek için Taramayı kullan’a, silmek için İptal’e dokun."
+      "preview": "Tarama önizlemesini kontrol et. Devam etmek için Taramayı kullan’a, silmek için İptal’e dokun.",
+      "addItem": "Eşya ekle",
+      "searchItems": "Eşya ara",
+      "markPrompt": "Ekranda {name} için dokun",
+      "markCentre": "Ortadakini işaretle",
+      "markAdded": "{name} eklendi ({surface})",
+      "markMiss": "Orada bir yüzey bulunamadı. Eşyaya doğrult ve tekrar dene.",
+      "markSteady": "Telefonu sabit tut ve tekrar dene.",
+      "markLimit": "Bir taramada en fazla 40 eşya işaretlenebilir.",
+      "markAnchor": "{name}: {surface} yüzeyine yerleştirilir; o yüzeye dokun.",
+      "undo": "Geri al",
+      "surfaceWall": "duvar",
+      "surfaceFloor": "zemin",
+      "surfaceCeiling": "tavan",
+      "surfaceSurface": "eşya yüzeyi"
     },
     "rawScanKept": "Ham taraman saklandı; Ayarlar → Ham taramalar’dan paylaşabilirsin.",
     "tips": {

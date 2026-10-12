@@ -44,7 +44,12 @@ function whitelist(raw: CaptureResultV2) {
     'objects',
     'floors',
     ...(raw.probe ? ['probe'] : []),
+    ...(raw.marks ? ['marks'] : []),
   ]);
+  raw.marks?.forEach((mark) => {
+    exactKeys(mark, ['key', 'anchor', 'surface', 'position', 'method', 'reseated', ...(mark.surfaceId ? ['surfaceId'] : []), ...(mark.arDeltaCm !== undefined ? ['arDeltaCm'] : [])]);
+    expect(mark.position.every(Number.isFinite)).toBe(true);
+  });
   if (raw.probe) {
     const probe = raw.probe;
     exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome']);
@@ -241,4 +246,10 @@ it('rejects extra nested probe keys and nonfinite numbers', () => {
   raw.probe = captureProbe();
   raw.probe.walls.fit.rmsCm = Infinity;
   expect(() => whitelist(raw)).toThrow();
+});
+
+it('whitelists only the additive numeric manual mark contract', () => {
+  const raw = sampleScanV2();
+  raw.marks = [{ key: 'lighting.chandelier', anchor: 'CEILING', surface: 'ceiling', position: [2, 2.7, 2], method: 'capturedRoom', reseated: true, arDeltaCm: 3 }];
+  whitelist(raw);
 });

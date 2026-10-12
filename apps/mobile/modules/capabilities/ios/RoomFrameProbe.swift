@@ -201,13 +201,7 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
   }
 
   @MainActor static func walls(_ room: CapturedRoom) -> [RoomWallSnapshot] {
-    room.walls.map { wall in
-      let t = wall.transform
-      return RoomWallSnapshot(identifier: wall.identifier.uuidString,
-        x: Double(t.columns.3.x), y: Double(t.columns.3.y), z: Double(t.columns.3.z),
-        yaw: atan2(-Double(t.columns.0.z), Double(t.columns.0.x)),
-        width: Double(wall.dimensions.x), height: Double(wall.dimensions.y), depth: Double(wall.dimensions.z))
-    }.filter { $0.isFinite }
+    placementWalls(room)
   }
 
   @MainActor func result(live: [RoomWallSnapshot], processed: CapturedRoom) -> [String: Any] {
@@ -252,22 +246,4 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
   }
 }
 
-/// RoomPlan updates arrive off-main. Only the latest COW room is retained under
-/// the lock; no main hop is needed. Done atomically closes the mailbox and extracts walls once.
-final class RoomProbeLatestRoom: @unchecked Sendable {
-  private let lock = NSLock()
-  private var latest: CapturedRoom?
-  private var closed = false
-  func offer(_ room: CapturedRoom) {
-    lock.lock(); defer { lock.unlock() }
-    guard !closed else { return }
-    latest = room
-  }
-  func close() -> CapturedRoom? {
-    lock.lock(); defer { lock.unlock() }
-    closed = true
-    defer { latest = nil }
-    return latest
-  }
-}
 #endif

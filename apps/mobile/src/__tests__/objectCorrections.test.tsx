@@ -306,3 +306,55 @@ test('Confirm disables during saving', async () => {
   await fireEvent.press(screen.getByTestId('capture-object-confirm'));
   expect(useCaptureStore.getState()).toBe(before);
 });
+
+test('manual review shows badge, editable localized sizes and anchor-filtered retype; Remove splices every aligned array', async () => {
+  const raw = sampleScanV2();
+  raw.marks = [{ key: 'lighting.chandelier', anchor: 'CEILING', surface: 'ceiling', position: [2, 2.7, 2], method: 'capturedRoom', reseated: true }];
+  reviewCapture(raw, true, 'Manual');
+  const screen = await render(<Review />);
+  expect(screen.getByTestId('capture-object-0').props.accessibilityLabel).toContain('Added by you');
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  expect(screen.getByTestId('capture-object-width')).toBeTruthy();
+  expect(screen.getByTestId('capture-object-depth')).toBeTruthy();
+  await fireEvent.changeText(screen.getByTestId('capture-object-height'), '0.8');
+  await fireEvent.changeText(screen.getByTestId('capture-object-search'), 'rug');
+  expect(screen.queryByTestId('capture-object-option-search-textiles.rug')).toBeNull();
+  await fireEvent.press(screen.getByTestId('capture-object-done'));
+  expect(useCaptureStore.getState().input!.capturedObjects[0]).toMatchObject({ height: 0.8, userCorrected: true, source: 'MANUAL', anchor: 'CEILING' });
+  expect(useCaptureStore.getState().input!.capturedObjects[0]!.position.y).toBeCloseTo(1.9);
+  const original = useCaptureStore.getState();
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  await fireEvent.press(screen.getByTestId('capture-object-remove'));
+  expect(useCaptureStore.getState().input!.capturedObjects).toEqual(original.input!.capturedObjects.slice(1));
+  expect(useCaptureStore.getState().meta!.objects).toEqual(original.meta!.objects.slice(1));
+  expect(useCaptureStore.getState().objectEdited).toEqual(original.objectEdited.slice(1));
+});
+test('manual corrections reject incompatible anchors and invalid sizes; retype preserves manual provenance', () => {
+  const raw = sampleScanV2();
+  raw.marks = [{ key: 'lighting.chandelier', anchor: 'CEILING', surface: 'ceiling', position: [2, 2.7, 2], method: 'capturedRoom', reseated: true }];
+  reviewCapture(raw, true, 'Manual');
+  expect(applyObjectCorrection(0, { category: 'textiles.rug', visible: true })).toBe(false);
+  expect(applyObjectCorrection(0, { category: 'lighting.chandelier', visible: true, height: NaN })).toBe(false);
+  expect(applyObjectCorrection(0, { category: 'lighting.pendant', visible: true })).toBe('changed');
+  expect(useCaptureStore.getState().input!.capturedObjects[0]).toMatchObject({ category: 'lighting.pendant', source: 'MANUAL', anchor: 'CEILING' });
+});
+
+test('removing a selected manual object clears the sheet and keeps the next manual metadata aligned', async () => {
+  const raw = sampleScanV2();
+  raw.marks = [
+    { key: 'lighting.chandelier', anchor: 'CEILING', surface: 'ceiling', position: [2, 2.7, 2], method: 'capturedRoom', reseated: true },
+    { key: 'textiles.rug', anchor: 'FLOOR', surface: 'floor', position: [2, 0, 2], method: 'arRaycast', reseated: false },
+  ];
+  reviewCapture(raw, true, 'Manual');
+  const screen = await render(<Review />);
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  await fireEvent.press(screen.getByTestId('capture-object-remove'));
+  expect(screen.queryByTestId('capture-object-modal')).toBeNull();
+  const { input, meta } = useCaptureStore.getState();
+  expect(input!.capturedObjects[0]!.category).toBe('textiles.rug');
+  expect(meta!.objects[0]).toMatchObject({ manual: true, method: 'arRaycast', reseated: false });
+  expect(meta!.objects[1]!.manual).toBeUndefined();
+  expect(input!.capturedObjects[1]!.source).toBe('ROOMPLAN');
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  expect(screen.getByTestId('capture-object-current').props.accessibilityLabel).toBe('Rug');
+});

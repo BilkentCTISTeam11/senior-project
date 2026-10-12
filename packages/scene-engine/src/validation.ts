@@ -5,6 +5,7 @@
  */
 import {
   effectiveAnchor,
+  toCaptureKey,
   type CapturedObject,
   type AnchorType,
   type RoomDocument,
@@ -30,6 +31,9 @@ export const CAPTURED_FLOOR_TOUCH = 0.15;
 
 /** Elevated boxes do not block walking; floor-touching fixtures do, regardless of anchor. */
 export function isCapturedFloorObstacle(object: CapturedObject): boolean {
+  const key = toCaptureKey(object.category, undefined, object.rawCategory);
+  if (key === 'textiles.rug' || key.startsWith('textiles.rug.')
+    || (effectiveAnchor(object) === 'FLOOR' && object.height <= 0.03)) return false;
   return object.visible && object.position.y < CAPTURED_OBSTACLE_MAX_BOTTOM
     && (object.position.y <= CAPTURED_FLOOR_TOUCH || effectiveAnchor(object) === 'FLOOR');
 }

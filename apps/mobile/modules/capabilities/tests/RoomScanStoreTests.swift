@@ -36,6 +36,11 @@ struct RoomScanStoreTests {
     assert(RoomScanStore.pruningKeys(ten + [eleventh], now: now) == Set([eleventh.key]))
     let forty = (0..<40).map { entry("owner-\($0 / 10)", now - Int64($0)) }
     assert(RoomScanStore.pruningKeys(forty, now: now) == Set(forty.suffix(10).map(\.key)))
+    let raw: [String: Any] = ["walls": [1, 2], "doors": [1], "windows": [1], "openings": [], "objects": [1],
+      "marks": [["key": "lighting.chandelier"], ["key": "textiles.rug"], ["key": "openings.glass_door"]]]
+    assert(RoomScanStore.summary(raw) == ["walls": 2, "openings": 3, "objects": 3, "marks": 3])
+    var legacy = raw; legacy.removeValue(forKey: "marks")
+    assert(RoomScanStore.summary(legacy) == ["walls": 2, "openings": 2, "objects": 1, "marks": 0])
     print("PASS: owner validation, filename parsing, expiry/future boundaries, per-owner and device caps")
   }
 }

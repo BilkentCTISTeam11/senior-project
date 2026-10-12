@@ -373,7 +373,7 @@
           },
           "height": {
             "maximum": 10,
-            "minimum": 0.05,
+            "minimum": 0.01,
             "type": "number"
           },
           "position": {

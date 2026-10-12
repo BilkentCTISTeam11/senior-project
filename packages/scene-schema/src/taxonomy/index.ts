@@ -125,7 +125,7 @@ const foldedLetters: Readonly<Record<string, string>> = {
   İ: 'i', I: 'i', ı: 'i', Ş: 's', ş: 's', Ğ: 'g', ğ: 'g', Ç: 'c', ç: 'c', Ö: 'o', ö: 'o', Ü: 'u', ü: 'u',
   â: 'a', Â: 'a', î: 'i', Î: 'i', û: 'u', Û: 'u',
 };
-function fold(value: string): string {
+export function foldCaptureText(value: string): string {
   return value.normalize('NFC').replace(/[İIıŞşĞğÇçÖöÜüâÂîÎûÛ]/g, (letter) => foldedLetters[letter]!).toLowerCase();
 }
 interface SearchEntry { key: string; name: string; terms: readonly string[] }
@@ -134,8 +134,8 @@ function termsForLocale(locale: CaptureLocale): readonly SearchEntry[] {
   let entries = searchEntries.get(locale);
   if (!entries) {
     entries = CAPTURE_REGISTRY.filter((def) => !def.deprecated).map((def) => {
-      const name = fold(labels[locale].get(def.key)!);
-      return { key: def.key, name, terms: [name, fold(def.key), ...def.synonymsTr.map(fold)] };
+      const name = foldCaptureText(labels[locale].get(def.key)!);
+      return { key: def.key, name, terms: [name, foldCaptureText(def.key), ...def.synonymsTr.map(foldCaptureText)] };
     });
     searchEntries.set(locale, entries);
   }
@@ -143,7 +143,7 @@ function termsForLocale(locale: CaptureLocale): readonly SearchEntry[] {
 }
 /** An empty query returns every non-deprecated key in localized picker (name) order. */
 export function searchCaptureKeys(query: string, locale: 'tr' | 'en'): string[] {
-  const needle = fold(query.trim());
+  const needle = foldCaptureText(query.trim());
   return termsForLocale(locale).map(({ key, name, terms }) => {
     const rank = name === needle ? 0 : terms.some((term) => term.startsWith(needle)) ? 1
       : terms.some((term) => term.includes(needle)) ? 2 : 3;

@@ -530,6 +530,7 @@ describe('captured floor obstacles', () => {
     id: 'captured', category, width: 4, depth: 0.6, height: 0.5, position: { x: 2, y, z: 1.5 }, rotationY: 0, visible: true, userCorrected: false, ...(anchor ? { anchor } : {}),
   });
   it.each([
+    ['textiles.rug', 0, 'FLOOR', false], ['textiles.rug.future', 0, 'FLOOR', false],
     ['electronics.television', 0.5, 'WALL', false], ['lighting.ceiling', 2, 'CEILING', false],
     ['decor.vase', 0.5, 'SURFACE', false], ['seating.sofa', 1, 'FLOOR', false],
     ['seating.sofa', 0, 'FLOOR', true], ['storage', 0, undefined, true],
@@ -541,6 +542,7 @@ describe('captured floor obstacles', () => {
     ['storage.wall_shelf', 0.15, undefined, true], ['storage.wall_shelf', 0.15001, undefined, false],
   ] as const)('%s at %s follows the same overlap, clearance and walkway predicate', (category, y, anchor, obstacle) => {
     const captured = box(category, y, anchor);
+    expect(isCapturedFloorObstacle({ ...captured, anchor: 'FLOOR', height: 0.03 })).toBe(false);
     expect(isCapturedFloorObstacle(captured)).toBe(obstacle);
     expect(isCapturedFloorObstacle({ ...captured, visible: false })).toBe(false);
     const nextRoom = { ...room, capturedObjects: [captured] };

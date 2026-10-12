@@ -15,7 +15,7 @@ export interface RawScanRecord {
 export interface RawScanEntry extends RawScanRecord {
   /** Unavailable if the protected JSON cannot be read or has no recognized version. */
   version: 1 | 2 | null;
-  summary?: { walls: number; openings: number; objects: number };
+  summary?: { walls: number; openings: number; objects: number; marks?: number };
 }
 interface RawScansModule {
   listRoomScans?: (ownerKey: string) => Promise<RawScanEntry[]>;
