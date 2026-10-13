@@ -48,7 +48,7 @@ revisions in `~/renoda/models`. Private commands enforce HF offline mode and blo
 Python sockets and DNS. Video decoding uses an extension-selected demuxer and FFmpeg's
 `protocol_whitelist=file`; a playlist renamed as a video is refused.
 
-The shipped `classes.json` contains the 40 target audit keys. `RENODA_CLASSES_CONFIG` can
+The shipped `classes.json` contains the 48 target keys (the 40 audit keys plus decoration, tv_upper_module, skirting_board, surface_spotlight, track_light, security_camera, cushion and room_divider). `RENODA_CLASSES_CONFIG` can
 select a JSON configuration inside the private root. Per-teacher progress reports only the
 teacher id, completed frame count, box count and elapsed seconds; library output is suppressed.
 
