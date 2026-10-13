@@ -30,7 +30,6 @@ item must stay movable, hideable and replaceable with a catalog product (M8-12, 
 | Captured item, closest product | "Bu ürüne benziyor": the nearest catalog product with its real 3D model | M9-A |
 | Captured item, own look | When no product is close enough: a textured 3D model of the item made on the server from its keyframes | M9-B2 |
 | Room surfaces | Real paint, wallpaper, parquet and tiles on walls, floor and ceiling | M9-B1 (server), M9-S (phone fallback) |
-| Own item, exact twin | The user's own armchair captured with Object Capture | M9-D |
 
 ## 2. Owner decision 21 (2026-10-13): G5 = A + B, B weighted
 - **Items:**
@@ -67,12 +66,13 @@ item must stay movable, hideable and replaceable with a catalog product (M8-12, 
   - no AGPL/GPL in the app;
   - no non-commercial weights or datasets in a shipped model or service;
   - built-in Apple frameworks are preferred.
-- **KVKK:** production is a Hetzner VPS with Cloudflare R2. Every upload in M9 (A, B, M9-A vectors, M9-D models) is
+- **KVKK:** production is a Hetzner VPS with Cloudflare R2. Every upload in M9 (A, B and M9-A vectors) is
   therefore a cross-border transfer of personal data, not only B. Legal review covers the whole milestone. This note
   is general information, not legal advice.
 - **RoomPlan** gives walls, openings and `floors` with `polygonCorners` (serialized since M7-06a,
   `RoomCaptureSerializer.swift:32-34`). It gives no ceilings and no texture coordinates.
-- **Platforms:** capture is iPhone with LiDAR only. Android and web display the results.
+- **Platforms:** capture is iPhone with LiDAR only. The web editor displays the results. Android gets its own plans
+  after the iPhone features are done (§9.6).
 
 ## 4. Shared foundation (M9-0, before any track)
 All tracks need it, and none of it exists today.
@@ -105,8 +105,7 @@ All tracks need it, and none of it exists today.
 - It cannot record "capture yes, textures no". M9 adds separate, specific scopes:
   - `ROOM_APPEARANCE_DEVICE` (A);
   - `ROOM_APPEARANCE_SERVER` (B);
-  - `PRODUCT_MATCH` (M9-A);
-  - `USER_ASSET` (M9-D).
+  - `PRODUCT_MATCH` (M9-A).
 - Declining a scope falls back gracefully: B → A → colours, and M9-A off → template.
 
 ### 4.4 Quarantine and validation (M9-F, built first)
@@ -208,18 +207,9 @@ All tracks need it, and none of it exists today.
 - Item swatches: a small tileable patch of the item's dominant material on the M8-13 template. This extends decision
   11 (planes only) and needs its own line in the A consent.
 
-### M9-D — "My own item": customer Object Capture
-- Reuses the on-device Object Capture flow from M7-03b. This reverses that spec's "vendors only" decision, so it is an
-  owner decision (§9).
-- Data model:
-  - `PlacedItemSchema` requires `productId` and `assetVersion` (`scene-schema/src/index.ts:186-191`), and pricing
-    and inquiries assume products (`messaging.service.ts:354-356`);
-  - M9-D therefore needs a new placed-item kind and a separate `UserAsset3D` table;
-  - it shares the conversion job, needs no admin review (V26), and is excluded from inquiries, totals and share links.
-- Worker: M9-D jobs run on a lower-priority queue with a per-user quota, because the single VPS's Blender worker also
-  serves vendor assets.
-- **CON-12 carve-out:** a reconstructed mesh of an object the user chose, private, under `USER_ASSET` consent. The
-  floor patch under the object may show, so the worker crops it.
+### M9-D — dropped (owner, 2026-10-13)
+Customers will not capture their own items with Object Capture; it stays vendors only (M7-03b decision 1). An item's
+own look comes from M9-B2 instead.
 
 ### M9-E — Shiny products (decision 15, catalog side)
 - A NeRO (MIT) / Ref-NeRF (Apache-2.0) pipeline for reflective vendor products, producing mesh + PBR.
@@ -238,8 +228,7 @@ All tracks need it, and none of it exists today.
    - S5: image-to-3D item quality.
 4. **Legal review** (KVKK, CON-12 wording with team and advisor) runs in parallel. B ships only after it.
 5. **Build order:**
-   - M9-D first: it does not depend on catalog coverage;
-   - then M9-A, discover-only until coverage exists;
+   - M9-A first, discover-only until catalog coverage exists;
    - then M9-B1 + B2;
    - M9-S alongside B as the fallback.
 6. **Gate:** phone checklist, accessibility, Reality Checker, then PR.
@@ -251,8 +240,7 @@ All tracks need it, and none of it exists today.
 | M9-B1 | Real (not inpainted) pixels cover ≥ 80 % of visible wall/floor area. No visible seam at 1 m (owner judged). Validated texture ≤ 30 min after upload. Keyframes gone at validation (purge test). |
 | M9-B2 | Item model judged "recognisably the same item" for ≥ 60 % of 30 items. Box size error ≤ 5 %. |
 | M9-S | Coverage as M9-B1 at ≥ 70 %. Bake ≤ 60 s. Thermal no more than one step above the state at bake start. No jetsam (peak memory) on a 12 Pro. |
-| M9-D | Scale error ≤ 2 % vs tape. Upload ≤ 30 MB. Never visible to another account (e2e). |
-| Privacy | Zero person, face or screen-text pixels on a seeded 20-room test set (planted photos, a mirror, a TV), reviewed by the owner on the phone. Purge e2e passes for all four scopes. |
+| Privacy | Zero person, face or screen-text pixels on a seeded 20-room test set (planted photos, a mirror, a TV), reviewed by the owner on the phone. Purge e2e passes for all three scopes. |
 
 ## 8. Dependencies and risks
 - **Dependencies:**
@@ -268,22 +256,33 @@ All tracks need it, and none of it exists today.
   - masking relies on detection that has not passed G3; Vision person segmentation and the user preview carry it until
     then.
   - Future design thumbnails and share links render textured rooms, so they inherit the same privacy rules.
+- **Backup finding (2026-10-13, outside M9 but blocks M9-0):**
+  - the nightly `pg_dump` goes unencrypted to `backups/keyif-YYYYMMDD-HHMM.sql.gz` in the **same** R2 bucket that
+    serves public assets (`infra/docker-compose.prod.yml:92-104`, `deploy.md:21,50`);
+  - if public access is on for that bucket, a guessable key exposes the whole database;
+  - fix: a separate private backups bucket (or the M9-0 private bucket), encrypted dumps, and a retention lifecycle.
 
 ## 9. Owner decisions (2026-10-13)
-1. **GPU host:** set up only in the late phase, and only once there is revenue.
+1. **GPU host:** the provider does not matter to the owner. It is set up only in the late phase, and only once there
+   is revenue. Approved approach:
    - Sizing: **24 GB VRAM** covers M9-B1, M9-B2 (TRELLIS.2 needs about 24 GB, community figure; check the model card)
      and catalog embeddings, run in sequence.
-   - **48 GB** is needed if M9-E (NeRO, about 20 h per product) shares the host without blocking user jobs.
+   - **48 GB** is needed if M9-E shares the host without blocking user jobs.
    - Start with per-job serverless GPU. Move to a dedicated EU host (Hetzner GEX130-class, 48 GB) when the monthly
      bill passes its price.
+   - The GPU host is stateless: it holds no user data beyond the job in progress. Durable data stays in R2 and
+     Postgres with off-site backups (see the backup finding in §8).
    - Development and spikes use the owner's own rooms only.
-2. **Retention:** B keyframes are deleted at validation, with a hard TTL of 72 h. The phone does not keep extra
-   keyframes.
-3. **M9-A threshold:** high. Below it, a user with B consent gets M9-B2 automatically (default, owner may change).
-4. **M9-D:** customers may capture their own items. Premium only, with a storage quota.
-5. **M9-E:** a separate milestone that may share the GPU host (default, owner may change).
-6. **Android:** display only in M9.
-7. **Legal:** KVKK review for the whole milestone. **Open:** who does it.
+2. **Retention:**
+   - B keyframes (the room photos chosen during the scan) are deleted at validation, with a hard TTL of 72 h.
+   - The phone does not keep extra keyframes.
+3. **M9-A threshold:** high. Below it, M9-B2 runs **only when the user asks** for it, with B consent.
+4. **M9-D:** dropped. Customers do not capture their own items.
+5. **M9-E:** a separate milestone after M9.
+   - It starts with a 5–10 product pilot on per-job GPU.
+   - It joins the shared GPU host only when M9-B runs there.
+6. **Android:** out of M9. When the iPhone features are done, new plans bring the same features to Android.
+7. **Legal:** the owner's sister, a lawyer, does the KVKK review for the whole milestone.
 
 ## 10. Not in M9
 - NeRF or Gaussian splats of whole rooms, as measurement or display.
