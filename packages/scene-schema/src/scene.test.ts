@@ -12,6 +12,74 @@ const legacy = {
   lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
 };
 
+describe('scene ceiling', () => {
+  it('parses a scene without a ceiling and leaves it absent', () => {
+    const scene = parseSceneDocument(legacy);
+    expect(scene.ceiling).toBeUndefined();
+    expect('ceiling' in scene).toBe(false);
+  });
+
+  it('keeps a ceiling material that is present', () => {
+    const withCeiling = { ...legacy, ceiling: { key: 'ceiling/paint-sage' } };
+    expect(parseSceneDocument(withCeiling).ceiling).toEqual({ key: 'ceiling/paint-sage' });
+    expect(parseSceneDocument(parseSceneDocument(withCeiling))).toEqual(withCeiling);
+  });
+
+  it('rejects an empty ceiling key', () => {
+    expect(() => parseSceneDocument({ ...legacy, ceiling: { key: '' } })).toThrow();
+  });
+});
+
+describe('scene baseboard (§13)', () => {
+  it('parses a scene without a baseboard and leaves it absent', () => {
+    const scene = parseSceneDocument(legacy);
+    expect(scene.baseboard).toBeUndefined();
+    expect('baseboard' in scene).toBe(false);
+  });
+
+  it('keeps a baseboard that is present', () => {
+    const withBaseboard = { ...legacy, baseboard: { key: 'wall/paint-white', height: 0.1 } };
+    expect(parseSceneDocument(withBaseboard).baseboard).toEqual({
+      key: 'wall/paint-white',
+      height: 0.1,
+    });
+  });
+
+  it('keeps an optional thickness and accepts existing baseboards without it', () => {
+    const oldBaseboard = { key: 'wall/paint-white', height: 0.1 };
+    expect(parseSceneDocument({ ...legacy, baseboard: oldBaseboard }).baseboard).toEqual(
+      oldBaseboard,
+    );
+    expect(
+      parseSceneDocument({ ...legacy, baseboard: { ...oldBaseboard, thickness: 0.03 } }).baseboard,
+    ).toEqual({ ...oldBaseboard, thickness: 0.03 });
+  });
+
+  it('rejects a thickness outside 8–30 mm', () => {
+    for (const thickness of [0.007, 0.031, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        parseSceneDocument({
+          ...legacy,
+          baseboard: { key: 'wall/paint-white', height: 0.1, thickness },
+        }),
+      ).toThrow();
+    }
+  });
+
+  it('rejects a height outside the realistic skirting-board range', () => {
+    expect(() =>
+      parseSceneDocument({ ...legacy, baseboard: { key: 'wall/paint-white', height: 0.03 } }),
+    ).toThrow();
+    expect(() =>
+      parseSceneDocument({ ...legacy, baseboard: { key: 'wall/paint-white', height: 0.21 } }),
+    ).toThrow();
+  });
+
+  it('rejects an empty baseboard key', () => {
+    expect(() => parseSceneDocument({ ...legacy, baseboard: { key: '', height: 0.1 } })).toThrow();
+  });
+});
+
 describe('scene lighting fixtures', () => {
   it('round-trips a v1 scene without adding fixtures', () => {
     expect(parseSceneDocument(legacy)).toEqual(legacy);
@@ -67,5 +135,30 @@ describe('scene lighting fixtures', () => {
         lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1', colorTemp: 1500 }] },
       }),
     ).toThrow();
+  });
+
+  it('accepts an optional spot angle override and rejects it out of range (§11)', () => {
+    const scene = parseSceneDocument({
+      ...legacy,
+      lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1', angle: 35 }] },
+    });
+    expect(scene.lighting.fixtures).toEqual([
+      { itemId: 'lamp-1', on: true, intensity: 1, angle: 35 },
+    ]);
+    // Absent angle stays absent — old scenes (and non-SPOT fixtures) round-trip unchanged.
+    expect(
+      parseSceneDocument({
+        ...legacy,
+        lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1' }] },
+      }).lighting.fixtures,
+    ).toEqual([{ itemId: 'lamp-1', on: true, intensity: 1 }]);
+    for (const angle of [9, 91]) {
+      expect(() =>
+        parseSceneDocument({
+          ...legacy,
+          lighting: { ...legacy.lighting, fixtures: [{ itemId: 'lamp-1', angle }] },
+        }),
+      ).toThrow();
+    }
   });
 });

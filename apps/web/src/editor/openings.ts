@@ -26,6 +26,10 @@ export const DEFAULT_DOOR_STYLE: DoorStyle = 'PANEL';
 export const DEFAULT_WINDOW_STYLE: WindowStyle = 'DOUBLE';
 export const DEFAULT_OPENING_COLOR = 'white';
 
+/** Starting size for a newly added opening, before the user drags it into position. */
+export const DEFAULT_DOOR_SIZE = { width: 0.9, height: 2.1, sillHeight: 0 };
+export const DEFAULT_WINDOW_SIZE = { width: 1.2, height: 1.2, sillHeight: 0.9 };
+
 export interface ResolvedOpeningFinish {
   style: DoorStyle | WindowStyle;
   colorKey: string;

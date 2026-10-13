@@ -1,11 +1,12 @@
 import { PointerLockControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { type Camera, MathUtils, type PerspectiveCamera } from 'three';
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
 import {
   clampMoveToPolygon,
   floorElevationAt,
+  structureCorners,
   WALK_MARGIN,
   walkthroughSpawn,
 } from '@keyif/scene-engine';
@@ -89,6 +90,8 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
   const lastTouchAt = useRef(0);
   /** Heading at the end of the previous frame: what changed since is the mouse or a finger turning. */
   const lastYaw = useRef(0);
+  // Columns and interior walls are solid to the walker, like the room's walls (task 40).
+  const obstacles = useMemo(() => (room.structures ?? []).map((s) => structureCorners(s)), [room]);
   const lookHold = useRef<{ dir: -1 | 1; until: number } | null>(null);
   const { gl } = useThree();
 
@@ -218,7 +221,7 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
     if (v[0] !== 0 || v[1] !== 0) {
       const from: Vec2 = [camera.position.x, camera.position.z];
       const to: Vec2 = [from[0] + v[0] * delta, from[1] + v[1] * delta];
-      const next = clampMoveToPolygon(from, to, room.floorPolygon, WALK_MARGIN);
+      const next = clampMoveToPolygon(from, to, room.floorPolygon, WALK_MARGIN, obstacles);
       camera.position.x = next[0];
       camera.position.z = next[1];
     }

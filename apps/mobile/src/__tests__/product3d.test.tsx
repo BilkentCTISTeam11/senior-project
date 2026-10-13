@@ -105,6 +105,10 @@ const product: ProductDetail = {
     usdzUrl: null,
     glbUrl: '/chair.glb',
     mobileGlbUrl: '/chair-mobile.glb',
+    heightMap: null,
+    boundsWidth: null,
+    boundsDepth: null,
+    boundsHeight: null,
   },
 };
 function wrap(children: React.ReactNode) {

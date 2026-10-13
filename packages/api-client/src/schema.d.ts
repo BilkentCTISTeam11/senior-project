@@ -3888,7 +3888,11 @@ export interface components {
             summary: components["schemas"]["DesignSnapshotResponse"] | null;
         };
         BatchAssetResponse: {
+            boundsDepth: number | null;
+            boundsHeight: number | null;
+            boundsWidth: number | null;
             glbUrl: string | null;
+            heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
             /** @enum {string} */
@@ -3906,6 +3910,30 @@ export interface components {
         };
         BulkReviewedDto: {
             ids: string[];
+        };
+        BundleMemberInputDto: {
+            /**
+             * @description metres
+             * @default 0
+             */
+            offsetX: number;
+            /**
+             * @description metres
+             * @default 0
+             */
+            offsetY: number;
+            /**
+             * @description metres
+             * @default 0
+             */
+            offsetZ: number;
+            /** @description The vendor's own product id to include as a bundle member */
+            productId: string;
+            /**
+             * @description radians
+             * @default 0
+             */
+            rotationDelta: number;
         };
         CampaignDto: {
             /** @description ISO date; empty = runs until cancelled */
@@ -4002,6 +4030,20 @@ export interface components {
             title: string;
         };
         CreatePolygonRoomDto: {
+            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            ceilingAreas?: {
+                depth: number;
+                elevation: number;
+                id: string;
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
+            ceilingFrame?: {
+                elevation?: number;
+                width?: number;
+            };
             /**
              * @description metres
              * @example 2.7
@@ -4045,6 +4087,25 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres */
+            structures?: {
+                /** @description metres; the thickness of an interior wall */
+                depth: number;
+                id: string;
+                /** @enum {string} */
+                kind: "COLUMN" | "WALL";
+                /** @default 0 */
+                rotationY: number;
+                /**
+                 * @default RECT
+                 * @enum {string}
+                 */
+                shape: "RECT" | "ROUND";
+                /** @description metres; the length of an interior wall, the diameter of a round column */
+                width: number;
+                x: number;
+                z: number;
+            }[];
         };
         CreateProductDto: {
             /**
@@ -4054,6 +4115,7 @@ export interface components {
             anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             /** @description Brand or collection line */
             brand?: string;
+            bundleMembers?: components["schemas"]["BundleMemberInputDto"][];
             /** @description Leaf category id */
             categoryId: string;
             /**
@@ -4080,6 +4142,11 @@ export interface components {
              * @example 0.85
              */
             height: number;
+            /**
+             * @description Task 19: this product is a set of other products, placed together with one click
+             * @default false
+             */
+            isBundle: boolean;
             /**
              * @example [
              *       "kadife",
@@ -4108,6 +4175,20 @@ export interface components {
             width: number;
         };
         CreateRectRoomDto: {
+            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            ceilingAreas?: {
+                depth: number;
+                elevation: number;
+                id: string;
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            /** @description Whole-room tray-ceiling border ("asma tavan"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape */
+            ceilingFrame?: {
+                elevation?: number;
+                width?: number;
+            };
             /**
              * @description metres
              * @example 2.7
@@ -4131,6 +4212,25 @@ export interface components {
                 depth: number;
                 elevation: number;
                 id: string;
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            /** @description Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres */
+            structures?: {
+                /** @description metres; the thickness of an interior wall */
+                depth: number;
+                id: string;
+                /** @enum {string} */
+                kind: "COLUMN" | "WALL";
+                /** @default 0 */
+                rotationY: number;
+                /**
+                 * @default RECT
+                 * @enum {string}
+                 */
+                shape: "RECT" | "ROUND";
+                /** @description metres; the length of an interior wall, the diameter of a round column */
                 width: number;
                 x: number;
                 z: number;
@@ -4509,6 +4609,8 @@ export interface components {
         OpeningInputDto: {
             /** @description metres */
             height: number;
+            /** @description Keep an existing opening's id when re-sending it unchanged, so its scene-level style/colour overrides (keyed by this id) survive the update; a new id is generated when omitted. */
+            id?: string;
             /** @description distance from the wall start, metres */
             offset: number;
             /** @default 0 */
@@ -4598,6 +4700,7 @@ export interface components {
             /** @enum {string} */
             anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             averageScore: number;
+            bundleItemCount: number;
             category: components["schemas"]["ProductCategoryResponse"];
             currency: string;
             depth: number;
@@ -4605,6 +4708,7 @@ export interface components {
             height: number;
             id: string;
             images: components["schemas"]["ProductImageResponse"][];
+            isBundle: boolean;
             name: string;
             price: number;
             reviewCount: number;
@@ -4625,7 +4729,11 @@ export interface components {
             reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
         ProductDetailAssetResponse: {
+            boundsDepth: number | null;
+            boundsHeight: number | null;
+            boundsWidth: number | null;
             glbUrl: string | null;
+            heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
             thumbnailUrl: string | null;
@@ -5065,6 +5173,7 @@ export interface components {
             anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             /** @description Brand or collection line */
             brand?: string;
+            bundleMembers?: components["schemas"]["BundleMemberInputDto"][];
             /** @description Leaf category id */
             categoryId?: string;
             /**
@@ -5091,6 +5200,11 @@ export interface components {
              * @example 0.85
              */
             height?: number;
+            /**
+             * @description Task 19: this product is a set of other products, placed together with one click
+             * @default false
+             */
+            isBundle: boolean;
             /**
              * @example [
              *       "kadife",
@@ -5141,6 +5255,20 @@ export interface components {
             widthMinCm?: number;
         };
         UpdateRoomDto: {
+            /** @description Replaces the dropped ceiling rectangle (empty array removes it) */
+            ceilingAreas?: {
+                depth: number;
+                elevation: number;
+                id: string;
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            /** @description Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it) */
+            ceilingFrame?: {
+                elevation?: number;
+                width?: number;
+            };
             /** @description metres */
             ceilingHeight?: number;
             floorPolygon?: number[][];
@@ -5152,6 +5280,25 @@ export interface components {
                 depth: number;
                 elevation: number;
                 id: string;
+                width: number;
+                x: number;
+                z: number;
+            }[];
+            /** @description Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all */
+            structures?: {
+                /** @description metres; the thickness of an interior wall */
+                depth: number;
+                id: string;
+                /** @enum {string} */
+                kind: "COLUMN" | "WALL";
+                /** @default 0 */
+                rotationY: number;
+                /**
+                 * @default RECT
+                 * @enum {string}
+                 */
+                shape: "RECT" | "ROUND";
+                /** @description metres; the length of an interior wall, the diameter of a round column */
                 width: number;
                 x: number;
                 z: number;
@@ -8880,6 +9027,8 @@ export interface operations {
                 city?: string;
                 /** @description Only products with a validated 3D asset */
                 has3d?: boolean;
+                /** @description Placement behaviour (editor replace flow) */
+                anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
                 sort?: "relevance" | "price_asc" | "price_desc" | "newest";
                 page?: number;
                 pageSize?: number;

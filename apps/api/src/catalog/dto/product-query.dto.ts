@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { AnchorType } from '../../generated/prisma/client';
 
 export enum ProductSort {
   RELEVANCE = 'relevance',
@@ -79,6 +80,11 @@ export class ProductQueryDto {
   @Transform(toBool)
   @IsBoolean()
   has3d?: boolean;
+
+  @ApiPropertyOptional({ enum: AnchorType, description: 'Placement behaviour (editor replace flow)' })
+  @IsOptional()
+  @IsEnum(AnchorType)
+  anchorType?: AnchorType;
 
   @ApiPropertyOptional({ enum: ProductSort, default: ProductSort.RELEVANCE })
   @IsOptional()

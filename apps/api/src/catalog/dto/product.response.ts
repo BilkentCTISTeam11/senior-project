@@ -38,6 +38,8 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
   @ApiProperty({ type: ProductImageResponse, isArray: true }) images!: ProductImageResponse[];
   @ApiProperty({ type: Boolean }) has3d!: boolean;
+  @ApiProperty({ type: Boolean }) isBundle!: boolean;
+  @ApiProperty({ type: Number }) bundleItemCount!: number;
   @ApiProperty({ type: Number }) averageScore!: number;
   @ApiProperty({ type: Number }) reviewCount!: number;
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
@@ -74,6 +76,10 @@ export class BatchAssetResponse {
   @ApiProperty({ enum: AssetTier }) tier!: AssetTier;
   @ApiProperty({ type: String, nullable: true }) glbUrl!: string | null;
   @ApiProperty({ type: String, nullable: true }) mobileGlbUrl!: string | null;
+  @ApiProperty({ type: Object, nullable: true }) heightMap!: object | null;
+  @ApiProperty({ type: Number, nullable: true }) boundsWidth!: number | null;
+  @ApiProperty({ type: Number, nullable: true }) boundsDepth!: number | null;
+  @ApiProperty({ type: Number, nullable: true }) boundsHeight!: number | null;
 }
 
 export class AssetVersionResponse {

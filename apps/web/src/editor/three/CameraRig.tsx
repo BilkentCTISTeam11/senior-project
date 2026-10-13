@@ -22,6 +22,7 @@ import {
   orbitPoseOf,
   overheadPose,
 } from './cameraTransition';
+import { sunHandleFrame } from './sunHandleFrame';
 
 const MIN_DISTANCE = 1.2;
 const DEFAULT_FOV = 50;
@@ -45,8 +46,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const request = useEditorStore((s) => s.cameraRequest);
   const selectedId = useEditorStore((s) => s.selectedId);
   const scene = useEditorStore((s) => s.scene);
+  const sheet = useEditorStore((s) => s.sheet);
   const elevationWall = useEditorStore((s) => s.elevationWall);
   const dragging = useEditorStore((s) => s.dragging);
+  const setOrbiting = useEditorStore((s) => s.setOrbiting);
+  const lightingMode = sheet === 'lighting' && (mode === 'ORBIT' || mode === 'DOLLHOUSE')
+    ? mode
+    : null;
 
   const bounds = useMemo(() => {
     const xs = room.floorPolygon.map((p) => p[0]);
@@ -64,15 +70,20 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       cz: (minZ + maxZ) / 2,
       span: Math.max(maxX - minX, maxZ - minZ, room.ceilingHeight),
     };
-  }, [room]);
+    // Keyed on the shape fields alone, not `room` itself: an openings-only update (adding, moving,
+    // or confirming a door/window) spreads a new `room` object but keeps the same `floorPolygon`
+    // reference, so this must not recompute for that — recomputing re-triggers the reset-camera
+    // effect below (bounds is one of its deps) and snaps the camera away mid-drag.
+  }, [room.floorPolygon, room.ceilingHeight]);
   const aspect = size.width / Math.max(size.height, 1);
   // The straight-down fit can be farther than the usual maximum on a narrow phone; never clip it.
   const top3dDistance = useMemo(
     () => room.ceilingHeight + topViewDistanceToFit(bounds.span, aspect),
     [room.ceilingHeight, bounds.span, aspect],
   );
-  const maxDistance =
-    mode === 'TOP_3D' ? Math.max(bounds.span * 3, top3dDistance * 1.25) : bounds.span * 3;
+  const maxDistance = lightingMode
+    ? bounds.span * 4.5
+    : mode === 'TOP_3D' ? Math.max(bounds.span * 3, top3dDistance * 1.25) : bounds.span * 3;
   const elevation = useMemo(
     // A wall index left over from a bigger room must not take the whole viewport down.
     () =>
@@ -102,7 +113,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const controlDistanceLimits = transitioning
     ? {
         min: 0.6,
-        max: Math.max(bounds.span * 3, top3dDistance * 1.25),
+        max: Math.max(maxDistance, top3dDistance * 1.25),
       }
     : distanceLimits;
 
@@ -116,6 +127,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const poseForFrame = (kind: 'reset' | 'focus'): CameraPose => {
     const target = new Vector3(bounds.cx, room.ceilingHeight * 0.35, bounds.cz);
     const focusing = kind === 'focus' && selectedId && mode !== 'TOP_3D' && mode !== 'ELEVATION';
+    // Give the farther handle room at every azimuth, including straight overhead, only while the
+    // lighting controls are open. Explicit focus requests keep their usual close-up framing.
+    if (lightingMode && !focusing)
+      return { ...sunHandleFrame(bounds, room.ceilingHeight, lightingMode), fov: DEFAULT_FOV };
     if (focusing) {
       const item = scene?.items.find((i) => i.id === selectedId);
       if (item) target.set(item.position.x, item.position.y + 0.4, item.position.z);
@@ -272,7 +287,7 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   useEffect(() => {
     frame('reset');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, elevationWall, bounds]);
+  }, [mode, elevationWall, bounds, lightingMode]);
   // A request that predates this mount (mode switches remount the rig) is not ours to replay.
   const handledNonce = useRef(request?.nonce ?? 0);
   useEffect(() => {
@@ -339,6 +354,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       maxZoom={ORTHO_ZOOM.max}
       minPolarAngle={polarLimits.minPolar}
       maxPolarAngle={polarLimits.maxPolar}
+      // The cursor: a hold-drag on the view (rotate or pan) reads as "grabbing" while it lasts.
+      onStart={() => setOrbiting(true)}
+      onEnd={() => setOrbiting(false)}
       // Keep the pan target inside the room so the user can never lose it (FR-DSN-22).
       onChange={() => {
         const c = controls.current;

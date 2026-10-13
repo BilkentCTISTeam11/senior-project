@@ -160,12 +160,46 @@ export function ProductPage() {
 
           <p className="whitespace-pre-line text-sm text-ink-700">{p.description || '—'}</p>
 
+          {p.isBundle && p.bundleMembers.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-medium text-ink-500">
+                {t('catalog.bundleContents', { count: p.bundleMembers.length })}
+              </p>
+              <ul className="space-y-2">
+                {p.bundleMembers.map((member) => (
+                  <li
+                    key={member.product.id}
+                    className="flex items-center gap-3 rounded-xl border border-ink-200 p-2"
+                  >
+                    <div className="size-12 shrink-0 overflow-hidden rounded-lg bg-ink-100">
+                      {member.product.thumbnailUrl && (
+                        <img
+                          src={member.product.thumbnailUrl}
+                          alt=""
+                          className="size-full object-cover"
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{member.product.name}</p>
+                      <p className="text-xs text-ink-500">
+                        {Math.round(member.product.width * 100)}×
+                        {Math.round(member.product.depth * 100)}×
+                        {Math.round(member.product.height * 100)} cm
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="hidden gap-3 md:grid md:grid-cols-2">
             <Button
               size="sm"
               className="h-10 rounded-lg"
-              disabled={!p.asset}
-              title={p.asset ? undefined : t('catalog.no3dCannotPlace')}
+              disabled={!p.asset && !p.isBundle}
+              title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
               onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
             >
               {t('catalog.placeInRoom')}
@@ -225,8 +259,8 @@ export function ProductPage() {
         <div className="flex gap-3">
           <Button
             block
-            disabled={!p.asset}
-            title={p.asset ? undefined : t('catalog.no3dCannotPlace')}
+            disabled={!p.asset && !p.isBundle}
+            title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
             onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
           >
             {t('catalog.placeInRoom')}

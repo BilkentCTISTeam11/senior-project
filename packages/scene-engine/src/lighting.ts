@@ -34,7 +34,8 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
     shadowRank: 0,
   },
   PENDANT: { heightFactor: 0, offsetY: -0.05, offsetOut: 0, gain: 0.8, distance: 8, shadowRank: 1 },
-  SPOT: { heightFactor: 0, offsetY: -0.02, offsetOut: 0, gain: 0.5, distance: 6, shadowRank: 2 },
+  // gain 0.5 → 0.9 (task 41): at 0.5 the pool under a 2.6–3 m ceiling was a faint smudge.
+  SPOT: { heightFactor: 0, offsetY: -0.02, offsetOut: 0, gain: 0.9, distance: 6, shadowRank: 2 },
   LED_STRIP: {
     heightFactor: 0.5,
     offsetY: 0,
@@ -62,13 +63,37 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
   SCONCE: { heightFactor: 0.6, offsetY: 0, offsetOut: 0.12, gain: 0.3, distance: 4, shadowRank: 5 },
 };
 
-export const INTERIOR_SLOTS = 4;
+// Raised from 4 to 6 (task 11, decision: (b)) — most rooms carry more than 4 spots at once. Each
+// non-shadow-casting slot is still a real, cheap point/spot light; `LightBudget.interiorShadows`
+// (unchanged) is what actually bounds the expensive part (shadow maps).
+export const INTERIOR_SLOTS = 6;
+/**
+ * SPOT fixtures only: default cone half-angle when no per-item override is set. 40° → 50° (task 41):
+ * under a 2.8 m ceiling the floor pool grows from ~2.3 m to ~3.3 m radius.
+ */
+export const SPOT_DEFAULT_ANGLE_DEG = 50;
+/**
+ * SPOT fixtures only: fixed soft-edge fraction (not user-editable, task 11 decision). 0.4 → 0.25
+ * (task 41) so the fully lit core covers more of the cone and the pool has a visible edge.
+ */
+export const SPOT_PENUMBRA = 0.25;
 export const POINT_DECAY = 2;
 export const EXTERIOR_DAYLIGHT_INTENSITY = 1.6;
 export const DAYLIGHT_WHITE = '#fff6e6';
 export const DEFAULT_FIXTURE_COLOR = '#fff2d6';
 export const DEFAULT_FIXTURE_INTENSITY = 6;
 export const SCENE_BACKGROUND = '#eef0f2';
+export const SCENE_BACKGROUND_NIGHT = '#bfc0c0';
+
+/** The canvas outside the room follows the saved exterior mode, including legacy designs. */
+export function sceneBackground(lighting: SceneDocument['lighting']): string {
+  return resolveExterior(lighting).mode === 'MOON' ? SCENE_BACKGROUND_NIGHT : SCENE_BACKGROUND;
+}
+
+/** Orbit used by the draggable sun and moon handle, measured from the room's centre. */
+export function sunHandleRadius(span: number): number {
+  return Math.max(1.1 * span, 4.5);
+}
 
 const LEGACY_PRESETS = {
   DAYLIGHT: {
@@ -121,7 +146,14 @@ export function sunAngles(vector: readonly [number, number, number]): {
 export const DEFAULT_EXTERIOR = {
   ...sunAngles(LEGACY_PRESETS.DAYLIGHT.sunDirection),
   intensity: 1,
+  mode: 'SUN',
 } as const;
+
+/** Gündüz/Gece preset values the "mode" segmented control writes (task 12). */
+export const DAY_PRESET = { intensity: DEFAULT_EXTERIOR.intensity, colorTemp: null } as const;
+export const NIGHT_PRESET = { intensity: 0.1, colorTemp: 6500 } as const;
+
+export type ExteriorMode = 'SUN' | 'MOON';
 
 export interface ResolvedExterior {
   azimuth: number;
@@ -131,6 +163,8 @@ export interface ResolvedExterior {
   color: string;
   direction: [number, number, number];
   sunIntensity: number;
+  /** Which preset the sun handle's look (and the fill-light level) should follow. */
+  mode: ExteriorMode;
 }
 
 /**
@@ -150,6 +184,7 @@ export function resolveExterior(lighting: SceneDocument['lighting']): ResolvedEx
       color: exterior.colorTemp === undefined ? DAYLIGHT_WHITE : kelvinToHex(exterior.colorTemp),
       direction: sunVector(azimuth, elevation),
       sunIntensity: intensity * EXTERIOR_DAYLIGHT_INTENSITY,
+      mode: exterior.mode ?? 'SUN',
     };
   }
   const legacy = LEGACY_PRESETS[lighting.preset];
@@ -160,6 +195,7 @@ export function resolveExterior(lighting: SceneDocument['lighting']): ResolvedEx
     color: legacy.sunColor,
     direction: legacy.sunDirection,
     sunIntensity: legacy.sun,
+    mode: 'SUN',
   };
 }
 
@@ -168,6 +204,10 @@ export interface LightBudget {
   interiorShadows: number;
   exteriorShadows: 1;
   shadowMapSize: number;
+  /** Task 17: the sun's own map, sized separately from `shadowMapSize` above. One directional
+   *  light, one pass per frame — a different cost profile from the interior lamps' cube maps (six
+   *  passes each), so the 512 cap those needed does not have to apply here. */
+  exteriorShadowMapSize: number;
 }
 
 export function lightBudget(tier: DeviceTier): LightBudget {
@@ -175,7 +215,12 @@ export function lightBudget(tier: DeviceTier): LightBudget {
     interiorSlots: INTERIOR_SLOTS,
     interiorShadows: tier === 'desktop' ? 2 : 1,
     exteriorShadows: 1,
-    shadowMapSize: tier === 'desktop' ? 1024 : 512,
+    // 512 on every tier: each lamp's cube map is redrawn every frame on desktop (six passes), and at
+    // 1024 two lamps held an integrated GPU at about 60 fps, dropping frames while a panel scrolled.
+    shadowMapSize: 512,
+    // Task 17: now that the shell casts real shadows, the sun's single-pass map can afford to be
+    // sharper on desktop (10 cm walls need it to avoid acne/leaking at corners); touch stays 512.
+    exteriorShadowMapSize: tier === 'desktop' ? 2048 : 512,
   };
 }
 
@@ -221,6 +266,10 @@ export interface ResolvedFixtureLight {
   distance: number;
   decay: number;
   castShadow: boolean;
+  /** SPOT only: cone half-angle in radians (three.js SpotLight.angle). */
+  angle?: number;
+  /** SPOT only: a point on the floor straight below the fixture, for the cone to aim at. */
+  target?: [number, number, number];
 }
 
 export function resolveFixtureLights(input: {
@@ -275,6 +324,12 @@ export function resolveFixtureLights(input: {
     distance: candidate.profile.distance,
     decay: POINT_DECAY,
     castShadow: slot < input.budget.interiorShadows,
+    ...(candidate.dims.fixtureType === 'SPOT'
+      ? {
+          angle: radians(clamp(candidate.override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
+          target: [candidate.position[0], 0, candidate.position[2]] as [number, number, number],
+        }
+      : {}),
   }));
 }
 
@@ -315,7 +370,7 @@ export function exteriorLight(
       bottom: -extent,
       near: 0.5,
       far: distance + bounds.radius * 2 + bounds.height,
-      mapSize: budget.shadowMapSize,
+      mapSize: budget.exteriorShadowMapSize,
       bias: -0.0005,
       normalBias: 0.03,
     },

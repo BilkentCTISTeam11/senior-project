@@ -1,0 +1,219 @@
+import {
+  DEFAULT_COLUMN_SIZE,
+  DEFAULT_INTERIOR_WALL_LENGTH,
+  DEFAULT_INTERIOR_WALL_THICKNESS,
+  ensureCounterClockwise,
+  interiorWallFromAttachment,
+  wallAttachmentOf,
+  wallsOf,
+} from '@keyif/scene-engine';
+import {
+  type RoomStructure,
+  type StructureKind,
+  type StructureShape,
+  type Vec2,
+} from '@keyif/scene-schema';
+
+/**
+ * Task 40: what the structures panel edits for one column / interior wall — every number as the
+ * cm (or degree) string typed into its field. An interior wall is edited either as "from wall N,
+ * this far along it, this long into the room" (`attached`) or by its centre and angle (`free`).
+ */
+export interface StructureDraft {
+  id: string;
+  kind: StructureKind;
+  shape: StructureShape;
+  placement: 'attached' | 'free';
+  wallIndex: number;
+  /** cm along the room wall to the interior wall's centre line (attached walls). */
+  offset: string;
+  /** cm: a column's width / diameter, an interior wall's length. */
+  width: string;
+  /** cm: a column's depth, an interior wall's thickness. */
+  depth: string;
+  /** cm, centre (columns and free walls). */
+  x: string;
+  z: string;
+  /** degrees (rectangular columns and free walls). */
+  angle: string;
+}
+
+const cm = (m: number) => String(Math.round(m * 100));
+const degrees = (radians: number) => {
+  const d = Math.round((radians * 180) / Math.PI) % 360;
+  return String(d < 0 ? d + 360 : d);
+};
+
+function fromCm(value: string): number | null {
+  if (value.trim() === '') return null;
+  const n = Number(value) / 100;
+  return Number.isFinite(n) ? n : null;
+}
+
+export function draftOf(s: RoomStructure, polygon: readonly Vec2[]): StructureDraft {
+  const attachment = s.kind === 'WALL' ? wallAttachmentOf(s, polygon) : null;
+  return {
+    id: s.id,
+    kind: s.kind,
+    shape: s.shape,
+    placement: attachment ? 'attached' : 'free',
+    wallIndex: attachment?.wallIndex ?? 0,
+    offset: cm(attachment?.offset ?? 0),
+    width: cm(s.width),
+    depth: cm(s.shape === 'ROUND' ? s.width : s.depth),
+    x: cm(s.x),
+    z: cm(s.z),
+    angle: degrees(s.rotationY),
+  };
+}
+
+/** The structure a draft describes, or null while any field is not a usable number. */
+export function structureOf(draft: StructureDraft, polygon: readonly Vec2[]): RoomStructure | null {
+  const width = fromCm(draft.width);
+  const depth = draft.shape === 'ROUND' ? width : fromCm(draft.depth);
+  if (width === null || depth === null || width <= 0 || depth <= 0) return null;
+  if (draft.kind === 'WALL' && draft.placement === 'attached') {
+    const offset = fromCm(draft.offset);
+    if (offset === null) return null;
+    return interiorWallFromAttachment(
+      polygon,
+      { wallIndex: draft.wallIndex, offset },
+      { length: width, thickness: depth },
+      draft.id,
+    );
+  }
+  const x = fromCm(draft.x);
+  const z = fromCm(draft.z);
+  const angle = draft.angle.trim() === '' ? 0 : Number(draft.angle);
+  if (x === null || z === null || !Number.isFinite(angle)) return null;
+  return {
+    id: draft.id,
+    kind: draft.kind,
+    shape: draft.kind === 'WALL' ? 'RECT' : draft.shape,
+    x,
+    z,
+    width,
+    depth,
+    rotationY: draft.shape === 'ROUND' ? 0 : (angle * Math.PI) / 180,
+  };
+}
+
+/**
+ * True when the draft describes a different structure from the saved one (so the save button has
+ * something to do). Compared by geometry, not by field text: switching an interior wall between
+ * "from a wall" and free placement moves nothing, and the fields round to whole cm and degrees.
+ * An unparsable draft counts as changed.
+ */
+export function draftChanged(
+  draft: StructureDraft,
+  saved: RoomStructure,
+  polygon: readonly Vec2[],
+): boolean {
+  const next = structureOf(draft, polygon);
+  if (!next) return true;
+  const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance;
+  const turn = Math.abs(next.rotationY - saved.rotationY) % Math.PI; // a rectangle repeats every 180°
+  const sameAngle =
+    next.shape === 'ROUND' || Math.min(turn, Math.PI - turn) <= (0.5 * Math.PI) / 180;
+  return !(
+    next.shape === saved.shape &&
+    near(next.x, saved.x, 0.005) &&
+    near(next.z, saved.z, 0.005) &&
+    near(next.width, saved.width, 0.005) &&
+    near(next.depth, saved.shape === 'ROUND' ? saved.width : saved.depth, 0.005) &&
+    sameAngle
+  );
+}
+
+/** Area-weighted centroid: the middle of the room for a new column (a vertex average drifts). */
+function centroid(polygon: readonly Vec2[]): Vec2 {
+  const poly = ensureCounterClockwise(polygon);
+  let a = 0;
+  let cx = 0;
+  let cz = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, z1] = poly[i]!;
+    const [x2, z2] = poly[(i + 1) % poly.length]!;
+    const cross = x1 * z2 - x2 * z1;
+    a += cross;
+    cx += (x1 + x2) * cross;
+    cz += (z1 + z2) * cross;
+  }
+  return Math.abs(a) < 1e-9 ? poly[0]! : [cx / (3 * a), cz / (3 * a)];
+}
+
+export function newColumnDraft(id: string, polygon: readonly Vec2[]): StructureDraft {
+  const [x, z] = centroid(polygon);
+  return {
+    id,
+    kind: 'COLUMN',
+    shape: 'RECT',
+    placement: 'free',
+    wallIndex: 0,
+    offset: '0',
+    width: cm(DEFAULT_COLUMN_SIZE),
+    depth: cm(DEFAULT_COLUMN_SIZE),
+    x: cm(x),
+    z: cm(z),
+    angle: '0',
+  };
+}
+
+/** A wall from the middle of the room's longest wall, reaching at most 40 % across the room. */
+export function newInteriorWallDraft(id: string, polygon: readonly Vec2[]): StructureDraft {
+  const walls = wallsOf(ensureCounterClockwise(polygon));
+  const wall = walls.reduce((best, w) => (w.length > best.length ? w : best), walls[0]!);
+  const xs = polygon.map(([x]) => x);
+  const zs = polygon.map(([, z]) => z);
+  const across =
+    Math.abs(wall.inwardNormal[0]) > 0.5
+      ? Math.max(...xs) - Math.min(...xs)
+      : Math.max(...zs) - Math.min(...zs);
+  const length = Math.max(0.2, Math.min(DEFAULT_INTERIOR_WALL_LENGTH, across * 0.4));
+  return {
+    id,
+    kind: 'WALL',
+    shape: 'RECT',
+    placement: 'attached',
+    wallIndex: wall.index,
+    offset: cm(wall.length / 2),
+    width: cm(length),
+    depth: cm(DEFAULT_INTERIOR_WALL_THICKNESS),
+    x: '0',
+    z: '0',
+    angle: '0',
+  };
+}
+
+/**
+ * Switches an interior wall between "from a wall" and free placement without moving it: the free
+ * fields take the current centre/angle; going back to attached snaps it to the first room wall it
+ * touches, or the middle of wall 1.
+ */
+export function withPlacement(
+  draft: StructureDraft,
+  placement: StructureDraft['placement'],
+  polygon: readonly Vec2[],
+): StructureDraft {
+  if (draft.placement === placement) return draft;
+  const current = structureOf(draft, polygon);
+  if (placement === 'free') {
+    return current
+      ? {
+          ...draft,
+          placement,
+          x: cm(current.x),
+          z: cm(current.z),
+          angle: degrees(current.rotationY),
+        }
+      : { ...draft, placement };
+  }
+  const attachment = current ? wallAttachmentOf(current, polygon) : null;
+  const wall = wallsOf(ensureCounterClockwise(polygon))[attachment?.wallIndex ?? 0]!;
+  return {
+    ...draft,
+    placement,
+    wallIndex: wall.index,
+    offset: cm(attachment?.offset ?? wall.length / 2),
+  };
+}

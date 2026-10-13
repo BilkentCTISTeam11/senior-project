@@ -8,6 +8,7 @@ import { cloneDocument, dedup, flatten, meshopt, prune, resample, simplify } fro
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import { type AssetBudget } from '@keyif/jobs';
+export interface HeightMap { n: number; min: (number | null)[]; max: (number | null)[] }
 
 export interface Bounds {
   min: [number, number, number];
@@ -170,6 +171,59 @@ export function computeBounds(doc: Document): Bounds {
   });
   if (!Number.isFinite(min[0])) return { min: [0, 0, 0], max: [0, 0, 0] };
   return { min, max };
+}
+
+/** Conservative top-view raster of triangles in the normalised model's local X/Z frame. */
+export function computeHeightMap(doc: Document, n = 16): HeightMap {
+  const bounds = computeBounds(doc);
+  const min = Array<number | null>(n * n).fill(null);
+  const max = Array<number | null>(n * n).fill(null);
+  const width = Math.max(1e-9, bounds.max[0] - bounds.min[0]);
+  const depth = Math.max(1e-9, bounds.max[2] - bounds.min[2]);
+  const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
+  scene?.traverse((node) => {
+    const mesh = node.getMesh();
+    if (!mesh) return;
+    const m = node.getWorldMatrix();
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION');
+      if (!pos) continue;
+      const indices = prim.getIndices();
+      const count = indices?.getCount() ?? pos.getCount();
+      const triangleCount = prim.getMode() === Primitive.Mode.TRIANGLES ? Math.floor(count / 3)
+        : prim.getMode() === Primitive.Mode.TRIANGLE_STRIP || prim.getMode() === Primitive.Mode.TRIANGLE_FAN ? Math.max(0, count - 2) : 0;
+      const raw: number[] = [0, 0, 0];
+      const vertex = (index: number): [number, number, number] => {
+        pos.getElement(indices ? indices.getScalar(index) : index, raw);
+        const [x, y, z] = raw as [number, number, number];
+        return [m[0]! * x + m[4]! * y + m[8]! * z + m[12]!,
+          m[1]! * x + m[5]! * y + m[9]! * z + m[13]!,
+          m[2]! * x + m[6]! * y + m[10]! * z + m[14]!];
+      };
+      for (let t = 0; t < triangleCount; t++) {
+        const mode = prim.getMode();
+        const ids = mode === Primitive.Mode.TRIANGLES ? [t * 3, t * 3 + 1, t * 3 + 2]
+          : mode === Primitive.Mode.TRIANGLE_FAN ? [0, t + 1, t + 2] : [t, t + 1, t + 2];
+        const vertices = ids.map(vertex);
+        const x0 = Math.min(...vertices.map((v) => v[0]));
+        const x1 = Math.max(...vertices.map((v) => v[0]));
+        const z0 = Math.min(...vertices.map((v) => v[2]));
+        const z1 = Math.max(...vertices.map((v) => v[2]));
+        const lo = Math.floor(Math.min(...vertices.map((v) => v[1])) * 1000) / 1000;
+        const hi = Math.ceil(Math.max(...vertices.map((v) => v[1])) * 1000) / 1000;
+        const c0 = Math.max(0, Math.min(n - 1, Math.floor((x0 - bounds.min[0]) / width * n)));
+        const c1 = Math.max(0, Math.min(n - 1, Math.floor((x1 - bounds.min[0]) / width * n)));
+        const r0 = Math.max(0, Math.min(n - 1, Math.floor((z0 - bounds.min[2]) / depth * n)));
+        const r1 = Math.max(0, Math.min(n - 1, Math.floor((z1 - bounds.min[2]) / depth * n)));
+        for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
+          const i = row * n + col;
+          min[i] = min[i] == null ? lo : Math.min(min[i], lo);
+          max[i] = max[i] == null ? hi : Math.max(max[i], hi);
+        }
+      }
+    }
+  });
+  return { n, min, max };
 }
 
 export async function inspectGlb(doc: Document): Promise<GlbReport> {

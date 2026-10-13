@@ -3,13 +3,41 @@
  * Output is renderer-agnostic (positions/normals/uvs/indices) so three.js, RealityKit or a
  * server-side check can consume it (NFR-MNT-01).
  */
-import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
+import {
+  DEFAULT_BASEBOARD_THICKNESS,
+  type RoomDocument,
+  type RoomOpening,
+  type RoomStructure,
+  type Vec2,
+} from '@keyif/scene-schema';
+export {
+  BASEBOARD_THICKNESS_MAX,
+  BASEBOARD_THICKNESS_MIN,
+  DEFAULT_BASEBOARD_THICKNESS,
+} from '@keyif/scene-schema';
+import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
+import { structureCorners } from './structures';
 
 /** Fixed wall body thickness in metres. It grows outwards from the authored room polygon. */
 export const WALL_THICKNESS = 0.1;
+
+/**
+ * Roof slab thickness in metres (task 14) — thinner than `WALL_THICKNESS` because at full wall
+ * thickness the roof read as an oversized cap rather than a slab edge.
+ */
+export const CEILING_EDGE_THICKNESS = 0.04;
+
+/**
+ * How far the ceiling frame's outer "lip" riser sits inset from the room's own wall line (task 15
+ * follow-up, second redesign): the wall's own inner face already spans this exact height range, so
+ * a riser drawn directly on the wall line would be coincident with it — invisible at best, z-fighting
+ * flicker at worst. A hair's-width inset gives the border its own clearly solid, boxed edge (matching
+ * how a positioned dropped-ceiling area's riser reads) without duplicating the wall's own surface.
+ */
+export const CEILING_FRAME_LIP_INSET = 0.02;
 
 export interface MeshData {
   positions: Float32Array; // xyz triples
@@ -32,6 +60,17 @@ export interface WallMesh extends MeshData {
    */
   startCap: MeshData;
   endCap: MeshData;
+  /**
+   * The jamb faces inside each of this wall's openings (the wall's own cut edge, from the inner
+   * face to the outer one) — empty when the wall has no openings.
+   */
+  reveals: MeshData;
+}
+
+/** One wall's own piece of the roof slab (task 44) — see `RoomGeometry.roofBands`. */
+export interface RoofBand {
+  wallIndex: number;
+  mesh: MeshData;
 }
 
 /**
@@ -49,16 +88,78 @@ export interface CornerMesh {
   prev: MeshData;
   /** Half that continues the next wall. */
   next: MeshData;
+  /**
+   * The roof slab over this block (task 44): its top and its two outer edges, so the roof's corner
+   * goes with the block instead of hanging in the air once a neighbouring wall has faded.
+   */
+  roof: MeshData;
+  /** The floor slab under this block (task 45): its bottom, top and two outer edges. */
+  floor: MeshData;
+}
+
+export interface StructureMesh {
+  id: string;
+  sides: MeshData;
+  top: MeshData;
 }
 
 export interface RoomGeometry {
   floor: MeshData;
+  /**
+   * Underside of the floor slab (task 14), `wallThickness` below `floor`, same footprint. Visible
+   * only in dollhouse view.
+   */
+  floorBottom: MeshData;
+  /** Vertical strip around the floor slab's perimeter, from `floor` down to `floorBottom`. */
+  floorEdge: MeshData;
+  /**
+   * Task 45: the floor slab under each wall body (top, bottom, outer edge, both end faces), so the
+   * slab reaches the wall's outer face like the roof does instead of stopping 10 cm short under it.
+   * `CornerMesh.floor` fills each convex corner. Fades with its wall, like `roofBands`.
+   */
+  floorBands: RoofBand[];
   ceiling: MeshData;
+  /**
+   * The roof slab (task 14) is `CEILING_EDGE_THICKNESS` thick and reaches the wall body's outer line,
+   * so no ledge shows where it meets a wall. Task 44 split it so each piece fades with what it sits
+   * on — a single slab stayed while a wall and its corner block faded, leaving its edge in the air
+   * and a hole under the corner:
+   * - `ceilingTop`: the part over the room itself (`floorPolygon`), plus a thin face along each
+   *   inner wall line that closes its edge once the wall beside it has faded. Never fades per wall.
+   * - `roofBands`: per wall, the part over the wall body — top, outer edge, both end faces and
+   *   (task 45) the face toward the room, which shows the slab's cut once the room part is hidden.
+   * - `CornerMesh.roof`: per convex corner, the part over the corner block.
+   * Together the tops cover the outer polygon exactly. Visible only in dollhouse view.
+   */
+  ceilingTop: MeshData;
+  roofBands: RoofBand[];
   walls: WallMesh[];
   /** One block per convex corner; concave corners stay mitred inside the two walls. */
   corners: CornerMesh[];
   raisedTops: MeshData[];
   raisedRisers: MeshData[];
+  /**
+   * Dropped-ceiling area (task 15) — symmetric to `raisedTops`: the lowered flat underside of the
+   * dropped area (drawn with the ceiling material, faces down like `ceiling`).
+   */
+  droppedCeilingTops: MeshData[];
+  /** Symmetric to `raisedRisers`: the dropped area's vertical sides, omitted where they meet a wall. */
+  droppedCeilingRisers: MeshData[];
+  /**
+   * Whole-room ceiling frame (task 15 follow-up, "asma tavan"): the border ring's top surface, tiled
+   * as one quad per wall between the room's own `floorPolygon` and its inward-offset open centre —
+   * unlike `droppedCeilingTops` this always spans every wall, so it needs no per-wall touching-omission.
+   */
+  ceilingFrameTops: MeshData[];
+  /** The frame's open-centre edge, facing inward — its outer edge needs no riser, since it always
+   * coincides with a room wall, which already provides that vertical surface up to the full height. */
+  ceilingFrameRisers: MeshData[];
+  /**
+   * Columns and interior walls (task 40), one entry per `room.structures` item in the same order:
+   * the floor-to-ceiling side faces (UVs in metres, like the walls) and the top face at ceiling
+   * height, which only shows once the ceiling is hidden (top-down / dollhouse).
+   */
+  structures: StructureMesh[];
   /** Metres. */
   area: number;
   perimeter: number;
@@ -105,6 +206,71 @@ export function triangulate(poly: readonly Vec2[]): number[] {
   return out;
 }
 
+type V3 = [number, number, number];
+const subV3 = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const crossV3 = (a: V3, b: V3): V3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const dotV3 = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/**
+ * A planar quad a→b→c→d, wound so triangle (a,b,c) faces `normal` — the same "pick the winding
+ * that matches the declared normal" trick as `crossSection`/`wedge` below, generalised to any quad
+ * so wall faces can be built as several partial quads (around door/window cut-outs) instead of one.
+ */
+function facingQuad(
+  corners: readonly [V3, V3, V3, V3],
+  normal: V3,
+  uvs: readonly [Vec2, Vec2, Vec2, Vec2],
+): MeshData {
+  const positions = new Float32Array(12);
+  corners.forEach((c, i) => positions.set(c, i * 3));
+  const normals = new Float32Array(12);
+  for (let i = 0; i < 4; i++) normals.set(normal, i * 3);
+  const uvArray = new Float32Array(8);
+  uvs.forEach((uv, i) => uvArray.set(uv, i * 2));
+  const geometricNormal = crossV3(subV3(corners[1], corners[0]), subV3(corners[2], corners[0]));
+  const forward = dotV3(geometricNormal, normal) >= 0;
+  return {
+    positions,
+    normals,
+    uvs: uvArray,
+    indices: new Uint32Array(forward ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]),
+  };
+}
+
+/** Concatenates same-shaped mesh parts into one, offsetting each part's indices past the last. */
+function mergeMeshData(parts: readonly MeshData[]): MeshData {
+  const vertexCount = parts.reduce((sum, p) => sum + p.positions.length / 3, 0);
+  const indexCount = parts.reduce((sum, p) => sum + p.indices.length, 0);
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const uvs = new Float32Array(vertexCount * 2);
+  const indices = new Uint32Array(indexCount);
+  let vertexOffset = 0;
+  let indexOffset = 0;
+  for (const part of parts) {
+    positions.set(part.positions, vertexOffset * 3);
+    normals.set(part.normals, vertexOffset * 3);
+    uvs.set(part.uvs, vertexOffset * 2);
+    for (let i = 0; i < part.indices.length; i++) {
+      indices[indexOffset + i] = part.indices[i]! + vertexOffset;
+    }
+    vertexOffset += part.positions.length / 3;
+    indexOffset += part.indices.length;
+  }
+  return { positions, normals, uvs, indices };
+}
+
+const EMPTY_MESH: MeshData = {
+  positions: new Float32Array(0),
+  normals: new Float32Array(0),
+  uvs: new Float32Array(0),
+  indices: new Uint32Array(0),
+};
+
 function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
   const tris = triangulate(poly);
   const positions = new Float32Array(poly.length * 3);
@@ -125,16 +291,20 @@ function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
 }
 
 /**
- * Extrudes the room. The authored polygon is the inner face of a fixed-thickness wall body;
- * openings are not cut (they are drawn as overlays in the editor) which keeps the shell watertight.
+ * Extrudes the room. The authored polygon is the inner face of a fixed-thickness wall body, and
+ * each wall's inner/outer faces are cut open at its doors and windows (`room.openings`) — a real
+ * opening is a hole through the wall, not a solid panel with a door/window drawn in front of it.
  */
 export function extrudeRoom(
   room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight'> &
-    Partial<Pick<RoomDocument, 'raisedAreas'>>,
+    Partial<
+      Pick<RoomDocument, 'raisedAreas' | 'ceilingAreas' | 'ceilingFrame' | 'openings' | 'structures'>
+    >,
   wallThickness = WALL_THICKNESS,
 ): RoomGeometry {
   const poly = ensureCounterClockwise(room.floorPolygon);
   const h = room.ceilingHeight;
+  const roofY = h + CEILING_EDGE_THICKNESS;
   const outerPolygon = offsetPolygon(poly, wallThickness);
   const wallList = wallsOf(poly);
   const count = wallList.length;
@@ -154,42 +324,117 @@ export function extrudeRoom(
     convex[vertex]
       ? [inner[0] + outward[0] * wallThickness, inner[1] + outward[1] * wallThickness]
       : outerPolygon[vertex]!;
+  const openings: readonly RoomOpening[] = room.openings ?? [];
   const walls: WallMesh[] = wallList.map((w) => {
     const [sx, sz] = w.start;
     const [ex, ez] = w.end;
     const [nx, nz] = w.inwardNormal;
-    const positions = new Float32Array([sx, 0, sz, ex, 0, ez, ex, h, ez, sx, h, sz]);
-    const normals = new Float32Array([nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz]);
-    const uvs = new Float32Array([0, 0, w.length, 0, w.length, h, 0, h]);
-    // Inward-facing: viewed from inside the room the quad must wind CCW. (The outer quad below faces
-    // the other way, hence its opposite order; a wrong one flips the shading normal of the
-    // double-sided wall material, so lamps and the sun would light the wall from behind.)
-    const indices = new Uint32Array([0, 1, 2, 0, 2, 3]);
     const outerStart = outerEndAt(w.index, w.start, outwardOf(w));
     const outerEnd = outerEndAt((w.index + 1) % count, w.end, outwardOf(w));
     const outerLength = Math.hypot(outerEnd[0] - outerStart[0], outerEnd[1] - outerStart[1]);
     const [osx, osz] = outerStart;
     const [oex, oez] = outerEnd;
-    const outerNormal: Vec2 = [-nx, -nz];
-    const outer: MeshData = {
-      positions: new Float32Array([osx, 0, osz, oex, 0, oez, oex, h, oez, osx, h, osz]),
-      normals: new Float32Array([
-        outerNormal[0],
-        0,
-        outerNormal[1],
-        outerNormal[0],
-        0,
-        outerNormal[1],
-        outerNormal[0],
-        0,
-        outerNormal[1],
-        outerNormal[0],
-        0,
-        outerNormal[1],
-      ]),
-      uvs: new Float32Array([0, 0, outerLength, 0, outerLength, h, 0, h]),
-      indices: new Uint32Array([0, 2, 1, 0, 3, 2]),
+    const inwardNormal: V3 = [nx, 0, nz];
+    const outwardNormal: V3 = [-nx, 0, -nz];
+    const dir = w.dir;
+
+    // u runs along the wall from its start vertex, matching how an opening's own `offset` is
+    // measured; y is height. Both faces are parametrised the same way so a hole lines up between
+    // them, even though the outer face's own length can differ slightly at a mitred corner.
+    const pIn = (u: number, y: number): V3 => [sx + dir[0] * u, y, sz + dir[1] * u];
+    const pOut = (u: number, y: number): V3 => {
+      const t = w.length > 0 ? u / w.length : 0;
+      return [osx + (oex - osx) * t, y, osz + (oez - osz) * t];
     };
+    const innerQuad = (u0: number, u1: number, y0: number, y1: number): MeshData =>
+      facingQuad([pIn(u0, y0), pIn(u1, y0), pIn(u1, y1), pIn(u0, y1)], inwardNormal, [
+        [u0, y0],
+        [u1, y0],
+        [u1, y1],
+        [u0, y1],
+      ]);
+    const outerScale = w.length > 0 ? outerLength / w.length : 0;
+    const outerQuad = (u0: number, u1: number, y0: number, y1: number): MeshData =>
+      facingQuad([pOut(u0, y0), pOut(u1, y0), pOut(u1, y1), pOut(u0, y1)], outwardNormal, [
+        [u0 * outerScale, y0],
+        [u1 * outerScale, y0],
+        [u1 * outerScale, y1],
+        [u0 * outerScale, y1],
+      ]);
+    // Jamb faces inside an opening, from the inner edge to the outer one, in the wall's own
+    // material: a real opening has the thickness of the wall, it is not a paper cut-out.
+    const sideReveal = (u: number, y0: number, y1: number, normal: V3): MeshData =>
+      facingQuad([pIn(u, y0), pOut(u, y0), pOut(u, y1), pIn(u, y1)], normal, [
+        [0, y0],
+        [wallThickness, y0],
+        [wallThickness, y1],
+        [0, y1],
+      ]);
+    const levelReveal = (u0: number, u1: number, y: number, normal: V3): MeshData =>
+      facingQuad([pIn(u0, y), pIn(u1, y), pOut(u1, y), pOut(u0, y)], normal, [
+        [u0, 0],
+        [u1, 0],
+        [u1, wallThickness],
+        [u0, wallThickness],
+      ]);
+
+    const wallOpenings = openings
+      .filter((o) => o.wallIndex === w.index)
+      .slice()
+      .sort((a, b) => a.offset - b.offset);
+    const innerParts: MeshData[] = [];
+    const outerParts: MeshData[] = [];
+    const revealParts: MeshData[] = [];
+    let cursor = 0;
+    for (const o of wallOpenings) {
+      const u0 = Math.max(cursor, Math.min(w.length, o.offset));
+      const u1 = Math.max(u0, Math.min(w.length, o.offset + o.width));
+      if (u1 <= u0) continue; // degenerate/out-of-range; the app validates fit before it gets here
+      const y0 = Math.max(0, Math.min(h, o.sillHeight));
+      const y1 = Math.max(y0, Math.min(h, o.sillHeight + o.height));
+      if (u0 > cursor + 1e-6) {
+        innerParts.push(innerQuad(cursor, u0, 0, h));
+        outerParts.push(outerQuad(cursor, u0, 0, h));
+      }
+      if (y1 > y0) {
+        if (y0 > 1e-6) {
+          innerParts.push(innerQuad(u0, u1, 0, y0));
+          outerParts.push(outerQuad(u0, u1, 0, y0));
+          revealParts.push(levelReveal(u0, u1, y0, [0, 1, 0]));
+        }
+        if (y1 < h - 1e-6) {
+          innerParts.push(innerQuad(u0, u1, y1, h));
+          outerParts.push(outerQuad(u0, u1, y1, h));
+          revealParts.push(levelReveal(u0, u1, y1, [0, -1, 0]));
+        }
+        revealParts.push(
+          sideReveal(u0, y0, y1, [dir[0], 0, dir[1]]),
+          sideReveal(u1, y0, y1, [-dir[0], 0, -dir[1]]),
+        );
+      } else {
+        // Zero-height opening (sillHeight === offset+height, an invalid/degenerate document):
+        // leave the wall solid there rather than cut nothing-into-nothing.
+        innerParts.push(innerQuad(u0, u1, 0, h));
+        outerParts.push(outerQuad(u0, u1, 0, h));
+      }
+      cursor = u1;
+    }
+    if (cursor < w.length - 1e-6) {
+      innerParts.push(innerQuad(cursor, w.length, 0, h));
+      outerParts.push(outerQuad(cursor, w.length, 0, h));
+    }
+    const noOpenings = wallOpenings.length === 0;
+    const { positions, normals, uvs, indices } = noOpenings
+      ? innerQuad(0, w.length, 0, h)
+      : innerParts.length
+        ? mergeMeshData(innerParts)
+        : EMPTY_MESH;
+    const outer = noOpenings
+      ? outerQuad(0, w.length, 0, h)
+      : outerParts.length
+        ? mergeMeshData(outerParts)
+        : EMPTY_MESH;
+    const reveals = revealParts.length ? mergeMeshData(revealParts) : EMPTY_MESH;
     const cap: MeshData = {
       positions: new Float32Array([sx, h, sz, ex, h, ez, oex, h, oez, osx, h, osz]),
       normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
@@ -209,6 +454,41 @@ export function extrudeRoom(
       cap,
       startCap,
       endCap,
+      reveals,
+    };
+  });
+  // Task 44: the roof over each wall body, fading with that wall. Its end faces close the slab where
+  // a neighbouring wall (and the corner block between them) has faded away.
+  const roofBands: RoofBand[] = wallList.map((w) => {
+    const out = outwardOf(w);
+    const outerStart = outerEndAt(w.index, w.start, out);
+    const outerEnd = outerEndAt((w.index + 1) % count, w.end, out);
+    return {
+      wallIndex: w.index,
+      mesh: mergeMeshData([
+        roofQuad(w.start, w.end, outerEnd, outerStart, roofY),
+        sideStrip(outerStart, outerEnd, h, roofY, out),
+        crossSection(w.start, outerStart, roofY, [-w.dir[0], -w.dir[1]], h),
+        crossSection(w.end, outerEnd, roofY, w.dir, h),
+        sideStrip(w.start, w.end, h, roofY, w.inwardNormal),
+      ]),
+    };
+  });
+  // Task 45: the floor slab under each wall body — the floor's counterpart of the roof bands.
+  const floorY = -wallThickness;
+  const floorBands: RoofBand[] = wallList.map((w) => {
+    const out = outwardOf(w);
+    const outerStart = outerEndAt(w.index, w.start, out);
+    const outerEnd = outerEndAt((w.index + 1) % count, w.end, out);
+    return {
+      wallIndex: w.index,
+      mesh: mergeMeshData([
+        roofQuad(w.start, w.end, outerEnd, outerStart, 0),
+        floorQuad(w.start, w.end, outerEnd, outerStart, floorY),
+        sideStrip(outerStart, outerEnd, floorY, 0, out),
+        crossSection(w.start, outerStart, 0, [-w.dir[0], -w.dir[1]], floorY),
+        crossSection(w.end, outerEnd, 0, w.dir, floorY),
+      ]),
     };
   });
   const corners: CornerMesh[] = [];
@@ -233,6 +513,17 @@ export function extrudeRoom(
       nextWall: next.index,
       prev: wedge(corner, prevEdge, tip, h, prevOut),
       next: wedge(corner, tip, nextEdge, h, nextOut),
+      roof: mergeMeshData([
+        roofQuad(corner, prevEdge, tip, nextEdge, roofY),
+        sideStrip(prevEdge, tip, h, roofY, prevOut),
+        sideStrip(tip, nextEdge, h, roofY, nextOut),
+      ]),
+      floor: mergeMeshData([
+        roofQuad(corner, prevEdge, tip, nextEdge, 0),
+        floorQuad(corner, prevEdge, tip, nextEdge, -wallThickness),
+        sideStrip(prevEdge, tip, -wallThickness, 0, prevOut),
+        sideStrip(tip, nextEdge, -wallThickness, 0, nextOut),
+      ]),
     });
   });
   const area =
@@ -279,28 +570,175 @@ export function extrudeRoom(
       }
     }
   }
+  const droppedCeilingTops: MeshData[] = [];
+  const droppedCeilingRisers: MeshData[] = [];
+  for (const dropped of room.ceilingAreas ?? []) {
+    const corners = raisedAreaCorners(dropped);
+    const droppedY = h - dropped.elevation;
+    droppedCeilingTops.push(planeMesh(corners, droppedY, false));
+    for (let i = 0; i < corners.length; i++) {
+      const start = corners[i]!;
+      const end = corners[(i + 1) % corners.length]!;
+      const dx = end[0] - start[0];
+      const dz = end[1] - start[1];
+      const length = Math.hypot(dx, dz);
+      const dir: Vec2 = [dx / length, dz / length];
+      // Omit only the portions of this edge that coincide with a room wall (same as raisedRisers).
+      const covered = wallsOf(poly)
+        .flatMap((wall): { from: number; to: number }[] => {
+          const crossStart = dx * (wall.start[1] - start[1]) - dz * (wall.start[0] - start[0]);
+          const crossEnd = dx * (wall.end[1] - start[1]) - dz * (wall.end[0] - start[0]);
+          if (Math.abs(crossStart) > 1e-6 || Math.abs(crossEnd) > 1e-6) return [];
+          const t0 = (wall.start[0] - start[0]) * dir[0] + (wall.start[1] - start[1]) * dir[1];
+          const t1 = (wall.end[0] - start[0]) * dir[0] + (wall.end[1] - start[1]) * dir[1];
+          const from = Math.max(0, Math.min(t0, t1));
+          const to = Math.min(length, Math.max(t0, t1));
+          return to - from > 1e-6 ? [{ from, to }] : [];
+        })
+        .sort((a, b) => a.from - b.from);
+      let cursor = 0;
+      for (const interval of covered) {
+        if (interval.from > cursor + 1e-6) {
+          droppedCeilingRisers.push(riserMesh(start, dir, cursor, interval.from, h, droppedY));
+        }
+        cursor = Math.max(cursor, interval.to);
+      }
+      if (length > cursor + 1e-6) {
+        droppedCeilingRisers.push(riserMesh(start, dir, cursor, length, h, droppedY));
+      }
+    }
+  }
+  const ceilingFrameTops: MeshData[] = [];
+  const ceilingFrameRisers: MeshData[] = [];
+  if (room.ceilingFrame) {
+    const open = ceilingFrameOpenPolygon(poly, room.ceilingFrame);
+    if (open) {
+      const frameY = h - room.ceilingFrame.elevation;
+      // The ring's top: one quad per wall, between the room's own polygon and its inward-offset
+      // open centre — `open[i]` is the offset counterpart of `poly[i]` by construction
+      // (`offsetPolygon`), so consecutive quads share an edge exactly, with no gap or overlap.
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i]!;
+        const b = poly[(i + 1) % poly.length]!;
+        const c = open[(i + 1) % open.length]!;
+        const d = open[i]!;
+        ceilingFrameTops.push(planeMesh([a, b, c, d], frameY, false));
+      }
+      // The open centre's own edge, wound the opposite way so `riserMesh`'s "outward" normal faces
+      // inward, toward the centre, where it is actually seen from (same trick as a dropped area's
+      // own frame border used to, before task 15's whole-room redesign).
+      const innerReversed = [...open].reverse();
+      for (let i = 0; i < innerReversed.length; i++) {
+        const start = innerReversed[i]!;
+        const end = innerReversed[(i + 1) % innerReversed.length]!;
+        const dx = end[0] - start[0];
+        const dz = end[1] - start[1];
+        const length = Math.hypot(dx, dz);
+        const dir: Vec2 = [dx / length, dz / length];
+        ceilingFrameRisers.push(riserMesh(start, dir, 0, length, h, frameY));
+      }
+      // The border's own outer edge, as a thin decorative "lip" just inside the wall line — same
+      // reversed-winding trick as the inner riser above, so it also faces into the room.
+      const lip = offsetPolygon(poly, -CEILING_FRAME_LIP_INSET);
+      const lipReversed = [...lip].reverse();
+      for (let i = 0; i < lipReversed.length; i++) {
+        const start = lipReversed[i]!;
+        const end = lipReversed[(i + 1) % lipReversed.length]!;
+        const dx = end[0] - start[0];
+        const dz = end[1] - start[1];
+        const length = Math.hypot(dx, dz);
+        const dir: Vec2 = [dx / length, dz / length];
+        ceilingFrameRisers.push(riserMesh(start, dir, 0, length, h, frameY));
+      }
+    }
+  }
   return {
     floor: planeMesh(poly, 0, true),
+    floorBottom: planeMesh(poly, -wallThickness, false),
+    floorEdge: mergeMeshData(wallList.map((w) => edgeStrip(w, -wallThickness, 0))),
     ceiling: planeMesh(poly, h, false),
+    ceilingTop: mergeMeshData([
+      planeMesh(poly, roofY, true),
+      ...wallList.map((w) => sideStrip(w.start, w.end, h, roofY, outwardOf(w))),
+    ]),
+    roofBands,
+    floorBands,
     walls,
     corners,
     raisedTops,
     raisedRisers,
+    droppedCeilingTops,
+    droppedCeilingRisers,
+    ceilingFrameTops,
+    ceilingFrameRisers,
+    structures: (room.structures ?? []).map((s) => structureMesh(s, h)),
     area,
     perimeter: walls.reduce((s, w) => s + w.length, 0),
   };
 }
 
 /**
+ * A column / interior wall body from the floor to height `h`. A rectangle gets one flat quad per
+ * side; a round column gets smooth (radial) normals so the cylinder shades round, not faceted.
+ */
+export function structureMesh(structure: RoomStructure, h: number): StructureMesh {
+  const outline = structureCorners(structure);
+  const n = outline.length;
+  const parts: MeshData[] = [];
+  let u = 0;
+  const radial = (p: Vec2): V3 => {
+    const dx = p[0] - structure.x;
+    const dz = p[1] - structure.z;
+    const len = Math.hypot(dx, dz) || 1;
+    return [dx / len, 0, dz / len];
+  };
+  for (let i = 0; i < n; i++) {
+    const a = outline[i]!;
+    const b = outline[(i + 1) % n]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 1e-9) continue;
+    // The outline runs counter-clockwise, so the outside lies to the right of each edge.
+    const outward: V3 = [(b[1] - a[1]) / length, 0, -(b[0] - a[0]) / length];
+    const quad = facingQuad(
+      [
+        [a[0], 0, a[1]],
+        [b[0], 0, b[1]],
+        [b[0], h, b[1]],
+        [a[0], h, a[1]],
+      ],
+      outward,
+      [
+        [u, 0],
+        [u + length, 0],
+        [u + length, h],
+        [u, h],
+      ],
+    );
+    if (structure.shape === 'ROUND') {
+      quad.normals.set([...radial(a), ...radial(b), ...radial(b), ...radial(a)]);
+    }
+    parts.push(quad);
+    u += length;
+  }
+  return { id: structure.id, sides: mergeMeshData(parts), top: planeMesh(outline, h, true) };
+}
+
+/**
  * The vertical quad from an inner wall corner to its outer (mitre) corner, wound so that its front
  * face looks along `outward` (a direction in the floor plane pointing away from the wall body).
  */
-function crossSection(inner: Vec2, outer: Vec2, height: number, outward: Vec2): MeshData {
+function crossSection(
+  inner: Vec2,
+  outer: Vec2,
+  height: number,
+  outward: Vec2,
+  base = 0,
+): MeshData {
   const positions = new Float32Array([
-    inner[0], 0, inner[1],
+    inner[0], base, inner[1],
     inner[0], height, inner[1],
     outer[0], height, outer[1],
-    outer[0], 0, outer[1],
+    outer[0], base, outer[1],
   ]);
   // Normal of triangle (0, 1, 2): (0, h, 0) × (dx, h, dz) = (h·dz, 0, -h·dx), horizontal.
   const dx = outer[0] - inner[0];
@@ -312,9 +750,47 @@ function crossSection(inner: Vec2, outer: Vec2, height: number, outward: Vec2): 
   return {
     positions,
     normals: new Float32Array([nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz]),
-    uvs: new Float32Array([0, 0, 0, height, length, height, length, 0]),
+    uvs: new Float32Array([0, 0, 0, height - base, length, height - base, length, 0]),
     indices: new Uint32Array(facing ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]),
   };
+}
+
+const UP: V3 = [0, 1, 0];
+const DOWN: V3 = [0, -1, 0];
+
+/** A flat, upward-facing quad over the footprint a → b → c → d at height `y` (a roof piece's top). */
+function roofQuad(a: Vec2, b: Vec2, c: Vec2, d: Vec2, y: number): MeshData {
+  return facingQuad([[a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], [d[0], y, d[1]]], UP, [
+    a,
+    b,
+    c,
+    d,
+  ]);
+}
+
+/** A flat, downward-facing quad over the footprint a → b → c → d at height `y` (a slab's underside). */
+function floorQuad(a: Vec2, b: Vec2, c: Vec2, d: Vec2, y: number): MeshData {
+  return facingQuad([[a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], [d[0], y, d[1]]], DOWN, [
+    a,
+    b,
+    c,
+    d,
+  ]);
+}
+
+/** A vertical strip over the segment a → b between `y0` and `y1`, facing `outward`. */
+function sideStrip(a: Vec2, b: Vec2, y0: number, y1: number, outward: Vec2): MeshData {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return facingQuad(
+    [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]],
+    [outward[0], 0, outward[1]],
+    [
+      [0, y0],
+      [length, y0],
+      [length, y1],
+      [0, y1],
+    ],
+  );
 }
 
 /**
@@ -354,14 +830,238 @@ function wedge(a: Vec2, b: Vec2, c: Vec2, height: number, outward: Vec2): MeshDa
   };
 }
 
-function riserMesh(start: Vec2, dir: Vec2, from: number, to: number, height: number): MeshData {
+/**
+ * Vertical quad along a wall segment's own line, between two heights, facing away from the room
+ * interior. Used for the floor/ceiling slab edge (task 14) — the floor edge on the room's authored
+ * `floorPolygon` (`wallsOf(poly)`, same line as `floor`'s own footprint), the ceiling edge on
+ * `outerPolygon` (`wallsOf(outerPolygon)`, flush with the wall's outer face and `cap` instead, so it
+ * doesn't sit recessed under the wall top and read as a ledge). Either way, the two side-by-side
+ * quads from neighbouring walls share that polygon's own vertex between them, so consecutive strips
+ * meet exactly with no corner wedge needed (unlike the wall body's own outer face, which is a
+ * *different*, mitred offset at convex corners and does need one).
+ */
+function edgeStrip(
+  wall: { start: Vec2; dir: Vec2; length: number; inwardNormal: Vec2 },
+  y0: number,
+  y1: number,
+): MeshData {
+  const [sx, sz] = wall.start;
+  const [dx, dz] = wall.dir;
+  const [nx, nz] = wall.inwardNormal;
+  const outward: V3 = [-nx, 0, -nz];
+  const p = (u: number, y: number): V3 => [sx + dx * u, y, sz + dz * u];
+  return facingQuad([p(0, y0), p(wall.length, y0), p(wall.length, y1), p(0, y1)], outward, [
+    [0, y0],
+    [wall.length, y0],
+    [wall.length, y1],
+    [0, y1],
+  ]);
+}
+
+export interface BaseboardStrip {
+  wallIndex: number;
+  mesh: MeshData;
+}
+
+export interface BaseboardCorner {
+  vertexIndex: number;
+  prevWall: number;
+  nextWall: number;
+  mesh: MeshData;
+}
+
+export interface BaseboardGeometry {
+  strips: BaseboardStrip[];
+  corners: BaseboardCorner[];
+}
+
+/**
+ * Thin strips along the base of every wall's inner face (task 13) — a scene-level choice
+ * (`scene.baseboard`), not room geometry, so unlike `raisedTops`/`raisedRisers` this is not part of
+ * `extrudeRoom`'s own output; the caller runs it only when a baseboard is actually on. Cut wherever
+ * an opening reaches the floor (`sillHeight` ≈ 0 — doors, and true wall openings with no leaf), left
+ * solid under windows (`sillHeight` > 0), using the same cursor-over-sorted-spans technique as the
+ * per-wall opening cut above and the raised-area risers below.
+ */
+export function baseboardStrips(
+  room: Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'openings'>>,
+  height: number,
+  thickness = DEFAULT_BASEBOARD_THICKNESS,
+): BaseboardStrip[] {
+  return baseboardGeometry(room, height, thickness).strips;
+}
+
+/** Per-wall strips and independently fading corner posts. */
+export function baseboardGeometry(
+  room: Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'openings'>>,
+  height: number,
+  thickness = DEFAULT_BASEBOARD_THICKNESS,
+): BaseboardGeometry {
+  const poly = ensureCounterClockwise(room.floorPolygon);
+  const wallList = wallsOf(poly);
+  const openings = room.openings ?? [];
+  const runs = wallList.map((w) => {
+    const floorCuts = openings
+      .filter((o) => o.wallIndex === w.index && o.sillHeight <= 1e-6)
+      .map((o) => ({
+        from: Math.max(0, Math.min(w.length, o.offset)),
+        to: Math.max(0, Math.min(w.length, o.offset + o.width)),
+      }))
+      .filter((span) => span.to > span.from + 1e-6)
+      .sort((a, b) => a.from - b.from);
+    const visible: { from: number; to: number }[] = [];
+    let cursor = 0;
+    for (const cut of floorCuts) {
+      if (cut.from > cursor + 1e-6) visible.push({ from: cursor, to: cut.from });
+      cursor = Math.max(cursor, cut.to);
+    }
+    if (w.length > cursor + 1e-6) visible.push({ from: cursor, to: w.length });
+    return visible;
+  });
+  const strips: BaseboardStrip[] = [];
+  const corners: BaseboardCorner[] = [];
+  wallList.forEach((wall, vertexIndex) => {
+    const previous = wallList[(vertexIndex - 1 + wallList.length) % wallList.length]!;
+    const hasPrevious = runs[previous.index]!.some((run) => previous.length - run.to <= 1e-6);
+    const hasNext = runs[wall.index]!.some((run) => run.from <= 1e-6);
+    const turn = previous.dir[0] * wall.dir[1] - previous.dir[1] * wall.dir[0];
+    if (!hasPrevious || !hasNext || turn >= -1e-9) return;
+    corners.push({
+      vertexIndex,
+      prevWall: previous.index,
+      nextWall: wall.index,
+      mesh: baseboardCorner(poly[vertexIndex]!, previous.inwardNormal, wall.inwardNormal, height, thickness),
+    });
+  });
+  for (const w of wallList) {
+    const segments = runs[w.index]!.map(({ from, to }) =>
+      baseboardSegment(w, from, to, height, thickness));
+    if (segments.length) strips.push({ wallIndex: w.index, mesh: mergeMeshData(segments) });
+  }
+  return { strips, corners };
+}
+
+/** One square-ended run, including door cuts. UV `u` stays in wall-local metres. */
+function baseboardSegment(
+  wall: { start: Vec2; dir: Vec2; inwardNormal: Vec2 },
+  from: number,
+  to: number,
+  height: number,
+  thickness: number,
+): MeshData {
+  const [sx, sz] = wall.start;
+  const [dx, dz] = wall.dir;
+  const [nx, nz] = wall.inwardNormal;
+  const p = (u: number, y: number, depth: number): V3 => [
+    sx + dx * u + nx * depth,
+    y,
+    sz + dz * u + nz * depth,
+  ];
+  const front = facingQuad(
+    [
+      p(from, 0, thickness),
+      p(to, 0, thickness),
+      p(to, height, thickness),
+      p(from, height, thickness),
+    ],
+    [nx, 0, nz],
+    [
+      [from, 0],
+      [to, 0],
+      [to, height],
+      [from, height],
+    ],
+  );
+  const top = facingQuad(
+    [
+      p(from, height, 0),
+      p(to, height, 0),
+      p(to, height, thickness),
+      p(from, height, thickness),
+    ],
+    [0, 1, 0],
+    [
+      [from, 0],
+      [to, 0],
+      [to, thickness],
+      [from, thickness],
+    ],
+  );
+  const parts = [front, top];
+  const endCap = (u: number, normal: V3): MeshData =>
+    facingQuad(
+      [
+        p(u, 0, 0),
+        p(u, 0, thickness),
+        p(u, height, thickness),
+        p(u, height, 0),
+      ],
+      normal,
+      [[0, 0], [thickness, 0], [thickness, height], [0, height]],
+    );
+  parts.push(endCap(from, [-dx, 0, -dz]), endCap(to, [dx, 0, dz]));
+  return mergeMeshData(parts);
+}
+
+/** The independent box between square-ended strips at a joined reflex right-angle corner. */
+function baseboardCorner(vertex: Vec2, prevInward: Vec2, nextInward: Vec2, height: number, thickness: number): MeshData {
+  const [x, z] = vertex;
+  const base: Vec2[] = [
+    [x, z],
+    [x + prevInward[0] * thickness, z + prevInward[1] * thickness],
+    [x + (prevInward[0] + nextInward[0]) * thickness, z + (prevInward[1] + nextInward[1]) * thickness],
+    [x + nextInward[0] * thickness, z + nextInward[1] * thickness],
+  ];
+  const p = (point: Vec2, y: number): V3 => [point[0], y, point[1]];
+  const orientation = prevInward[0] * nextInward[1] - prevInward[1] * nextInward[0] > 0 ? 1 : -1;
+  const faces: MeshData[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = base[i]!;
+    const b = base[(i + 1) % 4]!;
+    const edgeX = b[0] - a[0];
+    const edgeZ = b[1] - a[1];
+    const length = Math.hypot(edgeX, edgeZ);
+    faces.push(facingQuad(
+      [p(a, 0), p(b, 0), p(b, height), p(a, height)],
+      [orientation * edgeZ / length, 0, -orientation * edgeX / length],
+      [[0, 0], [length, 0], [length, height], [0, height]],
+    ));
+  }
+  faces.push(facingQuad(
+    [p(base[0]!, height), p(base[1]!, height), p(base[2]!, height), p(base[3]!, height)],
+    [0, 1, 0],
+    [[0, 0], [thickness, 0], [thickness, thickness], [0, thickness]],
+  ));
+  faces.push(facingQuad(
+    [p(base[0]!, 0), p(base[1]!, 0), p(base[2]!, 0), p(base[3]!, 0)],
+    [0, -1, 0],
+    [[0, 0], [thickness, 0], [thickness, thickness], [0, thickness]],
+  ));
+  return mergeMeshData(faces);
+}
+
+/**
+ * A vertical strip from `y0` up to `y1` along a rectangle edge, facing outward. `y0` defaults to 0
+ * for a raised floor's own riser (ground up to the platform); a dropped ceiling's riser (task 15)
+ * passes `y0` explicitly, since it hangs from the full ceiling height down to the dropped one rather
+ * than starting at the floor.
+ */
+function riserMesh(
+  start: Vec2,
+  dir: Vec2,
+  from: number,
+  to: number,
+  y1: number,
+  y0 = 0,
+): MeshData {
   const x0 = start[0] + dir[0] * from;
   const z0 = start[1] + dir[1] * from;
   const x1 = start[0] + dir[0] * to;
   const z1 = start[1] + dir[1] * to;
-  const normal: Vec2 = [dir[1], -dir[0]]; // outward from the raised rectangle
+  const normal: Vec2 = [dir[1], -dir[0]]; // outward from the raised/dropped rectangle
+  const stripHeight = y1 - y0;
   return {
-    positions: new Float32Array([x0, 0, z0, x1, 0, z1, x1, height, z1, x0, height, z0]),
+    positions: new Float32Array([x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0]),
     normals: new Float32Array([
       normal[0],
       0,
@@ -376,7 +1076,7 @@ function riserMesh(start: Vec2, dir: Vec2, from: number, to: number, height: num
       0,
       normal[1],
     ]),
-    uvs: new Float32Array([from, 0, to, 0, to, height, from, height]),
+    uvs: new Float32Array([from, 0, to, 0, to, stripHeight, from, stripHeight]),
     indices: new Uint32Array([0, 2, 1, 0, 3, 2]),
   };
 }

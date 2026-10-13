@@ -74,6 +74,8 @@ export function cardFromDetail(detail: ProductDetail): ProductCard {
     vendor: { id: detail.vendor.id, slug: detail.vendor.slug, companyName: detail.vendor.companyName },
     images: detail.images.map(({ url, width, height }) => ({ url, width, height })),
     thumbnailUrl: detail.images[0]?.url ?? null, has3d: !!detail.asset, anchorType: detail.anchorType,
+    // The detail contract does not expose bundle fields yet; the app does not show bundles.
+    isBundle: false, bundleItemCount: 0,
     averageScore: detail.averageScore, reviewCount: detail.reviewCount,
     width: detail.width, height: detail.height, depth: detail.depth };
 }

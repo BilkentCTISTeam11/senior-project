@@ -67,7 +67,7 @@ export function serverInvalidEdges(error: unknown): number[] {
 }
 export function roomDocument(floorPolygon: Vec2[], ceilingHeight: number, openings: RoomOpening[], originClass: CapabilityClass = 'C', mode: 'quick' | 'freeform' = 'quick'): RoomDocument {
   return { schemaVersion: 1, source: mode === 'quick' ? 'CONFIGURATOR_RECT' : 'CONFIGURATOR_POLYGON', originClass,
-    floorPolygon, ceilingHeight, openings, capturedObjects: [], raisedAreas: [] };
+    floorPolygon, ceilingHeight, openings, capturedObjects: [], raisedAreas: [], ceilingAreas: [] };
 }
 export function shortWalls(polygon: Vec2[]): number[] {
   return wallsOf(polygon).filter((wall) => wall.length < 1).map((wall) => wall.index);

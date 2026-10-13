@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatPrice, type ProductCard, useProducts } from '../../catalog/catalog.api';
-import { useCategoryTree } from '../../catalog/categories.api';
+import { ChevronLeft } from 'lucide-react';
+import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
+import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { useMe } from '../../auth/auth.api';
 import { fetchProductsBatch } from '../editor.api';
@@ -14,25 +15,60 @@ interface Props {
   title?: string;
   /** Lock the panel to one top-level category (the rail's "Dekorasyon" tool). */
   category?: string;
+  /** 'replace' swaps `replaceItemId`'s product in place instead of adding a new item. */
+  mode?: 'add' | 'replace';
+  replaceItemId?: string;
+  /** Replace mode only: restrict results to this anchorType so the swap stays placeable. */
+  anchorType?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 }
 
-/** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown inline. */
-export function CatalogSheet({ onClose, title, category: fixedCategory }: Props) {
+/** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown
+ * inline; in replace mode (task 10) the quota is not enforced, since the item count doesn't change. */
+export function CatalogSheet({
+  onClose,
+  title,
+  category: fixedCategory,
+  mode = 'add',
+  replaceItemId,
+  anchorType,
+}: Props) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
-  const [category, setCategory] = useState<string | undefined>(fixedCategory);
+  // Nodes picked below the panel's root (the tree root, or `fixedCategory`'s own node when the
+  // panel is locked to it) — one entry per level descended, so chips can reach a leaf category.
+  const [path, setPath] = useState<CategoryNode[]>([]);
   const categories = useCategoryTree();
-  const products = useProducts({
+  const lockedRoot = fixedCategory
+    ? categories.data?.find((c) => c.slug === fixedCategory)
+    : undefined;
+  const chipNodes = path.length
+    ? path[path.length - 1]!.children
+    : (lockedRoot?.children ?? categories.data ?? []);
+  const category = path.length ? path[path.length - 1]!.slug : fixedCategory;
+  const products = useInfiniteProducts({
     q: q || undefined,
     category,
     has3d: true, // only products with a 3D model can be placed in the editor
+    anchorType: mode === 'replace' ? anchorType : undefined,
     pageSize: 40,
   });
   const addItem = useEditorStore((s) => s.addItem);
+  const addBundle = useEditorStore((s) => s.addBundle);
+  const replaceItem = useEditorStore((s) => s.replaceItem);
+  const currentProductId = useEditorStore((s) =>
+    mode === 'replace' && replaceItemId
+      ? s.scene?.items.find((i) => i.id === replaceItemId)?.productId
+      : undefined,
+  );
+  const allItems = products.data?.pages.flatMap((page) => page.items) ?? [];
+  // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
+  // never appears while replacing one.
+  const items = allItems.filter((p) => p.id !== currentProductId && (mode !== 'replace' || !p.isBundle));
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
-  const atLimit = limit !== null && itemCount >= limit;
+  // Replacing doesn't change the item count, so the quota never blocks it.
+  const atLimit = mode === 'add' && limit !== null && itemCount >= limit;
   const [adding, setAdding] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -42,8 +78,18 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
     setNotice(null);
     try {
       const [full] = await fetchProductsBatch([card.id]);
-      if (full && !full.asset?.glbUrl) {
+      if (full?.isBundle) {
+        if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
+          setNotice(t('editor.no3dModel'));
+        } else {
+          addBundle(full);
+          onClose();
+        }
+      } else if (full && !full.asset?.glbUrl) {
         setNotice(t('editor.no3dModel'));
+      } else if (full && mode === 'replace' && replaceItemId) {
+        replaceItem(replaceItemId, full);
+        onClose();
       } else if (full) {
         addItem(full);
         onClose();
@@ -53,13 +99,8 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
     }
   };
 
-  // Chips: with a fixed category show its children; otherwise the top level.
-  const chipNodes = fixedCategory
-    ? (categories.data?.find((c) => c.slug === fixedCategory)?.children ?? [])
-    : (categories.data ?? []);
-
   return (
-    <Sheet title={title ?? t('editor.catalog')} onClose={onClose}>
+    <Sheet title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))} onClose={onClose}>
       <input
         type="search"
         value={q}
@@ -68,15 +109,21 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
         aria-label={t('nav.search')}
         className="mb-3 h-10 w-full rounded-lg border border-ink-200 bg-white px-3 text-sm placeholder:text-ink-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
       />
+      {path.length > 0 && (
+        <p className="mb-2 truncate text-xs text-ink-500">{path.map((n) => n.name).join(' › ')}</p>
+      )}
       <ChipRow className="mb-3 -mx-5 px-5">
-        <Chip
-          active={!category || category === fixedCategory}
-          onClick={() => setCategory(fixedCategory)}
-        >
+        <Chip active={path.length === 0} onClick={() => setPath([])}>
           {t('catalog.all')}
         </Chip>
+        {path.length > 0 && (
+          <Chip onClick={() => setPath(path.slice(0, -1))}>
+            <ChevronLeft className="-ml-1 size-4" aria-hidden />
+            {t('catalog.back')}
+          </Chip>
+        )}
         {chipNodes.map((c) => (
-          <Chip key={c.id} active={category === c.slug} onClick={() => setCategory(c.slug)}>
+          <Chip key={c.id} onClick={() => setPath([...path, c])}>
             {c.name}
           </Chip>
         ))}
@@ -94,7 +141,7 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
       )}
       {products.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        {products.data?.items.map((p) => (
+        {items.map((p) => (
           <button
             key={p.id}
             type="button"
@@ -116,6 +163,11 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
                   3D
                 </span>
               )}
+              {p.bundleItemCount > 0 && (
+                <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                  {t('catalog.bundleBadge', { count: p.bundleItemCount })}
+                </span>
+              )}
             </div>
             <div className="p-2">
               <p className="line-clamp-2 text-[13px] font-medium leading-snug">{p.name}</p>
@@ -129,8 +181,18 @@ export function CatalogSheet({ onClose, title, category: fixedCategory }: Props)
           </button>
         ))}
       </div>
-      {products.data && products.data.items.length === 0 && (
-        <p className="text-ink-500">{t('catalog.empty')}</p>
+      {products.data && items.length === 0 && (
+        <p className="text-ink-500">{t('catalog.emptyNo3d')}</p>
+      )}
+      {products.hasNextPage && (
+        <button
+          type="button"
+          onClick={() => void products.fetchNextPage()}
+          disabled={products.isFetchingNextPage}
+          className="mt-3 h-10 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-50 disabled:opacity-50"
+        >
+          {products.isFetchingNextPage ? t('common.loading') : t('catalog.showMore')}
+        </button>
       )}
     </Sheet>
   );

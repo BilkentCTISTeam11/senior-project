@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import argon2 from 'argon2';
+import { hashPassword } from '../src/auth/password';
 import { config as loadEnv } from 'dotenv';
 import { Client } from 'pg';
 import { E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD } from './helpers/e2e-admin';
@@ -23,7 +23,7 @@ const connect = async () => {
 export default async function setup(): Promise<() => Promise<void>> {
   const db = await connect();
   try {
-    const hash = await argon2.hash(E2E_ADMIN_PASSWORD);
+    const hash = await hashPassword(E2E_ADMIN_PASSWORD);
     const { rows } = await db.query<{ id: string }>(
       `INSERT INTO users (id, email, password_hash, role, name, email_verified, updated_at)
        VALUES ($1, $2, $3, 'ADMIN', 'E2E Admin', true, now())

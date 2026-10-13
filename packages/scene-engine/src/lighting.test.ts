@@ -1,16 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
+  DAY_PRESET,
   DEFAULT_EXTERIOR,
   exteriorLight,
+  FIXTURE_PROFILES,
   INTERIOR_SLOTS,
   kelvinToHex,
   lightBudget,
+  NIGHT_PRESET,
   POINT_DECAY,
   resolveExterior,
   resolveFixtureLights,
   roomBounds,
+  SCENE_BACKGROUND,
+  SCENE_BACKGROUND_NIGHT,
+  sceneBackground,
+  SPOT_DEFAULT_ANGLE_DEG,
+  SPOT_PENUMBRA,
   sunAngles,
+  sunHandleRadius,
   sunVector,
 } from './lighting';
 
@@ -30,6 +39,7 @@ const room: RoomDocument = {
   openings: [],
   capturedObjects: [],
   raisedAreas: [],
+  ceilingAreas: [],
 };
 
 const scene = (
@@ -99,21 +109,49 @@ const fixtures = new Map([
       anchorType: 'WALL' as const,
     },
   ],
+  [
+    'spot',
+    {
+      productId: 'spot',
+      fixtureType: 'SPOT' as const,
+      width: 0.09,
+      depth: 0.09,
+      height: 0.06,
+      anchorType: 'CEILING' as const,
+    },
+  ],
 ]);
 
 describe('lighting helpers', () => {
-  it('uses a fixed number of slots while reducing touch shadow maps', () => {
+  it('uses the night background only for moon mode', () => {
+    expect(SCENE_BACKGROUND_NIGHT).toBe('#bfc0c0');
+    expect(sceneBackground({ preset: 'DAYLIGHT' })).toBe(SCENE_BACKGROUND);
+    expect(sceneBackground({ preset: 'DIM' })).toBe(SCENE_BACKGROUND);
+    expect(sceneBackground({ preset: 'DAYLIGHT', exterior: { azimuth: 180, elevation: 45, intensity: 0.1, mode: 'MOON' } })).toBe(SCENE_BACKGROUND_NIGHT);
+    expect(sceneBackground({ preset: 'DAYLIGHT', exterior: { azimuth: 180, elevation: 45, intensity: 1, mode: 'SUN' } })).toBe(SCENE_BACKGROUND);
+  });
+
+  it('places the handle farther outside both small and large rooms', () => {
+    expect(sunHandleRadius(3)).toBe(4.5);
+    expect(sunHandleRadius(8)).toBeCloseTo(8.8);
+    expect(sunHandleRadius(3)).toBeGreaterThan(3);
+    expect(sunHandleRadius(8)).toBeGreaterThan(8);
+  });
+
+  it('uses a fixed number of slots, 512 interior shadow maps, and a sharper exterior map on desktop', () => {
     expect(lightBudget('desktop')).toMatchObject({
       interiorSlots: INTERIOR_SLOTS,
       interiorShadows: 2,
       exteriorShadows: 1,
-      shadowMapSize: 1024,
+      shadowMapSize: 512,
+      exteriorShadowMapSize: 2048,
     });
     expect(lightBudget('touch')).toMatchObject({
       interiorSlots: INTERIOR_SLOTS,
       interiorShadows: 1,
       exteriorShadows: 1,
       shadowMapSize: 512,
+      exteriorShadowMapSize: 512,
     });
   });
 
@@ -179,6 +217,78 @@ describe('lighting helpers', () => {
     expect(lights[0]).toMatchObject({ itemId: 'a', intensity: 20, color: kelvinToHex(2700) });
   });
 
+  it('keeps the interior budget at 6 slots, preferring by shadow rank then distance to centre (§11)', () => {
+    const spotItems = Array.from({ length: 7 }, (_, i) =>
+      fixture(`spot-${i}`, 'spot', 3 + i * 0.3, 2.68, 2.5),
+    );
+    const lights = resolveFixtureLights({
+      room,
+      scene: scene([fixture('chandelier', 'chandelier', 3, 2.05, 2.5), ...spotItems], {
+        preset: 'DAYLIGHT',
+        fixtureItemId: null,
+      }),
+      fixtures,
+      defaults: { color: '#fff2d6', intensity: 10 },
+      budget: lightBudget('desktop'),
+    });
+    expect(lights).toHaveLength(INTERIOR_SLOTS);
+    expect(lights.map((l) => l.itemId)).toEqual([
+      'chandelier',
+      'spot-0',
+      'spot-1',
+      'spot-2',
+      'spot-3',
+      'spot-4',
+    ]);
+    expect(lights.filter((l) => l.castShadow)).toHaveLength(2); // desktop budget, unchanged by slot count
+  });
+
+  it('gives SPOT fixtures a downward-aimed cone with a default or overridden angle, unlike other fixtures (§11)', () => {
+    const lights = resolveFixtureLights({
+      room,
+      scene: scene([fixture('s1', 'spot', 2, 2.68, 2), fixture('s2', 'spot', 4, 2.68, 3)], {
+        preset: 'DAYLIGHT',
+        fixtureItemId: null,
+        fixtures: [{ itemId: 's2', angle: 60 }],
+      }),
+      fixtures,
+      defaults: { color: '#fff2d6', intensity: 10 },
+      budget: lightBudget('desktop'),
+    });
+    const s1 = lights.find((l) => l.itemId === 's1')!;
+    const s2 = lights.find((l) => l.itemId === 's2')!;
+    expect(s1.angle).toBeCloseTo((SPOT_DEFAULT_ANGLE_DEG * Math.PI) / 180);
+    expect(s2.angle).toBeCloseTo((60 * Math.PI) / 180);
+    expect(s1.target).toEqual([2, 0, 2]);
+    expect(s2.target).toEqual([4, 0, 3]);
+
+    const [chandelier] = resolveFixtureLights({
+      room,
+      scene: scene([fixture('c', 'chandelier', 3, 2.05, 2.5)], {
+        preset: 'DAYLIGHT',
+        fixtureItemId: null,
+      }),
+      fixtures,
+      defaults: { color: '#fff2d6', intensity: 10 },
+      budget: lightBudget('desktop'),
+    });
+    expect(chandelier!.angle).toBeUndefined();
+    expect(chandelier!.target).toBeUndefined();
+  });
+
+  it('lights a wide, sharp-edged pool on the floor under a 2.6–3 m ceiling by default (task 41)', () => {
+    const coreRadius = (ceiling: number) =>
+      ceiling * Math.tan(((SPOT_DEFAULT_ANGLE_DEG * (1 - SPOT_PENUMBRA)) * Math.PI) / 180);
+    // The fully lit core alone spans at least ~2 m radius; it was ~1.2 m before task 41.
+    expect(coreRadius(2.6)).toBeGreaterThan(1.9);
+    expect(coreRadius(3)).toBeGreaterThan(2.2);
+    // The light still reaches the floor from the highest ceiling the task covers.
+    expect(FIXTURE_PROFILES.SPOT.distance).toBeGreaterThan(3 / Math.cos((SPOT_DEFAULT_ANGLE_DEG * Math.PI) / 180));
+    // Brighter than before, but never brighter than the room's main light.
+    expect(FIXTURE_PROFILES.SPOT.gain).toBeGreaterThan(0.5);
+    expect(FIXTURE_PROFILES.SPOT.gain).toBeLessThanOrEqual(FIXTURE_PROFILES.CHANDELIER.gain);
+  });
+
   it('clamps colour temperature and fits an exterior source around the room', () => {
     expect(kelvinToHex(1000)).toBe(kelvinToHex(2000));
     expect(kelvinToHex(8000)).toBe(kelvinToHex(6500));
@@ -190,7 +300,7 @@ describe('lighting helpers', () => {
     );
     expect(exterior.position[1]).toBeGreaterThan(exterior.target[1]);
     expect(exterior.shadow).toMatchObject({
-      mapSize: 1024,
+      mapSize: 2048,
       near: 0.5,
       bias: -0.0005,
       normalBias: 0.03,
@@ -209,26 +319,31 @@ describe('lighting helpers', () => {
 
   it('uses the derived daylight default and preserves every legacy preset appearance', () => {
     expect(DEFAULT_EXTERIOR.intensity).toBe(1);
+    expect(DEFAULT_EXTERIOR.mode).toBe('SUN');
     expect(resolveExterior({ preset: 'DAYLIGHT', fixtureItemId: null })).toMatchObject({
       intensity: 1,
       color: '#fff6e6',
       direction: [0.45, 0.82, 0.35],
       sunIntensity: 1.6,
+      mode: 'SUN', // task 12: a legacy scene with no `exterior` at all is never a moon
     });
     expect(resolveExterior({ preset: 'WARM_EVENING', fixtureItemId: null })).toMatchObject({
       color: '#ffd9a8',
       direction: [0.78, 0.3, 0.55],
       sunIntensity: 0.4,
+      mode: 'SUN',
     });
     expect(resolveExterior({ preset: 'COOL_WHITE', fixtureItemId: null })).toMatchObject({
       color: '#e8f0ff',
       direction: [0.35, 0.88, -0.3],
       sunIntensity: 1.1,
+      mode: 'SUN',
     });
     expect(resolveExterior({ preset: 'DIM', fixtureItemId: null })).toMatchObject({
       color: '#c9c9d8',
       direction: [-0.4, 0.55, -0.7],
       sunIntensity: 0.15,
+      mode: 'SUN',
     });
   });
 
@@ -243,7 +358,28 @@ describe('lighting helpers', () => {
       elevation: 5,
       intensity: 3,
       color: kelvinToHex(2700),
+      mode: 'SUN', // an exterior block without its own `mode` still defaults to SUN
     });
     expect(exterior.sunIntensity).toBeCloseTo(4.8);
+  });
+
+  it('carries an explicit MOON mode through, independent of azimuth/elevation/colour (§12)', () => {
+    const moon = resolveExterior({
+      preset: 'DAYLIGHT',
+      fixtureItemId: null,
+      exterior: { azimuth: 120, elevation: 30, intensity: NIGHT_PRESET.intensity, colorTemp: NIGHT_PRESET.colorTemp, mode: 'MOON' },
+    } as SceneDocument['lighting']);
+    expect(moon.mode).toBe('MOON');
+    expect(moon.intensity).toBeCloseTo(NIGHT_PRESET.intensity);
+    expect(moon.color).toBe(kelvinToHex(NIGHT_PRESET.colorTemp));
+
+    // Switching back to SUN (mode alone, azimuth/elevation untouched) reports SUN again.
+    const sun = resolveExterior({
+      preset: 'DAYLIGHT',
+      fixtureItemId: null,
+      exterior: { azimuth: 120, elevation: 30, intensity: DAY_PRESET.intensity, mode: 'SUN' },
+    } as SceneDocument['lighting']);
+    expect(sun.mode).toBe('SUN');
+    expect(sun.azimuth).toBe(120); // the sun's own position is never reset by a mode switch
   });
 });

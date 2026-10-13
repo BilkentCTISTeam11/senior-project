@@ -1,10 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
 import { Document } from '@gltf-transform/core';
-import { buildMobileDerivative, buildParametricBox, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
+import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb';
 import { issueReason } from './reason';
 
 describe('glb pipeline', () => {
+  it('rasterizes a low box and a taller block on its back edge', async () => {
+    const doc = await readGlb(await buildParametricBox({ width: 1, depth: 2, height: 0.55 }));
+    const buffer = doc.getRoot().listBuffers()[0]!;
+    const positions = doc.createAccessor().setType('VEC3').setArray(new Float32Array([
+      -0.5, 1.05, -1, 0.5, 1.05, -1, 0.5, 1.05, -0.9,
+      -0.5, 1.05, -1, 0.5, 1.05, -0.9, -0.5, 1.05, -0.9,
+    ])).setBuffer(buffer);
+    const primitive = doc.createPrimitive().setAttribute('POSITION', positions);
+    const mesh = doc.createMesh().addPrimitive(primitive);
+    const node = doc.createNode().setMesh(mesh);
+    doc.getRoot().listScenes()[0]!.addChild(node);
+    const map = computeHeightMap(await readGlb(await writeGlb(doc)), 16);
+    expect(map.max[0]).toBe(1.05);
+    expect(map.max[15 * 16 + 8]).toBeGreaterThanOrEqual(0.55);
+    expect(map.max[15 * 16 + 8]).toBeLessThanOrEqual(0.551);
+    expect(map.min[0]).toBe(0);
+  });
   it('builds a parametric box at the declared size within 1 cm (FR-AST-03)', async () => {
     const glb = await buildParametricBox({ width: 1.6, depth: 0.9, height: 0.85 });
     const doc = await readGlb(glb);

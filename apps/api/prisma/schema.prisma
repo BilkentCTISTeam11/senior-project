@@ -530,6 +530,9 @@ model Product {
   minStock     Int?          @map("min_stock")
   leadTimeDays Int?          @map("lead_time_days")
   status       ProductStatus @default(DRAFT)
+  /// A bundle has no 3D model of its own — `addBundle` places each `BundleMember` as its own
+  /// independent `PlacedItem` (task 19); width/depth/height are informational only.
+  isBundle     Boolean       @default(false) @map("is_bundle")
   averageScore Decimal       @default(0) @map("average_score") @db.Decimal(3, 2)
   reviewCount  Int           @default(0) @map("review_count")
   viewCount    Int           @default(0) @map("view_count")
@@ -555,18 +558,22 @@ model Product {
   takedownReason   String?   @map("takedown_reason")
   takenDownById    String?   @map("taken_down_by_id")
 
-  vendor       VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  category     Category           @relation(fields: [categoryId], references: [id])
-  variants     ProductVariant[]
-  images       ProductImage[]
-  assets       Asset3D[]
-  modelRequests ModelRequest[]
-  reviews      ProductReview[]
-  campaigns    CampaignProduct[]
-  questions    ProductQuestion[]
-  inquiries    InquiryThread[]
-  interactions InteractionEvent[]
-  favoritedBy  Favorite[]
+  vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  category        Category           @relation(fields: [categoryId], references: [id])
+  variants        ProductVariant[]
+  images          ProductImage[]
+  assets          Asset3D[]
+  modelRequests   ModelRequest[]
+  reviews         ProductReview[]
+  campaigns       CampaignProduct[]
+  questions       ProductQuestion[]
+  inquiries       InquiryThread[]
+  interactions    InteractionEvent[]
+  favoritedBy     Favorite[]
+  /// This product's own members, when `isBundle` (task 19).
+  bundleMembers   BundleMember[]     @relation("BundleMembers")
+  /// The bundles this product is a member of.
+  memberOfBundles BundleMember[]     @relation("MemberOfBundles")
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -580,6 +587,33 @@ enum VariantType {
   MATERIAL
   COLOUR
   FINISH
+}
+
+/**
+ * One product's fixed, vendor-defined placement inside a bundle (task 19, "ürün takımları" —
+ * e.g. a bed base + a sofa set): offsets are a flat x/y/z (metres) plus a rotation delta (radians)
+ * added to wherever the bundle is dropped in the room. Deliberately not "real" surface-stacking
+ * physics (that's `PlacedItem.parentItemId` + `AnchorType.SURFACE`, a separate, still-incomplete
+ * mechanism) — once placed, every member is an ordinary independent `PlacedItem` with no memory of
+ * having come from a bundle, movable/replaceable/deletable on its own.
+ */
+model BundleMember {
+  id              String @id @default(uuid(7))
+  bundleProductId String @map("bundle_product_id")
+  memberProductId String @map("member_product_id")
+  offsetX         Float  @default(0) @map("offset_x")
+  offsetY         Float  @default(0) @map("offset_y")
+  offsetZ         Float  @default(0) @map("offset_z")
+  rotationDelta   Float  @default(0) @map("rotation_delta")
+  sortOrder       Int    @default(0) @map("sort_order")
+
+  bundleProduct Product @relation("BundleMembers", fields: [bundleProductId], references: [id], onDelete: Cascade)
+  memberProduct Product @relation("MemberOfBundles", fields: [memberProductId], references: [id], onDelete: Cascade)
+
+  @@unique([bundleProductId, memberProductId])
+  @@index([bundleProductId])
+  @@index([memberProductId])
+  @@map("bundle_members")
 }
 
 model ProductVariant {
@@ -667,6 +701,7 @@ model Asset3D {
   boundsWidth      Float?            @map("bounds_width")
   boundsDepth      Float?            @map("bounds_depth")
   boundsHeight     Float?            @map("bounds_height")
+  heightMap        Json?             @map("height_map")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)
   rejectionReason  String?           @map("rejection_reason")

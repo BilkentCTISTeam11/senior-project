@@ -15,6 +15,7 @@ import {
   type PricedProduct,
   type ProductDims,
   summarizeCost,
+  geometricSize,
   validateScene,
   type ValidationResult,
 } from '@keyif/scene-engine';
@@ -211,19 +212,20 @@ export class DesignsService {
             vendor: { select: { id: true, slug: true, companyName: true } },
             category: { select: { slug: true } },
             variants: { select: { id: true, name: true, priceDelta: true } },
+            assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true }, take: 1 },
           },
         })
       : [];
     const dims = new Map<string, ProductDims>();
     const priced = new Map<string, PricedProduct>();
     for (const p of rows) {
+      const size = geometricSize({ ...p, asset: p.assets[0] });
       dims.set(p.id, {
         productId: p.id,
-        width: p.width,
-        depth: p.depth,
-        height: p.height,
+        ...size,
         anchorType: p.anchorType,
         categorySlug: p.category.slug,
+        heightMap: p.assets[0]?.heightMap as ProductDims['heightMap'],
       });
       priced.set(p.id, {
         productId: p.id,

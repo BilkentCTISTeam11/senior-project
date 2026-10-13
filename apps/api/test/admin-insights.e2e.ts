@@ -1,4 +1,4 @@
-import argon2 from 'argon2';
+import { hashPassword } from '../src/auth/password';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Queue } from 'bullmq';
 import { type AdminRole } from '../src/generated/prisma/client';
@@ -32,7 +32,7 @@ describe('admin insights', () => {
   async function staff(role: AdminRole) {
     const email = `${unique(`ins-${role.toLowerCase()}`)}@test.local`;
     emails.push(email);
-    const user = await t.prisma.user.create({ data: { email, name: `Ins ${role}`, role: 'ADMIN', emailVerified: true, passwordHash: await argon2.hash('password123') } });
+    const user = await t.prisma.user.create({ data: { email, name: `Ins ${role}`, role: 'ADMIN', emailVerified: true, passwordHash: await hashPassword('password123') } });
     await t.prisma.adminMember.create({ data: { userId: user.id, role } });
     return loginAs(t, email, 'password123');
   }
