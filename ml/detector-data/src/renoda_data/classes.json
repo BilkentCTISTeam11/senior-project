@@ -44,7 +44,9 @@
     "tv_upper_module",
     "skirting_board",
     "surface_spotlight",
-    "track_light"
+    "track_light",
+    "security_camera",
+    "cushion"
   ],
   "prompts": [
     "refrigerator",
@@ -91,7 +93,9 @@
     "wall mounted tv shelf unit",
     "skirting board baseboard",
     "surface mounted spotlight",
-    "track light"
+    "track light",
+    "security camera",
+    "throw pillow cushion"
   ],
   "teacher_thresholds": {
     "dino": 0.25,
