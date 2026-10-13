@@ -937,7 +937,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
                   const arc = doorArcs.get(o.id) ?? null;
                   return (
-                    <group key={o.id}>
+                    <group key={o.id} userData={{ editorInteraction: 'opening' }}>
                       {/* Local frame: x along the wall, z into the room (see OpeningMesh). */}
                       <group
                         position={[cx, o.sillHeight + o.height / 2, cz]}

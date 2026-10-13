@@ -1,3 +1,7 @@
+import { EditorAnnouncements } from './capturedAccessibility';
+import { catalogCategoryForCaptureKey, effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
+import { CapturedObjectToolbar } from './CapturedObjectToolbar';
+import { handleCapturedKey } from './capturedKeyboard';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -134,6 +138,7 @@ export function EditorPage() {
         }
         return;
       }
+      if (handleCapturedKey(e)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) s.redo();
@@ -156,7 +161,7 @@ export function EditorPage() {
       } else if (
         e.key === 'Escape' &&
         !s.sheet &&
-        s.selectedId &&
+        (s.selectedId || s.selectedCapturedId) &&
         !document.querySelector('[role="menu"]')
       ) {
         // No panel to close: Escape lets go of the selected item instead.
@@ -169,6 +174,14 @@ export function EditorPage() {
   }, []);
 
   const cost = useCostSummary();
+  const replacingCaptured =
+    store.replaceTarget?.kind === 'captured'
+      ? store.room?.capturedObjects.find((object) => object.id === store.replaceTarget?.id)
+      : undefined;
+  const replacingItem =
+    store.replaceTarget?.kind === 'item'
+      ? store.scene?.items.find((item) => item.id === store.replaceTarget?.id)
+      : undefined;
   const validation = useEditorStore((s) => s.validation);
   const blocks = validation?.issues.filter((i) => i.severity === 'BLOCK') ?? [];
   const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
@@ -192,6 +205,7 @@ export function EditorPage() {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
+      <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
       <div className="absolute inset-0">
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
@@ -316,16 +330,26 @@ export function EditorPage() {
 
       {/* Right edge: tool rail; its panels open to the left (Figma "ToolRail" + "CatalogPanel"). */}
       {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
+      {!walking && <CapturedObjectToolbar />}
       {!walking && <ToolRail />}
       {!walking && store.sheet === 'catalog' && (
         <CatalogSheet
           onClose={closeSheet}
-          mode={store.replaceItemId ? 'replace' : 'add'}
-          replaceItemId={store.replaceItemId ?? undefined}
-          anchorType={
-            store.replaceItemId
-              ? store.scene?.items.find((i) => i.id === store.replaceItemId)?.anchor
+          mode={store.replaceTarget ? 'replace' : 'add'}
+          replaceTarget={store.replaceTarget ?? undefined}
+          category={
+            replacingCaptured
+              ? catalogCategoryForCaptureKey(
+                  toCaptureKey(
+                    replacingCaptured.category,
+                    undefined,
+                    replacingCaptured.rawCategory,
+                  ),
+                )
               : undefined
+          }
+          anchorType={
+            replacingCaptured ? effectiveAnchor(replacingCaptured) : replacingItem?.anchor
           }
         />
       )}

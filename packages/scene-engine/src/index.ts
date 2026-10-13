@@ -17,3 +17,5 @@ export * from './geometricSize';
 export * from './openings';
 export * from './elevation';
 export * from './captureClassify';
+
+export * from './capturedEdits';

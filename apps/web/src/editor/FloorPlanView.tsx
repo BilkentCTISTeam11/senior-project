@@ -1,3 +1,4 @@
+import { selectEffectiveCapturedObjects } from './capturedSelectors';
 import { useTranslation } from 'react-i18next';
 import {
   ceilingFrameOpenPolygon,
@@ -22,12 +23,15 @@ export function FloorPlanView() {
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
   const selectedId = useEditorStore((s) => s.selectedId);
+  const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
+  const selectCaptured = useEditorStore((s) => s.selectCaptured);
   const select = useEditorStore((s) => s.select);
   const validation = useEditorStore((s) => s.validation);
   const measurements = useEditorStore((s) => s.measurements);
   const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
 
+  const captured = useEditorStore(selectEffectiveCapturedObjects);
   if (!room || !scene) return null;
 
   const poly = room.floorPolygon;
@@ -210,7 +214,7 @@ export function FloorPlanView() {
           />
         ))}
         {/* Captured objects (proxies) */}
-        {room.capturedObjects
+        {captured
           .filter((c) => c.visible)
           .map((c) => {
             const pts = footprintCorners({
@@ -223,9 +227,13 @@ export function FloorPlanView() {
             return (
               <polygon
                 key={c.id}
+                data-captured-id={c.id}
+                onClick={() => selectCaptured(c.id)}
+                className="cursor-pointer"
                 points={pts.map((p) => p.join(',')).join(' ')}
-                fill="#d9d2c8"
-                stroke="#7d746a"
+                fill={c.colorHex ?? '#808080'}
+                fillOpacity={0.6}
+                stroke={c.id === selectedCapturedId ? '#c9643a' : '#7d746a'}
                 strokeWidth={0.03}
                 strokeDasharray="0.08 0.06"
               />

@@ -1,3 +1,4 @@
+import { selectEffectiveCapturedObjects } from '../capturedSelectors';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
@@ -44,6 +45,7 @@ function SceneContents() {
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
+  const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const selectedId = useEditorStore((s) => s.selectedId);
   const validation = useEditorStore((s) => s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
@@ -55,7 +57,16 @@ function SceneContents() {
   const { invalidate } = useThree();
   useEffect(
     () => invalidate(),
-    [scene, selectedId, validation, mode, structureDrafts, activeStructureId, invalidate],
+    [
+      scene,
+      selectedId,
+      selectedCapturedId,
+      validation,
+      mode,
+      structureDrafts,
+      activeStructureId,
+      invalidate,
+    ],
   );
   // Task 40: while the structures panel has unsaved edits, draw those instead of the saved ones.
   const shellRoom = useMemo(
@@ -63,6 +74,7 @@ function SceneContents() {
     [room, structureDrafts],
   );
 
+  const captured = useEditorStore(selectEffectiveCapturedObjects);
   if (!room || !shellRoom || !scene) return null;
   const blocked = new Set(
     validation?.issues.filter((i) => i.severity === 'BLOCK').flatMap((i) => i.itemIds) ?? [],
@@ -87,7 +99,7 @@ function SceneContents() {
         <CameraRig room={room} mode={mode} />
       )}
       <RoomShell room={shellRoom} scene={scene} />
-      <CapturedObjectsMesh objects={room.capturedObjects} />
+      <CapturedObjectsMesh objects={captured} editable={editable} />
       {sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
@@ -133,14 +145,15 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   const dragging = useEditorStore((s) => s.dragging);
   const orbiting = useEditorStore((s) => s.orbiting);
   const hoveredItem = useEditorStore((s) => s.hoveredItemId !== null);
+  const hoveredCaptured = useEditorStore((s) => s.hoveredCapturedId !== null);
   const hoveredHandle = useEditorStore((s) => s.hoveredHandle);
   const wallPick = useEditorStore((s) => s.wallPick);
   const hoveredWall = useEditorStore((s) => s.hoveredWall);
   useEffect(() => {
     mutableGl.current.domElement.style.cursor = wallPick
       ? orbiting ? (mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR) : hoveredWall !== null ? 'pointer' : 'auto'
-      : cursorFor({ editable, dragging, orbiting, hoveredItem, hoveredHandle, mode });
-  }, [editable, dragging, orbiting, hoveredItem, hoveredHandle, hoveredWall, wallPick, mode]);
+      : cursorFor({ editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredHandle, mode });
+  }, [editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredHandle, hoveredWall, wallPick, mode]);
   return null;
 }
 
@@ -196,7 +209,8 @@ export function Viewport() {
         // selection; R3F only fires this for a click, never for an orbit/pan drag.
         onPointerMissed={(event) => {
           const s = useEditorStore.getState();
-          if (s.selectedId && clickClearsSelection(event, s)) s.select(null);
+          if ((s.selectedId || s.selectedCapturedId) && clickClearsSelection(event, s))
+            s.select(null);
         }}
       >
         <SceneContents />

@@ -2,7 +2,7 @@ import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GripVertical, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
@@ -13,6 +13,7 @@ import {
   SPOT_DEFAULT_ANGLE_DEG,
   wallsOf,
 } from '@keyif/scene-engine';
+import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
@@ -122,170 +123,55 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const removeItem = useEditorStore((s) => s.removeItem);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const scene = useEditorStore((s) => s.scene);
-  const storedPosition = useEditorStore((s) => s.toolbarPosition);
-  const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
-  const viewport = useRef<HTMLDivElement>(null);
-  const toolbar = useRef<HTMLDivElement>(null);
-  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
-  const [toolbarSize, setToolbarSize] = useState({ width: 200, height: 42 });
-  const dragStart = useRef<{ x: number; y: number; toolbarX: number; toolbarY: number } | null>(
-    null,
-  );
-
-  useLayoutEffect(() => {
-    const viewportElement = viewport.current;
-    const toolbarElement = toolbar.current;
-    if (!viewportElement || !toolbarElement) return;
-    const observer = new ResizeObserver(() => {
-      setViewportSize({ width: viewportElement.clientWidth, height: viewportElement.clientHeight });
-      setToolbarSize({ width: toolbarElement.offsetWidth, height: toolbarElement.offsetHeight });
-    });
-    observer.observe(viewportElement);
-    observer.observe(toolbarElement);
-    return () => observer.disconnect();
-  }, []);
-
-  const position = clampToolbarPosition(
-    storedPosition ?? {
-      x: viewportSize.width / 2,
-      y: viewportSize.height - toolbarSize.height / 2 - 104,
-    },
-    viewportSize,
-    toolbarSize,
-  );
-
-  const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
   const isFixture = product.fixtureType !== 'NONE';
-  const lightOn = scene?.lighting.fixtures?.find((fixture) => fixture.itemId === item.id)?.on ?? true;
+  const lightOn =
+    scene?.lighting.fixtures?.find((fixture) => fixture.itemId === item.id)?.on ?? true;
 
   return (
-    <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
-      <div
-        ref={toolbar}
-        className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
-        style={{
-          left: position.x,
-          top: position.y,
-          maxWidth: Math.max(0, viewportSize.width - 16),
-        }}
-        onPointerDown={stopCanvasEvent}
-        onPointerMove={stopCanvasEvent}
-        onPointerUp={stopCanvasEvent}
-        onPointerCancel={stopCanvasEvent}
-      >
-        <button
-          type="button"
-          aria-label={t('editor.dragToolbar')}
-          title={t('editor.dragToolbar')}
-          // Not styled as a button (Figma/TradingView toolbar): no rounded hover fill, just the grab
-          // cursor and a subtle colour shift; the touch target stays 32×32 (size-8), the visible glyph
-          // is smaller. The right border doubles as the separator from the first real button.
-          className="flex size-8 shrink-0 touch-none cursor-grab items-center justify-center border-r border-ink-200 text-ink-500 hover:text-ink-700 active:cursor-grabbing"
-          onPointerDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            dragStart.current = {
-              x: event.clientX,
-              y: event.clientY,
-              toolbarX: position.x,
-              toolbarY: position.y,
-            };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerMove={(event) => {
-            event.stopPropagation();
-            if (!dragStart.current) return;
-            setToolbarPosition(
-              clampToolbarPosition(
-                {
-                  x: dragStart.current.toolbarX + event.clientX - dragStart.current.x,
-                  y: dragStart.current.toolbarY + event.clientY - dragStart.current.y,
-                },
-                viewportSize,
-                toolbarSize,
-              ),
-            );
-          }}
-          onPointerUp={(event) => {
-            event.stopPropagation();
-            dragStart.current = null;
-            event.currentTarget.releasePointerCapture(event.pointerId);
-          }}
-          onPointerCancel={(event) => {
-            event.stopPropagation();
-            dragStart.current = null;
-          }}
-        >
-          <GripVertical className="size-3.5" />
-        </button>
-        {item.anchor !== 'WALL' && (
-          <>
-            <ToolbarButton
-              label={t('editor.rotateLeft')}
-              onClick={() => rotateItem(item.id, -Math.PI / 12)}
-            >
-              <RotateCcw className="size-4" />
-            </ToolbarButton>
-            <ToolbarButton
-              label={t('editor.rotateRight')}
-              onClick={() => rotateItem(item.id, Math.PI / 12)}
-            >
-              <RotateCw className="size-4" />
-            </ToolbarButton>
-            <RotationAngleInput item={item} />
-          </>
-        )}
-        {(item.anchor === 'WALL' || item.anchor === 'CEILING') && isHeightAdjustable(product) && (
-          <HeightInput item={item} product={product} />
-        )}
-        {availableVariants(product).length > 0 && (
-          <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
-            <Palette className="size-4" />
-          </ToolbarButton>
-        )}
-        {isFixture && (
+    <FloatingSelectionToolbar>
+      {item.anchor !== 'WALL' && (
+        <>
           <ToolbarButton
-            label={t('editor.toggleLight')}
-            pressed={lightOn}
-            onClick={() => setFixtureLight(item.id, { on: !lightOn })}
+            label={t('editor.rotateLeft')}
+            onClick={() => rotateItem(item.id, -Math.PI / 12)}
           >
-            {lightOn ? <Lightbulb className="size-4" /> : <LightbulbOff className="size-4" />}
+            <RotateCcw className="size-4" />
           </ToolbarButton>
-        )}
-        {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
-        <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
-          <Repeat2 className="size-4" />
+          <ToolbarButton
+            label={t('editor.rotateRight')}
+            onClick={() => rotateItem(item.id, Math.PI / 12)}
+          >
+            <RotateCw className="size-4" />
+          </ToolbarButton>
+          <RotationAngleInput item={item} />
+        </>
+      )}
+      {(item.anchor === 'WALL' || item.anchor === 'CEILING') && isHeightAdjustable(product) && (
+        <HeightInput item={item} product={product} />
+      )}
+      {availableVariants(product).length > 0 && (
+        <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
+          <Palette className="size-4" />
         </ToolbarButton>
-        <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
-          <Trash2 className="size-4" />
+      )}
+      {isFixture && (
+        <ToolbarButton
+          label={t('editor.toggleLight')}
+          pressed={lightOn}
+          onClick={() => setFixtureLight(item.id, { on: !lightOn })}
+        >
+          {lightOn ? <Lightbulb className="size-4" /> : <LightbulbOff className="size-4" />}
         </ToolbarButton>
-      </div>
-    </div>
+      )}
+      {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
+      <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
+        <Repeat2 className="size-4" />
+      </ToolbarButton>
+      <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
+        <Trash2 className="size-4" />
+      </ToolbarButton>
+    </FloatingSelectionToolbar>
   );
-}
-
-function clampToolbarPosition(
-  position: { x: number; y: number },
-  viewport: { width: number; height: number },
-  toolbar: { width: number; height: number },
-) {
-  const margin = 8;
-  const xLimit = viewport.width / 2 - toolbar.width / 2 - margin;
-  const yLimit = viewport.height / 2 - toolbar.height / 2 - margin;
-  return {
-    x:
-      viewport.width / 2 +
-      Math.max(
-        -Math.max(0, xLimit),
-        Math.min(Math.max(0, xLimit), position.x - viewport.width / 2),
-      ),
-    y:
-      viewport.height / 2 +
-      Math.max(
-        -Math.max(0, yLimit),
-        Math.min(Math.max(0, yLimit), position.y - viewport.height / 2),
-      ),
-  };
 }
 
 function RotationAngleInput({ item }: { item: PlacedItem }) {
@@ -1095,6 +981,7 @@ function Draggable({
   return (
     <group
       ref={group}
+      userData={{ editorInteraction: 'item' }}
       position={[item.position.x, item.position.y, item.position.z]}
       rotation={rotation}
       onPointerDown={onPointerDown}

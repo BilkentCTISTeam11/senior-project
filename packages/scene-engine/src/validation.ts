@@ -26,6 +26,7 @@ import {
   WINDOW_SILL_INWARD_REACH,
   type Footprint,
 } from './geometry';
+import { effectiveCapturedObjects } from './capturedEdits';
 import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
@@ -204,7 +205,7 @@ export function validateScene(
     });
   }
 
-  const captured = room.capturedObjects
+  const captured = effectiveCapturedObjects(room, scene)
     .filter(isCapturedFloorObstacle)
     .map((c) => ({
       id: c.id,

@@ -2878,7 +2878,44 @@
       "STRUCTURE_COLLISION": "Bu eşya bir kolonun veya iç duvarın içine giriyor.",
       "CURTAIN_NOT_ON_WINDOW": "Bu perde, penceresi olan bir duvarda değil.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
-    }
+    },
+    "scanned": "Taranan",
+    "selectedScanned": "Seçildi: {{name}}, taranan",
+    "hideCaptured": "Gizle",
+    "showCaptured": "Göster",
+    "capturedColour": "Renk",
+    "capturedSwatch": "Renk: {{name}}",
+    "scannedColour": "Taranan renk",
+    "replaceCaptured": "Ürünle değiştir",
+    "resetCaptured": "Taranana dön",
+    "hiddenCaptured": "Gizlenen taranan eşyalar ({{count}})",
+    "capturedSurfaceNote": "Tezgâh üstüne yerleştirilen ürünlerle taranan bir eşyayı henüz değiştiremezsin.",
+    "nudge": {
+      "xMinus": "Sola",
+      "xPlus": "Sağa",
+      "zMinus": "İleri",
+      "zPlus": "Geri"
+    },
+    "capturedColours": {
+      "black": "Siyah",
+      "white": "Beyaz",
+      "gray": "Gri",
+      "lightGray": "Açık gri",
+      "red": "Kırmızı",
+      "orange": "Turuncu",
+      "yellow": "Sarı",
+      "green": "Yeşil",
+      "cyan": "Camgöbeği",
+      "blue": "Mavi",
+      "purple": "Mor",
+      "pink": "Pembe",
+      "brown": "Kahverengi",
+      "beige": "Bej"
+    },
+    "selectedItem": "Seçildi: {{name}}",
+    "hiddenCapturedNotice": "Gizlendi. Menüden geri getirebilirsin.",
+    "capturedNudgeHint": "5 cm (Shift: 1 cm)",
+    "capturedRotationDegrees": "{{degrees}}°"
   },
   "messages": {
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",

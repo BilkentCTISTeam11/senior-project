@@ -1435,3 +1435,206 @@ describe('hover state', () => {
     expect(useEditorStore.getState().hoveredHandle).toBe('height'); // unrelated to orbiting
   });
 });
+
+describe('per-design captured edits', () => {
+  const capturedRoom: RoomDocument = {
+    ...room,
+    capturedObjects: [
+      {
+        id: 'scan',
+        category: 'appliances.refrigerator',
+        anchor: 'FLOOR',
+        width: 0.6,
+        depth: 0.7,
+        height: 1.8,
+        position: { x: 2, y: 0, z: 1.5 },
+        rotationY: 0.4,
+        visible: true,
+        userCorrected: false,
+        colorHex: '#eeeeee',
+      },
+    ],
+  };
+  const original: SceneDocument = { ...scene, items: [] };
+  const reset = (r = capturedRoom, s = original) => {
+    useEditorStore
+      .getState()
+      .load({
+        designId: 'd',
+        roomId: 'r',
+        name: 'D',
+        version: 1,
+        room: r,
+        scene: s,
+        products: [floorProduct, wallProduct, fixtureProduct],
+      });
+  };
+  const oneUndo = (action: () => void) => {
+    const before = useEditorStore.getState().scene;
+    const count = useEditorStore.getState().past.length;
+    action();
+    const after = useEditorStore.getState().scene;
+    expect(after).not.toEqual(before);
+    expect(useEditorStore.getState().past).toHaveLength(count + 1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene).toEqual(before);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().scene).toEqual(after);
+  };
+  it('mutually excludes selections and clears captured selection on load and invalid redo', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.select('item');
+    store.selectCaptured('scan');
+    expect(useEditorStore.getState()).toMatchObject({
+      selectedId: null,
+      selectedCapturedId: 'scan',
+    });
+    store.select('item');
+    expect(useEditorStore.getState().selectedCapturedId).toBeNull();
+    store.selectCaptured('missing');
+    expect(useEditorStore.getState().selectedId).toBe('item');
+    store.selectCaptured('scan');
+    store.hideCaptured('scan', true);
+    store.undo();
+    store.selectCaptured('scan');
+    store.redo();
+    expect(useEditorStore.getState().selectedCapturedId).toBeNull();
+    reset();
+    expect(useEditorStore.getState().selectedCapturedId).toBeNull();
+  });
+  it('hide/show, colour/clear, rotate, absolute angle, nudge and reset each use one undo step', () => {
+    reset();
+    const store = useEditorStore.getState();
+    oneUndo(() => store.hideCaptured('scan', true));
+    oneUndo(() => store.hideCaptured('scan', false));
+    expect(useEditorStore.getState().scene).not.toHaveProperty('capturedEdits');
+    oneUndo(() => store.colorCaptured('scan', '#123456'));
+    oneUndo(() => store.colorCaptured('scan'));
+    oneUndo(() => store.rotateCaptured('scan', Math.PI / 12));
+    oneUndo(() => store.setCapturedRotation('scan', 1));
+    oneUndo(() => store.nudgeCaptured('scan', 0.05, -0.01));
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.move).toMatchObject({
+      dx: 0.05,
+      dz: -0.01,
+    });
+    oneUndo(() => store.resetCaptured('scan'));
+    expect(useEditorStore.getState().scene).not.toHaveProperty('capturedEdits');
+    expect(useEditorStore.getState().room).toEqual(capturedRoom);
+    reset(capturedRoom, original);
+    expect(useEditorStore.getState().scene).toEqual(original);
+  });
+  it('rejects empty/no-op writes and drops zero deltas without changing legacy payload', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.resetCaptured('scan');
+    store.hideCaptured('scan', false);
+    store.colorCaptured('scan');
+    store.colorCaptured('scan', '#ABCDEF');
+    store.nudgeCaptured('scan', 0, 0);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    store.nudgeCaptured('scan', 0.05, 0);
+    store.nudgeCaptured('scan', -0.05, 0);
+    expect(useEditorStore.getState().scene).toEqual(original);
+    expect(useEditorStore.getState().scene).not.toHaveProperty('capturedEdits');
+  });
+  it.each(['structure.column', 'openings.door', 'surfaces.floor.wood'])(
+    'allows only hide and colour for %s',
+    (category) => {
+      reset({
+        ...capturedRoom,
+        capturedObjects: [{ ...capturedRoom.capturedObjects[0]!, category }],
+      });
+      const store = useEditorStore.getState();
+      store.nudgeCaptured('scan', 1, 1);
+      store.rotateCaptured('scan', 1);
+      store.startReplaceCaptured('scan');
+      expect(store.replaceCaptured('scan', floorProduct)).toBeNull();
+      expect(useEditorStore.getState().past).toHaveLength(0);
+      expect(useEditorStore.getState().replaceTarget).toBeNull();
+      oneUndo(() => store.colorCaptured('scan', '#123456'));
+      oneUndo(() => store.hideCaptured('scan', true));
+    },
+  );
+  it.each(['WALL', 'CEILING'] as const)(
+    'prevents movement and rotation for %s captures',
+    (anchor) => {
+      reset({
+        ...capturedRoom,
+        capturedObjects: [{ ...capturedRoom.capturedObjects[0]!, anchor }],
+      });
+      const store = useEditorStore.getState();
+      store.nudgeCaptured('scan', 1, 1);
+      store.rotateCaptured('scan', 1);
+      expect(useEditorStore.getState().past).toHaveLength(0);
+    },
+  );
+  it('replaces in one commit and prunes only the removed replacement link; undo restores both', () => {
+    reset();
+    const store = useEditorStore.getState();
+    store.colorCaptured('scan', '#123456');
+    store.startReplaceCaptured('scan');
+    expect(useEditorStore.getState().replaceTarget).toEqual({ kind: 'captured', id: 'scan' });
+    let id: string | null = null;
+    oneUndo(() => {
+      id = store.replaceCaptured('scan', floorProduct);
+      expect(useEditorStore.getState()).toMatchObject({ selectedId: id, selectedCapturedId: null });
+    });
+    expect(useEditorStore.getState().selectedId).toBeNull();
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]).toMatchObject({
+      replacedByItemId: id,
+    });
+    oneUndo(() => store.removeItem(id!));
+    expect(useEditorStore.getState().scene?.items).toHaveLength(0);
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]).toEqual({
+      capturedId: 'scan',
+      colorHex: '#123456',
+    });
+    store.undo();
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.replacedByItemId).toBe(id);
+  });
+  it('removes an otherwise empty replacement edit inside delete and restores it with undo', () => {
+    reset();
+    const store = useEditorStore.getState();
+    const id = store.replaceCaptured('scan', floorProduct)!;
+    store.removeItem(id);
+    expect(useEditorStore.getState().scene).not.toHaveProperty('capturedEdits');
+    store.undo();
+    expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.replacedByItemId).toBe(id);
+  });
+  it('blocks quota, bundles, missing models and wrong anchors; openSheet clears both replace kinds', () => {
+    reset();
+    const store = useEditorStore.getState();
+    expect(store.replaceCaptured('scan', floorProduct, 0)).toBeNull();
+    expect(store.replaceCaptured('scan', wallProduct)).toBeNull();
+    expect(store.replaceCaptured('scan', { ...floorProduct, anchorType: 'SURFACE' })).toBeNull();
+    expect(store.replaceCaptured('scan', { ...floorProduct, isBundle: true })).toBeNull();
+    expect(store.replaceCaptured('scan', { ...floorProduct, asset: null })).toBeNull();
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    store.startReplaceCaptured('scan');
+    store.openSheet(null);
+    expect(useEditorStore.getState().replaceTarget).toBeNull();
+    store.startReplace('floor');
+    store.openSheet(null);
+    expect(useEditorStore.getState().replaceTarget).toBeNull();
+  });
+});
+
+it('clears missing placed-item selection on undo and redo', () => {
+  const store = useEditorStore.getState();
+  store.load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room, scene: { ...scene, items: [] }, products: [floorProduct] });
+  const id = store.addItem(floorProduct); expect(useEditorStore.getState().selectedId).toBe(id);
+  store.undo(); expect(useEditorStore.getState().selectedId).toBeNull();
+  store.redo(); store.select(id); store.removeItem(id); store.undo(); store.select(id); store.redo();
+  expect(useEditorStore.getState().selectedId).toBeNull();
+});
+it('lets colour and movement edits take effect after loading a stale replacement link', () => {
+  const capturedRoom = { ...room, capturedObjects: [{ id: 'scan', category: 'seating.sofa', width: 1, depth: 1, height: 1, position: { x: 2, y: 0, z: 2 }, rotationY: 0, visible: true, userCorrected: false }] };
+  const store = useEditorStore.getState();
+  store.load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room: capturedRoom, scene: { ...scene, items: [], capturedEdits: [{ capturedId: 'scan', replacedByItemId: 'missing' }] }, products: [] });
+  store.colorCaptured('scan', '#123456');
+  expect(useEditorStore.getState().scene?.capturedEdits).toEqual([{ capturedId: 'scan', colorHex: '#123456' }]);
+  store.nudgeCaptured('scan', 0.05, 0);
+  expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.move?.dx).toBe(0.05);
+  store.undo(); store.undo(); expect(useEditorStore.getState().scene?.capturedEdits?.[0]?.replacedByItemId).toBe('missing');
+});

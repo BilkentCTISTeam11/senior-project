@@ -1,3 +1,4 @@
+import { focusEditorMenu } from '../capturedAccessibility';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft } from 'lucide-react';
@@ -13,11 +14,11 @@ interface Props {
   onClose: () => void;
   /** Panel title; defaults to "Katalog" (Figma screen 11). */
   title?: string;
-  /** Lock the panel to one top-level category (the rail's "Dekorasyon" tool). */
+  /** Lock the panel to any category (the rail's "Dekorasyon" tool). */
   category?: string;
-  /** 'replace' swaps `replaceItemId`'s product in place instead of adding a new item. */
+  /** 'replace' swaps a placed item or replaces a captured object. */
   mode?: 'add' | 'replace';
-  replaceItemId?: string;
+  replaceTarget?: { kind: 'item' | 'captured'; id: string };
   /** Replace mode only: restrict results to this anchorType so the swap stays placeable. */
   anchorType?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 }
@@ -29,7 +30,7 @@ export function CatalogSheet({
   title,
   category: fixedCategory,
   mode = 'add',
-  replaceItemId,
+  replaceTarget,
   anchorType,
 }: Props) {
   const { t } = useTranslation();
@@ -39,12 +40,12 @@ export function CatalogSheet({
   const [path, setPath] = useState<CategoryNode[]>([]);
   const categories = useCategoryTree();
   const lockedRoot = fixedCategory
-    ? categories.data?.find((c) => c.slug === fixedCategory)
+    ? findCategoryNode(categories.data ?? [], fixedCategory)
     : undefined;
   const chipNodes = path.length
     ? path[path.length - 1]!.children
     : (lockedRoot?.children ?? categories.data ?? []);
-  const category = path.length ? path[path.length - 1]!.slug : fixedCategory;
+  const category = path.length ? path[path.length - 1]!.slug : (lockedRoot?.slug ?? (categories.isSuccess ? undefined : fixedCategory));
   const products = useInfiniteProducts({
     q: q || undefined,
     category,
@@ -54,21 +55,25 @@ export function CatalogSheet({
   });
   const addItem = useEditorStore((s) => s.addItem);
   const addBundle = useEditorStore((s) => s.addBundle);
+  const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
   const replaceItem = useEditorStore((s) => s.replaceItem);
   const currentProductId = useEditorStore((s) =>
-    mode === 'replace' && replaceItemId
-      ? s.scene?.items.find((i) => i.id === replaceItemId)?.productId
+    mode === 'replace' && replaceTarget?.kind === 'item'
+      ? s.scene?.items.find((i) => i.id === replaceTarget.id)?.productId
       : undefined,
   );
   const allItems = products.data?.pages.flatMap((page) => page.items) ?? [];
   // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
   // never appears while replacing one.
-  const items = allItems.filter((p) => p.id !== currentProductId && (mode !== 'replace' || !p.isBundle));
+  const items = allItems.filter(
+    (p) => p.id !== currentProductId && (mode !== 'replace' || !p.isBundle),
+  );
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
-  // Replacing doesn't change the item count, so the quota never blocks it.
-  const atLimit = mode === 'add' && limit !== null && itemCount >= limit;
+  // Captured replacement adds a scene item; placed-item replacement keeps the count.
+  const atLimit =
+    (mode === 'add' || replaceTarget?.kind === 'captured') && limit !== null && itemCount >= limit;
   const [adding, setAdding] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -78,6 +83,20 @@ export function CatalogSheet({
     setNotice(null);
     try {
       const [full] = await fetchProductsBatch([card.id]);
+      // Re-check after fetching: another placement may have happened while the request was pending.
+      const current = useEditorStore.getState();
+      if (replaceTarget?.kind === 'captured' && !current.room?.capturedObjects.some((object) => object.id === replaceTarget.id)) {
+        onClose(); focusEditorMenu(); return;
+      }
+      if (
+        (mode === 'add' || replaceTarget?.kind === 'captured') &&
+        limit !== null &&
+        (current.scene?.items.length ?? 0) >= limit
+      ) {
+        setNotice(t('editor.placementLimit'));
+        return;
+      }
+      if (mode === 'replace' && full?.isBundle) { setNotice(t('common.error')); return; }
       if (full?.isBundle) {
         if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
           setNotice(t('editor.no3dModel'));
@@ -87,20 +106,30 @@ export function CatalogSheet({
         }
       } else if (full && !full.asset?.glbUrl) {
         setNotice(t('editor.no3dModel'));
-      } else if (full && mode === 'replace' && replaceItemId) {
-        replaceItem(replaceItemId, full);
-        onClose();
+      } else if (full && mode === 'replace' && replaceTarget) {
+        if (replaceTarget.kind === 'captured') {
+          if (replaceCaptured(replaceTarget.id, full, limit)) { onClose(); focusEditorMenu(); }
+          else setNotice(t('common.error'));
+        } else {
+          replaceItem(replaceTarget.id, full);
+          onClose();
+        }
       } else if (full) {
         addItem(full);
         onClose();
-      }
+      } else if (replaceTarget?.kind === 'captured') setNotice(t('common.error'));
+    } catch {
+      setNotice(t('common.error'));
     } finally {
       setAdding(null);
     }
   };
 
   return (
-    <Sheet title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))} onClose={onClose}>
+    <Sheet
+      title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))}
+      onClose={onClose}
+    >
       <input
         type="search"
         value={q}
@@ -134,6 +163,9 @@ export function CatalogSheet({
           : t('editor.placementsOf', { count: itemCount, limit })}
         {atLimit && <span className="ml-1 text-warning-600">{t('editor.placementLimit')}</span>}
       </p>
+      {replaceTarget?.kind === 'captured' && (
+        <p className="mb-3 text-xs text-ink-500">{t('editor.capturedSurfaceNote')}</p>
+      )}
       {notice && (
         <p role="status" className="mb-3 text-xs text-warning-600">
           {notice}
@@ -196,4 +228,13 @@ export function CatalogSheet({
       )}
     </Sheet>
   );
+}
+
+export function findCategoryNode(nodes: CategoryNode[], slug: string): CategoryNode | undefined {
+  for (const node of nodes) {
+    if (node.slug === slug) return node;
+    const child = findCategoryNode(node.children, slug);
+    if (child) return child;
+  }
+  return undefined;
 }

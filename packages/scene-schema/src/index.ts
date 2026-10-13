@@ -317,10 +317,52 @@ export const OpeningFinishSchema = z.object({
 });
 export type OpeningFinish = z.infer<typeof OpeningFinishSchema>;
 
+/** Per-design deltas from the scanned world pose. Room truth remains unchanged. */
+export const CapturedEditSchema = z.object({
+  capturedId: z.string().min(1),
+  hidden: z.boolean().optional(),
+  colorHex: ColorHexSchema.optional(),
+  move: z
+    .object({
+      dx: z.number().finite(),
+      dz: z.number().finite(),
+      dRotationY: z.number().finite(),
+    })
+    .optional(),
+  replacedByItemId: z.string().min(1).optional(),
+});
+export type CapturedEdit = z.infer<typeof CapturedEditSchema>;
+const CapturedEditsSchema = z
+  .array(CapturedEditSchema)
+  .max(150)
+  .superRefine((edits, ctx) => {
+    const captured = new Set<string>();
+    const replaced = new Set<string>();
+    edits.forEach((edit, index) => {
+      if (captured.has(edit.capturedId))
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'capturedId'],
+          message: 'Captured ids must be unique.',
+        });
+      captured.add(edit.capturedId);
+      if (edit.replacedByItemId) {
+        if (replaced.has(edit.replacedByItemId))
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'replacedByItemId'],
+            message: 'Replacing item ids must be unique.',
+          });
+        replaced.add(edit.replacedByItemId);
+      }
+    });
+  });
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
   items: z.array(PlacedItemSchema).default([]),
+  capturedEdits: CapturedEditsSchema.optional(),
   floor: MaterialRefSchema.default({ key: 'floor/oak-light' }),
   /** Applies to every wall without an explicit entry in `walls`. */
   defaultWall: MaterialRefSchema.default({ key: 'wall/paint-white' }),

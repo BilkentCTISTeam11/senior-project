@@ -9,6 +9,7 @@ import { Alert } from '../../components/ui/Alert';
 import { toErrorText } from '../../lib/errorText';
 import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useRoom } from '../editor.api';
+import { HiddenCapturedList } from '../CapturedObjectToolbar';
 import { useEditorStore } from '../editor.store';
 import { Fab, FLOAT_SHADOW } from './Fab';
 
@@ -83,7 +84,11 @@ function RoomNameField({ roomId }: { roomId: string }) {
           className={inputClass}
         />
       </label>
-      {error && <div id={errorId}><Alert tone="danger">{error}</Alert></div>}
+      {error && (
+        <div id={errorId}>
+          <Alert tone="danger">{error}</Alert>
+        </div>
+      )}
     </div>
   );
 }
@@ -119,6 +124,7 @@ export function EditorMenu() {
     <div className="relative">
       <Fab
         ref={trigger}
+        data-editor-menu-trigger
         size="sm"
         label={t('editor.menu')}
         aria-expanded={open}
@@ -147,6 +153,7 @@ export function EditorMenu() {
               />
             </label>
             {roomId && <RoomNameField key={roomId} roomId={roomId} />}
+            <HiddenCapturedList />
             <Link to="/rooms" className={itemClass}>
               <ChevronLeft className="size-4 text-ink-500" aria-hidden />
               {t('editor.backToRooms')}

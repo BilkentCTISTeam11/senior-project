@@ -2878,7 +2878,45 @@
       "STRUCTURE_COLLISION": "This item goes into a column or interior wall.",
       "CURTAIN_NOT_ON_WINDOW": "This curtain is not on a wall with a window.",
       "UNKNOWN_PRODUCT": "This product is no longer available."
-    }
+    },
+    "scanned": "Scanned",
+    "selectedScanned": "Selected: {{name}}, scanned",
+    "hideCaptured": "Hide",
+    "showCaptured": "Show",
+    "capturedColour": "Colour",
+    "capturedSwatch": "Colour: {{name}}",
+    "scannedColour": "Scanned colour",
+    "replaceCaptured": "Replace with product",
+    "resetCaptured": "Reset to scan",
+    "capturedSurfaceNote": "Products placed on a counter can't replace a scanned item yet.",
+    "nudge": {
+      "xMinus": "Left",
+      "xPlus": "Right",
+      "zMinus": "Forward",
+      "zPlus": "Back"
+    },
+    "capturedColours": {
+      "black": "Black",
+      "white": "White",
+      "gray": "Grey",
+      "lightGray": "Light grey",
+      "red": "Red",
+      "orange": "Orange",
+      "yellow": "Yellow",
+      "green": "Green",
+      "cyan": "Cyan",
+      "blue": "Blue",
+      "purple": "Purple",
+      "pink": "Pink",
+      "brown": "Brown",
+      "beige": "Beige"
+    },
+    "selectedItem": "Selected: {{name}}",
+    "hiddenCapturedNotice": "Hidden. Restore it from the menu.",
+    "capturedNudgeHint": "5 cm (Shift: 1 cm)",
+    "capturedRotationDegrees": "{{degrees}}°",
+    "hiddenCaptured_one": "Hidden scanned item ({{count}})",
+    "hiddenCaptured_other": "Hidden scanned items ({{count}})"
   },
   "messages": {
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",

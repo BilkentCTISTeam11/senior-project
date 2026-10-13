@@ -1,0 +1,149 @@
+import { expect, it, vi } from 'vitest';
+import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
+import { effectiveCapturedObjects } from '@keyif/scene-engine';
+import { type ReactElement } from 'react';
+import { CapturedObjectsMesh } from './CapturedObjectsMesh';
+
+const state = vi.hoisted(() => ({
+  selectedCapturedId: 'a',
+  selectCaptured: vi.fn(),
+  dragging: false,
+  wallPick: false,
+}));
+vi.mock('../editor.store', () => ({
+  useEditorStore: Object.assign((selector: (value: typeof state) => unknown) => selector(state), {
+    getState: () => state,
+  }),
+}));
+vi.mock('@react-three/drei', () => ({ Edges: () => null }));
+const room = RoomDocumentSchema.parse({
+  schemaVersion: 1,
+  source: 'CAPTURE',
+  originClass: 'A',
+  ceilingHeight: 3,
+  floorPolygon: [
+    [0, 0],
+    [6, 0],
+    [6, 5],
+    [0, 5],
+  ],
+  capturedObjects: [
+    {
+      id: 'a',
+      category: 'seating.sofa',
+      width: 1,
+      depth: 0.6,
+      height: 1,
+      position: { x: 2, y: 0, z: 2 },
+      rotationY: 0,
+    },
+    {
+      id: 'b',
+      category: 'seating.chair',
+      width: 0.6,
+      depth: 0.6,
+      height: 1,
+      position: { x: 4, y: 0, z: 2 },
+      rotationY: 0,
+    },
+  ],
+});
+type Mesh = ReactElement<{
+  name: string;
+  position: number[];
+  rotation: number[];
+  onClick: (event: {
+    delta?: number;
+    intersections: { object: { name: string; parent?: { userData: Record<string, unknown> } } }[];
+    stopPropagation: () => void;
+  }) => void;
+  children: ReactElement<Record<string, unknown>>[];
+}>;
+const meshes = (objects = room.capturedObjects, editable = true) =>
+  CapturedObjectsMesh({ objects, editable }).props.children as Mesh[];
+
+it('renders effective colour and pose at 60% opacity, outlines selection and omits hidden/replaced objects', () => {
+  const scene = {
+    ...emptyScene('r'),
+    capturedEdits: [
+      { capturedId: 'a', colorHex: '#123456', move: { dx: 0.05, dz: -0.01, dRotationY: 0.2 } },
+      { capturedId: 'b', hidden: true },
+    ],
+  };
+  const result = meshes(effectiveCapturedObjects(room, scene));
+  expect(result).toHaveLength(1);
+  expect(result[0]!.props.position).toEqual([2.05, 0.5, 1.99]);
+  expect(result[0]!.props.rotation).toEqual([0, 0.2, 0]);
+  expect(result[0]!.props.children[1]!.props).toMatchObject({ color: '#123456', opacity: 0.6 });
+  expect(result[0]!.props.children[2]).toBeTruthy();
+  const replacing = {
+    ...emptyScene('r'),
+    items: [
+      {
+        id: 'p',
+        productId: 'p',
+        assetVersion: 1,
+        variantId: null,
+        position: { x: 2, y: 0, z: 2 },
+        rotationY: 0,
+        anchor: 'FLOOR' as const,
+        origin: 'MANUAL' as const,
+      },
+    ],
+    capturedEdits: [{ capturedId: 'a', replacedByItemId: 'p' }],
+  };
+  expect(meshes(effectiveCapturedObjects(room, replacing)).map((m) => m.props.name)).toEqual([
+    'captured-object-b',
+  ]);
+});
+it('selects only when the frontmost intersection is captured and editing is enabled, idle and outside wall picking', () => {
+  const event = (name: string) => ({
+    intersections: [{ object: { name } }],
+    stopPropagation: vi.fn(),
+  });
+  state.selectCaptured.mockClear();
+  const mesh = meshes()[0]!;
+  mesh.props.onClick(event('placed-item-p'));
+  expect(state.selectCaptured).not.toHaveBeenCalled();
+  const captured = event('captured-object-a');
+  mesh.props.onClick(captured);
+  expect(state.selectCaptured).toHaveBeenCalledWith('a');
+  expect(captured.stopPropagation).toHaveBeenCalledOnce();
+  state.selectCaptured.mockClear();
+  state.dragging = true;
+  mesh.props.onClick(captured);
+  state.dragging = false;
+  state.wallPick = true;
+  mesh.props.onClick(captured);
+  state.wallPick = false;
+  meshes(room.capturedObjects, false)[0]!.props.onClick(captured);
+  expect(state.selectCaptured).not.toHaveBeenCalled();
+});
+
+it('does not steal a click or drag from an item, draft opening, sun or editor handle behind a proxy', () => {
+  const mesh = meshes()[0]!;
+  for (const editorInteraction of ['item', 'opening', 'handle']) {
+    state.selectCaptured.mockClear();
+    const event = {
+      intersections: [
+        { object: { name: 'captured-object-a' } },
+        { object: { name: '', parent: { userData: { editorInteraction } } } },
+      ],
+      stopPropagation: vi.fn(),
+    };
+    mesh.props.onClick(event);
+    expect(state.selectCaptured).not.toHaveBeenCalled();
+    expect(event.stopPropagation).not.toHaveBeenCalled();
+  }
+});
+it('does not select after an orbit/pan gesture beginning on the box', () => {
+  state.selectCaptured.mockClear();
+  const event = {
+    delta: 3,
+    intersections: [{ object: { name: 'captured-object-a' } }],
+    stopPropagation: vi.fn(),
+  };
+  meshes()[0]!.props.onClick(event);
+  expect(state.selectCaptured).not.toHaveBeenCalled();
+  expect(event.stopPropagation).not.toHaveBeenCalled();
+});
