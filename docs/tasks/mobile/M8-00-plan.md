@@ -114,7 +114,16 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
     - **Catalog categories for every replaceable captured type:** main already has `spot`, `perde`, `duvar-aplik`,
       `kapi` and `pencere` (PR #19). White goods and the air conditioner are missing and are added (proposed M8-20,
       M8 dev). Further taxonomy keys without a category are proposed to the owner first.
-    - **M9 "faithful look"** gets its own plan: [M9-00-plan.md](M9-00-plan.md) (draft; G5 decision pending).
+    - **M9 "faithful look"** gets its own plan: [M9-00-plan.md](M9-00-plan.md).
+21. **G5 = A + B, B weighted (2026-10-13; extends decision 11).**
+    - **Items:** the closest catalog product is tried first. Below a similarity threshold, the item's keyframes go to
+      the server (option B), which builds a textured model of the item.
+    - **Surfaces:** the server bake (B) is the primary path. The on-device bake (A) stays as the fallback for users who
+      do not consent to B.
+    - **Before B ships:** legal review (KVKK; production already runs on Hetzner + R2, so every M9 upload is
+      cross-border), a production GPU host (never `ai-server`), separate consent scopes, encrypted keyframes deleted at
+      validation or TTL, and a verified purge.
+    - Details: [M9-00-plan.md](M9-00-plan.md) §2.
 15. **Shiny-product neural pipeline:** a milestone after M8, starting with a 5–10 product pilot (research report
     §4.1). It is not part of M8.
 

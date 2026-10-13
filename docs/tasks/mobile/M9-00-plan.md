@@ -1,0 +1,287 @@
+# M9 — Faithful look: plan draft
+
+Status: **draft 2026-10-13**, written at the owner's request. The architect review is applied (review of
+2026-10-13). The owner decided A + B (decision 21, below). This is a plan, not a spec. The open owner decisions are in
+§9.
+
+Context:
+- [M8-00-plan.md](M8-00-plan.md): decisions 1–21. Relevant here:
+  - decision 7 (raw scans on the phone);
+  - decision 11 (G5 target A, superseded in part by decision 21);
+  - CON-12.
+- [M8-research-report.md](M8-research-report.md):
+  - §4.1 neural methods;
+  - §5 texture quality;
+  - §6 layers K0–K5;
+  - §6.4 G5 options, which also state that room frames do not leave the phone.
+- [M7-04-visual-search-options.md](M7-04-visual-search-options.md):
+  - visual search runs in our worker;
+  - the query photo is processed in memory and never stored;
+  - SigLIP 2 is provisional until M7-04b.
+- [M7-03b-object-capture-module.md](M7-03b-object-capture-module.md): on-device Object Capture, vendors only (its
+  decision 1).
+- [docs/ops/deploy.md](../../ops/deploy.md): production is one Hetzner VPS plus Cloudflare R2.
+
+## 1. Goal
+The owner wants scanned items to look the way they do in reality and the room surfaces to look real. Every captured
+item must stay movable, hideable and replaceable with a catalog product (M8-12, per-design `capturedEdits`).
+
+| Part | User sees | Track |
+|---|---|---|
+| Captured item, closest product | "Bu ürüne benziyor": the nearest catalog product with its real 3D model | M9-A |
+| Captured item, own look | When no product is close enough: a textured 3D model of the item made on the server from its keyframes | M9-B2 |
+| Room surfaces | Real paint, wallpaper, parquet and tiles on walls, floor and ceiling | M9-B1 (server), M9-S (phone fallback) |
+| Own item, exact twin | The user's own armchair captured with Object Capture | M9-D |
+
+## 2. Owner decision 21 (2026-10-13): G5 = A + B, B weighted
+- **Items:**
+  - the closest catalog product is tried first (M9-A);
+  - if the best match is below a similarity threshold, the item's keyframes go to the server (option B), which builds
+    a textured model of it (M9-B2).
+- **Surfaces:**
+  - the server path (B) is the primary path because it gives the best quality (M9-B1);
+  - the on-device bake (A) stays as the fallback (M9-S).
+- **Why A stays:**
+  - consent to B must be freely given, so B is opt-in;
+  - a user who declines B gets the on-device bake (A), or colours only if they decline A too.
+- **Conditions before B ships** (mandatory, not optional):
+  1. **Legal review** (KVKK): home images leave the phone for servers abroad (§3).
+  2. **A production GPU service:**
+     - the training box (`ai-server`) never processes user data (decision 17);
+     - host, region and cost are an owner decision (§9).
+  3. **Separate, specific consent** for B (§4.3).
+  4. **Retention:**
+     - keyframes are encrypted;
+     - they are deleted after processing, or after N days at the latest;
+     - they are deleted at once on withdrawal, with a verified purge (§4.4).
+- Decision 11 said "target A, plane textures only". Decision 21 extends it with B and with item appearance. The CON-12
+  change is still agreed with the team and advisor before anything ships.
+
+## 3. Constraints that stay
+- **CON-12 today:** no camera images and no reconstructed mesh are stored. Each track below names its own bounded
+  carve-out. M9-A needs no carve-out.
+- **Room frames:** research §6.4 says room frames do not leave the phone. Option B is the deliberate exception, and
+  only with B consent.
+  - Do not confuse this with decision 8 in M8-00, which is the detection-spike data rule.
+- **Decision 17:** detector training data stays on `ai-server` and never mixes with user data, in either direction.
+- **Licences:**
+  - no AGPL/GPL in the app;
+  - no non-commercial weights or datasets in a shipped model or service;
+  - built-in Apple frameworks are preferred.
+- **KVKK:** production is a Hetzner VPS with Cloudflare R2. Every upload in M9 (A, B, M9-A vectors, M9-D models) is
+  therefore a cross-border transfer of personal data, not only B. Legal review covers the whole milestone. This note
+  is general information, not legal advice.
+- **RoomPlan** gives walls, openings and `floors` with `polygonCorners` (serialized since M7-06a,
+  `RoomCaptureSerializer.swift:32-34`). It gives no ceilings and no texture coordinates.
+- **Platforms:** capture is iPhone with LiDAR only. Android and web display the results.
+
+## 4. Shared foundation (M9-0, before any track)
+All tracks need it, and none of it exists today.
+
+### 4.1 Private storage
+- **Today:**
+  - one R2 bucket whose public domain is `ASSET_PUBLIC_URL` (`deploy.md:21`);
+  - `put()` sets public, immutable caching (`apps/api/src/storage/storage.service.ts:86-91`);
+  - the worker writes public URLs (`apps/worker/src/storage.ts:27-30`).
+- **New:**
+  - a second, private bucket with no public domain;
+  - documents store keys, never URLs;
+  - reads use short-lived signed URLs;
+  - keys are prefixed per user, for example `u/<userId>/rooms/<roomId>/…`.
+- `CapturedObject.textureUrl` already exists in scene-schema (`index.ts:95`) as a URL. M9 must not use it for private
+  content, and the spec decides whether to deprecate it.
+
+### 4.2 Purge
+- Room, Design and User are soft-deleted today (`Room.deletedAt`, `designs.service.ts:198`), and no storage is purged.
+- A purge job hard-deletes private objects and rows when any of these happens:
+  - room or design deletion, after a short undo window;
+  - consent withdrawal, immediately;
+  - account deletion.
+- The job is verified by an e2e test that lists the bucket prefix.
+
+### 4.3 Consent scopes
+- Capture consent is one rising version today:
+  - M8-07 / M8-08 introduced `CAPTURE_COLOR_CONSENT_VERSION = 3`;
+  - `ConsentType` is at `schema.prisma:156-161`.
+- It cannot record "capture yes, textures no". M9 adds separate, specific scopes:
+  - `ROOM_APPEARANCE_DEVICE` (A);
+  - `ROOM_APPEARANCE_SERVER` (B);
+  - `PRODUCT_MATCH` (M9-A);
+  - `USER_ASSET` (M9-D).
+- Declining a scope falls back gracefully: B → A → colours, and M9-A off → template.
+
+### 4.4 Quarantine and validation (M9-F, built first)
+- Every upload lands as `PENDING` and is not readable by the editor until the worker validates it (extends M8-17).
+- Checks:
+  - person and face re-check;
+  - coverage and blur;
+  - inpaint ratio;
+  - decoded GPU size;
+  - geometry hash.
+- A failure is surfaced through `needsUser[]`.
+
+### 4.5 Data model and release order
+- **New table for surface textures:**
+  - `roomId`, surface kind and `wallIndex`;
+  - storage key, bytes, texel density;
+  - geometry hash;
+  - source `DEVICE | SERVER`;
+  - status `PENDING | VALIDATED | REJECTED`.
+- RoomDocument mirrors it the way M8 mirrors `surfaceColors`.
+- **Editor material traps:**
+  - `SceneDocument` fills in oak floors and white walls when it parses (`scene-schema/src/index.ts:294,296`);
+  - unknown material keys fall back to oak (`apps/web/src/editor/materials.ts`, `materialByKey`).
+  - Fix: an explicit `scan/*` material key, falling back to `surfaceColors`.
+- **Release order:** scene-schema + API, then the editor, then the app. `forbidNonWhitelisted` is on
+  (`apps/api/src/main.ts:29-31`), and zod drops unknown fields.
+
+## 5. Tracks
+
+### M9-A — Similar product match
+- **Device side:**
+  - each captured item's best frame-tap crop is embedded on the device;
+  - only the vector, the taxonomy key, the measured size and `modelVersion` are sent.
+- **Why on the device:** M7-04 sends the query photo to the server, but that rule is for photos the user chooses.
+  Room-scan frames fall under CON-12 and §6.4.
+- **Model:** SigLIP 2 B/16 is provisional until M7-04b picks the final model.
+  - The fp32 export is 372 MB (`M7-04a-results.md:48`), so it needs 8-bit weights or an on-demand download to fit the
+    app.
+  - The API rejects a vector whose `modelVersion` differs from the catalog's: `ProductImage` holds one embedding and
+    one version (`schema.prisma:652-653`).
+- **Search:**
+  - catalog products of the mapped category (M8-20) within a size tolerance;
+  - only products with a validated 3D model;
+  - top 5 returned.
+- **Threshold:**
+  - if the best score is below the match threshold, the review screen offers M9-B2 when the user has B consent;
+  - otherwise it offers the template with swatch (M9-S) or plain colour.
+- **Privacy:**
+  - CLIP-family embeddings can be decoded into recognisable images, so vectors are personal data;
+  - they are not stored after the search;
+  - the `VISUAL_SEARCH` analytics event (it carries `userId`) is not emitted for room matches;
+  - room matches do not consume the 30/day user quota.
+- **Accepting a match** writes a per-design replacement (`capturedEdits`, provenance `matched`). The room document
+  keeps the captured item.
+- **Blocker:** real catalog photos and 3D coverage. Seed images are placeholders today (M7-04a). Until coverage
+  exists, M9-A can ship in a discover-only mode ("benzer ürünler") without replacing.
+
+### M9-B1 — Room surfaces on the server (primary, B consent)
+1. **On the phone:**
+   - the frame tap (M8-02) copies, downscales and JPEG-compresses keyframes into a memory budget;
+   - ARKit buffers are never retained (`RoomFrameTap.swift:6-8,43-44`);
+   - poses, intrinsics and exposure are stored with each frame.
+   - The tap drops to 0 Hz at `.serious` (`CaptureUtilities.swift:126-131`), so the coverage map shows gaps instead of
+     guessing.
+2. **Before upload:**
+   - the phone runs Vision person segmentation and face/text detection and drops or blurs those regions;
+   - the user sees a preview of which walls will be sent and can remove any.
+3. **Upload:** encrypted keyframes go to a private quarantine prefix with a hard TTL.
+4. **On the server** (GPU service):
+   - bake in RoomDocument coordinates after the normalizer, using scene-engine's UV rule (metres, u along the wall
+     from its start vertex, `packages/scene-engine/src/extrude.ts:45,341`), keyed by `wallIndex`;
+   - exposure compensation and seam blending;
+   - masked regions are filled with texture synthesis or classical inpainting by default. LaMa / MI-GAN weights are
+     trained on Places2 and need licence review first.
+   - Encoding to KTX2 happens here, where Basis encoding is affordable.
+5. **Cleanup:** keyframes are deleted when the bake is validated, or at TTL.
+6. **Wall edits:** a geometry hash per surface. If the walls are edited, the texture is dropped and falls back to
+   colour.
+- **Display:**
+  - an editor "Taranmış yüzey" material that can be toggled;
+  - `KTX2Loader` must be added (absent on main);
+  - a budget in decoded GPU MB, not only download MB;
+  - a design can still repaint.
+
+### M9-B2 — Item appearance on the server (B consent, below the match threshold)
+- **Input:** for an item that M9-A could not match, the phone sends its best 4–8 masked crops with poses and the
+  measured box.
+- **Server:**
+  - builds a textured mesh with an image-to-3D model whose code and weights allow commercial use (TRELLIS / TRELLIS.2,
+    MIT, is the first candidate; licences of training data and weights are re-checked in the spike);
+  - scales it to the measured box and orients it by the captured pose.
+- **Output:** a private GLB, validated (M9-F), placed as the item's look. It stays movable, hideable and replaceable.
+- **CON-12 carve-out:** a reconstructed mesh of one item, private to the owner, under B consent.
+
+### M9-S — On-device fallback (A consent)
+- Without B consent, the phone bakes plane textures itself:
+  - texels are accumulated during the scan the way `RoomColorSampler` does, so no keyframe is held;
+  - uploaded as JPEG/HEIC (ImageIO cannot write WebP), converted to KTX2 by the worker.
+- Item swatches: a small tileable patch of the item's dominant material on the M8-13 template. This extends decision
+  11 (planes only) and needs its own line in the A consent.
+
+### M9-D — "My own item": customer Object Capture
+- Reuses the on-device Object Capture flow from M7-03b. This reverses that spec's "vendors only" decision, so it is an
+  owner decision (§9).
+- Data model:
+  - `PlacedItemSchema` requires `productId` and `assetVersion` (`scene-schema/src/index.ts:186-191`), and pricing
+    and inquiries assume products (`messaging.service.ts:354-356`);
+  - M9-D therefore needs a new placed-item kind and a separate `UserAsset3D` table;
+  - it shares the conversion job, needs no admin review (V26), and is excluded from inquiries, totals and share links.
+- Worker: M9-D jobs run on a lower-priority queue with a per-user quota, because the single VPS's Blender worker also
+  serves vendor assets.
+- **CON-12 carve-out:** a reconstructed mesh of an object the user chose, private, under `USER_ASSET` consent. The
+  floor patch under the object may show, so the worker crops it.
+
+### M9-E — Shiny products (decision 15, catalog side)
+- A NeRO (MIT) / Ref-NeRF (Apache-2.0) pipeline for reflective vendor products, producing mesh + PBR.
+- It is not a room feature and changes nothing in CON-12.
+- It could share the production GPU service with M9-B. Whether it belongs to M9 is an owner decision (§9).
+
+## 6. Proposed order
+1. **M9-0 foundation:** private bucket, keys and signing, purge, consent scopes, quarantine (M9-F).
+2. **Spikes that need no legal sign-off** (nothing leaves the phone):
+   - S1: device-side keyframe budget, coverage and masking on 3 rooms, including the oldest supported LiDAR iPhone
+     (12 Pro);
+   - S2: on-device embedding of frame-tap crops versus the server embedding;
+   - S3: on-device plane bake (M9-S) quality.
+3. **Spike on the GPU host** with the owner's own rooms only, after the host decision:
+   - S4: server bake;
+   - S5: image-to-3D item quality.
+4. **Legal review** (KVKK, CON-12 wording with team and advisor) runs in parallel. B ships only after it.
+5. **Build order:**
+   - M9-D first: it does not depend on catalog coverage;
+   - then M9-A, discover-only until coverage exists;
+   - then M9-B1 + B2;
+   - M9-S alongside B as the fallback.
+6. **Gate:** phone checklist, accessibility, Reality Checker, then PR.
+
+## 7. Proposed acceptance gates (tuned after the spikes)
+| Track | Gate |
+|---|---|
+| M9-A | Device vs server embedding cosine ≥ 0.98 and top-5 overlap ≥ 4/5 on the same crops. Top-5 has a "same kind, similar look" product for ≥ 70 % of items on a set agreed after S2 (owner judged). App size within budget (8-bit or download). |
+| M9-B1 | Real (not inpainted) pixels cover ≥ 80 % of visible wall/floor area. No visible seam at 1 m (owner judged). Validated texture ≤ 30 min after upload. Keyframes gone at validation (purge test). |
+| M9-B2 | Item model judged "recognisably the same item" for ≥ 60 % of 30 items. Box size error ≤ 5 %. |
+| M9-S | Coverage as M9-B1 at ≥ 70 %. Bake ≤ 60 s. Thermal no more than one step above the state at bake start. No jetsam (peak memory) on a 12 Pro. |
+| M9-D | Scale error ≤ 2 % vs tape. Upload ≤ 30 MB. Never visible to another account (e2e). |
+| Privacy | Zero person, face or screen-text pixels on a seeded 20-room test set (planted photos, a mirror, a TV), reviewed by the owner on the phone. Purge e2e passes for all four scopes. |
+
+## 8. Dependencies and risks
+- **Dependencies:**
+  - M8 complete (M8-08, M8-12, M8-13, M8-17, M8-20);
+  - M7-04b;
+  - a catalog with real photos and 3D models;
+  - the editor team for textured surfaces and the new UI on web;
+  - a production GPU host.
+- **Risks:**
+  - RoomPlan live-vs-processed drift: bake in RoomDocument coordinates;
+  - memory and thermal limits during the scan;
+  - mirrors and glass causing ghost textures (the M8 mirror rule is unmeasured);
+  - masking relies on detection that has not passed G3; Vision person segmentation and the user preview carry it until
+    then.
+  - Future design thumbnails and share links render textured rooms, so they inherit the same privacy rules.
+
+## 9. Open owner decisions
+1. **GPU host for B and M9-E:** provider, region (Turkey or abroad), budget.
+2. **Retention N for B keyframes** (proposed: deleted at validation, TTL 72 h). Should the phone also keep keyframes
+   next to the raw scan for a later re-bake (decision 7)?
+3. **M9-A threshold behaviour:** below the threshold, offer B2 automatically (with B consent) or only when the user
+   asks?
+4. **M9-D:** customers may capture their own items (reverses M7-03b "vendors only")? Premium only? Storage quota?
+5. **M9-E:** part of M9, or its own milestone?
+6. **Android:** display only in M9?
+7. **Legal:** KVKK review for the whole milestone (required before B, recommended before A).
+
+## 10. Not in M9
+- NeRF or Gaussian splats of whole rooms, as measurement or display.
+- Relighting / intrinsic decomposition (ScribbleLight, SAIL): research only.
+- Android capture.
