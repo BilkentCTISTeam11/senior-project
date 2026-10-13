@@ -106,6 +106,15 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
     - **G1 and G2 open:** `feature/editor` merged to main as PR #19 on 2026-10-13 and brings `structures` (columns,
       interior walls), `ceilingAreas` and `raisedAreas`. The owner approved Arda's PR and tracks its known issues as
       a ClickUp task. The deferred editor items (M8-10/11/12/13/15) can be re-specced against main.
+20. **Editor edits, catalog categories, M9 (2026-10-13).**
+    - **Per-design edits approved:** editor edits of captured objects (hide, colour, move, replaced by a product)
+      live per design in `SceneDocument.capturedEdits`, are undoable and do not change the room's other designs.
+      Type corrections that state the room's truth stay in the room document.
+    - **M8-12 and M8-13** are specced and built in the M8 dev window (`renoda:m8-dev`), not here.
+    - **Catalog categories for every replaceable captured type:** main already has `spot`, `perde`, `duvar-aplik`,
+      `kapi` and `pencere` (PR #19). White goods and the air conditioner are missing and are added (proposed M8-20,
+      M8 dev). Further taxonomy keys without a category are proposed to the owner first.
+    - **M9 "faithful look"** gets its own plan: [M9-00-plan.md](M9-00-plan.md) (draft; G5 decision pending).
 15. **Shiny-product neural pipeline:** a milestone after M8, starting with a 5–10 product pilot (research report
     §4.1). It is not part of M8.
 
