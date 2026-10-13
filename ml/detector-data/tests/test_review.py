@@ -141,6 +141,32 @@ class ReviewTests(unittest.TestCase):
         labels['frames']['f0']['ignore_regions'] = [[-1, 1, 20, 20]]
         self.save(labels, 400)
 
+    def test_renaming_an_object_id_keeps_frames_fully_labelled(self):
+        labels = copy.deepcopy(self.store.labels)
+        labels['objects'] = [{'id': 'mirror_1', 'class': 'mirror'}]
+        for frame in labels['frames'].values():
+            frame['boxes'][0]['accepted'] = True
+            frame['boxes'][0]['instance_id'] = 'mirror_1'
+            frame['reviewed'] = True
+        self.save(labels)
+        labels = copy.deepcopy(self.store.labels)
+        labels['frames']['f0']['exhaustive'] = True
+        self.save(labels)
+        labels = copy.deepcopy(self.store.labels)
+        labels['objects'][0]['id'] = 'hall_mirror'
+        for frame in labels['frames'].values():
+            frame['boxes'][0]['instance_id'] = 'hall_mirror'
+        self.save(labels)
+        saved = self.store.labels['frames']['f0']
+        self.assertEqual(saved['boxes'][0]['instance_id'], 'hall_mirror')
+        self.assertTrue(saved['exhaustive'])
+        self.assertTrue(saved['reviewed'])
+        # A real box edit still clears it.
+        labels = copy.deepcopy(self.store.labels)
+        labels['frames']['f0']['boxes'][0]['box'] = [3, 3, 31, 41]
+        self.save(labels)
+        self.assertFalse(self.store.labels['frames']['f0']['exhaustive'])
+
     def test_drop_updates_live_allowlist_labels_manifest_and_tombstone(self):
         self.request('/api/drop', data={'revision': 0, 'frame_id': 'f0', 'reason': 'person'})
         self.assertFalse(self.private.path(self.store.root / 'frames' / 'synthetic-0.jpg').exists())

@@ -71,7 +71,8 @@ class Store:
         for key, frame in result['frames'].items():
             previous = self.labels['frames'][key]
             previous_boxes = {b['id']: b for b in previous['boxes'] + previous.get('pending_boxes', [])}
-            changed = any(frame.get(field, []) != previous.get(field, [])
+            # Renaming an object ID changes no box, class or geometry, so it keeps the frame fully labelled.
+            changed = any(self._without_identity(frame.get(field, [])) != self._without_identity(previous.get(field, []))
                           for field in ('boxes', 'ignore_regions', 'pending_boxes'))
             for box in frame['boxes'] + frame.get('pending_boxes', []):
                 old = previous_boxes.get(box['id'])
@@ -159,6 +160,11 @@ class Store:
                         if entry['frame'] != key}
         labels['finished'] = False
         self.write(labels, self.revision + 1)
+
+    @staticmethod
+    def _without_identity(items):
+        return [{k: v for k, v in item.items() if k != 'instance_id'} if isinstance(item, dict) else item
+                for item in items]
 
     def validate(self, labels):
         if labels.get('schema_version') != 1 or set(labels['frames']) != set(self.manifest['keyframes']):

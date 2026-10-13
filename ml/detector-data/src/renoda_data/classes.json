@@ -39,7 +39,9 @@
     "shower",
     "combi_boiler",
     "water_heater",
-    "ceiling_fan"
+    "ceiling_fan",
+    "decoration",
+    "tv_upper_module"
   ],
   "prompts": [
     "refrigerator",
@@ -81,7 +83,9 @@
     "shower",
     "combi boiler",
     "water heater",
-    "ceiling fan"
+    "ceiling fan",
+    "decorative object",
+    "wall mounted tv shelf unit"
   ],
   "teacher_thresholds": {
     "dino": 0.25,
