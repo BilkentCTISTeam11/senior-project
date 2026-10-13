@@ -78,6 +78,12 @@ G1 and G2 are **open**: `feature/editor` merged to main as PR #19 (`788a057`) wi
    - The decision docs arrive here when `feature/mobile-m7` is merged into this branch.
 3. **M8-17:** room validation worker (after M8-05).
 
+## Security note for the team (2026-10-13, found in the M8-13 review; not an M8 task)
+Prod `ASSET_PUBLIC_URL` points at the R2 bucket's public domain (`docs/ops/deploy.md`), which serves **every** key,
+including objects stored with `private, no-store` (vendor documents, raw model uploads). Their keys are hard to guess,
+but they are not access-controlled. Check the R2 public-access setup (public domain only for `products/` and
+`proxy-meshes/`, or a separate bucket) before launch.
+
 ## Phone tests
 None yet. The checklist artifact is created at the end of M8.
 
