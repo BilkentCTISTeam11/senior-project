@@ -17,6 +17,7 @@ import {
   type ValidationArguments,
   IsNumber,
   IsOptional,
+  Matches,
   IsString,
   Length,
   Max,
@@ -187,7 +188,27 @@ class CaptureKeyWithRawCategory implements ValidatorConstraintInterface {
   defaultMessage(): string { return 'category must be a well-formed capture key for records with rawCategory, MANUAL or DETECTOR source'; }
 }
 
+export class WallColorInputDto {
+  @ApiProperty({ minimum: 0 }) @IsInt() @Min(0) wallIndex!: number;
+  @ApiProperty({ pattern: '^#[0-9a-fA-F]{6}$' })
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.toLowerCase() : value)
+  @Matches(/^#[0-9a-f]{6}$/) colorHex!: string;
+}
+export class SurfaceColorsInputDto {
+  @ApiPropertyOptional({ pattern: '^#[0-9a-fA-F]{6}$' }) @ValidateIf((_object, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.toLowerCase() : value)
+  @Matches(/^#[0-9a-f]{6}$/) floor?: string;
+  @ApiPropertyOptional({ pattern: '^#[0-9a-fA-F]{6}$' }) @ValidateIf((_object, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.toLowerCase() : value)
+  @Matches(/^#[0-9a-f]{6}$/) ceiling?: string;
+  @ApiPropertyOptional({ type: [WallColorInputDto], maxItems: 40 }) @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => WallColorInputDto) walls?: WallColorInputDto[];
+}
+
 export class CapturedObjectInputDto {
+  @ApiPropertyOptional({ pattern: '^#[0-9a-fA-F]{6}$' }) @ValidateIf((_object, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.toLowerCase() : value)
+  @Matches(/^#[0-9a-f]{6}$/) colorHex?: string;
   @ApiProperty({ maxLength: 40 })
   @Transform(({ obj, value }: { obj: Record<string, unknown>; value: unknown }) =>
     (obj.rawCategory !== undefined || obj.source === 'MANUAL' || obj.source === 'DETECTOR') && typeof value === 'string' ? value.trim().toLowerCase() : value)
@@ -213,6 +234,8 @@ export class CapturedObjectInputDto {
 
 /** Only normalized geometry leaves the device. Ids and room provenance are server-owned. */
 export class CaptureRoomDto {
+  @ApiPropertyOptional({ type: SurfaceColorsInputDto }) @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsDefined() @ValidateNested() @Type(() => SurfaceColorsInputDto) surfaceColors?: SurfaceColorsInputDto;
   @ApiProperty() @IsString() @Length(1, 80) name!: string;
   @ApiProperty({ minimum: ROOM_CEILING_MIN, maximum: ROOM_CEILING_MAX })
   @IsNumber() @Min(ROOM_CEILING_MIN) @Max(ROOM_CEILING_MAX) ceilingHeight!: number;

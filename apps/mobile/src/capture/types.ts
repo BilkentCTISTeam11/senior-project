@@ -22,6 +22,7 @@ export type CaptureTransform = [
   number,
 ];
 export interface CaptureElement {
+  colorHex?: string;
   identifier: string;
   parentIdentifier?: string;
   transform: CaptureTransform;
@@ -74,6 +75,7 @@ export interface CaptureSurfaceV2 extends CaptureElement {
   curve?: CaptureCurve;
 }
 export interface CaptureMark {
+  colorHex?: string;
   key: string;
   anchor: AnchorType;
   surface: 'wall' | 'floor' | 'ceiling';
@@ -110,6 +112,7 @@ export interface CaptureResultV2 {
   }[];
   session: CaptureSession;
   marks?: CaptureMark[];
+  surfaceColors?: { floor?: string; ceiling?: string };
   /** Native DEBUG builds only; ignored by normalization. */
   probe?: CaptureProbe;
 }

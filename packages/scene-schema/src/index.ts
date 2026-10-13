@@ -89,6 +89,15 @@ export type RoomOpening = z.infer<typeof RoomOpeningSchema>;
 export const CapturedObjectSourceSchema = z.enum(['ROOMPLAN', 'DETECTOR', 'MANUAL']);
 export type CapturedObjectSource = z.infer<typeof CapturedObjectSourceSchema>;
 
+export const ColorHexSchema = z.string().length(7).regex(/^#[0-9a-f]{6}$/);
+export type ColorHex = z.infer<typeof ColorHexSchema>;
+export function isColorHex(value: unknown): value is ColorHex { return ColorHexSchema.safeParse(value).success; }
+export const SurfaceColorsSchema = z.object({
+  floor: ColorHexSchema.optional(),
+  ceiling: ColorHexSchema.optional(),
+  walls: z.array(z.object({ wallIndex: z.number().int().nonnegative(), colorHex: ColorHexSchema })).max(40).optional(),
+});
+
 export const CapturedObjectSchema = z.object({
   id: z.string().min(1),
   category: z.string().min(1),
@@ -102,6 +111,7 @@ export const CapturedObjectSchema = z.object({
   rotationY: z.number().finite(),
   visible: z.boolean().default(true),
   userCorrected: z.boolean().default(false),
+  colorHex: ColorHexSchema.optional(),
   textureUrl: z.string().url().optional(),
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
@@ -128,6 +138,16 @@ export const RoomDocumentSchema = z.object({
   openings: z.array(RoomOpeningSchema).default([]),
   capturedObjects: z.array(CapturedObjectSchema).default([]),
   raisedAreas: z.array(RaisedAreaSchema).default([]),
+  surfaceColors: SurfaceColorsSchema.optional(),
+}).superRefine((room, ctx) => {
+  const seen = new Set<number>();
+  room.surfaceColors?.walls?.forEach(({ wallIndex }, index) => {
+    if (seen.has(wallIndex) || wallIndex >= room.floorPolygon.length) ctx.addIssue({
+      code: 'custom', path: ['surfaceColors', 'walls', index, 'wallIndex'],
+      message: 'Wall colour indices must be unique and refer to a polygon edge.',
+    });
+    seen.add(wallIndex);
+  });
 });
 export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 

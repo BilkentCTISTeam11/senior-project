@@ -340,6 +340,9 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "surfaceColors": {
+            "$ref": "#/components/schemas/SurfaceColorsInputDto"
           }
         },
         "required": [
@@ -364,6 +367,10 @@
           },
           "category": {
             "maxLength": 40,
+            "type": "string"
+          },
+          "colorHex": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
             "type": "string"
           },
           "depth": {
@@ -4376,6 +4383,26 @@
         ],
         "type": "object"
       },
+      "SurfaceColorsInputDto": {
+        "properties": {
+          "ceiling": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "floor": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "walls": {
+            "items": {
+              "$ref": "#/components/schemas/WallColorInputDto"
+            },
+            "maxItems": 40,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "SuspendDto": {
         "properties": {
           "days": {
@@ -5566,6 +5593,23 @@
         },
         "required": [
           "token"
+        ],
+        "type": "object"
+      },
+      "WallColorInputDto": {
+        "properties": {
+          "colorHex": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "wallIndex": {
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "wallIndex",
+          "colorHex"
         ],
         "type": "object"
       },

@@ -12,6 +12,8 @@ import { announce } from '../ui/announceError';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { captureCategoryName, captureLocale } from './captureCategoryName';
 import { LengthField } from '../rooms/OpeningEditors';
+import { ColorSwatch } from './RoomColorsCard';
+import { colorName } from './colors';
 import { applyObjectCorrection, removeObject } from './store';
 import type { CaptureAttributes, CaptureMeta, CaptureRoomInput } from './types';
 
@@ -30,8 +32,8 @@ function objectName(object: CaptureObject, attrs?: CaptureAttributes): string {
 }
 
 /** Local rows keep multi-line labels and badges readable with the review's font cap. */
-function ObjectRow({ label, testID, disabled = false, selected, checked, onPress }: {
-  label: string; testID?: string; disabled?: boolean;
+function ObjectRow({ label, colorHex, testID, disabled = false, selected, checked, onPress }: {
+  label: string; colorHex?: string; testID?: string; disabled?: boolean;
   selected?: boolean; checked?: boolean; onPress: () => void;
 }) {
   return <Pressable testID={testID} accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
@@ -44,7 +46,10 @@ function ObjectRow({ label, testID, disabled = false, selected, checked, onPress
       borderColor: colors.ink[700], alignItems: 'center', justifyContent: 'center' }}>
       {checked && <Text accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE}>✓</Text>}
     </View>}
-    <Text accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flexShrink: 1 }}>{label}</Text>
+    <View style={{ flexDirection: 'row', gap: spacing[2], alignItems: 'center' }}>
+      {colorHex && <ColorSwatch hex={colorHex} accessible={false} />}
+      <Text accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flexShrink: 1 }}>{label}</Text>
+    </View>
   </Pressable>;
 }
 
@@ -67,7 +72,7 @@ export function ObjectCorrections({ input, meta, edited, disabled, selected, onS
       });
       const row = t('capture.objects.row', { name, size });
       const badges = [object.source === 'MANUAL' ? t('capture.objects.manual') : '', edited[index] ? t('capture.objects.edited') : meta?.objects[index]?.classification?.confidence === 'low' ? t('capture.objects.check') : '', !object.visible ? t('capture.objects.hidden') : ''].filter(Boolean);
-      return <ObjectRow key={index} testID={`capture-object-${index}`} label={[row, ...badges].join(' · ')} disabled={disabled} onPress={() => onSelect(index)} />;
+      return <ObjectRow key={index} testID={`capture-object-${index}`} colorHex={object.colorHex} label={[object.colorHex ? t(`capture.colors.names.${colorName(object.colorHex)}`) : '', row, ...badges].filter(Boolean).join(' · ')} disabled={disabled} onPress={() => onSelect(index)} />;
     })}
     {selected !== null && input.capturedObjects[selected] && <ObjectEditor key={selected} index={selected}
       original={input.capturedObjects[selected]!} attrs={meta?.objects[selected]?.attributes}
@@ -101,6 +106,7 @@ function ObjectEditor({ index, original, attrs, needsConfirm, disabled, onClose 
         style={{ maxHeight: '60%', backgroundColor: colors.white, padding: spacing[4], paddingBottom: spacing[8] }}>
         <ScrollView testID="capture-object-scroll" style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing[3] }}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{objectName(original, attrs)}</Text>
+          {original.colorHex && <ColorSwatch hex={original.colorHex} label={t('capture.colors.color')} />}
           {manual && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.manual')}</Text>}
           {manual && (['width', 'depth', 'height'] as const).map((field) => <LengthField key={field} testID={`capture-object-${field}`} label={t(`capture.objects.${field}`)} value={draft[field]!} onChange={(value) => setDraft((current) => ({ ...current, [field]: value }))} />)}
           {needsConfirm && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.suggested')}</Text>}

@@ -939,8 +939,8 @@
     "title": "Scan your room",
     "entryBody": "Capture your room’s walls, openings and existing furniture.",
     "premium": "Available on Premium",
-    "consentBody": "Room scanning processes room measurements and furniture bounding boxes on your phone. Only normalized room geometry (walls, openings and furniture boxes) is sent to Renoda. Images, point clouds, meshes and USDZ files stay on your phone. You can withdraw this consent in Settings; existing rooms remain. Your last 10 raw scans stay on this phone for up to 14 days; these raw scan files are never sent to Renoda. You can share or delete them in Settings → Raw scans.",
-    "accept": "I consent to processing and saving my room scan geometry.",
+    "consentBody": "Room scanning processes your room's measurements, items and colours on your phone. Only this is sent to Renoda: normalized room geometry (walls, openings and item boxes), the item types (including items you mark yourself) and the average colours of the walls, floor, ceiling and items (as colour codes only). Colours are worked out on your phone from the camera view during the scan; the images themselves are never stored or sent. Images, point clouds, meshes and USDZ files stay on your phone. You can choose not to save a scan's colours on the review screen. You can withdraw this consent in Settings; existing rooms remain. Your last 10 raw scans stay on this phone for up to 14 days; these raw scan files are never sent to Renoda. You can share or delete them in Settings → Raw scans.",
+    "accept": "I consent to processing and saving my room scan (geometry, item types and colours).",
     "start": "Start scan",
     "sample": "Use sample scan",
     "continueReview": "Continue review",
@@ -1051,6 +1051,38 @@
       "unknown": "unknown item", "lShapedSofa": "L-shaped sofa", "armchair": "armchair",
       "coffeeTable": "coffee table", "diningTable": "dining table", "shelf": "shelf",
       "cabinet": "cabinet", "stool": "stool"
+    },
+    "consentChanges": {
+      "v3": "We now also send the average colours of the walls, floor, ceiling and items. The text also states clearly that item types are sent (including items you mark yourself)."
+    },
+    "colors": {
+      "title": "Colours",
+      "save": "Save colours",
+      "help": "Colours are worked out on your phone; only colour codes are sent. If you turn this off, this scan's colours are not sent and are removed from the raw scan on this phone. Turning it on again restores colours only in the upload; the raw scan stays stripped.",
+      "empty": "No colours were captured.",
+      "floor": "Floor",
+      "ceiling": "Ceiling",
+      "wall": "Wall {{number}}",
+      "names": {
+        "black": "Black",
+        "white": "White",
+        "gray": "Grey",
+        "lightGray": "Light grey",
+        "red": "Red",
+        "orange": "Orange",
+        "yellow": "Yellow",
+        "green": "Green",
+        "cyan": "Cyan",
+        "blue": "Blue",
+        "purple": "Purple",
+        "pink": "Pink",
+        "brown": "Brown",
+        "beige": "Beige"
+      },
+      "nothingToShow": "No colours to show for this scan.",
+      "stripError": "Couldn't remove the colours from the raw scan on this phone. Try again.",
+      "retry": "Retry",
+      "color": "Colour"
     }
   },
   "ar": {

@@ -83,6 +83,10 @@ public class CapabilitiesModule: Module {
       do { promise.resolve(try RoomScanStore.fileURL(ownerKey, id: id)) }
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan unavailable") }
     }
+    AsyncFunction("stripRoomScanColors") { (ownerKey: String, id: String, promise: Promise) in
+      do { try RoomScanStore.stripRoomScanColors(ownerKey, id: id); promise.resolve() }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan colours unavailable") }
+    }
     AsyncFunction("deleteRoomScan") { (ownerKey: String, id: String, promise: Promise) in
       do { try RoomScanStore.delete(ownerKey, id: id); promise.resolve() }
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scan unavailable") }

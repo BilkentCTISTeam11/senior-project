@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
+import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
   type CaptureRoomDto,
   type CapturedObjectInputDto,
@@ -133,6 +133,9 @@ export class RoomsService {
   async createCapture(userId: string, dto: CaptureRoomDto): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'capture');
     return this.prisma.$transaction(async (tx) => {
+      if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
+        throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
+      }
       const active = await tx.userConsent.findMany({ where: { userId, type: ConsentType.CAPTURE, withdrawnAt: null } });
       const current = active.some((row) => isCurrentConsent(row, this.requiredConsentVersion));
       const consentVersion = dto.consentVersion ?? LEGACY_CAPTURE_CONSENT_VERSION;
@@ -142,10 +145,16 @@ export class RoomsService {
       if (!current && consentVersion < this.requiredConsentVersion) {
         throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'The room capture consent text is outdated.', details: { requiredVersion: this.requiredConsentVersion } });
       }
+      const highest = Math.max(0, ...active.map((row) => row.textVersion ?? LEGACY_CAPTURE_CONSENT_VERSION));
+      const effective = Math.max(highest, dto.consent === true ? consentVersion : 0);
+      if ((dto.surfaceColors !== undefined || dto.capturedObjects.some((o) => o.colorHex !== undefined))
+        && effective < CAPTURE_COLOR_CONSENT_VERSION) {
+        throw new BadRequestException({ code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colour capture requires the updated consent text.', details: { requiredVersion: CAPTURE_COLOR_CONSENT_VERSION } });
+      }
       // create checks quota before geometry. A failure rolls back both room and consent.
       const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-        dto.floorPolygon, dto.ceilingHeight, dto.openings, [], dto.capturedObjects, tx);
-      if (!current) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
+        dto.floorPolygon, dto.ceilingHeight, dto.openings, [], dto.capturedObjects, tx, dto.surfaceColors);
+      if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
       return room;
     });
   }
@@ -177,6 +186,11 @@ export class RoomsService {
       openings,
       current.capturedObjects,
       raisedAreasInput,
+      dto.floorPolygon
+        ? current.surfaceColors?.floor || current.surfaceColors?.ceiling
+          ? { floor: current.surfaceColors.floor, ceiling: current.surfaceColors.ceiling }
+          : undefined
+        : current.surfaceColors,
     );
     const room = await this.prisma.$transaction(async (tx) => {
       if (dto.openings) {
@@ -225,6 +239,7 @@ export class RoomsService {
     raisedAreasInput: unknown,
     capturedObjectsInput: CapturedObjectInputDto[],
     tx: Prisma.TransactionClient = this.prisma,
+    surfaceColors?: RoomDocument['surfaceColors'],
   ): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'room.create'); // FR-SUB-10/14
     const openings = this.buildOpenings(polygon, openingsInput);
@@ -236,6 +251,7 @@ export class RoomsService {
       openings,
       capturedObjectsInput.map((o) => ({ ...o, id: randomUUID(), userCorrected: o.userCorrected ?? false })),
       raisedAreasInput,
+      surfaceColors,
     );
     const room = await tx.room.create({
       data: {
@@ -262,6 +278,7 @@ export class RoomsService {
     openings: RoomDocument['openings'],
     capturedObjects: RoomDocument['capturedObjects'],
     raisedAreasInput: unknown,
+    surfaceColors?: RoomDocument['surfaceColors'],
   ): RoomDocument {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
@@ -315,7 +332,7 @@ export class RoomsService {
       x: round(area.x - minX),
       z: round(area.z - minZ),
     }));
-    const document = RoomDocumentSchema.parse({
+    const parsed = RoomDocumentSchema.safeParse({
       schemaVersion: SCHEMA_VERSION,
       source,
       originClass,
@@ -324,7 +341,10 @@ export class RoomsService {
       openings,
       capturedObjects: shiftedCaptured,
       raisedAreas,
+      ...(surfaceColors === undefined ? {} : { surfaceColors }),
     });
+    if (!parsed.success) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Invalid room document.', details: parsed.error.issues });
+    const document = parsed.data;
     const raisedIssues = validateRaisedAreas(document);
     if (raisedIssues.length > 0) {
       throw new BadRequestException({

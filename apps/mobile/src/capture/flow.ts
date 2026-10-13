@@ -6,6 +6,7 @@ import { upsertCaptureSummary } from './summaryStorage';
 import { useCaptureStore } from './store';
 import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
+import { stripCaptureColors } from './colors';
 import { roomPlanBaseKey } from '@keyif/scene-schema';
 
 export function hasActiveCaptureConsent(consents: Me['consents'] | undefined) {
@@ -16,7 +17,7 @@ export function hasCurrentCaptureConsent(consents: Me['consents'] | undefined, r
   return !!consents?.some((c) => c.type === 'CAPTURE' && c.withdrawnAt === null && (c.textVersion ?? 2) >= required);
 }
 export function captureConsentRequiredVersion(me: Partial<Pick<Me, 'consentRequirements'>> | undefined) {
-  return me?.consentRequirements?.CAPTURE ?? CAPTURE_CONSENT_TEXT_VERSION;
+  return Math.max(me?.consentRequirements?.CAPTURE ?? CAPTURE_CONSENT_TEXT_VERSION, CAPTURE_CONSENT_TEXT_VERSION);
 }
 export function captureEntry(capability: 'A' | 'B' | 'C', enabled: boolean | undefined) {
   if (capability === 'A' && enabled === undefined) return 'hidden';
@@ -38,7 +39,7 @@ export function captureErrorRoute(error: unknown): 'capture' | 'quota' | 'consen
 }
 export async function saveCapture(): Promise<string | null> {
   const state = useCaptureStore.getState();
-  if (!state.input || state.saving) return null;
+  if (!state.input || state.saving || state.colorStripPending) return null;
   if (!state.name.trim() || validateCapturedOpenings(state.input.floorPolygon, state.input.openings, state.input.ceilingHeight).some((issue) => issue.blocking)) return null;
   const principalId = useSession.getState().principal?.id;
   useCaptureStore.setState({ saving: true });
@@ -46,7 +47,7 @@ export async function saveCapture(): Promise<string | null> {
     let roomId = state.roomId;
     if (!roomId) {
       const room = await createCaptureRoom({
-        ...state.input,
+        ...(state.saveColors ? state.input : stripCaptureColors(state.input)),
         name: state.name.trim(),
         ...(state.consent ? { consent: true, consentVersion: CAPTURE_CONSENT_TEXT_VERSION } : {}),
       });

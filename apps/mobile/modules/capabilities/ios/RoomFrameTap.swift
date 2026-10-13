@@ -7,6 +7,7 @@ import UIKit
 /// Sendable because CoreVideo/ARKit annotations predate Swift concurrency. The single
 /// utility queue owns consumption; consumers MUST NOT retain this sample or buffer.
 final class FrameSample: @unchecked Sendable {
+  let ambientColorTemperature: CGFloat?
   let timestamp: TimeInterval
   let cameraTransform: simd_float4x4
   let intrinsics: simd_float3x3
@@ -17,6 +18,7 @@ final class FrameSample: @unchecked Sendable {
   let hasSmoothedSceneDepth: Bool
 
   init(frame: ARFrame) {
+    ambientColorTemperature = frame.lightEstimate?.ambientColorTemperature
     timestamp = frame.timestamp
     cameraTransform = frame.camera.transform
     intrinsics = frame.camera.intrinsics
@@ -174,6 +176,9 @@ final class RoomFrameTap {
   func whenIdle(_ completion: @escaping @MainActor () -> Void) {
     queue.async { DispatchQueue.main.async { completion() } }
   }
+
+  /// Teardown cleanup runs behind the last consumer on its owning queue.
+  func clearColorSampler(_ sampler: RoomColorSampler) { queue.async { sampler.clear() } }
 
   func stop() {
     running = false

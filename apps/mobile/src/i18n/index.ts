@@ -9,7 +9,7 @@ import en from './locales/en.json';
 import tr from './locales/tr.json';
 
 // Bump whenever capture.consentBody changes in substance (in either locale).
-export const CAPTURE_CONSENT_TEXT_VERSION = 2;
+export const CAPTURE_CONSENT_TEXT_VERSION = 3;
 
 const storageKey = 'keyif.locale';
 export type Language = 'tr' | 'en';

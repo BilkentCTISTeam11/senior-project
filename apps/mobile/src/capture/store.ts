@@ -6,6 +6,7 @@ import type { CaptureMeta, CaptureResult, CaptureRoomInput, CaptureWarning } fro
 import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
 import { editedOpening, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
 import type { CapturedOpening } from './openingEdits';
+import { rawScanHasColors } from './colors';
 import { getCaptureKeyDef } from '@keyif/scene-schema';
 
 type CapturedObject = CaptureRoomInput['capturedObjects'][number];
@@ -20,6 +21,10 @@ interface CaptureState {
   objectEdited: boolean[];
   warnings: CaptureWarning[];
   hints: ScanHint[];
+  rawHasColors: boolean;
+  colorStripError: boolean;
+  colorStripPending: boolean;
+  saveColors: boolean;
   consent: boolean;
   name: string;
   roomId: string | null;
@@ -33,6 +38,10 @@ const empty: CaptureState = {
   objectEdited: [],
   warnings: [],
   hints: [],
+  rawHasColors: false,
+  colorStripError: false,
+  colorStripPending: false,
+  saveColors: true,
   consent: false,
   name: '',
   roomId: null,
@@ -53,6 +62,7 @@ export function reviewCapture(
   useCaptureStore.setState({
     ...empty,
     ...normalized,
+    rawHasColors: rawScanHasColors(raw),
     openingEdited: normalized.input.openings.map(() => false),
     objectEdited: normalized.input.capturedObjects.map(() => false),
     hints: scanHints(raw, normalized),

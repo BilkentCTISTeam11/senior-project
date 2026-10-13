@@ -174,11 +174,11 @@ describe('normalized room capture', () => {
     }
     expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
   });
-  it('stores a supplied consent version above the required version without reducing it', async () => {
+  it('stores the latest consent version above the required version without reducing it', async () => {
     const user = await premium();
-    await capture(user.accessToken, { ...input(), consent: true, consentVersion: 5 }).expect(201);
+    await capture(user.accessToken, { ...input(), consent: true, consentVersion: 3 }).expect(201);
     expect(await t.prisma.userConsent.findMany({ where: { userId: user.id, type: 'CAPTURE' } }))
-      .toEqual([expect.objectContaining({ textVersion: 5, withdrawnAt: null })]);
+      .toEqual([expect.objectContaining({ textVersion: 3, withdrawnAt: null })]);
   });
   it('checks DTO then entitlement then consent, before quota and geometry', async () => {
     const free = await registerUser(t);
@@ -342,6 +342,78 @@ describe('normalized room capture', () => {
       0,
     );
   });
+  const coloredInput = () => ({ ...input(),
+    surfaceColors: { floor: '#AABBCC', ceiling: '#F1F2F3', walls: [{ wallIndex: 0, colorHex: '#1122AA' }] },
+    capturedObjects: [{ ...input().capturedObjects[0]!, colorHex: '#AB1234' }],
+  });
+  it.each([null, 2, 'no rows'] as const)('rejects colours with v%s atomically before geometry; keeps older scans working', async (textVersion) => {
+    const user = await premium();
+    const old = textVersion === 'no rows' ? undefined : await t.prisma.userConsent.create({ data: { userId: user.id, type: 'CAPTURE', textVersion } });
+    for (const extra of [coloredInput(), { ...input(), surfaceColors: {} },
+      { ...input(), capturedObjects: coloredInput().capturedObjects }]) {
+      const response = await capture(user.accessToken, { ...extra, ...(old ? {} : { consent: true, consentVersion: 2 }), floorPolygon: [[0, 0], [2, 2], [2, 0], [0, 2]] }).expect(400);
+      expect(response.body).toMatchObject({ code: 'CAPTURE_CONSENT_OUTDATED', details: { requiredVersion: 3 } });
+      expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
+      expect(await t.prisma.userConsent.findMany({ where: { userId: user.id, type: 'CAPTURE' } })).toEqual(old ? [old] : []);
+    }
+    await capture(user.accessToken, { ...input(), ...(old ? {} : { consent: true, consentVersion: 2 }) }).expect(201);
+  });
+  it.each([true, false])('upgrades v2 to v3 with colours=%s and avoids duplicate grants', async (colors) => {
+    const user = await premium();
+    await t.prisma.userConsent.create({ data: { userId: user.id, type: 'CAPTURE', textVersion: 2 } });
+    const body = colors ? coloredInput() : input();
+    const created = await capture(user.accessToken, { ...body, consent: true, consentVersion: 3 }).expect(201);
+    await capture(user.accessToken, { ...body, consent: true, consentVersion: 3 }).expect(201);
+    expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(2);
+    await capture(user.accessToken, coloredInput()).expect(201); // current v3, no grant needed
+    const read = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+    if (colors) {
+      expect(read.body.document.surfaceColors).toEqual({ floor: '#aabbcc', ceiling: '#f1f2f3', walls: [{ wallIndex: 0, colorHex: '#1122aa' }] });
+      expect(read.body.document.capturedObjects[0].colorHex).toBe('#ab1234');
+      const renamed = await t.http().patch(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).send({ name: 'Renamed colours' }).expect(200);
+      expect(renamed.body.document.surfaceColors).toEqual(read.body.document.surfaceColors);
+      const changed = await t.http().patch(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).send({ floorPolygon: [[0, 0], [6, 0], [6, 4], [0, 4]] }).expect(200);
+      expect(changed.body.document.surfaceColors).toEqual({ floor: '#aabbcc', ceiling: '#f1f2f3' });
+      expect(changed.body.document.capturedObjects[0].colorHex).toBe('#ab1234');
+    } else expect(read.body.document).not.toHaveProperty('surfaceColors');
+  });
+  it('validates hex and unique bounded edge indices without writing room or upgraded consent', async () => {
+    const user = await premium();
+    const old = await t.prisma.userConsent.create({ data: { userId: user.id, type: 'CAPTURE', textVersion: 2 } });
+    for (const extra of [
+      { surfaceColors: null }, { surfaceColors: { floor: 123 } }, { surfaceColors: { floor: null } },
+      ...['#fff', '#ffffff00', 'aabbcc', 'bad'].map((colorHex) => ({ capturedObjects: [{ ...input().capturedObjects[0]!, colorHex }] })),
+      { surfaceColors: { walls: [{ wallIndex: 0, colorHex: '#112233' }, { wallIndex: 0, colorHex: '#112233' }] } },
+      { surfaceColors: { walls: [{ wallIndex: 4, colorHex: '#112233' }] } },
+      { surfaceColors: { walls: Array(41).fill({ wallIndex: 0, colorHex: '#112233' }) } },
+    ]) {
+      expect((await capture(user.accessToken, { ...input(), ...extra, consent: true, consentVersion: 3 }).expect(400)).body.code).toBe('VALIDATION_FAILED');
+      expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
+      expect(await t.prisma.userConsent.findMany({ where: { userId: user.id, type: 'CAPTURE' } })).toEqual([old]);
+    }
+  });
+
+  it('refuses consent versions above the latest even when not granting; no rows or rooms', async () => {
+    const user = await premium();
+    for (const consent of [true, false]) {
+      const result = await capture(user.accessToken, { ...input(), consent, consentVersion: 4 }).expect(400);
+      expect(result.body.code).toBe('VALIDATION_FAILED');
+      expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
+      expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(0);
+    }
+  });
+  it('omits surfaceColors after a polygon patch when only wall colours existed', async () => {
+    const user = await premium();
+    const created = await capture(user.accessToken, { ...input(), consent: true, consentVersion: 3,
+      surfaceColors: { walls: [{ wallIndex: 0, colorHex: '#123456' }] },
+    }).expect(201);
+    const changed = await t.http().patch(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken))
+      .send({ floorPolygon: [[0, 0], [6, 0], [6, 4], [0, 4]] }).expect(200);
+    expect(changed.body.document).not.toHaveProperty('surfaceColors');
+    const read = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+    expect(read.body.document).not.toHaveProperty('surfaceColors');
+  });
+
   it('denies vendor and admin before DTO validation', async () => {
     const vendor = await registerVendor(t),
       admin = await adminToken(t);

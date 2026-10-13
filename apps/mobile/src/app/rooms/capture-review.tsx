@@ -9,6 +9,7 @@ import { queryClient } from '../../api/queryClient';
 import { useMe } from '../../api/client';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useSession } from '../../auth/session';
+import { RoomColorsCard } from '../../capture/RoomColorsCard';
 import { roomScanFileURL } from '../../capture/rawScans';
 import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, useCaptureStore } from '../../capture/store';
@@ -26,7 +27,7 @@ import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
 export default function CaptureReview() {
   const { place } = useLocalSearchParams<{ place?: string }>();
   const { t } = useTranslation();
-  const { input, meta, openingEdited, objectEdited, warnings, hints, name, saving, roomId, rawScanId } = useCaptureStore();
+  const { input, meta, openingEdited, objectEdited, warnings, hints, name, saving, roomId, rawScanId, colorStripPending } = useCaptureStore();
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
   const selectOpening = (index: number | null) => { setSelectedObject(null); setSelectedOpening(index); };
@@ -72,7 +73,9 @@ export default function CaptureReview() {
       }
     } catch (error) {
       const reason = captureErrorRoute(error);
-      if (reason === 'consent') {
+      if (reason === 'consent' || (reason === 'outdated' && error instanceof ApiError
+        && typeof error.details === 'object' && error.details !== null && 'requiredVersion' in error.details
+        && typeof error.details.requiredVersion === 'number' && error.details.requiredVersion <= CAPTURE_CONSENT_TEXT_VERSION)) {
         useCaptureStore.setState({ consent: false });
         await queryClient.invalidateQueries({ queryKey: ['me'], refetchType: 'all' });
         router.replace(`/rooms/capture${placementSearch(place)}`);
@@ -104,6 +107,7 @@ export default function CaptureReview() {
         <FloorPlanCanvas document={document} objects={document.capturedObjects}
           highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
           highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} />
+        <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
           selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} />
         <Text testID="capture-counts">
@@ -180,7 +184,7 @@ export default function CaptureReview() {
           <Button
             testID="capture-share-raw"
             variant="secondary"
-            disabled={saving}
+            disabled={saving || colorStripPending}
             onPress={() => {
               void roomScanFileURL(ownerKey, rawScanId)
                 .then((url) => {
@@ -198,7 +202,7 @@ export default function CaptureReview() {
           testID="capture-save"
           block
           loading={saving}
-          disabled={updateRequired || !name.trim() || !!blockingOpenings.length || selectedOpening !== null || selectedObject !== null}
+          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || selectedOpening !== null || selectedObject !== null}
           onPress={() => {
             void save();
           }}
@@ -207,7 +211,7 @@ export default function CaptureReview() {
         </Button>
         <Button
           variant="secondary"
-          disabled={saving}
+          disabled={saving || colorStripPending}
           onPress={() => {
             discardCapture();
             router.replace(`/rooms/capture${placementSearch(place)}`);

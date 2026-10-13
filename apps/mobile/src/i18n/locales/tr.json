@@ -936,8 +936,8 @@
     "title": "Odanı tara",
     "entryBody": "Odanın duvarlarını, açıklıklarını ve mevcut mobilyalarını tara.",
     "premium": "Premium ile kullanılabilir",
-    "consentBody": "Oda taraması, oda ölçülerini ve mobilya kutularını telefonunda işler. Renoda’ya yalnızca normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve mobilya kutuları) gönderilir. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan paylaşabilir veya silebilirsin.",
-    "accept": "Oda tarama geometrimin işlenmesine ve kaydedilmesine izin veriyorum.",
+    "consentBody": "Oda taraması; odanın ölçülerini, eşyalarını ve renklerini telefonunda işler. Renoda’ya yalnızca şunlar gönderilir: normalleştirilmiş oda geometrisi (duvarlar, açıklıklar ve eşya kutuları), eşyaların türleri (kendi işaretlediğin eşyalar dahil) ve duvarların, zeminin, tavanın ve eşyaların ortalama renkleri (yalnızca renk kodu olarak). Renkler tarama sırasında kamera görüntüsünden telefonunda hesaplanır; görüntünün kendisi saklanmaz ve gönderilmez. Fotoğraflar, nokta bulutları, ağlar ve USDZ dosyaları telefonunda kalır. İncelemede bir taramanın renklerini kaydetmemeyi seçebilirsin. Ayarlar’dan bu izni geri çekebilirsin; mevcut odaların korunur. Son 10 ham taraman bu telefonda en fazla 14 gün saklanır; bu ham tarama dosyaları Renoda’ya gönderilmez. Ayarlar → Ham taramalar’dan paylaşabilir veya silebilirsin.",
+    "accept": "Oda taramamın (geometri, eşya türleri ve renkler) işlenmesine ve kaydedilmesine izin veriyorum.",
     "start": "Taramayı başlat",
     "sample": "Örnek tarama kullan",
     "continueReview": "İncelemeye devam et",
@@ -1045,6 +1045,38 @@
       "unknown": "bilinmeyen eşya", "lShapedSofa": "L kanepe", "armchair": "tekli koltuk",
       "coffeeTable": "orta sehpa", "diningTable": "yemek masası", "shelf": "raf",
       "cabinet": "dolap", "stool": "tabure"
+    },
+    "consentChanges": {
+      "v3": "Artık duvarların, zeminin, tavanın ve eşyaların ortalama renkleri de gönderiliyor. Metin ayrıca eşya türlerinin (kendi işaretlediğin eşyalar dahil) gönderildiğini açıkça belirtiyor."
+    },
+    "colors": {
+      "title": "Renkler",
+      "save": "Renkleri kaydet",
+      "help": "Renkler telefonunda hesaplanır; yalnızca renk kodları gönderilir. Kapatırsan bu taramanın renkleri gönderilmez ve telefondaki ham taramadan da silinir. Tekrar açarsan renkler yalnızca gönderimde geri gelir; ham taramada silinmiş kalır.",
+      "empty": "Renk yakalanamadı.",
+      "floor": "Zemin",
+      "ceiling": "Tavan",
+      "wall": "Duvar {{number}}",
+      "names": {
+        "black": "Siyah",
+        "white": "Beyaz",
+        "gray": "Gri",
+        "lightGray": "Açık gri",
+        "red": "Kırmızı",
+        "orange": "Turuncu",
+        "yellow": "Sarı",
+        "green": "Yeşil",
+        "cyan": "Camgöbeği",
+        "blue": "Mavi",
+        "purple": "Mor",
+        "pink": "Pembe",
+        "brown": "Kahverengi",
+        "beige": "Bej"
+      },
+      "nothingToShow": "Bu taramada gösterilecek renk yok.",
+      "stripError": "Telefondaki ham taramadan renkler silinemedi. Tekrar dene.",
+      "retry": "Tekrar dene",
+      "color": "Renk"
     }
   },
   "ar": {

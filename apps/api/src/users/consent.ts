@@ -8,3 +8,6 @@ export const LEGACY_CAPTURE_CONSENT_VERSION = 2;
 export function isCurrentConsent(row: { textVersion: number | null; withdrawnAt: Date | null }, required: number): boolean {
   return row.withdrawnAt === null && (row.textVersion ?? LEGACY_CAPTURE_CONSENT_VERSION) >= required;
 }
+
+export const CAPTURE_COLOR_CONSENT_VERSION = 3;
+export const CAPTURE_CONSENT_LATEST_VERSION = 3;

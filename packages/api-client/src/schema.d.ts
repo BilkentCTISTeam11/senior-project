@@ -3966,11 +3966,13 @@ export interface components {
             floorPolygon: number[][];
             name: string;
             openings: components["schemas"]["OpeningInputDto"][];
+            surfaceColors?: components["schemas"]["SurfaceColorsInputDto"];
         };
         CapturedObjectInputDto: {
             /** @enum {string} */
             anchor?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             category: string;
+            colorHex?: string;
             depth: number;
             height: number;
             position: components["schemas"]["CapturePositionDto"];
@@ -5020,6 +5022,11 @@ export interface components {
             rating: number;
             responseSpeed?: number;
         };
+        SurfaceColorsInputDto: {
+            ceiling?: string;
+            floor?: string;
+            walls?: components["schemas"]["WallColorInputDto"][];
+        };
         SuspendDto: {
             /**
              * @description Days; omitted = until lifted
@@ -5377,6 +5384,10 @@ export interface components {
         };
         VerifyEmailDto: {
             token: string;
+        };
+        WallColorInputDto: {
+            colorHex: string;
+            wallIndex: number;
         };
         WarnDto: {
             /** @description Sent to the person. */

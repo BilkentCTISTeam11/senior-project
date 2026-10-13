@@ -25,6 +25,7 @@ import {
   type CaptureMeta,
   type CaptureAttributes,
 } from './types';
+import { normalizedColor, wallEdgeColors } from './colors';
 import { markSize, pickableCaptureKey } from './markDefaults';
 
 const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
@@ -438,7 +439,7 @@ export function normalizeCapture(raw: CaptureResult): {
     }
     const inside = clampPoint(xz);
     if (!inside) { marksDropped++; continue; }
-    capturedObjects.push({ category: mark.key, source: 'MANUAL', anchor: mark.anchor, ...size,
+    capturedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}), category: mark.key, source: 'MANUAL', anchor: mark.anchor, ...size,
       position: { x: inside[0], z: inside[1], y: mark.anchor === 'FLOOR' ? 0 : mark.anchor === 'CEILING'
         ? ceilingHeight - size.height : clamp(wy - floorY - size.height / 2, 0, ceilingHeight - size.height) },
       rotationY, visible: true, userCorrected: false });
@@ -473,6 +474,7 @@ export function normalizeCapture(raw: CaptureResult): {
     const attributes = sanitizeAttributes(source?.attributes);
     const rawCategory = object.category.trim().toLowerCase();
     capturedObjects.push({
+      ...(normalizedColor(object.colorHex) ? { colorHex: normalizedColor(object.colorHex) } : {}),
       category: roomPlanBaseKey(rawCategory, attributes),
       rawCategory,
       source: 'ROOMPLAN',
@@ -502,7 +504,13 @@ export function normalizeCapture(raw: CaptureResult): {
     warnings.push({ code: 'OPENINGS_DROPPED', params: { count: openingsDropped } });
   if (objectsDropped) warnings.push({ code: 'OBJECTS_DROPPED', params: { count: objectsDropped } });
   if (sillsClamped) warnings.push({ code: 'SILLS_CLAMPED', params: { count: sillsClamped } });
+  const surfaceColors = {
+    ...(raw.version === 2 && normalizedColor(raw.surfaceColors?.floor) ? { floor: normalizedColor(raw.surfaceColors?.floor) } : {}),
+    ...(raw.version === 2 && normalizedColor(raw.surfaceColors?.ceiling) ? { ceiling: normalizedColor(raw.surfaceColors?.ceiling) } : {}),
+    ...wallEdgeColors(raw.walls, floorPolygon, project, rotate),
+  };
   const input = {
+    ...(Object.keys(surfaceColors).length ? { surfaceColors } : {}),
     ceilingHeight,
     floorPolygon,
     openings: keptOpenings.map((pair) => pair.opening),

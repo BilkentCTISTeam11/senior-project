@@ -79,6 +79,14 @@ func placementWallMatch(_ point: simd_float3, surfaceId: String?, live: [RoomWal
   return (matches.first { $0.live.identifier == nearest.0.identifier }, .nearest)
 }
 
+/// Image-space ray shared by the viewport adapter and the colour projection round-trip tests.
+func placementImageRay(u: Float, v: Float, intrinsics: simd_float3x3, cameraTransform: simd_float4x4) -> PlacementRay {
+  let k = intrinsics
+  let camera = simd_float4((u - k.columns.2.x) / k.columns.0.x, -(v - k.columns.2.y) / k.columns.1.y, -1, 0)
+  let world = cameraTransform * camera
+  return PlacementRay(origin: simd_float3(cameraTransform.columns.3.x, cameraTransform.columns.3.y, cameraTransform.columns.3.z), direction: simd_normalize(simd_float3(world.x, world.y, world.z)))
+}
+
 #if canImport(RoomPlan)
 import ARKit
 import RoomPlan
@@ -172,15 +180,14 @@ func placementRay(screenPoint: CGPoint, viewSize: CGSize, frame: FrameMetadata) 
   let viewport = CGPoint(x: screenPoint.x / viewSize.width, y: screenPoint.y / viewSize.height)
   let image = viewport.applying(frame.displayTransform.inverted())
   let u = Float(image.x * frame.imageResolution.width), v = Float(image.y * frame.imageResolution.height)
-  let k = frame.intrinsics
-  let camera = simd_float4((u - k.columns.2.x) / k.columns.0.x, -(v - k.columns.2.y) / k.columns.1.y, -1, 0)
-  let world = frame.cameraTransform * camera
-  return PlacementRay(origin: simd_float3(frame.cameraTransform.columns.3.x, frame.cameraTransform.columns.3.y, frame.cameraTransform.columns.3.z), direction: simd_normalize(simd_float3(world.x, world.y, world.z)))
+  return placementImageRay(u: u, v: v, intrinsics: frame.intrinsics, cameraTransform: frame.cameraTransform)
 }
 struct RoomMarkKey: Decodable { let key: String; let name: String; let anchors: [String]; let terms: [String] }
 #endif
 
 struct RoomMark {
+  let id = UUID()
+  var colorHex: String? = nil
   let key: String
   let hit: SurfaceHit
   var position: simd_float3
@@ -194,6 +201,7 @@ struct RoomMark {
   var json: [String: Any] {
     var value: [String: Any] = ["key": key, "anchor": hit.kind.anchor, "surface": hit.kind.rawValue,
       "position": [position.x, position.y, position.z], "method": hit.method.rawValue, "reseated": reseated]
+    if let colorHex, roomColorHexValid(colorHex) { value["colorHex"] = colorHex }
     if let id = hit.surfaceId { value["surfaceId"] = id.uuidString }
     if let delta = arDeltaCm, delta.isFinite { value["arDeltaCm"] = delta }
     return value

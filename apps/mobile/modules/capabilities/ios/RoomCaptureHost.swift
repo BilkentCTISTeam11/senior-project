@@ -19,6 +19,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private let captureView: RoomCaptureView
   private let frameTap = RoomFrameTap()
   private nonisolated let latestRoom = LiveRoomMailbox()
+  private let colorMarks = RoomColorMarkMailbox()
+  private var colorSampler: RoomColorSampler?
+  private var frozenLiveRoom: CapturedRoom?
   private var liveWalls: [RoomWallSnapshot] = []
   private let markKeys: [RoomMarkKey]
   private var marks: [RoomMark] = []
@@ -65,6 +68,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     captureView = probeSetup == .customSession || probeSetup == .customSessionRerun
       ? RoomCaptureView(frame: .zero, arSession: ARSession()) : RoomCaptureView(frame: .zero)
     super.init(nibName: nil, bundle: nil)
+    if RoomColorSampler.roomColorSamplingEnabled {
+      let sampler = RoomColorSampler(room: latestRoom, marks: colorMarks)
+      colorSampler = sampler; frameTap.register(sampler)
+    }
     if let probe { frameTap.register(probe); frameTap.observer = probe }
   }
   #else
@@ -75,6 +82,10 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     self.completion = completion
     captureView = RoomCaptureView(frame: .zero)
     super.init(nibName: nil, bundle: nil)
+    if RoomColorSampler.roomColorSamplingEnabled {
+      let sampler = RoomColorSampler(room: latestRoom, marks: colorMarks)
+      colorSampler = sampler; frameTap.register(sampler)
+    }
   }
   #endif
 
@@ -147,6 +158,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     UIAccessibility.post(notification: .announcement, argument: statusLabel.text)
   }
   private func updateMarkCount() {
+    colorMarks.offer(marks.map { RoomColorMark(id: $0.id, position: $0.position, normal: $0.hit.normal, kind: $0.hit.kind) })
     configure(addButton, title: (labels["addItem"] ?? "") + (marks.isEmpty ? "" : " (\(marks.count))"))
   }
   @objc private func showMarkPicker() {
@@ -336,7 +348,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       stopFrameSampling()
       clearMarkMode(); addButton.isEnabled = false
       undoTimer?.invalidate(); undoTimer = nil; undoButton.isHidden = true
-      if let live = latestRoom.close() { liveWalls = placementWalls(live) }
+      frozenLiveRoom = latestRoom.close()
+      if let live = frozenLiveRoom { liveWalls = placementWalls(live) }
       finishButton.isEnabled = false
       statusLabel.text = labels["processing"]
       captureView.captureSession.stop()
@@ -353,6 +366,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
 
   private func completeScan(_ room: CapturedRoom, session: [String: Any]) {
     var result = RoomCaptureSerializer.serialize(room, session: session)
+    let colors = colorSampler?.result(live: frozenLiveRoom, processed: room, marks: marks) ?? RoomColorResult()
+    for index in marks.indices { marks[index].colorHex = colors.marks[marks[index].id]?.hex }
+    result = applyRoomColors(result: result, colors: colors)
     let finiteMarks = marks.filter { $0.isFinite }
     let droppedMarks = marks.count - finiteMarks.count
     if droppedMarks > 0 { NSLog("Room marks dropped nonfinite: %ld", droppedMarks) }
@@ -538,7 +554,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     phase = .ended
     // Invalidate both timers before stop can trigger any delegate callback.
     stopFrameSampling()
-    clearMarkMode(); marks.removeAll(); undoTimer?.invalidate(); undoTimer = nil
+    if let sampler = colorSampler { frameTap.clearColorSampler(sampler) }
+    clearMarkMode(); marks.removeAll(); colorMarks.offer([]); frozenLiveRoom = nil
+    undoTimer?.invalidate(); undoTimer = nil
     undoButton.isHidden = true; addButton.isEnabled = false
     _ = latestRoom.close(); liveWalls.removeAll()
     sceneActivation.cancel()

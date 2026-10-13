@@ -75,7 +75,7 @@ const renderScreen = (Component: typeof Capture) =>
       <Component />
     </SafeAreaProvider>,
   );
-const consent = { type: 'CAPTURE', grantedAt: '2026-10-08', withdrawnAt: null, textVersion: null };
+const consent = { type: 'CAPTURE', grantedAt: '2026-10-08', withdrawnAt: null, textVersion: 3 };
 beforeAll(async () => {
   await i18n.changeLanguage('en');
 });
@@ -431,7 +431,7 @@ it.each([1, 2])(
       ),
     );
     expect(client.POST).toHaveBeenCalledWith('/api/v1/rooms/capture', {
-      body: expect.objectContaining({ name: 'My scan', consent: true, consentVersion: 2, ceilingHeight: 2.8 }),
+      body: expect.objectContaining({ name: 'My scan', consent: true, consentVersion: 3, ceilingHeight: 2.8 }),
     });
     const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
     expect(body.capturedObjects[1]).toMatchObject({ category: 'structure.bulkhead', rawCategory: 'table', userCorrected: true });
@@ -1256,7 +1256,7 @@ it('distinguishes active and current consent, with fixed legacy v2 and older API
   expect(hasActiveCaptureConsent(undefined)).toBe(false);
   expect(hasCurrentCaptureConsent(undefined, 2)).toBe(false);
   expect(hasCurrentCaptureConsent([consent], 2)).toBe(true);
-  expect(hasCurrentCaptureConsent([consent], 3)).toBe(false);
+  expect(hasCurrentCaptureConsent([{ ...consent, textVersion: null }], 3)).toBe(false);
   const outdated = { ...consent, textVersion: 1 };
   expect(hasActiveCaptureConsent([outdated])).toBe(true);
   expect(hasCurrentCaptureConsent([outdated], 2)).toBe(false);
@@ -1285,7 +1285,7 @@ it.each(['en', 'tr'])('asks for re-consent in %s, reuses the scan and saves the 
       expect(useCaptureStore.getState().input).toBe(input);
       expect(useCaptureStore.getState().rawScanId).toBe(storedScan.id);
       await act(async () => { await saveCapture(); });
-      expect(client.POST).toHaveBeenCalledWith('/api/v1/rooms/capture', { body: expect.objectContaining({ consent: true, consentVersion: 2 }) });
+      expect(client.POST).toHaveBeenCalledWith('/api/v1/rooms/capture', { body: expect.objectContaining({ consent: true, consentVersion: 3 }) });
     } finally { native.mockRestore(); }
   } finally { await act(() => i18n.changeLanguage('en')); }
 });
@@ -1296,7 +1296,7 @@ it.each([
   { consents: [{ ...consent, textVersion: 3 }] },
 ])('blocks scanning when the server needs newer text, even with current consent: %j', async ({ consents }) => {
   const account = me(true, consents);
-  (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 3 } } });
+  (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 4 } } });
   const native = jest.spyOn(captureNative, 'startCapture');
   try {
     const screen = await renderScreen(Capture);
@@ -1315,7 +1315,7 @@ it.each([
 it.each(['en', 'tr'])('keeps review data on OUTDATED in %s without navigating or retrying', async (language) => {
   await act(() => i18n.changeLanguage(language));
   try {
-    const error = new ApiError(400, 'CAPTURE_CONSENT_OUTDATED', 'Old text', { requiredVersion: 3 });
+    const error = new ApiError(400, 'CAPTURE_CONSENT_OUTDATED', 'Old text', { requiredVersion: 4 });
     expect(captureErrorRoute(error)).toBe('outdated');
     reviewCapture(sampleScanV2(), true, 'Kept', storedScan.id);
     const before = useCaptureStore.getState();
@@ -1325,7 +1325,7 @@ it.each(['en', 'tr'])('keeps review data on OUTDATED in %s without navigating or
     });
     (queryClient.invalidateQueries as jest.Mock).mockImplementationOnce(async () => {
       const account = me(true, [consent]);
-      (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 3 } } });
+      (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 4 } } });
     });
     const screen = await renderScreen(CaptureReview);
     await fireEvent.press(screen.getByTestId('capture-save'));
@@ -1376,7 +1376,7 @@ it('does not continue an existing review with outdated consent until the checkbo
   try {
     const screen = await renderScreen(Capture);
     expect(screen.getByTestId('capture-start').props.accessibilityState.disabled).toBe(true);
-    expect(screen.queryByTestId('capture-consent-change')).toBeNull();
+    expect(screen.getByTestId('capture-consent-change')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('capture-start'));
     expect(router.replace).not.toHaveBeenCalled();
     expect(native).not.toHaveBeenCalled();
@@ -1389,12 +1389,12 @@ it('learns a higher requirement on REQUIRED and blocks returning to review', asy
   reviewCapture(sampleScanV2(), false, 'Kept scan', storedScan.id);
   const before = useCaptureStore.getState();
   (client.POST as jest.Mock).mockResolvedValueOnce({
-    error: { code: 'CAPTURE_CONSENT_REQUIRED', message: 'Consent required', details: { requiredVersion: 3 } },
+    error: { code: 'CAPTURE_CONSENT_REQUIRED', message: 'Consent required', details: { requiredVersion: 4 } },
     response: { ok: false, status: 400 },
   });
   (queryClient.invalidateQueries as jest.Mock).mockImplementationOnce(async () => {
     const account = me(true, [{ ...consent, textVersion: 1 }]);
-    (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 3 } } });
+    (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 4 } } });
   });
   const review = await renderScreen(CaptureReview);
   await fireEvent.press(review.getByTestId('capture-save'));
@@ -1411,6 +1411,7 @@ it('learns a higher requirement on REQUIRED and blocks returning to review', asy
 });
 
 it.each([1, null, 2, 3])('lists only published changes after newest active version %s up to the displayed text', async (textVersion) => {
+  const originalChanges = { ...i18n.getResourceBundle('en', 'translation').capture.consentChanges };
   const version = jest.replaceProperty(consentCopy as { CAPTURE_CONSENT_TEXT_VERSION: number }, 'CAPTURE_CONSENT_TEXT_VERSION', 3);
   i18n.addResource('en', 'translation', 'capture.consentChanges.v2', 'Test-only previous change.');
   i18n.addResource('en', 'translation', 'capture.consentChanges.v3', 'Average room colours are now included.');
@@ -1436,7 +1437,7 @@ it.each([1, null, 2, 3])('lists only published changes after newest active versi
     expect(screen.queryByText('capture.consentChanges.v2')).toBeNull();
   } finally {
     version.restore();
-    delete i18n.getResourceBundle('en', 'translation').capture.consentChanges;
+    i18n.getResourceBundle('en', 'translation').capture.consentChanges = originalChanges;
   }
 });
 
@@ -1444,7 +1445,7 @@ it.each(['en', 'tr'])('announces the grant date in the consent row and shows the
   await act(() => i18n.changeLanguage(language));
   try {
     const account = me(true, [{ ...consent, textVersion: 1 }]);
-    (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 3 } } });
+    (useMe as jest.Mock).mockReturnValue({ ...account, data: { ...account.data, consentRequirements: { CAPTURE: 4 } } });
     const screen = await renderScreen(Settings);
     const date = i18n.t('capture.consentGiven', { date: new Date(consent.grantedAt).toLocaleDateString(language) });
     const row = screen.getByRole('button', { name: `${i18n.t('capture.settingsConsent')}. ${date}\n${i18n.t('capture.updateRequired')}` });
@@ -1483,4 +1484,149 @@ it('manual marks leave the phone only as objects/openings with no placement or c
   expect(body.capturedObjects[0]).toMatchObject({ category: 'lighting.chandelier', source: 'MANUAL', anchor: 'CEILING' });
   expect(body.capturedObjects[0]).not.toHaveProperty('rawCategory');
   expect(JSON.stringify(body)).not.toMatch(/marks|method|surfaceId|arDeltaCm|reseated|cameraTransform|intrinsics|imageResolution|displayTransform|trackingState|capturedImage|depthMap|pixelBuffer/);
+});
+
+function coloredScan() {
+  const raw = sampleScanV2();
+  raw.surfaceColors = { floor: '#dddddd', ceiling: '#ffffff' };
+  raw.walls[0]!.colorHex = '#ff0000';
+  raw.objects[0]!.colorHex = '#334455';
+  return raw;
+}
+it.each([true, false])('colour privacy allow-list and denylist with saveColors=%s', async (saveColors) => {
+  reviewCapture(coloredScan(), true, 'Colours');
+  const original = useCaptureStore.getState().input;
+  useCaptureStore.setState({ saveColors });
+  applyObjectCorrection(0, { category: 'seating.corner_sofa', visible: false });
+  await saveCapture();
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(Object.keys(body).sort()).toEqual(['name', 'ceilingHeight', 'floorPolygon', 'openings', 'capturedObjects', 'consent', 'consentVersion', ...(saveColors ? ['surfaceColors'] : [])].sort());
+  const keys = ['category', 'rawCategory', 'width', 'depth', 'height', 'position', 'rotationY', 'visible', 'userCorrected', 'source'];
+  expect(Object.keys(body.capturedObjects[0]).sort()).toEqual([...keys, ...(saveColors ? ['colorHex'] : [])].sort());
+  expect(Object.keys(body.capturedObjects[1]).sort()).toEqual(keys.sort());
+  expect(body.capturedObjects[0]).toMatchObject({ visible: false, category: 'seating.corner_sofa' });
+  if (saveColors) {
+    expect(body.surfaceColors).toEqual({ floor: '#dddddd', ceiling: '#ffffff', walls: [{ wallIndex: 0, colorHex: '#ff0000' }] });
+    expect(Object.keys(body.surfaceColors).sort()).toEqual(['ceiling', 'floor', 'walls']);
+    expect(Object.keys(body.surfaceColors.walls[0]).sort()).toEqual(['colorHex', 'wallIndex']);
+    expect(body.capturedObjects[0].colorHex).toBe('#334455');
+  } else expect(JSON.stringify(body)).not.toMatch(/colorHex|surfaceColors/);
+  expect(JSON.stringify(body)).not.toMatch(/capturedImage|pixel|depthMap|pointCloud|mesh|usdz|sourceId|identifier|attributes|confidence|meta|probe|camera|intrinsics|marks|arDeltaCm/);
+  expect(original!.capturedObjects[0]!.colorHex).toBe('#334455');
+  expect(useCaptureStore.getState().input!.capturedObjects[0]!.colorHex).toBe('#334455');
+});
+it('shows localized swatches and strips raw colours exactly once on switch-off, restoring only the upload', async () => {
+  const strip = jest.spyOn(rawScans, 'stripRoomScanColors').mockResolvedValue(undefined);
+  try {
+    reviewCapture(coloredScan(), true, 'Colours', storedScan.id);
+    const input = useCaptureStore.getState().input;
+    const screen = await renderScreen(CaptureReview);
+    expect(screen.getByLabelText(`${i18n.t('capture.colors.floor')}: ${i18n.t('capture.colors.names.lightGray')}`)).toBeTruthy();
+    await fireEvent(screen.getByTestId('capture-save-colors'), 'valueChange', false);
+    await waitFor(() => expect(strip).toHaveBeenCalledTimes(1));
+    expect(strip).toHaveBeenCalledWith('customer', storedScan.id);
+    expect(useCaptureStore.getState().saveColors).toBe(false);
+    await fireEvent(screen.getByTestId('capture-save-colors'), 'valueChange', true);
+    expect(strip).toHaveBeenCalledTimes(1);
+    expect(useCaptureStore.getState().input).toBe(input);
+    expect(useCaptureStore.getState().saveColors).toBe(true);
+    await fireEvent.press(screen.getByTestId('capture-object-0'));
+    expect(screen.getAllByLabelText(`${i18n.t('capture.colors.color')}: ${i18n.t('capture.colors.names.blue')}`).length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByTestId('capture-object-cancel'));
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(client.POST).toHaveBeenCalled());
+    expect((client.POST as jest.Mock).mock.calls[0]![1].body.surfaceColors.floor).toBe('#dddddd');
+    expect(strip).toHaveBeenCalledTimes(1);
+  } finally { strip.mockRestore(); }
+});
+it('shows an empty colour card without a switch', async () => {
+  reviewCapture(sampleScanV2(), true, 'No colours');
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.getByText(i18n.t('capture.colors.empty'))).toBeTruthy();
+  expect(screen.queryByTestId('capture-save-colors')).toBeNull();
+});
+it('routes supported OUTDATED to consent and retains review geometry for the v3 regrant', async () => {
+  reviewCapture(coloredScan(), false, 'Kept colours', storedScan.id);
+  const input = useCaptureStore.getState().input;
+  (client.POST as jest.Mock).mockResolvedValueOnce({ error: { code: 'CAPTURE_CONSENT_OUTDATED', message: 'Colours need v3', details: { requiredVersion: 3 } }, response: { ok: false, status: 400 } });
+  const screen = await renderScreen(CaptureReview);
+  await fireEvent.press(screen.getByTestId('capture-save'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/rooms/capture'));
+  expect(useCaptureStore.getState()).toMatchObject({ input, consent: false, rawScanId: storedScan.id });
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'], refetchType: 'all' });
+});
+it('requires v3 locally with a v2 API and shows the approved change once', async () => {
+  expect(captureConsentRequiredVersion({ consentRequirements: { CAPTURE: 2 } })).toBe(3);
+  (useMe as jest.Mock).mockReturnValue(me(true, [{ ...consent, textVersion: 2 }]));
+  const screen = await renderScreen(Capture);
+  expect(screen.getByTestId('capture-reconsent')).toBeTruthy();
+  expect(screen.getAllByTestId('capture-consent-change')).toHaveLength(1);
+  expect(screen.getByTestId('capture-consent-change').props.children.join('')).toContain(i18n.t('capture.consentChanges.v3'));
+});
+
+it('blocks pending save/share, keeps uploads off after strip failure and offers retry', async () => {
+  let reject!: (error: Error) => void;
+  const strip = jest.spyOn(rawScans, 'stripRoomScanColors').mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+  try {
+    reviewCapture(coloredScan(), true, 'Pending raw', storedScan.id);
+    const screen = await renderScreen(CaptureReview);
+    await fireEvent(screen.getByTestId('capture-save-colors'), 'valueChange', false);
+    expect(useCaptureStore.getState().colorStripPending).toBe(true);
+    expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('capture-share-raw').props.accessibilityState.disabled).toBe(true);
+    await act(async () => { expect(await saveCapture()).toBeNull(); });
+    expect(client.POST).not.toHaveBeenCalled();
+    await act(async () => { reject(new Error('protected file')); });
+    expect(useCaptureStore.getState()).toMatchObject({ colorStripPending: false, saveColors: false, colorStripError: true });
+    expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+    expect(screen.getByTestId('capture-color-strip-error').props.children).toBe(i18n.t('capture.colors.stripError'));
+    expect(screen.getByTestId('capture-color-strip-retry')).toBeTruthy();
+    await act(async () => { await saveCapture(); });
+    const failedStripBody = (client.POST as jest.Mock).mock.calls[0]![1].body;
+    expect(JSON.stringify(failedStripBody)).not.toMatch(/surfaceColors|colorHex/);
+    strip.mockResolvedValueOnce(undefined);
+    await fireEvent.press(screen.getByTestId('capture-color-strip-retry'));
+    await waitFor(() => expect(useCaptureStore.getState().colorStripError).toBe(false));
+    expect(strip).toHaveBeenCalledTimes(2);
+    expect(useCaptureStore.getState().saveColors).toBe(false);
+    await act(async () => { await saveCapture(); });
+    const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+    expect(JSON.stringify(body)).not.toMatch(/surfaceColors|colorHex/);
+  } finally { strip.mockRestore(); }
+});
+
+it('shows a raw-colour switch even when only a glass-door mark had colour', async () => {
+  const raw = sampleScanV2();
+  raw.marks = [{ key: 'openings.glass_door', anchor: 'WALL', surface: 'wall', position: [1, 1, 0], method: 'capturedRoom', reseated: true, colorHex: '#123456' }];
+  reviewCapture(raw, true, 'Raw only', storedScan.id);
+  expect(useCaptureStore.getState().rawHasColors).toBe(true);
+  expect(useCaptureStore.getState().input!.surfaceColors).toBeUndefined();
+  expect(useCaptureStore.getState().input!.capturedObjects.every((o) => !o.colorHex)).toBe(true);
+  const strip = jest.spyOn(rawScans, 'stripRoomScanColors').mockResolvedValue(undefined);
+  try {
+    const screen = await renderScreen(CaptureReview);
+    const empty = screen.getByText(i18n.t('capture.colors.nothingToShow'));
+    expect(empty.props.maxFontSizeMultiplier).toBe(MAX_FONT_SCALE);
+    await fireEvent(screen.getByTestId('capture-save-colors'), 'valueChange', false);
+    await waitFor(() => expect(strip).toHaveBeenCalledWith('customer', storedScan.id));
+    expect(useCaptureStore.getState().saveColors).toBe(false);
+  } finally { strip.mockRestore(); }
+});
+it('groups each floor swatch into one accessible element', async () => {
+  reviewCapture(coloredScan(), true, 'Accessible colours');
+  const screen = await renderScreen(CaptureReview);
+  const label = `${i18n.t('capture.colors.floor')}: ${i18n.t('capture.colors.names.lightGray')}`;
+  const swatches = screen.getAllByLabelText(label);
+  expect(swatches).toHaveLength(1);
+  expect(swatches[0]!.props.accessible).toBe(true);
+  expect(screen.getByText(i18n.t('capture.colors.floor')).props.accessible).toBe(false);
+});
+it.each(['en', 'tr'])('uses the approved v3 checkbox label in %s', async (language) => {
+  await act(() => i18n.changeLanguage(language));
+  try {
+    const screen = await renderScreen(Capture);
+    expect(screen.getByTestId('capture-consent').props.accessibilityLabel).toBe(language === 'tr'
+      ? 'Oda taramamın (geometri, eşya türleri ve renkler) işlenmesine ve kaydedilmesine izin veriyorum.'
+      : 'I consent to processing and saving my room scan (geometry, item types and colours).');
+  } finally { await act(() => i18n.changeLanguage('en')); }
 });
