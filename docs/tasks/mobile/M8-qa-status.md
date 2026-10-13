@@ -40,15 +40,34 @@ Status as of 2026-10-12. Keep this file up to date, like `M7-qa-status.md`.
 | f332dc0 | M8-06: review screen lists captured objects with a correction sheet: retype (suggestions, a fixed building-parts list, Turkish-folded search), hide, restore the scanned type; plan highlight; stale RoomPlan attributes dropped from the summary after a retype | [spec](M8-06-review-object-retype.md), [fixes](M8-06-review-fixes.md), [verification](M8-06-verification.md) |
 | ed2fe69 | M8-05b: context classifier in `@keyif/scene-engine` (draft §3.2 rules and storage rules S1–S15, thresholds in `CLASSIFY_THRESHOLDS`) run once at capture; low-confidence suggestions get a "Check this" badge and a Confirm button on review; hints keyed on `rawCategory` | [spec](M8-05b-context-classifier.md), [fixes](M8-05b-review-fixes.md), [verification](M8-05b-verification.md) |
 | 1c28014 | M8-19 (decision 17, path A): mark items during the scan. An "Add item" panel offers quick keys and Turkish-folded search; a tap or "Mark at centre" casts a ray onto the live CapturedRoom wall, floor or ceiling, with an ARKit raycast as fallback; marks are re-seated onto the processed room and become MANUAL objects (glass door → DOOR opening). The review screen gets size fields and Remove for marks; rugs are not obstacles; the API checks MANUAL/DETECTOR keys and allows a 1 cm height (orchestrator decision, kept by the owner 2026-10-13). Consent unchanged (owner) | [spec](M8-19-scan-mark-items.md), [fixes](M8-19-review-fixes.md), [verification](M8-19-verification.md) |
+| dcacebc | M8-08: average colours sampled on the device during the scan (hex only) for walls, floor, ceiling, RoomPlan objects (camera-facing faces; chairs, stairs and fireplaces skipped) and marks; review "Colours" card with a "save colours" switch that also strips the raw scan (fails closed); consent text v3 and checkbox label (owner-approved); colours need a v3 consent, the API still requires 2 so older apps keep scanning; brown/beige colour names (orchestrator decision) | [spec](M8-08-colour-sampling.md), [fixes](M8-08-review-fixes.md), [verification](M8-08-verification.md) |
 
 **Dev DB:** the M8-07 migration `20261011120000_consent_text_version` (one nullable column) was **applied** on 2026-10-13
 with `pnpm --filter @keyif/api exec prisma migrate deploy`, at the owner's request. All 1099 consent rows are intact
 (`text_version` null = v2).
 
+## Queue after M8-08 (owner, via the orchestrator, 2026-10-13; this order)
+G1 and G2 are **open**: `feature/editor` merged to main as PR #19 (`788a057`) with `RoomDocument.structures`,
+`ceilingAreas`, `raisedAreas`, product replace mode, doors/windows and ceiling spots/curtains.
+- a. **Merge `origin/main` into `feature/mobile-m8`** (expected conflicts: scene-schema, `room.dto.ts`,
+  `rooms.service.ts`, `Viewport.tsx`, api-client, `schema.prisma`). Never into `feature/mobile-m7`. No dev-DB
+  migrations from M8; isolated e2e DB only.
+- b. **M8-20 catalogue categories** for replaceable captured types: white goods (buzdolabı, fırın, ocak, davlumbaz,
+  bulaşık makinesi, çamaşır makinesi, kurutma makinesi, mikrodalga) and klima, under parents such as "Beyaz Eşya" and
+  "İklimlendirme"; captureKey ↔ category mapping; anchor/fixtureType rules; how existing environments get them (admin
+  panel or a guarded data migration, read before approving). List other uncategorised keys and ask the owner before
+  adding beyond white goods + AC.
+- c. **M8-12** per-design edits of captured objects (approved model): `SceneDocument.capturedEdits` (hide, colour,
+  move as a delta from the scanned pose, "replaced by product X"), undoable, per design; edits for missing ids are
+  ignored; one `effectiveCapturedObjects(room, scene)` in scene-engine for client, server validation, 3D and 2D; type
+  corrections stay in the room document; replace uses PR #19's replace mode.
+- d. **M8-13** proxy meshes: public ACTIVE `ProxyMeshTemplate` read; pick by kind + subtype + size, scale to the box,
+  else a box; start with Kenney CC0 + team models.
+- Re-check M8-10 (scanned columns / interior walls → `structures`) and M8-11 (`raisedAreas`) against main before
+  speccing them.
+
 ## Next (not blocked by the editor)
-1. **M8-08 (in progress):** colour sampling, [spec](M8-08-colour-sampling.md). Consent text v3 (item types incl. marked
-   items, average colours) approved by the owner 2026-10-13; the API keeps requiring 2 and requires 3 only when colours
-   are sent; "save colours" off also strips the raw scan; `attributes` stay off the wire.
+1. **M8-08: done** (`dcacebc`); phone steps in its verification doc.
 2. **M8-01b (research, decision 16, 2026-10-12):** M8-01a (on `feature/mobile-m7`, `ff592ba`; results in
    `M8-01a-results.md`) found no licence-clean candidate good enough (SigLIP2 + Apple proposals 8.7 % AP, 0/35); the
    bottleneck is region proposals. M8-01b stays research: proposal boxes from RoomPlan surfaces + ARKit gravity,
@@ -62,7 +81,7 @@ with `pnpm --filter @keyif/api exec prisma migrate deploy`, at the owner's reque
 None yet. The checklist artifact is created at the end of M8.
 
 ## Merge notes
-- **Release order:** deploy the API before a mobile build with M8-05 (new object fields), M8-07 (`consentVersion`) or M8-19 (MANUAL objects, 1 cm height); `forbidNonWhitelisted` rejects unknown keys.
+- **Release order:** deploy the API before a mobile build with M8-05 (new object fields), M8-07 (`consentVersion`) M8-19 (MANUAL objects, 1 cm height) or M8-08 (`colorHex`, `surfaceColors`); `forbidNonWhitelisted` rejects unknown keys.
 - `announceError` exists on both branches: M8-04 here, and M7-05 on `feature/mobile-m7`. Keep one when merging M7
   into M8.
 - `ListRow` gained subtitle support in M8-07.
