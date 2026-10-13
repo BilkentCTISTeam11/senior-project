@@ -41,7 +41,8 @@
     "water_heater",
     "ceiling_fan",
     "decoration",
-    "tv_upper_module"
+    "tv_upper_module",
+    "skirting_board"
   ],
   "prompts": [
     "refrigerator",
@@ -85,7 +86,8 @@
     "water heater",
     "ceiling fan",
     "decorative object",
-    "wall mounted tv shelf unit"
+    "wall mounted tv shelf unit",
+    "skirting board baseboard"
   ],
   "teacher_thresholds": {
     "dino": 0.25,
