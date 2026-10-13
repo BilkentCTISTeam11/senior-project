@@ -8,6 +8,7 @@ Status as of 2026-10-13. The remaining tests are listed in checklist version 3. 
 - Phone test checklist (artifact): https://claude.ai/artifact/S6qa5gfTEDp2jq3awvkyqD.
   - Its step ids (A1…E5) are used here.
   - It replaces the older M7-01a and M7-01b checklists.
+- Dev client rebuilt 2026-10-13 with the bundle id override `PRODUCT_BUNDLE_IDENTIFIER=com.ulascete.renoda.dev` (personal team C47AB9ULR5). Reason: `com.keyif.app` can no longer be registered to that team. The repo still uses `com.keyif.app`.
 - Devices: iPhone 17 Pro (LiDAR) with the dev client built 2026-10-09; it includes RoomPlan, AR Quick Look and Object
   Capture. Galaxy S24 (Android).
 
