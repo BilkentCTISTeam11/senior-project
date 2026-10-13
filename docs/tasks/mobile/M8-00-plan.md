@@ -96,6 +96,16 @@ Status: planned (2026-10-09). The planning session approved the spec list below;
       It contains 120,416 images: Open Images CC BY 2.0, plus LVIS/COCO licence IDs 4/5/7. Each image keeps its
       licence and attribution in a manifest. Selection and balancing happen in M8-18c.
     - Setup: [M8-18b-training-box.md](M8-18b-training-box.md).
+19. **Training and gate decisions (2026-10-13).**
+    - **First label scope approved:** 8 broad keys (sofa, chair, table, bed, shelf, cabinet, mirror, television).
+    - **Synthetic arm approved:** renders of catalogue models whose licence allows it (0–7,500 images, tracked as
+      origin `synthetic` so they can be excluded).
+    - **CC BY-SA images allowed** in training, with attribution kept in the manifest and ATTRIBUTION.csv.
+    - **Camera permission text and consent v3 (colour sampling):** the owner agreed in principle. The final wording
+      is shown to the owner before commit.
+    - **G1 and G2 open:** `feature/editor` merged to main as PR #19 on 2026-10-13 and brings `structures` (columns,
+      interior walls), `ceilingAreas` and `raisedAreas`. The owner approved Arda's PR and tracks its known issues as
+      a ClickUp task. The deferred editor items (M8-10/11/12/13/15) can be re-specced against main.
 15. **Shiny-product neural pipeline:** a milestone after M8, starting with a 5–10 product pilot (research report
     §4.1). It is not part of M8.
 
