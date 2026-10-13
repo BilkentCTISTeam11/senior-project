@@ -46,7 +46,8 @@
     "surface_spotlight",
     "track_light",
     "security_camera",
-    "cushion"
+    "cushion",
+    "room_divider"
   ],
   "prompts": [
     "refrigerator",
@@ -95,7 +96,8 @@
     "surface mounted spotlight",
     "track light",
     "security camera",
-    "throw pillow cushion"
+    "throw pillow cushion",
+    "metal mesh room divider partition"
   ],
   "teacher_thresholds": {
     "dino": 0.25,
