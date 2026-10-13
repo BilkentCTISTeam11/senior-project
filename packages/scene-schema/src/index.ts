@@ -371,3 +371,4 @@ export function rectangularRoomPolygon(width: number, depth: number): Vec2[] {
 }
 
 export * from './taxonomy';
+export * from './taxonomy/catalog';

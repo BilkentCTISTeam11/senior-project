@@ -17,6 +17,7 @@ vi.mock('./taxonomy/registry', async (importOriginal) => {
     ...sofa, key: 'seating.retired_sofa', deprecated: true, replacedBy: 'seating.sofa', aliases: ['retired_couch'],
   }] };
 });
+import { catalogCategoryForCaptureKey } from './taxonomy/catalog';
 import { captureKeyLabel, getCaptureKeyDef, isCaptureKey, resolveCaptureKey, retypeCandidates, searchCaptureKeys } from './taxonomy';
 
 it('resolves deprecated keys and their aliases to a current definition', () => {
@@ -39,4 +40,8 @@ it('follows up to eight replacements and terminates deeper chains, cycles and mi
   }
   expect(getCaptureKeyDef(' SEATING.RETIRED_SOFA ')).toBe(getCaptureKeyDef('seating.sofa'));
   expect(resolveCaptureKey(' RETIRED_COUCH.future ')).toBe('seating.sofa');
+});
+
+it('maps a deprecated capture key through replacedBy to its current catalogue slug', () => {
+  expect(catalogCategoryForCaptureKey('seating.retired_sofa')).toBe('kanepe');
 });

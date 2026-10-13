@@ -91,7 +91,7 @@ export class AdminProductModerationService {
                (p.width > 0 AND p.depth > 0 AND p.height > 0 AND
                 p.width <= ${MAX_DIMENSION_M} AND p.depth <= ${MAX_DIMENSION_M} AND p.height <= ${MAX_DIMENSION_M}) AS dimensions_ok,
                cardinality(p.materials) > 0 AS materials_ok,
-               c.depth = 2 AS category_ok,
+               NOT EXISTS (SELECT 1 FROM categories child WHERE child.parent_id = c.id) AS category_ok,
                (r.category_id IS NULL OR p.anchor_type = ANY (r.allowed_anchors)) AS placement_ok,
                EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED') AS has_model
           FROM products p

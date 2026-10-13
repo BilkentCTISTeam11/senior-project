@@ -27,6 +27,8 @@ import {
   type VendorStatus,
 } from '../../src/generated/prisma/client';
 
+import { CATEGORY_PLACEMENT_RULES } from './category-placement';
+
 interface CategorySeed {
   name: string;
   slug: string;
@@ -301,8 +303,8 @@ function validateCatalog(catalog: CatalogSeed): void {
   }
 }
 
-/** English names of the seeded categories (the same list as migration 20261006190000_category_name_en). */
-const CATEGORY_NAME_EN: Record<string, string> = {
+/** English taxonomy names, including the M8-20 capture category additions. */
+export const CATEGORY_NAME_EN: Record<string, string> = {
   mobilya: 'Furniture', aydinlatma: 'Lighting', dekorasyon: 'Decoration', 'yapi-elemanlari': 'Building Elements',
   'avize-sarkit': 'Chandeliers & Pendants', hali: 'Rugs', kapi: 'Doors', ayna: 'Mirrors', lambader: 'Floor Lamps',
   'oturma-grubu': 'Seating', pencere: 'Windows', 'duvar-kagidi': 'Wallpaper', 'masa-lambasi': 'Table Lamps', tablo: 'Wall Art',
@@ -310,9 +312,54 @@ const CATEGORY_NAME_EN: Record<string, string> = {
   depolama: 'Storage', spot: 'Spotlights', 'led-serit': 'LED Strips', set: 'Sets', kanepe: 'Sofas', kitaplik: 'Bookcases',
   yatak: 'Beds', 'yemek-masasi': 'Dining Tables', koltuk: 'Armchairs', komodin: 'Nightstands', sandalye: 'Chairs',
   berjer: 'Lounge Chairs', gardirop: 'Wardrobes', sehpa: 'Coffee Tables',
+  stor: 'Blinds',
+  kornis: 'Curtain Rods',
+  plafonyer: 'Ceiling Lights',
+  'ray-spot': 'Track Lights',
+  puf: 'Poufs',
+  tabure: 'Stools & Bar Stools',
+  'tv-unitesi': 'TV Units',
+  'konsol-dresuar': 'Sideboards & Consoles',
+  sifonyer: 'Chests of Drawers',
+  vitrin: 'Display Cabinets',
+  'ayakkabilik-portmanto': 'Shoe Cabinets & Coat Racks',
+  'calisma-odasi': 'Home Office',
+  'calisma-masasi': 'Desks',
+  'calisma-koltugu': 'Office Chairs',
+  'cocuk-odasi': "Kids' Room",
+  'cocuk-karyolasi': "Kids' Beds",
+  ranza: 'Bunk Beds',
+  besik: 'Cribs',
+  bitki: 'Plants',
+  'beyaz-esya': 'Home Appliances',
+  buzdolabi: 'Refrigerators',
+  firin: 'Ovens',
+  ocak: 'Hobs',
+  davlumbaz: 'Range Hoods',
+  'bulasik-makinesi': 'Dishwashers',
+  'camasir-makinesi': 'Washing Machines',
+  'kurutma-makinesi': 'Tumble Dryers',
+  mikrodalga: 'Microwaves',
+  'su-sebili': 'Water Dispensers',
+  iklimlendirme: 'Heating & Cooling',
+  klima: 'Air Conditioners',
+  petek: 'Radiators',
+  kombi: 'Combi Boilers',
+  termosifon: 'Water Heaters',
+  'tavan-vantilatoru': 'Ceiling Fans',
+  banyo: 'Bathroom',
+  'lavabo-dolabi': 'Vanity Units',
+  'aynali-dolap': 'Mirror Cabinets',
+  klozet: 'Toilets',
+  dusakabin: 'Shower Enclosures',
+  havlupan: 'Towel Radiators',
+  batarya: 'Faucets',
+  elektronik: 'Electronics',
+  televizyon: 'Televisions',
+  kuvet: 'Bathtubs',
 };
 
-async function seedCategories(prisma: PrismaClient, categories: CategorySeed[]): Promise<void> {
+export async function seedCategories(prisma: PrismaClient, categories: CategorySeed[]): Promise<void> {
   const depths = new Map<string, number>();
   for (const category of categories) {
     const depth = category.parentSlug === null ? 0 : (depths.get(category.parentSlug) ?? -1) + 1;
@@ -339,6 +386,14 @@ async function seedCategories(prisma: PrismaClient, categories: CategorySeed[]):
       },
     });
     depths.set(category.slug, depth);
+  }
+  for (const { slug, ...rule } of CATEGORY_PLACEMENT_RULES) {
+    const category = await prisma.category.findUniqueOrThrow({ where: { slug } });
+    await prisma.categoryPlacementRule.upsert({
+      where: { categoryId: category.id },
+      create: { categoryId: category.id, ...rule },
+      update: {}, // Preserve rules edited by an admin.
+    });
   }
   console.log(`categories: ${categories.length} upserted`);
 }
