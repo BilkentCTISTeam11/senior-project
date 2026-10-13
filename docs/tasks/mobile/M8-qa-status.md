@@ -39,14 +39,16 @@ Status as of 2026-10-12. Keep this file up to date, like `M7-qa-status.md`.
 | 4c3cc63 | M8-05: captured objects carry taxonomy keys in `category` plus `rawCategory` and `source` (no RoomPlan attributes, no stored anchor); the API accepts any well-formed key when `rawCategory` is present; walkway, overlap and clearance count only floor-anchored or floor-touching boxes under 1 m | [spec](M8-05-captured-object-keys.md), [fixes](M8-05-review-fixes.md), [verification](M8-05-verification.md) |
 | f332dc0 | M8-06: review screen lists captured objects with a correction sheet: retype (suggestions, a fixed building-parts list, Turkish-folded search), hide, restore the scanned type; plan highlight; stale RoomPlan attributes dropped from the summary after a retype | [spec](M8-06-review-object-retype.md), [fixes](M8-06-review-fixes.md), [verification](M8-06-verification.md) |
 | ed2fe69 | M8-05b: context classifier in `@keyif/scene-engine` (draft §3.2 rules and storage rules S1–S15, thresholds in `CLASSIFY_THRESHOLDS`) run once at capture; low-confidence suggestions get a "Check this" badge and a Confirm button on review; hints keyed on `rawCategory` | [spec](M8-05b-context-classifier.md), [fixes](M8-05b-review-fixes.md), [verification](M8-05b-verification.md) |
-| 1c28014 | M8-19 (decision 17, path A): mark items during the scan. An "Add item" panel offers quick keys and Turkish-folded search; a tap or "Mark at centre" casts a ray onto the live CapturedRoom wall, floor or ceiling, with an ARKit raycast as fallback; marks are re-seated onto the processed room and become MANUAL objects (glass door → DOOR opening). The review screen gets size fields and Remove for marks; rugs are not obstacles; the API checks MANUAL/DETECTOR keys and allows a 1 cm height (orchestrator decision). Consent unchanged (owner) | [spec](M8-19-scan-mark-items.md), [fixes](M8-19-review-fixes.md), [verification](M8-19-verification.md) |
+| 1c28014 | M8-19 (decision 17, path A): mark items during the scan. An "Add item" panel offers quick keys and Turkish-folded search; a tap or "Mark at centre" casts a ray onto the live CapturedRoom wall, floor or ceiling, with an ARKit raycast as fallback; marks are re-seated onto the processed room and become MANUAL objects (glass door → DOOR opening). The review screen gets size fields and Remove for marks; rugs are not obstacles; the API checks MANUAL/DETECTOR keys and allows a 1 cm height (orchestrator decision, kept by the owner 2026-10-13). Consent unchanged (owner) | [spec](M8-19-scan-mark-items.md), [fixes](M8-19-review-fixes.md), [verification](M8-19-verification.md) |
 
-**Dev DB:** the M8-07 migration `20261011120000_consent_text_version` (one nullable column) is **not applied** yet.
-Apply it with `pnpm --filter @keyif/api exec prisma migrate deploy` before testing M8 on the phone.
+**Dev DB:** the M8-07 migration `20261011120000_consent_text_version` (one nullable column) was **applied** on 2026-10-13
+with `pnpm --filter @keyif/api exec prisma migrate deploy`, at the owner's request. All 1099 consent rows are intact
+(`text_version` null = v2).
 
 ## Next (not blocked by the editor)
-1. **M8-08:** colour sampling (after M8-05). It raises the consent text to v3, naming item types, details and colours,
-   with a `consentChanges.v3` entry; `colorHex` (and RoomPlan `attributes`, if needed) are sent only from then.
+1. **M8-08 (in progress):** colour sampling, [spec](M8-08-colour-sampling.md). Consent text v3 (item types incl. marked
+   items, average colours) approved by the owner 2026-10-13; the API keeps requiring 2 and requires 3 only when colours
+   are sent; "save colours" off also strips the raw scan; `attributes` stay off the wire.
 2. **M8-01b (research, decision 16, 2026-10-12):** M8-01a (on `feature/mobile-m7`, `ff592ba`; results in
    `M8-01a-results.md`) found no licence-clean candidate good enough (SigLIP2 + Apple proposals 8.7 % AP, 0/35); the
    bottleneck is region proposals. M8-01b stays research: proposal boxes from RoomPlan surfaces + ARKit gravity,
