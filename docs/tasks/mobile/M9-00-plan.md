@@ -260,6 +260,7 @@ own look comes from M9-B2 instead.
   - the nightly `pg_dump` goes unencrypted to `backups/keyif-YYYYMMDD-HHMM.sql.gz` in the **same** R2 bucket that
     serves public assets (`infra/docker-compose.prod.yml:92-104`, `deploy.md:21,50`);
   - if public access is on for that bucket, a guessable key exposes the whole database;
+  - there are no live users yet (owner, 2026-10-13), so the fix goes into the M7 pre-PR deploy runbook;
   - fix: a separate private backups bucket (or the M9-0 private bucket), encrypted dumps, and a retention lifecycle.
 
 ## 9. Owner decisions (2026-10-13)

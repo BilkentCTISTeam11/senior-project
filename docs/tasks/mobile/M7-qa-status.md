@@ -119,6 +119,8 @@ New phone tests F1–F8 are in the checklist artifact (version 2).
 - **Before the PR:**
   - merge `origin/main` (4 commits behind, PR #17), regenerate the api-client and rerun every test suite;
   - write a deploy runbook: migration, a Blender-capable worker, both backfills with `--confirm`, storage cleanup;
+  - move nightly DB backups out of the public asset bucket into a private, encrypted bucket with a retention
+    lifecycle (found 2026-10-13, `infra/docker-compose.prod.yml:92-104`; no live users yet, so not urgent);
   - announce the web, API and worker changes;
   - agree the merge order with PR #18. Collisions: `rooms.service.ts`, `room.dto.ts`, `Viewport.tsx`, worker
     `glb.ts` / `pipeline.ts`, the api-client, `scene-schema`, `schema.prisma` (#18 also edits an old migration).
