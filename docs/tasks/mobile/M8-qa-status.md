@@ -53,7 +53,7 @@ G1 and G2 are **open**: `feature/editor` merged to main as PR #19 (`788a057`) wi
 - a. **Done:** `origin/main` merged (`9f406dd`). Isolated e2e 215/215. **Dev DB (2026-10-13, owner request):** main's
   `add_bundles` and `asset_height_map` applied to `keyif_mobile` with `prisma migrate deploy`, and the missing
   `products_search_vector_idx` (GIN) and `store_locations_geom_idx` (GiST) recreated with `CREATE INDEX IF NOT EXISTS`.
-- b. **M8-20: done** (`55a4c0c`). **Dev DB:** migration `20261013150000_capture_categories` not applied yet (owner). Later admin
+- b. **M8-20: done** (`55a4c0c`). **Dev DB:** migration `20261013150000_capture_categories` applied 2026-10-13 at the owner's request (77 categories, 39 rules, none deeper than 2). Later admin
   task: warn when changing a slug used by `CAPTURE_CATEGORY_SLUG`. M8-12 inputs are in the M8-20 verification doc.
 - c. **M8-12** per-design edits of captured objects (approved model): `SceneDocument.capturedEdits` (hide, colour,
   move as a delta from the scanned pose, "replaced by product X"), undoable, per design; edits for missing ids are
