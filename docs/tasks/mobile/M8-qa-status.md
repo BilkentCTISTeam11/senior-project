@@ -49,9 +49,10 @@ with `pnpm --filter @keyif/api exec prisma migrate deploy`, at the owner's reque
 ## Queue after M8-08 (owner, via the orchestrator, 2026-10-13; this order)
 G1 and G2 are **open**: `feature/editor` merged to main as PR #19 (`788a057`) with `RoomDocument.structures`,
 `ceilingAreas`, `raisedAreas`, product replace mode, doors/windows and ceiling spots/curtains.
-- a. **Merge `origin/main` into `feature/mobile-m8`** (expected conflicts: scene-schema, `room.dto.ts`,
-  `rooms.service.ts`, `Viewport.tsx`, api-client, `schema.prisma`). Never into `feature/mobile-m7`. No dev-DB
-  migrations from M8; isolated e2e DB only.
+- a. **Done:** `origin/main` merged (`9f406dd`). Isolated e2e 215/215. **Dev DB:** main's `20260926171117_add_bundles`
+  and `20260929120000_asset_height_map` (both additive) are not applied to `keyif_mobile` yet; the owner decides.
+  The dev DB also lacks `products_search_vector_idx` and `store_locations_geom_idx` (main fixed the already-applied
+  `add_favorites` migration afterwards, so `migrate deploy` will not recreate them).
 - b. **M8-20 catalogue categories** for replaceable captured types: white goods (buzdolabı, fırın, ocak, davlumbaz,
   bulaşık makinesi, çamaşır makinesi, kurutma makinesi, mikrodalga) and klima, under parents such as "Beyaz Eşya" and
   "İklimlendirme"; captureKey ↔ category mapping; anchor/fixtureType rules; how existing environments get them (admin
