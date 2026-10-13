@@ -194,7 +194,8 @@ function AccountView({
           <span className="flex size-20 shrink-0 items-center justify-center rounded-full bg-copper-100 text-2xl font-semibold text-copper-600">
             {initialsOf(vendor.companyName)}
           </span>
-          <div className="min-w-0 flex-1 space-y-1">
+          {/* A basis keeps the name readable on phones; the health chip wraps below instead of squeezing it. */}
+          <div className="min-w-0 flex-1 basis-[12rem] space-y-1">
             <h2 className="text-2xl font-semibold text-ink-950">{vendor.companyName}</h2>
             <p className="text-[13px] text-ink-500">
               {t(`admin.vendorReview.account.status.${vendor.status}`)} · {t('admin.vendorReview.account.plan', { name: planName(t, vendor.plan) })}

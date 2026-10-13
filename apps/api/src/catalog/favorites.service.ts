@@ -26,7 +26,10 @@ export class FavoritesService {
   }
 
   async add(userId: string, productId: string): Promise<{ favorited: true }> {
-    const product = await this.prisma.product.findUnique({ where: { id: productId }, select: { id: true } });
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+      select: { id: true },
+    });
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
     await this.prisma.favorite.upsert({
       where: { userId_productId: { userId, productId } },

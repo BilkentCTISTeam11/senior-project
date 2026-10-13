@@ -37,6 +37,19 @@ export interface ProductVariant extends ProductVariantInput {
   available: boolean;
 }
 
+/** One member's fixed placement inside a bundle (task 19) — offsets in metres, rotation in radians. */
+export interface BundleMemberInput {
+  productId: string;
+  offsetX?: number;
+  offsetY?: number;
+  offsetZ?: number;
+  rotationDelta?: number;
+}
+
+export interface BundleMember extends Required<BundleMemberInput> {
+  product: { id: string; slug: string; name: string; thumbnailUrl: string | null };
+}
+
 export interface ProductInput {
   name: string;
   description?: string;
@@ -54,6 +67,8 @@ export interface ProductInput {
   brand?: string | null;
   sku?: string | null;
   variants?: ProductVariantInput[];
+  isBundle?: boolean;
+  bundleMembers?: BundleMemberInput[];
 }
 
 export interface ProductImage {
@@ -64,13 +79,15 @@ export interface ProductImage {
   sortOrder: number;
 }
 
-export interface VendorProduct extends ProductInput {
+export interface VendorProduct extends Omit<ProductInput, 'bundleMembers'> {
   id: string;
   slug: string;
   currency: string;
   status: ProductStatus;
   images: ProductImage[];
   variants: ProductVariant[];
+  isBundle: boolean;
+  bundleMembers: BundleMember[];
   createdAt: string;
   updatedAt: string;
   takenDownAt: string | null;
@@ -87,6 +104,7 @@ export interface VendorProductListItem {
   category: { id: string; slug: string; name: string };
   thumbnailUrl: string | null;
   asset: { id: string; status: AssetStatus; tier: string; rejectionReason: string | null } | null;
+  isBundle: boolean;
   sku: string | null;
   brand: string | null;
   imageCount: number;

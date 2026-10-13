@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import argon2 from 'argon2';
+import { hashPassword } from '../src/auth/password';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type AdminRole } from '../src/generated/prisma/client';
 import { adminToken, bearer, createTestApp, loginAs, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
@@ -26,7 +26,7 @@ describe('admin users and reports', () => {
     const email = `${unique(`adm-${label}`)}@test.local`;
     emails.push(email);
     const user = await t.prisma.user.create({
-      data: { email, name: `Admin ${label} ${stamp}`, role: 'ADMIN', emailVerified: true, passwordHash: await argon2.hash(PASSWORD) },
+      data: { email, name: `Admin ${label} ${stamp}`, role: 'ADMIN', emailVerified: true, passwordHash: await hashPassword(PASSWORD) },
     });
     await t.prisma.adminMember.create({ data: { userId: user.id, role } });
     return { id: user.id, email, token: await loginAs(t, email, PASSWORD) };

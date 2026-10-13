@@ -108,7 +108,8 @@ export function EditorPage() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, []);
 
-  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Escape closes the open panel.
+  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Escape closes the open panel
+  // (or, with no panel open, clears the selection).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useEditorStore.getState();
@@ -119,6 +120,11 @@ export function EditorPage() {
         target?.closest('[role="menu"], select, textarea, [contenteditable="true"]')
       )
         return;
+      if (s.wallPick && e.key === 'Escape') {
+        e.preventDefault();
+        s.cancelWallPick();
+        return;
+      }
       if (s.cameraMode === 'WALKTHROUGH') {
         // Read-only tour: only Esc, and only when the pointer is not locked (the browser eats it then).
         // The cost summary is the one panel that can be open over the tour; it takes the first Escape.
@@ -147,6 +153,14 @@ export function EditorPage() {
         // An open menu takes the Escape itself; the panel behind it stays.
 
         s.openSheet(null);
+      } else if (
+        e.key === 'Escape' &&
+        !s.sheet &&
+        s.selectedId &&
+        !document.querySelector('[role="menu"]')
+      ) {
+        // No panel to close: Escape lets go of the selected item instead.
+        s.select(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -182,6 +196,21 @@ export function EditorPage() {
       <div className="absolute inset-0">
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
       </div>
+
+      {store.wallPick && (
+        <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
+          <div className="pointer-events-none flex items-center gap-3 rounded-xl bg-ink-950/90 px-4 py-2 text-sm font-medium text-white shadow-lg">
+            <span>{t('editor.pickWallPrompt')}</span>
+            <button
+              type="button"
+              onClick={store.cancelWallPick}
+              className="pointer-events-auto rounded-lg bg-white px-3 py-2 text-ink-950"
+            >
+              {t('common.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Top-left: menu + save (Figma "TopLeft"). */}
       <div className="absolute left-3 top-3 z-10 flex items-center gap-3 md:left-8 md:top-8">
@@ -288,7 +317,18 @@ export function EditorPage() {
       {/* Right edge: tool rail; its panels open to the left (Figma "ToolRail" + "CatalogPanel"). */}
       {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
       {!walking && <ToolRail />}
-      {!walking && store.sheet === 'catalog' && <CatalogSheet onClose={closeSheet} />}
+      {!walking && store.sheet === 'catalog' && (
+        <CatalogSheet
+          onClose={closeSheet}
+          mode={store.replaceItemId ? 'replace' : 'add'}
+          replaceItemId={store.replaceItemId ?? undefined}
+          anchorType={
+            store.replaceItemId
+              ? store.scene?.items.find((i) => i.id === store.replaceItemId)?.anchor
+              : undefined
+          }
+        />
+      )}
       {!walking && store.sheet === 'decor' && (
         <CatalogSheet onClose={closeSheet} title={t('editor.decor')} category={DECOR_CATEGORY} />
       )}
@@ -296,7 +336,9 @@ export function EditorPage() {
         (store.sheet === 'room' ||
           store.sheet === 'floor' ||
           store.sheet === 'wall' ||
+          store.sheet === 'ceiling' ||
           store.sheet === 'openings' ||
+          store.sheet === 'structures' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}

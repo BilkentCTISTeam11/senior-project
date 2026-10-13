@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { CAPTURE_REGISTRY, CapturedObjectSchema, CapturedObjectSourceSchema, RoomDocumentSchema, effectiveAnchor, getCaptureKeyDef, resolveCaptureKey, roomPlanBaseKey, toCaptureKey, type RoomPlanAttributes } from './index';
 
 const object = { id: 'old', category: 'sofa', width: 2, depth: 1, height: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, visible: true, userCorrected: false };
-const room = { schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7, openings: [], capturedObjects: [object], raisedAreas: [] };
+const room = { schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7, openings: [], capturedObjects: [object], raisedAreas: [], ceilingAreas: [] };
 
 describe('captured object additive v1 contract', () => {
   it('parses a legacy room unchanged and round-trips new optional fields', () => {
     expect(RoomDocumentSchema.parse(room)).toEqual(room);
+    // Pre-PR #19 documents have no ceilingAreas; main's schema defaults it to [].
+    const { ceilingAreas: _ceilingAreas, ...legacy } = room;
+    expect(RoomDocumentSchema.parse(legacy)).toEqual(room);
     const next = { ...room, capturedObjects: [{ ...object, category: 'seating.corner_sofa', rawCategory: 'sofa', anchor: 'WALL', source: 'ROOMPLAN' }] };
     const parsed = RoomDocumentSchema.parse(next);
     expect(parsed).toEqual(next);

@@ -3,20 +3,34 @@ import {
   type ExteriorLight,
   type FixtureLight,
   type OpeningFinish,
+  type OpeningType,
   type PlacedItem,
   type RoomDocument,
+  type RoomOpening,
+  type RoomStructure,
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
+  BASEBOARD_THICKNESS_MAX,
+  BASEBOARD_THICKNESS_MIN,
+  ceilingElevationAt,
+  clampFootprintToPolygon,
+  findFreeOffsetOnWall,
   floorElevationAt,
+  geometricSize,
+  DEFAULT_BASEBOARD_THICKNESS,
   placedItemRotationY,
   resolveExterior,
   snapFootprintToWalls,
+  structureFaces,
+  wallsOf,
   type ProductDims,
   type ValidationResult,
   validateScene,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
+import { isHeightAdjustable, pinFixedItems, pinnedHeight } from './heightRules';
+import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
 import {
   type MeasurementKind,
   type MeasurementPrefs,
@@ -37,12 +51,18 @@ export type Sheet =
   | 'room'
   | 'floor'
   | 'wall'
+  | 'ceiling'
   | 'openings'
+  | 'structures'
   | 'lighting'
   | 'variant'
   | 'cost';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
+/** Metres. Applied the first time a baseboard is turned on; the height slider then owns it. */
+export const DEFAULT_BASEBOARD_HEIGHT = 0.1;
+export const BASEBOARD_HEIGHT_MIN = 0.04;
+export const BASEBOARD_HEIGHT_MAX = 0.2;
 
 interface EditorState {
   designId: string | null;
@@ -53,11 +73,36 @@ interface EditorState {
   scene: SceneDocument | null;
   products: Record<string, EditorProduct>;
   selectedId: string | null;
+  /** Product the pointer is currently over (editable 3D modes only); drives the hover outline and
+   * spacing badge, and the "move" cursor. */
+  hoveredItemId: string | null;
+  /** Non-item interactive handle the pointer is over, for its own idle cursor. */
+  hoveredHandle: 'height' | 'sun' | null;
+  /** OrbitControls is actively being dragged (mouse down + moving), not merely enabled. */
+  orbiting: boolean;
   cameraMode: CameraMode;
   elevationWall: number;
   /** Camera mode restored when the first-person walkthrough ends. */
   walkthroughReturn: CameraMode;
   sheet: Sheet;
+  /** Wall picker target; shared with the 3D wall click handler. */
+  wallTarget: number | 'all';
+  wallPick: boolean;
+  hoveredWall: number | null;
+  /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
+   * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
+  replaceItemId: string | null;
+  /** A newly added, not-yet-saved opening: present in `room.openings` (so it renders and is
+   * draggable), but only PATCHed to the room once the user confirms its position. */
+  draftOpeningId: string | null;
+  /**
+   * Task 40: the columns / interior walls as currently typed in the structures panel, drawn live in
+   * place of `room.structures` until saved (null = draw the saved ones). Rendering only — validation
+   * and collision keep using the saved room.
+   */
+  structureDrafts: RoomStructure[] | null;
+  /** The structure whose card is being edited (highlighted in 3D); a click on one in 3D picks it. */
+  activeStructureId: string | null;
   /** Center of the selection toolbar in viewport pixels; null uses the bottom-center default. */
   toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
@@ -89,11 +134,21 @@ interface EditorState {
   }) => void;
   addProducts: (products: EditorProduct[]) => void;
   select: (id: string | null) => void;
+  setHoveredItem: (id: string | null) => void;
+  setHoveredHandle: (handle: 'height' | 'sun' | null) => void;
+  setOrbiting: (orbiting: boolean) => void;
   setCameraMode: (mode: CameraMode) => void;
   setElevationWall: (wall: number) => void;
   enterWalkthrough: () => void;
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
+  setWallTarget: (target: number | 'all') => void;
+  startWallPick: () => void;
+  cancelWallPick: () => void;
+  finishWallPick: (index: number) => void;
+  setHoveredWall: (index: number | null) => void;
+  /** Opens the catalog panel in replace mode for this item (see `replaceItemId`). */
+  startReplace: (itemId: string) => void;
   setToolbarPosition: (position: { x: number; y: number }) => void;
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
@@ -106,6 +161,13 @@ interface EditorState {
     options?: { transient?: boolean },
   ) => void;
   addItem: (product: EditorProduct, position?: { x: number; z: number }) => string;
+  /** Adds every member of a bundle product (task 19) at once, each at `basePosition + its own
+   *  fixed offset`, as ordinary independent `PlacedItem`s in a single undo step. Returns the new
+   *  items' ids in the bundle's own member order. */
+  addBundle: (bundleProduct: EditorProduct, position?: { x: number; z: number }) => string[];
+  /** Swaps a placed item's product in place: same id (light/parent links intact), position
+   * re-levelled for the new dimensions. Only same-anchorType products are meant to be passed in. */
+  replaceItem: (itemId: string, product: EditorProduct) => void;
   moveItem: (
     id: string,
     position: { x: number; y: number; z: number },
@@ -119,15 +181,32 @@ interface EditorState {
   setVariant: (id: string, variantId: string | null) => void;
   setFloor: (key: string) => void;
   setWall: (key: string, wallIndex?: number) => void;
+  setCeiling: (key: string) => void;
+  /** `null` turns the baseboard off; a key turns it on (or changes its colour), keeping its
+   * existing dimensions if it was already on, else using the defaults. */
+  setBaseboardMaterial: (key: string | null) => void;
+  setBaseboardHeight: (height: number, options?: { transient?: boolean }) => void;
+  setBaseboardThickness: (thickness: number, options?: { transient?: boolean }) => void;
   /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
-  setExteriorLight: (patch: Partial<ExteriorLight>, options?: { transient?: boolean }) => void;
+  setExteriorLight: (
+    patch: Omit<Partial<ExteriorLight>, 'colorTemp'> & {
+      /** `null` clears back to the mode's implicit default (daylight white). */
+      colorTemp?: number | null;
+    },
+    options?: { transient?: boolean },
+  ) => void;
   resetExteriorLight: () => void;
   setFixture: (itemId: string | null) => void;
   setFixtureLight: (
     itemId: string,
-    patch: Omit<Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp'>>, 'colorTemp'> & {
+    patch: Omit<
+      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle'>>,
+      'colorTemp' | 'angle'
+    > & {
       colorTemp?: number | null;
+      /** SPOT only; `null` clears the override back to the profile default. */
+      angle?: number | null;
     },
     options?: { transient?: boolean },
   ) => void;
@@ -137,6 +216,39 @@ interface EditorState {
   setName: (name: string) => void;
   /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
   setRoom: (room: RoomDocument) => void;
+  /** Adds a not-yet-saved door/window to `room.openings` at a free spot on that wall, and marks it
+   * the draft so it renders as draggable. Returns its id, or null if nothing fits on that wall. */
+  addOpeningDraft: (
+    wallIndex: number,
+    type: Extract<OpeningType, 'DOOR' | 'WINDOW'>,
+  ) => string | null;
+  /** Repositions the current draft opening along its wall (clamped to the wall's own length; the
+   * caller — the drag handler — is responsible for keeping it clear of other openings). */
+  moveOpeningDraft: (offset: number) => void;
+  /** Changes a draft's dimensions locally; the room PATCH happens only on confirmation. */
+  resizeOpeningDraft: (size: Pick<RoomOpening, 'width' | 'height' | 'sillHeight'>) => void;
+  /** Discards the draft opening (removes it from `room.openings` again). */
+  cancelOpeningDraft: () => void;
+  /** Replaces the draft with the server room and re-keys its scene finish to the server id. */
+  confirmOpeningDraft: (room: RoomDocument) => void;
+  /** Drops the draft flag without changing the room (used by older local flows). */
+  clearDraftOpening: () => void;
+  setStructureDrafts: (structures: RoomStructure[] | null) => void;
+  setActiveStructure: (id: string | null) => void;
+}
+
+/** Move (or discard) a draft finish in both the current scene and its undo history. */
+function moveOpeningFinishId(scene: SceneDocument, from: string, to: string | null): SceneDocument {
+  const finishes = scene.openings ?? [];
+  const draftFinish = finishes.find((finish) => finish.openingId === from);
+  if (!draftFinish) return scene;
+  return {
+    ...scene,
+    openings: [
+      ...finishes.filter((finish) => finish.openingId !== from && finish.openingId !== to),
+      ...(to ? [{ ...draftFinish, openingId: to }] : []),
+    ],
+  };
 }
 
 const MEASUREMENTS_KEY = 'keyif.editor.measurements';
@@ -168,11 +280,10 @@ function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDim
   for (const p of Object.values(products))
     m.set(p.id, {
       productId: p.id,
-      width: p.width,
-      depth: p.depth,
-      height: p.height,
+      ...geometricSize(p),
       anchorType: p.anchorType,
       categorySlug: p.categorySlug,
+      heightMap: p.asset?.heightMap,
     });
   return m;
 }
@@ -192,10 +303,17 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   scene: null,
   products: {},
   selectedId: null,
+  hoveredItemId: null,
+  hoveredHandle: null,
+  orbiting: false,
   cameraMode: 'ORBIT',
   elevationWall: 0,
   walkthroughReturn: 'ORBIT',
   sheet: null,
+  wallTarget: 'all',
+  wallPick: false,
+  hoveredWall: null,
+  replaceItemId: null,
   toolbarPosition: null,
   dirty: false,
   dragging: false,
@@ -209,9 +327,14 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
   measurements: readMeasurementsPref(),
+  draftOpeningId: null,
+  structureDrafts: null,
+  activeStructureId: null,
 
-  load: ({ designId, roomId, name, version, room, scene, products }) => {
+  load: ({ designId, roomId, name, version, room, scene: saved, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
+    // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
+    const scene = pinFixedItems(room, saved, map);
     set({
       designId,
       roomId,
@@ -221,6 +344,14 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       scene,
       products: map,
       selectedId: null,
+      wallTarget: 'all',
+      wallPick: false,
+      hoveredWall: null,
+      hoveredItemId: null,
+      hoveredHandle: null,
+      orbiting: false,
+      structureDrafts: null,
+      activeStructureId: null,
       elevationWall: 0,
       dragging: false,
       dragStartScene: null,
@@ -230,6 +361,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       validation: validateScene(room, scene, dimsOf(map)),
       lastSavedAt: Date.now(),
       lastChangeAt: null,
+      draftOpeningId: null,
+      replaceItemId: null,
     });
   },
   addProducts: (products) =>
@@ -240,6 +373,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       },
     })),
   select: (id) => set({ selectedId: id }),
+  setHoveredItem: (id) => set({ hoveredItemId: id }),
+  setHoveredHandle: (handle) => set({ hoveredHandle: handle }),
+  setOrbiting: (orbiting) => set({ orbiting }),
   // FR-DSN-17: selection and scene untouched. Entering the plan starts at its default zoom.
   setCameraMode: (mode) =>
     set(mode === 'FLOOR_PLAN' ? { cameraMode: mode, ...planZoomState(1) } : { cameraMode: mode }),
@@ -260,7 +396,22 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           }
         : s,
     ),
-  openSheet: (sheet) => set({ sheet }),
+  openSheet: (sheet) =>
+    set({ sheet, wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) }),
+  setWallTarget: (wallTarget) => set({ wallTarget }),
+  startWallPick: () => set((s) => ({
+    sheet: null,
+    wallPick: true,
+    hoveredWall: null,
+    hoveredItemId: null,
+    hoveredHandle: null,
+    selectedId: null,
+    cameraMode: s.cameraMode === 'FLOOR_PLAN' ? 'ORBIT' : s.cameraMode,
+  })),
+  cancelWallPick: () => set({ sheet: 'wall', wallPick: false, hoveredWall: null }),
+  finishWallPick: (wallTarget) => set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget }),
+  setHoveredWall: (hoveredWall) => set({ hoveredWall }),
+  startReplace: (itemId) => set({ sheet: 'catalog', replaceItemId: itemId }),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
     set((s) => {
@@ -329,20 +480,38 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     // Only products with a 3D model may be placed; the catalog panel already filters, this is the backstop.
     if (!product.asset?.glbUrl) return id;
     if (!products[product.id]) get().addProducts([product]);
-    // Default drop point: room centre, nudged so repeated adds do not stack exactly.
-    const xs = room.floorPolygon.map((p) => p[0]);
-    const zs = room.floorPolygon.map((p) => p[1]);
-    const cx =
-      position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
-    const cz =
-      position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+    const size = geometricSize(product);
     const anchor = product.anchorType;
-    const maxY = Math.max(0, room.ceilingHeight - product.height);
+    let cx: number;
+    let cz: number;
+    let wallIndex: number | undefined;
+    if (anchor === 'WALL' && !position) {
+      // A wall item can only ever go on a wall — never floating mid-room like a floor item.
+      // Default to wall 0's centre, nudged along the wall so repeated adds do not stack exactly.
+      wallIndex = 0;
+      const wall = wallsOf(room.floorPolygon)[wallIndex]!;
+      const along = wall.length / 2 + (scene.items.length % 3) * 0.3;
+      cx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (size.depth / 2);
+      cz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (size.depth / 2);
+    } else {
+      // Default drop point for floor/ceiling items (or an explicit position): room centre, nudged
+      // so repeated adds do not stack exactly.
+      const xs = room.floorPolygon.map((p) => p[0]);
+      const zs = room.floorPolygon.map((p) => p[1]);
+      cx = position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
+      cz = position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+      if (anchor === 'WALL') wallIndex = 0;
+    }
+    // The local ceiling (task 15's dropped-ceiling areas/whole-room frame, "asma tavan") is read at
+    // the item's real position — right on its wall for a WALL item, now that cx/cz sit there instead
+    // of the room's centre — so a curtain or sconce under a lowered border hangs from that lower
+    // ceiling by default instead of assuming the room's full height.
+    const maxY = Math.max(0, ceilingElevationAt(room, cx, cz) - size.height);
     const y =
       anchor === 'CEILING'
         ? maxY
         : anchor === 'WALL'
-          ? Math.min(1.4, maxY)
+          ? (isHeightAdjustable(product) ? Math.min(1.4, maxY) : maxY)
           : floorElevationAt(room, cx, cz);
     const item: PlacedItem = {
       id,
@@ -353,11 +522,117 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       rotationY: 0,
       anchor,
       origin: 'MANUAL',
-      ...(anchor === 'WALL' ? { wallIndex: 0 } : {}),
+      ...(wallIndex !== undefined ? { wallIndex } : {}),
     };
     get().commit((s) => ({ ...s, items: [...s.items, item] }));
     set({ selectedId: id });
     return id;
+  },
+
+  addBundle: (bundleProduct, position) => {
+    const { room, scene, products } = get();
+    if (!room || !scene || !bundleProduct.bundleMembers?.length) return [];
+    // All-or-nothing, the same backstop `addItem` applies to a lone product: the catalog panel
+    // already filters this, but a bundle can't be placed with one of its pieces missing a model.
+    if (bundleProduct.bundleMembers.some((m) => !m.product.asset?.glbUrl)) return [];
+    const newProducts = bundleProduct.bundleMembers
+      .map((m) => m.product)
+      .filter((p) => !products[p.id]);
+    if (newProducts.length) get().addProducts(newProducts);
+    // One base drop point for the whole group (room centre, nudged so repeated adds do not stack
+    // exactly) — every member's fixed vendor-defined offset is added to it, same convention as a
+    // lone addItem's floor/ceiling default.
+    const xs = room.floorPolygon.map((p) => p[0]);
+    const zs = room.floorPolygon.map((p) => p[1]);
+    const baseX =
+      position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
+    const baseZ =
+      position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+    const items: PlacedItem[] = bundleProduct.bundleMembers.map((member) => {
+      const product = member.product;
+      const size = geometricSize(product);
+      const anchor = product.anchorType;
+      let mx: number;
+      let mz: number;
+      let wallIndex: number | undefined;
+      if (anchor === 'WALL') {
+        // A WALL member can't use the group's free-floating floor drop point — it has to sit on
+        // an actual wall, the same as a lone addItem's WALL default. offsetX shifts it along that
+        // wall from the wall's own centre; offsetZ is meaningless here (depth from the wall is
+        // fixed by the product itself) and is ignored, matching addItem's own WALL branch.
+        wallIndex = 0;
+        const wall = wallsOf(room.floorPolygon)[wallIndex]!;
+        const along = wall.length / 2 + member.offsetX;
+        mx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (size.depth / 2);
+        mz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (size.depth / 2);
+      } else {
+        mx = baseX + member.offsetX;
+        mz = baseZ + member.offsetZ;
+      }
+      const maxY = Math.max(0, ceilingElevationAt(room, mx, mz) - size.height);
+      const naturalY =
+        anchor === 'CEILING'
+          ? maxY
+          : anchor === 'WALL'
+            ? (isHeightAdjustable(product) ? Math.min(1.4, maxY) : maxY)
+            : floorElevationAt(room, mx, mz);
+      return {
+        id: newId(),
+        productId: product.id,
+        variantId: null,
+        assetVersion: product.asset?.version ?? 1,
+        position: { x: mx, y: naturalY + member.offsetY, z: mz },
+        rotationY: member.rotationDelta,
+        anchor,
+        origin: 'MANUAL',
+        ...(wallIndex !== undefined ? { wallIndex } : {}),
+      };
+    });
+    // One commit for every member: a single undo step removes (or redoing restores) the whole
+    // group at once, even though each item is independently movable/replaceable from then on.
+    get().commit((s) => ({ ...s, items: [...s.items, ...items] }));
+    set({ selectedId: items[0]?.id ?? null });
+    return items.map((i) => i.id);
+  },
+  replaceItem: (itemId, product) => {
+    const { room, scene, products } = get();
+    if (!room || !scene) return;
+    const item = scene.items.find((i) => i.id === itemId);
+    if (!item) return;
+    if (!products[product.id]) get().addProducts([product]);
+    const size = geometricSize(product);
+    const maxY = Math.max(
+      0,
+      ceilingElevationAt(room, item.position.x, item.position.z) - size.height,
+    );
+    const y =
+      item.anchor === 'CEILING'
+        ? maxY
+        : item.anchor === 'WALL'
+          ? (isHeightAdjustable(product) ? Math.min(item.position.y, maxY) : maxY)
+          : floorElevationAt(room, item.position.x, item.position.z);
+    const isFixture = product.fixtureType !== 'NONE';
+    get().commit((s) => ({
+      ...s,
+      items: s.items.map((i) =>
+        i.id === itemId
+          ? {
+              ...i,
+              productId: product.id,
+              assetVersion: product.asset?.version ?? 1,
+              variantId: null,
+              position: { ...i.position, y },
+            }
+          : i,
+      ),
+      lighting: {
+        ...s.lighting,
+        ...(!isFixture && s.lighting.fixtureItemId === itemId ? { fixtureItemId: null } : {}),
+        ...(!isFixture && s.lighting.fixtures
+          ? { fixtures: s.lighting.fixtures.filter((fixture) => fixture.itemId !== itemId) }
+          : {}),
+      },
+    }));
   },
   moveItem: (id, position, wallIndex, options) =>
     get().commit(
@@ -366,20 +641,44 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         const room = get().room;
         const product = item && get().products[item.productId];
         if (item && room && product && item.anchor === 'FLOOR' && options?.snap) {
+          const size = geometricSize(product);
           const snapped = snapFootprintToWalls(
             {
               cx: position.x,
               cz: position.z,
-              width: product.width,
-              depth: product.depth,
+              width: size.width,
+              depth: size.depth,
               rotationY: placedItemRotationY(item, room.floorPolygon),
             },
             room.floorPolygon,
+            undefined,
+            { openings: room.openings, y: position.y, height: size.height, heightMap: product.asset?.heightMap },
+            // Columns and interior walls attract furniture like the room's own walls (task 40).
+            structureFaces(room.structures ?? []),
           );
           position = { ...position, x: snapped.cx, z: snapped.cz };
         }
         if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
           position = { ...position, y: floorElevationAt(room, position.x, position.z) };
+        }
+        // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
+        const pinned = item && room && product ? pinnedHeight(room, { position }, product) : null;
+        if (pinned !== null) position = { ...position, y: pinned };
+        // Never let a floor/surface/ceiling item leave the room — wall items are already
+        // confined to their wall's own length in Draggable, and to a wall's plane by construction.
+        if (item && room && product && item.anchor !== 'WALL') {
+          const size = geometricSize(product);
+          const clamped = clampFootprintToPolygon(
+            {
+              cx: position.x,
+              cz: position.z,
+              width: size.width,
+              depth: size.depth,
+              rotationY: placedItemRotationY(item, room.floorPolygon),
+            },
+            room.floorPolygon,
+          );
+          position = { ...position, x: clamped.cx, z: clamped.cz };
         }
         if (
           !item ||
@@ -403,7 +702,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const item = get().scene?.items.find((i) => i.id === id);
     const product = item && products[item.productId];
     if (!room || !item || !product || (item.anchor !== 'WALL' && item.anchor !== 'CEILING')) return;
-    const maxY = Math.max(0, room.ceilingHeight - product.height);
+    // A spot or curtain has no height of its own; it stays at the ceiling (task 43).
+    if (!isHeightAdjustable(product)) return;
+    const size = geometricSize(product);
+    const maxY = Math.max(
+      0,
+      ceilingElevationAt(room, item.position.x, item.position.z) - size.height,
+    );
     const height = Math.min(maxY, Math.round(Math.max(0, Math.min(maxY, y)) * 1000) / 1000);
     if (!Number.isFinite(height) || Math.abs(item.position.y - height) < 1e-6) return;
     get().moveItem(id, { ...item.position, y: height }, item.wallIndex);
@@ -446,6 +751,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       };
     });
     if (get().selectedId === id) set({ selectedId: null });
+    if (get().hoveredItemId === id) set({ hoveredItemId: null });
   },
   setVariant: (id, variantId) =>
     get().commit((s) => ({
@@ -465,6 +771,81 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
             ],
           },
     ),
+  setCeiling: (key) => get().commit((s) => ({ ...s, ceiling: { key } })),
+  setBaseboardMaterial: (key) =>
+    get().commit((s) => {
+      if (key === null) {
+        if (!s.baseboard) return s;
+        const { baseboard: _removed, ...rest } = s;
+        return rest;
+      }
+      if (s.baseboard?.key === key) return s;
+      return {
+        ...s,
+        baseboard: s.baseboard
+          ? { ...s.baseboard, key }
+          : { key, height: DEFAULT_BASEBOARD_HEIGHT, thickness: DEFAULT_BASEBOARD_THICKNESS },
+      };
+    }),
+  setBaseboardHeight: (height, options) => {
+    const mutate = (scene: SceneDocument): SceneDocument => {
+      if (!scene.baseboard) return scene;
+      const clamped = Math.max(BASEBOARD_HEIGHT_MIN, Math.min(BASEBOARD_HEIGHT_MAX, height));
+      if (!Number.isFinite(clamped) || Math.abs(scene.baseboard.height - clamped) < 1e-6)
+        return scene;
+      return { ...scene, baseboard: { ...scene.baseboard, height: clamped } };
+    };
+    const transient = options?.transient ?? false;
+    if (transient) {
+      if (!get().dragging) get().setDragging(true);
+      const current = get().scene;
+      if (!current) return;
+      const next = mutate(current);
+      if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      return;
+    }
+    if (get().dragging) {
+      const current = get().scene;
+      if (current) {
+        const next = mutate(current);
+        if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      }
+      get().setDragging(false);
+      return;
+    }
+    get().commit(mutate);
+  },
+  setBaseboardThickness: (thickness, options) => {
+    const mutate = (scene: SceneDocument): SceneDocument => {
+      if (!scene.baseboard) return scene;
+      const clamped = Math.max(BASEBOARD_THICKNESS_MIN, Math.min(BASEBOARD_THICKNESS_MAX, thickness));
+      if (
+        !Number.isFinite(clamped) ||
+        Math.abs((scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS) - clamped) < 1e-6
+      )
+        return scene;
+      return { ...scene, baseboard: { ...scene.baseboard, thickness: clamped } };
+    };
+    const transient = options?.transient ?? false;
+    if (transient) {
+      if (!get().dragging) get().setDragging(true);
+      const current = get().scene;
+      if (!current) return;
+      const next = mutate(current);
+      if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      return;
+    }
+    if (get().dragging) {
+      const current = get().scene;
+      if (current) {
+        const next = mutate(current);
+        if (next !== current) set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+      }
+      get().setDragging(false);
+      return;
+    }
+    get().commit(mutate);
+  },
   setOpeningFinish: (openingId, patch) =>
     get().commit((s) => {
       const existing = s.openings ?? []; // pre-field scenes arrive without it
@@ -485,6 +866,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         azimuth: legacy.azimuth,
         elevation: legacy.elevation,
         intensity: legacy.intensity,
+        mode: legacy.mode,
       };
       const next: ExteriorLight = {
         azimuth:
@@ -500,14 +882,18 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
             ? base.intensity
             : Math.max(0, Math.min(3, patch.intensity)),
         ...(current?.colorTemp === undefined ? {} : { colorTemp: current.colorTemp }),
+        ...(current?.mode === undefined ? {} : { mode: current.mode }),
       };
-      if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
+      if (patch.colorTemp === null) delete next.colorTemp;
+      else if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
         next.colorTemp = Math.round(Math.max(2000, Math.min(6500, patch.colorTemp)));
+      if (patch.mode !== undefined) next.mode = patch.mode;
       const unchanged =
         next.azimuth === base.azimuth &&
         next.elevation === base.elevation &&
         next.intensity === base.intensity &&
-        next.colorTemp === base.colorTemp;
+        next.colorTemp === base.colorTemp &&
+        (next.mode ?? 'SUN') === (base.mode ?? 'SUN');
       // Omitted exterior settings already mean this implicit default. Leave them omitted so an
       // untouched legacy document does not become dirty simply by opening the editor.
       if (unchanged && !current) return scene;
@@ -516,7 +902,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         current.azimuth === next.azimuth &&
         current.elevation === next.elevation &&
         current.intensity === next.intensity &&
-        current.colorTemp === next.colorTemp
+        current.colorTemp === next.colorTemp &&
+        current.mode === next.mode
       )
         return scene;
       return { ...scene, lighting: { ...scene.lighting, exterior: next } };
@@ -569,12 +956,19 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       if (patch.colorTemp === null) delete next.colorTemp;
       else if (patch.colorTemp !== undefined && Number.isFinite(patch.colorTemp))
         next.colorTemp = Math.round(Math.max(2000, Math.min(6500, patch.colorTemp)));
+      if (patch.angle === null) delete next.angle;
+      else if (patch.angle !== undefined && Number.isFinite(patch.angle))
+        next.angle = Math.max(10, Math.min(90, patch.angle));
       // A slider that is released, then blurred, reports the same value twice: the second is no edit.
       const unchanged = current
         ? current.on === next.on &&
           current.intensity === next.intensity &&
-          current.colorTemp === next.colorTemp
-        : next.on && next.intensity === 1 && next.colorTemp === undefined;
+          current.colorTemp === next.colorTemp &&
+          current.angle === next.angle
+        : next.on &&
+          next.intensity === 1 &&
+          next.colorTemp === undefined &&
+          next.angle === undefined;
       if (unchanged) return scene;
       return {
         ...scene,
@@ -632,20 +1026,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setName: (name) => set({ name, dirty: true }),
   setRoom: (room) =>
     set((s) => {
-      const relevel = (scene: SceneDocument): SceneDocument => ({
-        ...scene,
-        items: scene.items.map((item) =>
-          item.anchor === 'FLOOR' || item.anchor === 'SURFACE'
-            ? {
-                ...item,
-                position: {
-                  ...item.position,
-                  y: floorElevationAt(room, item.position.x, item.position.z),
-                },
-              }
-            : item,
-        ),
-      });
+      // Floor items follow the floor; spots and curtains follow the ceiling (task 43).
+      const relevel = (original: SceneDocument): SceneDocument => {
+        const scene = pinFixedItems(room, original, s.products);
+        return {
+          ...scene,
+          items: scene.items.map((item) =>
+            item.anchor === 'FLOOR' || item.anchor === 'SURFACE'
+              ? {
+                  ...item,
+                  position: {
+                    ...item.position,
+                    y: floorElevationAt(room, item.position.x, item.position.z),
+                  },
+                }
+              : item,
+          ),
+        };
+      };
       const scene = s.scene ? relevel(s.scene) : null;
       return {
         room,
@@ -659,6 +1057,99 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         validation: scene ? validateScene(room, scene, dimsOf(s.products)) : s.validation,
       };
     }),
+  addOpeningDraft: (wallIndex, type) => {
+    const room = get().room;
+    if (!room) return null;
+    const wall = wallsOf(room.floorPolygon)[wallIndex];
+    if (!wall || wall.length < 0.3) return null;
+    const size = type === 'DOOR' ? DEFAULT_DOOR_SIZE : DEFAULT_WINDOW_SIZE;
+    const width = Math.min(size.width, Math.max(0.3, wall.length - 0.1));
+    const onSameWall = room.openings.filter((o) => o.wallIndex === wallIndex);
+    const offset = findFreeOffsetOnWall(onSameWall, wall.length, width);
+    if (offset === null) return null;
+    const opening: RoomOpening = {
+      id: newId(),
+      wallIndex,
+      type,
+      width,
+      height: size.height,
+      sillHeight: size.sillHeight,
+      offset,
+      swing: 'NONE',
+    };
+    set({ room: { ...room, openings: [...room.openings, opening] }, draftOpeningId: opening.id });
+    return opening.id;
+  },
+  moveOpeningDraft: (offset) => {
+    const room = get().room;
+    const draftId = get().draftOpeningId;
+    if (!room || !draftId) return;
+    set({
+      room: {
+        ...room,
+        openings: room.openings.map((o) => (o.id === draftId ? { ...o, offset } : o)),
+      },
+    });
+  },
+  resizeOpeningDraft: (size) => {
+    const room = get().room;
+    const draftId = get().draftOpeningId;
+    if (!room || !draftId) return;
+    set({
+      room: {
+        ...room,
+        openings: room.openings.map((o) => (o.id === draftId ? { ...o, ...size } : o)),
+      },
+    });
+  },
+  cancelOpeningDraft: () => {
+    const room = get().room;
+    const draftId = get().draftOpeningId;
+    if (!room || !draftId) {
+      set({ draftOpeningId: null });
+      return;
+    }
+    set((s) => {
+      const scene = s.scene ? moveOpeningFinishId(s.scene, draftId, null) : null;
+      const withoutDraft = { ...room, openings: room.openings.filter((o) => o.id !== draftId) };
+      return {
+        room: withoutDraft,
+        draftOpeningId: null,
+        scene,
+        past: s.past.map((entry) => moveOpeningFinishId(entry, draftId, null)),
+        future: s.future.map((entry) => moveOpeningFinishId(entry, draftId, null)),
+        ...(scene !== s.scene ? { dirty: true, lastChangeAt: Date.now() } : {}),
+        validation: scene ? validateScene(withoutDraft, scene, dimsOf(s.products)) : s.validation,
+      };
+    });
+  },
+  confirmOpeningDraft: (confirmedRoom) => {
+    const { room, draftOpeningId } = get();
+    if (!room || !draftOpeningId) return;
+    const draft = room.openings.find((o) => o.id === draftOpeningId);
+    if (!draft) return;
+    const existingIds = new Set(room.openings.filter((o) => o.id !== draftOpeningId).map((o) => o.id));
+    const newOpenings = confirmedRoom.openings.filter((o) => !existingIds.has(o.id));
+    const confirmed = newOpenings.find((o) =>
+      o.wallIndex === draft.wallIndex && o.type === draft.type &&
+      Math.abs(o.offset - draft.offset) < 1e-6 && Math.abs(o.width - draft.width) < 1e-6,
+    ) ?? (newOpenings.length === 1 ? newOpenings[0] : null);
+    if (!confirmed) return;
+    get().setRoom(confirmedRoom);
+    set((s) => {
+      const scene = s.scene ? moveOpeningFinishId(s.scene, draftOpeningId, confirmed.id) : null;
+      return {
+        scene,
+        past: s.past.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
+        future: s.future.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
+        draftOpeningId: null,
+        validation: scene ? validateScene(confirmedRoom, scene, dimsOf(s.products)) : s.validation,
+      };
+    });
+  },
+  clearDraftOpening: () => set({ draftOpeningId: null }),
+  setStructureDrafts: (structureDrafts) => set({ structureDrafts }),
+  setActiveStructure: (activeStructureId) => set({ activeStructureId }),
 }));
 
 function normalizeAngle(a: number): number {

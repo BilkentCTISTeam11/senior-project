@@ -98,7 +98,7 @@ function Body({ data, can }: { data: Overview; can: (areas: AdminArea[]) => bool
         <StatTile label={t('admin.overview.cards.activeVendors')} value={cards.activeVendors.count} tone="neutral" hint={t('admin.overview.cards.thisMonth', { count: cards.activeVendors.approvedThisMonth })} />
       </div>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.8fr_1fr]">
         <AdminCard title={t('admin.overview.queues')}>
           <ul className="divide-y divide-ink-100">
             {data.queues.map((q) => (

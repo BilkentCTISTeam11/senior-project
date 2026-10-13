@@ -1,0 +1,418 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  MAX_STRUCTURES,
+  type StructureIssue,
+  validateStructures,
+  wallsOf,
+} from '@keyif/scene-engine';
+import { type RoomStructure } from '@keyif/scene-schema';
+import { isApiError } from '../../api/client';
+import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
+import { Chip, ChipRow } from '../../components/ui/Chip';
+import { Field } from '../../components/ui/Field';
+import { cn } from '../../lib/cn';
+import { useUpdateRoom } from '../../rooms/rooms.api';
+import { useEditorStore } from '../editor.store';
+import {
+  draftChanged,
+  draftOf,
+  newColumnDraft,
+  newInteriorWallDraft,
+  type StructureDraft,
+  structureOf,
+  withPlacement,
+} from '../structures';
+
+function newId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** The localised text of one engine issue (a size range differs between columns and walls). */
+function issueKey(issue: StructureIssue, kind: RoomStructure['kind']): string {
+  return issue.code === 'STRUCTURE_SIZE_RANGE'
+    ? `editor.structures.errors.STRUCTURE_SIZE_RANGE_${kind}`
+    : `editor.structures.errors.${issue.code}`;
+}
+
+/**
+ * Task 40 — "Kolon & duvar": add, edit and remove the room's columns and interior walls. Every
+ * card edits a local draft that is drawn live in 3D and on the plan (`structureDrafts`); its own
+ * save button PATCHes the room with just that card's change, like the door/window cards.
+ */
+export function StructuresTab() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const room = useEditorStore((s) => s.room);
+  const roomId = useEditorStore((s) => s.roomId);
+  const setRoom = useEditorStore((s) => s.setRoom);
+  const setStructureDrafts = useEditorStore((s) => s.setStructureDrafts);
+  const activeId = useEditorStore((s) => s.activeStructureId);
+  const setActive = useEditorStore((s) => s.setActiveStructure);
+  const update = useUpdateRoom();
+  /** Edited (or not yet saved) structures, by id. A saved one without an entry shows as saved. */
+  const [drafts, setDrafts] = useState<Record<string, StructureDraft>>({});
+  /** Ids of cards added in this panel and not saved yet, in the order they were added. */
+  const [added, setAdded] = useState<string[]>([]);
+  const [status, setStatus] = useState<{
+    id: string;
+    tone: 'success' | 'danger';
+    message: string;
+  } | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const cards = useRef<Record<string, HTMLElement | null>>({});
+
+  const polygon = room?.floorPolygon;
+  const saved = useMemo(() => room?.structures ?? [], [room]);
+
+  // What the room would look like with every card as currently typed (an unparsable card keeps
+  // its saved shape, a new one is left out until it parses).
+  const preview = useMemo(() => {
+    if (!polygon) return [];
+    const edited = saved.map((s) => {
+      const d = drafts[s.id];
+      return (d && structureOf(d, polygon)) || s;
+    });
+    const fresh = added
+      .map((id) => drafts[id] && structureOf(drafts[id], polygon))
+      .filter((s): s is RoomStructure => Boolean(s));
+    return [...edited, ...fresh];
+  }, [saved, drafts, added, polygon]);
+  const hasEdits = added.length > 0 || Object.keys(drafts).length > 0;
+
+  useEffect(() => {
+    setStructureDrafts(hasEdits ? preview : null);
+  }, [hasEdits, preview, setStructureDrafts]);
+  // Leaving the panel drops unsaved edits from the 3D view (and the highlight with them).
+  useEffect(
+    () => () => {
+      setStructureDrafts(null);
+      setActive(null);
+    },
+    [setStructureDrafts, setActive],
+  );
+  // A click on a column / wall in 3D picks its card.
+  useEffect(() => {
+    if (activeId) cards.current[activeId]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [activeId]);
+
+  if (!room || !roomId || !polygon) return null;
+  const walls = wallsOf(polygon);
+  const issues = validateStructures({ ...room, structures: preview });
+
+  const draftFor = (s: RoomStructure): StructureDraft => drafts[s.id] ?? draftOf(s, polygon);
+  const edit = (id: string, base: StructureDraft, patch: Partial<StructureDraft>) => {
+    setStatus((current) => (current?.id === id ? null : current));
+    setActive(id);
+    setDrafts((prev) => ({ ...prev, [id]: { ...(prev[id] ?? base), ...patch } }));
+  };
+  const forget = (id: string) => {
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setAdded((prev) => prev.filter((x) => x !== id));
+  };
+
+  const persist = async (id: string, structures: RoomStructure[], successKey: string) => {
+    setPending(id);
+    setStatus(null);
+    try {
+      const result = await update.mutateAsync({ id: roomId, input: { structures } });
+      qc.setQueryData(['room', roomId], result);
+      setRoom(result.document);
+      forget(id);
+      setStatus({ id, tone: 'success', message: t(successKey) });
+      return true;
+    } catch (e) {
+      setStatus({ id, tone: 'danger', message: isApiError(e) ? e.message : t('common.error') });
+      return false;
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const add = (kind: RoomStructure['kind']) => {
+    const id = newId();
+    const draft =
+      kind === 'COLUMN' ? newColumnDraft(id, polygon) : newInteriorWallDraft(id, polygon);
+    setDrafts((prev) => ({ ...prev, [id]: draft }));
+    setAdded((prev) => [...prev, id]);
+    setActive(id);
+    setStatus(null);
+  };
+
+  const list: { draft: StructureDraft; saved: RoomStructure | null }[] = [
+    ...saved.map((s) => ({ draft: draftFor(s), saved: s })),
+    ...added.flatMap((id) => (drafts[id] ? [{ draft: drafts[id], saved: null }] : [])),
+  ];
+  const full = saved.length + added.length >= MAX_STRUCTURES;
+  const counters: Record<string, number> = {};
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-ink-500">{t('editor.structures.hint')}</p>
+      <div className="flex gap-2">
+        <Button size="sm" variant="secondary" disabled={full} onClick={() => add('COLUMN')}>
+          {t('editor.structures.addColumn')}
+        </Button>
+        <Button size="sm" variant="secondary" disabled={full} onClick={() => add('WALL')}>
+          {t('editor.structures.addWall')}
+        </Button>
+      </div>
+      {/* A removed structure's card is gone, so its result shows here instead. */}
+      {status && !list.some(({ draft }) => draft.id === status.id) && (
+        <Alert tone={status.tone}>{status.message}</Alert>
+      )}
+      {list.length === 0 && <p className="text-sm text-ink-500">{t('editor.structures.empty')}</p>}
+      {list.map(({ draft, saved: savedStructure }) => {
+        counters[draft.kind] = (counters[draft.kind] ?? 0) + 1;
+        const { id, kind } = draft;
+        const isNew = savedStructure === null;
+        const parsed = structureOf(draft, polygon);
+        const changed =
+          isNew || (savedStructure !== null && draftChanged(draft, savedStructure, polygon));
+        const cardIssues = issues.filter((i) => i.structureId === id || (!i.structureId && isNew));
+        const set = (patch: Partial<StructureDraft>) => edit(id, draft, patch);
+        const field = (
+          key: 'width' | 'depth' | 'x' | 'z' | 'angle' | 'offset',
+          label: string,
+          min?: string,
+        ) => (
+          <Field
+            className="min-w-0"
+            label={label}
+            type="number"
+            inputMode="decimal"
+            step="1"
+            min={min}
+            value={draft[key]}
+            onFocus={() => setActive(id)}
+            onChange={(e) => set({ [key]: e.target.value })}
+          />
+        );
+        const wall = walls[draft.wallIndex];
+        const offsetCm = Number(draft.offset);
+        return (
+          <section
+            key={id}
+            ref={(el) => {
+              cards.current[id] = el;
+            }}
+            data-testid="structure-card"
+            className={cn(
+              'rounded-xl border p-3',
+              isNew ? 'border-emerald-400 bg-emerald-50' : 'border-ink-200 bg-ink-50',
+              activeId === id && 'ring-2 ring-emerald-500',
+            )}
+            onPointerDown={() => setActive(id)}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-[13px] font-semibold">
+                {t(kind === 'COLUMN' ? 'editor.structures.columnN' : 'editor.structures.wallN', {
+                  n: counters[kind],
+                })}
+                {isNew && (
+                  <span className="font-normal text-emerald-700">
+                    {' '}
+                    · {t('editor.structures.unsaved')}
+                  </span>
+                )}
+              </p>
+              <button
+                type="button"
+                aria-label={t('editor.structures.remove')}
+                title={t('editor.structures.remove')}
+                disabled={pending !== null}
+                onClick={() => {
+                  if (isNew) {
+                    forget(id);
+                    return;
+                  }
+                  void persist(
+                    id,
+                    saved.filter((s) => s.id !== id),
+                    'editor.structures.removed',
+                  );
+                }}
+                className="shrink-0 rounded-full p-1.5 text-ink-500 hover:bg-danger-600/10 hover:text-danger-600 disabled:opacity-50"
+              >
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+            <form
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!parsed || cardIssues.length > 0 || !changed) return;
+                const next = isNew
+                  ? [...saved, parsed]
+                  : saved.map((s) => (s.id === id ? parsed : s));
+                void persist(id, next, 'editor.structures.saved');
+              }}
+            >
+              {kind === 'COLUMN' && (
+                <>
+                  <p className="mt-2 text-xs text-ink-500">{t('editor.structures.shape')}</p>
+                  <ChipRow className="mt-1">
+                    {(['RECT', 'ROUND'] as const).map((shape) => (
+                      <Chip
+                        key={shape}
+                        type="button"
+                        active={draft.shape === shape}
+                        onClick={() =>
+                          set({ shape, ...(shape === 'ROUND' ? { depth: draft.width } : {}) })
+                        }
+                      >
+                        {t(`editor.structures.shapes.${shape}`)}
+                      </Chip>
+                    ))}
+                  </ChipRow>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {draft.shape === 'ROUND' ? (
+                      field('width', t('editor.structures.diameter'), '10')
+                    ) : (
+                      <>
+                        {field('width', t('editor.structures.width'), '10')}
+                        {field('depth', t('editor.structures.depth'), '10')}
+                      </>
+                    )}
+                    {field('x', t('editor.structures.x'))}
+                    {field('z', t('editor.structures.z'))}
+                    {draft.shape === 'RECT' && field('angle', t('editor.structures.angle'))}
+                  </div>
+                </>
+              )}
+              {kind === 'WALL' && (
+                <>
+                  <p className="mt-2 text-xs text-ink-500">{t('editor.structures.placement')}</p>
+                  <ChipRow className="mt-1">
+                    {(['attached', 'free'] as const).map((placement) => (
+                      <Chip
+                        key={placement}
+                        type="button"
+                        active={draft.placement === placement}
+                        onClick={() => {
+                          setActive(id);
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [id]: withPlacement(prev[id] ?? draft, placement, polygon),
+                          }));
+                        }}
+                      >
+                        {t(`editor.structures.placements.${placement}`)}
+                      </Chip>
+                    ))}
+                  </ChipRow>
+                  {draft.placement === 'attached' && (
+                    <>
+                      <p className="mt-2 text-xs text-ink-500">{t('editor.structures.fromWall')}</p>
+                      <ChipRow className="mt-1">
+                        {walls.map((w) => (
+                          <Chip
+                            key={w.index}
+                            type="button"
+                            active={draft.wallIndex === w.index}
+                            title={`${w.length.toFixed(1)} m`}
+                            onClick={() =>
+                              set({
+                                wallIndex: w.index,
+                                // Keep the position if it is on the new wall, else its middle.
+                                offset:
+                                  offsetCm > 0 && offsetCm < w.length * 100
+                                    ? draft.offset
+                                    : String(Math.round(w.length * 50)),
+                              })
+                            }
+                          >
+                            {t('editor.wallN', { n: w.index + 1 })}
+                          </Chip>
+                        ))}
+                      </ChipRow>
+                      {wall && (
+                        <label className="mt-2 block text-xs text-ink-500">
+                          {t('editor.structures.offset')}
+                          <input
+                            type="range"
+                            className="mt-1 block w-full accent-emerald-600"
+                            min={0}
+                            max={Math.round(wall.length * 100)}
+                            step={1}
+                            value={Number.isFinite(offsetCm) ? offsetCm : 0}
+                            aria-label={t('editor.structures.offset')}
+                            onFocus={() => setActive(id)}
+                            onChange={(e) => set({ offset: e.target.value })}
+                          />
+                        </label>
+                      )}
+                    </>
+                  )}
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {draft.placement === 'attached' &&
+                      field('offset', t('editor.structures.offsetCm'), '0')}
+                    {field('width', t('editor.structures.length'), '20')}
+                    {field('depth', t('editor.structures.thickness'), '5')}
+                    {draft.placement === 'free' && (
+                      <>
+                        {field('x', t('editor.structures.x'))}
+                        {field('z', t('editor.structures.z'))}
+                        {field('angle', t('editor.structures.angle'))}
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+              {!parsed && (
+                <Alert tone="danger" className="mt-2">
+                  {t('editor.structures.invalidNumbers')}
+                </Alert>
+              )}
+              {parsed &&
+                cardIssues.map((issue, index) => (
+                  <Alert key={`${issue.code}-${index}`} tone="danger" className="mt-2">
+                    {t(issueKey(issue, kind), { defaultValue: issue.message, max: MAX_STRUCTURES })}
+                  </Alert>
+                ))}
+              {status?.id === id && (
+                <Alert tone={status.tone} className="mt-2">
+                  {status.message}
+                </Alert>
+              )}
+              <div className="mt-2 flex gap-2">
+                <Button
+                  type="submit"
+                  block
+                  size="sm"
+                  variant={isNew ? 'primary' : 'secondary'}
+                  className="h-10 rounded-lg"
+                  loading={pending === id}
+                  disabled={!parsed || cardIssues.length > 0 || !changed || pending !== null}
+                >
+                  {t(isNew ? 'editor.structures.addToRoom' : 'editor.structures.save')}
+                </Button>
+                {!isNew && changed && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-10 shrink-0 whitespace-nowrap rounded-lg"
+                    disabled={pending !== null}
+                    onClick={() => forget(id)}
+                  >
+                    {t('editor.structures.revert')}
+                  </Button>
+                )}
+              </div>
+            </form>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

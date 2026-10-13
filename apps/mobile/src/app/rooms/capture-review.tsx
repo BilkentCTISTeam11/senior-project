@@ -49,6 +49,7 @@ export default function CaptureReview() {
     schemaVersion: 1,
     source: 'CAPTURE',
     originClass: 'A',
+    ceilingAreas: [],
     ...input,
     openings: input.openings.map((o, i) => ({
       ...o,

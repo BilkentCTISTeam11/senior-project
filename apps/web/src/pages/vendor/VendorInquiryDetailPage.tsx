@@ -112,7 +112,7 @@ export function VendorInquiryDetailPage() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="w-full min-w-0 md:w-auto md:flex-1">
           <Link to="/vendor/inquiries" className="text-xs text-ink-500 hover:text-ink-950">
             ← {t('vendorInquiries.title')}
           </Link>

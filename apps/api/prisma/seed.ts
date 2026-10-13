@@ -3,7 +3,7 @@
  * Faz 0: plan definitions + admin account. Faz 2 adds categories, vendors, products, rooms.
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import argon2 from 'argon2';
+import { hashPassword } from '../src/auth/password';
 import { config as loadEnv } from 'dotenv';
 import { AdminRole, PlanAudience, PlanPeriod, PrismaClient, Role } from '../src/generated/prisma/client';
 import { seedCatalog } from './seed/catalog';
@@ -123,7 +123,7 @@ async function seedPlans(): Promise<void> {
 async function seedAdmin(): Promise<void> {
   const email = process.env.ADMIN_EMAIL ?? 'admin@keyif.local';
   const password = process.env.ADMIN_PASSWORD ?? 'admin12345';
-  const passwordHash = await argon2.hash(password);
+  const passwordHash = await hashPassword(password);
   const admin = await prisma.user.upsert({
     where: { email },
     create: { email, passwordHash, role: Role.ADMIN, name: 'Platform Admin', emailVerified: true },

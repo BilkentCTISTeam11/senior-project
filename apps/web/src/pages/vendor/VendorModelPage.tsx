@@ -146,7 +146,7 @@ export function VendorModelPage() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="w-full min-w-0 md:w-auto md:flex-1">
           <Link
             to={`/vendor/products/${product.data.id}`}
             className="mb-1 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-950"

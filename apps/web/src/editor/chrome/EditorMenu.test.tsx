@@ -29,7 +29,7 @@ const saved: RoomView = {
   document: {
     schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C',
     floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7,
-    openings: [], capturedObjects: [], raisedAreas: [],
+    openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
   },
 };
 const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });

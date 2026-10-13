@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { type SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import { Transform, Type } from 'class-transformer';
 import {
   Allow,
@@ -31,6 +32,14 @@ import {
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
 
 export class OpeningInputDto {
+  @ApiPropertyOptional({
+    description:
+      "Keep an existing opening's id when re-sending it unchanged, so its scene-level style/colour " +
+      'overrides (keyed by this id) survive the update; a new id is generated when omitted.',
+  })
+  @IsOptional()
+  @IsString()
+  id?: string;
   @ApiProperty() @IsInt() @Min(0) wallIndex!: number;
   @ApiProperty({ enum: OpeningType }) @IsEnum(OpeningType) type!: OpeningType;
   @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) width!: number;
@@ -50,6 +59,25 @@ export class OpeningInputDto {
   @IsEnum(SwingDirection)
   swing?: SwingDirection;
 }
+
+/** OpenAPI shape of one `RoomDocument.structures` item; the service validates it with the zod schema. */
+const STRUCTURE_ITEM_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['id', 'kind', 'x', 'z', 'width', 'depth'],
+  properties: {
+    id: { type: 'string' },
+    kind: { type: 'string', enum: ['COLUMN', 'WALL'] },
+    shape: { type: 'string', enum: ['RECT', 'ROUND'], default: 'RECT' },
+    x: { type: 'number' },
+    z: { type: 'number' },
+    width: {
+      type: 'number',
+      description: 'metres; the length of an interior wall, the diameter of a round column',
+    },
+    depth: { type: 'number', description: 'metres; the thickness of an interior wall' },
+    rotationY: { type: 'number', default: 0 },
+  },
+};
 
 class RoomBaseDto {
   @ApiProperty({ example: 'Yatak odam' }) @IsString() @Length(1, 80) name!: string;
@@ -87,6 +115,45 @@ class RoomBaseDto {
   })
   @Allow()
   raisedAreas?: unknown;
+  @ApiPropertyOptional({
+    description:
+      'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+      properties: {
+        id: { type: 'string' },
+        x: { type: 'number' },
+        z: { type: 'number' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        elevation: { type: 'number' },
+      },
+    },
+  })
+  @Allow()
+  ceilingAreas?: unknown;
+  @ApiPropertyOptional({
+    description:
+      "Whole-room tray-ceiling border (\"asma tavan\"): a band of `width` metres around the room's own walls drops by `elevation`, following the room's actual shape",
+    type: 'object',
+    required: ['width', 'elevation'],
+    properties: {
+      width: { type: 'number' },
+      elevation: { type: 'number' },
+    },
+  })
+  @Allow()
+  ceilingFrame?: unknown;
+  @ApiPropertyOptional({
+    description:
+      'Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres',
+    type: 'array',
+    items: STRUCTURE_ITEM_SCHEMA,
+  })
+  @Allow()
+  structures?: unknown;
 }
 
 /** FR-ROOM-01: quick rectangular mode. */
@@ -160,6 +227,43 @@ export class UpdateRoomDto {
   })
   @Allow()
   raisedAreas?: unknown;
+  @ApiPropertyOptional({
+    description: 'Replaces the dropped ceiling rectangle (empty array removes it)',
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+      properties: {
+        id: { type: 'string' },
+        x: { type: 'number' },
+        z: { type: 'number' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        elevation: { type: 'number' },
+      },
+    },
+  })
+  @Allow()
+  ceilingAreas?: unknown;
+  @ApiPropertyOptional({
+    description: 'Replaces the whole-room tray-ceiling border (omit to leave unchanged, null/undefined value removes it)',
+    type: 'object',
+    required: ['width', 'elevation'],
+    properties: {
+      width: { type: 'number' },
+      elevation: { type: 'number' },
+    },
+  })
+  @Allow()
+  ceilingFrame?: unknown;
+  @ApiPropertyOptional({
+    description:
+      'Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all',
+    type: 'array',
+    items: STRUCTURE_ITEM_SCHEMA,
+  })
+  @Allow()
+  structures?: unknown;
 }
 
 

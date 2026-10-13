@@ -12,10 +12,12 @@ describe('rooms and designs', () => {
     t = await createTestApp();
     const u = await registerUser(t);
     token = u.accessToken;
+    // Excludes bundles (task 19): a bundle's own Product row carries the whole group's bounding
+    // footprint (e.g. a rug+sofa+table+chair layout), never placed as a single item itself.
     const s = await t.prisma.product.findFirstOrThrow({
       // A sofa-like listing: the widest floor item that is still a single piece (a shared dev database can hold sets
       // several metres deep, which can never fit where the test places the sofa).
-      where: { status: 'ACTIVE', anchorType: 'FLOOR', vendor: { status: 'APPROVED' }, depth: { lte: 1.2 } },
+      where: { status: 'ACTIVE', anchorType: 'FLOOR', isBundle: false, vendor: { status: 'APPROVED' }, depth: { lte: 1.2 } },
       orderBy: { width: 'desc' },
     });
     sofa = { id: s.id, width: s.width, depth: s.depth };
@@ -91,6 +93,39 @@ describe('rooms and designs', () => {
     expect(invalidRaised.body.details).toContainEqual(
       expect.objectContaining({ code: 'RAISED_HEADROOM' }),
     );
+    const invalidCeiling = await t
+      .http()
+      .post('/api/v1/rooms/rect')
+      .set(bearer(token))
+      .send({
+        name: 'Bad soffit',
+        ceilingHeight: 2.7,
+        width: 4,
+        depth: 3,
+        ceilingAreas: [{ id: 'soffit', x: 1, z: 1, width: 1, depth: 1, elevation: 1 }],
+      })
+      .expect(400);
+    expect(invalidCeiling.body.code).toBe('CEILING_AREA_INVALID');
+    expect(invalidCeiling.body.details).toContainEqual(
+      expect.objectContaining({ code: 'CEILING_HEADROOM' }),
+    );
+    const invalidFrame = await t
+      .http()
+      .post('/api/v1/rooms/rect')
+      .set(bearer(token))
+      .send({
+        name: 'Bad frame',
+        ceilingHeight: 2.7,
+        width: 4,
+        depth: 3,
+        // A 2 m border on a 4 x 3 m room overshoots past the centre on both axes.
+        ceilingFrame: { width: 2, elevation: 0.3 },
+      })
+      .expect(400);
+    expect(invalidFrame.body.code).toBe('CEILING_AREA_INVALID');
+    expect(invalidFrame.body.details).toContainEqual(
+      expect.objectContaining({ code: 'CEILING_FRAME_TOO_WIDE' }),
+    );
   });
 
   it('free tier allows exactly one room, then answers 403 QUOTA_EXCEEDED (FR-SUB-10/14)', async () => {
@@ -138,11 +173,16 @@ describe('rooms and designs', () => {
       [10, 23],
     ];
     const raisedAreas = [{ id: 'step', x: 11, z: 21, width: 1, depth: 1, elevation: 0.4 }];
+    // A dropped ceiling area (§15) goes through the exact same origin-shift path, at a spot that
+    // doesn't overlap the raised step (11..12, 21..22), so no combined-headroom check kicks in here.
+    const ceilingAreas = [{ id: 'soffit', x: 12.5, z: 21, width: 1, depth: 1, elevation: 0.4 }];
+    // The whole-room ceiling frame (§15 follow-up) has no x/z of its own, so it needs no shift.
+    const ceilingFrame = { width: 0.3, elevation: 0.2 };
     const updated = await t
       .http()
       .patch(`/api/v1/rooms/${roomId}`)
       .set(bearer(token))
-      .send({ floorPolygon, raisedAreas })
+      .send({ floorPolygon, raisedAreas, ceilingAreas, ceilingFrame })
       .expect(200);
     expect(updated.body.document.floorPolygon).toEqual([
       [0, 0],
@@ -151,8 +191,12 @@ describe('rooms and designs', () => {
       [0, 3],
     ]);
     expect(updated.body.document.raisedAreas).toEqual([{ ...raisedAreas[0], x: 1, z: 1 }]);
+    expect(updated.body.document.ceilingAreas).toEqual([{ ...ceilingAreas[0], x: 2.5, z: 1 }]);
+    expect(updated.body.document.ceilingFrame).toEqual(ceilingFrame);
     const reloaded = await t.http().get(`/api/v1/rooms/${roomId}`).set(bearer(token)).expect(200);
     expect(reloaded.body.document.raisedAreas).toEqual(updated.body.document.raisedAreas);
+    expect(reloaded.body.document.ceilingAreas).toEqual(updated.body.document.ceilingAreas);
+    expect(reloaded.body.document.ceilingFrame).toEqual(ceilingFrame);
 
     const bad = await t
       .http()
@@ -164,6 +208,16 @@ describe('rooms and designs', () => {
     expect(bad.body.details).toContainEqual(
       expect.objectContaining({ code: 'RAISED_AREA_OUTSIDE', areaId: 'step' }),
     );
+    const badCeiling = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ ceilingAreas: [{ ...updated.body.document.ceilingAreas[0], x: 3.5 }] })
+      .expect(400);
+    expect(badCeiling.body.code).toBe('CEILING_AREA_INVALID');
+    expect(badCeiling.body.details).toContainEqual(
+      expect.objectContaining({ code: 'CEILING_AREA_OUTSIDE', areaId: 'soffit' }),
+    );
     const malformed = await t
       .http()
       .patch(`/api/v1/rooms/${roomId}`)
@@ -173,6 +227,16 @@ describe('rooms and designs', () => {
     expect(malformed.body.code).toBe('RAISED_AREA_INVALID');
     expect(malformed.body.details).toContainEqual(
       expect.objectContaining({ code: 'RAISED_AREA_SCHEMA' }),
+    );
+    const malformedCeiling = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ ceilingAreas: [{ ...updated.body.document.ceilingAreas[0], width: -1 }] })
+      .expect(400);
+    expect(malformedCeiling.body.code).toBe('CEILING_AREA_INVALID');
+    expect(malformedCeiling.body.details).toContainEqual(
+      expect.objectContaining({ code: 'CEILING_AREA_SCHEMA' }),
     );
 
     const shiftedAgain = await t
@@ -189,13 +253,108 @@ describe('rooms and designs', () => {
       })
       .expect(200);
     expect(shiftedAgain.body.document.raisedAreas).toEqual([{ ...raisedAreas[0], x: 1, z: 1 }]);
-    // Restore the unraised room for the existing design-placement test below.
+    expect(shiftedAgain.body.document.ceilingAreas).toEqual([{ ...ceilingAreas[0], x: 2.5, z: 1 }]);
+    // Unchanged by the new polygon's shift, since it has no x/z of its own.
+    expect(shiftedAgain.body.document.ceilingFrame).toEqual(ceilingFrame);
+    // Restore the unraised, flat-ceiling room at its original origin-anchored polygon for the
+    // existing design-placement test below (it was left shifted to [30,40]..[34,43] above).
     await t
       .http()
       .patch(`/api/v1/rooms/${roomId}`)
       .set(bearer(token))
-      .send({ raisedAreas: [] })
+      .send({
+        floorPolygon: [
+          [0, 0],
+          [4, 0],
+          [4, 3],
+          [0, 3],
+        ],
+        raisedAreas: [],
+        ceilingAreas: [],
+        ceilingFrame: null,
+      })
       .expect(200);
+  });
+
+  it('stores columns and interior walls, keeps them through a polygon re-anchor and rejects bad ones (task 40)', async () => {
+    const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
+    const roomId = rooms.body[0].id as string;
+    // The 4 × 3 m room with its inward door on wall 0 (x 0.5..1.4). Wall 1 runs along x = 4.
+    const column = { id: 'col', kind: 'COLUMN', shape: 'ROUND', x: 2, z: 1.5, width: 0.4, depth: 0.4 };
+    // 1.2 m long, 10 cm thick, from wall 1 at z = 2 into the room (towards −x).
+    const wall = { id: 'wall', kind: 'WALL', x: 3.4, z: 2, width: 1.2, depth: 0.1, rotationY: Math.PI };
+    const saved = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ structures: [column, wall] })
+      .expect(200);
+    expect(saved.body.document.structures).toEqual([
+      { ...column, rotationY: 0 },
+      { ...wall, shape: 'RECT' },
+    ]);
+
+    // Re-sending the polygon at another origin moves them with the room, not with the world.
+    const shifted = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ floorPolygon: [[10, 20], [14, 20], [14, 23], [10, 23]] })
+      .expect(200);
+    expect(shifted.body.document.structures[0]).toMatchObject({ x: 2, z: 1.5 });
+    expect(shifted.body.document.structures[1].x).toBeCloseTo(3.4, 9);
+
+    // Widening the room by 1 m: the wall attached to wall 1 (x = 4 → 5) moves with it, the column stays.
+    const widened = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ floorPolygon: [[0, 0], [5, 0], [5, 3], [0, 3]] })
+      .expect(200);
+    expect(widened.body.document.structures[0]).toMatchObject({ x: 2, z: 1.5 });
+    expect(widened.body.document.structures[1].x).toBeCloseTo(4.4, 9);
+    expect(widened.body.document.structures[1].z).toBeCloseTo(2, 9);
+    await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]] })
+      .expect(200);
+
+    const outside = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ structures: [{ ...column, x: 3.9 }] })
+      .expect(400);
+    expect(outside.body.code).toBe('STRUCTURE_INVALID');
+    expect(outside.body.details).toContainEqual(
+      expect.objectContaining({ code: 'STRUCTURE_OUTSIDE', structureId: 'col' }),
+    );
+    const inDoorway = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ structures: [{ ...column, x: 1, z: 0.4 }] })
+      .expect(400);
+    expect(inDoorway.body.details.map((d: { code: string }) => d.code)).toContain('STRUCTURE_DOOR_SWING');
+    const malformed = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ structures: [{ ...column, kind: 'BEAM' }] })
+      .expect(400);
+    expect(malformed.body.code).toBe('STRUCTURE_INVALID');
+    expect(malformed.body.details).toContainEqual(expect.objectContaining({ code: 'STRUCTURE_SCHEMA' }));
+
+    // An empty list removes them all, leaving the document as it was before task 40.
+    const cleared = await t
+      .http()
+      .patch(`/api/v1/rooms/${roomId}`)
+      .set(bearer(token))
+      .send({ structures: [] })
+      .expect(200);
+    expect(cleared.body.document).not.toHaveProperty('structures');
   });
 
   it('saves a design with versioning, validation and cost; blocks bad placements; conflicts on stale version (FR-DSN-11/16/26)', async () => {

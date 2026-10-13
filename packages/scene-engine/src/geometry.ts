@@ -2,8 +2,8 @@
  * Floor-plane geometry helpers. Everything is in metres on the XZ plane (CON-07);
  * `y` is height. Footprints are oriented rectangles (OBB) — good enough for furniture.
  */
-import { type PlacedItem, type Vec2 } from '@keyif/scene-schema';
-import { pointInPolygon, segmentsIntersect, wallsOf } from './polygon';
+import { type PlacedItem, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import { pointInPolygon, segmentsIntersect, wallsOf, type WallSegment } from './polygon';
 
 export interface Footprint {
   /** Centre on the floor plane. */
@@ -199,6 +199,127 @@ export function doorSwingPolygon(
     pts.push([hinge[0] + dx * opening.width, hinge[1] + dz * opening.width]);
   }
   return pts;
+}
+
+/** Protrusion of a door/window frame into the room from the wall plane (metres); mirrors
+ *  `OpeningMesh`'s frame depth constant `D` in the 3D scene. */
+export const OPENING_FRAME_DEPTH = 0.06;
+/** Interior window sill: its box is centred 5 cm inward and extends 7 cm either side. */
+export const WINDOW_SILL_DEPTH = 0.14;
+export const WINDOW_SILL_WIDTH_OVERHANG = 0.08;
+export const WINDOW_SILL_HEIGHT = 0.03;
+export const WINDOW_SILL_CENTER_INSET = 0.05;
+export const WINDOW_SILL_INWARD_REACH = WINDOW_SILL_CENTER_INSET + WINDOW_SILL_DEPTH / 2;
+
+/**
+ * A window has its interior sill ledge only when the ledge fits under the opening. Below that the
+ * window reaches the floor (sill 0 = floor-to-ceiling window / balcony door) and has no ledge, so
+ * nothing is drawn into the floor and the ledge is not a collision volume.
+ */
+export function windowHasSillLedge(opening: Pick<RoomOpening, 'type' | 'sillHeight'>): boolean {
+  return opening.type === 'WINDOW' && opening.sillHeight >= WINDOW_SILL_HEIGHT - 1e-9;
+}
+
+/**
+ * World-space footprint of a door/window frame: the opening's full width along the wall,
+ * protruding `frameDepth` into the room from the wall plane. v1 simplification — the whole
+ * frame (glass included) as one rectangle, not just the jamb strip; see the opening-frame-
+ * collision task for the rationale.
+ */
+export function openingFrameFootprint(
+  wall: WallSegment,
+  opening: Pick<RoomOpening, 'offset' | 'width' | 'sillHeight' | 'height'>,
+  frameDepth = OPENING_FRAME_DEPTH,
+): { corners: Vec2[]; vMin: number; vMax: number } {
+  const p1: Vec2 = [
+    wall.start[0] + wall.dir[0] * opening.offset,
+    wall.start[1] + wall.dir[1] * opening.offset,
+  ];
+  const p2: Vec2 = [p1[0] + wall.dir[0] * opening.width, p1[1] + wall.dir[1] * opening.width];
+  const p3: Vec2 = [
+    p2[0] + wall.inwardNormal[0] * frameDepth,
+    p2[1] + wall.inwardNormal[1] * frameDepth,
+  ];
+  const p4: Vec2 = [
+    p1[0] + wall.inwardNormal[0] * frameDepth,
+    p1[1] + wall.inwardNormal[1] * frameDepth,
+  ];
+  return {
+    corners: [p1, p2, p3, p4],
+    vMin: opening.sillHeight,
+    vMax: opening.sillHeight + opening.height,
+  };
+}
+
+/** The two solid regions drawn by OpeningMesh, with their vertical bands. */
+export function openingCollisionVolumes(wall: WallSegment, opening: RoomOpening) {
+  const frame = openingFrameFootprint(wall, opening);
+  if (!windowHasSillLedge(opening)) return [frame];
+  const inwardStart = WINDOW_SILL_CENTER_INSET - WINDOW_SILL_DEPTH / 2;
+  const sill = openingFrameFootprint(
+    wall,
+    { ...opening, offset: opening.offset - WINDOW_SILL_WIDTH_OVERHANG / 2, width: opening.width + WINDOW_SILL_WIDTH_OVERHANG },
+    WINDOW_SILL_DEPTH,
+  );
+  sill.corners = sill.corners.map(([x, z]) => [x + wall.inwardNormal[0] * inwardStart, z + wall.inwardNormal[1] * inwardStart]);
+  sill.vMin = opening.sillHeight - WINDOW_SILL_HEIGHT;
+  sill.vMax = opening.sillHeight;
+  return [frame, sill];
+}
+
+/**
+ * Push a footprint's centre inward just enough that every corner stays inside (or on) the room
+ * polygon — the live-drag counterpart to `footprintInsidePolygon`'s boolean check. Rotation and
+ * size are preserved; only `cx`/`cz` move. For each wall, if any corner has crossed to its
+ * outside, the whole footprint is pushed back along that wall's inward normal by the crossing
+ * distance. Two passes so a footprint pushed clear of one wall by the first pass still settles
+ * against a second wall it was also crossing (e.g. a corner). Exact for axis-aligned rectangular
+ * rooms; a reasonable approximation for other convex polygons, since a wall's inward normal is not
+ * always independent of its neighbours' there. For a concave (reflex-cornered) room this
+ * approximation can still leave a corner outside near the reflex vertex, so a last fallback bisects
+ * the remaining path toward the room's centroid — always interior for a simple room polygon — until
+ * every corner is back inside.
+ */
+export function clampFootprintToPolygon(
+  footprint: Footprint,
+  polygon: readonly Vec2[],
+): { cx: number; cz: number } {
+  let cx = footprint.cx;
+  let cz = footprint.cz;
+  const walls = wallsOf(polygon);
+  for (let pass = 0; pass < 2; pass++) {
+    const corners = footprintCorners({ ...footprint, cx, cz });
+    for (const w of walls) {
+      let minDist = Infinity;
+      for (const c of corners) {
+        const d = (c[0] - w.start[0]) * w.inwardNormal[0] + (c[1] - w.start[1]) * w.inwardNormal[1];
+        if (d < minDist) minDist = d;
+      }
+      if (minDist < 0) {
+        cx -= w.inwardNormal[0] * minDist;
+        cz -= w.inwardNormal[1] * minDist;
+      }
+    }
+  }
+  if (footprintInsidePolygon(footprintCorners({ ...footprint, cx, cz }), polygon))
+    return { cx, cz };
+  let [tx, tz] = [0, 0];
+  for (const [px, pz] of polygon) {
+    tx += px;
+    tz += pz;
+  }
+  tx /= polygon.length;
+  tz /= polygon.length;
+  let hi = 1; // 1 = the centroid itself, the guaranteed-inside end of the search.
+  for (let lo = 0, i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    const mx = cx + (tx - cx) * mid;
+    const mz = cz + (tz - cz) * mid;
+    if (footprintInsidePolygon(footprintCorners({ ...footprint, cx: mx, cz: mz }), polygon))
+      hi = mid;
+    else lo = mid;
+  }
+  return { cx: cx + (tx - cx) * hi, cz: cz + (tz - cz) * hi };
 }
 
 /** Convenience: does any polygon edge intersect the segment? */

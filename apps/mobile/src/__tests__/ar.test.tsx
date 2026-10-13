@@ -18,6 +18,7 @@ const { requireOptionalNativeModule } = jest.requireMock('expo') as { requireOpt
 const native = { isARSupported: jest.fn(), presentARQuickLook: jest.fn(), cancelARQuickLook: jest.fn() };
 const product: ARProduct = { name: 'Chair & blue / 50%', asset: {
   id: 'asset', version: 1, tier: 'TIER1_TEAM', thumbnailUrl: null, triangleCount: 100,
+  boundsWidth: null, boundsDepth: null, boundsHeight: null, heightMap: null,
   glbUrl: 'https://cdn.test/full.glb', mobileGlbUrl: 'https://cdn.test/mobile chair.glb?x=1&y=2', usdzUrl: 'https://cdn.test/chair.usdz',
 } };
 const originalOS = Platform.OS;

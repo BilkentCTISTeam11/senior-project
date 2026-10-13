@@ -293,7 +293,6 @@ describe('normalized room capture', () => {
         { height: 6.1 },
         { sillHeight: 3.1 },
         { offset: -1 },
-        { id: 'client' },
       ].map((o) => ({ openings: [{ ...body.openings[0], ...o }] })),
       { source: 'CAPTURE' },
       { originClass: 'B' },
@@ -307,7 +306,10 @@ describe('normalized room capture', () => {
     for (const bad of invalid)
       expect(
         (await capture(user.accessToken, { ...body, ...bad, consent: true }).expect(400)).body.code,
-      ).toBe('VALIDATION_FAILED');
+      ).toBe('VALIDATION_FAILED');    // Since PR #19 an opening may carry an id (to keep scene overrides on update); a new capture
+    // room never adopts it: the server generates every id.
+    const withClientId = await capture(user.accessToken, { ...body, openings: [{ ...body.openings[0], id: 'client' }], consent: true }).expect(201);
+    expect(withClientId.body.document.openings.map((o: { id: string }) => o.id)).not.toContain('client');
   });
   it('retains the quota error and rolls back consent on a quota failure', async () => {
     const user = await premium();

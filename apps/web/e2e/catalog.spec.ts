@@ -16,6 +16,19 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     await expect.poll(() => cards.count()).toBeLessThan(10);
   });
 
+  test('the new yapı elemanları category (task 18) lists its products (FR-CAT-01)', async ({ page }) => {
+    await page.goto('/');
+    const cards = page.locator('a[href^="/p/"]');
+    await expect(cards.first()).toBeVisible();
+    const before = await cards.count();
+    await page.getByRole('button', { name: 'Yapı Elemanları' }).click();
+    await expect(cards.first()).toBeVisible();
+    // The previous, unfiltered list stays on screen until the filtered query returns: poll, don't sample.
+    await expect.poll(() => cards.count()).toBeLessThan(before);
+    const names = await cards.locator('p.line-clamp-2').allTextContents();
+    expect(names.some((n) => /perde|kapı|pencere|duvar kağıdı/i.test(n))).toBe(true);
+  });
+
   test('search tolerates dotless i and filters narrow the result (FR-CAT-04/05)', async ({ page }) => {
     await page.goto('/search?q=uclu%20avize');
     await expect(page.getByText(/sonuç/)).toBeVisible();

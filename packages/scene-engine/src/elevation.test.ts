@@ -25,6 +25,7 @@ const room = (floorPolygon: Vec2[], ceilingHeight = 2.7): RoomDocument => ({
   openings: [],
   capturedObjects: [],
   raisedAreas: [],
+  ceilingAreas: [],
 });
 
 /** The distance at which a wall of the given half-size fills 1/margin of a view: the spec, spelled out. */
