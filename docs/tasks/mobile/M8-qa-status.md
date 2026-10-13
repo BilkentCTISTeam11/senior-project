@@ -42,6 +42,7 @@ Status as of 2026-10-12. Keep this file up to date, like `M7-qa-status.md`.
 | 1c28014 | M8-19 (decision 17, path A): mark items during the scan. An "Add item" panel offers quick keys and Turkish-folded search; a tap or "Mark at centre" casts a ray onto the live CapturedRoom wall, floor or ceiling, with an ARKit raycast as fallback; marks are re-seated onto the processed room and become MANUAL objects (glass door → DOOR opening). The review screen gets size fields and Remove for marks; rugs are not obstacles; the API checks MANUAL/DETECTOR keys and allows a 1 cm height (orchestrator decision, kept by the owner 2026-10-13). Consent unchanged (owner) | [spec](M8-19-scan-mark-items.md), [fixes](M8-19-review-fixes.md), [verification](M8-19-verification.md) |
 | dcacebc | M8-08: average colours sampled on the device during the scan (hex only) for walls, floor, ceiling, RoomPlan objects (camera-facing faces; chairs, stairs and fireplaces skipped) and marks; review "Colours" card with a "save colours" switch that also strips the raw scan (fails closed); consent text v3 and checkbox label (owner-approved); colours need a v3 consent, the API still requires 2 so older apps keep scanning; brown/beige colour names (orchestrator decision) | [spec](M8-08-colour-sampling.md), [fixes](M8-08-review-fixes.md), [verification](M8-08-verification.md) |
 | 55a4c0c | M8-20: catalogue categories for captured types (owner: white goods, AC, furniture, bathroom incl. bathtub, heating/utilities, other); data migration `20261013150000_capture_categories` (insert-only, product-holding leaves untouched) + seed; 39 create-only placement rules; `CAPTURE_CATEGORY_SLUG` mapping with null stops for non-replaceable small items; moderation and admin pickers use leaves | [spec](M8-20-capture-categories.md), [fixes](M8-20-review-fixes.md), [verification](M8-20-verification.md) |
+| 5e09ad0 | M8-12: scanned items selectable in the web editor (WebView on the phone) with per-design `capturedEdits` (hide, colour, world-frame nudge/rotate, replace with a same-anchor catalogue product, reset); structures/openings/surfaces hide and recolour only (owner); 3D drag is M8-12c, editor retype M8-12b; product facing on replace is an open question for the phone test | [spec](M8-12-captured-edits.md), [fixes](M8-12-review-fixes.md), [verification](M8-12-verification.md) |
 
 **Dev DB:** the M8-07 migration `20261011120000_consent_text_version` (one nullable column) was **applied** on 2026-10-13
 with `pnpm --filter @keyif/api exec prisma migrate deploy`, at the owner's request. All 1099 consent rows are intact
@@ -55,10 +56,7 @@ G1 and G2 are **open**: `feature/editor` merged to main as PR #19 (`788a057`) wi
   `products_search_vector_idx` (GIN) and `store_locations_geom_idx` (GiST) recreated with `CREATE INDEX IF NOT EXISTS`.
 - b. **M8-20: done** (`55a4c0c`). **Dev DB:** migration `20261013150000_capture_categories` applied 2026-10-13 at the owner's request (77 categories, 39 rules, none deeper than 2). Later admin
   task: warn when changing a slug used by `CAPTURE_CATEGORY_SLUG`. M8-12 inputs are in the M8-20 verification doc.
-- c. **M8-12** per-design edits of captured objects (approved model): `SceneDocument.capturedEdits` (hide, colour,
-  move as a delta from the scanned pose, "replaced by product X"), undoable, per design; edits for missing ids are
-  ignored; one `effectiveCapturedObjects(room, scene)` in scene-engine for client, server validation, 3D and 2D; type
-  corrections stay in the room document; replace uses PR #19's replace mode.
+- c. **M8-12: done** (`5e09ad0`). Follow-ups: M8-12b editor retype (room level), M8-12c 3D drag of scans.
 - d. **M8-13** proxy meshes: public ACTIVE `ProxyMeshTemplate` read; pick by kind + subtype + size, scale to the box,
   else a box; start with Kenney CC0 + team models.
 - **M8-10 / M8-11 re-checked against main (2026-10-13):**
