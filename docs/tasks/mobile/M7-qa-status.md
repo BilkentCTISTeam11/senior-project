@@ -1,6 +1,6 @@
 # M7 — QA status, remaining tests and changes
 
-Status as of 2026-10-10. Keep this file up to date: tick tests when the owner reports results, and list every new change.
+Status as of 2026-10-13. The remaining tests are listed in checklist version 3. Keep this file up to date: tick tests when the owner reports results, and list every new change.
 
 - Branch: `feature/mobile-m7`.
 - Local commits are ahead of `origin/feature/mobile-m7`. Do not push or open the PR until the phone tests below are
@@ -75,8 +75,9 @@ New phone tests F1–F8 are in the checklist artifact (version 2).
       (`<name>-1a.jpg` / `<name>-1b.jpg`);
     - rerun `/tmp/keyif-vs-eval/eval.mjs` (it is recreated from the appendix if `/tmp` was cleaned);
     - write the M7-04b spec with SigLIP 2 B/16 (768-d), pending the owner's go-ahead.
-- **Camera permission text.** Proposed in [M7-03b-verification.md](M7-03b-verification.md), so that it also covers
-  object capture. It needs the owner's OK and a new dev-client build.
+- **Camera permission text.** The owner approved the text from [M7-03b-verification.md](M7-03b-verification.md) on
+  2026-10-13. It is applied in `apps/mobile/locales/{tr,en}.json` and covers object capture. It ships with the next
+  dev-client build.
 - **Follow-up: USDZ size.** Textured USDZ files grew to 1–14 MB after the M7-02 PNG conversion. Use JPEG for textures
   without alpha.
 - **M7-05 gate:** accessibility, evidence, Reality Checker.
