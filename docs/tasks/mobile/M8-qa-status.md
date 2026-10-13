@@ -61,8 +61,13 @@ G1 and G2 are **open**: `feature/editor` merged to main as PR #19 (`788a057`) wi
   corrections stay in the room document; replace uses PR #19's replace mode.
 - d. **M8-13** proxy meshes: public ACTIVE `ProxyMeshTemplate` read; pick by kind + subtype + size, scale to the box,
   else a box; start with Kenney CC0 + team models.
-- Re-check M8-10 (scanned columns / interior walls → `structures`) and M8-11 (`raisedAreas`) against main before
-  speccing them.
+- **M8-10 / M8-11 re-checked against main (2026-10-13):**
+  - M8-10: main's `RoomDocument.structures` (`COLUMN`/`WALL`, `RECT`/`ROUND`, full height) fits scanned columns and
+    interior walls; bulkheads map to `ceilingAreas`. `CaptureRoomDto` accepts neither `structures` nor
+    `ceilingAreas` yet, so M8-10 adds them to the capture body, the normalizer and the review screen. Half walls are
+    not full height and have no model on main.
+  - M8-11: main's `RaisedArea` has no `inverted` flag (positive elevation only). The plan's rule "the lowest level is
+    the base, the rest is raised" works without it; a sunken area needs a schema change (team).
 
 ## Next (not blocked by the editor)
 1. **M8-08: done** (`dcacebc`); phone steps in its verification doc.
