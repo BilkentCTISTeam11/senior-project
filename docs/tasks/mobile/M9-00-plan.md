@@ -1,8 +1,7 @@
 # M9 — Faithful look: plan draft
 
 Status: **draft 2026-10-13**, written at the owner's request. The architect review is applied (review of
-2026-10-13). The owner decided A + B (decision 21, below). This is a plan, not a spec. The open owner decisions are in
-§9.
+2026-10-13). The owner decided A + B (decision 21, below) and the §9 decisions. This is a plan, not a spec.
 
 Context:
 - [M8-00-plan.md](M8-00-plan.md): decisions 1–21. Relevant here:
@@ -270,16 +269,21 @@ All tracks need it, and none of it exists today.
     then.
   - Future design thumbnails and share links render textured rooms, so they inherit the same privacy rules.
 
-## 9. Open owner decisions
-1. **GPU host for B and M9-E:** provider, region (Turkey or abroad), budget.
-2. **Retention N for B keyframes** (proposed: deleted at validation, TTL 72 h). Should the phone also keep keyframes
-   next to the raw scan for a later re-bake (decision 7)?
-3. **M9-A threshold behaviour:** below the threshold, offer B2 automatically (with B consent) or only when the user
-   asks?
-4. **M9-D:** customers may capture their own items (reverses M7-03b "vendors only")? Premium only? Storage quota?
-5. **M9-E:** part of M9, or its own milestone?
-6. **Android:** display only in M9?
-7. **Legal:** KVKK review for the whole milestone (required before B, recommended before A).
+## 9. Owner decisions (2026-10-13)
+1. **GPU host:** set up only in the late phase, and only once there is revenue.
+   - Sizing: **24 GB VRAM** covers M9-B1, M9-B2 (TRELLIS.2 needs about 24 GB, community figure; check the model card)
+     and catalog embeddings, run in sequence.
+   - **48 GB** is needed if M9-E (NeRO, about 20 h per product) shares the host without blocking user jobs.
+   - Start with per-job serverless GPU. Move to a dedicated EU host (Hetzner GEX130-class, 48 GB) when the monthly
+     bill passes its price.
+   - Development and spikes use the owner's own rooms only.
+2. **Retention:** B keyframes are deleted at validation, with a hard TTL of 72 h. The phone does not keep extra
+   keyframes.
+3. **M9-A threshold:** high. Below it, a user with B consent gets M9-B2 automatically (default, owner may change).
+4. **M9-D:** customers may capture their own items. Premium only, with a storage quota.
+5. **M9-E:** a separate milestone that may share the GPU host (default, owner may change).
+6. **Android:** display only in M9.
+7. **Legal:** KVKK review for the whole milestone. **Open:** who does it.
 
 ## 10. Not in M9
 - NeRF or Gaussian splats of whole rooms, as measurement or display.
