@@ -42,7 +42,9 @@
     "ceiling_fan",
     "decoration",
     "tv_upper_module",
-    "skirting_board"
+    "skirting_board",
+    "surface_spotlight",
+    "track_light"
   ],
   "prompts": [
     "refrigerator",
@@ -87,7 +89,9 @@
     "ceiling fan",
     "decorative object",
     "wall mounted tv shelf unit",
-    "skirting board baseboard"
+    "skirting board baseboard",
+    "surface mounted spotlight",
+    "track light"
   ],
   "teacher_thresholds": {
     "dino": 0.25,
