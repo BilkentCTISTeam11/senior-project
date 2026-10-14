@@ -14,6 +14,8 @@ from pathlib import Path
 from socketserver import TCPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+BACKUP_KEEP = 60
+
 
 class Store:
     def __init__(self, root, private, classes):
@@ -228,6 +230,9 @@ class Store:
         stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
         backup = self.guard.path(self.backups / f'labels-{stamp}-r{revision}.json')
         self.guard.write_json(backup, record)
+        # Every save writes a full copy; without a cap, start-up and drops slow down as they pile up.
+        for stale in sorted(self.backups.glob('labels-*.json'))[:-BACKUP_KEEP]:
+            stale.unlink(missing_ok=True)
         self.labels, self.revision = labels, revision
 
     def reconcile_legacy_tab(self, labels):

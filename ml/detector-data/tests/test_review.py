@@ -167,6 +167,13 @@ class ReviewTests(unittest.TestCase):
         self.save(labels)
         self.assertFalse(self.store.labels['frames']['f0']['exhaustive'])
 
+    def test_label_backups_are_capped_and_keep_the_newest(self):
+        for _ in range(75):
+            self.store.write(copy.deepcopy(self.store.labels), self.store.revision + 1)
+        names = sorted(p.name for p in self.store.backups.glob('labels-*.json'))
+        self.assertEqual(len(names), 60)
+        self.assertTrue(names[-1].endswith(f'-r{self.store.revision}.json'))
+
     def test_drop_updates_live_allowlist_labels_manifest_and_tombstone(self):
         self.request('/api/drop', data={'revision': 0, 'frame_id': 'f0', 'reason': 'person'})
         self.assertFalse(self.private.path(self.store.root / 'frames' / 'synthetic-0.jpg').exists())
