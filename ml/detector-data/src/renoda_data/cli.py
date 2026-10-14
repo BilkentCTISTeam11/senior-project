@@ -32,7 +32,10 @@ def parser():
     models.add_subparsers(dest='model_command', required=True).add_parser('fetch')
     prelabel = commands.add_parser('prelabel')
     prelabel.add_argument('code')
-    prelabel.add_argument('--teachers', default='dino,owl,florence')
+    prelabel.add_argument('--teachers', default='dino,owl')
+    refuse = commands.add_parser('refuse')
+    refuse.add_argument('code')
+    refuse.add_argument('--teachers', default='dino,owl')
     review = commands.add_parser('review')
     review.add_argument('code')
     review.add_argument('--port', type=int, default=8765)
@@ -80,6 +83,9 @@ def execute(args):
             if args.command == 'prelabel':
                 from .pipeline import prelabel
                 return prelabel(private, args.code, config, args.teachers.split(','))
+            if args.command == 'refuse':
+                from .pipeline import refuse
+                return refuse(private, args.code, config, args.teachers.split(','))
             if args.command == 'forget':
                 return data.forget(private, args.code, args.confirm)
     raise ValueError('UnknownCommand')

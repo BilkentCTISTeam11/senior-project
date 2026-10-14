@@ -37,7 +37,8 @@ uv run renoda-data init E01 --site place_01 --kind home --role train \
   --consent-ref-file "$HOME/renoda-veri/inbox/consent.txt"
 uv run renoda-data ingest E01 "$HOME/renoda-veri/inbox/capture.mov"
 uv run renoda-data extract E01 --keyframes 60
-uv run renoda-data prelabel E01 --teachers dino,owl,florence
+uv run renoda-data prelabel E01            # default teachers: dino,owl
+uv run renoda-data refuse E01              # rebuild prelabels from teacher files already on disk
 uv run renoda-data review E01 --port 8765
 uv run renoda-data status --json
 uv run renoda-data forget E01 --confirm E01

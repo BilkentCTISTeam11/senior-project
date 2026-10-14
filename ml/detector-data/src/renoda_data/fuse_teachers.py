@@ -42,6 +42,11 @@ def fuse_home(private, root, config, names, revisions):
     for key in manifest['keyframes']:
         detections = [d for teacher in teachers for d in teacher['frames'][key]]
         fused[key] = fuse(detections, config['fusion_iou'], names)
+        floor = config.get('singleton_min_score', 0)
+        if floor:
+            # A box only one teacher proposed must have a confidence score of at least `floor`.
+            fused[key] = [b for b in fused[key]
+                          if b['votes'] > 1 or (b['mean_scored_confidence'] or 0) >= floor]
         for box in fused[key]:
             box['teacher_revisions'] = {name: revisions[name]['revision'] for name in box['teachers']}
     counts = {'keyframes': len(fused), 'candidate_boxes': sum(map(len, fused.values()))}

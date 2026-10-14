@@ -50,6 +50,29 @@ class FusionTests(unittest.TestCase):
             box = private.read_json(store.root / 'prelabels.json')['frames']['f0'][0]
             self.assertEqual(box['teacher_revisions'], {'dino': 'abc', 'owl': 'def'})
 
+    def test_singleton_score_floor_keeps_agreed_boxes_and_drops_weak_single_teacher_boxes(self):
+        detections = {
+            'dino': [
+                {'class': 'mirror', 'box': [1, 2, 50, 60], 'score': 0.9, 'teacher': 'dino'},
+                {'class': 'sofa', 'box': [100, 100, 200, 200], 'score': 0.35, 'teacher': 'dino'},
+                {'class': 'rug', 'box': [300, 300, 400, 400], 'score': 0.6, 'teacher': 'dino'},
+            ],
+            'owl': [{'class': 'mirror', 'box': [2, 3, 51, 61], 'score': 0.3, 'teacher': 'owl'}],
+        }
+        with synthetic_root() as private:
+            store = queue(private, teacher=False)
+            for name, rows in detections.items():
+                private.write_json(store.root / f'teacher-{name}.json', {'frames': {'f0': rows}})
+            counts = fuse_home(private, store.root, {'fusion_iou': 0.5, 'singleton_min_score': 0.4},
+                               ['dino', 'owl'], {'dino': {'revision': 'a'}, 'owl': {'revision': 'b'}})
+            classes = {b['class'] for b in private.read_json(store.root / 'prelabels.json')['frames']['f0']}
+            self.assertEqual(classes, {'mirror', 'rug'})
+            self.assertEqual(counts['candidate_boxes'], 2)
+            # Without a floor every cluster stays.
+            counts = fuse_home(private, store.root, {'fusion_iou': 0.5}, ['dino', 'owl'],
+                               {'dino': {'revision': 'a'}, 'owl': {'revision': 'b'}})
+            self.assertEqual(counts['candidate_boxes'], 3)
+
     def test_prelabel_training_only_offline_mock(self):
         with synthetic_root() as private:
             store = queue(private, teacher=False)

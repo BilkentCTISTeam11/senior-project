@@ -99,6 +99,7 @@
     "throw pillow cushion",
     "metal mesh room divider partition"
   ],
+  "singleton_min_score": 0.4,
   "teacher_thresholds": {
     "dino": 0.25,
     "dino_text": 0.25,

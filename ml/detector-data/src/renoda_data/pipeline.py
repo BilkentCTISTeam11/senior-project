@@ -99,3 +99,18 @@ def prelabel(private, code, config, names):
                           'seconds': round(time.perf_counter() - started, 3)}), flush=True)
     result = fuse_home(private, target, config, names, revisions)
     return dict(result, code=code)
+
+
+def refuse(private, code, config, names):
+    """Rebuild prelabels from the teacher files already on disk, for example after dropping a noisy teacher."""
+    value = meta(private, code)
+    if value['role'] != 'train':
+        raise ValueError('TeachersRequireTrainingRole')
+    target = assert_mutable(private, code)
+    if not names or len(names) != len(set(names)) or not set(names) <= {'dino', 'owl', 'florence'}:
+        raise ValueError('InvalidTeachers')
+    if any(private.read_json(target / f'teacher-{name}.json') is None for name in names):
+        raise ValueError('TeacherFilesRequired')
+    revisions = json.loads((model_root() / 'model-revisions.json').read_text())
+    from .fuse_teachers import fuse_home
+    return dict(fuse_home(private, target, config, names, revisions), code=code)
