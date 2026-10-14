@@ -58,7 +58,7 @@ G1 and G2 are **open**: `feature/editor` merged to main as PR #19 (`788a057`) wi
 - b. **M8-20: done** (`55a4c0c`). **Dev DB:** migration `20261013150000_capture_categories` applied 2026-10-13 at the owner's request (77 categories, 39 rules, none deeper than 2). Later admin
   task: warn when changing a slug used by `CAPTURE_CATEGORY_SLUG`. M8-12 inputs are in the M8-20 verification doc.
 - c. **M8-12: done** (`5e09ad0`). Follow-ups: M8-12b editor retype (room level), M8-12c 3D drag of scans.
-- d. **M8-13: done** (`eb96325`). **Dev:** migration `20261013200000_proxy_capture_keys` and the proxy import not run yet (owner).
+- d. **M8-13: done** (`eb96325`). **Dev (2026-10-14, owner request):** migration `20261013200000_proxy_capture_keys` applied; `proxy-meshes:import --ensure-bucket` with the seed admin created 34 ACTIVE templates; the dev bucket policy now allows public reads of `products/*` and `proxy-meshes/*` (it held only `products/*` before); a template GLB answers 200 publicly.
 - **M8-10 / M8-11 re-checked against main (2026-10-13):**
   - M8-10: main's `RoomDocument.structures` (`COLUMN`/`WALL`, `RECT`/`ROUND`, full height) fits scanned columns and
     interior walls; bulkheads map to `ceilingAreas`. `CaptureRoomDto` accepts neither `structures` nor
