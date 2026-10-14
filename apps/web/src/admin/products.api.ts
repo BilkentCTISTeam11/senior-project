@@ -120,6 +120,7 @@ export interface PlacementOverview {
 }
 
 export interface ProxyMesh {
+  captureKeys: string[];
   id: string;
   code: string;
   name: string;
@@ -213,14 +214,14 @@ export const useSetPlacementRule = () =>
 export const useDeletePlacementRule = () =>
   useCatalogMutation((categoryId: string) => api(`/admin/placement/rules/${categoryId}`, { method: 'DELETE' }));
 
-export type ProxyFields = Pick<ProxyMesh, 'code' | 'name' | 'widthMinCm' | 'widthMaxCm' | 'depthMinCm' | 'depthMaxCm' | 'heightMinCm' | 'heightMaxCm' | 'anchorType' | 'fixtureType'> & {
+export type ProxyFields = Pick<ProxyMesh, 'code' | 'name' | 'captureKeys' | 'widthMinCm' | 'widthMaxCm' | 'depthMinCm' | 'depthMaxCm' | 'heightMinCm' | 'heightMaxCm' | 'anchorType' | 'fixtureType'> & {
   categoryId: string | null;
 };
 
 export const useCreateProxyMesh = () =>
   useCatalogMutation(({ fields, file }: { fields: ProxyFields; file: File }) => {
     const form = new FormData();
-    for (const [k, v] of Object.entries(fields)) if (v !== null && v !== '') form.append(k, String(v));
+    for (const [k, v] of Object.entries(fields)) if (v !== null && v !== '') form.append(k, Array.isArray(v) ? JSON.stringify(v) : String(v));
     form.append('file', file);
     return apiUpload<ProxyMesh>('/admin/proxy-meshes', form);
   });

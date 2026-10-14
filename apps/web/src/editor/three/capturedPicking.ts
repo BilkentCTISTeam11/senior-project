@@ -1,3 +1,4 @@
+export const CAPTURE_PICK_LAYER = 2;
 import { CLICK_SLOP_PX } from './deselect';
 interface PickObject {
   name?: string;

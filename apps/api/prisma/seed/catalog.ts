@@ -1,8 +1,6 @@
+import { ensureBucket } from '../../src/storage/ensure-bucket';
 import {
-  CreateBucketCommand,
-  HeadBucketCommand,
   HeadObjectCommand,
-  PutBucketPolicyCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -164,32 +162,6 @@ function createStorage(): {
   };
 }
 
-async function ensureBucket(client: S3Client, bucket: string): Promise<void> {
-  try {
-    await client.send(new HeadBucketCommand({ Bucket: bucket }));
-  } catch (error) {
-    if (!isNotFound(error)) throw error;
-    await client.send(new CreateBucketCommand({ Bucket: bucket }));
-  }
-
-  await client.send(
-    new PutBucketPolicyCommand({
-      Bucket: bucket,
-      Policy: JSON.stringify({
-        Version: '2012-10-17',
-        Statement: [
-          {
-            Sid: 'SeedAssetsPublicRead',
-            Effect: 'Allow',
-            Principal: '*',
-            Action: ['s3:GetObject'],
-            Resource: [`arn:aws:s3:::${bucket}/products/*`],
-          },
-        ],
-      }),
-    }),
-  );
-}
 
 async function uploadIfChanged(
   client: S3Client,

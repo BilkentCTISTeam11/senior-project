@@ -1,3 +1,4 @@
+import { capturedYawToGlbFront } from '@keyif/scene-engine';
 import { create } from 'zustand';
 import {
   type ExteriorLight,
@@ -484,7 +485,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       (limit !== null && scene.items.length >= limit)
     )
       return null;
-    const item = { id: newId(), ...buildPlacedItem(room, scene, product, object) };
+    const item = { id: newId(), ...buildPlacedItem(room, scene, product, { ...object, rotationY: capturedYawToGlbFront(object.rotationY) }) };
     get().addProducts([product]);
     get().commit((current) =>
       withCapturedEdit({ ...current, items: [...current.items, item] }, id, {

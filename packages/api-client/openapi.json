@@ -3788,6 +3788,121 @@
         ],
         "type": "object"
       },
+      "ProxyBounds": {
+        "properties": {
+          "d": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "w",
+          "d",
+          "h"
+        ],
+        "type": "object"
+      },
+      "ProxyMeshResponse": {
+        "properties": {
+          "anchorType": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/ProxyBounds"
+          },
+          "captureKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "categorySlug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "fixtureType": {
+            "enum": [
+              "NONE",
+              "CHANDELIER",
+              "PENDANT",
+              "SPOT",
+              "LED_STRIP",
+              "FLOOR_LAMP",
+              "TABLE_LAMP",
+              "SCONCE"
+            ],
+            "type": "string"
+          },
+          "glbUrl": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "ranges": {
+            "$ref": "#/components/schemas/ProxyRanges"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "categorySlug",
+          "captureKeys",
+          "anchorType",
+          "fixtureType",
+          "bounds",
+          "ranges",
+          "glbUrl"
+        ],
+        "type": "object"
+      },
+      "ProxyRanges": {
+        "properties": {
+          "depthMaxCm": {
+            "type": "number"
+          },
+          "depthMinCm": {
+            "type": "number"
+          },
+          "heightMaxCm": {
+            "type": "number"
+          },
+          "heightMinCm": {
+            "type": "number"
+          },
+          "widthMaxCm": {
+            "type": "number"
+          },
+          "widthMinCm": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "widthMinCm",
+          "widthMaxCm",
+          "depthMinCm",
+          "depthMaxCm",
+          "heightMinCm",
+          "heightMaxCm"
+        ],
+        "type": "object"
+      },
       "PublicVendorLocationResponse": {
         "properties": {
           "address": {
@@ -5266,6 +5381,13 @@
               "SURFACE"
             ],
             "type": "string"
+          },
+          "captureKeys": {
+            "description": "Live canonical capture keys; multipart accepts JSON or comma-separated keys",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "categoryId": {
             "type": [
@@ -8640,6 +8762,10 @@
             "multipart/form-data": {
               "schema": {
                 "properties": {
+                  "captureKeys": {
+                    "description": "JSON array or comma-separated canonical capture keys",
+                    "type": "string"
+                  },
                   "file": {
                     "format": "binary",
                     "type": "string"
@@ -12430,6 +12556,31 @@
           }
         },
         "summary": "Product detail (FR-CAT-03)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/proxy-meshes": {
+      "get": {
+        "operationId": "ProxyMeshesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProxyMeshResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Active captured-item proxy templates, ordered by code",
         "tags": [
           "catalog"
         ]

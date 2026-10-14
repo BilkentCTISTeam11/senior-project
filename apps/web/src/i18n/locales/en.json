@@ -1322,6 +1322,7 @@
       "rejectVersionTitle": "Reject {{name}} · v{{version}}"
     },
     "proxy": {
+      "captureKeys": "Capture types",
       "title": "Proxy Mesh Library",
       "subtitle": "Upload and manage placeholder templates.",
       "add": "Add mesh",
@@ -1375,9 +1376,11 @@
         "GLB_VERSION": "Only glTF 2.0 is supported.",
         "GLB_JSON": "The GLB content could not be read.",
         "GLB_EMPTY": "The file has no measurable mesh.",
-        "PROXY_RANGES": "Each minimum must not exceed its maximum."
+        "PROXY_RANGES": "Each minimum must not exceed its maximum.",
+        "PROXY_CAPTURE_KEYS": "Choose current item or fixture types from the list."
       },
-      "upload": "Upload"
+      "upload": "Upload",
+      "anyCategoryKey": "Any type in the category"
     },
     "errors": {
       "CATEGORY_SLUG_TAKEN": "Another category uses this URL key.",
@@ -2436,9 +2439,15 @@
     },
     "dialogs": {
       "name": "Name",
-      "newDesign": { "title": "New design" },
-      "renameRoom": { "title": "Rename room" },
-      "renameDesign": { "title": "Rename design" },
+      "newDesign": {
+        "title": "New design"
+      },
+      "renameRoom": {
+        "title": "Rename room"
+      },
+      "renameDesign": {
+        "title": "Rename design"
+      },
       "deleteRoom": {
         "title": "Delete room?",
         "body": "“{{name}}” and all its designs will be deleted."

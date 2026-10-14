@@ -2502,6 +2502,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/proxy-meshes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active captured-item proxy templates, ordered by code */
+        get: operations["ProxyMeshesController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rooms": {
         parameters: {
             query?: never;
@@ -4901,6 +4918,32 @@ export interface components {
             id: string;
             slug: string;
         };
+        ProxyBounds: {
+            d: number;
+            h: number;
+            w: number;
+        };
+        ProxyMeshResponse: {
+            /** @enum {string} */
+            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            bounds: components["schemas"]["ProxyBounds"];
+            captureKeys: string[];
+            categorySlug: string | null;
+            code: string;
+            /** @enum {string} */
+            fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            glbUrl: string;
+            id: string;
+            ranges: components["schemas"]["ProxyRanges"];
+        };
+        ProxyRanges: {
+            depthMaxCm: number;
+            depthMinCm: number;
+            heightMaxCm: number;
+            heightMinCm: number;
+            widthMaxCm: number;
+            widthMinCm: number;
+        };
         PublicVendorLocationResponse: {
             address: string;
             city: string;
@@ -5311,6 +5354,8 @@ export interface components {
         UpdateProxyMeshDto: {
             /** @enum {string} */
             anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            /** @description Live canonical capture keys; multipart accepts JSON or comma-separated keys */
+            captureKeys?: string[];
             categoryId?: Record<string, never> | null;
             /** @description Stable code, e.g. "koltuk-box-soft" */
             code?: string;
@@ -7011,6 +7056,8 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    /** @description JSON array or comma-separated canonical capture keys */
+                    captureKeys?: string;
                     /** Format: binary */
                     file: string;
                 };
@@ -9257,6 +9304,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProxyMeshesController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxyMeshResponse"][];
                 };
             };
         };

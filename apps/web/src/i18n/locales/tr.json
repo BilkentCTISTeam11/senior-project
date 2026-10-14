@@ -1322,6 +1322,7 @@
       "rejectVersionTitle": "{{name}} · v{{version}} reddet"
     },
     "proxy": {
+      "captureKeys": "Tarama türleri",
       "title": "Proxy Mesh Kütüphanesi",
       "subtitle": "Yer tutucu şablonlarını yükleyin ve yönetin.",
       "add": "Mesh ekle",
@@ -1375,9 +1376,11 @@
         "GLB_VERSION": "Yalnızca glTF 2.0 desteklenir.",
         "GLB_JSON": "GLB içeriği okunamadı.",
         "GLB_EMPTY": "Dosyada ölçülebilir bir mesh yok.",
-        "PROXY_RANGES": "Her minimum kendi maksimumundan küçük olmalı."
+        "PROXY_RANGES": "Her minimum kendi maksimumundan küçük olmalı.",
+        "PROXY_CAPTURE_KEYS": "Listeden geçerli eşya veya sabit donanım türlerini seç."
       },
-      "upload": "Yükle"
+      "upload": "Yükle",
+      "anyCategoryKey": "Kategorideki tüm türler"
     },
     "errors": {
       "CATEGORY_SLUG_TAKEN": "Bu URL anahtarı başka bir kategoride kullanılıyor.",
@@ -2436,9 +2439,15 @@
     },
     "dialogs": {
       "name": "Ad",
-      "newDesign": { "title": "Yeni tasarım" },
-      "renameRoom": { "title": "Odayı yeniden adlandır" },
-      "renameDesign": { "title": "Tasarımı yeniden adlandır" },
+      "newDesign": {
+        "title": "Yeni tasarım"
+      },
+      "renameRoom": {
+        "title": "Odayı yeniden adlandır"
+      },
+      "renameDesign": {
+        "title": "Tasarımı yeniden adlandır"
+      },
       "deleteRoom": {
         "title": "Oda silinsin mi?",
         "body": "“{{name}}” ve içindeki tüm tasarımlar silinecek."

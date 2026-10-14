@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { type CostSummary, type HeightMap, type ValidationResult } from '@keyif/scene-engine';
+import { type CostSummary, type HeightMap, type ValidationResult, type ProxyTemplate } from '@keyif/scene-engine';
 import { api } from '../api/client';
 import { deviceTier } from '../lib/device';
 
@@ -129,3 +129,9 @@ export function useSaveDesign(id: string | undefined) {
     },
   });
 }
+
+export const useProxyTemplates = () => useQuery({
+  queryKey: ['editor', 'proxy-meshes'],
+  queryFn: () => api<ProxyTemplate[]>('/proxy-meshes', { anonymous: true }),
+  staleTime: Infinity,
+});

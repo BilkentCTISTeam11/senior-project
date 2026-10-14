@@ -1,3 +1,6 @@
+import { Transform } from 'class-transformer';
+import { IsArray } from 'class-validator';
+import { assertCaptureKeys, assertRanges, parseCaptureKeys } from './proxy-fields';
 import {
   BadRequestException,
   Body,
@@ -29,7 +32,14 @@ import { allPassed, GlbError, inspectGlb, proxyChecks, type ProxyChecks, type Si
 
 const MAX_PROXY_BYTES = 10 * 1024 * 1024;
 
-class ProxyMeshFields {
+export class ProxyMeshFields {
+  @ApiPropertyOptional({ type: [String], description: "Live canonical capture keys; multipart accepts JSON or comma-separated keys" })
+  @IsOptional()
+  @Transform(({ value }) => parseCaptureKeys(value))
+  @IsArray()
+  @IsString({ each: true })
+  captureKeys?: string[];
+
   @ApiProperty({ pattern: '^[a-z0-9-]{3,40}$', description: 'Stable code, e.g. "koltuk-box-soft"' })
   @Matches(/^[a-z0-9-]{3,40}$/)
   code!: string;
@@ -91,11 +101,6 @@ const rangesOf = (m: SizeRangesCm): SizeRangesCm => ({
   heightMaxCm: m.heightMaxCm,
 });
 
-function assertRanges(r: SizeRangesCm): void {
-  if (r.widthMinCm > r.widthMaxCm || r.depthMinCm > r.depthMaxCm || r.heightMinCm > r.heightMaxCm) {
-    throw new BadRequestException({ code: 'PROXY_RANGES', message: 'Each minimum must not exceed its maximum.' });
-  }
-}
 
 /**
  * A23 Proxy Mesh Kütüphanesi [FR-ADM-06]: the team's placeholder templates — list, upload, edit, archive.
@@ -174,24 +179,26 @@ export class AdminProxyMeshesController {
   @Post()
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_PROXY_BYTES, files: 1 } }))
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } })
+  @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' }, captureKeys: { type: 'string', description: 'JSON array or comma-separated canonical capture keys' } } } })
   @ApiOperation({ summary: 'Add a template: GLB (≤ 10 MB) plus its fields as form fields; checks decide ACTIVE/INVALID' })
   async create(@Body() dto: ProxyMeshFields, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() admin: AuthUser) {
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach the GLB in the "file" field.' });
     assertRanges(dto);
+    assertCaptureKeys(dto.captureKeys ?? []);
     const { glb, checks } = this.read(file.buffer, file.size, rangesOf(dto), dto.anchorType);
     if (dto.categoryId) await this.assertCategory(dto.categoryId);
     if (await this.prisma.proxyMeshTemplate.count({ where: { code: dto.code } })) {
       throw new ConflictException({ code: 'PROXY_CODE_TAKEN', message: 'Another template uses this code.' });
     }
     const key = this.storage.newKey('proxy-meshes', 'glb');
-    await this.storage.put(key, file.buffer, 'model/gltf-binary', 'private, max-age=0');
+    await this.storage.put(key, file.buffer, 'model/gltf-binary', 'public, max-age=31536000, immutable');
     try {
       return await this.prisma.$transaction(async (tx) => {
         const mesh = await tx.proxyMeshTemplate.create({
           data: {
             ...rangesOf(dto),
             code: dto.code,
+            captureKeys: dto.captureKeys ?? [],
             name: dto.name.trim(),
             categoryId: dto.categoryId || null,
             anchorType: dto.anchorType,
@@ -226,6 +233,7 @@ export class AdminProxyMeshesController {
     if (!mesh) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Template not found.' });
     const ranges = { ...rangesOf(mesh), ...pickRanges(dto) };
     assertRanges(ranges);
+    if (dto.captureKeys !== undefined) assertCaptureKeys(dto.captureKeys);
     if (dto.categoryId) await this.assertCategory(dto.categoryId);
     const anchor = dto.anchorType ?? mesh.anchorType;
     // New size ranges re-run the range check on the stored measurements; the file checks stay as uploaded.
@@ -246,6 +254,7 @@ export class AdminProxyMeshesController {
         where: { id },
         data: {
           ...ranges,
+          ...(dto.captureKeys !== undefined ? { captureKeys: dto.captureKeys } : {}),
           ...(dto.name ? { name: dto.name.trim() } : {}),
           ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
           anchorType: anchor,
@@ -274,7 +283,7 @@ export class AdminProxyMeshesController {
     if (!mesh) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Template not found.' });
     const { glb, checks } = this.read(file.buffer, file.size, rangesOf(mesh), mesh.anchorType);
     const key = this.storage.newKey('proxy-meshes', 'glb');
-    await this.storage.put(key, file.buffer, 'model/gltf-binary', 'private, max-age=0');
+    await this.storage.put(key, file.buffer, 'model/gltf-binary', 'public, max-age=31536000, immutable');
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.proxyMeshTemplate.update({
         where: { id },

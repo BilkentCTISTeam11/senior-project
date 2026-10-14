@@ -2,7 +2,10 @@ import { expect, it, vi } from 'vitest';
 import { RoomDocumentSchema, emptyScene } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from '@keyif/scene-engine';
 import { type ReactElement } from 'react';
-import { CapturedObjectsMesh } from './CapturedObjectsMesh';
+import { CapturedObjectProxyView } from './CapturedObjectsMesh';
+import { CAPTURE_PICK_LAYER } from './capturedPicking';
+import { Layers } from 'three';
+import type { ProxyTemplate } from '@keyif/scene-engine';
 
 const state = vi.hoisted(() => ({
   selectedCapturedId: 'a',
@@ -15,6 +18,7 @@ vi.mock('../editor.store', () => ({
     getState: () => state,
   }),
 }));
+vi.mock('../editor.api', () => ({ useProxyTemplates: () => ({ data: [] }) }));
 vi.mock('@react-three/drei', () => ({ Edges: () => null }));
 const room = RoomDocumentSchema.parse({
   schemaVersion: 1,
@@ -59,10 +63,14 @@ type Mesh = ReactElement<{
   }) => void;
   children: ReactElement<Record<string, unknown>>[];
 }>;
+const groups = (objects = room.capturedObjects, editable = true) =>
+  objects
+    .filter((object) => object.visible)
+    .map((object) => CapturedObjectProxyView({ object, editable }));
 const meshes = (objects = room.capturedObjects, editable = true) =>
-  CapturedObjectsMesh({ objects, editable }).props.children as Mesh[];
+  groups(objects, editable).map((group) => group.props.children[1] as Mesh);
 
-it('renders effective colour and pose at 60% opacity, outlines selection and omits hidden/replaced objects', () => {
+it('keeps effective colour in the fallback and pose on the picking box, outlines selection and omits hidden/replaced objects', () => {
   const scene = {
     ...emptyScene('r'),
     capturedEdits: [
@@ -74,7 +82,13 @@ it('renders effective colour and pose at 60% opacity, outlines selection and omi
   expect(result).toHaveLength(1);
   expect(result[0]!.props.position).toEqual([2.05, 0.5, 1.99]);
   expect(result[0]!.props.rotation).toEqual([0, 0.2, 0]);
-  expect(result[0]!.props.children[1]!.props).toMatchObject({ color: '#123456', opacity: 0.6 });
+  expect(result[0]!.props.children[1]!.props).toMatchObject({
+    colorWrite: false,
+    depthWrite: false,
+  });
+  const visual = groups(effectiveCapturedObjects(room, scene))[0]!.props
+    .children[0] as ReactElement<{ fallback: ReactElement<{ object: { colorHex: string } }> }>;
+  expect(visual.props.fallback.props.object.colorHex).toBe('#123456');
   expect(result[0]!.props.children[2]).toBeTruthy();
   const replacing = {
     ...emptyScene('r'),
@@ -146,4 +160,32 @@ it('does not select after an orbit/pan gesture beginning on the box', () => {
   meshes()[0]!.props.onClick(event);
   expect(state.selectCaptured).not.toHaveBeenCalled();
   expect(event.stopPropagation).not.toHaveBeenCalled();
+});
+it('keeps selection Edges on the named box and prioritises overlapping handles/items with a GLB template', () => {
+  const group = CapturedObjectProxyView({
+    object: room.capturedObjects[0]!,
+    editable: true,
+    template: { id: 'shown', glbUrl: '/shown.glb' } as ProxyTemplate,
+  });
+  const mesh = group.props.children[1] as Mesh;
+  expect(mesh.props.children[2]).toBeTruthy();
+  const layers = new Layers();
+  layers.mask = (mesh.props as unknown as { 'layers-mask': number })['layers-mask'];
+  expect(layers.test(new Layers())).toBe(false);
+  const rayLayers = new Layers();
+  rayLayers.enable(CAPTURE_PICK_LAYER);
+  expect(layers.test(rayLayers)).toBe(true);
+  for (const editorInteraction of ['item', 'handle']) {
+    state.selectCaptured.mockClear();
+    const event = {
+      intersections: [
+        { object: { name: mesh.props.name } },
+        { object: { name: '', parent: { userData: { editorInteraction } } } },
+      ],
+      stopPropagation: vi.fn(),
+    };
+    mesh.props.onClick(event);
+    expect(state.selectCaptured).not.toHaveBeenCalled();
+    expect(event.stopPropagation).not.toHaveBeenCalled();
+  }
 });

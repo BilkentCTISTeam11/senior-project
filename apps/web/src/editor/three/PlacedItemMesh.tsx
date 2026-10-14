@@ -1,6 +1,7 @@
+import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { Component, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
@@ -420,26 +421,6 @@ function ToolbarButton({
       {children}
     </button>
   );
-}
-
-/**
- * NFR-REL-01: a CDN/asset failure degrades this item to its proxy instead of taking the
- * whole editor down. Class component because React error boundaries have no hook form.
- */
-class ModelErrorBoundary extends Component<
-  { fallback: React.ReactNode; children: React.ReactNode },
-  { failed: boolean }
-> {
-  override state = { failed: false };
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-  override componentDidCatch(error: unknown): void {
-    console.warn('3D asset failed to load; showing proxy', error);
-  }
-  override render(): React.ReactNode {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
 }
 
 function variantColour(p: Props): string | null {

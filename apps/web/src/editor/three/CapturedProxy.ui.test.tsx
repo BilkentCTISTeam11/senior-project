@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CapturedObjectSchema } from '@keyif/scene-schema';
+import { type ProxyTemplate } from '@keyif/scene-engine';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Raycaster } from 'three';
+const mocks = vi.hoisted(() => ({ query: vi.fn(), gltf: vi.fn() }));
+vi.mock('../editor.api', () => ({ useProxyTemplates: mocks.query, fetchProductsBatch: vi.fn() }));
+vi.mock('@react-three/drei', () => ({ Edges: () => null, useGLTF: mocks.gltf }));
+vi.mock('@react-three/fiber', () => ({
+  useThree: (select: (state: { raycaster: Raycaster }) => unknown) =>
+    select({ raycaster: new Raycaster() }),
+}));
+import { CapturedObjectsMesh } from './CapturedObjectsMesh';
+const object = CapturedObjectSchema.parse({
+  id: 'scan',
+  category: 'seating.sofa',
+  width: 2,
+  depth: 1,
+  height: 1,
+  position: { x: 3, y: 0.4, z: 5 },
+  rotationY: 1,
+});
+const template: ProxyTemplate = {
+  id: 'sofa',
+  code: 'sofa',
+  captureKeys: ['seating.sofa'],
+  categorySlug: null,
+  anchorType: 'FLOOR',
+  fixtureType: 'NONE',
+  bounds: { w: 2, d: 1, h: 1 },
+  ranges: {
+    widthMinCm: 100,
+    widthMaxCm: 300,
+    depthMinCm: 50,
+    depthMaxCm: 150,
+    heightMinCm: 50,
+    heightMaxCm: 150,
+  },
+  glbUrl: '/sofa.glb',
+};
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+beforeEach(() => {
+  container = document.createElement('div');
+  root = createRoot(container);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => {
+  act(() => root.unmount());
+  vi.restoreAllMocks();
+});
+const render = () => act(() => root.render(<CapturedObjectsMesh objects={[object]} editable />));
+it('chooses and scales the GLB while preserving exactly one named picking box', () => {
+  const scene = new Group();
+  scene.add(new Mesh(new BoxGeometry(1, 2, 0.5), new MeshStandardMaterial()));
+  mocks.query.mockReturnValue({ data: [template], isError: false });
+  mocks.gltf.mockReturnValue({ scene });
+  render();
+  expect(mocks.gltf).toHaveBeenCalledWith('/sofa.glb');
+  expect(container.querySelector('primitive')?.getAttribute('scale')).toBe('2,0.5,2');
+  expect(container.querySelectorAll('[name="captured-object-scan"]')).toHaveLength(1);
+  expect(container.querySelectorAll('boxgeometry')).toHaveLength(1);
+});
+it('shows the translucent box for no match, missing templates and query errors', () => {
+  for (const query of [
+    { data: [], isError: false },
+    { data: undefined },
+    { data: [template], isError: true },
+  ]) {
+    mocks.query.mockReturnValue(query);
+    render();
+    expect(container.querySelector('primitive')).toBeNull();
+    expect(container.querySelector('[opacity="0.6"]')).not.toBeNull();
+  }
+});
+it('keeps the box during suspension', () => {
+  mocks.query.mockReturnValue({ data: [template] });
+  mocks.gltf.mockImplementation(() => {
+    throw new Promise(() => {});
+  });
+  render();
+  expect(container.querySelector('[opacity="0.6"]')).not.toBeNull();
+});
+it('keeps the box after GLB failure', () => {
+  mocks.query.mockReturnValue({ data: [template] });
+  mocks.gltf.mockImplementation(() => {
+    throw new Error('asset offline');
+  });
+  render();
+  expect(container.querySelector('[opacity="0.6"]')).not.toBeNull();
+});

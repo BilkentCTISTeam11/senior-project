@@ -444,6 +444,7 @@ enum ProxyMeshStatus {
 
 /// A23: placeholder mesh templates the team curates (listing and upload only; no automatic generation).
 model ProxyMeshTemplate {
+  captureKeys   String[]        @default([]) @map("capture_keys")
   id            String          @id @default(uuid(7))
   code          String          @unique
   name          String

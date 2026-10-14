@@ -19,3 +19,5 @@ export * from './elevation';
 export * from './captureClassify';
 
 export * from './capturedEdits';
+
+export * from './proxyPicker';
