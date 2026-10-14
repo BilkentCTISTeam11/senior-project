@@ -16,7 +16,7 @@ hands out; never write one into a file.
 **Goal.** Train our own licence-clean object detector (YOLOX-S, Apache-2.0, random init) that recognises home objects
 RoomPlan cannot (hob, range hood, chandelier, rug, spotlights, TV unit parts, and so on). Training data are consented
 store and home videos that live only on `ai-server`, plus a commercial-OK public pool of 120,416 images already on disk.
-Teacher models (Grounding DINO, OWLv2, Florence-2) pre-label frames; a human corrects them. Teachers never ship.
+Teacher models (Grounding DINO and OWLv2; Florence-2 was dropped on 2026-10-14 because it proposed too many wrong boxes) pre-label frames; a human corrects them. Teachers never ship. A box only one teacher proposed must score at least 0.4 (`singleton_min_score`), so frames carry about 8 candidate boxes instead of about 48.
 
 - Decision 17 (2026-10-12): training videos stay on `ai-server`, never cloud, repo or Claude. Each home is train or
   test, never both. Stores are train only. Written consent, deletion on request, no people filmed.
@@ -78,7 +78,8 @@ members, and `utku` is only in `utku` and `sudo`. So `utku` cannot traverse into
 | `init <CODE> --site <id> --kind home\|store --role train\|test\|calibration --consent-uses ... --consent-date ... [--consent-ref-file <root>/inbox/<name>.txt]` | Registers a code. The consent reference is read from a file inside `inbox` and stored in `meta.json`; it never appears on the command line |
 | `ingest <CODE> <file in inbox>` | Moves a video into `homes/<CODE>/videos/` after a SHA-256 duplicate check. Refused once labels exist |
 | `extract <CODE> [--keyframes N]` | Keyframes: 60 by default, 90 for long or multi-set videos |
-| `prelabel <CODE> [--teachers dino,owl,florence]` | Teacher boxes, fused into `prelabels.json` (numbers only) |
+| `prelabel <CODE> [--teachers dino,owl]` | Teacher boxes, fused into `prelabels.json` (numbers only) |
+| `refuse <CODE> [--teachers dino,owl]` | Rebuilds `prelabels.json` from the teacher files already on disk (no GPU). Refused once `labels.json` exists |
 | `review <CODE> --port N` | The labelling web server, bound to `127.0.0.1` only |
 | `status [--json]` | Per-class counts and reviewed frames; origin shares |
 | `forget <CODE> --confirm <CODE>` | Deletes a code and writes a tombstone. Owner decision only |
