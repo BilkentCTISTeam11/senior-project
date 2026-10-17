@@ -47,6 +47,7 @@ Status as of 2026-10-12. Keep this file up to date, like `M7-qa-status.md`.
 | ae12843 | M8-10: scanned columns/interior walls (user-confirmed, retyped or marked) become `structures`, the largest qualifying bulkhead the one `ceilingAreas` entry; review "Building parts" card; capture DTO accepts both (deploy the API first); RoomPlan interior wall segments → M8-10b | [spec](M8-10-scan-structures.md), [fixes](M8-10-review-fixes.md), [verification](M8-10-verification.md) |
 | b2b6734 | M8-11: one wall-attached raised floor area from a scanned stairs/podium footprint or a manual default; review "Level change" card; capture DTO accepts `raisedAreas` (deploy the API first); shared `MIN_HEADROOM` + epsilon in scene-engine (team code, see merge notes); second RoomPlan floor, sunken and free-standing platforms → M8-11b | [spec](M8-11-level-change.md), [fixes](M8-11-review-fixes.md), [verification](M8-11-verification.md) |
 | b98ff32 | M8-12c: scanned FLOOR items drag in the 3D editor (select first, then drag; owner); drag/nudge/rotate clamped into the room; keyboard and second pointers blocked during any drag (items too) | [spec](M8-12c-captured-drag.md), [fixes](M8-12c-review-fixes.md), [verification](M8-12c-verification.md) |
+| e5979ce | M8-12b: retype a scanned item from the editor as a room change (new PATCH endpoint, 409 on a concurrent change; building parts offered, design count in the confirmation; owner); scanned objects keep their effective anchor when the new key allows it (orchestrator decision) | [spec](M8-12b-editor-retype.md), [fixes](M8-12b-review-fixes.md), [verification](M8-12b-verification.md) |
 
 **Dev DB:** the M8-07 migration `20261011120000_consent_text_version` (one nullable column) was **applied** on 2026-10-13
 with `pnpm --filter @keyif/api exec prisma migrate deploy`, at the owner's request. All 1099 consent rows are intact
@@ -60,7 +61,7 @@ G1 and G2 are **open**: `feature/editor` merged to main as PR #19 (`788a057`) wi
   `products_search_vector_idx` (GIN) and `store_locations_geom_idx` (GiST) recreated with `CREATE INDEX IF NOT EXISTS`.
 - b. **M8-20: done** (`55a4c0c`). **Dev DB:** migration `20261013150000_capture_categories` applied 2026-10-13 at the owner's request (77 categories, 39 rules, none deeper than 2). Later admin
   task: warn when changing a slug used by `CAPTURE_CATEGORY_SLUG`. M8-12 inputs are in the M8-20 verification doc.
-- c. **M8-12: done** (`5e09ad0`). Follow-ups: M8-12b editor retype (room level), M8-12c 3D drag of scans (done, `b98ff32`), then a shared Escape-cancels-drag task (`cancelDrag()`, items and scans; owner 2026-10-17).
+- c. **M8-12: done** (`5e09ad0`). Follow-ups: M8-12b editor retype (done, `e5979ce`; known gap: `PATCH /rooms/:id` has no `updatedAt` guard, so a parallel room edit can overwrite a retype), M8-12c 3D drag of scans (done, `b98ff32`), then a shared Escape-cancels-drag task (`cancelDrag()`, items and scans; owner 2026-10-17).
 - d. **M8-13: done** (`eb96325`). **Dev (2026-10-14, owner request):** migration `20261013200000_proxy_capture_keys` applied; `proxy-meshes:import --ensure-bucket` with the seed admin created 34 ACTIVE templates; the dev bucket policy now allows public reads of `products/*` and `proxy-meshes/*` (it held only `products/*` before); a template GLB answers 200 publicly.
 - **M8-10 / M8-11 re-checked against main (2026-10-13):**
   - M8-10: main's `RoomDocument.structures` (`COLUMN`/`WALL`, `RECT`/`ROUND`, full height) fits scanned columns and
@@ -92,7 +93,7 @@ None yet. The checklist artifact is created at the end of M8.
 
 ## Merge notes
 - **Shared scene-engine change (M8-11):** `raisedAreas.ts` and `ceilingAreas.ts` use one `MIN_HEADROOM = 1.8` with a 1e-9 epsilon, so an exact 1.80 m headroom (e.g. 2.8 m ceiling, 1.0 m platform) is accepted; tell the editor team.
-- **Release order:** deploy the API before a mobile build with M8-05 (new object fields), M8-07 (`consentVersion`) M8-19 (MANUAL objects, 1 cm height), M8-08 (`colorHex`, `surfaceColors`) M8-10 (`structures`, `ceilingAreas` on capture) or M8-11 (`raisedAreas` on capture); `forbidNonWhitelisted` rejects unknown keys.
+- **Release order:** deploy the API before a mobile build with M8-05 (new object fields), M8-07 (`consentVersion`) M8-19 (MANUAL objects, 1 cm height), M8-08 (`colorHex`, `surfaceColors`) M8-10 (`structures`, `ceilingAreas` on capture) or M8-11 (`raisedAreas` on capture) or M8-12b (new captured-object retype endpoint); `forbidNonWhitelisted` rejects unknown keys.
 - `announceError` exists on both branches: M8-04 here, and M7-05 on `feature/mobile-m7`. Keep one when merging M7
   into M8.
 - `ListRow` gained subtitle support in M8-07.
