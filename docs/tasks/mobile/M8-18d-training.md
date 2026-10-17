@@ -21,7 +21,7 @@ synthetic data.
   - IoU and L1 losses use foreground anchors only.
   - Normalisation is by `num_fg`.
 - `TrainTransform(max_labels=50)` pads labels to a fixed `[50, 5]` array (`data_augment.py:162,205`). Owner frames
-  have up to ~100 boxes; raise this.
+  have up to ~100 boxes, so this spec replaces it with per-batch padding (below).
 - Defaults (`yolox_base.py`): input 640, multiscale ±5×32, mosaic 1.0, mixup 1.0, rotation ±10°, shear ±2, 300 epochs,
   5 warm-up, 15 no-augmentation epochs, EMA on, eval every 10 epochs.
 - `MosaicDetection` combines four source images with `random_affine` and optional mixup (`mosaicdetection.py`).
@@ -49,8 +49,9 @@ synthetic data.
 ### Where the code lives
 `ml/detector-train/` (new, separate from `ml/detector-data/` so the data tool stays dependency-light):
 - `pyproject.toml` + `uv.lock`: same torch/torchvision pins as `detector-data` (cu128 index on Linux). YOLOX is used as
-  a **vendored, pinned source** from `~/renoda/YOLOX` via `sys.path` (Apache-2.0); the patch lives in our code as
-  subclasses, not as edits to the YOLOX checkout.
+  a **vendored, pinned source** from `~/renoda/YOLOX` via `sys.path` (Apache-2.0), never edited: the head is a
+  subclass; mosaic, transform, collate and the training loop are our own code. New dependency: `nvidia-ml-py` (NVML,
+  BSD) for GPU temperature.
 - `src/renoda_train/`: `data.py`, `head.py`, `exp.py`, `evaluate.py`, `train.py`, `cli.py`.
 - No network at train time (assert with the same socket guard as `renoda-data`). Runs only against exports inside
   `~/renoda-veri`; refuses `eval/` paths for training and refuses to run when the encrypted-root check fails.
@@ -61,7 +62,8 @@ synthetic data.
 and **mask metadata**: `zones` and `ignores`.
 - **Zone** = a rectangle of one source image inside the (possibly mosaic) training sample, with that source image's
   `exhaustive_category_ids` as a bit mask. A plain sample has one zone covering the image.
-- **Ignore** = `{bbox, category_id | -1}` from the source image's `ignore_regions`.
+- **Ignore** = `{bbox [x1,y1,x2,y2], category_id | null}` from the source image's `ignore_regions` (`null` = all
+  classes; internally encoded as −1 after the id → index map).
 - Everything is carried through the same geometric transforms as the boxes.
 
 ### Augmentation (own mosaic and transform, not subclasses)
@@ -89,9 +91,14 @@ Masks use `torch.where`, never multiply-by-zero, so a NaN logit cannot leak into
    contributes only if `k` is in the exhaustive mask of the anchor's zone and the anchor is outside every
    class-specific ignore for `k`. (Stops "chair" punishing "armchair" where "armchair" is not exhaustive.)
 2b. **Federated background negatives (main background signal).** At every non-foreground anchor outside all ignore
-   regions, class output `k` gets target 0 when `k` is in the zone's exhaustive set. Public images are exhaustive for
-   1–5 classes, so they suppress those classes on their background; owner frames suppress all classes. Normalised by
-   `num_fg` like the other terms; YOLOX's 0.01 prior bias keeps it stable.
+   regions, class output `k` gets target 0 when `k` is in the zone's exhaustive set **and the anchor centre is not
+   inside a ground-truth box of class `k`** (SimOTA assigns only a few anchors per object; the unassigned anchors on
+   the object must not be told "not `k`"). Public images are exhaustive for 1–5 classes, so they suppress those classes
+   on their background; owner frames suppress all classes.
+   **Scale:** this term sums over up to 48 classes per anchor, so unweighted it would be up to ~48× the objectness
+   loss on owner frames and would dominate. Use `loss_bg = bg_cls_weight × Σ / num_fg` with
+   `bg_cls_weight = 1 / num_classes` by default (so at initialisation it is about the size of the objectness term),
+   configurable, logged separately from `loss_cls` and `loss_obj`.
 3. Normalise by `num_fg` as before. Log, per step and aggregated per epoch: fraction of anchors masked out of
    objectness, fraction of class outputs masked, `num_fg`.
 4. **Consequence (documented):** objectness negatives come only from fully exhaustive zones (owner frames), so
@@ -119,7 +126,8 @@ indices 0..47 by the export's `categories` order; the same map applies to `exhau
   above 85 °C for 5 min (NVML), free space on the root below 20 GB, the export missing or listed in
   `forgotten.jsonl` (checked each epoch). A stop writes a checkpoint and `runs/<id>/status.json`.
 - Checkpoints, logs and `output_dir` live in `~/renoda-veri/runs/<run_id>/`. A `runs/<id>/.active` PID lock exists
-  while running; `forget` refuses while any active run uses the code.
+  while running. **Small change in `ml/detector-data`** (in scope for this task): `forget` refuses
+  (`ActiveRun`) while an active run's ledger row lists the code; stale locks (dead PID) are ignored.
 - **Ledger:** at start, under `pipeline_lock`, append one row to `ledger/runs.jsonl`:
   `{run_id, export, codes, site_ids, video_sha256 (copied from the export's ledger row), config_sha256,
   classes_sha256, git_commit, seed, created_at}` so `forget` taints it and `heldout_check` protects its sites. Never
@@ -163,8 +171,9 @@ run longer than 3 h.
 ## Privacy
 - Frames, boxes and model checkpoints stay inside `~/renoda-veri`. No agent opens images or prints box contents.
 - A model trained on an export is `tainted` for `forget`: `data.forget` taints runs that list the code; add a test
-  with a real run row. **Owner decision (default proposed): `forget` also deletes the checkpoints of tainted runs**,
-  consistent with deletion on request; a tainted run can never be converted or shipped.
+  with a real run row. **Owner decision (pending; default proposed): `forget` also deletes `runs/<id>/` of tainted runs**,
+  consistent with deletion on request; a tainted run can never be converted or shipped. Implement behind the
+  default, in `ml/detector-data/src/renoda_data/data.py`, with a test.
 - No weights leave the machine in this task (no conversion, no upload).
 
 ## Tests
