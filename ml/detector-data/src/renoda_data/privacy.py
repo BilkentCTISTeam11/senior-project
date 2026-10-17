@@ -7,6 +7,7 @@ import os
 import pwd
 import resource
 import secrets
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -168,13 +169,22 @@ def offline():
     def refuse(*args, **kwargs):
         raise PrivacyError('NetworkDisabled')
 
+    def local_only(original):
+        # Unix-domain sockets are local IPC (PyTorch DataLoader workers share tensors through them), not network.
+        def guarded(self, *args, **kwargs):
+            if getattr(socket, 'AF_UNIX', None) is not None and self.family == socket.AF_UNIX:
+                return original(self, *args, **kwargs)
+            raise PrivacyError('NetworkDisabled')
+        return guarded
+
     with contextlib.ExitStack() as stack:
         for target in (
             'socket.create_connection', 'socket.getaddrinfo', 'socket.gethostbyname',
             'socket.gethostbyname_ex', 'socket.gethostbyaddr',
-            'socket.socket.connect', 'socket.socket.connect_ex', 'socket.socket.sendto',
         ):
             stack.enter_context(patch(target, refuse))
+        for name in ('connect', 'connect_ex', 'sendto'):
+            stack.enter_context(patch.object(socket.socket, name, local_only(getattr(socket.socket, name))))
         yield
 
 

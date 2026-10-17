@@ -95,3 +95,24 @@ class PrivacyTests(unittest.TestCase):
                     sock.connect_ex(('127.0.0.1', 9))
                 with self.assertRaises(PrivacyError):
                     sock.sendto(b'synthetic', ('127.0.0.1', 9))
+
+
+class OfflineLocalIpcTests(unittest.TestCase):
+    def test_unix_sockets_allowed_and_inet_refused_while_offline(self):
+        import socket as _socket
+        import tempfile as _tempfile
+
+        from renoda_data.privacy import PrivacyError, offline
+        with _tempfile.TemporaryDirectory() as folder, offline():
+            path = folder + '/s'
+            server = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+            server.bind(path)
+            server.listen(1)
+            client = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+            client.connect(path)
+            client.close()
+            server.close()
+            inet = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+            with self.assertRaises(PrivacyError):
+                inet.connect(('127.0.0.1', 9))
+            inet.close()
