@@ -78,3 +78,13 @@ test('selection highlights converted structure and ceiling footprints', async ()
   expect(screen.getByTestId('ceiling-footprint-c-0').props.strokeWidth).toBe(4);
   expect(screen.getByTestId('ceiling-footprint-c-0').props.strokeDasharray).toEqual(['6', '4']);
 });
+
+test('optional platform tint and height label render in plan and default to empty', async () => {
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const area = { id: 'r-0', x: 1, z: 0, width: 2, depth: 1, elevation: 0.4 };
+  const screen = await render(<FloorPlanCanvas document={document} raisedAreas={[area]} selectedWall={0} />);
+  expect(screen.getByTestId('raised-footprint-r-0').props.fillOpacity).toBe(0.3);
+  expect(screen.getByTestId('raised-label-r-0').props.children.props.children).toBe('+40 cm');
+  await screen.rerender(<FloorPlanCanvas document={{ ...document, raisedAreas: [area] }} />);
+  expect(screen.queryByTestId('raised-footprint-r-0')).toBeNull();
+});

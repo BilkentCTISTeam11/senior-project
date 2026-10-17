@@ -28,7 +28,7 @@ function WallLengthLabel({ start, end, inwardNormal, corners, text, scale, width
   });
   return <AnimatedText testID={`wall-label-${index}`} animatedProps={props} textAnchor="middle" alignmentBaseline="middle" fill={danger ? colors.danger : colors.ink[700]}>{text}</AnimatedText>;
 }
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightOpeningId, highlightObjectId, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], ceilingAreas = [] }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightOpeningId, highlightObjectId, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], ceilingAreas = [], raisedAreas = [] }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   onPoint?: (point: Vec2) => void; onWall?: (index: number) => void;
   highlightOpeningId?: string;
@@ -37,6 +37,7 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   highlightCeilingAreaId?: string;
   structures?: RoomDocument['structures'];
   ceilingAreas?: RoomDocument['ceilingAreas'];
+  raisedAreas?: RoomDocument['raisedAreas'];
 }) {
   const { t, i18n } = useTranslation();
   const [width, setWidth] = useState(360);
@@ -87,6 +88,14 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
             {freeform && <G>{Array.from({ length: 31 }, (_, i) => <Line key={`x${i}`} x1={i * 20} y1={0} x2={i * 20} y2={H} stroke={i % 2 ? colors.ink[100] : colors.ink[200]} strokeWidth={i % 2 ? 1 : 1.5} />)}
               {Array.from({ length: 25 }, (_, i) => <Line key={`z${i}`} x1={0} y1={i * 20} x2={W} y2={i * 20} stroke={i % 2 ? colors.ink[100] : colors.ink[200]} strokeWidth={i % 2 ? 1 : 1.5} />)}</G>}
             {closed && points.length >= 3 && <Polygon points={points.map((p) => project(p).join(',')).join(' ')} fill={colors.emerald[100]} />}
+            {raisedAreas.map((area) => <G key={area.id}>
+              <Polygon testID={`raised-footprint-${area.id}`} points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')}
+                fill={colors.copper[500]} fillOpacity={0.3} stroke={colors.copper[600]} strokeWidth={2} />
+              <SvgText testID={`raised-label-${area.id}`} x={project([area.x + area.width / 2, area.z + area.depth / 2])[0]}
+                y={project([area.x + area.width / 2, area.z + area.depth / 2])[1]} textAnchor="middle" fill={colors.ink[950]} fontSize={labelFontSize}>
+                {t('capture.level.planHeight', { height: Math.round(area.elevation * 100) })}
+              </SvgText>
+            </G>)}
             {objects.filter((o) => o.visible || o.id === highlightObjectId).map((o) => <Polygon key={o.id} testID={`captured-footprint-${o.id}`} points={footprintCorners({ cx: o.position.x, cz: o.position.z, width: o.width, depth: o.depth, rotationY: o.rotationY }).map((p) => project(p).join(',')).join(' ')}
               fill={o.visible ? colors.ink[500] : 'none'} fillOpacity={0.4}
               stroke={o.id === highlightObjectId ? colors.copper[600] : colors.ink[700]}

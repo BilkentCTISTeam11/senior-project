@@ -172,3 +172,10 @@ it.each(['en', 'tr'])('counts saved building parts separately and passes their g
   expect(screen.getByTestId('scan-summary-building-parts-count').props.children).toBe(i18n.t('capture.structure.count', { count: 2 }));
   expect(jest.mocked(FloorPlanCanvas).mock.calls.at(-1)?.[0]).toMatchObject({ structures, ceilingAreas });
 });
+it.each(['en', 'tr'])('passes the saved raised area to the summary plan (%s)', async (language) => {
+  await i18n.changeLanguage(language);
+  const raisedAreas = [{ id: 'server-raised', x: 0, z: 0, width: 2, depth: 1, elevation: 0.4 }];
+  (useRoom as jest.Mock).mockReturnValue({ data: { id: 'room', name: 'Platform', area: 19.25, document: { ...document, raisedAreas } }, isPending: false, isError: false });
+  await render(<ScanSummary />, { wrapper });
+  expect(jest.mocked(FloorPlanCanvas).mock.calls.at(-1)?.[0].raisedAreas).toEqual(raisedAreas);
+});

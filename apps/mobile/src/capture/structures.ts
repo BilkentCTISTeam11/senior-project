@@ -1,8 +1,9 @@
 import {
   distancePointToSegment, ensureCounterClockwise, footprintCorners, footprintInsidePolygon,
-  MAX_STRUCTURES, doorSwingPolygon, openingCollisionVolumes, polygonDistance, structureCorners, pointInPolygon, validateCeilingAreas, validateStructures, wallsOf,
+  MIN_HEADROOM, HEADROOM_EPSILON, MAX_STRUCTURES, floorElevationAt, doorSwingPolygon, openingCollisionVolumes, polygonDistance, structureCorners, pointInPolygon, validateCeilingAreas, validateStructures, wallsOf,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type RoomStructure, type Vec2, toCaptureKey } from '@keyif/scene-schema';
+import { axisAlignedFootprint } from './footprints';
 import type { CapturedObjectMeta, CaptureMeta, CaptureRoomInput } from './types';
 
 type CeilingArea = RoomDocument['ceilingAreas'][number];
@@ -59,7 +60,7 @@ export function isStructureTrusted(object: CaptureRoomInput['capturedObjects'][n
 
 /** Shared by live review and save. No mutations, disk data, raw wall segments or raw scan ids. */
 export function deriveRoomStructure(
-  input: CaptureRoomInput, meta: CaptureMeta | null, typeConfirmed: readonly boolean[] = [], optOut: readonly boolean[] = [],
+  input: CaptureRoomInput, meta: CaptureMeta | null, typeConfirmed: readonly boolean[] = [], optOut: readonly boolean[] = [], raisedArea?: RoomDocument['raisedAreas'][number],
 ): DerivedRoomStructure {
   const result: DerivedRoomStructure = { structures: [], ceilingAreas: [], convertedIds: [], candidates: [] };
   // Match buildDocument before containment, volumes and door arcs are evaluated.
@@ -91,25 +92,22 @@ export function deriveRoomStructure(
     // Still evaluate geometry when off so invalid candidates always explain the fallback.
     let reason: StructureReason | undefined;
     if (bulkhead) {
-      const quarter = Math.round(object.rotationY / (Math.PI / 2));
-      const angle = Math.abs(object.rotationY - quarter * Math.PI / 2);
-      const swap = Math.abs(quarter % 2) === 1;
-      const width = swap ? object.depth : object.width;
-      const depth = swap ? object.width : object.depth;
+      const footprint = axisAlignedFootprint(object);
+      const { width, depth } = footprint ?? object;
       const elevation = input.ceilingHeight - object.position.y;
-      if (object.position.y < 1.8) reason = 'headroom';
-      else if (angle > 5 * Math.PI / 180 + 1e-9) reason = 'rotation';
+      if (object.position.y < MIN_HEADROOM - HEADROOM_EPSILON) reason = 'headroom';
+      else if (!footprint) reason = 'rotation';
       else if (elevation < 0.02 || elevation > 1) reason = 'drop';
       const centre = reason ? null : insetFootprint(roundedInput, object.position.x, object.position.z, width, depth, 0);
       if (!reason && !centre) reason = 'outside';
       if (!reason && centre) {
         const area: CeilingArea = { id: 'c-0', x: centre[0] - width / 2, z: centre[1] - depth / 2, width, depth, elevation };
-        const issues = validateCeilingAreas({ ...roundedInput, ceilingAreas: [area], raisedAreas: [], ceilingFrame: undefined });
+        const issues = validateCeilingAreas({ ...roundedInput, ceilingAreas: [area], raisedAreas: raisedArea ? [raisedArea] : [], ceilingFrame: undefined });
         if (issues.length) reason = issues[0]!.code === 'CEILING_AREA_OUTSIDE' ? 'outside' : 'headroom';
         else if (candidate.enabled) bulkheads.push({ area, candidate });
       }
     } else {
-      if (object.source !== 'MANUAL' && (object.position.y > 0.10 + 1e-9 || object.position.y + object.height < input.ceilingHeight - 0.10 - 1e-9)) reason = 'height';
+      if (object.source !== 'MANUAL' && (object.position.y - floorElevationAt({ raisedAreas: raisedArea ? [raisedArea] : [] }, object.position.x, object.position.z) > 0.10 + 1e-9 || object.position.y + object.height < input.ceilingHeight - 0.10 - 1e-9)) reason = 'height';
       const structure: RoomStructure = { id: `s-${index}`, kind: key === 'structure.column' ? 'COLUMN' : 'WALL', shape: 'RECT',
         x: object.position.x, z: object.position.z, width: object.width, depth: object.depth, rotationY: object.rotationY };
       if (structure.kind === 'WALL' && structure.depth > structure.width) {

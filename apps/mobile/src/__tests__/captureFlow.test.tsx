@@ -16,7 +16,8 @@ import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
 import { captureConsentRequiredVersion, captureEntry, captureErrorRoute, hasActiveCaptureConsent, hasCurrentCaptureConsent, saveCapture } from '../capture/flow';
-import { applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, setSaveAsStructure, updateOpening, useCaptureStore } from '../capture/store';
+import { applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, setSaveAsStructure, updateLevel, updateOpening, useCaptureStore } from '../capture/store';
+import { deriveLevelCandidate } from '../capture/levels';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
 import { createDesign } from '../rooms/rooms.api';
@@ -1685,4 +1686,110 @@ it('building part switches, live ceiling edits, geometry-only payload and summar
   expect(summary!.objects[0]?.category).toBe(body.capturedObjects[0].category);
   await act(async () => { expect(await saveCapture()).toBe('design'); });
   expect(client.POST).toHaveBeenCalledTimes(1);
+});
+
+function levelReviewInput(narrow = false) {
+  const input = normalizeCapture(sampleScanV2()).input;
+  return { ...input, floorPolygon: [[0, 0], [6, 0], [6, 4], [0, 4]] as [number, number][], ceilingHeight: 2.7, openings: [], capturedObjects: [
+    { category: 'structure.stairs', rawCategory: 'stairs', width: 2, depth: narrow ? 0.3 : 1, height: 0.4,
+      position: { x: 2, y: 0, z: narrow ? 0.15 : 0.5 }, rotationY: 0, visible: true, userCorrected: false, source: 'ROOMPLAN' as const },
+    { category: 'structure.step', width: 0.5, depth: 0.2, height: 0.15,
+      position: { x: 2, y: 0, z: 1.1 }, rotationY: 0, visible: true, userCorrected: false },
+  ] };
+}
+it('platform conversion filters only its source, keeps small edge steps and strips review/DEBUG metadata', async () => {
+  const input = levelReviewInput();
+  (client.POST as jest.Mock).mockResolvedValueOnce({ data: { id: 'platform-room' }, response: { ok: true, status: 201 } });
+  useCaptureStore.setState({ input, level: deriveLevelCandidate(input, null)!.level, name: 'Platform', consent: true, meta: { objects: [{ sourceId: 'private-id' }, {}], openings: [] } });
+  await saveCapture();
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(Object.keys(body).sort()).toEqual(['name', 'ceilingHeight', 'floorPolygon', 'openings', 'capturedObjects', 'raisedAreas', 'consent', 'consentVersion'].sort());
+  expect(body.raisedAreas).toEqual([{ id: 'r-0', x: 1, z: 0, width: 2, depth: 1, elevation: 0.4 }]);
+  expect(Object.keys(body.raisedAreas[0]).sort()).toEqual(['id', 'x', 'z', 'width', 'depth', 'elevation'].sort());
+  expect(body.capturedObjects).toEqual([input.capturedObjects[1]]);
+  expect(useCaptureStore.getState().input?.capturedObjects).toHaveLength(2);
+  expect(JSON.stringify(body)).not.toContain('private-id');
+  await waitFor(async () => expect((await readCaptureSummaries('customer')).find((entry) => entry.roomId === 'platform-room')?.objects).toEqual([{ category: 'structure.step' }]));
+});
+it('switch OFF retains stairs and the original payload keys; a narrow step defaults OFF', async () => {
+  const input = levelReviewInput();
+  useCaptureStore.setState({ input, name: 'Steps', level: { enabled: false, wallIndex: 0, along: 1, length: 2, depth: 1, elevation: 0.4, sourceIndex: 0 } });
+  await saveCapture();
+  expect((client.POST as jest.Mock).mock.calls[0]![1].body).not.toHaveProperty('raisedAreas');
+  expect((client.POST as jest.Mock).mock.calls[0]![1].body.capturedObjects).toHaveLength(2);
+  discardCapture();
+  useCaptureStore.setState({ input: levelReviewInput(true), name: 'Narrow' });
+  await saveCapture();
+  expect((client.POST as jest.Mock).mock.calls[1]![1].body).not.toHaveProperty('raisedAreas');
+});
+it.each(['en', 'tr'])('level card and plan update live, validate headroom and lock after save (%s)', async (language) => {
+  await i18n.changeLanguage(language);
+  useCaptureStore.setState({ input: levelReviewInput(), level: deriveLevelCandidate(levelReviewInput(), null)!.level, name: 'Platform' });
+  const screen = await renderScreen(CaptureReview);
+  const { FloorPlanCanvas } = jest.requireMock('../rooms/FloorPlanCanvas');
+  expect(screen.getByTestId('capture-level-enabled').props.value).toBe(true);
+  expect(screen.getByText(i18n.t('capture.level.title'))).toBeTruthy();
+  expect(screen.getByLabelText(i18n.t('capture.level.along'))).toBeTruthy();
+  expect(FloorPlanCanvas.mock.calls.at(-1)[0].raisedAreas).toHaveLength(1);
+  await fireEvent.press(screen.getByTestId('capture-level-elevation-plus'));
+  expect(FloorPlanCanvas.mock.calls.at(-1)[0].raisedAreas[0].elevation).toBe(0.41);
+  await fireEvent.press(screen.getByTestId('capture-level-wall-2'));
+  expect(FloorPlanCanvas.mock.calls.at(-1)[0].selectedWall).toBe(2);
+  await fireEvent.changeText(screen.getByTestId('capture-level-elevation'), '90');
+  await fireEvent.press(screen.getByLabelText(i18n.t('capture.lowerCeiling')));
+  expect(screen.getByTestId('capture-level-reason')).toHaveTextContent(i18n.t('capture.level.reasons.headroom'));
+  expect(screen.getByTestId('capture-save')).toBeDisabled();
+  await saveCapture();
+  expect(client.POST).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByTestId('capture-level-elevation'), '40');
+  await fireEvent(screen.getByTestId('capture-level-enabled'), 'valueChange', false);
+  expect(FloorPlanCanvas.mock.calls.at(-1)[0].raisedAreas).toEqual([]);
+  expect(FloorPlanCanvas.mock.calls.at(-1)[0].objects).toHaveLength(2);
+  await act(() => useCaptureStore.setState({ roomId: 'saved' }));
+  expect(screen.getByTestId('capture-level-enabled')).toBeDisabled();
+  expect(screen.getByTestId('capture-level-length').props.editable).toBe(false);
+  await screen.unmount();
+  await i18n.changeLanguage('en');
+});
+it('maps platform and building-part API geometry errors back to review', () => {
+  for (const code of ['RAISED_AREA_INVALID', 'STRUCTURE_INVALID', 'CEILING_AREA_INVALID']) {
+    expect(captureErrorRoute(new ApiError(400, code, 'Invalid geometry'))).toBe('geometry');
+  }
+});
+
+it.each(['toggle', 'correction'] as const)('hiding the source through %s preserves the area and removes the hidden source from POST', async (action) => {
+  const input = levelReviewInput();
+  useCaptureStore.setState({ input, level: deriveLevelCandidate(input, null)!.level, name: 'Hidden source' });
+  if (action === 'toggle') setObjectVisible(0, false);
+  else applyObjectCorrection(0, { category: 'structure.stairs', visible: false });
+  await saveCapture();
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(body.raisedAreas).toHaveLength(1);
+  expect(body.capturedObjects).toEqual([input.capturedObjects[1]]);
+});
+it('moving the platform to another wall keeps its uncovered stairs in POST', async () => {
+  const input = levelReviewInput();
+  useCaptureStore.setState({ input, level: deriveLevelCandidate(input, null)!.level, name: 'Moved platform' });
+  updateLevel({ wallIndex: 2 });
+  await saveCapture();
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(body.raisedAreas[0]).toMatchObject({ x: 3, z: 3 });
+  expect(body.capturedObjects).toEqual(input.capturedObjects);
+});
+it('RAISED_AREA_INVALID shows the localized toast and keeps the review open for correction', async () => {
+  const input = levelReviewInput();
+  useCaptureStore.setState({ input, level: deriveLevelCandidate(input, null)!.level, name: 'Rejected platform' });
+  const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+  (client.POST as jest.Mock).mockResolvedValueOnce({ response: { ok: false, status: 400 }, error: { code: 'RAISED_AREA_INVALID', message: 'Invalid raised area' } });
+  try {
+    const screen = await renderScreen(CaptureReview);
+    await fireEvent.press(screen.getByTestId('capture-save'));
+    await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t('capture.level.serverInvalid')));
+    expect(screen.getByTestId('capture-level')).toBeTruthy();
+    expect(useCaptureStore.getState().input).toBe(input);
+    expect(useCaptureStore.getState().roomId).toBeNull();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(createDesign).not.toHaveBeenCalled();
+  } finally { show.mockRestore(); }
 });

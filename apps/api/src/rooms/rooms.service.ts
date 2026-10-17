@@ -166,7 +166,7 @@ export class RoomsService {
       }
       // create checks quota before geometry. A failure rolls back both room and consent.
       const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-        dto.floorPolygon, dto.ceilingHeight, dto.openings, [], captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), dto.capturedObjects, tx, dto.surfaceColors);
+        dto.floorPolygon, dto.ceilingHeight, dto.openings, captureIds(dto.raisedAreas), captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), dto.capturedObjects, tx, dto.surfaceColors);
       if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
       return room;
     });

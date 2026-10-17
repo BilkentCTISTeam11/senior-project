@@ -1,6 +1,7 @@
 export * from './polygon';
 export * from './offset';
 export * from './geometry';
+export * from './headroom';
 export * from './raisedAreas';
 export * from './ceilingAreas';
 export * from './structures';

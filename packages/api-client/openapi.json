@@ -436,6 +436,41 @@
             "maxItems": 20,
             "type": "array"
           },
+          "raisedAreas": {
+            "description": "At most one axis-aligned raised floor rectangle, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "structures": {
             "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
             "items": {

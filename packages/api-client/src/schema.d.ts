@@ -4020,6 +4020,15 @@ export interface components {
             floorPolygon: number[][];
             name: string;
             openings: components["schemas"]["OpeningInputDto"][];
+            /** @description At most one axis-aligned raised floor rectangle, in metres */
+            raisedAreas?: {
+                depth: number;
+                elevation: number;
+                id: string;
+                width: number;
+                x: number;
+                z: number;
+            }[];
             /** @description Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres */
             structures?: {
                 /** @description metres; the thickness of an interior wall */

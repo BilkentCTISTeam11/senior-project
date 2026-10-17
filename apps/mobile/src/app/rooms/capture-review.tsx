@@ -14,6 +14,8 @@ import { roomScanFileURL } from '../../capture/rawScans';
 import { captureConsentRequiredVersion, captureErrorRoute, saveCapture } from '../../capture/flow';
 import { discardCapture, useCaptureStore } from '../../capture/store';
 import { OpeningCorrections } from '../../capture/OpeningCorrections';
+import { LevelChangeCard } from '../../capture/LevelChangeCard';
+import { deriveLevel } from '../../capture/levels';
 import { BuildingPartsCard } from '../../capture/BuildingPartsCard';
 import { deriveRoomStructure } from '../../capture/structures';
 import { ObjectCorrections } from '../../capture/ObjectCorrections';
@@ -29,7 +31,7 @@ import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
 export default function CaptureReview() {
   const { place } = useLocalSearchParams<{ place?: string }>();
   const { t } = useTranslation();
-  const { input, meta, openingEdited, objectEdited, typeConfirmed, structureOptOut, warnings, hints, name, saving, roomId, rawScanId, colorStripPending } = useCaptureStore();
+  const { input, meta, level: levelState, openingEdited, objectEdited, typeConfirmed, structureOptOut, warnings, hints, name, saving, roomId, rawScanId, colorStripPending } = useCaptureStore();
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
   const selectOpening = (index: number | null) => { setSelectedObject(null); setSelectedOpening(index); };
@@ -43,8 +45,10 @@ export default function CaptureReview() {
   const blockingReasons = [...new Set(blockingOpenings.map((issue) => t(`capture.openings.reasons.${issue.reason}`)))].join(' ');
   const openingSummary = blockingReasons ? t('capture.openings.invalidSummary', { reasons: blockingReasons }) : '';
   useEffect(() => { if (openingSummary) announceError(openingSummary); }, [openingSummary]);
-  const derived = useMemo(() => input ? deriveRoomStructure(input, meta, typeConfirmed, structureOptOut) : null, [input, meta, typeConfirmed, structureOptOut]);
-  if (!input || !derived) return <Redirect href={`/rooms/capture${placementSearch(place)}`} />;
+  const level = useMemo(() => input ? deriveLevel(input, meta, levelState) : null, [input, meta, levelState]);
+  const derived = useMemo(() => input ? deriveRoomStructure(input, meta, typeConfirmed, structureOptOut, level?.savedArea) : null, [input, meta, typeConfirmed, structureOptOut, level?.savedArea]);
+  if (!input || !derived || !level) return <Redirect href={`/rooms/capture${placementSearch(place)}`} />;
+  const convertedIds = [...derived.convertedIds, ...level.convertedIds];
   const widestWindow = input.openings.reduce((best, opening, index) => opening.type === 'WINDOW'
     && opening.width > hintThresholds.wideWindowMinWidth && (best === null || opening.width > input.openings[best]!.width)
     ? index : best, null as number | null);
@@ -66,7 +70,7 @@ export default function CaptureReview() {
       id: `object-${i}`,
       userCorrected: o.userCorrected ?? false,
     })),
-    raisedAreas: [],
+    raisedAreas: level.savedArea ? [level.savedArea] : [],
   };
   async function save() {
     if (updateRequired) return;
@@ -92,6 +96,8 @@ export default function CaptureReview() {
           announceError(t('capture.updateRequired'));
         }
         await queryClient.invalidateQueries({ queryKey: ['me'], refetchType: 'all' });
+      } else if (reason === 'geometry') {
+        toast.show(t('capture.level.serverInvalid'));
       } else if (reason) router.push(`/plans?reason=${reason}`);
       else toast.show(t('common.error'));
     }
@@ -109,8 +115,9 @@ export default function CaptureReview() {
       <AppBar title={t('capture.review')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
         {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
-        <FloorPlanCanvas document={document} objects={document.capturedObjects.filter((_, index) => !derived.convertedIds.includes(index))}
+        <FloorPlanCanvas document={document} objects={document.capturedObjects.filter((_, index) => !convertedIds.includes(index))}
           structures={derived.structures} ceilingAreas={derived.ceilingAreas}
+          raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={level.level?.wallIndex}
           highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
           highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
@@ -122,10 +129,11 @@ export default function CaptureReview() {
           {t('capture.counts', {
             walls: input.floorPolygon.length,
             openings: input.openings.length,
-            objects: input.capturedObjects.length - derived.convertedIds.length,
+            objects: input.capturedObjects.length - convertedIds.length,
           })}
         </Text>
         {derived.convertedIds.length > 0 && <Text testID="capture-building-parts-count">{t('capture.structure.count', { count: derived.convertedIds.length })}</Text>}
+        <LevelChangeCard input={input} derived={level} disabled={!!roomId || saving} hasHint={hints.some((hint) => hint.code === 'LEVEL_CHANGE')} />
         <BuildingPartsCard input={input} derived={derived} disabled={!!roomId || saving} />
         {hints.length > 0 && (
           <Card testID="capture-hints" style={{ gap: spacing[3] }}>
@@ -212,7 +220,7 @@ export default function CaptureReview() {
           testID="capture-save"
           block
           loading={saving}
-          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || selectedOpening !== null || selectedObject !== null}
+          disabled={colorStripPending || updateRequired || !name.trim() || !!blockingOpenings.length || !!(level.level?.enabled && level.reason) || selectedOpening !== null || selectedObject !== null}
           onPress={() => {
             void save();
           }}

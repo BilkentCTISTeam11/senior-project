@@ -4,6 +4,7 @@ import type { CaptureProbe } from '../capture/types';
 export function captureProbe(): CaptureProbe {
   return {
     setup: 3,
+    floors: [{ y: 0, area: 20 }, { y: 0.4, area: 2 }],
     durationSeconds: 6.5,
     configurations: [0, 5].map((seconds) => ({
       seconds, available: true, worldTracking: true, frameSemantics: 24,

@@ -54,6 +54,62 @@ describe('normalized room capture', () => {
   }
   const capture = (token: string, body: object) =>
     t.http().post('/api/v1/rooms/capture').set(bearer(token)).send(body);
+  it('round-trips a wall-attached platform with a server id and the common origin shift', async () => {
+    const user = await premium();
+    const body = { ...input(), consent: true, openings: [],
+      floorPolygon: [[10, 20], [15, 20], [15, 24], [10, 24]],
+      raisedAreas: [{ id: 'r-0', x: 11, z: 20, width: 2, depth: 1, elevation: 0.4 }],
+      capturedObjects: [{ ...input().capturedObjects[0]!, position: { x: 12, y: 0.4, z: 20.5 } }],
+    };
+    const created = await capture(user.accessToken, body).expect(201);
+    const area = created.body.document.raisedAreas[0];
+    expect(area).toEqual({ ...body.raisedAreas[0], id: expect.any(String), x: 1, z: 0 });
+    expect(area.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(area.id).not.toBe('r-0');
+    expect(created.body.document.capturedObjects[0].position).toEqual({ x: 2, y: 0.4, z: 0.5 });
+    const fetched = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+    expect(fetched.body.document).toEqual(created.body.document);
+  });
+  it('rounds the scan frame to mm while keeping a cm platform inside an L concavity', async () => {
+    const user = await premium();
+    // The wall starts at 10.001 m after server rounding, not at a whole cm.
+    // Mobile rounds its near corner up and far edge down before submitting.
+    const body = { ...input(), consent: true, openings: [], capturedObjects: [],
+      floorPolygon: [[10.0014, 20.0014], [16.0004, 20.0014], [16.0004, 22.0094],
+        [12.0094, 22.0094], [12.0094, 26.0004], [10.0014, 26.0004]],
+      raisedAreas: [{ id: 'r-0', x: 10.01, z: 20.01, width: 1.99, depth: 3.99, elevation: 0.4 }],
+    };
+    const created = await capture(user.accessToken, body).expect(201);
+    expect(created.body.document.floorPolygon).toEqual([[0, 0], [5.999, 0], [5.999, 2.008], [2.008, 2.008], [2.008, 5.999], [0, 5.999]]);
+    expect(created.body.document.raisedAreas[0]).toEqual({ ...body.raisedAreas[0], id: expect.any(String), x: 0.009, z: 0.009 });
+    const fetched = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+    expect(fetched.body.document).toEqual(created.body.document);
+    const rejected = await capture(user.accessToken, { ...body, raisedAreas: [{ ...body.raisedAreas[0], x: 10.03 }] }).expect(400);
+    expect(rejected.body.code).toBe('RAISED_AREA_INVALID');
+    expect(rejected.body.details).toContainEqual(expect.objectContaining({ code: 'RAISED_AREA_OUTSIDE' }));
+    expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(1);
+    expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(1);
+  });
+  it('accepts a 1 m platform with at least 1.8 m headroom', async () => {
+    const user = await premium();
+    const result = await capture(user.accessToken, { ...input(), ceilingHeight: 2.8, consent: true,
+      raisedAreas: [{ id: 'r-0', x: 1, z: 0, width: 2, depth: 1, elevation: 1 }],
+    }).expect(201);
+    expect(result.body.document.raisedAreas[0].elevation).toBe(1);
+  });
+  it.each([
+    [2.7, [{ id: 'r-0', x: 1, z: 0, width: 2, depth: 1, elevation: 1 }]],
+    [2.5, [{ id: 'r-0', x: 1, z: 0, width: 2, depth: 1, elevation: 0.8 }]],
+    [2.7, [{ id: 'r-0', x: 4.5, z: 0, width: 2, depth: 1, elevation: 0.4 }]],
+    [2.7, [{ id: 'r-0', x: 1, z: 0, width: 2, depth: 1, elevation: 1.01 }]],
+    [2.7, null],
+  ])('rejects invalid platform atomically under %s m ceiling: %j', async (ceilingHeight, raisedAreas) => {
+    const user = await premium();
+    const rejected = await capture(user.accessToken, { ...input(), ceilingHeight, raisedAreas, consent: true }).expect(400);
+    expect(rejected.body.code).toBe('RAISED_AREA_INVALID');
+    expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
+    expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(0);
+  });
   it('round-trips scan structures and dropped ceilings with server ids and a common origin shift', async () => {
     const user = await premium();
     const body = { ...input(), consent: true, openings: [],

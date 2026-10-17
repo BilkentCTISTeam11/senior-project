@@ -1046,6 +1046,28 @@
       "coffeeTable": "orta sehpa", "diningTable": "yemek masası", "shelf": "raf",
       "cabinet": "dolap", "stool": "tabure"
     },
+    "level": {
+      "title": "Seviye farkı",
+      "save": "Yükseltilmiş zemin olarak kaydet",
+      "checkSize": "Platformun boyutlarını ve yüksekliğini kontrol edin. Kenardaki küçük basamaklar eşya olarak kalır.",
+      "wall": "Duvar {{number}} boyunca",
+      "along": "Köşeden uzaklık (cm)",
+      "length": "Uzunluk (cm)",
+      "depth": "Odaya doğru derinlik (cm)",
+      "elevation": "Yükseklik (cm)",
+      "decrease": "{{field}} azalt",
+      "increase": "{{field}} artır",
+      "planHeight": "+{{height}} cm",
+      "serverInvalid": "Oda geometrisi kaydedilemedi. Platformu ve yapı elemanlarını kontrol edip tekrar deneyin.",
+      "reasons": {
+        "wall": "Oda eksenlerine paralel bir duvar seçin. Ortada duran platformlar henüz desteklenmiyor.",
+        "rotation": "Taranan alan oda eksenlerinden 5° üzerinde dönük. Duvara bitişik platformu elle girin.",
+        "outside": "Platformun tamamı odanın içinde ve seçilen duvar boyunca olmalı.",
+        "size": "Pozitif uzunluk ve derinlik girin, tüm ölçüleri tamamlayın.",
+        "height": "Yükseklik 2–100 cm arasında olmalı.",
+        "headroom": "Platform üzerinde en az 180 cm baş mesafesi olmalı."
+      }
+    },
     "structure": {
       "fallback": "Eşya olarak kalacak. {{reason}}",
       "title": "Yapı elemanları",

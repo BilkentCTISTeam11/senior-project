@@ -187,6 +187,8 @@ export interface CaptureProbeSecond {
   maxFrameGapMs: number;
 }
 export interface CaptureProbe {
+  /** DEBUG world-space floor evidence only; never part of review geometry or payload. */
+  floors?: { y: number; area: number }[];
   /** 1 default, 2 injected session, 3 injected session + rerun. */
   setup: number;
   durationSeconds: number;

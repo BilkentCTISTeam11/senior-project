@@ -7,6 +7,7 @@ import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
 import { editedOpening, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
 import type { CapturedOpening } from './openingEdits';
 import { rawScanHasColors } from './colors';
+import { deriveLevelCandidate, isLevelObject, type LevelState } from './levels';
 import { isStructureTrusted } from './structures';
 import { getCaptureKeyDef } from '@keyif/scene-schema';
 
@@ -14,6 +15,7 @@ type CapturedObject = CaptureRoomInput['capturedObjects'][number];
 export interface ObjectCorrection { category: string; visible: boolean; confirm?: true; width?: number; depth?: number; height?: number }
 
 interface CaptureState {
+  level: LevelState | null;
   rawScanId: string | null;
   input: CaptureRoomInput | null;
   // meta.objects[].sourceId keeps raw RoomPlan ids in memory only, until discard or save.
@@ -34,6 +36,7 @@ interface CaptureState {
   saving: boolean;
 }
 const empty: CaptureState = {
+  level: null,
   rawScanId: null,
   input: null,
   meta: null,
@@ -67,6 +70,7 @@ export function reviewCapture(
   useCaptureStore.setState({
     ...empty,
     ...normalized,
+    level: deriveLevelCandidate(normalized.input, normalized.meta)?.level ?? null,
     rawHasColors: rawScanHasColors(raw),
     openingEdited: normalized.input.openings.map(() => false),
     objectEdited: normalized.input.capturedObjects.map(() => false),
@@ -109,7 +113,7 @@ function retypeObject(object: CapturedObject, key: string): CapturedObject | nul
 
 /** Done commits type and visibility together; unchanged drafts preserve the state reference. */
 export function applyObjectCorrection(index: number, draft: ObjectCorrection): 'changed' | 'unchanged' | false {
-  const { input, roomId, saving, objectEdited, typeConfirmed } = useCaptureStore.getState();
+  const { input, roomId, saving, objectEdited, typeConfirmed, level } = useCaptureStore.getState();
   const original = input?.capturedObjects[index];
   if (!input || roomId || saving || !Number.isInteger(index) || !original) return false;
   const retyped = draft.category === original.category ? original : retypeObject(original, draft.category);
@@ -132,6 +136,7 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
   const object = { ...retyped, ...size, position, visible: draft.visible, userCorrected: true };
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.map((value, i) => i === index ? object : value) },
+    level: level?.sourceIndex === index && !isLevelObject(object) ? { ...level, sourceIndex: undefined, enabled: false } : level,
     typeConfirmed: input.capturedObjects.map((_, i) => i === index ? !!draft.confirm || retyped !== original || !!typeConfirmed[i] : !!typeConfirmed[i]),
     objectEdited: input.capturedObjects.map((_, i) => i === index || !!objectEdited[i]),
   });
@@ -139,12 +144,14 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
 }
 
 export function removeObject(index: number): boolean {
-  const { input, roomId, saving, meta, objectEdited, structureOptOut, typeConfirmed } = useCaptureStore.getState();
+  const { input, roomId, saving, meta, objectEdited, structureOptOut, typeConfirmed, level } = useCaptureStore.getState();
   if (!input || roomId || saving || !Number.isInteger(index) || input.capturedObjects[index]?.source !== 'MANUAL') return false;
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.filter((_, i) => i !== index) },
     meta: { openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
     objectEdited: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!objectEdited[i]]),
+    level: level?.sourceIndex === undefined ? level : level.sourceIndex === index
+      ? { ...level, sourceIndex: undefined, enabled: false } : { ...level, sourceIndex: level.sourceIndex > index ? level.sourceIndex - 1 : level.sourceIndex },
     structureOptOut: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!structureOptOut[i]]),
     typeConfirmed: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!typeConfirmed[i]]),
   });
@@ -219,5 +226,16 @@ export function setSaveAsStructure(index: number, enabled: boolean): boolean {
   if (!object || state.roomId || state.saving || !Number.isInteger(index)) return false;
   if (enabled && !isStructureTrusted(object, state.meta?.objects[index], !!state.typeConfirmed[index]) && applyObjectCorrection(index, { category: object.category, visible: object.visible, confirm: true }) === false) return false;
   useCaptureStore.setState({ structureOptOut: state.input!.capturedObjects.map((_, i) => i === index ? !enabled : !!state.structureOptOut[i]) });
+  return true;
+}
+
+/** Commit one live platform edit; retries after room creation keep geometry locked. */
+export function updateLevel(patch: Partial<LevelState>): boolean {
+  const { input, meta, level, roomId, saving } = useCaptureStore.getState();
+  if (!input || roomId || saving) return false;
+  const proposal = deriveLevelCandidate(input, meta);
+  const current = level ?? (proposal ? { ...proposal.level, enabled: false } : null);
+  if (!current) return false;
+  useCaptureStore.setState({ level: { ...current, ...patch } });
   return true;
 }

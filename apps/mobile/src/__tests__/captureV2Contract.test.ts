@@ -52,7 +52,8 @@ function whitelist(raw: CaptureResultV2) {
   });
   if (raw.probe) {
     const probe = raw.probe;
-    exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome']);
+    exactKeys(probe, ['setup', 'durationSeconds', 'configurations', 'rerun', 'seconds', 'pixelBuffer', 'walls', 'outcome', ...(probe.floors ? ['floors'] : [])]);
+    probe.floors?.forEach((floor) => exactKeys(floor, ['y', 'area']));
     probe.configurations.forEach((configuration) => exactKeys(configuration, [
       'seconds', 'available', 'worldTracking', 'frameSemantics', 'planeDetection', 'sceneReconstruction',
       'videoWidth', 'videoHeight', 'videoFps',

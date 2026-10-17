@@ -223,6 +223,23 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
               "translationYCm": finite((fit?.translationY ?? 0) * 100),
               "translationZCm": finite((fit?.translationZ ?? 0) * 100), "rmsCm": finite((fit?.rms ?? 0) * 100)],
     ]
+    // DEBUG numeric evidence for M8-11b: world-space mean y and horizontal area,
+    // without RoomPlan identifiers or a second-floor production conversion.
+    let floors: [[String: Double]] = processed.floors.map { floor in
+      let corners = floor.polygonCorners.map { corner in
+        floor.transform * SIMD4<Float>(corner.x, corner.y, corner.z, 1)
+      }
+      let y = corners.isEmpty ? Double(floor.transform.columns.3.y)
+        : corners.reduce(0.0) { $0 + Double($1.y) } / Double(corners.count)
+      var twiceArea = 0.0
+      if corners.count >= 3 {
+        for index in corners.indices {
+          let a = corners[index], b = corners[(index + 1) % corners.count]
+          twiceArea += Double(a.x) * Double(b.z) - Double(b.x) * Double(a.z)
+        }
+      }
+      return ["y": finite(y), "area": finite(abs(twiceArea) / 2)]
+    }
     return locked {
       let duration = finite(max(0, (stoppedAt ?? CACurrentMediaTime()) - startedAt))
       let seconds = rows.keys.sorted().map { index -> [String: Any] in
@@ -231,7 +248,7 @@ final class ProbeConsumer: RoomFrameConsumer, @unchecked Sendable {
         return value
       }
       return ["setup": setup.code, "durationSeconds": duration, "configurations": configurations,
-              "rerun": rerun, "seconds": seconds, "pixelBuffer": pixelBuffer, "walls": walls,
+              "rerun": rerun, "seconds": seconds, "pixelBuffer": pixelBuffer, "walls": walls, "floors": floors,
               "outcome": ["started": started, "processingSucceeded": processingSucceeded,
                           "instructionTransitions": instructionTransitions,
                           "deviceTooHot": errors.contains { $0["roomPlanCode"] as? Int == 2 }, "errors": errors]]

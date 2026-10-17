@@ -1052,6 +1052,28 @@
       "coffeeTable": "coffee table", "diningTable": "dining table", "shelf": "shelf",
       "cabinet": "cabinet", "stool": "stool"
     },
+    "level": {
+      "title": "Level change",
+      "save": "Save a raised floor area",
+      "checkSize": "Check the size and height of the platform. Small edge steps stay as objects.",
+      "wall": "Against wall {{number}}",
+      "along": "From corner (cm)",
+      "length": "Length (cm)",
+      "depth": "Depth into room (cm)",
+      "elevation": "Height (cm)",
+      "decrease": "Decrease {{field}}",
+      "increase": "Increase {{field}}",
+      "planHeight": "+{{height}} cm",
+      "serverInvalid": "The room geometry could not be saved. Check the platform and building parts, then try again.",
+      "reasons": {
+        "wall": "Choose an axis-aligned wall. Free-standing platforms are not supported yet.",
+        "rotation": "The scanned footprint is more than 5° from the room axes. Enter a wall-attached platform manually.",
+        "outside": "The whole platform must be inside the room and along the selected wall.",
+        "size": "Enter a positive length and depth, and complete all measurements.",
+        "height": "Height must be between 2 and 100 cm.",
+        "headroom": "At least 180 cm of headroom is required above the platform."
+      }
+    },
     "structure": {
       "fallback": "Will stay an object. {{reason}}",
       "title": "Building parts",

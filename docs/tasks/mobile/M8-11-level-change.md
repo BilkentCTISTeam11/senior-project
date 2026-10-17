@@ -108,7 +108,7 @@ raised platform or a step; the card; edit; save; the editor shows the raised are
     rejection; narrow step → manual default; converted stairs absent from the payload, present when off; column on the
     platform accepted; bulkhead + platform → `headroom`; cm rounding inside an L-shaped room; index remap after
     delete/split; API: `RAISED_AREA_INVALID` writes nothing (room, consent), server id ≠ `r-0`, 1.0 m elevation with a
-    2.7 m ceiling passes, 0.8 m with 2.5 m fails headroom.
+    2.8 m ceiling passes (exactly 1.80 m), 1.0 m with 2.7 m fails headroom.
 
 ## Owner decisions after the review (2026-10-17; override anything above)
 1. The switch defaults **on** when the area comes from a large (≥ 0.5 m deep) stairs/podium footprint; **off** for a

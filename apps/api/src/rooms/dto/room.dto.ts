@@ -339,6 +339,25 @@ export class CapturedObjectInputDto {
 /** Only normalized geometry leaves the device. Ids and room provenance are server-owned. */
 export class CaptureRoomDto {
   @ApiPropertyOptional({
+    description: 'At most one axis-aligned raised floor rectangle, in metres',
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+      properties: {
+        id: { type: 'string' },
+        x: { type: 'number' },
+        z: { type: 'number' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        elevation: { type: 'number' },
+      },
+    },
+  })
+  @Allow()
+  raisedAreas?: unknown;
+
+  @ApiPropertyOptional({
     description:
       'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
     type: 'array',
