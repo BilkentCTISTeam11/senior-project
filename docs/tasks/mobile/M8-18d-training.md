@@ -194,3 +194,19 @@ run longer than 3 h.
 - Core ML conversion, on-device latency, the app integration (M8-01b, M8-09).
 - Pre-trained or distilled weights; teacher models in training.
 - Synthetic renders; D-FINE; hyper-parameter search.
+
+## Pilot result — 2026-10-17
+
+Run `yolox-pilot-2026-10b-pilot-fixed640` (commit `4f1ec78`), export `pilot-2026-10b`
+(train 10,205 images / 27,056 boxes; val 6,338 public images / 16,382 boxes).
+
+- Completed 40 epochs, 17,040 steps, 3,722 s wall clock (~71 img/s at fixed 640,
+  cuDNN autotune on). Zero evaluation failures, zero non-finite rows.
+- Loss 10.2 → 4.8. Chosen score `obj_cls` (`cls` within ±0.01 AP50 on every class).
+- Full federated evaluation on public val: 23 classes `ok`, 4 `insufficient`, 21 `no-eval`.
+  Mean AP50 over `ok` classes ≈ 0.24. Best: washing_machine 0.64, microwave 0.53,
+  bed 0.45, refrigerator 0.38, oven 0.37, wardrobe 0.34, toilet 0.32. Weakest: air_conditioner
+  0.01, shelf 0.02, potted_plant 0.03, chair 0.09, table 0.09, cabinet 0.09.
+- Success criterion (pipeline works, finite losses, AP50 > 0 for several common classes) met.
+  Not judged for quality: public val does not establish home-domain quality, and no store or
+  home test records exist yet.
