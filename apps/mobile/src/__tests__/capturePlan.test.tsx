@@ -88,3 +88,14 @@ test('optional platform tint and height label render in plan and default to empt
   await screen.rerender(<FloorPlanCanvas document={{ ...document, raisedAreas: [area] }} />);
   expect(screen.queryByTestId('raised-footprint-r-0')).toBeNull();
 });
+
+test('corner selection highlights the vertex at the start of the selected wall with a larger dot', async () => {
+  const document = roomDocument(rectangle(3.2, 4.1), 2.7, []);
+  const screen = await render(<FloorPlanCanvas document={document} selectedWall={0} highlightCorner={0} />);
+  const copper = { type: 0, payload: (processColor(colors.copper[600]) as number) >>> 0 };
+  expect(screen.getByTestId('plan-corner-0').props.fill).toEqual(copper);
+  expect(screen.getByTestId('plan-corner-0').props.r).toBe(12);
+  expect(screen.getByTestId('plan-corner-1').props.r).toBe(6);
+  await screen.rerender(<FloorPlanCanvas document={document} />);
+  expect(screen.getByTestId('plan-corner-0').props.r).toBe(6);
+});

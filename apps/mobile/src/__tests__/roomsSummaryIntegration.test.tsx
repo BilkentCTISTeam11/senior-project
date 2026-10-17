@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-l
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ActionSheetIOS } from 'react-native';
+import { ActionSheetIOS, StyleSheet } from 'react-native';
 import type { ReactNode } from 'react';
 import { router } from 'expo-router';
 import RoomsScreen from '../app/(tabs)/rooms';
@@ -81,4 +81,30 @@ it.each(['isFetching', 'isError'] as const)('does not prune stale room data whil
   rooms.mockReturnValue({ ...result, [guard]: false } as unknown as ReturnType<typeof roomsApi.useRooms>);
   await screen.rerender(<RoomsScreen />);
   await waitFor(() => expect(prune).toHaveBeenCalledWith('customer', ['room'], 123_456));
+});
+
+
+it.each(['en', 'tr'])('the separate 44pt check badge opens summary while the row opens its latest design (%s)', async (locale) => {
+  await i18n.changeLanguage(locale);
+  (client.GET as jest.Mock).mockImplementation(async (path: string) => ok(path === '/api/v1/rooms'
+    ? [{ ...room, captureStatus: 'NEEDS_USER' }]
+    : path === '/api/v1/designs' ? [{ id: 'design', roomId: 'room', name: 'Saved', updatedAt: '2026-10-18' }] : room));
+  const screen = await render(<RoomsScreen />, { wrapper });
+  await waitFor(() => expect(screen.getByTestId('room-check-badge-room')).toBeTruthy());
+  const badge = screen.getByTestId('room-check-badge-room');
+  expect(StyleSheet.flatten(badge.props.style).minHeight).toBe(44);
+  expect(badge.props.accessibilityLabel).toBe(i18n.t('roomCheck.badgeNamed', { name: 'Captured' }));
+  await fireEvent.press(badge);
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: '/rooms/[id]/scan-summary', params: { id: 'room' } });
+  await fireEvent.press(screen.getByRole('button', { name: `${i18n.t('rooms.openNamed', { name: 'Captured' })} · ${i18n.t('roomCheck.badge')}` }));
+  await waitFor(() => expect(router.push).toHaveBeenLastCalledWith({ pathname: '/editor/[designId]', params: { designId: 'design' } }));
+});
+
+it.each([
+  ['CAPTURE', 'VALIDATED'], ['CAPTURE', 'PENDING'], ['CAPTURE', null], ['CONFIGURATOR_RECT', 'NEEDS_USER'],
+])('has no check badge for %s / %s', async (source, captureStatus) => {
+  (client.GET as jest.Mock).mockImplementation(async (path: string) => ok(path === '/api/v1/rooms' ? [{ ...room, source, captureStatus }] : []));
+  const screen = await render(<RoomsScreen />, { wrapper });
+  await waitFor(() => expect(screen.getByTestId('room-row-room')).toBeTruthy());
+  expect(screen.queryByTestId('room-check-badge-room')).toBeNull();
 });

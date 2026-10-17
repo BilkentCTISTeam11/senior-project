@@ -1,10 +1,7 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import {
-  captureKeyLabel, captureParentKey, getCaptureKeyDef, retypeCandidates,
-  roomPlanBaseKey, searchCaptureKeys, toCaptureKey,
-} from '@keyif/scene-schema';
+import { captureKeyLabel } from '@keyif/scene-schema';
 import { formatLength } from '../rooms/configurator';
 import { colors, spacing } from '../theme';
 import { Card } from '../ui';
@@ -12,45 +9,16 @@ import { announce } from '../ui/announceError';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { captureCategoryName, captureLocale } from './captureCategoryName';
 import { LengthField } from '../rooms/OpeningEditors';
+import { ObjectRow, ObjectTypePicker } from './ObjectTypePicker';
 import { ColorSwatch } from './RoomColorsCard';
 import { colorName } from './colors';
 import { applyObjectCorrection, removeObject } from './store';
 import type { CaptureAttributes, CaptureMeta, CaptureRoomInput } from './types';
 
-const buildingParts = [
-  'structure.wall', 'structure.half_wall', 'structure.column', 'structure.bulkhead',
-  'structure.beam', 'structure.stairs', 'structure.step', 'utilities.duct_box',
-];
-function pickable(key: string): boolean {
-  const def = getCaptureKeyDef(key);
-  return key !== 'unknown' && def?.key === key && def.role !== 'opening' && def.role !== 'surface';
-}
 type CaptureObject = CaptureRoomInput['capturedObjects'][number];
 function objectName(object: CaptureObject, attrs?: CaptureAttributes): string {
   return captureCategoryName(object.category, attrs, captureLocale(), object.rawCategory)
     ?? object.rawCategory ?? object.category;
-}
-
-/** Local rows keep multi-line labels and badges readable with the review's font cap. */
-function ObjectRow({ label, colorHex, testID, disabled = false, selected, checked, onPress }: {
-  label: string; colorHex?: string; testID?: string; disabled?: boolean;
-  selected?: boolean; checked?: boolean; onPress: () => void;
-}) {
-  return <Pressable testID={testID} accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
-    accessibilityLabel={label} accessibilityState={{ disabled, ...(selected === undefined ? {} : { selected }), ...(checked === undefined ? {} : { checked }) }}
-    aria-checked={checked} disabled={disabled} onPress={() => { if (!disabled) onPress(); }}
-    style={{ minHeight: 44, minWidth: 44, padding: spacing[3], borderWidth: 1, borderRadius: 8,
-      borderColor: selected || checked ? colors.copper[600] : colors.ink[200], opacity: disabled ? 0.6 : 1,
-      flexDirection: checked === undefined ? 'column' : 'row', alignItems: checked === undefined ? 'stretch' : 'center', gap: spacing[2] }}>
-    {checked !== undefined && <View accessible={false} style={{ width: 24, height: 24, borderWidth: 2,
-      borderColor: colors.ink[700], alignItems: 'center', justifyContent: 'center' }}>
-      {checked && <Text accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE}>✓</Text>}
-    </View>}
-    <View style={{ flexDirection: 'row', gap: spacing[2], alignItems: 'center' }}>
-      {colorHex && <ColorSwatch hex={colorHex} accessible={false} />}
-      <Text accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flexShrink: 1 }}>{label}</Text>
-    </View>
-  </Pressable>;
 }
 
 interface Props {
@@ -88,19 +56,8 @@ function ObjectEditor({ index, original, attrs, needsConfirm, disabled, onClose 
   const { t } = useTranslation();
   const locale = captureLocale();
   const currentKey = original.category;
-  const candidateKey = toCaptureKey(currentKey, attrs, original.rawCategory);
   const manual = original.source === 'MANUAL';
   const [draft, setDraft] = useState({ category: currentKey, visible: original.visible, ...(manual ? { width: original.width, depth: original.depth, height: original.height } : {}) });
-  const [query, setQuery] = useState('');
-  const eligible = (key: string) => key !== currentKey && pickable(key) && (!manual || !original.anchor || !!getCaptureKeyDef(key)?.allowedAnchors.includes(original.anchor));
-  const suggestions = retypeCandidates(candidateKey, locale).filter(eligible).slice(0, 8);
-  const parent = captureParentKey(candidateKey);
-  if (parent && eligible(parent) && !suggestions.includes(parent)) suggestions.push(parent);
-  const search = query.trim() ? searchCaptureKeys(query, locale).filter(eligible).slice(0, 20) : [];
-  const scannedKey = original.rawCategory === undefined ? undefined : roomPlanBaseKey(original.rawCategory, attrs);
-  const options = (keys: string[], section: 'suggest' | 'structure' | 'search') => keys.map((key) =>
-    <ObjectRow key={key} testID={`capture-object-option-${section}-${key}`} label={captureKeyLabel(key, locale)}
-      selected={draft.category === key} disabled={disabled} onPress={() => setDraft((value) => ({ ...value, category: key }))} />);
   return <Modal visible transparent animationType="slide" onRequestClose={onClose}>
     <KeyboardAvoidingView testID="capture-object-keyboard" behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
       <View testID="capture-object-modal"
@@ -115,17 +72,8 @@ function ObjectEditor({ index, original, attrs, needsConfirm, disabled, onClose 
             disabled={disabled} onPress={() => setDraft((value) => ({ ...value, category: currentKey }))} />
           <ObjectRow testID="capture-object-visible" label={t('capture.objects.show')} checked={draft.visible} disabled={disabled}
             onPress={() => setDraft((value) => ({ ...value, visible: !value.visible }))} />
-          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.suggestions')}</Text>
-          {options(suggestions, 'suggest')}
-          <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.structures')}</Text>
-          {options(buildingParts.filter(eligible), 'structure')}
-          <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.search')}</Text>
-          <TextInput testID="capture-object-search" accessibilityLabel={t('capture.objects.search')}
-            maxFontSizeMultiplier={MAX_FONT_SCALE} value={query} onChangeText={setQuery} editable={!disabled}
-            autoCorrect={false} autoCapitalize="none" style={{ minHeight: 44, borderWidth: 1, borderColor: colors.ink[500], padding: spacing[3] }} />
-          {options(search, 'search')}
-          {scannedKey !== undefined && draft.category !== scannedKey && <ObjectRow testID="capture-object-restore"
-            label={t('capture.objects.restore')} disabled={disabled} onPress={() => setDraft((value) => ({ ...value, category: scannedKey }))} />}
+          <ObjectTypePicker allowUnknownRestore original={original} attrs={attrs} category={draft.category} disabled={disabled}
+            onChange={(category) => setDraft((value) => ({ ...value, category }))} />
         </ScrollView>
         <View testID="capture-object-footer" style={{ gap: spacing[3], paddingTop: spacing[3] }}>
           {needsConfirm && draft.category === currentKey && <ObjectRow testID="capture-object-confirm"

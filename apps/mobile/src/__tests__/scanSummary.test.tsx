@@ -1,7 +1,9 @@
-import { act, cleanup, render, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ScrollView } from 'react-native';
+import { check, checks, room as checkRoom } from '../test-utils/roomCheckFixtures';
 import { type ReactNode } from 'react';
 import ScanSummary from '../app/rooms/[id]/scan-summary';
 import { useMe } from '../api/client';
@@ -17,13 +19,13 @@ import i18n from '../i18n';
 
 jest.mock('../capabilities', () => ({}));
 jest.mock('../api/client', () => ({ useMe: jest.fn() }));
-jest.mock('../rooms/rooms.api', () => ({ useRoom: jest.fn() }));
+jest.mock('../rooms/rooms.api', () => ({ useRoom: jest.fn(), confirmCaptureCheck: jest.fn(async () => {}) }));
 jest.mock('../rooms/FloorPlanCanvas', () => ({ FloorPlanCanvas: jest.fn(() => null) }));
 jest.mock('../capture/rawScans', () => ({ usePurgeWithdrawnRoomScans: jest.fn(() => true) }));
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual('react-native');
   return ({
-  router: { back: jest.fn() }, useLocalSearchParams: () => ({ id: 'room' }),
+  router: { back: jest.fn() }, useFocusEffect: jest.fn(), useIsFocused: () => true, useLocalSearchParams: () => ({ id: 'room' }),
   Redirect: ({ href }: { href: unknown }) => <Text testID="redirect">{JSON.stringify(href)}</Text>,
 });
 });
@@ -50,7 +52,7 @@ it('redirects guests and disables room fetching', async () => {
   const screen = await render(<ScanSummary />, { wrapper });
   expect(screen.getByTestId('redirect').props.children).toContain('/auth/gate');
   expect(screen.getByTestId('redirect').props.children).toContain('/rooms/room/scan-summary');
-  expect(useRoom).toHaveBeenCalledWith('room', false);
+  expect(useRoom).toHaveBeenCalledWith('room', false, expect.objectContaining({ refetchIntervalInBackground: false }));
   expect(screen.queryByTestId('scan-summary')).toBeNull();
 });
 it.each(['en', 'tr'])('shows current validated plan, server area, counts, visibility, local hints and warnings in %s', async (language) => {
@@ -178,4 +180,62 @@ it.each(['en', 'tr'])('passes the saved raised area to the summary plan (%s)', a
   (useRoom as jest.Mock).mockReturnValue({ data: { id: 'room', name: 'Platform', area: 19.25, document: { ...document, raisedAreas } }, isPending: false, isError: false });
   await render(<ScanSummary />, { wrapper });
   expect(jest.mocked(FloorPlanCanvas).mock.calls.at(-1)?.[0].raisedAreas).toEqual(raisedAreas);
+});
+
+
+it('places the check card above hints and selects targets while scrolling the plan into view', async () => {
+  const scroll = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+  try {
+    (useRoom as jest.Mock).mockReturnValue({ data: checkRoom(), dataUpdatedAt: Date.now(), isPending: false, isError: false });
+    const screen = await render(<ScanSummary />, { wrapper });
+    await waitFor(() => expect(screen.getByText(i18n.t('scanSummary.onlyThisPhone'))).toBeTruthy());
+    await fireEvent(screen.getByTestId('scan-summary'), 'layout', { nativeEvent: { layout: { y: 70 } } });
+    await fireEvent(screen.getByTestId('scan-summary-plan'), 'layout', { nativeEvent: { layout: { y: 80 } } });
+    for (const [item, expected] of [
+      [checks[1]!, { highlightCorner: 0 }],
+      [checks[2]!, { highlightOpeningId: 'door' }],
+      [checks[5]!, { highlightStructureId: 'wall' }],
+      [checks[8]!, { highlightObjectId: 'lamp' }],
+    ] as const) {
+      await fireEvent.press(screen.getByTestId(`room-check-${item.key}`));
+      expect(jest.mocked(FloorPlanCanvas).mock.calls.at(-1)?.[0]).toMatchObject(expected);
+      if (item.code === 'CORNER_ANGLE') expect(jest.mocked(FloorPlanCanvas).mock.calls.at(-1)?.[0].selectedWall).toBeUndefined();
+      expect(scroll).toHaveBeenLastCalledWith({ y: 150, animated: true });
+      expect(screen.getByTestId(`room-check-${item.key}`).props.accessibilityState.selected).toBe(true);
+    }
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('room-check-card')).toBeLessThan(tree.indexOf('scan-summary-hints'));
+  } finally { scroll.mockRestore(); }
+});
+
+
+it('confirm keeps the card in view; room targets never scroll or claim a plan highlight', async () => {
+  const scroll = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+  try {
+    (useRoom as jest.Mock).mockReturnValue({ data: checkRoom([checks[0]!, checks[2]!]), dataUpdatedAt: Date.now(), isPending: false, isError: false });
+    const screen = await render(<ScanSummary />, { wrapper });
+    await waitFor(() => expect(screen.getByText(i18n.t('scanSummary.onlyThisPhone'))).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(`room-check-${checks[0]!.key}`));
+    expect(screen.getByTestId(`room-check-${checks[0]!.key}`).props.accessibilityState.selected).toBe(true);
+    expect(screen.queryByText(i18n.t('roomCheck.selected'))).toBeNull();
+    expect(scroll).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId(`room-check-${checks[2]!.key}`));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    scroll.mockClear();
+    await fireEvent.press(screen.getAllByRole('button', { name: /^Looks right:/ })[1]!);
+    expect(scroll).not.toHaveBeenCalled();
+    expect(screen.getByTestId('room-check-card')).toBeTruthy();
+  } finally { scroll.mockRestore(); }
+});
+
+it('passes ceiling-area targets through to the plan when a row is selected', async () => {
+  const item = check('FUTURE_CODE', { kind: 'ceilingArea', id: 'ceiling' });
+  const data = checkRoom([item]);
+  data.document = { ...data.document, ceilingAreas: [{ id: 'ceiling', x: 1, z: 1, width: 1, depth: 1, elevation: 0.3 }] };
+  (useRoom as jest.Mock).mockReturnValue({ data, dataUpdatedAt: Date.now(), isPending: false, isError: false });
+  const screen = await render(<ScanSummary />, { wrapper });
+  await waitFor(() => expect(screen.getByText(i18n.t('scanSummary.onlyThisPhone'))).toBeTruthy());
+  await fireEvent.press(screen.getByTestId(`room-check-${item.key}`));
+  expect(jest.mocked(FloorPlanCanvas).mock.calls.at(-1)?.[0].highlightCeilingAreaId).toBe('ceiling');
+  expect(screen.getByText(i18n.t('roomCheck.selected'))).toBeTruthy();
 });

@@ -1322,5 +1322,56 @@
     "noHints": "Tarama ipucu veya uyarısı yok.",
     "onlyThisPhone": "İpuçları yalnızca bu odayı tarayan telefonda bulunur.",
     "loadError": "Oda özeti yüklenemedi. Tekrar dene."
+  },
+  "roomCheck": {
+    "title": "Odanı kontrol et",
+    "badge": "Kontrol et",
+    "badgeNamed": "{{name}} odasını kontrol et",
+    "pending": "Odan kontrol ediliyor…",
+    "timeout": "Henüz kontrol edilemedi.",
+    "validated": "Odan doğru görünüyor.",
+    "rejected": "Bu taramanın bazı bölümleri kontrol edilemedi. Odanı kullanmaya devam edebilirsin.",
+    "questions": "Bu ölçüler doğru mu?",
+    "confirm": "Doğru",
+    "fix": "Editörde düzelt",
+    "changeType": "Türü değiştir",
+    "selected": "Planda gösteriliyor",
+    "notes": "Notlar",
+    "confirmed_one": "{{count}} doğrulandı",
+    "confirmed_other": "{{count}} doğrulandı",
+    "confirmedCapped": "Doğrulandı",
+    "reportChanged": "Kontrol güncellendi; tekrar göz at.",
+    "retypeAnchor": "Bu tür, eşyayı yerleştirdiğin yere uygun değil. Uyumlu bir tür seç.",
+    "retypeKeyInvalid": "Bu eşya türü artık kullanılamıyor. Başka bir tür seç.",
+    "roomChanged": "Odan güncellendi; tekrar göz at.",
+    "rescan": "Bu taramada düzeltilemiyor; gerekirse odanı yeniden tara.",
+    "object": "Bu eşya",
+    "openingUnknown": "Bir açıklık",
+    "measurementUnknown": "?",
+    "opening": {
+      "DOOR": "{{wall}} m duvardaki bir kapı",
+      "WINDOW": "{{wall}} m duvardaki bir pencere",
+      "OPENING": "{{wall}} m duvardaki bir açıklık"
+    },
+    "editorHint": {
+      "dimensions": "Editörde Oda → Ölçüler sekmesini aç.",
+      "openings": "Editörde Oda → Açıklıklar sekmesini aç.",
+      "structures": "Editörde Oda → Yapılar sekmesini aç."
+    },
+    "sentences": {
+      "CEILING_HEIGHT": "Tavan yüksekliği {{height}} m. Doğru mu?",
+      "CORNER_ANGLE": "{{previous}} m ve {{wall}} m duvarlar arasındaki köşe {{angle}}°. Doğru mu?",
+      "DOOR_WIDTH": "{{opening}} {{width}} cm genişliğinde. Doğru mu?",
+      "WINDOW_SILL": "{{opening}} için denizlik zeminden {{sill}} cm yüksekte.",
+      "OPENING_ABOVE_CEILING": "{{opening}} {{top}} m yüksekliğe ulaşıyor; tavan {{ceiling}} m. Doğru mu?",
+      "WALL_THICKNESS": "Bir iç duvar {{thickness}} cm kalınlığında. Doğru mu?",
+      "OBJECT_OUTSIDE": "{{name}} odanın dışında olabilir. Alt ve üst yüksekliği {{bottom}}–{{top}} m; o noktadaki zemin ve tavan {{floor}}–{{ceiling}} m. Doğru mu?",
+      "OBJECT_WALL_CROSSING": "{{name}} duvarı {{tolerance}} cm’den fazla aşıyor. Doğru mu?",
+      "OBJECT_ANCHOR_CEILING": "{{name}}, {{ceiling}} m yükseklikteki tavandan {{gap}} cm uzakta. Türü doğru mu?",
+      "OBJECT_ANCHOR_BOTH": "{{name}} merkezinin duvara uzaklığı {{wallGap}} cm; {{ceiling}} m yükseklikteki tavandan {{gap}} cm uzakta. Türü doğru mu?",
+      "OBJECT_ANCHOR_WALL": "{{name}} merkezinin duvara uzaklığı {{gap}} cm. Türü doğru mu?",
+      "SPOT_CEILING_GAP": "{{name}} tavandan {{gap}} cm uzakta.",
+      "unknown": "Taramanın bir bölümünü kontrol etmen gerekiyor. Doğru görünüyor mu?"
+    }
   }
 }

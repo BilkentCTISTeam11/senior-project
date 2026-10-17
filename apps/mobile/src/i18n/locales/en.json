@@ -1328,5 +1328,56 @@
     "noHints": "No scan hints or warnings.",
     "onlyThisPhone": "Hints are only available on the phone that scanned this room.",
     "loadError": "The room summary could not be loaded. Try again."
+  },
+  "roomCheck": {
+    "title": "Check your room",
+    "badge": "Check",
+    "badgeNamed": "Check {{name}}",
+    "pending": "Checking your room…",
+    "timeout": "Couldn't check yet.",
+    "validated": "Your room looks right.",
+    "rejected": "Some parts of this scan could not be checked. You can still use your room.",
+    "questions": "Do these measurements look right?",
+    "confirm": "Looks right",
+    "fix": "Fix in editor",
+    "changeType": "Change type",
+    "selected": "Shown in the plan",
+    "notes": "Notes",
+    "confirmed_one": "{{count}} confirmed",
+    "confirmed_other": "{{count}} confirmed",
+    "confirmedCapped": "Confirmed",
+    "reportChanged": "The check was updated; please look again.",
+    "retypeAnchor": "This type does not fit where you placed the item. Choose a compatible type.",
+    "retypeKeyInvalid": "This item type is no longer available. Choose another type.",
+    "roomChanged": "Your room was updated; please look again.",
+    "rescan": "This can't be fixed in this scan; rescan the room if needed.",
+    "object": "This item",
+    "openingUnknown": "An opening",
+    "measurementUnknown": "?",
+    "opening": {
+      "DOOR": "A door on the {{wall}} m wall",
+      "WINDOW": "A window on the {{wall}} m wall",
+      "OPENING": "An opening on the {{wall}} m wall"
+    },
+    "editorHint": {
+      "dimensions": "In the editor, open Room → Dimensions.",
+      "openings": "In the editor, open Room → Openings.",
+      "structures": "In the editor, open Room → Structures."
+    },
+    "sentences": {
+      "CEILING_HEIGHT": "The ceiling is {{height}} m high. Is that right?",
+      "CORNER_ANGLE": "The corner between the {{previous}} m and {{wall}} m walls is {{angle}}°. Is that right?",
+      "DOOR_WIDTH": "{{opening}} is {{width}} cm wide. Is that right?",
+      "WINDOW_SILL": "{{opening}} has a sill {{sill}} cm above the floor.",
+      "OPENING_ABOVE_CEILING": "{{opening}} reaches {{top}} m, above the {{ceiling}} m ceiling. Is that right?",
+      "WALL_THICKNESS": "An interior wall is {{thickness}} cm thick. Is that right?",
+      "OBJECT_OUTSIDE": "{{name}} may be outside the room. Its bottom and top are at {{bottom}}–{{top}} m; the local floor and ceiling are at {{floor}}–{{ceiling}} m. Is that right?",
+      "OBJECT_WALL_CROSSING": "{{name}} crosses a wall by more than {{tolerance}} cm. Is that right?",
+      "OBJECT_ANCHOR_CEILING": "{{name}} is {{gap}} cm from the {{ceiling}} m ceiling. Is its type right?",
+      "OBJECT_ANCHOR_BOTH": "{{name}} is centred {{wallGap}} cm from the wall and {{gap}} cm from the {{ceiling}} m ceiling. Is its type right?",
+      "OBJECT_ANCHOR_WALL": "{{name}} is centred {{gap}} cm from the wall. Is its type right?",
+      "SPOT_CEILING_GAP": "{{name}} is {{gap}} cm from the ceiling.",
+      "unknown": "Part of this scan needs a check. Does it look right?"
+    }
   }
 }
