@@ -3,6 +3,12 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { CAPTURE_REGISTRY, type RoomDocument } from '@keyif/scene-schema';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
 
+// Validation is asynchronous; these retype assertions protect all room truth, including updatedAt.
+// Capture validation state itself is covered in room-capture-validation.e2e.ts.
+function roomTruth<T extends { captureStatus: unknown; captureReport: unknown }>(row: T) {
+  const { captureStatus: _status, captureReport: _report, ...truth } = row;
+  return truth;
+}
 let t: TestApp;
 let token: string;
 let otherToken: string;
@@ -128,12 +134,12 @@ it('round-trips room truth, clears a scanned incompatible anchor, preserves all 
 it('unchanged is a true no-write including updatedAt', async () => {
   const before = await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
   await patch('structure.bulkhead').expect(200);
-  expect(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).toEqual(before);
+  expect(roomTruth(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } }))).toEqual(roomTruth(before));
 });
 it('rejects incompatible MANUAL anchor without changing the room', async () => {
   const before = await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
   expect((await patch('structure.bulkhead', manualId).expect(400)).body.code).toBe('RETYPE_ANCHOR');
-  expect(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).toEqual(before);
+  expect(roomTruth(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } }))).toEqual(roomTruth(before));
 });
 it('rejects aliases, deprecated, unknown, non-canonical, opening/surface and invalid DTO values', async () => {
   const deprecated = CAPTURE_REGISTRY.filter((d) => d.deprecated).map((d) => d.key);
@@ -152,7 +158,7 @@ it('rejects aliases, deprecated, unknown, non-canonical, opening/surface and inv
   }
   await patch('x'.repeat(81)).expect(400);
   await patch(null).expect(400);
-  expect(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).toEqual(before);
+  expect(roomTruth(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } }))).toEqual(roomTruth(before));
 });
 it('returns 404 for other owners and missing objects; parses both UUID parameters', async () => {
   await patch('seating.sofa', objectId, otherToken).expect(404);
@@ -199,11 +205,11 @@ it('returns ROOM_CHANGED for a stale updatedAt and preserves the concurrent writ
   } finally {
     read.mockRestore();
   }
-  expect(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).toEqual(concurrent);
+  expect(roomTruth(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } }))).toEqual(roomTruth(concurrent));
 });
 
 it('rejects retyping a captured door without changing the room', async () => {
   const before = await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
   expect((await patch('seating.sofa', doorId).expect(400)).body.code).toBe('RETYPE_KEY_INVALID');
-  expect(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).toEqual(before);
+  expect(roomTruth(await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } }))).toEqual(roomTruth(before));
 });

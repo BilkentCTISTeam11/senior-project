@@ -1,3 +1,4 @@
+import { ConfirmCaptureCheckDto } from './dto/confirm-capture-check.dto';
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AuthUser } from '../auth/auth.types';
@@ -96,6 +97,17 @@ export class RoomsController {
     @Body() dto: RetypeCapturedObjectDto,
   ) {
     return this.rooms.retypeCapturedObject(user.id, id, objectId, dto.category);
+  }
+
+  @ApiBearerAuth()
+  @CustomerOnly()
+  @Post(':id/capture-checks/:key/confirm')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Confirm an advisory capture check; stale checkedAt or PENDING returns CAPTURE_REPORT_CHANGED (409)' })
+  @ApiOkResponse({ type: RoomResponse })
+  confirmCaptureCheck(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string,
+    @Param('key') key: string, @Body() dto: ConfirmCaptureCheckDto) {
+    return this.rooms.confirmCaptureCheck(user.id, id, key, dto.checkedAt);
   }
 
   @ApiBearerAuth()

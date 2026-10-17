@@ -2640,6 +2640,23 @@ export interface paths {
         patch: operations["RoomsController_update_v1"];
         trace?: never;
     };
+    "/api/v1/rooms/{id}/capture-checks/{key}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm an advisory capture check; stale checkedAt or PENDING returns CAPTURE_REPORT_CHANGED (409) */
+        post: operations["RoomsController_confirmCaptureCheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rooms/{id}/captured-objects/{objectId}": {
         parameters: {
             query?: never;
@@ -4015,10 +4032,37 @@ export interface components {
             /** @enum {string} */
             type: "COLLECTION" | "STORE_PROMO" | "EDITORS_PICK";
         };
+        CaptureCheckResponse: {
+            code: string;
+            /** Format: date-time */
+            confirmedAt?: string;
+            fingerprint: string;
+            key: string;
+            params: {
+                [key: string]: number;
+            };
+            /** @enum {string} */
+            severity: "INFO" | "ASK" | "REJECT";
+            target: components["schemas"]["CaptureCheckTargetResponse"];
+        };
+        CaptureCheckTargetResponse: {
+            id?: string;
+            index?: number;
+            /** @enum {string} */
+            kind: "room" | "wall" | "opening" | "object" | "structure" | "raisedArea" | "ceilingArea";
+        };
         CapturePositionDto: {
             x: number;
             y: number;
             z: number;
+        };
+        CaptureReportResponse: {
+            /** Format: date-time */
+            checkedAt: string;
+            items: components["schemas"]["CaptureCheckResponse"][];
+            rulesVersion: number;
+            /** @enum {number} */
+            version: 1;
         };
         CaptureRoomDto: {
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
@@ -4108,6 +4152,13 @@ export interface components {
             checked: boolean;
             /** @enum {string} */
             item: "contact" | "tax" | "location" | "catalog";
+        };
+        ConfirmCaptureCheckDto: {
+            /**
+             * Format: date-time
+             * @description Exact checkedAt from the current capture report.
+             */
+            checkedAt: string;
         };
         ConsentRequirementsResponse: {
             CAPTURE: number;
@@ -5146,6 +5197,10 @@ export interface components {
         };
         RoomResponse: {
             area: number;
+            /** @description GET room detail only; at most 50 items, unconfirmed questions first. */
+            captureReport?: components["schemas"]["CaptureReportResponse"] | null;
+            /** @enum {string|null} */
+            captureStatus: "PENDING" | "VALIDATED" | "NEEDS_USER" | "REJECTED" | null;
             ceilingHeight: number;
             /** Format: date-time */
             createdAt: string;
@@ -9567,6 +9622,32 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateRoomDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomResponse"];
+                };
+            };
+        };
+    };
+    RoomsController_confirmCaptureCheck_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmCaptureCheckDto"];
             };
         };
         responses: {

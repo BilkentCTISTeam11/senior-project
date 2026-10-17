@@ -2,7 +2,7 @@ import pg from 'pg';
 import { config } from './config.js';
 import type { HeightMap } from './glb.js';
 
-/** The worker touches exactly one table; plain SQL keeps it free of the API's Prisma client. */
+/** Asset and room capture workers use plain SQL, independent of the API's Prisma client. */
 export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 4 });
 
 export interface AssetUpdate {

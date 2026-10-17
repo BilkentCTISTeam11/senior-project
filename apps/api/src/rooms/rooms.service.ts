@@ -1,3 +1,6 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import { ROOM_CAPTURE_QUEUE, ROOM_CAPTURE_JOB_OPTIONS, type ValidateRoomCaptureJob } from '@keyif/jobs';
+import { Queue } from 'bullmq';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   retypeCapturedObject,
@@ -13,6 +16,11 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import {
+  captureStatus,
+  captureFingerprint,
+  captureReportView,
+  type CaptureReport,
+  type CaptureStatus,
   ensureCounterClockwise,
   openingsOverlap,
   reanchorStructures,
@@ -47,6 +55,8 @@ export interface RoomView {
   area: number;
   ceilingHeight: number;
   document: RoomDocument;
+  captureStatus: CaptureStatus | null;
+  captureReport?: CaptureReport | null;
   designCount: number;
   createdAt: string;
   updatedAt: string;
@@ -62,6 +72,7 @@ export class RoomsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
+    @InjectQueue(ROOM_CAPTURE_QUEUE) private readonly captureQueue: Queue<ValidateRoomCaptureJob>,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
   ) {}
 
@@ -88,7 +99,7 @@ export class RoomsService {
       include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
     });
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
-    return this.view(room, room._count.designs);
+    return this.view(room, room._count.designs, true);
   }
 
   async createRect(userId: string, dto: CreateRectRoomDto): Promise<RoomView> {
@@ -148,7 +159,7 @@ export class RoomsService {
 
   async createCapture(userId: string, dto: CaptureRoomDto): Promise<RoomView> {
     await this.entitlements.assertUser(userId, 'capture');
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       if (dto.consentVersion !== undefined && dto.consentVersion > CAPTURE_CONSENT_LATEST_VERSION) {
         throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Unknown capture consent text version.' });
       }
@@ -173,6 +184,8 @@ export class RoomsService {
       if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
       return room;
     });
+    await this.enqueueCapture(result.id);
+    return result;
   }
 
   async update(userId: string, id: string, dto: UpdateRoomDto): Promise<RoomView> {
@@ -232,6 +245,7 @@ export class RoomsService {
           : undefined
         : current.surfaceColors,
     );
+    const changed = existing.source === RoomSource.CAPTURE && captureFingerprint(current) !== captureFingerprint(document);
     const room = await this.prisma.$transaction(async (tx) => {
       if (dto.openings) {
         await tx.roomOpening.deleteMany({ where: { roomId: id } });
@@ -242,6 +256,7 @@ export class RoomsService {
       return tx.room.update({
         where: { id },
         data: {
+          ...(changed ? { captureStatus: 'PENDING' as const } : {}),
           name: dto.name ?? existing.name,
           floorPolygon: document.floorPolygon,
           ceilingHeight,
@@ -250,6 +265,7 @@ export class RoomsService {
         include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
       });
     });
+    if (changed) await this.enqueueCapture(room.id);
     return this.view(room, room._count.designs);
   }
 
@@ -290,7 +306,7 @@ export class RoomsService {
     const room = await this.prisma.$transaction(async (tx) => {
       const result = await tx.room.updateMany({
         where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
-        data: { document: document as unknown as Prisma.InputJsonValue },
+        data: { document: document as unknown as Prisma.InputJsonValue, ...(existing.source === RoomSource.CAPTURE ? { captureStatus: 'PENDING' as const } : {}) },
       });
       if (result.count === 0)
         throw new ConflictException({
@@ -302,6 +318,7 @@ export class RoomsService {
         include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
       });
     });
+    if (existing.source === RoomSource.CAPTURE) await this.enqueueCapture(id);
     this.log.log({
       event: 'captured_object.retyped',
       roomId: id,
@@ -310,6 +327,50 @@ export class RoomsService {
       to: key,
     });
     return this.view(room, room._count.designs);
+  }
+
+  async confirmCaptureCheck(userId: string, id: string, key: string, checkedAt: string): Promise<RoomView> {
+    await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ source: string; capture_status: CaptureStatus | null; capture_report: CaptureReport | null }[]>`
+        SELECT source, capture_status, capture_report FROM rooms
+        WHERE id = ${id} AND user_id = ${userId} AND deleted_at IS NULL FOR UPDATE`;
+      const row = rows[0];
+      if (!row || row.source !== 'CAPTURE') throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      const report = row.capture_report;
+      if (row.capture_status === 'PENDING' || !report || report.checkedAt !== checkedAt)
+        throw new ConflictException({ code: 'CAPTURE_REPORT_CHANGED', message: 'Reload the capture checks and try again.' });
+      const item = report.items.find(item => item.key === key);
+      if (!item) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Capture check not found.' });
+      if (item.severity !== 'ASK' || item.confirmedAt) return;
+      item.confirmedAt = new Date().toISOString();
+      const status = captureStatus(report.items);
+      // Row lock serializes confirmations. A worker's report CAS loses to this write and re-reads.
+      // Raw SQL deliberately leaves updated_at alone (list order and retype guard).
+      await tx.$executeRaw`UPDATE rooms SET capture_status = ${status}::"RoomCaptureStatus",
+        capture_report = ${JSON.stringify(report)}::jsonb WHERE id = ${id}`;
+    });
+    const room = await this.getOwned(userId, id);
+    delete room.captureReport; // Reports are only exposed by GET /rooms/:id.
+    return room;
+  }
+
+  private async enqueueCapture(roomId: string): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.captureQueue.add('validate-room-capture', { type: 'validate-room-capture', roomId }, {
+          ...ROOM_CAPTURE_JOB_OPTIONS, jobId: `room-capture-${roomId}-${randomUUID()}`,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Capture enqueue timed out')), 1_500);
+        }),
+      ]);
+    } catch {
+      // Saving succeeded. The worker sweep recovers this PENDING row.
+      this.log.warn({ event: 'room_capture.enqueue_failed', roomId });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async remove(userId: string, id: string): Promise<void> {
@@ -363,6 +424,7 @@ export class RoomsService {
         userId,
         name,
         source,
+        ...(source === RoomSource.CAPTURE ? { captureStatus: 'PENDING' as const } : {}),
         originClass,
         floorPolygon: document.floorPolygon,
         ceilingHeight,
@@ -574,7 +636,7 @@ export class RoomsService {
     });
   }
 
-  private view(room: Room, designCount: number): RoomView {
+  private view(room: Room, designCount: number, includeReport = false): RoomView {
     const document = RoomDocumentSchema.parse(room.document);
     const poly = document.floorPolygon;
     const area =
@@ -594,6 +656,8 @@ export class RoomsService {
       area: Math.round(area * 100) / 100,
       ceilingHeight: room.ceilingHeight,
       document,
+      captureStatus: room.captureStatus ?? null,
+      ...(includeReport ? { captureReport: room.captureReport ? captureReportView(room.captureReport as unknown as CaptureReport) : null } : {}),
       designCount,
       createdAt: room.createdAt.toISOString(),
       updatedAt: room.updatedAt.toISOString(),

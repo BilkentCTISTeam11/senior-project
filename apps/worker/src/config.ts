@@ -28,6 +28,7 @@ const schema = z.object({
   BLENDER_MODE: z.enum(['docker', 'local', 'off']).default('off'),
   BLENDER_DOCKER_IMAGE: z.string().default('keyif-blender:latest'),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+  ROOM_CAPTURE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   WORKER_TMP_DIR: z.string().default('./tmp'),
 });
 

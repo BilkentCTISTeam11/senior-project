@@ -22,3 +22,4 @@ export * from './captureClassify';
 export * from './capturedEdits';
 
 export * from './proxyPicker';
+export * from './captureChecks';

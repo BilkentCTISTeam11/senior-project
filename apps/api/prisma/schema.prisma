@@ -946,6 +946,13 @@ enum RoomSource {
   CAPTURE
 }
 
+enum RoomCaptureStatus {
+  PENDING
+  VALIDATED
+  NEEDS_USER
+  REJECTED
+}
+
 enum CapabilityClass {
   A
   B
@@ -965,6 +972,8 @@ model Room {
   ceilingHeight  Float           @map("ceiling_height")
   /// Client-independent room document (scene-schema RoomDocument v1) — NFR-MNT-01.
   document       Json
+  captureStatus  RoomCaptureStatus? @map("capture_status")
+  captureReport  Json?            @map("capture_report")
   schemaVersion  Int             @default(1) @map("schema_version")
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @updatedAt @map("updated_at")

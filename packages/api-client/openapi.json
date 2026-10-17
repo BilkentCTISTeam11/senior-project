@@ -337,6 +337,75 @@
         ],
         "type": "object"
       },
+      "CaptureCheckResponse": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "confirmedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "severity": {
+            "enum": [
+              "INFO",
+              "ASK",
+              "REJECT"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/CaptureCheckTargetResponse"
+          }
+        },
+        "required": [
+          "key",
+          "code",
+          "severity",
+          "target",
+          "params",
+          "fingerprint"
+        ],
+        "type": "object"
+      },
+      "CaptureCheckTargetResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "index": {
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "room",
+              "wall",
+              "opening",
+              "object",
+              "structure",
+              "raisedArea",
+              "ceilingArea"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "CapturePositionDto": {
         "properties": {
           "x": {
@@ -353,6 +422,37 @@
           "x",
           "y",
           "z"
+        ],
+        "type": "object"
+      },
+      "CaptureReportResponse": {
+        "properties": {
+          "checkedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureCheckResponse"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "rulesVersion": {
+            "type": "number"
+          },
+          "version": {
+            "enum": [
+              1
+            ],
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "checkedAt",
+          "rulesVersion",
+          "items"
         ],
         "type": "object"
       },
@@ -712,6 +812,19 @@
         "required": [
           "item",
           "checked"
+        ],
+        "type": "object"
+      },
+      "ConfirmCaptureCheckDto": {
+        "properties": {
+          "checkedAt": {
+            "description": "Exact checkedAt from the current capture report.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkedAt"
         ],
         "type": "object"
       },
@@ -4636,6 +4749,30 @@
           "area": {
             "type": "number"
           },
+          "captureReport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureReportResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "GET room detail only; at most 50 items, unconfirmed questions first."
+          },
+          "captureStatus": {
+            "enum": [
+              "PENDING",
+              "VALIDATED",
+              "NEEDS_USER",
+              "REJECTED",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "ceilingHeight": {
             "type": "number"
           },
@@ -4697,6 +4834,7 @@
           "area",
           "ceilingHeight",
           "document",
+          "captureStatus",
           "designCount",
           "createdAt",
           "updatedAt"
@@ -13027,6 +13165,60 @@
           }
         ],
         "summary": "Rename / edit geometry or openings",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{id}/capture-checks/{key}/confirm": {
+      "post": {
+        "operationId": "RoomsController_confirmCaptureCheck_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmCaptureCheckDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm an advisory capture check; stale checkedAt or PENDING returns CAPTURE_REPORT_CHANGED (409)",
         "tags": [
           "rooms"
         ]

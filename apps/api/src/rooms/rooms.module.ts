@@ -1,3 +1,5 @@
+import { BullModule } from '@nestjs/bullmq';
+import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { Module } from '@nestjs/common';
 import { DesignsController } from './designs.controller';
 import { DesignsService } from './designs.service';
@@ -6,7 +8,7 @@ import { RoomsService } from './rooms.service';
 import { UsersModule } from '../users/users.module';
 
 @Module({
-  imports: [UsersModule],
+  imports: [UsersModule, BullModule.registerQueue({ name: ROOM_CAPTURE_QUEUE })],
   controllers: [RoomsController, DesignsController],
   providers: [RoomsService, DesignsService],
   exports: [RoomsService, DesignsService],
