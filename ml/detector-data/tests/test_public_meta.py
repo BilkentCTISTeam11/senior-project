@@ -23,8 +23,10 @@ class Pool:
         self.downloads = self.root / 'meta/downloads'
         self.downloads.mkdir(parents=True)
         (self.root / 'meta/results').mkdir()
-        self.mapping = {'classes': {'mirror': {'OI': ['/mirror'], 'LVIS': [1],
-                                             'proxies': {'OI': ['/proxy']}}}}
+        self.mapping = {'OI_ids': {'Mirror': '/m/mirror', 'Mirror proxy': '/m/proxy',
+                                   'Other': '/m/other', 'Chair': '/m/chair'},
+                        'classes': {'mirror': {'OI': ['Mirror'], 'LVIS': [1],
+                                               'proxies': {'OI': ['Mirror proxy']}}}}
         self.rows = []
         self.boxes = []
         self.labels = []
@@ -36,7 +38,7 @@ class Pool:
         self.path = self.root / 'config.yaml'
 
     def image(self, key, source='oi', split='train', **extra):
-        row = {'source': source, 'split': split, 'id': key, 'classes': ['mirror'],
+        row = {'source': source, 'split': split, 'id': key, 'classes': ['Mirror'] if source == 'oi' else ['mirror'],
                'licence': 'synthetic BY', 'author': 'synthetic author',
                'original_url': 'https://example.invalid', 'author_url': '', 'title': 'fixture'}
         row.update(extra)
@@ -49,21 +51,21 @@ class Pool:
             self.images.append({'ImageID': key, 'OriginalMD5': str(key)})
         return path
 
-    def oi_box(self, key, label='/mirror', **flags):
+    def oi_box(self, key, label='/m/mirror', **flags):
         row = {'ImageID': key, 'LabelName': label, 'XMin': .1, 'YMin': .2,
                'XMax': .7, 'YMax': .8, 'IsGroupOf': 0, 'IsDepiction': 0, 'IsInside': 0}
         row.update(flags)
         self.boxes.append(row)
 
-    def verified(self, key, label='/mirror', confidence=1):
+    def verified(self, key, label='/m/mirror', confidence=1):
         self.labels.append({'ImageID': key, 'LabelName': label, 'Confidence': confidence})
 
     def write(self):
         (self.root / 'manifest.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in self.rows))
         (self.root / 'meta/results/class-map.json').write_text(json.dumps(self.mapping))
-        hierarchy = {'LabelName': '/root', 'Subcategory': [
-            {'LabelName': '/parent', 'Subcategory': [
-                {'LabelName': '/mirror', 'Subcategory': [{'LabelName': '/child'}]}]}]}
+        hierarchy = {'LabelName': '/m/root', 'Subcategory': [
+            {'LabelName': '/m/parent', 'Subcategory': [
+                {'LabelName': '/m/mirror', 'Subcategory': [{'LabelName': '/m/child'}]}]}]}
         (self.downloads / 'bbox_labels_600_hierarchy.json').write_text(json.dumps(hierarchy))
         for split in {r['split'] for r in self.rows if r['source'] == 'oi'}:
             for suffix, rows, columns in [
@@ -98,7 +100,7 @@ def test_oi_coordinates_flags_hierarchy_proxy_and_exhaustiveness(pool):
     pool.oi_box('a')
     for flag in ('IsGroupOf', 'IsDepiction', 'IsInside'):
         pool.oi_box('a', **{flag: 1})
-    for label in ('/parent', '/child', '/proxy'):
+    for label in ('/m/parent', '/m/child', '/m/proxy'):
         pool.oi_box('a', label=label)
     pool.verified('a')
     value = offline_call(pool.write())
@@ -113,14 +115,123 @@ def test_oi_coordinates_flags_hierarchy_proxy_and_exhaustiveness(pool):
     assert value['related']['status'] == 'to be reviewed'
 
 
+def test_oi_only_display_name_maps_to_mid_positives_and_verified_exhaustiveness(pool):
+    pool.config['classes'] = ['potted_plant']
+    pool.mapping = {'OI_ids': {'Houseplant': '/m/03fp41'},
+                    'classes': {'potted_plant': {'OI': ['Houseplant']}}}
+    for split in ('train', 'validation'):
+        pool.image(split, split=split, classes=['Houseplant'])
+        pool.oi_box(split, label='/m/03fp41')
+        pool.verified(split, label='/m/03fp41')
+    value = offline_call(pool.write())
+    assert {r['split'] for r in value['records']} == {'train', 'val'}
+    assert all(len(r['annotations']) == 1 for r in value['records'])
+    assert all(r['image']['exhaustive_category_ids'] == [1] for r in value['records'])
+    assert value['oi_mapping'] == {'mapped_categories': [1], 'manifest_categories': [1]}
+    pm.assert_oi_mapping(value, value['records'])
+
+
+@pytest.mark.parametrize('header', [False, True])
+def test_oi_classes_csv_fallback_with_or_without_header(pool, header):
+    pool.mapping.pop('OI_ids')
+    pool.image('a')
+    pool.oi_box('a')
+    pool.oi_box('a', label='/m/proxy')
+    pool.verified('a')
+    path = pool.write()
+    rows = [['LabelName', 'DisplayName']] if header else []
+    rows += [['/m/mirror', 'Mirror'], ['/m/proxy', 'Mirror proxy']]
+    with (pool.downloads / 'oi-classes.csv').open('w', newline='') as file:
+        csv.writer(file).writerows(rows)
+    value = offline_call(path)
+    record, = value['records']
+    assert len(record['annotations']) == len(record['image']['ignore_regions']) == 1
+    assert record['image']['exhaustive_category_ids'] == [1]
+    assert 'oi-classes' in value['provenance']['input_hashes']
+
+
+def test_oi_ids_authoritative_while_missing_proxy_name_uses_csv(pool):
+    pool.mapping['OI_ids'] = {'Mirror': '/m/mirror'}
+    pool.image('a')
+    pool.oi_box('a')
+    pool.oi_box('a', label='/m/proxy')
+    path = pool.write()
+    (pool.downloads / 'oi-classes.csv').write_text('/m/wrong,Mirror\n/m/proxy,Mirror proxy\n')
+    record, = offline_call(path)['records']
+    assert len(record['annotations']) == len(record['image']['ignore_regions']) == 1
+
+
+@pytest.mark.parametrize('unknown', ['Mirror', 'Mirror proxy'])
+def test_unknown_oi_display_name_or_proxy_fails_closed(pool, unknown):
+    pool.mapping['OI_ids'].pop(unknown)
+    pool.image('a')
+    pool.oi_box('a')
+    with pytest.raises(pm.PublicMetadataError, match='^UnknownOIMapping$'):
+        offline_call(pool.write())
+
+
+def test_fallback_csv_change_rebuilds_resolved_mapping(pool):
+    pool.mapping['OI_ids'].pop('Mirror')
+    pool.image('a', split='validation')
+    pool.oi_box('a')
+    path = pool.write()
+    table = pool.downloads / 'oi-classes.csv'
+    table.write_text('/m/mirror,Mirror\n')
+    first = offline_call(path)
+    assert len(first['records'][0]['annotations']) == 1
+    table.write_text('/m/other,Mirror\n')
+    second = offline_call(path)
+    assert second['records'][0]['annotations'] == []
+    assert first['provenance']['input_hashes'] != second['provenance']['input_hashes']
+
+
+def test_old_buggy_cache_version_rebuilt_even_with_same_input_hashes(pool):
+    pool.image('a', split='validation')
+    pool.oi_box('a')
+    path = pool.write()
+    value = offline_call(path)
+    value['version'] = 1
+    value['records'][0]['annotations'] = []
+    cached = pool.root / 'cache' / pm.config_sha(path) / 'prepared.json'
+    cached.write_text(json.dumps(value))
+    rebuilt = offline_call(path)
+    assert rebuilt['version'] == 2
+    assert len(rebuilt['records'][0]['annotations']) == 1
+
+
+@pytest.mark.parametrize('sources,positive,raises', [
+    (['openimages', 'lvis', 'owner'], [False, True, True], True),
+    (['openimages', 'openimages'], [False, True], False),
+    (['openimages'], [True], False),
+    (['openimages'], [False], True),
+    (['lvis'], [True], False),
+    ([], [], False),
+])
+def test_oi_sanity_is_aggregate_and_only_checks_selected_oi(sources, positive, raises):
+    cache = {'oi_mapping': {'mapped_categories': [1, 2], 'manifest_categories': [1, 2]}}
+    records = [dict(image={'source': source, 'ignore_regions': [{'category_id': 1}]},
+                    annotations=[{'category_id': 2}] if present else [])
+               for source, present in zip(sources, positive)]
+    if raises:
+        with pytest.raises(pm.PublicMetadataError, match='^PublicMappingSuspect$'):
+            pm.assert_oi_mapping(cache, records)
+    else:
+        pm.assert_oi_mapping(cache, records)
+
+
+def test_oi_sanity_requires_manifest_mapping_evidence():
+    records = [dict(image={'source': 'openimages'}, annotations=[])]
+    pm.assert_oi_mapping({'oi_mapping': {'mapped_categories': [1], 'manifest_categories': []}}, records)
+
+
 def test_every_oi_mapping_verified_and_positive_requires_box(pool):
-    pool.mapping['classes']['mirror']['OI'].append('/other')
+    pool.mapping['classes']['mirror']['OI'].append('Other')
     for key in ('missing', 'empty', 'negative'):
         pool.image(key, split='test')
         pool.oi_box(key)
         pool.verified(key)
-    pool.verified('empty', '/other', 1)
-    pool.verified('negative', '/other', 0)
+    pool.verified('empty', '/m/other', 1)
+    pool.verified('negative', '/m/other', 0)
     records = offline_call(pool.write())['records']
     assert {r['key'].split(':')[-1]: r['image']['exhaustive_category_ids'] for r in records} == {
         'missing': [], 'empty': [], 'negative': [1]}
@@ -165,13 +276,13 @@ def test_lvis_negative_nonexhaustive_related_and_attribution(pool):
 
 def test_deterministic_strict_caps_train_only_and_scarce_first(pool):
     pool.config['classes'] = ['mirror', 'chair']
-    pool.mapping['classes']['chair'] = {'OI': ['/chair']}
+    pool.mapping['classes']['chair'] = {'OI': ['Chair']}
     pool.config['public'].update(train_total_cap=2, train_per_class_cap=2)
     for i in range(5):
         pool.image(str(i))
         pool.oi_box(str(i))
     pool.image('rare', classes=['chair'])
-    pool.oi_box('rare', label='/chair')
+    pool.oi_box('rare', label='/m/chair')
     for i in range(3):
         pool.image(f'val-{i}', split='validation')
         pool.oi_box(f'val-{i}')

@@ -440,6 +440,8 @@ def export_dataset(private, name, config_path, test=False):
             records.extend(cache['records'])
             check_image_paths(private, config, records)
             records, near = drop_near_duplicates(records)
+            if not test:
+                public_meta.assert_oi_mapping(cache, records)
             counts = write_outputs(private, stage, records, config['classes'])
             dropped = dict(cache.get('dropped', {}))
             dropped['near_duplicates'] = dropped.get('near_duplicates', 0) + near

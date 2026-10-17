@@ -404,6 +404,29 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(by_source['lvis']['licence'], 'CC BY-SA 2.0')
         self.assertEqual(by_source['lvis']['author'], '')
 
+    def test_zero_oi_boxes_sanity_refuses_before_publication_or_ledger(self):
+        oi = self.public_record(split='val')
+        oi['annotations'] = []
+        self.cache['records'] = [oi, self.public_record('lvis', key='lvis-positive')]
+        self.cache['oi_mapping'] = {'mapped_categories': [1], 'manifest_categories': [1]}
+        with self.assertRaisesRegex(ValueError, '^PublicMappingSuspect$'):
+            self.run_export()
+        self.assertFalse(self.private.path('exports', 'synthetic').exists())
+        self.assertFalse(self.private.path('.tmp', 'export-synthetic').exists())
+        self.assertEqual(self.private.rows('runs.jsonl'), [])
+
+    def test_oi_sanity_uses_final_records_after_near_duplicate_drop(self):
+        oi = self.public_record()
+        oi['annotations'] = []
+        oi['dhash'] = 0
+        lvis = self.public_record('lvis', split='val', key='val')
+        lvis['dhash'] = 0
+        self.cache['records'] = [oi, lvis]
+        self.cache['oi_mapping'] = {'mapped_categories': [1], 'manifest_categories': [1]}
+        self.run_export()
+        self.assertEqual(self.read()['images'], [])
+        self.assertEqual(len(self.read('val.json')['images']), 1)
+
     def test_owner_labels_read_once_under_lock_public_cache_prepared_outside(self):
         import contextlib
 

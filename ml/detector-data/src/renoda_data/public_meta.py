@@ -28,7 +28,7 @@ PUBLIC_DOWNLOADS = {
     'bbox_labels_600_hierarchy.json':
         'https://storage.googleapis.com/openimages/2018_04/bbox_labels_600_hierarchy.json',
 }
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 
 class PublicMetadataError(ValueError):
@@ -247,7 +247,42 @@ def _ids(values):
     return output
 
 
-def _mapping(path, classes):
+def _resolve_oi(mapped, proxies, lookup, fallback):
+    if not isinstance(lookup, dict):
+        raise PublicMetadataError('UnknownOIMapping')
+    lookup = dict(lookup)
+
+    def is_mid(value):
+        return isinstance(value, str) and re.fullmatch(r'/(?:m|g)/[A-Za-z0-9_]+', value)
+
+    names = {value for table in (mapped, proxies) for row in table.values()
+             for value in row['openimages'] if not is_mid(value)}
+    if names - lookup.keys() and fallback is not None:
+        csv_lookup = {}
+        with fallback.open(encoding='utf-8-sig', newline='') as stream:
+            for index, row in enumerate(csv.reader(stream)):
+                if index == 0 and row == ['LabelName', 'DisplayName']:
+                    continue
+                if len(row) != 2 or not is_mid(row[0]) or not row[1]:
+                    raise PublicMetadataError('UnknownOIMapping')
+                mid, name = row
+                if name in csv_lookup and csv_lookup[name] != mid:
+                    raise PublicMetadataError('UnknownOIMapping')
+                csv_lookup[name] = mid
+        # The class-map is authoritative; CSV fills missing names only.
+        lookup = {**csv_lookup, **lookup}
+    for table in (mapped, proxies):
+        for row in table.values():
+            names = row['openimages']
+            if table is mapped:
+                row['openimages_names'] = list(names)
+            mids = [value if is_mid(value) else lookup.get(value) for value in names]
+            if any(not is_mid(mid) for mid in mids):
+                raise PublicMetadataError('UnknownOIMapping')
+            row['openimages'] = mids
+
+
+def _mapping(path, classes, oi_classes=None):
     raw = _json(path)
     rows = raw.get('classes', raw)
     if isinstance(rows, list):
@@ -277,6 +312,7 @@ def _mapping(path, classes):
             else:
                 raise PublicMetadataError('InvalidClassMap')
             proxies[name][source] = _ids(value)
+    _resolve_oi(mapped, proxies, raw.get('OI_ids', {}), oi_classes)
     return mapped, proxies
 
 
@@ -546,6 +582,9 @@ def _inputs(config):
             keys.add(key)
             rows.append((key, source, row))
     paths = {'manifest': manifest, 'class-map': mapping, 'related': RELATED_FILE}
+    oi_classes = _safe(root / 'meta/downloads/oi-classes.csv', root)
+    if oi_classes.is_file():
+        paths['oi-classes'] = oi_classes
     for _, source, row in rows:
         split = row['split']
         if source == 'openimages':
@@ -568,19 +607,28 @@ def _inputs(config):
 
 def _build(config, root, rows, paths):
     classes = config['classes']
-    mapped, proxies = _mapping(paths['class-map'], classes)
+    mapped, proxies = _mapping(paths['class-map'], classes, paths.get('oi-classes'))
     related = _json(RELATED_FILE)
     hierarchy = _hierarchy(paths['hierarchy']) if 'hierarchy' in paths else {}
     dropped = {'rotation': 0, 'exif': 0, 'flickr_groups': 0, 'selection': 0}
+    oi_manifest_categories = set()
     groups = defaultdict(dict)
     for key, source, row in rows:
-        # Manifest classes are the already audited Renoda keys, or original source label IDs.
+        # Manifest classes may be audited Renoda keys, OI display names, or MIDs.
         eligible = {v for name in classes for v in mapped[name][source]}
+        if source == 'openimages':
+            eligible.update(v for name in classes for v in mapped[name]['openimages_names'])
         row_classes = row.get('classes')
         if not isinstance(row_classes, list):
             raise PublicMetadataError('InvalidManifestClasses')
         if not any(str(v) in eligible or v in classes and mapped[v][source] for v in row_classes):
             continue
+        if source == 'openimages':
+            for category, name in enumerate(classes, 1):
+                labels = mapped[name]['openimages']
+                if labels and any(str(v) in labels or v in mapped[name]['openimages_names'] or v == name
+                                  for v in row_classes):
+                    oi_manifest_categories.add(category)
         rotation = row.get('rotation', '')
         if source == 'openimages' and str(rotation).strip() not in ('', '0', '0.0'):
             dropped['rotation'] += 1
@@ -619,7 +667,24 @@ def _build(config, root, rows, paths):
     dropped['selection'] = len(records) - len(selected)
     for record in selected:
         record['dhash'] = dhash(record['image']['file_name'])
-    return {'records': selected, 'dropped': dropped, 'related': related}
+    return {'records': selected, 'dropped': dropped, 'related': related,
+            'oi_mapping': {'mapped_categories': [i for i, name in enumerate(classes, 1)
+                                               if mapped[name]['openimages']],
+                           'manifest_categories': sorted(oi_manifest_categories)}}
+
+
+def assert_oi_mapping(cache, records):
+    """Fail closed on aggregate zero OI positives, never masked by LVIS/owner boxes.
+
+    Only final selected OI images trigger this guard. Entirely filtered-out OI
+    pools are outside its scope; selected ignore-only/negative OI pools fail.
+    """
+    info = cache.get('oi_mapping', {})
+    if not set(info.get('mapped_categories', [])) & set(info.get('manifest_categories', [])):
+        return
+    oi = [record for record in records if record['image']['source'] == 'openimages']
+    if oi and not any(record['annotations'] for record in oi):
+        raise PublicMetadataError('PublicMappingSuspect')
 
 
 def _image_states(config, records):
@@ -641,7 +706,7 @@ def cached_public(config_path):
         cache = _safe(root / 'cache' / digest / 'prepared.json', root)
         if cache.exists():
             value = _json(cache)
-            if (value.get('version') == CACHE_VERSION and
+            if (value.get('version') == CACHE_VERSION and 'oi_mapping' in value and
                     value.get('provenance', {}).get('input_hashes') == hashes and
                     value['provenance'].get('config_sha256') == digest):
                 # Revalidate paths and stored-pixel state before reusing dimensions and dHash.
