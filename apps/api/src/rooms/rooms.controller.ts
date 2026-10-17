@@ -4,7 +4,7 @@ import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
-import { CaptureRoomDto, CreateFromTemplateDto, CreatePolygonRoomDto, CreateRectRoomDto, UpdateRoomDto } from './dto/room.dto';
+import { CaptureRoomDto, CreateFromTemplateDto, CreatePolygonRoomDto, CreateRectRoomDto, UpdateRoomDto, RetypeCapturedObjectDto } from './dto/room.dto';
 import { RoomsService } from './rooms.service';
 import { RoomResponse } from './dto/room.response';
 
@@ -82,6 +82,20 @@ export class RoomsController {
   @ApiOkResponse({ type: RoomResponse })
   update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateRoomDto) {
     return this.rooms.update(user.id, id, dto);
+  }
+
+  @ApiBearerAuth()
+  @CustomerOnly()
+  @Patch(':id/captured-objects/:objectId')
+  @ApiOperation({ summary: 'Correct a captured type for every design of the room' })
+  @ApiOkResponse({ type: RoomResponse })
+  retypeCapturedObject(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('objectId', ParseUUIDPipe) objectId: string,
+    @Body() dto: RetypeCapturedObjectDto,
+  ) {
+    return this.rooms.retypeCapturedObject(user.id, id, objectId, dto.category);
   }
 
   @ApiBearerAuth()

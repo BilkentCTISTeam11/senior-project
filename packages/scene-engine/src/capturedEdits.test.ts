@@ -5,7 +5,7 @@ import {
   type CapturedEdit,
   type SceneDocument,
 } from '@keyif/scene-schema';
-import { capturedEditFor, effectiveCapturedObjects } from './capturedEdits';
+import { capturedPermissions, capturedEditFor, effectiveCapturedObjects } from './capturedEdits';
 import { validateScene } from './validation';
 
 const room = RoomDocumentSchema.parse({
@@ -114,5 +114,75 @@ it('validates moved obstacles at the new pose and excludes hidden/replaced obsta
   expect(overlaps(edited([{ ...moved.capturedEdits![0], hidden: true }], [item]))).toHaveLength(0);
   expect(overlaps(edited([{ capturedId: 'a', replacedByItemId: item.id }], [item]))).toHaveLength(
     0,
+  );
+});
+
+it.each([
+  ['seating.sofa', 'FLOOR', true, true],
+  ['seating.sofa', 'WALL', false, true],
+  ['lighting.pendant', 'CEILING', false, true],
+  ['seating.sofa', 'SURFACE', false, false],
+  ['structure.column', 'FLOOR', false, false],
+  ['openings.door', 'FLOOR', false, false],
+  ['surfaces.wall', 'FLOOR', false, false],
+] as const)('permissions use raw role/anchor: %s / %s', (category, anchor, move, replace) => {
+  expect(capturedPermissions({ ...room.capturedObjects[0]!, category, anchor })).toEqual({
+    move,
+    replace,
+  });
+});
+it('gates motion on the raw room object, keeps hide/colour and replacement, and reapplies retained moves after switching back', () => {
+  const scan = room.capturedObjects[0]!;
+  const scene = edited([
+    {
+      capturedId: scan.id,
+      move: { dx: 1, dz: 2, dRotationY: 1 },
+      colorHex: '#abcdef',
+      hidden: true,
+    },
+  ]);
+  const structureRoom = { ...room, capturedObjects: [{ ...scan, category: 'structure.column' }] };
+  expect(effectiveCapturedObjects(structureRoom, scene)[0]).toEqual({
+    ...structureRoom.capturedObjects[0],
+    visible: false,
+    colorHex: '#abcdef',
+  });
+  expect(
+    effectiveCapturedObjects(
+      { ...structureRoom, capturedObjects: [{ ...scan, anchor: 'WALL' }] },
+      scene,
+    )[0]?.position,
+  ).toEqual(scan.position);
+  expect(effectiveCapturedObjects(room, scene)[0]?.position).toEqual({ x: 3, y: 0.1, z: 4 });
+  expect(
+    effectiveCapturedObjects(
+      structureRoom,
+      edited([{ capturedId: scan.id, replacedByItemId: item.id }], [item]),
+    ),
+  ).toEqual([]);
+});
+it('an un-retyped item fixture validates identically to its pre-gating effective pose', () => {
+  const scene = edited(
+    [{ capturedId: 'a', move: { dx: 2, dz: 0, dRotationY: 0.3 }, colorHex: '#abcdef' }],
+    [item],
+  );
+  const historicalRoom = {
+    ...room,
+    capturedObjects: room.capturedObjects.map((o) =>
+      o.id === 'a'
+        ? {
+            ...o,
+            position: { ...o.position, x: o.position.x + 2 },
+            rotationY: o.rotationY + 0.3,
+            colorHex: '#abcdef',
+          }
+        : o,
+    ),
+  };
+  const products = new Map([
+    ['p', { productId: 'p', width: 0.5, depth: 0.5, height: 0.5, anchorType: 'FLOOR' as const }],
+  ]);
+  expect(validateScene(room, scene, products)).toEqual(
+    validateScene(historicalRoom, { ...scene, capturedEdits: undefined }, products),
   );
 });

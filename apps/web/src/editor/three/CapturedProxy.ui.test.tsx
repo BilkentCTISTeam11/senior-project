@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CapturedObjectSchema } from '@keyif/scene-schema';
+import * as sceneSchema from '@keyif/scene-schema';
 import { type ProxyTemplate } from '@keyif/scene-engine';
 import * as sceneEngine from '@keyif/scene-engine';
 import {
@@ -132,4 +133,28 @@ it('memoises template picks per scan across pose/colour changes, and repicks for
     ),
   );
   expect(pick).toHaveBeenCalledTimes(3);
+});
+
+it('repicks a new item template and falls back to a box after an item becomes a building part', () => {
+  const scene = new Group();
+  scene.add(new Mesh(new BoxGeometry(2, 1, 1), new MeshStandardMaterial()));
+  mocks.gltf.mockReset().mockReturnValue({ scene });
+  const chair = {
+    ...template,
+    id: 'chair',
+    code: 'chair',
+    captureKeys: ['seating.chair'],
+    glbUrl: '/chair.glb',
+  };
+  mocks.query.mockReturnValue({ data: [template, chair], isError: false });
+  render();
+  expect(mocks.gltf).toHaveBeenLastCalledWith('/sofa.glb');
+  const otherItem = sceneSchema.retypeCapturedObject(object, 'seating.chair');
+  act(() => root.render(<CapturedObjectsMesh objects={[otherItem]} editable />));
+  expect(mocks.gltf).toHaveBeenLastCalledWith('/chair.glb');
+  expect(container.querySelector('primitive')).not.toBeNull();
+  const structure = sceneSchema.retypeCapturedObject(otherItem, 'structure.column');
+  act(() => root.render(<CapturedObjectsMesh objects={[structure]} editable />));
+  expect(container.querySelector('primitive')).toBeNull();
+  expect(container.querySelector('[opacity="0.6"]')).not.toBeNull();
 });

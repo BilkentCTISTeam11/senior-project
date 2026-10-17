@@ -22,6 +22,7 @@ import {
   IsString,
   Length,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -398,4 +399,14 @@ export class CaptureRoomDto {
   @IsArray() @ArrayMaxSize(150) @ValidateNested({ each: true }) @Type(() => CapturedObjectInputDto) capturedObjects!: CapturedObjectInputDto[];
   @ApiPropertyOptional({ required: false }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsBoolean() consent?: boolean;
   @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: 1000 }) @IsOptional() @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key]) @IsInt() @Min(1) @Max(1000) consentVersion?: number;
+}
+
+export class RetypeCapturedObjectDto {
+  @ApiProperty({
+    description: 'Live canonical capture registry key (excluding unknown, openings and surfaces)',
+    maxLength: 80,
+  })
+  @IsString()
+  @MaxLength(80)
+  category!: string;
 }

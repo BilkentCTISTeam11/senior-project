@@ -20,6 +20,10 @@
     "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
   },
   "apiErrors": {
+    "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
+    "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
+    "RETYPE_ANCHOR": "This type does not support the manual item’s placement.",
+    "CAPTURED_NOT_FOUND": "This scanned item could not be found.",
     "VENDOR_MEMBERSHIP_ENDED": "You are no longer on this vendor team; you have been signed out.",
     "NOT_FOUND": "Not found. It may have been deleted, or you may not have access.",
     "FORBIDDEN": "You are not allowed to do this.",
@@ -2925,7 +2929,16 @@
     "capturedNudgeHint": "5 cm (Shift: 1 cm)",
     "capturedRotationDegrees": "{{degrees}}°",
     "hiddenCaptured_one": "Hidden scanned item ({{count}})",
-    "hiddenCaptured_other": "Hidden scanned items ({{count}})"
+    "hiddenCaptured_other": "Hidden scanned items ({{count}})",
+    "retype": {
+      "changeType": "Change type",
+      "suggestions": "Suggestions",
+      "buildingParts": "Building parts",
+      "search": "Search types",
+      "change": "Change",
+      "affectsDesigns_one": "This changes the 1 design of this room.",
+      "affectsDesigns_other": "This changes all {{count}} designs of this room."
+    }
   },
   "messages": {
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",

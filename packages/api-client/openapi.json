@@ -4531,6 +4531,19 @@
         ],
         "type": "object"
       },
+      "RetypeCapturedObjectDto": {
+        "properties": {
+          "category": {
+            "description": "Live canonical capture registry key (excluding unknown, openings and surfaces)",
+            "maxLength": 80,
+            "type": "string"
+          }
+        },
+        "required": [
+          "category"
+        ],
+        "type": "object"
+      },
       "ReverseGeocodeResponse": {
         "properties": {
           "city": {
@@ -13014,6 +13027,60 @@
           }
         ],
         "summary": "Rename / edit geometry or openings",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{id}/captured-objects/{objectId}": {
+      "patch": {
+        "operationId": "RoomsController_retypeCapturedObject_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "objectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetypeCapturedObjectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Correct a captured type for every design of the room",
         "tags": [
           "rooms"
         ]

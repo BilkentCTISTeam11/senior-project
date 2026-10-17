@@ -19,6 +19,7 @@ vi.mock('react-i18next', async (original) => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const saved: RoomView = {
+  designCount: 1,
   id: 'r1', name: 'Old name', source: 'CONFIGURATOR_RECT', area: 12, ceilingHeight: 2.7,
   updatedAt: '2026-10-09T00:00:00Z', document: {
     schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C',

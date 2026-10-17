@@ -1221,6 +1221,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       return {
         room,
         scene,
+        selectedCapturedId:
+          scene && effectiveCapturedObjects(room, scene).some(
+            (object) => object.id === s.selectedCapturedId && object.visible,
+          ) ? s.selectedCapturedId : null,
         // Shrinking the polygon can remove the wall the elevation view was aimed at.
         elevationWall: Math.min(s.elevationWall, Math.max(0, room.floorPolygon.length - 1)),
         past: s.past.map(relevel),

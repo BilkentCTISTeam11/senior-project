@@ -1,6 +1,6 @@
 import { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type CapturedObject } from '@keyif/scene-schema';
+import { getCaptureKeyDef, toCaptureKey, type CapturedObject } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
 import { selectEffectiveCapturedObjects, selectHiddenCapturedObjects } from './capturedSelectors';
 import { focusEditorMenu } from './capturedAccessibility';
@@ -8,6 +8,7 @@ import { isTouchFirst } from '../lib/device';
 import { capturedColorName } from './capturedColors';
 import { capturedLabel, capturedPermissions } from './capturedEdits';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
+import { CapturedRetypeSheet } from './CapturedRetypeSheet';
 
 export const CAPTURED_SWATCHES = [
   '#f4f1ea',
@@ -47,115 +48,141 @@ const Toolbar = memo(function Toolbar({ object }: { object: CapturedObject }) {
   const nudgeCaptured = useEditorStore((s) => s.nudgeCaptured);
   const startReplaceCaptured = useEditorStore((s) => s.startReplaceCaptured);
   const resetCaptured = useEditorStore((s) => s.resetCaptured);
+  const [retyping, setRetyping] = useState(false);
+  const typeTrigger = useRef<HTMLButtonElement>(null);
+  const role = getCaptureKeyDef(toCaptureKey(object.category, undefined, object.rawCategory))?.role;
+  const canRetype = role !== 'opening' && role !== 'surface';
   const [touch] = useState(isTouchFirst);
   const palette = useRef<HTMLDetailsElement>(null);
   const paletteTrigger = useRef<HTMLElement>(null);
   const permissions = capturedPermissions(object);
   const label = capturedLabel(object, i18n.language);
   return (
-    <FloatingSelectionToolbar>
-      <span className="px-2 text-sm font-semibold">
-        {label}{' '}
-        <span className="rounded bg-ink-100 px-1 text-xs font-normal">{t('editor.scanned')}</span>
-      </span>
-      <button
-        className={buttonClass}
-        onClick={() => {
-          hideCaptured(object.id, true);
-          focusEditorMenu();
-        }}
-      >
-        {t('editor.hideCaptured')}
-      </button>
-      <details
-        ref={palette}
-        className="relative"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && palette.current?.open) {
-            e.preventDefault();
-            e.stopPropagation();
-            palette.current.open = false;
-            paletteTrigger.current?.focus();
-          }
-        }}
-      >
-        <summary ref={paletteTrigger} className={`${buttonClass} flex cursor-pointer items-center`}>
-          {t('editor.capturedColour')}
-        </summary>
-        <fieldset className="flex max-w-64 flex-wrap items-center gap-1 rounded border border-ink-200 bg-white p-1 shadow-md">
-          <legend className="px-1 text-xs">{t('editor.capturedColour')}</legend>
-          {[...new Set([scannedColor, ...CAPTURED_SWATCHES])].map((hex) => (
-            <button
-              key={hex}
-              aria-label={t('editor.capturedSwatch', {
-                name: t(`editor.capturedColours.${capturedColorName(hex)}`),
-              })}
-              aria-pressed={(object.colorHex ?? '#808080') === hex}
-              className={`flex size-11 items-center justify-center rounded hover:bg-ink-100 ${(object.colorHex ?? '#808080') === hex ? 'ring-2 ring-emerald-700' : ''}`}
-              onClick={() => colorCaptured(object.id, hex)}
-            >
-              <span
-                className="size-6 rounded-full border-2 border-ink-500"
-                style={{ backgroundColor: hex }}
-              />
-            </button>
-          ))}
-          <button className={buttonClass} onClick={() => colorCaptured(object.id)}>
-            {t('editor.scannedColour')}
-          </button>
-        </fieldset>
-      </details>
-      {permissions.move && (
-        <>
+    <>
+      <FloatingSelectionToolbar>
+        <span className="px-2 text-sm font-semibold">
+          {label}{' '}
+          <span className="rounded bg-ink-100 px-1 text-xs font-normal">{t('editor.scanned')}</span>
+        </span>
+        {canRetype && (
           <button
+            ref={typeTrigger}
             className={buttonClass}
-            aria-label={t('editor.rotateLeft')}
-            onClick={() => rotateCaptured(object.id, -Math.PI / 12)}
+            disabled={retyping}
+            onClick={() => setRetyping(true)}
           >
-            {t('editor.capturedRotationDegrees', { degrees: '−15' })}
+            {t('editor.retype.changeType')}
           </button>
-          <button
-            className={buttonClass}
-            aria-label={t('editor.rotateRight')}
-            onClick={() => rotateCaptured(object.id, Math.PI / 12)}
-          >
-            {t('editor.capturedRotationDegrees', { degrees: '+15' })}
-          </button>
-          <Rotation object={object} />
-          {(
-            [
-              ['xMinus', -1, 0],
-              ['xPlus', 1, 0],
-              ['zMinus', 0, -1],
-              ['zPlus', 0, 1],
-            ] as const
-          ).map(([key, x, z]) => (
-            <button
-              key={key}
-              className={buttonClass}
-              title={touch ? undefined : t('editor.capturedNudgeHint')}
-              onClick={(e) =>
-                nudgeCaptured(
-                  object.id,
-                  x * (e.shiftKey ? 0.01 : 0.05),
-                  z * (e.shiftKey ? 0.01 : 0.05),
-                )
-              }
-            >
-              {t(`editor.nudge.${key}`)}
-            </button>
-          ))}
-        </>
-      )}
-      {permissions.replace && (
-        <button className={buttonClass} onClick={() => startReplaceCaptured(object.id)}>
-          {t('editor.replaceCaptured')}
+        )}
+        <button
+          className={buttonClass}
+          onClick={() => {
+            hideCaptured(object.id, true);
+            focusEditorMenu();
+          }}
+        >
+          {t('editor.hideCaptured')}
         </button>
+        <details
+          ref={palette}
+          className="relative"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && palette.current?.open) {
+              e.preventDefault();
+              e.stopPropagation();
+              palette.current.open = false;
+              paletteTrigger.current?.focus();
+            }
+          }}
+        >
+          <summary
+            ref={paletteTrigger}
+            className={`${buttonClass} flex cursor-pointer items-center`}
+          >
+            {t('editor.capturedColour')}
+          </summary>
+          <fieldset className="flex max-w-64 flex-wrap items-center gap-1 rounded border border-ink-200 bg-white p-1 shadow-md">
+            <legend className="px-1 text-xs">{t('editor.capturedColour')}</legend>
+            {[...new Set([scannedColor, ...CAPTURED_SWATCHES])].map((hex) => (
+              <button
+                key={hex}
+                aria-label={t('editor.capturedSwatch', {
+                  name: t(`editor.capturedColours.${capturedColorName(hex)}`),
+                })}
+                aria-pressed={(object.colorHex ?? '#808080') === hex}
+                className={`flex size-11 items-center justify-center rounded hover:bg-ink-100 ${(object.colorHex ?? '#808080') === hex ? 'ring-2 ring-emerald-700' : ''}`}
+                onClick={() => colorCaptured(object.id, hex)}
+              >
+                <span
+                  className="size-6 rounded-full border-2 border-ink-500"
+                  style={{ backgroundColor: hex }}
+                />
+              </button>
+            ))}
+            <button className={buttonClass} onClick={() => colorCaptured(object.id)}>
+              {t('editor.scannedColour')}
+            </button>
+          </fieldset>
+        </details>
+        {permissions.move && (
+          <>
+            <button
+              className={buttonClass}
+              aria-label={t('editor.rotateLeft')}
+              onClick={() => rotateCaptured(object.id, -Math.PI / 12)}
+            >
+              {t('editor.capturedRotationDegrees', { degrees: '−15' })}
+            </button>
+            <button
+              className={buttonClass}
+              aria-label={t('editor.rotateRight')}
+              onClick={() => rotateCaptured(object.id, Math.PI / 12)}
+            >
+              {t('editor.capturedRotationDegrees', { degrees: '+15' })}
+            </button>
+            <Rotation object={object} />
+            {(
+              [
+                ['xMinus', -1, 0],
+                ['xPlus', 1, 0],
+                ['zMinus', 0, -1],
+                ['zPlus', 0, 1],
+              ] as const
+            ).map(([key, x, z]) => (
+              <button
+                key={key}
+                className={buttonClass}
+                title={touch ? undefined : t('editor.capturedNudgeHint')}
+                onClick={(e) =>
+                  nudgeCaptured(
+                    object.id,
+                    x * (e.shiftKey ? 0.01 : 0.05),
+                    z * (e.shiftKey ? 0.01 : 0.05),
+                  )
+                }
+              >
+                {t(`editor.nudge.${key}`)}
+              </button>
+            ))}
+          </>
+        )}
+        {permissions.replace && (
+          <button className={buttonClass} onClick={() => startReplaceCaptured(object.id)}>
+            {t('editor.replaceCaptured')}
+          </button>
+        )}
+        <button className={buttonClass} onClick={() => resetCaptured(object.id)}>
+          {t('editor.resetCaptured')}
+        </button>
+      </FloatingSelectionToolbar>
+      {retyping && (
+        <CapturedRetypeSheet
+          object={object}
+          onClose={() => setRetyping(false)}
+          trigger={typeTrigger}
+        />
       )}
-      <button className={buttonClass} onClick={() => resetCaptured(object.id)}>
-        {t('editor.resetCaptured')}
-      </button>
-    </FloatingSelectionToolbar>
+    </>
   );
 });
 

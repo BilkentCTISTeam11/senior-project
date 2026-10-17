@@ -1,9 +1,20 @@
+import { effectiveAnchor, getCaptureKeyDef, toCaptureKey } from '@keyif/scene-schema';
 import type {
   CapturedEdit,
   CapturedObject,
   RoomDocument,
   SceneDocument,
 } from '@keyif/scene-schema';
+
+export function capturedPermissions(object: CapturedObject) {
+  const role = getCaptureKeyDef(toCaptureKey(object.category, undefined, object.rawCategory))?.role;
+  const item = role === 'item' || role === 'fixture';
+  const anchor = effectiveAnchor(object);
+  return {
+    move: item && anchor === 'FLOOR',
+    replace: item && ['FLOOR', 'WALL', 'CEILING'].includes(anchor),
+  };
+}
 
 export function capturedEditFor(scene: SceneDocument, id: string): CapturedEdit | undefined {
   return scene.capturedEdits?.find((edit) => edit.capturedId === id);
@@ -30,7 +41,7 @@ export function effectiveCapturedObjects(
         ...object,
         ...(edit.hidden === true ? { visible: false } : {}),
         ...(edit.colorHex ? { colorHex: edit.colorHex } : {}),
-        ...(edit.move
+        ...(edit.move && capturedPermissions(object).move
           ? {
               position: {
                 ...object.position,

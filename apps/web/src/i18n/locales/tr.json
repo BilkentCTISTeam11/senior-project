@@ -20,6 +20,10 @@
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
+    "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
+    "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
+    "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
+    "CAPTURED_NOT_FOUND": "Taranan eşya bulunamadı.",
     "VENDOR_MEMBERSHIP_ENDED": "Artık bu satıcının ekibinde değilsin; oturumun kapatıldı.",
     "NOT_FOUND": "Bulunamadı. Silinmiş olabilir ya da görme yetkin yok.",
     "FORBIDDEN": "Bu işlem için yetkin yok.",
@@ -2924,7 +2928,16 @@
     "selectedItem": "Seçildi: {{name}}",
     "hiddenCapturedNotice": "Gizlendi. Menüden geri getirebilirsin.",
     "capturedNudgeHint": "5 cm (Shift: 1 cm)",
-    "capturedRotationDegrees": "{{degrees}}°"
+    "capturedRotationDegrees": "{{degrees}}°",
+    "retype": {
+      "changeType": "Türü değiştir",
+      "suggestions": "Öneriler",
+      "buildingParts": "Yapı elemanları",
+      "search": "Tür ara",
+      "change": "Değiştir",
+      "affectsDesigns_one": "Bu, odanın {{count}} tasarımını değiştirir.",
+      "affectsDesigns_other": "Bu, odanın {{count}} tasarımını değiştirir."
+    }
   },
   "messages": {
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",

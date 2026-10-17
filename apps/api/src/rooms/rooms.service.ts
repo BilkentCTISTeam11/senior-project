@@ -1,5 +1,7 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
+  retypeCapturedObject,
+  RetypeCapturedObjectError,
   type RoomDocument,
   RoomDocumentSchema,
   CeilingAreaSchema,
@@ -56,6 +58,7 @@ export interface RoomView {
  */
 @Injectable()
 export class RoomsService {
+  private readonly log = new Logger(RoomsService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
@@ -246,6 +249,65 @@ export class RoomsService {
         },
         include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
       });
+    });
+    return this.view(room, room._count.designs);
+  }
+
+  async retypeCapturedObject(
+    userId: string,
+    id: string,
+    objectId: string,
+    key: string,
+  ): Promise<RoomView> {
+    const existing = await this.prisma.room.findFirst({
+      where: { id, userId, deletedAt: null },
+      include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+    });
+    if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    const current = RoomDocumentSchema.parse(existing.document);
+    const object = current.capturedObjects.find((candidate) => candidate.id === objectId);
+    if (!object)
+      throw new NotFoundException({
+        code: 'CAPTURED_NOT_FOUND',
+        message: 'Captured object not found.',
+      });
+    let next;
+    try {
+      next = retypeCapturedObject(object, key);
+    } catch (error) {
+      if (error instanceof RetypeCapturedObjectError)
+        throw new BadRequestException({ code: error.code, message: error.message });
+      throw error;
+    }
+    if (next === object) return this.view(existing, existing._count.designs);
+    // Do not rebuild geometry: older rooms may fail today's geometry checks.
+    const document = RoomDocumentSchema.parse({
+      ...current,
+      capturedObjects: current.capturedObjects.map((candidate) =>
+        candidate.id === objectId ? next : candidate,
+      ),
+    });
+    const room = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.room.updateMany({
+        where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
+        data: { document: document as unknown as Prisma.InputJsonValue },
+      });
+      if (result.count === 0)
+        throw new ConflictException({
+          code: 'ROOM_CHANGED',
+          message: 'The room changed. Reload and try again.',
+        });
+      return tx.room.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      });
+    });
+    this.log.log({
+      event: 'captured_object.retyped',
+      roomId: id,
+      objectId,
+      from: object.category,
+      to: key,
     });
     return this.view(room, room._count.designs);
   }

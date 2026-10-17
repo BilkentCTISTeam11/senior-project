@@ -1,7 +1,5 @@
 import {
-  effectiveAnchor,
   captureKeyLabel,
-  getCaptureKeyDef,
   toCaptureKey,
   type CapturedEdit,
   type CapturedObject,
@@ -33,15 +31,7 @@ export function clampCapturedMove(
   };
 }
 
-export function capturedPermissions(object: CapturedObject) {
-  const role = getCaptureKeyDef(toCaptureKey(object.category, undefined, object.rawCategory))?.role;
-  const item = role === 'item' || role === 'fixture';
-  const anchor = effectiveAnchor(object);
-  return {
-    move: item && anchor === 'FLOOR',
-    replace: item && ['FLOOR', 'WALL', 'CEILING'].includes(anchor),
-  };
-}
+export { capturedPermissions } from '@keyif/scene-engine';
 
 /** Undefined fields clear overrides; zero moves and false hides are canonical absence. */
 export function withCapturedEdit(
