@@ -59,6 +59,7 @@ it.each(['en', 'tr'])('shows current validated plan, server area, counts, visibi
   const screen = await render(<ScanSummary />, { wrapper });
   await waitFor(() => expect(screen.getByText(i18n.t('capture.hints.LOW_LIGHT'))).toBeTruthy());
   expect(screen.getByText(i18n.t('scanSummary.currentRoom'))).toBeTruthy();
+  expect(screen.queryByTestId('scan-summary-building-parts-count')).toBeNull();
   expect(screen.getByText(i18n.t('scanSummary.originalScan'))).toBeTruthy();
   expect(screen.getByText(i18n.t('scanSummary.area', { area: (19.25).toLocaleString(language) }))).toBeTruthy();
   expect(screen.getByTestId('scan-summary-counts').props.children).toBe(i18n.t('capture.counts', { walls: 4, openings: 3, objects: 2 }));
@@ -158,4 +159,16 @@ it.each(['en', 'tr'] as const)('shows canonical names and raw unknown fallback f
   expect(screen.getByTestId('scan-summary-object-1').props.children).toContain(language === 'tr' ? 'Raf' : 'Shelving unit');
   expect(screen.getByTestId('scan-summary-object-2').props.children).toContain('future_label');
   expect(screen.getByTestId('scan-summary-object-3').props.children).toContain(language === 'tr' ? 'Bilinmeyen eşya' : 'Unknown item');
+});
+
+it.each(['en', 'tr'])('counts saved building parts separately and passes their geometry to the plan in %s', async (language) => {
+  await i18n.changeLanguage(language);
+  const structures = [{ id: 'server-column', kind: 'COLUMN', shape: 'RECT', x: 2, z: 2, width: 0.4, depth: 0.4, rotationY: 0.2 }];
+  const ceilingAreas = [{ id: 'server-ceiling', x: 2, z: 1, width: 1, depth: 0.5, elevation: 0.3 }];
+  (useRoom as jest.Mock).mockReturnValue({ data: { id: 'room', name: 'Structural room', area: 19.25, document: { ...document, structures, ceilingAreas, capturedObjects: [document.capturedObjects[0]] } }, isPending: false, isError: false });
+  const screen = await render(<ScanSummary />, { wrapper });
+  await waitFor(() => expect(screen.getByText(i18n.t('scanSummary.onlyThisPhone'))).toBeTruthy());
+  expect(screen.getByTestId('scan-summary-counts').props.children).toBe(i18n.t('capture.counts', { walls: 4, openings: 3, objects: 1 }));
+  expect(screen.getByTestId('scan-summary-building-parts-count').props.children).toBe(i18n.t('capture.structure.count', { count: 2 }));
+  expect(jest.mocked(FloorPlanCanvas).mock.calls.at(-1)?.[0]).toMatchObject({ structures, ceilingAreas });
 });

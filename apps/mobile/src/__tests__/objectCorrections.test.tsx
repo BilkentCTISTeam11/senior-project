@@ -17,9 +17,9 @@ jest.mock('react-native/Libraries/Components/Keyboard/KeyboardAvoidingView', () 
 });
 
 function Review({ disabled = false }: { disabled?: boolean }) {
-  const { input, meta, objectEdited } = useCaptureStore();
+  const { input, meta, objectEdited, typeConfirmed } = useCaptureStore();
   const [selected, onSelect] = useState<number | null>(null);
-  return <ObjectCorrections input={input!} meta={meta} edited={objectEdited} disabled={disabled} selected={selected} onSelect={onSelect} />;
+  return <ObjectCorrections input={input!} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={disabled} selected={selected} onSelect={onSelect} />;
 }
 beforeEach(async () => {
   await i18n.changeLanguage('en');

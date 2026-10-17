@@ -7,6 +7,7 @@ import { MAX_OPENINGS, validateCapturedOpenings } from '../rooms/configurator';
 import { editedOpening, splitCapturedOpening, type OpeningPatch, type OpeningSplit } from './openingEdits';
 import type { CapturedOpening } from './openingEdits';
 import { rawScanHasColors } from './colors';
+import { isStructureTrusted } from './structures';
 import { getCaptureKeyDef } from '@keyif/scene-schema';
 
 type CapturedObject = CaptureRoomInput['capturedObjects'][number];
@@ -19,6 +20,8 @@ interface CaptureState {
   meta: CaptureMeta | null;
   openingEdited: boolean[];
   objectEdited: boolean[];
+  structureOptOut: boolean[];
+  typeConfirmed: boolean[];
   warnings: CaptureWarning[];
   hints: ScanHint[];
   rawHasColors: boolean;
@@ -36,6 +39,8 @@ const empty: CaptureState = {
   meta: null,
   openingEdited: [],
   objectEdited: [],
+  structureOptOut: [],
+  typeConfirmed: [],
   warnings: [],
   hints: [],
   rawHasColors: false,
@@ -65,6 +70,8 @@ export function reviewCapture(
     rawHasColors: rawScanHasColors(raw),
     openingEdited: normalized.input.openings.map(() => false),
     objectEdited: normalized.input.capturedObjects.map(() => false),
+    structureOptOut: normalized.input.capturedObjects.map(() => false),
+    typeConfirmed: normalized.input.capturedObjects.map(() => false),
     hints: scanHints(raw, normalized),
     rawScanId,
     consent,
@@ -102,7 +109,7 @@ function retypeObject(object: CapturedObject, key: string): CapturedObject | nul
 
 /** Done commits type and visibility together; unchanged drafts preserve the state reference. */
 export function applyObjectCorrection(index: number, draft: ObjectCorrection): 'changed' | 'unchanged' | false {
-  const { input, roomId, saving, objectEdited } = useCaptureStore.getState();
+  const { input, roomId, saving, objectEdited, typeConfirmed } = useCaptureStore.getState();
   const original = input?.capturedObjects[index];
   if (!input || roomId || saving || !Number.isInteger(index) || !original) return false;
   const retyped = draft.category === original.category ? original : retypeObject(original, draft.category);
@@ -125,18 +132,21 @@ export function applyObjectCorrection(index: number, draft: ObjectCorrection): '
   const object = { ...retyped, ...size, position, visible: draft.visible, userCorrected: true };
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.map((value, i) => i === index ? object : value) },
+    typeConfirmed: input.capturedObjects.map((_, i) => i === index ? !!draft.confirm || retyped !== original || !!typeConfirmed[i] : !!typeConfirmed[i]),
     objectEdited: input.capturedObjects.map((_, i) => i === index || !!objectEdited[i]),
   });
   return 'changed';
 }
 
 export function removeObject(index: number): boolean {
-  const { input, roomId, saving, meta, objectEdited } = useCaptureStore.getState();
+  const { input, roomId, saving, meta, objectEdited, structureOptOut, typeConfirmed } = useCaptureStore.getState();
   if (!input || roomId || saving || !Number.isInteger(index) || input.capturedObjects[index]?.source !== 'MANUAL') return false;
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.filter((_, i) => i !== index) },
     meta: { openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
     objectEdited: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!objectEdited[i]]),
+    structureOptOut: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!structureOptOut[i]]),
+    typeConfirmed: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!typeConfirmed[i]]),
   });
   return true;
 }
@@ -201,3 +211,13 @@ export function applyOpeningCorrection(index: number, draft: CapturedOpening, sp
 useSession.subscribe((state, previous) => {
   if (state.principal?.id !== previous.principal?.id) discardCapture();
 });
+
+/** An explicit ON also confirms the type; subsequent geometry edits can qualify it live. */
+export function setSaveAsStructure(index: number, enabled: boolean): boolean {
+  const state = useCaptureStore.getState();
+  const object = state.input?.capturedObjects[index];
+  if (!object || state.roomId || state.saving || !Number.isInteger(index)) return false;
+  if (enabled && !isStructureTrusted(object, state.meta?.objects[index], !!state.typeConfirmed[index]) && applyObjectCorrection(index, { category: object.category, visible: object.visible, confirm: true }) === false) return false;
+  useCaptureStore.setState({ structureOptOut: state.input!.capturedObjects.map((_, i) => i === index ? !enabled : !!state.structureOptOut[i]) });
+  return true;
+}

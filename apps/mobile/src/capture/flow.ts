@@ -7,6 +7,7 @@ import { useCaptureStore } from './store';
 import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import { stripCaptureColors } from './colors';
+import { deriveRoomStructure } from './structures';
 import { roomPlanBaseKey } from '@keyif/scene-schema';
 
 export function hasActiveCaptureConsent(consents: Me['consents'] | undefined) {
@@ -46,8 +47,14 @@ export async function saveCapture(): Promise<string | null> {
   try {
     let roomId = state.roomId;
     if (!roomId) {
+      const derived = deriveRoomStructure(state.input, state.meta, state.typeConfirmed, state.structureOptOut);
+      const payloadInput = state.saveColors ? state.input : stripCaptureColors(state.input);
+      const remaining = payloadInput.capturedObjects.filter((_, index) => !derived.convertedIds.includes(index));
       const room = await createCaptureRoom({
-        ...(state.saveColors ? state.input : stripCaptureColors(state.input)),
+        ...payloadInput,
+        capturedObjects: remaining,
+        ...(derived.structures.length ? { structures: derived.structures } : {}),
+        ...(derived.ceilingAreas.length ? { ceilingAreas: derived.ceilingAreas } : {}),
         name: state.name.trim(),
         ...(state.consent ? { consent: true, consentVersion: CAPTURE_CONSENT_TEXT_VERSION } : {}),
       });
@@ -57,15 +64,16 @@ export async function saveCapture(): Promise<string | null> {
       if (principalId) {
         void upsertCaptureSummary(principalId, {
           roomId, savedAt: Date.now(), hints: state.hints, warnings: state.warnings,
-          objects: state.input.capturedObjects.map((object, index) => {
+          objects: state.input.capturedObjects.flatMap((object, index) => {
+            if (derived.convertedIds.includes(index)) return [];
             const attrs = state.meta?.objects[index]?.attributes;
             // V1 raw scans have no attributes; older stored objects also lack rawCategory.
-            return {
+            return [{
               category: object.category,
               ...(attrs && object.rawCategory !== undefined && (object.category === roomPlanBaseKey(object.rawCategory, attrs)
                 || object.category === state.meta?.objects[index]?.classification?.key)
                 ? { attributes: attrs } : {}),
-            };
+            }];
           }),
         }).catch(() => {});
       }

@@ -1052,6 +1052,28 @@
       "coffeeTable": "coffee table", "diningTable": "dining table", "shelf": "shelf",
       "cabinet": "cabinet", "stool": "stool"
     },
+    "structure": {
+      "fallback": "Will stay an object. {{reason}}",
+      "title": "Building parts",
+      "save": "Save as structure",
+      "switch": "{{name}}: save as structure",
+      "count_one": "{{count}} building part",
+      "count_other": "{{count}} building parts",
+      "converted": "Will be saved as room structure",
+      "reasons": {
+        "confirm": "Confirm the suggested type first (Check this).",
+        "off": "Kept as an object",
+        "height": "Does not extend from floor to ceiling",
+        "size": "Outside the supported size limits",
+        "outside": "Outside the room",
+        "opening": "Blocks a door or window",
+        "headroom": "Not enough headroom (minimum 1.8 m)",
+        "drop": "Ceiling drop must be 0.02–1.0 m",
+        "rotation": "Not aligned with the room axes",
+        "limit": "Only 20 structures can be saved",
+        "bulkhead": "Only the largest qualifying bulkhead becomes a dropped ceiling"
+      }
+    },
     "consentChanges": {
       "v3": "We now also send the average colours of the walls, floor, ceiling and items. The text also states clearly that item types are sent (including items you mark yourself)."
     },

@@ -1046,6 +1046,28 @@
       "coffeeTable": "orta sehpa", "diningTable": "yemek masası", "shelf": "raf",
       "cabinet": "dolap", "stool": "tabure"
     },
+    "structure": {
+      "fallback": "Eşya olarak kalacak. {{reason}}",
+      "title": "Yapı elemanları",
+      "save": "Yapı olarak kaydet",
+      "switch": "{{name}}: yapı olarak kaydet",
+      "count_one": "{{count}} yapı elemanı",
+      "count_other": "{{count}} yapı elemanı",
+      "converted": "Oda yapısı olarak kaydedilecek",
+      "reasons": {
+        "confirm": "Önce tahmin edilen türü doğrula (Kontrol et).",
+        "off": "Eşya olarak kalacak",
+        "height": "Zeminden tavana kadar uzanmıyor",
+        "size": "Desteklenen boyut sınırlarının dışında",
+        "outside": "Odanın dışında",
+        "opening": "Kapıyı veya pencereyi engelliyor",
+        "headroom": "Geçiş yüksekliği yetersiz (en az 1,8 m)",
+        "drop": "Tavan düşümü 0,02–1,0 m olmalı",
+        "rotation": "Odanın eksenlerine hizalı değil",
+        "limit": "En fazla 20 yapı elemanı kaydedilebilir",
+        "bulkhead": "Yalnızca uygun olan en büyük kutu asma tavana dönüşür"
+      }
+    },
     "consentChanges": {
       "v3": "Artık duvarların, zeminin, tavanın ve eşyaların ortalama renkleri de gönderiliyor. Metin ayrıca eşya türlerinin (kendi işaretlediğin eşyalar dahil) gönderildiğini açıkça belirtiyor."
     },

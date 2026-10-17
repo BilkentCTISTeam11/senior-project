@@ -57,11 +57,12 @@ interface Props {
   input: CaptureRoomInput;
   meta: CaptureMeta | null;
   edited: boolean[];
+  typeConfirmed: boolean[];
   disabled: boolean;
   selected: number | null;
   onSelect: (index: number | null) => void;
 }
-export function ObjectCorrections({ input, meta, edited, disabled, selected, onSelect }: Props) {
+export function ObjectCorrections({ input, meta, edited, typeConfirmed, disabled, selected, onSelect }: Props) {
   const { t, i18n } = useTranslation();
   return <Card testID="capture-objects" style={{ gap: spacing[3] }}>
     <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.objects.title')}</Text>
@@ -71,12 +72,12 @@ export function ObjectCorrections({ input, meta, edited, disabled, selected, onS
         width: formatLength(object.width, i18n.language), depth: formatLength(object.depth, i18n.language), height: formatLength(object.height, i18n.language),
       });
       const row = t('capture.objects.row', { name, size });
-      const badges = [object.source === 'MANUAL' ? t('capture.objects.manual') : '', edited[index] ? t('capture.objects.edited') : meta?.objects[index]?.classification?.confidence === 'low' ? t('capture.objects.check') : '', !object.visible ? t('capture.objects.hidden') : ''].filter(Boolean);
+      const badges = [object.source === 'MANUAL' ? t('capture.objects.manual') : '', edited[index] ? t('capture.objects.edited') : '', !typeConfirmed[index] && meta?.objects[index]?.classification?.confidence === 'low' ? t('capture.objects.check') : '', !object.visible ? t('capture.objects.hidden') : ''].filter(Boolean);
       return <ObjectRow key={index} testID={`capture-object-${index}`} colorHex={object.colorHex} label={[object.colorHex ? t(`capture.colors.names.${colorName(object.colorHex)}`) : '', row, ...badges].filter(Boolean).join(' · ')} disabled={disabled} onPress={() => onSelect(index)} />;
     })}
     {selected !== null && input.capturedObjects[selected] && <ObjectEditor key={selected} index={selected}
       original={input.capturedObjects[selected]!} attrs={meta?.objects[selected]?.attributes}
-      needsConfirm={!edited[selected] && meta?.objects[selected]?.classification?.confidence === 'low'}
+      needsConfirm={!typeConfirmed[selected] && meta?.objects[selected]?.classification?.confidence === 'low'}
       disabled={disabled} onClose={() => onSelect(null)} />}
   </Card>;
 }

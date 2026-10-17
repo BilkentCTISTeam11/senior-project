@@ -54,6 +54,62 @@ describe('normalized room capture', () => {
   }
   const capture = (token: string, body: object) =>
     t.http().post('/api/v1/rooms/capture').set(bearer(token)).send(body);
+  it('round-trips scan structures and dropped ceilings with server ids and a common origin shift', async () => {
+    const user = await premium();
+    const body = { ...input(), consent: true, openings: [],
+      floorPolygon: [[10, 20], [15, 20], [15, 24], [10, 24]],
+      structures: [{ id: 's-0', kind: 'COLUMN', shape: 'RECT', x: 12, z: 22, width: 0.4, depth: 0.5, rotationY: 0.3 }],
+      ceilingAreas: [{ id: 'c-0', x: 11, z: 21, width: 2, depth: 1, elevation: 0.3 }],
+      capturedObjects: [{ ...input().capturedObjects[0]!, position: { x: 13, y: 0, z: 23 } }],
+    };
+    const created = await capture(user.accessToken, body).expect(201);
+    const document = created.body.document;
+    expect(document.structures[0]).toEqual({ ...body.structures[0], id: expect.any(String), x: 2, z: 2 });
+    expect(document.ceilingAreas[0]).toEqual({ ...body.ceilingAreas[0], id: expect.any(String), x: 1, z: 1 });
+    expect(document.capturedObjects[0].position).toEqual({ x: 3, y: 0, z: 3 });
+    for (const item of [...document.structures, ...document.ceilingAreas]) expect(item.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(document.structures[0].id).not.toBe('s-0');
+    expect(document.ceilingAreas[0].id).not.toBe('c-0');
+    const fetched = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+    expect(fetched.body.document).toEqual(document);
+  });
+  it('round-trips a rotated captured WALL without changing its centre or yaw', async () => {
+    const user = await premium();
+    const wall = { id: 's-0', kind: 'WALL', shape: 'RECT', x: 3, z: 2, width: 1.2, depth: 0.1, rotationY: Math.PI / 2 + 0.3 };
+    const created = await capture(user.accessToken, { ...input(), consent: true, structures: [wall] }).expect(201);
+    expect(created.body.document.structures[0]).toEqual({ ...wall, id: expect.any(String) });
+    const fetched = await t.http().get(`/api/v1/rooms/${created.body.id}`).set(bearer(user.accessToken)).expect(200);
+    expect(fetched.body.document.structures).toEqual(created.body.document.structures);
+  });
+  it('accepts a structure with clearance near a door swing after mm rounding and rejects an intersecting one atomically', async () => {
+    const user = await premium();
+    const tangent = Math.SQRT1_2 + 0.003 / Math.SQRT2;
+    const structure = { id: 's-0', kind: 'COLUMN', shape: 'RECT', x: 0.5 + tangent + 0.2, z: tangent + 0.2, width: 0.4, depth: 0.4, rotationY: 0 };
+    const body = { ...input(), consent: true, floorPolygon: [[-0.0004, -0.0004], [5.0004, -0.0004], [5.0004, 4.0004], [-0.0004, 4.0004]],
+      openings: [{ ...input().openings[0]!, width: 1, swing: 'INWARD_LEFT' }], structures: [structure] };
+    const created = await capture(user.accessToken, body).expect(201);
+    expect(created.body.document.floorPolygon[0]).toEqual([0, 0]);
+    expect(created.body.document.structures[0]).toMatchObject({ x: structure.x, z: structure.z });
+    const rejected = await capture(user.accessToken, { ...body, structures: [{ ...structure, x: structure.x - 0.005, z: structure.z - 0.005 }] }).expect(400);
+    expect(rejected.body.code).toBe('STRUCTURE_INVALID');
+    expect(rejected.body.details.some((issue: { code: string }) => issue.code === 'STRUCTURE_DOOR_SWING')).toBe(true);
+    expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(1);
+    expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(1);
+  });
+  it.each([
+    ['structures', [{ id: 's-0', kind: 'COLUMN', x: 2, z: 2, width: 4, depth: 0.4 }], 'STRUCTURE_INVALID'],
+    ['structures', [{ id: 's-0', kind: 'WALL', x: 1, z: 0.1, width: 2, depth: 0.1 }], 'STRUCTURE_INVALID'],
+    ['structures', null, 'STRUCTURE_INVALID'],
+    ['ceilingAreas', [{ id: 'c-0', x: 1, z: 1, width: 1, depth: 1, elevation: 1.1 }], 'CEILING_AREA_INVALID'],
+    ['ceilingAreas', [{ id: 'c-0', x: 4.9, z: 1, width: 1, depth: 1, elevation: 0.3 }], 'CEILING_AREA_INVALID'],
+    ['ceilingAreas', null, 'CEILING_AREA_INVALID'],
+  ])('invalid %s is atomic (%j)', async (key, value, code) => {
+    const user = await premium();
+    const result = await capture(user.accessToken, { ...input(), consent: true, [key]: value }).expect(400);
+    expect(result.body.code).toBe(code);
+    expect(await t.prisma.room.count({ where: { userId: user.id } })).toBe(0);
+    expect(await t.prisma.userConsent.count({ where: { userId: user.id, type: 'CAPTURE' } })).toBe(0);
+  });
   it('stores consent, provenance, server ids and corrected furniture; reuse, withdrawal and regrant', async () => {
     const user = await premium();
     const first = await capture(user.accessToken, { ...input(), consent: true }).expect(201);

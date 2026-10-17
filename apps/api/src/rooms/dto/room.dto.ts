@@ -338,6 +338,34 @@ export class CapturedObjectInputDto {
 
 /** Only normalized geometry leaves the device. Ids and room provenance are server-owned. */
 export class CaptureRoomDto {
+  @ApiPropertyOptional({
+    description:
+      'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+      properties: {
+        id: { type: 'string' },
+        x: { type: 'number' },
+        z: { type: 'number' },
+        width: { type: 'number' },
+        depth: { type: 'number' },
+        elevation: { type: 'number' },
+      },
+    },
+  })
+  @Allow()
+  ceilingAreas?: unknown;
+  @ApiPropertyOptional({
+    description:
+      'Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres',
+    type: 'array',
+    items: STRUCTURE_ITEM_SCHEMA,
+  })
+  @Allow()
+  structures?: unknown;
+
   @ApiPropertyOptional({ type: SurfaceColorsInputDto }) @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsDefined() @ValidateNested() @Type(() => SurfaceColorsInputDto) surfaceColors?: SurfaceColorsInputDto;
   @ApiProperty() @IsString() @Length(1, 80) name!: string;

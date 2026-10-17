@@ -166,7 +166,7 @@ export class RoomsService {
       }
       // create checks quota before geometry. A failure rolls back both room and consent.
       const room = await this.create(userId, dto.name, RoomSource.CAPTURE, CapabilityClass.A,
-        dto.floorPolygon, dto.ceilingHeight, dto.openings, [], [], undefined, [], dto.capturedObjects, tx, dto.surfaceColors);
+        dto.floorPolygon, dto.ceilingHeight, dto.openings, [], captureIds(dto.ceilingAreas), undefined, captureIds(dto.structures), dto.capturedObjects, tx, dto.surfaceColors);
       if (!current || (dto.consent === true && consentVersion > highest)) await tx.userConsent.create({ data: { userId, type: ConsentType.CAPTURE, textVersion: consentVersion } });
       return room;
     });
@@ -552,3 +552,11 @@ function openingRow(o: RoomDocument['openings'][number]) {
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** Capture ids are local indices. Preserve malformed values for the existing schema errors. */
+function captureIds(value: unknown): unknown {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? value.map((item: unknown) =>
+    item !== null && typeof item === 'object' && !Array.isArray(item)
+      ? { ...item, id: randomUUID() } : item) : value;
+}

@@ -1,4 +1,4 @@
-import { footprintCorners, wallsOf } from '@keyif/scene-engine';
+import { footprintCorners, structureCorners, raisedAreaCorners, wallsOf } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -28,11 +28,15 @@ function WallLengthLabel({ start, end, inwardNormal, corners, text, scale, width
   });
   return <AnimatedText testID={`wall-label-${index}`} animatedProps={props} textAnchor="middle" alignmentBaseline="middle" fill={danger ? colors.danger : colors.ink[700]}>{text}</AnimatedText>;
 }
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightOpeningId, highlightObjectId, onPoint, onWall, objects = [] }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightOpeningId, highlightObjectId, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], ceilingAreas = [] }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   onPoint?: (point: Vec2) => void; onWall?: (index: number) => void;
   highlightOpeningId?: string;
   highlightObjectId?: string;
+  highlightStructureId?: string;
+  highlightCeilingAreaId?: string;
+  structures?: RoomDocument['structures'];
+  ceilingAreas?: RoomDocument['ceilingAreas'];
 }) {
   const { t, i18n } = useTranslation();
   const [width, setWidth] = useState(360);
@@ -87,6 +91,12 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
               fill={o.visible ? colors.ink[500] : 'none'} fillOpacity={0.4}
               stroke={o.id === highlightObjectId ? colors.copper[600] : colors.ink[700]}
               strokeWidth={o.id === highlightObjectId ? 4 : 1} strokeDasharray={!o.visible ? '6 4' : undefined} />)}
+            {structures.map((structure) => <Polygon key={structure.id} testID={`structure-footprint-${structure.id}`}
+              points={structureCorners(structure).map((p) => project(p).join(',')).join(' ')} fill={colors.ink[950]}
+              stroke={structure.id === highlightStructureId ? colors.copper[600] : undefined} strokeWidth={structure.id === highlightStructureId ? 4 : 0} />)}
+            {ceilingAreas.map((area) => <Polygon key={area.id} testID={`ceiling-footprint-${area.id}`}
+              points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')} fill="none"
+              stroke={area.id === highlightCeilingAreaId ? colors.copper[600] : colors.ink[700]} strokeWidth={area.id === highlightCeilingAreaId ? 4 : 2} strokeDasharray="6 4" />)}
             {walls.map((wall) => {
               const [x1, y1] = project(wall.start);
               const [x2, y2] = project(wall.end);

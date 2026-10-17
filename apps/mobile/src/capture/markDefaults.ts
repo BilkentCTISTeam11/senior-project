@@ -33,6 +33,7 @@ const generic: Record<AnchorType, readonly [number, number, number]> = {
   FLOOR: [0.6, 0.6, 0.6], WALL: [0.6, 0.15, 0.6], CEILING: [0.4, 0.4, 0.4], SURFACE: [0.3, 0.3, 0.3],
 };
 export function markSize(key: string, anchor: AnchorType, ceiling: number) {
-  const [width, depth, height] = sizes[key] ?? generic[anchor];
+  const [width, depth, height] = key === 'structure.wall' ? [1.2, 0.1, ceiling]
+    : key === 'structure.column' ? [0.4, 0.4, ceiling] : sizes[key] ?? generic[anchor];
   return { width, depth, height: Math.min(height, ceiling) };
 }

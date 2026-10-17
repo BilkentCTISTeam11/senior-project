@@ -40,8 +40,9 @@ export default function ScanSummary() {
       <View testID="scan-summary" style={{ gap: spacing[4] }}>
         <Text accessibilityRole="header">{room.data?.name}</Text>
         <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('scanSummary.currentRoom')}</Text>
-        <FloorPlanCanvas document={document} objects={document.capturedObjects.filter((object) => object.visible)} />
+        <FloorPlanCanvas document={document} structures={document.structures} ceilingAreas={document.ceilingAreas} objects={document.capturedObjects.filter((object) => object.visible)} />
         <Text testID="scan-summary-counts">{t('capture.counts', { walls: document.floorPolygon.length, openings: document.openings.length, objects: document.capturedObjects.length })}</Text>
+        {((document.structures?.length ?? 0) + document.ceilingAreas.length) > 0 && <Text testID="scan-summary-building-parts-count">{t('capture.structure.count', { count: (document.structures?.length ?? 0) + document.ceilingAreas.length })}</Text>}
         <Text>{t('capture.ceiling', { height: document.ceilingHeight.toFixed(1) })}</Text>
         <Text>{t('scanSummary.area', { area: room.data?.area.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) })}</Text>
         <Card style={{ gap: spacing[3] }}>

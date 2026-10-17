@@ -16,7 +16,7 @@ import { Button, toast } from '../ui';
 import { startCapture } from '../capture/capture';
 import { createCaptureRoom, withdrawCaptureConsent } from '../capture/capture.api';
 import { captureConsentRequiredVersion, captureEntry, captureErrorRoute, hasActiveCaptureConsent, hasCurrentCaptureConsent, saveCapture } from '../capture/flow';
-import { applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, updateOpening, useCaptureStore } from '../capture/store';
+import { applyObjectCorrection, discardCapture, reviewCapture, setObjectVisible, setSaveAsStructure, updateOpening, useCaptureStore } from '../capture/store';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
 import { createDesign } from '../rooms/rooms.api';
@@ -409,6 +409,7 @@ it.each([1, 2])(
     expect(screen.getByTestId('capture-counts').props.children).toBe(
       '4 walls · 3 openings · 2 furniture items',
     );
+    expect(screen.queryByTestId('capture-building-parts-count')).toBeNull();
     await fireEvent.press(screen.getByTestId('capture-object-0'));
     await fireEvent.press(screen.getByTestId('capture-object-visible'));
     await fireEvent.press(screen.getByTestId('capture-object-done'));
@@ -875,7 +876,7 @@ it('sends only the object allow-list plus a retained allowed anchor after correc
   expect(Object.keys(body.capturedObjects[1]).sort()).toEqual([...keys, 'anchor'].sort());
   expect(body.capturedObjects[1]).toMatchObject({ anchor: 'FLOOR', category: 'tables.dining', visible: false, userCorrected: true });
   expect(body).not.toHaveProperty('objectEdited');
-  expect(JSON.stringify(body)).not.toMatch(/objectEdited|openingEdited|confidence|sourceId|attributes|meta|classification|ruleId/);
+  expect(JSON.stringify(body)).not.toMatch(/objectEdited|openingEdited|confidence|sourceId|attributes|meta|classification|ruleId|typeConfirmed/);
 });
 
 it('object and opening sheets clear each other, gate Save, and highlight saved visibility until Done', async () => {
@@ -1629,4 +1630,59 @@ it.each(['en', 'tr'])('uses the approved v3 checkbox label in %s', async (langua
       ? 'Oda taramamın (geometri, eşya türleri ve renkler) işlenmesine ve kaydedilmesine izin veriyorum.'
       : 'I consent to processing and saving my room scan (geometry, item types and colours).');
   } finally { await act(() => i18n.changeLanguage('en')); }
+});
+
+it('building part switches, live ceiling edits, geometry-only payload and summary alignment', async () => {
+  reviewCapture(sampleScanV2(), true, 'Structure room');
+  const original = useCaptureStore.getState().input!;
+  const column = { category: 'structure.column', rawCategory: 'storage', width: 0.4, depth: 0.4, height: 2.6,
+    position: { x: 2, y: 0, z: 2 }, rotationY: 0.2, visible: true, source: 'ROOMPLAN' as const, userCorrected: false };
+  const bulkhead = { ...column, category: 'structure.bulkhead', width: 2, depth: 0.5, height: 0.3, position: { x: 2, y: 2.4, z: 2 }, rotationY: 0, colorHex: '#abcdef' };
+  useCaptureStore.setState({ input: { ...original, capturedObjects: [column, bulkhead, original.capturedObjects[0]!] },
+    objectEdited: [false, false, false], structureOptOut: [false, false, false],
+    meta: { openings: [], objects: [
+      { classification: { key: 'structure.column', ruleId: 'S3', confidence: 'low' } },
+      { classification: { key: 'structure.bulkhead', ruleId: 'S2', confidence: 'high' } }, {},
+    ] } });
+  const screen = await renderScreen(CaptureReview);
+  expect(screen.getByTestId('capture-structure-0').props.accessibilityState.checked).toBe(false);
+  expect(screen.getByTestId('capture-structure-1').props.accessibilityState.checked).toBe(true);
+  expect(screen.getByTestId('capture-building-parts-count').props.children).toBe('1 building part');
+  await fireEvent.press(screen.getByTestId('capture-structure-0'));
+  expect(useCaptureStore.getState().typeConfirmed[0]).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-object-0'));
+  const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+  expect(canvas.mock.calls.at(-1)![0].highlightStructureId).toBe('s-0');
+  await fireEvent.press(screen.getByTestId('capture-object-cancel'));
+  await fireEvent.press(screen.getByTestId('capture-object-1'));
+  expect(canvas.mock.calls.at(-1)![0].highlightCeilingAreaId).toBe('c-0');
+  await fireEvent.press(screen.getByTestId('capture-object-cancel'));
+  expect(screen.getByTestId('capture-building-parts-count').props.children).toBe('2 building parts');
+  await fireEvent.press(screen.getByRole('button', { name: 'Raise ceiling' }));
+  expect(screen.getByTestId('capture-structure-result-0').props.children).toBe('Will stay an object. Does not extend from floor to ceiling');
+  await fireEvent.press(screen.getByRole('button', { name: 'Lower ceiling' }));
+  await fireEvent.press(screen.getByTestId('capture-structure-0'));
+  expect(screen.getByTestId('capture-building-parts-count').props.children).toBe('1 building part');
+  await fireEvent.press(screen.getByTestId('capture-structure-0'));
+  const beforeSave = useCaptureStore.getState().input;
+  await act(async () => { useCaptureStore.setState({ saveColors: false }); });
+  // Fail design creation once: POST succeeds and all review switches become locked for retry.
+  (createDesign as jest.Mock).mockRejectedValueOnce(new Error('retry design'));
+  await act(async () => { await expect(saveCapture()).rejects.toThrow('retry design'); });
+  expect(useCaptureStore.getState().input).toBe(beforeSave);
+  expect(screen.getByTestId('capture-structure-0').props.accessibilityState.disabled).toBe(true);
+  expect(setSaveAsStructure(0, false)).toBe(false);
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(Object.keys(body).sort()).toEqual(['name', 'ceilingHeight', 'floorPolygon', 'openings', 'capturedObjects', 'structures', 'ceilingAreas', 'consent', 'consentVersion'].sort());
+  expect(Object.keys(body.structures[0]).sort()).toEqual(['id', 'kind', 'shape', 'x', 'z', 'width', 'depth', 'rotationY'].sort());
+  expect(Object.keys(body.ceilingAreas[0]).sort()).toEqual(['id', 'x', 'z', 'width', 'depth', 'elevation'].sort());
+  expect(body.structures[0].id).toBe('s-0');
+  expect(body.ceilingAreas[0].id).toBe('c-0');
+  expect(body.capturedObjects).toHaveLength(1);
+  expect(body.capturedObjects[0].category).toBe(original.capturedObjects[0]!.category);
+  const summary = (await readCaptureSummaries('customer')).find((entry) => entry.roomId === 'room');
+  expect(summary!.objects).toHaveLength(1);
+  expect(summary!.objects[0]?.category).toBe(body.capturedObjects[0].category);
+  await act(async () => { expect(await saveCapture()).toBe('design'); });
+  expect(client.POST).toHaveBeenCalledTimes(1);
 });

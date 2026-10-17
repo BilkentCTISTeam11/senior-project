@@ -51,3 +51,30 @@ test('highlights visible and selected hidden objects, leaving unselected hidden 
   await screen.rerender(<FloorPlanCanvas document={document} objects={objects} />);
   expect(screen.getByTestId('captured-footprint-visible').props.strokeWidth).toBe(1);
 });
+
+test('optional structure fills and dashed ceiling areas default to no drawing', async () => {
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const structure = { id: 's-0', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 1, z: 1, width: 0.4, depth: 0.4, rotationY: 0.3 };
+  const area = { id: 'c-0', x: 2, z: 1, width: 1, depth: 1, elevation: 0.3 };
+  const screen = await render(<FloorPlanCanvas document={document} structures={[structure]} ceilingAreas={[area]} />);
+  expect(screen.getByTestId('structure-footprint-s-0').props.fill).toEqual({ type: 0, payload: (processColor(colors.ink[950]) as number) >>> 0 });
+  expect(screen.getByTestId('ceiling-footprint-c-0').props.strokeDasharray).toEqual(['6', '4']);
+  await screen.rerender(<FloorPlanCanvas document={{ ...document, structures: [structure], ceilingAreas: [area] }} />);
+  expect(screen.queryByTestId('structure-footprint-s-0')).toBeNull();
+  expect(screen.queryByTestId('ceiling-footprint-c-0')).toBeNull();
+});
+
+test('selection highlights converted structure and ceiling footprints', async () => {
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const structure = { id: 's-0', kind: 'WALL' as const, shape: 'RECT' as const, x: 1, z: 1, width: 1, depth: 0.1, rotationY: 0.3 };
+  const area = { id: 'c-0', x: 2, z: 1, width: 1, depth: 1, elevation: 0.3 };
+  const screen = await render(<FloorPlanCanvas document={document} structures={[structure]} ceilingAreas={[area]} highlightStructureId="s-0" />);
+  const copper = { type: 0, payload: (processColor(colors.copper[600]) as number) >>> 0 };
+  expect(screen.getByTestId('structure-footprint-s-0').props.stroke).toEqual(copper);
+  expect(screen.getByTestId('structure-footprint-s-0').props.strokeWidth).toBe(4);
+  await screen.rerender(<FloorPlanCanvas document={document} structures={[structure]} ceilingAreas={[area]} highlightCeilingAreaId="c-0" />);
+  expect(screen.getByTestId('structure-footprint-s-0').props.strokeWidth).toBe(0);
+  expect(screen.getByTestId('ceiling-footprint-c-0').props.stroke).toEqual(copper);
+  expect(screen.getByTestId('ceiling-footprint-c-0').props.strokeWidth).toBe(4);
+  expect(screen.getByTestId('ceiling-footprint-c-0').props.strokeDasharray).toEqual(['6', '4']);
+});

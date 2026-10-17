@@ -4005,12 +4005,40 @@ export interface components {
         };
         CaptureRoomDto: {
             capturedObjects: components["schemas"]["CapturedObjectInputDto"][];
+            /** @description At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops */
+            ceilingAreas?: {
+                depth: number;
+                elevation: number;
+                id: string;
+                width: number;
+                x: number;
+                z: number;
+            }[];
             ceilingHeight: number;
             consent?: boolean;
             consentVersion?: number;
             floorPolygon: number[][];
             name: string;
             openings: components["schemas"]["OpeningInputDto"][];
+            /** @description Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres */
+            structures?: {
+                /** @description metres; the thickness of an interior wall */
+                depth: number;
+                id: string;
+                /** @enum {string} */
+                kind: "COLUMN" | "WALL";
+                /** @default 0 */
+                rotationY: number;
+                /**
+                 * @default RECT
+                 * @enum {string}
+                 */
+                shape: "RECT" | "ROUND";
+                /** @description metres; the length of an interior wall, the diameter of a round column */
+                width: number;
+                x: number;
+                z: number;
+            }[];
             surfaceColors?: components["schemas"]["SurfaceColorsInputDto"];
         };
         CapturedObjectInputDto: {

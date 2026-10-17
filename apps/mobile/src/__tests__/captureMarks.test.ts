@@ -1,6 +1,7 @@
 import { effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
 import { classifyCapturedObjects } from '@keyif/scene-engine';
 import { normalizeCapture } from '../capture/normalizeCapture';
+import { deriveRoomStructure } from '../capture/structures';
 import { markSize } from '../capture/markDefaults';
 import { captureTransform, sampleScanV2 } from '../capture/sample';
 import type { CaptureMark } from '../capture/types';
@@ -116,4 +117,13 @@ it('does not shift a glass door onto another door when finding a free span besid
   const { input } = normalizeCapture(raw);
   expect(input.openings[0]).toMatchObject({ type: 'DOOR', wallIndex: 0, width: 0.9, offset: 3.5 });
   expect(input.openings.filter((opening) => opening.type === 'DOOR')).toHaveLength(2);
+});
+
+it('default manual wall and column marks use supported full-height sizes and convert', () => {
+  const raw = sampleScanV2();
+  raw.marks = [mark('structure.wall', 'FLOOR', [2, 0, 2]), mark('structure.column', 'FLOOR', [3, 0, 2])];
+  const { input, meta } = normalizeCapture(raw);
+  expect(input.capturedObjects[0]).toMatchObject({ width: 1.2, depth: 0.1, height: input.ceilingHeight });
+  expect(input.capturedObjects[1]).toMatchObject({ width: 0.4, depth: 0.4, height: input.ceilingHeight });
+  expect(deriveRoomStructure(input, meta).convertedIds.sort()).toEqual([0, 1]);
 });

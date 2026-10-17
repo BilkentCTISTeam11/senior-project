@@ -365,6 +365,41 @@
             "maxItems": 150,
             "type": "array"
           },
+          "ceilingAreas": {
+            "description": "At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops",
+            "items": {
+              "properties": {
+                "depth": {
+                  "type": "number"
+                },
+                "elevation": {
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "z",
+                "width",
+                "depth",
+                "elevation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "ceilingHeight": {
             "maximum": 6,
             "minimum": 2,
@@ -399,6 +434,59 @@
               "$ref": "#/components/schemas/OpeningInputDto"
             },
             "maxItems": 20,
+            "type": "array"
+          },
+          "structures": {
+            "description": "Columns and interior walls (task 40): floor-to-ceiling footprints centred on x/z, in metres",
+            "items": {
+              "properties": {
+                "depth": {
+                  "description": "metres; the thickness of an interior wall",
+                  "type": "number"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "COLUMN",
+                    "WALL"
+                  ],
+                  "type": "string"
+                },
+                "rotationY": {
+                  "default": 0,
+                  "type": "number"
+                },
+                "shape": {
+                  "default": "RECT",
+                  "enum": [
+                    "RECT",
+                    "ROUND"
+                  ],
+                  "type": "string"
+                },
+                "width": {
+                  "description": "metres; the length of an interior wall, the diameter of a round column",
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "x",
+                "z",
+                "width",
+                "depth"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "surfaceColors": {
