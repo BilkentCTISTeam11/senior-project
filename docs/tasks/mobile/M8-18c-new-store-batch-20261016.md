@@ -1,6 +1,8 @@
 # New Erkanlar store batch — 2026-10-16
 
-Status: transfer/preparation in progress.
+Status: all 40 records ready in the last successful server check before the
+2026-10-17 handoff; 2730 keyframes, zero preparation failures. Human review is
+separate. Server connectivity failed during the handoff, so refresh after reconnect.
 
 ## Authorization
 
@@ -39,14 +41,16 @@ Run each pipeline command with existing offline context and lock and release loc
 before review startup; no changes/restarts of existing review services. Use
 existing Auto ID UI and preserve-backups launcher, extending only its M code
 validation to admit M21–M60 at deployment. Review launch must be verified by live
-HTTP /api/labels metadata using token internally, never print token or body.
+HTTP GET /api/state metadata using token internally, never print token or body.
 
 State/progress JSON and numeric log live on encrypted .tmp/batch-20261016. Pipeline
 errors are per-code safe failures with stage/type only, continue other codes;
 never silently mark a failed code ready. Resume only own records, no existing
 labels overwrite, no re-extraction/prelabelling with human edits. Before launch,
-verify output frame count and both teacher outputs/prelabels. Preserve source
-Downloads. Runner must persist in a dedicated server tmux session and record
+verify output frame count and both teacher outputs/prelabels. Keep source
+Downloads until upload/hash verification; the owner then removes Mac/phone copies
+under the existing encrypted-server-only retention decision. Runner must persist
+in a dedicated server tmux session and record
 current stage, per-code counts, failures, review readiness for later monitoring.
 
 ## Architect corrections (required)
@@ -83,3 +87,9 @@ probe/library traceback/path output. Existing GPU was idle (0%,1MiB) at prefligh
   A crash exactly between ingest rename and metadata persistence requires explicit
   recovery; the runner fails closed instead of guessing. Existing labels prevent
   extraction/prediction overwrites. Source Downloads were retained.
+
+Final successful chat check: all M21–M60 ready, 2730 frames, zero failures,
+no active preparation stage and no preparation tmux session (normal completed
+exit). Owner was told Mac/phone source copies may be deleted after the verified
+upload, including their trash/recently-deleted copies, under the established
+privacy policy. Codex did not delete those copies or verify phone deletion.

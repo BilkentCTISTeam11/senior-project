@@ -4,6 +4,13 @@ Written 2026-10-13 by the orchestrating Claude (M7 worktree). Read it fully befo
 It contains no tokens, passwords or keys. Review URLs carry a token (`?t=...`) that the owner or the orchestrator
 hands out; never write one into a file.
 
+Owner-orchestrator resumption after Codex: start with
+[2026-10-17 handoff](M8-18c-codex-to-claude-handoff-20261017.md). This guide's
+teammate-only restrictions are not a blanket restriction on the owner's
+orchestrator. New M21–M60 preparation completed (40 records,2730 frames) in the
+last successful server check. The server was unreachable during the 2026-10-17
+handoff; reconnect and refresh before treating historical service state as live.
+
 ## 1. Who is who, and the goal
 
 | Role | Who | Notes |
@@ -59,11 +66,15 @@ teammate can alias it in `~/.ssh/config` (`Host ai-server` / `HostName 100.124.1
 | `renoda-veri/.pipeline.lock` | The pipeline lock file (section 4) |
 | `renoda-setup/` | Setup, hardening and account scripts (run by the owner with sudo) |
 
-**What this means for the teammate's account.** `/home/ulas` is mode 750 owned by `ulas`, group `ulas` has no
-members, and `utku` is only in `utku` and `sudo`. So `utku` cannot traverse into `/home/ulas/renoda` or
-`/home/ulas/renoda-veri` without `sudo`. That is intended:
+**Teammate access, updated 2026-10-15.** The owner explicitly authorized `utku`
+to read the entire encrypted `/home/ulas/renoda-veri` root, including every M
+folder and review token. Named-user ACLs grant directory read/traverse and file
+read, with traverse-only access to `/home/ulas`; no file write permission or
+group/ownership change. See `M8-18c-utku-read-access.md` for deployment evidence.
 
-- The teammate does labelling through the review pages (an SSH tunnel plus a browser) and needs no file access.
+- The teammate labels through review pages and can obtain existing review tokens
+  directly from each `homes/<CODE>/.review-token`, without sudo. Tokens still
+  permit normal page editing; filesystem read-only is not an application role.
 - Server-side steps (ingest, extract, prelabel, restarting a review server, status) are run by the owner or the
   orchestrator as user `ulas`. Ask for them.
 - The teammate's `sudo` is for administering the machine (updates, accounts, network). It must not be used to read
@@ -90,6 +101,12 @@ owner's own home, `role=train`. A code freezes once labelling starts (ingest and
 video gets its own new code. All 21 have 60 or 90 keyframes and teacher pre-labels (about 70,000 candidate boxes).
 Test and calibration homes are not collected yet.
 
+**New batch, 2026-10-16:** M21–M60 are 40 additional Erkanlar store/train clips.
+All2730 selected frames were prelabelled by DINO+OWLv2 and review services were
+verified ready in the last successful check. M47 has120 and M49 has180 keyframes;
+the other38 have60 or90. See `M8-18c-new-store-batch-20261016.md`. No new human
+assignment was made for these codes.
+
 Pre-labels were made with the class list of the moment: M01–M12 and E01 have no teacher suggestions for the newer
 classes (`decoration`, `tv_upper_module`, `skirting_board`, `surface_spotlight`, `track_light`, `security_camera`,
 `cushion`, `room_divider`), so draw those boxes by hand there; later codes have some suggestions.
@@ -107,10 +124,18 @@ classes (`decoration`, `tv_upper_module`, `skirting_board`, `surface_spotlight`,
 
 ## 5. The review page
 
-Every review server serves the page built from `review.html` (class search and rename included). All 15 servers
-(M01 on 8765 since 15:47 server time, the rest since 18:09) run the 48-class build.
+Every review server serves the page built from `review.html` (class search and
+rename included). The48-class build and original Auto ID UI are retained; old
+server counts/start times from the initial rollout are historical.
 
-**Flow.** 1) Skim all keyframes with `N` without labelling. 2) In the object list at the top add one **object ID**
+**Current training flow (2026-10-15).** Auto ID is enabled by default. The object list can start empty. Select a
+box, confirm its class and Main set/Background (`B`), then Accept (`A`); missing IDs are assigned automatically.
+Existing IDs and human edits are preserved. Complete each frame, then Finish all review. Test homes require
+consistent physical-object IDs: disable Auto ID and use the manual workflow below. The owner requested the
+original Auto ID UI only: no added action messages, automatic scrolling, or changed save flow. Keep a tab open
+if saving fails and check the existing status message at the top.
+
+**Manual-ID flow (Auto ID disabled).** 1) Skim all keyframes with `N` without labelling. 2) In the object list at the top add one **object ID**
 per physical product (`ID`, `Class`, *Add object*). 3) *Save object list and start labelling*. 4) For each frame:
 delete wrong teacher boxes, select a box, check its class, choose its **Object ID**, press `A` (Accept); draw missing
 boxes with `D`; fix coordinates in the side panel. 5) *Frame fully labelled*. 6) *Finish all review* at the end.
@@ -172,9 +197,18 @@ the Turkish name of every class and a search box. Its rules, in short:
 |---|---|---|
 | Owner | M01, M02, E01, M09, M10 (and M03–M08 later) | M01 8765, M02 8766, E01 8767, M09 8768, M10 8769 |
 | **Teammate** | **M11–M20** | M11 8770, M12 8771, M13 8772, M14 8773, M15 8774, M16 8775, M17 8776, M18 8777, M19 8778, M20 8779 |
+| Not assigned yet | M21–M60 | 8780–8819, port = 8780 + (M number −21); sessions `batch-20261016-<CODE>` |
 
-**Never two people on the same code.** Review servers run as user `ulas` in tmux sessions (`review`, `review2`–
-`review5`, `frM11`–`frM20`); the owner or orchestrator manages them. Logs: `~/renoda-veri/.tmp/review-<CODE>.log`.
+**Never two people on the same code.** Review servers run as user `ulas`; the owner or orchestrator manages them.
+On 2026-10-15, M01, M02, M09, M10 and M11–M20 were moved to the original Auto ID UI in tmux sessions
+`restored-<CODE>`, with logs at `~/renoda-veri/.tmp/review-<CODE>-updated.log`. The additional action-feedback,
+automatic-scrolling and save-flow changes were rolled back at the owner's request. E01 remains in its
+existing Auto ID service. M03–M08 are not running; future starts read the updated UI. Links for restarted
+services changed: obtain the current link from the orchestrator, never put real tokens in documents.
+The public launcher `~/renoda/tools/review-preserve-backups.py` preserves all historical backups for these
+services through a process-local retention override; no existing backups were pruned. Deployment verification
+records and label baselines stay encrypted at `~/renoda-veri/.tmp/review-ui-20261015/<CODE>/` and
+`~/renoda-veri/.tmp/review-ui-rollback-20261015/<CODE>/`.
 
 Tunnel from the teammate's laptop (Tailscale share accepted; their SSH key; add `-i` if needed):
 
