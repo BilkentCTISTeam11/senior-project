@@ -4,13 +4,27 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CapturedObjectSchema } from '@keyif/scene-schema';
 import { type ProxyTemplate } from '@keyif/scene-engine';
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Raycaster } from 'three';
+import * as sceneEngine from '@keyif/scene-engine';
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  Raycaster,
+  PerspectiveCamera,
+} from 'three';
 const mocks = vi.hoisted(() => ({ query: vi.fn(), gltf: vi.fn() }));
 vi.mock('../editor.api', () => ({ useProxyTemplates: mocks.query, fetchProductsBatch: vi.fn() }));
 vi.mock('@react-three/drei', () => ({ Edges: () => null, useGLTF: mocks.gltf }));
 vi.mock('@react-three/fiber', () => ({
-  useThree: (select: (state: { raycaster: Raycaster }) => unknown) =>
-    select({ raycaster: new Raycaster() }),
+  useThree: (select?: (state: { raycaster: Raycaster }) => unknown) => {
+    const state = {
+      raycaster: new Raycaster(),
+      camera: new PerspectiveCamera(),
+      gl: { domElement: document.createElement('canvas') },
+    };
+    return select ? select(state) : state;
+  },
 }));
 import { CapturedObjectsMesh } from './CapturedObjectsMesh';
 const object = CapturedObjectSchema.parse({
@@ -92,4 +106,30 @@ it('keeps the box after GLB failure', () => {
   });
   render();
   expect(container.querySelector('[opacity="0.6"]')).not.toBeNull();
+});
+
+it('memoises template picks per scan across pose/colour changes, and repicks for size/kind changes', () => {
+  const pick = vi.spyOn(sceneEngine, 'pickProxyTemplate');
+  mocks.query.mockReturnValue({ data: [], isError: false });
+  render();
+  expect(pick).toHaveBeenCalledTimes(1);
+  act(() =>
+    root.render(
+      <CapturedObjectsMesh
+        objects={[
+          { ...object, position: { ...object.position, x: 4 }, rotationY: 2, colorHex: '#123456' },
+        ]}
+        editable
+      />,
+    ),
+  );
+  expect(pick).toHaveBeenCalledTimes(1);
+  act(() => root.render(<CapturedObjectsMesh objects={[{ ...object, width: 3 }]} editable />));
+  expect(pick).toHaveBeenCalledTimes(2);
+  act(() =>
+    root.render(
+      <CapturedObjectsMesh objects={[{ ...object, category: 'seating.chair' }]} editable />,
+    ),
+  );
+  expect(pick).toHaveBeenCalledTimes(3);
 });

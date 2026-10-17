@@ -11,6 +11,7 @@ export function handleCapturedKey(
   const id = store.selectedCapturedId;
   const focus = event.target ?? (typeof document !== 'undefined' ? document.activeElement : null);
   if (
+    store.dragging ||
     !id ||
     store.sheet ||
     event.ctrlKey ||

@@ -117,6 +117,7 @@ export function EditorPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useEditorStore.getState();
+      if (s.dragging) return;
       // Typing and menu navigation own their keys: no shortcut (Delete, R, Ctrl+Z…) fires from there.
       const target = e.target as HTMLElement | null;
       if (

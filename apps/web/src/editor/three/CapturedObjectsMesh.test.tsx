@@ -19,6 +19,7 @@ vi.mock('../editor.store', () => ({
   }),
 }));
 vi.mock('../editor.api', () => ({ useProxyTemplates: () => ({ data: [] }) }));
+vi.mock('./useCapturedDrag', () => ({ useCapturedDrag: () => ({}) }));
 vi.mock('@react-three/drei', () => ({ Edges: () => null }));
 const room = RoomDocumentSchema.parse({
   schemaVersion: 1,

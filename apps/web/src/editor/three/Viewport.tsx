@@ -1,4 +1,5 @@
 import { selectEffectiveCapturedObjects } from '../capturedSelectors';
+import { capturedPermissions } from '../capturedEdits';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
@@ -23,13 +24,15 @@ import { SunHandle } from './SunHandle';
  * reaches window regardless of capture, so use it to force the capture and the `dragging` flag
  * to clear even when the app's own handlers missed it.
  */
-function PointerCaptureSafetyNet() {
+export function PointerCaptureSafetyNet() {
   const { gl } = useThree();
   useEffect(() => {
     const releaseStuckCapture = (e: PointerEvent) => {
+      const store = useEditorStore.getState();
+      if (store.dragPointerId !== null && store.dragPointerId !== e.pointerId) return;
       const canvas = gl.domElement;
       if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-      if (useEditorStore.getState().dragging) useEditorStore.getState().setDragging(false);
+      if (useEditorStore.getState().dragging) useEditorStore.getState().setDragging(false, e.pointerId);
     };
     window.addEventListener('pointerup', releaseStuckCapture);
     window.addEventListener('pointercancel', releaseStuckCapture);
@@ -146,14 +149,25 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   const orbiting = useEditorStore((s) => s.orbiting);
   const hoveredItem = useEditorStore((s) => s.hoveredItemId !== null);
   const hoveredCaptured = useEditorStore((s) => s.hoveredCapturedId !== null);
+  const hoveredCapturedMovable = useEditorStore((s) => {
+    if (!s.hoveredCapturedId || s.selectedCapturedId !== s.hoveredCapturedId) return false;
+    const raw = s.room?.capturedObjects.find((object) => object.id === s.hoveredCapturedId);
+    return Boolean(raw && capturedPermissions(raw).move);
+  });
   const hoveredHandle = useEditorStore((s) => s.hoveredHandle);
   const wallPick = useEditorStore((s) => s.wallPick);
   const hoveredWall = useEditorStore((s) => s.hoveredWall);
   useEffect(() => {
     mutableGl.current.domElement.style.cursor = wallPick
       ? orbiting ? (mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR) : hoveredWall !== null ? 'pointer' : 'auto'
-      : cursorFor({ editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredHandle, mode });
-  }, [editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredHandle, hoveredWall, wallPick, mode]);
+      : cursorFor({
+          editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
+          hoveredHandle, mode,
+        });
+  }, [
+    editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
+    hoveredHandle, hoveredWall, wallPick, mode,
+  ]);
   return null;
 }
 

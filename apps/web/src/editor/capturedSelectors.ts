@@ -20,9 +20,20 @@ export function createEffectiveCapturedSelector() {
       key = JSON.stringify(referenced.filter((id) => ids?.has(id)));
     }
     if (room !== previousRoom || edits !== previousEdits || key !== replacementKey) {
-      result = room
+      const next = room
         ? effectiveCapturedObjects(room, { capturedEdits: edits, items: scene?.items ?? [] })
         : EMPTY;
+      // The engine rebuilds edited objects; keep unaffected edited scans stable during a drag.
+      if (room === previousRoom && key === replacementKey && edits !== previousEdits) {
+        const oldEdits = new Map(previousEdits?.map((edit) => [edit.capturedId, edit]));
+        const newEdits = new Map(edits?.map((edit) => [edit.capturedId, edit]));
+        const oldObjects = new Map(result.map((object) => [object.id, object]));
+        result = next.map((object) =>
+          oldEdits.get(object.id) === newEdits.get(object.id)
+            ? (oldObjects.get(object.id) ?? object)
+            : object,
+        );
+      } else result = next;
     }
     previousRoom = room;
     previousEdits = edits;

@@ -34,7 +34,7 @@ import {
   validateScene,
 } from '@keyif/scene-engine';
 import { buildPlacedItem } from './buildPlacedItem';
-import { capturedPermissions, withCapturedEdit } from './capturedEdits';
+import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
 import { isHeightAdjustable, pinFixedItems, pinnedHeight } from './heightRules';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
@@ -117,6 +117,8 @@ interface EditorState {
   toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
   dragging: boolean;
+  /** Item/scan drag owner; unrelated touch releases must not end its gesture. */
+  dragPointerId: number | null;
   /** Scene before a pointer drag, committed to undo history once on release. */
   dragStartScene: SceneDocument | null;
   validation: ValidationResult | null;
@@ -150,6 +152,7 @@ interface EditorState {
   rotateCaptured: (id: string, delta: number) => void;
   setCapturedRotation: (id: string, radians: number) => void;
   nudgeCaptured: (id: string, dx: number, dz: number) => void;
+  moveCapturedTo: (id: string, x: number, z: number) => void;
   resetCaptured: (id: string) => void;
   startReplaceCaptured: (id: string) => void;
   replaceCaptured: (id: string, product: EditorProduct, limit?: number | null) => string | null;
@@ -173,7 +176,7 @@ interface EditorState {
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
   toggleMeasurement: (kind: MeasurementKind) => void;
-  setDragging: (dragging: boolean) => void;
+  setDragging: (dragging: boolean, pointerId?: number) => void;
 
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
   commit: (
@@ -340,6 +343,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   toolbarPosition: null,
   dirty: false,
   dragging: false,
+  dragPointerId: null,
   dragStartScene: null,
   validation: null,
   lastSavedAt: null,
@@ -380,6 +384,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       activeStructureId: null,
       elevationWall: 0,
       dragging: false,
+      dragPointerId: null,
       dragStartScene: null,
       dirty: false,
       past: [],
@@ -433,18 +438,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     if (object) get().setCapturedRotation(id, object.rotationY + delta);
   },
   setCapturedRotation: (id, radians) => {
-    const object = get().room?.capturedObjects.find((o) => o.id === id);
-    if (!object || !capturedPermissions(object).move || !Number.isFinite(radians)) return;
+    const room = get().room;
+    const object = room?.capturedObjects.find((o) => o.id === id);
+    if (!room || !object || !capturedPermissions(object).move || !Number.isFinite(radians)) return;
     get().commit((scene) => {
       const move = capturedEditFor(scene, id)?.move ?? { dx: 0, dz: 0, dRotationY: 0 };
       return withCapturedEdit(scene, id, {
-        move: { ...move, dRotationY: normalizeAngle(radians - object.rotationY) },
+        move: clampCapturedMove(room, object, {
+          ...move,
+          dRotationY: normalizeAngle(radians - object.rotationY),
+        }),
       });
     });
   },
   nudgeCaptured: (id, dx, dz) => {
-    const object = get().room?.capturedObjects.find((o) => o.id === id);
+    const room = get().room;
+    const object = room?.capturedObjects.find((o) => o.id === id);
     if (
+      !room ||
       !object ||
       !capturedPermissions(object).move ||
       !Number.isFinite(dx) ||
@@ -454,13 +465,38 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     get().commit((scene) => {
       const move = capturedEditFor(scene, id)?.move ?? { dx: 0, dz: 0, dRotationY: 0 };
       return withCapturedEdit(scene, id, {
-        move: {
+        move: clampCapturedMove(room, object, {
           ...move,
-          dx: Math.round((move.dx + dx) * 1000) / 1000,
-          dz: Math.round((move.dz + dz) * 1000) / 1000,
-        },
+          dx: move.dx + dx,
+          dz: move.dz + dz,
+        }),
       });
     });
+  },
+  moveCapturedTo: (id, x, z) => {
+    const { room, dragging } = get();
+    const object = room?.capturedObjects.find((o) => o.id === id);
+    if (
+      !room ||
+      !object ||
+      !capturedPermissions(object).move ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(z)
+    )
+      return;
+    get().commit(
+      (scene) => {
+        const move = capturedEditFor(scene, id)?.move ?? { dx: 0, dz: 0, dRotationY: 0 };
+        return withCapturedEdit(scene, id, {
+          move: clampCapturedMove(room, object, {
+            ...move,
+            dx: x - object.position.x,
+            dz: z - object.position.z,
+          }),
+        });
+      },
+      { transient: dragging },
+    );
   },
   resetCaptured: (id) => get().commit((scene) => withCapturedEdit(scene, id, null)),
   startReplaceCaptured: (id) => {
@@ -565,15 +601,29 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     set((s) =>
       s.zoomAtLimit.in === limit.in && s.zoomAtLimit.out === limit.out ? s : { zoomAtLimit: limit },
     ),
-  setDragging: (dragging) => {
+  setDragging: (dragging, pointerId) => {
     const { scene, dragStartScene, past, room, products } = get();
     if (dragging) {
-      if (!get().dragging) set({ dragging: true, dragStartScene: scene });
+      if (!get().dragging)
+        set({ dragging: true, dragStartScene: scene, dragPointerId: pointerId ?? null });
       return;
     }
-    const changed = Boolean(dragStartScene && scene && dragStartScene !== scene);
+    if (pointerId !== undefined && get().dragPointerId !== null && pointerId !== get().dragPointerId)
+      return;
+    // Captured edits are keyed by id: their array order can change as an edit is updated.
+    const content = (document: SceneDocument) =>
+      JSON.stringify({
+        ...document,
+        capturedEdits: document.capturedEdits?.length
+          ? document.capturedEdits.slice().sort((a, b) => a.capturedId.localeCompare(b.capturedId))
+          : undefined,
+      });
+    const changed = Boolean(
+      dragStartScene && scene && dragStartScene !== scene && content(dragStartScene) !== content(scene),
+    );
     set({
       dragging: false,
+      dragPointerId: null,
       dragStartScene: null,
       ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
       // Full validation (including walkway) runs on the settled scene.

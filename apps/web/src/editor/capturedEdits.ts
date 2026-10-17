@@ -5,8 +5,33 @@ import {
   toCaptureKey,
   type CapturedEdit,
   type CapturedObject,
+  type RoomDocument,
   type SceneDocument,
 } from '@keyif/scene-schema';
+import { clampFootprintToPolygon } from '@keyif/scene-engine';
+
+/** World-frame deltas always refer to the raw scan, including after rotation. */
+export function clampCapturedMove(
+  room: RoomDocument,
+  raw: CapturedObject,
+  move: NonNullable<CapturedEdit['move']>,
+): NonNullable<CapturedEdit['move']> {
+  const { cx, cz } = clampFootprintToPolygon(
+    {
+      cx: raw.position.x + move.dx,
+      cz: raw.position.z + move.dz,
+      width: raw.width,
+      depth: raw.depth,
+      rotationY: raw.rotationY + move.dRotationY,
+    },
+    room.floorPolygon,
+  );
+  return {
+    ...move,
+    dx: Math.round((cx - raw.position.x) * 1000) / 1000 || 0,
+    dz: Math.round((cz - raw.position.z) * 1000) / 1000 || 0,
+  };
+}
 
 export function capturedPermissions(object: CapturedObject) {
   const role = getCaptureKeyDef(toCaptureKey(object.category, undefined, object.rawCategory))?.role;

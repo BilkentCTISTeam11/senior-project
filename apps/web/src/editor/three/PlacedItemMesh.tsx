@@ -1,4 +1,5 @@
 import { ModelErrorBoundary } from './ModelErrorBoundary';
+import { pointerRay } from './pointerRay';
 import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -770,7 +771,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
  * Pointer drag on the floor plane (FLOOR/SURFACE), along the wall line (WALL) or the
  * ceiling plane (CEILING). Rotation is done from the toolbar / handle, not by dragging.
  */
-function Draggable({
+export function Draggable({
   item,
   product,
   editable,
@@ -800,6 +801,7 @@ function Draggable({
     if (useEditorStore.getState().hoveredItemId === item.id) setHoveredItem(null);
   };
   const dragState = useRef<{
+    pointerId: number;
     plane: Plane;
     offset: Vector3;
     /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
@@ -810,6 +812,7 @@ function Draggable({
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
+    if (useEditorStore.getState().dragging) return;
     if (!editable) return; // read-only modes (walkthrough) never change the selection
     select(item.id);
     if (e.button !== 0) return;
@@ -832,6 +835,7 @@ function Draggable({
       }
     }
     dragState.current = {
+      pointerId: e.pointerId,
       plane,
       // A ceiling item has no grab offset: it goes straight above the floor point under the cursor.
       offset:
@@ -842,25 +846,23 @@ function Draggable({
       alongOffset,
     };
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    setDragging(true);
+    setDragging(true, e.pointerId);
   };
 
   const onPointerMove = (e: ThreeEvent<PointerEvent>) => {
     const d = dragState.current;
-    if (!d || !room) return;
+    if (!d || !room || d.pointerId !== e.pointerId) return;
     // The safety-net effect (Viewport.tsx) can clear the global flag out from under a stale
     // local ref if this drag's own pointerup/cancel was missed; treat that as "drag over" too.
-    if (!useEditorStore.getState().dragging) {
+    if (
+      !useEditorStore.getState().dragging ||
+      useEditorStore.getState().dragPointerId !== d.pointerId
+    ) {
       dragState.current = null;
       return;
     }
     e.stopPropagation();
-    const rect = gl.domElement.getBoundingClientRect();
-    const ndc = {
-      x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
-    };
-    raycaster.setFromCamera(ndc as never, camera);
+    pointerRay(e, gl, camera, raycaster);
     const hit = new Vector3();
     if (item.anchor === 'WALL') {
       // 1:1 with the cursor: follow the pointer on the wall face under it. Over the floor (or straight
@@ -946,11 +948,11 @@ function Draggable({
   };
 
   const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
-    if (!dragState.current) return;
+    if (!dragState.current || dragState.current.pointerId !== e.pointerId) return;
     e.stopPropagation();
     dragState.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
-    setDragging(false);
+    setDragging(false, e.pointerId);
   };
 
   const rotation: [number, number, number] = [

@@ -11,6 +11,7 @@ import { useEditorStore } from '../editor.store';
 import type { RoomDocument } from '@keyif/scene-schema';
 import { capturedPickAllowed } from './capturedPicking';
 import { capturedObjectBox } from './capturedObjects';
+import { useCapturedDrag } from './useCapturedDrag';
 
 /** Captured GLBs with a named box as their sole picking target. */
 const NO_TEMPLATES: readonly ProxyTemplate[] = [];
@@ -36,26 +37,55 @@ export const CapturedObjectsMesh = memo(function CapturedObjectsMesh({
 }) {
   const query = useProxyTemplates();
   const templates = query.isError ? NO_TEMPLATES : (query.data ?? NO_TEMPLATES);
-  const picks = useMemo(
-    () =>
-      objects
-        .filter((object) => object.visible)
-        .map((object) => ({ object, template: pickProxyTemplate(object, templates) })),
-    [objects, templates],
-  );
   return (
     <group name="captured-objects">
       <CapturedPickingLayer />
-      {picks.map(({ object, template }) => (
-        <CapturedObjectProxy
-          key={object.id}
-          object={object}
-          template={template}
-          editable={editable}
-        />
-      ))}
+      {objects
+        .filter((object) => object.visible)
+        .map((object) => (
+          <CapturedObjectTemplate
+            key={object.id}
+            object={object}
+            templates={templates}
+            editable={editable}
+          />
+        ))}
     </group>
   );
+});
+
+const CapturedObjectTemplate = memo(function CapturedObjectTemplate({
+  object,
+  templates,
+  editable,
+}: {
+  object: CapturedObject;
+  templates: readonly ProxyTemplate[];
+  editable: boolean;
+}) {
+  // Picking depends on identity, kind/anchor and size, never the dragged pose or colour.
+  const { id, category, rawCategory, anchor, width, depth, height } = object;
+  const template = useMemo(
+    () =>
+      pickProxyTemplate(
+        {
+          id,
+          category,
+          rawCategory,
+          anchor,
+          width,
+          depth,
+          height,
+          position: { x: 0, y: 0, z: 0 },
+          rotationY: 0,
+          visible: true,
+          userCorrected: false,
+        },
+        templates,
+      ),
+    [id, category, rawCategory, anchor, width, depth, height, templates],
+  );
+  return <CapturedObjectProxy object={object} template={template} editable={editable} />;
 });
 
 export const CapturedObjectProxy = memo(CapturedObjectProxyView);
@@ -70,6 +100,7 @@ export function CapturedObjectProxyView({
 }) {
   const selected = useEditorStore((s) => s.selectedCapturedId === object.id);
   const select = useEditorStore((s) => s.selectCaptured);
+  const dragHandlers = useCapturedDrag(object, editable);
   const box = capturedObjectBox(object);
   return (
     <group>
@@ -90,6 +121,7 @@ export function CapturedObjectProxyView({
         position={box.position}
         rotation={box.rotation}
         layers-mask={1 << CAPTURE_PICK_LAYER}
+        {...dragHandlers}
         onPointerOver={(e) => {
           const store = useEditorStore.getState();
           if (

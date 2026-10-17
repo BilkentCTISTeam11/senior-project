@@ -76,6 +76,21 @@ const floorProduct: EditorProduct = {
   depth: 1,
 };
 
+it('a placed-item drag back to its starting pose adds no undo entry', () => {
+  const store = useEditorStore.getState();
+  store.load({ designId: 'd', roomId: 'room', name: 'D', version: 1, room, scene, products: [wallProduct, floorProduct] });
+  const before = useEditorStore.getState();
+  const start = before.scene!.items.find((item) => item.id === 'floor')!.position;
+  store.setDragging(true, 7);
+  store.moveItem('floor', { ...start, x: start.x + 0.5 });
+  store.moveItem('floor', start);
+  expect(useEditorStore.getState().scene).not.toBe(before.scene);
+  store.setDragging(false, 7);
+  expect(useEditorStore.getState().scene).toEqual(before.scene);
+  expect(useEditorStore.getState().past).toBe(before.past);
+  expect(useEditorStore.getState().future).toBe(before.future);
+});
+
 it('preserves captured taxonomy fields across loading, scene edits and room updates', () => {
   const capturedRoom: RoomDocument = {
     ...room, source: 'CAPTURE', capturedObjects: [{
