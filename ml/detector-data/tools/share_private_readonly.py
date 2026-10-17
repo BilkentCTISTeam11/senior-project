@@ -60,7 +60,7 @@ def grant(entries, tag, recipient, permissions):
     return canonical((tag, who, bits) for (tag, who), bits in old.items())
 
 
-def retire(entries, uid, gid, permissions):
+def retire(entries, uid, gid, permissions, user_groups, owning_gid):
     """Remove only an exact legacy grant already covered by the team's ACL."""
     current = {(tag, who): bits for tag, who, bits in entries}
     bits = current.get((USER, uid))
@@ -69,11 +69,13 @@ def retire(entries, uid, gid, permissions):
     if bits != permissions:
         return canonical(entries), 'kept'
     mask = current.get((MASK, None), current[GROUP_OBJ, None])
-    if current.get((GROUP, gid), 0) & mask & permissions != permissions:
+    if gid not in user_groups or current.get((GROUP, gid), 0) & mask & permissions != permissions:
         return canonical(entries), 'kept_nogroup'
-    # Named-user entries override the union of matching groups. Without knowing
-    # every membership, conservatively keep a user grant if removal could add write.
-    if any(tag in (GROUP_OBJ, GROUP) and bits & mask & 2 for tag, _, bits in entries):
+    # Named-user entries override matching groups; unrelated writable groups
+    # cannot add rights to this user after its named-user entry is removed.
+    if any(bits & mask & 2 and ((tag == GROUP_OBJ and owning_gid in user_groups)
+                               or (tag == GROUP and who in user_groups))
+           for tag, who, bits in entries):
         return canonical(entries), 'kept'
     return canonical(entry for entry in entries if (entry[0], entry[1]) != (USER, uid)), 'retired'
 
@@ -115,7 +117,7 @@ def check_proc_visibility():
         raise Refused(2) from None
 
 
-def check_process_groups(uids, gid):
+def check_process_groups(user_groups, gid):
     """Read kernel process metadata; retain only numeric UID/group fields."""
     check_proc_visibility()
     try:
@@ -135,20 +137,26 @@ def check_process_groups(uids, gid):
                 if len(content) > 65536:
                     raise Refused(2)
                 fields = {line.split(b':', 1)[0]: line.split(b':', 1)[1].split()
-                          for line in content.splitlines() if line.startswith((b'Uid:', b'Groups:'))}
+                          for line in content.splitlines() if line.startswith((b'Uid:', b'Gid:', b'Groups:'))}
                 owners = [int(value) for value in fields[b'Uid']]
                 if len(owners) != 4 or any(value < 0 for value in owners):
                     raise Refused(2)
-                if set(owners) & set(uids):
+                matched = set(owners) & user_groups.keys()
+                if matched:
                     groups = [int(value) for value in fields[b'Groups']]
-                    if gid not in groups:
+                    primary = [int(value) for value in fields[b'Gid']]
+                    if (len(primary) != 4 or any(value < 0 for value in groups + primary)
+                            or gid not in groups):
+                        raise Refused(2)
+                    active_groups = set(groups) | set(primary)
+                    if any(not active_groups <= user_groups[uid] for uid in matched):
                         raise Refused(2)
     except (KeyError, ValueError, OSError):
         raise Refused(2) from None
 
 
 def retirement_users(names, group):
-    uids = set()
+    memberships = {}
     for name in names:
         try:
             user = pwd.getpwnam(name)
@@ -156,9 +164,16 @@ def retirement_users(names, group):
             raise Refused(2) from None
         if user.pw_uid == OWNER or (user.pw_gid != group.gr_gid and name not in group.gr_mem):
             raise Refused(2)
-        uids.add(user.pw_uid)
-    check_process_groups(uids, group.gr_gid)
-    return sorted(uids)
+        try:
+            groups = {user.pw_gid, *os.getgrouplist(name, user.pw_gid)}
+        except (KeyError, ValueError, OSError):
+            raise Refused(2) from None
+        if (group.gr_gid not in groups or any(type(value) is not int or value < 0 for value in groups)
+                or (user.pw_uid in memberships and memberships[user.pw_uid] != groups)):
+            raise Refused(2)
+        memberships[user.pw_uid] = groups
+    check_process_groups(memberships, group.gr_gid)
+    return memberships
 
 
 def default_template(access):
@@ -364,18 +379,20 @@ class Journal:
 
 class Pass:
     def __init__(self, acl, journal, guard, root_fd, gid, owner=OWNER, restore=False,
-                 retire_uids=()):
+                 retire_groups=None):
         self.acl, self.journal, self.guard, self.root_fd = acl, journal, guard, root_fd
         self.gid, self.owner, self.restore = gid, owner, restore
-        self.retire_uids = tuple(retire_uids)
+        self.retire_groups = dict(retire_groups or {})
         self.mount = guard.check(root_fd)
         self.counts = (dict(scanned=0, retired=0, kept=0, kept_nogroup=0, skipped=0,
-                            conflicts=0, errors=0) if self.retire_uids else
+                            conflicts=0, errors=0) if self.retire_groups else
                        dict(scanned=0, changed=0, skipped=0, conflicts=0, waiting=0, errors=0))
 
-    def update(self, fd, kind, desired, links, *, expected=None):
+    def update(self, fd, kind, desired, links, *, expected=None, expected_gid=None):
         current = self.acl.read(fd, kind)
         if expected is not None and current != expected:
+            raise Refused(6)
+        if expected_gid is not None and os.fstat(fd).st_gid != expected_gid:
             raise Refused(6)
         name, record = self.journal.load(fd)
         key = str(kind)
@@ -405,7 +422,9 @@ class Pass:
         if self.acl.read(fd, kind) != current:
             raise Refused(6)
         s = os.fstat(fd)
-        if identity(fd) != before or before[2] != self.owner or (stat.S_ISREG(s.st_mode) and s.st_nlink != 1):
+        if (identity(fd) != before or before[2] != self.owner
+                or (expected_gid is not None and s.st_gid != expected_gid)
+                or (stat.S_ISREG(s.st_mode) and s.st_nlink != 1)):
             raise Refused(6)
         self.acl.write(fd, kind, desired)
         if self.acl.read(fd, kind) != desired:
@@ -413,20 +432,20 @@ class Pass:
         if 'changed' in self.counts:
             self.counts['changed'] += 1
 
-    def change(self, fd, kind, current, permissions, links, template=None):
-        if not self.retire_uids:
+    def change(self, fd, kind, current, permissions, links, template=None, *, owning_gid):
+        if not self.retire_groups:
             self.update(fd, kind, grant(current or template, GROUP, self.gid, permissions), links,
                         expected=current)
             return
         desired, retired = current, 0
-        for uid in self.retire_uids:
-            desired, outcome = retire(desired, uid, self.gid, permissions)
+        for uid, groups in self.retire_groups.items():
+            desired, outcome = retire(desired, uid, self.gid, permissions, groups, owning_gid)
             if outcome == 'retired':
                 retired += 1
             elif outcome:
                 self.counts[outcome] += 1
         # Keep the group's original grant and retirement in the same journal chain.
-        self.update(fd, kind, desired, links, expected=current)
+        self.update(fd, kind, desired, links, expected=current, expected_gid=owning_gid)
         self.counts['retired'] += retired
 
     def visit(self, fd, links, home=False):
@@ -437,10 +456,12 @@ class Pass:
             return
         self.counts['scanned'] += 1
         access = self.acl.read(fd, ACCESS)
-        self.change(fd, ACCESS, access, 1 if home else 5 if directory else 4, links)
+        self.change(fd, ACCESS, access, 1 if home else 5 if directory else 4, links,
+                    owning_gid=s.st_gid)
         if directory and not home:
             default = self.acl.read(fd, DEFAULT)
-            self.change(fd, DEFAULT, default, 5, links, template=default_template(access))
+            self.change(fd, DEFAULT, default, 5, links, template=default_template(access),
+                        owning_gid=s.st_gid)
             # O_PATH cannot list; this descriptor can enumerate directories only.
             listing = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NOATIME | os.O_CLOEXEC, dir_fd=fd)
             try:
@@ -496,7 +517,7 @@ def old_watcher_locks():
         yield
 
 
-def run_pass(acl, directory, mount, gid, restore=False, retire_uids=()):
+def run_pass(acl, directory, mount, gid, restore=False, retire_groups=None):
     try:
         with absolute_directory(HOME) as home:
             if os.fstat(home).st_uid != OWNER:
@@ -511,7 +532,7 @@ def run_pass(acl, directory, mount, gid, restore=False, retire_uids=()):
                     raise Refused(2)
                 journal = Journal(directory, mount.uuid)
                 work = Pass(acl, journal, mount, root, gid=gid, restore=restore,
-                            retire_uids=retire_uids)
+                            retire_groups=retire_groups)
                 work.visit(home, [], home=True)
                 work.visit(root, [(home, ROOT.name, root)])
                 mount.check(root)
@@ -565,7 +586,7 @@ def main(argv=None):
                             locks.enter_context(old_watcher_locks())
                             retiring = retirement_users(args.retire_user, group)
                         else:
-                            retiring = ()
+                            retiring = {}
                         return run(acl, directory, mount, group.gr_gid, args, retiring)
             finally:
                 os.close(directory)
@@ -582,7 +603,7 @@ def main(argv=None):
 def run(acl, directory, mount, gid, args, retiring):
     while True:
         try:
-            emit(**run_pass(acl, directory, mount, gid, args.restore, retire_uids=retiring))
+            emit(**run_pass(acl, directory, mount, gid, args.restore, retire_groups=retiring))
         except Unmounted:
             if not args.watch:
                 raise
