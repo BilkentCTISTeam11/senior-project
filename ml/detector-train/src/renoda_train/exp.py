@@ -12,7 +12,7 @@ PINNED_YOLOX_COMMIT = "6ddff48"
 PROFILES = {
     "pilot": dict(epochs=40, batch_size=24, warmup_epochs=3, no_aug_epochs=5,
                   eval_interval=5, wall_clock_hours=3, workers=12,
-                  multiscale_range=3, basic_lr_per_img=0.01 / 64),
+                  multiscale_range=0, basic_lr_per_img=0.01 / 64),
     "full": dict(epochs=150, batch_size=24, warmup_epochs=3, no_aug_epochs=5,
                  eval_interval=5, wall_clock_hours=40, workers=12,
                  multiscale_range=3, basic_lr_per_img=0.01 / 64),

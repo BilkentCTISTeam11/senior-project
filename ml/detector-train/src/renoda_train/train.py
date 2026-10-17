@@ -350,7 +350,8 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
         if temperature is None:
             monitor = Temperature() if device.type == 'cuda' else None
             temperature = monitor if monitor else lambda: 0
-        torch.backends.cudnn.benchmark = device.type == 'cuda'
+        # cuDNN autotuning re-runs for every new input shape; with multiscale it costs ~10x throughput (measured).
+        torch.backends.cudnn.benchmark = device.type == 'cuda' and options['multiscale_range'] == 0
         dataset = ExportDataset(private, source / 'train.json', training=True, mosaic=True,
                                 input_size=options['input_size'], seed=options['seed'])
         if not len(dataset):
