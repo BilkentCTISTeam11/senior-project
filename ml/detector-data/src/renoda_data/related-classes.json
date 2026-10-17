@@ -1,0 +1,12 @@
+{
+  "status": "to be reviewed",
+  "classes": {
+    "sofa": ["loveseat", "sofa_bed", "futon"],
+    "armchair": ["recliner", "rocking_chair"],
+    "chair": ["recliner", "rocking_chair", "folding_chair", "highchair"],
+    "wardrobe": ["armoire"],
+    "bed": ["bunk_bed", "futon", "sofa_bed"],
+    "table": ["desk"],
+    "cabinet": ["armoire", "cupboard", "dresser"]
+  }
+}

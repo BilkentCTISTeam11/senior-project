@@ -1,0 +1,666 @@
+"""Offline, conservative public annotation preparation. Only fetch_meta uses the network.
+
+The cache contains public metadata only. Nothing in this module opens a private root.
+All exceptions crossing the command boundary are deliberately value-free.
+"""
+
+import csv
+import hashlib
+import json
+import math
+import os
+import random
+import re
+import secrets
+import urllib.request
+import zipfile
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import yaml
+from PIL import Image
+
+RELATED_FILE = Path(__file__).with_name('related-classes.json')
+PUBLIC_DOWNLOADS = {
+    **{f'{split}-annotations-human-imagelabels-boxable.csv':
+       f'https://storage.googleapis.com/openimages/v5/{split}-annotations-human-imagelabels-boxable.csv'
+       for split in ('train', 'validation', 'test')},
+    'bbox_labels_600_hierarchy.json':
+        'https://storage.googleapis.com/openimages/2018_04/bbox_labels_600_hierarchy.json',
+}
+CACHE_VERSION = 1
+
+
+class PublicMetadataError(ValueError):
+    """Counts-only command error; no input values are interpolated."""
+
+
+def _safe(path, root, *, exists=False):
+    path, root = Path(path).absolute(), Path(root).absolute()
+    if not path.is_relative_to(root):
+        raise PublicMetadataError('PublicPathOutsideRoot')
+    if any(p.is_symlink() for p in (path, *path.parents)):
+        raise PublicMetadataError('PublicSymlinkPath')
+    resolved = path.resolve(strict=exists)
+    if not resolved.is_relative_to(root.resolve()):
+        raise PublicMetadataError('PublicPathOutsideRoot')
+    return resolved
+
+
+def _json(path):
+    with Path(path).open() as stream:
+        return json.load(stream)
+
+
+def _atomic_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f'.{path.name}-{secrets.token_hex(8)}.tmp')
+    try:
+        with temp.open('x') as stream:
+            json.dump(value, stream, separators=(',', ':'), allow_nan=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def _sha(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def config_sha(path):
+    return _sha(Path(path).expanduser())
+
+
+def load_export_config(path):
+    try:
+        config = yaml.safe_load(Path(path).expanduser().read_text())
+        if not isinstance(config, dict):
+            raise ValueError
+        if set(config) - {'classes', 'owner', 'public', 'exclude_origins', 'min_box_px'}:
+            raise ValueError
+        classes = config['classes']
+        known = _json(Path(__file__).with_name('classes.json'))['classes']
+        if (not isinstance(classes, list) or not classes or
+                any(not isinstance(c, str) or c not in known for c in classes) or
+                len(classes) != len(set(classes))):
+            raise ValueError
+        owner = config.setdefault('owner', {})
+        if not isinstance(owner, dict):
+            raise ValueError
+        owner.setdefault('codes', 'all-finished')
+        owner.setdefault('val_codes', [])
+        owner.setdefault('m01_all_frames_rechecked', False)
+        for key in ('codes', 'val_codes'):
+            value = owner[key]
+            if key == 'codes' and value == 'all-finished':
+                continue
+            if (not isinstance(value, list) or any(not isinstance(v, str) or
+                    not re.fullmatch(r'[A-Z][0-9]{2,}', v) for v in value) or
+                    len(value) != len(set(value))):
+                raise ValueError
+        if not isinstance(owner['m01_all_frames_rechecked'], bool):
+            raise ValueError
+        public = config.setdefault('public', {})
+        if not isinstance(public, dict):
+            raise ValueError
+        public.setdefault('manifest', '~/renoda/data/public/manifest.jsonl')
+        for key, default in (('train_total_cap', 40000), ('train_per_class_cap', 6000),
+                             ('seed', 20261017)):
+            public.setdefault(key, default)
+            if type(public[key]) is not int or public[key] < 0:
+                raise ValueError
+        if not isinstance(public['manifest'], str) or not public['manifest']:
+            raise ValueError
+        config.setdefault('exclude_origins', [])
+        if (not isinstance(config['exclude_origins'], list) or
+                any(v not in ('owner', 'teacher', 'teacher-corrected')
+                    for v in config['exclude_origins'])):
+            raise ValueError
+        config.setdefault('min_box_px', 4)
+        if (type(config['min_box_px']) not in (int, float) or
+                not math.isfinite(config['min_box_px']) or config['min_box_px'] <= 0):
+            raise ValueError
+        return config
+    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError):
+        raise PublicMetadataError('InvalidExportConfig') from None
+
+
+def public_root(config):
+    return Path(config['public']['manifest']).expanduser().absolute().parent
+
+
+def public_image_path(config, path):
+    path = _safe(path, public_root(config) / 'images', exists=True)
+    if not path.is_file():
+        raise PublicMetadataError('MissingPublicImage')
+    return path
+
+
+def header_info(path):
+    """Stored pixel dimensions and EXIF orientation, without decoding/rotating pixels."""
+    with Image.open(path) as image:
+        return image.width, image.height, image.getexif().get(274, 1)
+
+
+def dhash(path):
+    """64-bit dHash of stored pixels, deliberately without EXIF transpose."""
+    with Image.open(path) as image:
+        pixels = image.convert('L').resize((9, 8), Image.Resampling.LANCZOS).tobytes()
+    result = 0
+    for y in range(8):
+        for x in range(8):
+            result = (result << 1) | (pixels[y * 9 + x] > pixels[y * 9 + x + 1])
+    return result
+
+
+def fetch_meta(root=None):
+    """Resume public downloads, validating completed files against the public journal."""
+    root = Path(root or '~/renoda/data/public').expanduser().absolute()
+    downloads = _safe(root / 'meta/downloads', root)
+    journal = _safe(root / 'meta/results/download-manifest.json', root)
+    downloads.mkdir(parents=True, exist_ok=True)
+    rows = _json(journal) if journal.exists() else []
+    if not isinstance(rows, list):
+        raise PublicMetadataError('InvalidDownloadManifest')
+    added = skipped = 0
+    for name, url in PUBLIC_DOWNLOADS.items():
+        target = _safe(downloads / name, root)
+        existing = next((row for row in reversed(rows)
+                         if row.get('file') == name and row.get('url') == url), None)
+        if (existing and target.is_file() and target.stat().st_size == existing.get('bytes') and
+                _sha(target) == existing.get('sha256')):
+            skipped += 1
+            continue
+        part = _safe(target.with_suffix(target.suffix + '.part'), root)
+        offset = part.stat().st_size if part.exists() else 0
+        request = urllib.request.Request(url, headers={'Range': f'bytes={offset}-'} if offset else {})
+        with urllib.request.urlopen(request, timeout=90) as response:
+            resumed = offset > 0 and response.status == 206
+            total = None
+            if response.status == 206:
+                match = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)', response.headers.get('Content-Range', ''))
+                if not match:
+                    raise PublicMetadataError('InvalidDownloadRange')
+                first, last, total = map(int, match.groups())
+                if first != offset or last < first or last >= total:
+                    raise PublicMetadataError('InvalidDownloadRange')
+                resumed = offset > 0
+            if offset and not resumed:
+                offset = 0
+            with part.open('ab' if resumed else 'wb') as stream:
+                copied = 0
+                while chunk := response.read(1024 * 1024):
+                    stream.write(chunk)
+                    copied += len(chunk)
+                stream.flush()
+                os.fsync(stream.fileno())
+            expected = response.headers.get('Content-Length')
+            if expected is not None and copied != int(expected):
+                raise PublicMetadataError('IncompleteMetadataDownload')
+            if total is not None and (copied != last - first + 1 or part.stat().st_size != total):
+                raise PublicMetadataError('IncompleteMetadataDownload')
+            mime = response.headers.get_content_type()
+        # Parse before publishing; never mistake an HTML error page for metadata.
+        if name.endswith('.json'):
+            _json(part)
+        else:
+            with part.open(newline='') as stream:
+                columns = next(csv.reader(stream), [])
+            if not {'ImageID', 'LabelName', 'Confidence'}.issubset(columns):
+                raise PublicMetadataError('InvalidMetadataDownload')
+        os.replace(part, target)
+        rows.append({'bytes': target.stat().st_size, 'file': name, 'mime': mime,
+                     'sha256': _sha(target), 'url': url})
+        _atomic_json(journal, rows)
+        added += 1
+    return {'downloaded': added, 'cached': skipped}
+
+
+def _source(value):
+    source = str(value).lower()
+    if source in ('oi', 'openimages', 'open_images'):
+        return 'openimages'
+    if source == 'lvis':
+        return 'lvis'
+    raise PublicMetadataError('UnknownPublicSource')
+
+
+def _ids(values):
+    if values is None:
+        return []
+    if not isinstance(values, list):
+        raise PublicMetadataError('InvalidClassMap')
+    output = []
+    for value in values:
+        if isinstance(value, dict):
+            value = value.get('id', value.get('label_id', value.get('name')))
+        if not isinstance(value, (str, int)) or isinstance(value, bool):
+            raise PublicMetadataError('InvalidClassMap')
+        output.append(str(value))
+    return output
+
+
+def _mapping(path, classes):
+    raw = _json(path)
+    rows = raw.get('classes', raw)
+    if isinstance(rows, list):
+        rows = {row.get('key', row.get('class')): row for row in rows}
+    if not isinstance(rows, dict):
+        raise PublicMetadataError('InvalidClassMap')
+    known = _json(Path(__file__).with_name('classes.json'))['classes']
+    if not set(rows) & set(known):
+        raise PublicMetadataError('UnknownClassMapSchema')
+    mapped, proxies = {}, {}
+    for name in classes:
+        row = rows.get(name, {})
+        if not isinstance(row, dict):
+            raise PublicMetadataError('InvalidClassMap')
+        mapped[name] = {}
+        proxies[name] = {}
+        for source, aliases in (('openimages', ('OI', 'oi', 'openimages')),
+                                ('lvis', ('LVIS', 'lvis'))):
+            value = next((row[k] for k in aliases if k in row), [])
+            mapped[name][source] = _ids(value)
+            proxy = row.get('proxies', {})
+            if isinstance(proxy, dict):
+                value = next((proxy[k] for k in aliases if k in proxy), [])
+            elif isinstance(proxy, list):
+                value = [p for p in proxy if isinstance(p, dict) and
+                         str(p.get('source', '')).lower() in [k.lower() for k in aliases]]
+            else:
+                raise PublicMetadataError('InvalidClassMap')
+            proxies[name][source] = _ids(value)
+    return mapped, proxies
+
+
+def _metadata_path(root, *names):
+    for name in names:
+        path = _safe(root / 'meta/downloads' / name, root)
+        if path.is_file():
+            return path
+    raise PublicMetadataError('MissingPublicMetadata')
+
+
+def _image_path(root, row):
+    images = _safe(root / 'images', root, exists=True)
+    if 'file_name' in row or 'file' in row:
+        value = Path(row.get('file_name', row.get('file')))
+        candidate = value if value.is_absolute() else images / value
+    else:
+        parts = [str(row[k]) for k in ('source', 'split', 'id')]
+        if any('/' in p or '\\' in p or p in ('', '.', '..') for p in parts):
+            raise PublicMetadataError('InvalidPublicImageKey')
+        candidate = images / parts[0] / parts[1] / (parts[2] + '.jpg')
+    path = _safe(candidate, images, exists=True)
+    if not path.is_file():
+        raise PublicMetadataError('MissingPublicImage')
+    return path
+
+
+def _csv(path, required):
+    with path.open(newline='') as stream:
+        reader = csv.DictReader(stream)
+        if not set(required).issubset(reader.fieldnames or []):
+            raise PublicMetadataError('InvalidMetadataColumns')
+        yield from reader
+
+
+def _hierarchy(path):
+    links = defaultdict(set)
+
+    def visit(node, parents=()):
+        label = node['LabelName']
+        for parent in parents:
+            links[label].add(parent)
+            links[parent].add(label)
+        for child in node.get('Subcategory', []):
+            visit(child, (*parents, label))
+    visit(_json(path))
+    return links
+
+
+def _box(record, xyxy, category, minimum, *, ignore=False):
+    width, height = record['image']['width'], record['image']['height']
+    if len(xyxy) != 4 or any(not math.isfinite(v) for v in xyxy):
+        raise PublicMetadataError('InvalidPublicBox')
+    x1, y1, x2, y2 = xyxy
+    x1, y1, x2, y2 = max(0, x1), max(0, y1), min(width, x2), min(height, y2)
+    if x2 <= x1 or y2 <= y1:
+        return False
+    if ignore or x2 - x1 < minimum or y2 - y1 < minimum:
+        record['image']['ignore_regions'].append({'bbox': [x1, y1, x2, y2],
+                                                  'category_id': category})
+    else:
+        record['annotations'].append({'category_id': category,
+                                      'bbox': [x1, y1, x2 - x1, y2 - y1],
+                                      'area': (x2 - x1) * (y2 - y1), 'iscrowd': 0,
+                                      'origin': 'public', 'background': False})
+    return True
+
+
+def _flickr(value):
+    match = re.search(r'(?:flickr\.com/photos/[^/]+/|staticflickr\.com/[^/]+/)([0-9]+)',
+                      str(value or ''))
+    return 'flickr:' + match.group(1) if match else None
+
+
+def _load_lvis(path):
+    if path.suffix != '.zip':
+        return _json(path)
+    with zipfile.ZipFile(path) as archive:
+        members = [name for name in archive.namelist() if name.endswith('.json')]
+        if len(members) != 1:
+            raise PublicMetadataError('InvalidLVISArchive')
+        with archive.open(members[0]) as stream:
+            return json.load(stream)
+
+
+def _resolve_lvis(ids, categories):
+    lookup = {}
+    for row in categories:
+        for value in (row['id'], row.get('name'), row.get('synset')):
+            if value is not None:
+                lookup[str(value)] = row['id']
+    output = set()
+    for value in ids:
+        if value not in lookup:
+            raise PublicMetadataError('UnknownLVISMapping')
+        output.add(lookup[value])
+    return output
+
+
+def _oi(records, split, paths, mapped, proxies, classes, hierarchy, minimum):
+    inverse, ignores = defaultdict(set), defaultdict(set)
+    all_mapped = {label for row in mapped.values() for label in row['openimages']}
+    for category, name in enumerate(classes, 1):
+        for label in mapped[name]['openimages']:
+            inverse[label].add(category)
+            for relative in hierarchy[label] - all_mapped:
+                ignores[relative].add(category)
+        for label in proxies[name]['openimages']:
+            ignores[label].add(category)
+    box_counts, verified = Counter(), defaultdict(dict)
+    for row in _csv(paths[f'oi-{split}-boxes'],
+                    ['ImageID', 'LabelName', 'XMin', 'XMax', 'YMin', 'YMax',
+                     'IsGroupOf', 'IsDepiction', 'IsInside']):
+        record = records.get(str(row['ImageID']))
+        label = row['LabelName']
+        if record is None or label not in inverse and label not in ignores:
+            continue
+        width, height = record['image']['width'], record['image']['height']
+        box = [float(row['XMin']) * width, float(row['YMin']) * height,
+               float(row['XMax']) * width, float(row['YMax']) * height]
+        usable = False
+        for category in inverse[label]:
+            usable |= _box(record, box, category, minimum,
+                           ignore=any(float(row[k]) != 0 for k in
+                                      ('IsGroupOf', 'IsDepiction', 'IsInside')))
+        for category in ignores[label] - inverse[label]:
+            usable |= _box(record, box, category, minimum, ignore=True)
+        if usable:
+            box_counts[(str(row['ImageID']), label)] += 1
+    for row in _csv(paths[f'oi-{split}-verified'], ['ImageID', 'LabelName', 'Confidence']):
+        image_id, label = str(row['ImageID']), row['LabelName']
+        if image_id in records and label in inverse:
+            confidence = float(row['Confidence'])
+            if confidence not in (0, 1):
+                raise PublicMetadataError('InvalidVerifiedConfidence')
+            if label in verified[image_id] and verified[image_id][label] != confidence:
+                raise PublicMetadataError('ConflictingVerifiedLabels')
+            verified[image_id][label] = confidence
+    seen_images = set()
+    for row in _csv(paths[f'oi-{split}-images'], ['ImageID', 'OriginalMD5']):
+        record = records.get(str(row['ImageID']))
+        if record:
+            seen_images.add(str(row['ImageID']))
+            if row['OriginalMD5']:
+                record['group_keys'].append('md5:' + row['OriginalMD5'])
+            else:
+                raise PublicMetadataError('MissingOIGroupingMetadata')
+    if seen_images != set(records):
+        raise PublicMetadataError('MissingOIImageMetadata')
+    for image_id, record in records.items():
+        for category, name in enumerate(classes, 1):
+            labels = mapped[name]['openimages']
+            if labels and all(label in verified[image_id] and
+                              (verified[image_id][label] == 0 or box_counts[(image_id, label)] > 0)
+                              for label in labels):
+                record['image']['exhaustive_category_ids'].append(category)
+
+
+def _lvis(records, path, mapped, proxies, classes, related, minimum):
+    dataset = _load_lvis(path)
+    categories = dataset['categories']
+    positive, ignore = defaultdict(set), defaultdict(set)
+    required, related_ids = {}, {}
+    names = {str(row.get('name')): row['id'] for row in categories}
+    for category, name in enumerate(classes, 1):
+        required[category] = _resolve_lvis(mapped[name]['lvis'], categories)
+        related_ids[category] = {names[v] for v in related['classes'].get(name, []) if v in names}
+        for value in required[category]:
+            positive[value].add(category)
+        for value in related_ids[category] | _resolve_lvis(proxies[name]['lvis'], categories):
+            ignore[value].add(category)
+    annotated, related_seen = defaultdict(set), defaultdict(set)
+    for annotation in dataset['annotations']:
+        image_id, source_category = str(annotation['image_id']), annotation['category_id']
+        record = records.get(image_id)
+        if record is None:
+            continue
+        annotated[image_id].add(source_category)
+        for category, values in related_ids.items():
+            if source_category in values:
+                related_seen[image_id].add(category)
+        x, y, width, height = annotation['bbox']
+        box = [float(x), float(y), float(x + width), float(y + height)]
+        for category in positive[source_category] - ignore[source_category]:
+            _box(record, box, category, minimum)
+        for category in ignore[source_category]:
+            _box(record, box, category, minimum, ignore=True)
+    seen_images = set()
+    for image in dataset['images']:
+        image_id = str(image['id'])
+        record = records.get(image_id)
+        if record is None:
+            continue
+        seen_images.add(image_id)
+        negative = set(image['neg_category_ids'])
+        nonexhaustive = set(image['not_exhaustive_category_ids'])
+        for category, labels in required.items():
+            if (labels and category not in related_seen[image_id] and
+                    all(label in negative or (label in annotated[image_id] and
+                                             label not in nonexhaustive) for label in labels)):
+                record['image']['exhaustive_category_ids'].append(category)
+    if seen_images != set(records):
+        raise PublicMetadataError('MissingLVISImageMetadata')
+
+
+def _drop_flickr(records):
+    parents = {}
+
+    def find(value):
+        parents.setdefault(value, value)
+        while parents[value] != value:
+            parents[value] = parents[parents[value]]
+            value = parents[value]
+        return value
+
+    for record in records:
+        for group in record['group_keys']:
+            parents[find(group)] = find(record['key'])
+    val = {find(r['key']) for r in records if r['split'] == 'val'}
+    kept = [r for r in records if r['split'] == 'val' or find(r['key']) not in val]
+    return kept, len(records) - len(kept)
+
+
+def _select(records, config):
+    cap = config['public']['train_total_cap']
+    per_class = config['public']['train_per_class_cap']
+    train = sorted((r for r in records if r['split'] == 'train'), key=lambda r: r['key'])
+    random.Random(config['public']['seed']).shuffle(train)
+    availability = Counter(a['category_id'] for r in train for a in r['annotations'])
+    counts, selected = Counter(), {}
+    for category in sorted(availability, key=lambda c: (availability[c], c)):
+        for record in train:
+            if len(selected) >= cap or counts[category] >= per_class:
+                break
+            if record['key'] in selected:
+                continue
+            boxes = Counter(a['category_id'] for a in record['annotations'])
+            if not boxes[category]:
+                continue
+            # Enforce the cap for every class on a multi-class image; never silently truncate boxes.
+            if any(counts[c] + n > per_class for c, n in boxes.items()):
+                continue
+            selected[record['key']] = record
+            counts.update(boxes)
+    return sorted([r for r in records if r['split'] == 'val'] + list(selected.values()),
+                  key=lambda r: (r['split'], r['key']))
+
+
+def _inputs(config):
+    root = public_root(config)
+    manifest = _safe(Path(config['public']['manifest']).expanduser(), root, exists=True)
+    mapping = _safe(root / 'meta/results/class-map.json', root, exists=True)
+    rows = []
+    keys = set()
+    with manifest.open() as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            source = _source(row['source'])
+            split = row['split']
+            if split not in ('train', 'validation', 'val', 'test') or source == 'lvis' and split == 'test':
+                raise PublicMetadataError('InvalidPublicSplit')
+            key = f'{source}:{split}:{row["id"]}'
+            if key in keys:
+                raise PublicMetadataError('DuplicatePublicImage')
+            keys.add(key)
+            rows.append((key, source, row))
+    paths = {'manifest': manifest, 'class-map': mapping, 'related': RELATED_FILE}
+    for _, source, row in rows:
+        split = row['split']
+        if source == 'openimages':
+            for kind in ('boxes', 'images'):
+                key = f'oi-{split}-{kind}'
+                if key not in paths:
+                    paths[key] = _metadata_path(root, f'{key}.csv')
+            key = f'oi-{split}-verified'
+            paths[key] = _metadata_path(root, f'{split}-annotations-human-imagelabels-boxable.csv')
+            if 'hierarchy' not in paths:
+                paths['hierarchy'] = _metadata_path(root, 'bbox_labels_600_hierarchy.json')
+        else:
+            normalized = 'val' if split in ('validation', 'val') else 'train'
+            key = f'lvis-{normalized}'
+            if key not in paths:
+                paths[key] = _metadata_path(root, f'lvis-{normalized}.json',
+                                            f'lvis_v1_{normalized}.json', f'lvis-{normalized}.json.zip')
+    return root, rows, paths
+
+
+def _build(config, root, rows, paths):
+    classes = config['classes']
+    mapped, proxies = _mapping(paths['class-map'], classes)
+    related = _json(RELATED_FILE)
+    hierarchy = _hierarchy(paths['hierarchy']) if 'hierarchy' in paths else {}
+    dropped = {'rotation': 0, 'exif': 0, 'flickr_groups': 0, 'selection': 0}
+    groups = defaultdict(dict)
+    for key, source, row in rows:
+        # Manifest classes are the already audited Renoda keys, or original source label IDs.
+        eligible = {v for name in classes for v in mapped[name][source]}
+        row_classes = row.get('classes')
+        if not isinstance(row_classes, list):
+            raise PublicMetadataError('InvalidManifestClasses')
+        if not any(str(v) in eligible or v in classes and mapped[v][source] for v in row_classes):
+            continue
+        rotation = row.get('rotation', '')
+        if source == 'openimages' and str(rotation).strip() not in ('', '0', '0.0'):
+            dropped['rotation'] += 1
+            continue
+        image_path = _image_path(root, row)
+        width, height, orientation = header_info(image_path)
+        if orientation != 1:
+            dropped['exif'] += 1
+            continue
+        split = row['split']
+        normalized = split if source == 'openimages' else ('val' if split != 'train' else split)
+        if str(row['id']) in groups[(source, normalized)]:
+            raise PublicMetadataError('DuplicatePublicImage')
+        attribution = {k: row.get(k, '') for k in
+                       ('licence', 'author', 'author_url', 'original_url', 'title')}
+        if source == 'lvis':
+            attribution = {'licence': row.get('licence') or row.get('licence_name', ''),
+                           'original_url': row.get('flickr_url', ''), 'author': '',
+                           'author_url': '', 'title': ''}
+        flickr = _flickr(row.get('original_url') if source == 'openimages' else row.get('flickr_url'))
+        if source == 'lvis' and row.get('flickr_id'):
+            flickr = 'flickr:' + str(row['flickr_id'])
+        groups[(source, normalized)][str(row['id'])] = {
+            'key': key, 'split': 'train' if split == 'train' else 'val',
+            'image': {'file_name': str(image_path), 'width': width, 'height': height,
+                      'source': source, 'exhaustive_category_ids': [], 'ignore_regions': []},
+            'annotations': [], 'attribution': attribution, 'group_keys': [flickr] if flickr else []}
+    for (source, split), records in groups.items():
+        if source == 'openimages':
+            _oi(records, split, paths, mapped, proxies, classes, hierarchy, config['min_box_px'])
+        else:
+            _lvis(records, paths[f'lvis-{split}'], mapped, proxies, classes, related,
+                  config['min_box_px'])
+    records, dropped['flickr_groups'] = _drop_flickr([r for g in groups.values() for r in g.values()])
+    selected = _select(records, config)
+    dropped['selection'] = len(records) - len(selected)
+    for record in selected:
+        record['dhash'] = dhash(record['image']['file_name'])
+    return {'records': selected, 'dropped': dropped, 'related': related}
+
+
+def _image_states(config, records):
+    states = {}
+    for record in records:
+        path = public_image_path(config, record['image']['file_name'])
+        stat = path.stat()
+        states[record['key']] = [stat.st_size, stat.st_mtime_ns, stat.st_ino]
+    return states
+
+
+def cached_public(config_path):
+    """Return a complete cache, rebuilding stale input metadata without private IO or network."""
+    try:
+        config = load_export_config(config_path)
+        root, rows, paths = _inputs(config)
+        hashes = {key: _sha(path) for key, path in paths.items()}
+        digest = config_sha(config_path)
+        cache = _safe(root / 'cache' / digest / 'prepared.json', root)
+        if cache.exists():
+            value = _json(cache)
+            if (value.get('version') == CACHE_VERSION and
+                    value.get('provenance', {}).get('input_hashes') == hashes and
+                    value['provenance'].get('config_sha256') == digest):
+                # Revalidate paths and stored-pixel state before reusing dimensions and dHash.
+                if value['provenance'].get('image_states') == _image_states(config, value['records']):
+                    return value
+        value = _build(config, root, rows, paths)
+        value.update({'version': CACHE_VERSION,
+                      'provenance': {'config_sha256': digest, 'input_hashes': hashes,
+                                     'image_states': _image_states(config, value['records'])}})
+        _atomic_json(cache, value)
+        return value
+    except PublicMetadataError:
+        raise
+    except (OSError, ValueError, TypeError, KeyError, IndexError, zipfile.BadZipFile):
+        raise PublicMetadataError('InvalidPublicMetadata') from None
+
+
+def prepare(config_path):
+    value = cached_public(config_path)
+    return {'images': len(value['records']),
+            'annotations': sum(len(row['annotations']) for row in value['records']),
+            **{f'dropped_{key}': count for key, count in value['dropped'].items()}}

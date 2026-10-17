@@ -39,6 +39,13 @@ def parser():
     review = commands.add_parser('review')
     review.add_argument('code')
     review.add_argument('--port', type=int, default=8765)
+    public = commands.add_parser('public').add_subparsers(dest='public_command', required=True)
+    public.add_parser('fetch-meta')
+    public.add_parser('prepare').add_argument('config')
+    for command in ('export', 'export-test'):
+        export = commands.add_parser(command)
+        export.add_argument('name')
+        export.add_argument('--config', required=True)
     commands.add_parser('status').add_argument('--json', action='store_true')
     forget = commands.add_parser('forget')
     forget.add_argument('code')
@@ -47,6 +54,9 @@ def parser():
 
 
 def execute(args):
+    if args.command == 'public' and args.public_command == 'fetch-meta':
+        from .public_meta import fetch_meta
+        return fetch_meta()
     if args.command == 'models':
         from .models import fetch
         return fetch()
@@ -57,6 +67,12 @@ def execute(args):
             raise PrivacyError('EncryptedRootRequired') from error
         private.startup()
         config = load_config(private)
+        if args.command == 'public':
+            from .public_meta import prepare
+            return prepare(args.config)
+        if args.command in ('export', 'export-test'):
+            from .export import export_dataset
+            return export_dataset(private, args.name, args.config, test=args.command == 'export-test')
         if args.command == 'review':
             from .review_server import serve
             data.meta(private, args.code)

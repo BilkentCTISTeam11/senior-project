@@ -1,0 +1,479 @@
+"""Read-only owner snapshots and atomic, ignore-aware COCO dataset publication.
+
+No review-server imports, label writes, review-lock cleanup or token access.
+Only aggregate counts are returned to the CLI; artifacts stay in PrivateRoot.
+"""
+
+import csv
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
+from . import data, public_meta
+from .privacy import offline, pipeline_lock
+
+CLASSES_PATH = Path(__file__).with_name('classes.json')
+CLASS_ERAS = [{
+    'classes_sha256': 'e65db83c41da7cd92a8565a27aa9e9f026e3b53ffdf1681248960ac4a4dbd828',
+    'served_from': '2026-10-14T08:14:19Z',
+}]
+
+
+class BackupHeader:
+    """Stream one selected backup; retain headers/reviewed flags, never box arrays."""
+
+    def __init__(self, file):
+        self.file, self.buffer, self.pos = file, '', 0
+
+    def peek(self):
+        if self.pos == len(self.buffer):
+            self.buffer, self.pos = self.file.read(65536), 0
+        return self.buffer[self.pos:self.pos + 1]
+
+    def take(self):
+        value = self.peek()
+        if not value:
+            raise ValueError('TruncatedBackup')
+        self.pos += 1
+        return value
+
+    def space(self):
+        while self.peek() and self.peek().isspace():
+            self.take()
+
+    def string(self, keep=True):
+        if self.take() != '"':
+            raise ValueError('InvalidBackup')
+        chars = ['"'] if keep else None
+        escaped = False
+        while True:
+            char = self.take()
+            if keep:
+                chars.append(char)
+            if not escaped and char == '"':
+                return json.loads(''.join(chars)) if keep else None
+            if not escaped and ord(char) < 32:
+                raise ValueError('InvalidBackupString')
+            escaped = not escaped and char == '\\'
+
+    def skip(self):
+        self.space()
+        char = self.peek()
+        if char == '"':
+            self.string(False)
+        elif char in ('{', '['):
+            end = '}' if self.take() == '{' else ']'
+            self.space()
+            if self.peek() == end:
+                self.take()
+                return
+            while True:
+                if end == '}':
+                    self.string(False)
+                    self.space()
+                    if self.take() != ':':
+                        raise ValueError('InvalidBackup')
+                self.skip()
+                self.space()
+                char = self.take()
+                if char == end:
+                    return
+                if char != ',':
+                    raise ValueError('InvalidBackup')
+                self.space()
+        else:
+            chars = []
+            while self.peek() and self.peek() not in ',]} \r\n\t':
+                chars.append(self.take())
+            json.loads(''.join(chars))
+
+    def object(self, callback):
+        self.space()
+        if self.take() != '{':
+            raise ValueError('InvalidBackupObject')
+        self.space()
+        if self.peek() == '}':
+            self.take()
+            return
+        while True:
+            key = self.string()
+            self.space()
+            if self.take() != ':':
+                raise ValueError('InvalidBackupObject')
+            self.space()
+            callback(key)
+            self.space()
+            char = self.take()
+            if char == '}':
+                return
+            if char != ',':
+                raise ValueError('InvalidBackupObject')
+            self.space()
+
+    def read(self):
+        result = {'reviewed': {}}
+
+        def frame(frame_id):
+            def field(key):
+                if key == 'reviewed':
+                    chars = []
+                    while self.peek() and self.peek() not in ',} \r\n\t':
+                        chars.append(self.take())
+                    value = json.loads(''.join(chars))
+                    if type(value) is not bool:
+                        raise ValueError('InvalidBackupFlag')
+                    result['reviewed'][frame_id] = value
+                else:
+                    self.skip()
+            self.object(field)
+
+        def labels(key):
+            self.object(frame) if key == 'frames' else self.skip()
+
+        def root(key):
+            if key == 'saved_at':
+                result[key] = self.string()
+            elif key == 'labels':
+                self.object(labels)
+            else:
+                self.skip()
+        self.object(root)
+        self.space()
+        if self.peek():
+            raise ValueError('TrailingBackupData')
+        return result
+
+
+def latest_classes():
+    raw = CLASSES_PATH.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != CLASS_ERAS[-1]['classes_sha256']:
+        raise ValueError('UnknownClassEra')
+    return json.loads(raw)['classes'], digest
+
+
+def era_decision(private, root, code, config, all_classes):
+    backups = private.path(root / 'backups')
+    choices = []
+    if backups.exists():
+        for candidate in backups.iterdir():
+            match = re.search(r'-r(\d+)\.json$', candidate.name)
+            if match:
+                choices.append((int(match[1]), candidate.name, private.path(candidate)))
+    header, revision = None, None
+    if choices:
+        revision, _, path = min(choices)
+        with path.open(encoding='utf-8') as file:
+            header = BackupHeader(file).read()
+    override = code == 'M01' and config['owner'].get('m01_all_frames_rechecked', False)
+    modern = bool(header and revision == 0 and datetime.fromisoformat(
+        header['saved_at'].replace('Z', '+00:00')) >= datetime.fromisoformat(
+            CLASS_ERAS[-1]['served_from'].replace('Z', '+00:00')))
+    decision = dict(backup_revision=revision, backup_saved_at=header.get('saved_at') if header else None,
+                    revision_zero_current_era=modern, m01_all_frames_rechecked=override,
+                    rule='all_current' if modern or override else 'original_40_plus_unreviewed')
+    def exhaustive(frame_id):
+        if modern or override or (header and header['reviewed'].get(frame_id) is False):
+            return set(all_classes)
+        return set(all_classes[:40])
+    return decision, exhaustive
+
+
+def clamp(bounds, width, height):
+    if len(bounds) != 4 or any(type(v) not in (int, float) or not math.isfinite(v) for v in bounds):
+        raise ValueError('InvalidBounds')
+    x1, y1, x2, y2 = bounds
+    result = [max(0, min(width, x1)), max(0, min(height, y1)),
+              max(0, min(width, x2)), max(0, min(height, y2))]
+    return result if result[2] > result[0] and result[3] > result[1] else None
+
+
+def snapshot_owner(private, config, test=False):
+    all_classes, _ = latest_classes()
+    classes = {c: i + 1 for i, c in enumerate(config['classes'])}
+    if not set(classes) <= set(all_classes):
+        raise ValueError('UnknownTrainingClass')
+    owner = config['owner']
+    requested, val_codes = owner['codes'], set(owner.get('val_codes', []))
+    if test and val_codes:
+        raise ValueError('TestValidationCodesForbidden')
+    if not all(re.fullmatch(r'M\d{2,3}', c) for c in val_codes):
+        raise ValueError('StoreValidationCodesRequired')
+    records, snapshots, metadata = [], {}, {}
+    for meta in data.all_meta(private):
+        code, role = meta['code'], meta['role']
+        if requested != 'all-finished' and code not in requested:
+            continue
+        if (test and role != 'test') or (not test and role not in ('train', 'calibration')):
+            if requested != 'all-finished':
+                raise ValueError('InvalidExportRole')
+            continue
+        if role != 'train' and meta['kind'] != 'home':
+            raise ValueError('HeldoutHomeRequired')
+        root = data.home(private, code)
+        path = private.path(root / 'labels.json')
+        if not path.exists():
+            if requested != 'all-finished':
+                raise ValueError('FinishedRecordRequired')
+            continue
+        raw = path.read_bytes()  # Exactly one read of the live record, no Store().
+        record = json.loads(raw)
+        labels = record['labels']
+        if labels.get('finished') is not True:
+            if requested != 'all-finished':
+                raise ValueError('FinishedRecordRequired')
+            continue
+        if any(f.get('pending_boxes') or f.get('pending_classes') for f in labels['frames'].values()):
+            raise ValueError('PendingReviewRequired')
+        if test:
+            data.heldout_check(private, meta['site_id'], data.hashes(meta))
+        manifest = private.read_json(private.path(root / 'frames.json'))
+        frame_meta = {f['id']: f for f in manifest['frames']}
+        if len(frame_meta) != len(manifest['frames']) or set(frame_meta) != set(manifest['keyframes']) or set(frame_meta) != set(labels['frames']):
+            raise ValueError('OwnerFrameMismatch')
+        decision, exhaustive = era_decision(private, root, code, config, all_classes)
+        snapshots[code] = dict(revision=record['revision'], saved_at=record['saved_at'],
+                               sha256=hashlib.sha256(raw).hexdigest(), exhaustive_decision=decision)
+        metadata[code] = meta
+        split = 'val' if test or role == 'calibration' or code in val_codes else 'train'
+        inventory = {o['id']: o['class'] for o in labels.get('objects', [])}
+        for frame_id, frame in labels['frames'].items():
+            if frame['reviewed'] is not True:
+                continue
+            fm = frame_meta[frame_id]
+            width, height = fm['width'], fm['height']
+            if type(width) is not int or type(height) is not int or min(width, height) <= 0:
+                raise ValueError('InvalidFrameSize')
+            image_path = private.path(root / 'frames' / fm['file'])
+            if image_path.parent != private.path(root / 'frames') or not image_path.is_file():
+                raise ValueError('InvalidOwnerImage')
+            image = dict(file_name=str(image_path), width=width, height=height, source='owner',
+                         code=code, site_id=meta['site_id'], frame_id=frame_id,
+                         exhaustive_category_ids=sorted(classes[c] for c in exhaustive(frame_id) if c in classes),
+                         ignore_regions=[])
+            for region in frame.get('ignore_regions', []):
+                bounds = clamp(region, width, height)
+                if bounds:
+                    image['ignore_regions'].append(dict(bbox=bounds, category_id=None))
+            annotations, identities = [], set()
+            for box in frame['boxes']:
+                bounds = clamp(box['box'], width, height)
+                if not bounds:
+                    continue
+                category = classes.get(box['class'])
+                if not box['ignore'] and not box['accepted']:
+                    raise ValueError('UnacceptedReviewedBox')
+                x1, y1, x2, y2 = bounds
+                ignored = box['ignore'] or category is None or box['origin'] in config['exclude_origins'] or min(x2 - x1, y2 - y1) < config['min_box_px']
+                if ignored:
+                    image['ignore_regions'].append(dict(bbox=bounds, category_id=category))
+                    continue
+                instance = box.get('instance_id')
+                if not instance or inventory.get(instance) != box['class']:
+                    raise ValueError('ObjectIdentityRequired')
+                if test and (re.fullmatch(r'(on|arka)_' + re.escape(box['class']) + r'_\d+', instance) or instance in identities):
+                    raise ValueError('PhysicalIdentityRequired')
+                identities.add(instance)
+                annotations.append(dict(category_id=category, bbox=[x1, y1, x2-x1, y2-y1],
+                                        area=(x2-x1)*(y2-y1), iscrowd=0, origin=box['origin'],
+                                        background=instance.startswith('arka_'), instance_id=instance))
+            records.append(dict(key=(code, frame_id), split=split, image=image, annotations=annotations,
+                                video_sha256=fm['video_sha256']))
+    if requested != 'all-finished' and set(requested) != set(metadata):
+        raise ValueError('RequestedRecordUnavailable')
+    if not test and not val_codes <= set(metadata):
+        raise ValueError('ValidationRecordUnavailable')
+    return records, snapshots, metadata
+
+
+def assert_splits(records, metadata, config, private, test=False):
+    keys, videos, sites = {}, {}, {}
+    val_codes = set(config['owner'].get('val_codes', []))
+    for code, meta in metadata.items():
+        split = 'val' if test or meta['role'] == 'calibration' or code in val_codes else 'train'
+        sites.setdefault(meta['site_id'], {}).setdefault(split, set()).add(code)
+        for digest in data.hashes(meta):
+            if digest in videos and videos[digest] != split:
+                raise ValueError('VideoSplitLeak')
+            videos[digest] = split
+    for record in records:
+        split, key = record['split'], record['key']
+        if key in keys:
+            raise ValueError('DuplicateOwnerKey')
+        keys[key] = split
+        digest = record['video_sha256']
+        if digest not in data.hashes(metadata[record['image']['code']]):
+            raise ValueError('UnregisteredFrameVideo')
+        if digest in videos and videos[digest] != split:
+            raise ValueError('VideoSplitLeak')
+        videos[digest] = split
+        site = record['image']['site_id']
+        sites.setdefault(site, {}).setdefault(split, set()).add(record['image']['code'])
+    tainted = False
+    for splits in sites.values():
+        if len(splits) > 1:
+            if not splits.get('val', set()) <= val_codes:
+                raise ValueError('SiteSplitLeak')
+            tainted = True
+    if not test:
+        training_sites = {m['site_id'] for code, m in metadata.items() if code not in val_codes and m['role'] == 'train'}
+        training_hashes = {h for code, m in metadata.items() if code not in val_codes and m['role'] == 'train' for h in data.hashes(m)}
+        for meta in data.all_meta(private):
+            if meta['role'] == 'test' and (meta['site_id'] in training_sites or set(data.hashes(meta)) & training_hashes):
+                raise ValueError('TestTrainingLeak')
+    return dict(val_same_site=tainted)
+
+
+def check_forgotten(private, metadata):
+    codes = set(metadata)
+    hashes = {h for meta in metadata.values() for h in data.hashes(meta)}
+    for row in private.rows('forgotten.jsonl'):
+        if row['code'] in codes or hashes & set(row.get('video_sha256', [])):
+            raise ValueError('ForgottenExportInput')
+
+
+def drop_near_duplicates(records):
+    # Seven disjoint bands: hashes at distance <=6 share at least one band.
+    def bands(value):
+        return [(i, (value >> (i * 9)) & (1023 if i == 6 else 511)) for i in range(7)]
+    index = {}
+    for record in records:
+        if record['split'] == 'val':
+            for band in bands(record['dhash']):
+                index.setdefault(band, set()).add(record['dhash'])
+    kept, dropped = [], 0
+    for record in records:
+        value = record['dhash']
+        candidates = set().union(*(index.get(b, set()) for b in bands(value))) if record['split'] == 'train' else set()
+        if any((value ^ other).bit_count() <= 6 for other in candidates):
+            dropped += 1
+        else:
+            kept.append(record)
+    return kept, dropped
+
+
+def git_commit():
+    value = os.environ.get('RENODA_DATA_GIT_COMMIT')
+    if value is None:
+        result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).parent,
+                                capture_output=True, text=True, timeout=5)
+        value = result.stdout.strip() if result.returncode == 0 else ''
+    if not re.fullmatch(r'[0-9a-f]{40}', value):
+        raise ValueError('SourceRevisionRequired')
+    return value
+
+
+def write_outputs(private, stage, records, classes):
+    categories = [dict(id=i+1, name=name) for i, name in enumerate(classes)]
+    coco = {split: dict(images=[], annotations=[], categories=categories) for split in ('train', 'val')}
+    attribution, box_counts = [], {split: {} for split in coco}
+    image_id, annotation_id = 0, 0
+    for record in records:
+        split = record['split']
+        image_id += 1
+        image = dict(record['image'], id=image_id)
+        coco[split]['images'].append(image)
+        for box in record['annotations']:
+            annotation_id += 1
+            coco[split]['annotations'].append(dict(box, id=annotation_id, image_id=image_id))
+            source = image['source']
+            counts = box_counts[split].setdefault(source, Counter())
+            counts[classes[box['category_id'] - 1]] += 1
+        if image['source'] != 'owner':
+            attribution.append(dict(image_id=image_id, source=image['source'], split=split, **record['attribution']))
+    for split in coco:
+        private.write_json(stage / f'{split}.json', coco[split])
+    with private.atomic_file(stage / 'ATTRIBUTION.csv') as file:
+        writer = csv.DictWriter(file, fieldnames=['image_id', 'source', 'split', 'licence', 'author', 'author_url', 'original_url', 'title'])
+        writer.writeheader()
+        writer.writerows(attribution)
+    private.write_text(stage / 'NOTICE.txt', 'Open Images and LVIS annotations are CC BY 4.0.\nImages retain their own licences; see ATTRIBUTION.csv.\n')
+    return dict(images={s: len(coco[s]['images']) for s in coco},
+                boxes={s: len(coco[s]['annotations']) for s in coco},
+                class_box_counts=box_counts)
+
+
+def check_image_paths(private, config, records):
+    for record in records:
+        value = Path(record['image']['file_name'])
+        if not value.is_absolute():
+            raise ValueError('AbsoluteImagePathRequired')
+        if record['image']['source'] == 'owner':
+            path = private.path(value)
+            root = data.home(private, record['image']['code']) / 'frames'
+            if path.parent != private.path(root):
+                raise ValueError('OwnerImageOutsideFrames')
+        else:
+            path = public_meta.public_image_path(config, value)
+        if not path.is_file():
+            raise ValueError('MissingExportImage')
+
+
+def export_dataset(private, name, config_path, test=False):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', name):
+        raise ValueError('InvalidExportName')
+    with offline():
+        config = public_meta.load_export_config(config_path)
+        config_hash = public_meta.config_sha(config_path)
+        _, class_hash = latest_classes()
+        cache = dict(records=[], dropped={}, related={}) if test else public_meta.cached_public(config_path)
+        destination = private.path('eval' if test else 'exports', name)
+        if destination.exists():
+            raise ValueError('ExportExists')
+        stage = private.path('.tmp', 'export-' + name)
+        private.mkdir('.tmp')
+        stage.mkdir(mode=0o700)  # Refuse an existing/incomplete build; never overwrite.
+        try:
+            with pipeline_lock(private):
+                records, snapshots, metadata = snapshot_owner(private, config, test)
+                check_forgotten(private, metadata)
+                tainted = assert_splits(records, metadata, config, private, test)
+            for record in records:
+                record['dhash'] = public_meta.dhash(Path(record['image']['file_name']))
+            records.extend(cache['records'])
+            check_image_paths(private, config, records)
+            records, near = drop_near_duplicates(records)
+            counts = write_outputs(private, stage, records, config['classes'])
+            dropped = dict(cache.get('dropped', {}))
+            dropped['near_duplicates'] = dropped.get('near_duplicates', 0) + near
+            stats = dict(counts, dropped=dropped, owner_codes=len(metadata))
+            private.write_json(stage / 'stats.json', stats)
+            codes = {split: sorted(code for code, meta in metadata.items() if ('val' if test or meta['role'] == 'calibration' or code in config['owner'].get('val_codes', []) else 'train') == split) for split in ('train', 'val')}
+            manifest = dict(codes=codes, config_sha256=config_hash, classes_sha256=class_hash,
+                            class_list_sha256=hashlib.sha256(json.dumps(config['classes'], separators=(',', ':')).encode()).hexdigest(),
+                            classes=config['classes'], class_era=CLASS_ERAS[-1], git_commit=git_commit(),
+                            source_sha256={p.name: data.sha256(p) for p in (
+                                Path(__file__), Path(public_meta.__file__), Path(__file__).with_name('cli.py'))},
+                            seed=config['public']['seed'], owner_snapshots=snapshots,
+                            counts=counts, dropped=dropped, related=cache.get('related', {}),
+                            public_provenance=cache.get('provenance', {}), tainted=tainted)
+            with pipeline_lock(private):
+                check_forgotten(private, metadata)
+                check_image_paths(private, config, records)
+                assert_splits([r for r in records if r['image']['source'] == 'owner'], metadata, config, private, test)
+                if test:
+                    for meta in metadata.values():
+                        data.heldout_check(private, meta['site_id'], data.hashes(meta))
+                if destination.exists() or public_meta.config_sha(config_path) != config_hash:
+                    raise ValueError('ExportPublicationConflict')
+                latest_classes()
+                private.write_json(stage / 'export.json', manifest)
+                private.mkdir(destination.parent)
+                if not test:
+                    data_row = dict(run_id='export:' + name, codes=codes,
+                                    site_ids=sorted({m['site_id'] for m in metadata.values()}),
+                                    video_sha256=sorted({h for m in metadata.values() for h in data.hashes(m)}), created_at=data.now())
+                    private.append_row('runs.jsonl', data_row)
+                check_forgotten(private, metadata)
+                os.rename(stage, destination)
+            return stats
+        finally:
+            if stage.exists():
+                shutil.rmtree(private.check_tree(stage))

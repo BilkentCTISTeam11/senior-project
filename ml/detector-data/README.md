@@ -1,7 +1,8 @@
-# renoda-data (M8-18c Part 1)
+# renoda-data (M8-18c)
 
 Python 3.12 tooling for consented home/store video labelling, independent of pnpm.
-Part 2 exports, public metadata downloads and D-FINE remain out of scope.
+Includes labelling, public metadata preparation and ignore-aware training/test exports.
+Detector training and D-FINE remain out of scope.
 Spike extraction, inference, fusion, review and additive migration code was refactored from
 `/tmp/keyif-spike/scripts/`. No spike data is read by development or tests.
 
@@ -44,7 +45,7 @@ uv run renoda-data status --json
 uv run renoda-data forget E01 --confirm E01
 ```
 
-`models fetch` is the only network-enabled command. It stores public weights and their
+`models fetch` and `public fetch-meta` are the network-enabled commands. The former stores public weights and their
 revisions in `~/renoda/models`. Private commands enforce HF offline mode and block outbound
 Python sockets and DNS. Video decoding uses an extension-selected demuxer and FFmpeg's
 `protocol_whitelist=file`; a playlist renamed as a video is refused.
@@ -52,6 +53,36 @@ Python sockets and DNS. Video decoding uses an extension-selected demuxer and FF
 The shipped `classes.json` contains the 48 target keys (the 40 audit keys plus decoration, tv_upper_module, skirting_board, surface_spotlight, track_light, security_camera, cushion and room_divider). `RENODA_CLASSES_CONFIG` can
 select a JSON configuration inside the private root. Per-teacher progress reports only the
 teacher id, completed frame count, box count and elapsed seconds; library output is suppressed.
+
+## Training exports (Part 2)
+
+```sh
+uv run renoda-data public fetch-meta
+uv run renoda-data public prepare configs/pilot-2026-10.yaml
+uv run renoda-data export pilot-2026-10 --config configs/pilot-2026-10.yaml
+uv run renoda-data export-test heldout-2026-10 --config configs/pilot-2026-10.yaml
+```
+
+Only `public fetch-meta` downloads metadata. Preparation and export block network access.
+The public pool must already have `manifest.jsonl`, images under `images/<source>/<split>/`,
+`meta/results/class-map.json`, OI box/image tables, and LVIS metadata under `meta/downloads/`.
+Preparation caches public-only records/dHash under `cache/<config-sha>/`. It refuses missing
+mapping/annotation/MD5 metadata and unsafe paths. Actual server metadata schema compatibility
+must be checked by the orchestrator; development fixtures are synthetic.
+
+Exports snapshot finished records without opening/rotating review sessions or modifying labels.
+The owner snapshot and final publication are serialized; image processing/public preparation
+run outside the pipeline lock. Builds stage under encrypted `.tmp/export-<name>` and publish
+by rename into `exports/<name>` (training) or `eval/<name>` (test homes only). Existing build or
+export names are refused. `export.json` records revisions, checksums, class-era decisions,
+selection/ignore provenance and codes consumed by `forget`. Test positives require registered,
+physical IDs and refuse automatic `on_<class>_<n>` / `arka_<class>_<n>` names; semantic identity
+consistency still requires human labelling. Related LVIS lists are marked **to be reviewed**.
+
+Run from a Git checkout or set `RENODA_DATA_GIT_COMMIT` to the full 40-character revision of
+the deployed source. Missing/invalid source revisions fail closed. Module checksums also
+identify the exact implementation, including local changes. No server execution or training
+is performed by the synthetic development tests.
 
 ## Private root and file safety
 
