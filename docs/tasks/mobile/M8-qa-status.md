@@ -45,6 +45,7 @@ Status as of 2026-10-12. Keep this file up to date, like `M7-qa-status.md`.
 | 5e09ad0 | M8-12: scanned items selectable in the web editor (WebView on the phone) with per-design `capturedEdits` (hide, colour, world-frame nudge/rotate, replace with a same-anchor catalogue product, reset); structures/openings/surfaces hide and recolour only (owner); 3D drag is M8-12c, editor retype M8-12b; product facing on replace is an open question for the phone test | [spec](M8-12-captured-edits.md), [fixes](M8-12-review-fixes.md), [verification](M8-12-verification.md) |
 | eb96325 | M8-13: scanned items drawn with proxy GLBs picked by capture key / category / anchor / size, scaled to the scan, opaque and slightly desaturated (owner); `captureKeys` on templates (migration `20261013200000_proxy_capture_keys`); public template list; 34 Kenney CC0 templates (dishwasher stays a box); import tool `proxy-meshes:import` (owner runs, `--dry-run` first; prod is HeadBucket-only) | [spec](M8-13-proxy-templates.md), [fixes](M8-13-review-fixes.md), [verification](M8-13-verification.md) |
 | ae12843 | M8-10: scanned columns/interior walls (user-confirmed, retyped or marked) become `structures`, the largest qualifying bulkhead the one `ceilingAreas` entry; review "Building parts" card; capture DTO accepts both (deploy the API first); RoomPlan interior wall segments → M8-10b | [spec](M8-10-scan-structures.md), [fixes](M8-10-review-fixes.md), [verification](M8-10-verification.md) |
+| b2b6734 | M8-11: one wall-attached raised floor area from a scanned stairs/podium footprint or a manual default; review "Level change" card; capture DTO accepts `raisedAreas` (deploy the API first); shared `MIN_HEADROOM` + epsilon in scene-engine (team code, see merge notes); second RoomPlan floor, sunken and free-standing platforms → M8-11b | [spec](M8-11-level-change.md), [fixes](M8-11-review-fixes.md), [verification](M8-11-verification.md) |
 
 **Dev DB:** the M8-07 migration `20261011120000_consent_text_version` (one nullable column) was **applied** on 2026-10-13
 with `pnpm --filter @keyif/api exec prisma migrate deploy`, at the owner's request. All 1099 consent rows are intact
@@ -89,7 +90,8 @@ but they are not access-controlled. Check the R2 public-access setup (public dom
 None yet. The checklist artifact is created at the end of M8.
 
 ## Merge notes
-- **Release order:** deploy the API before a mobile build with M8-05 (new object fields), M8-07 (`consentVersion`) M8-19 (MANUAL objects, 1 cm height), M8-08 (`colorHex`, `surfaceColors`) or M8-10 (`structures`, `ceilingAreas` on capture); `forbidNonWhitelisted` rejects unknown keys.
+- **Shared scene-engine change (M8-11):** `raisedAreas.ts` and `ceilingAreas.ts` use one `MIN_HEADROOM = 1.8` with a 1e-9 epsilon, so an exact 1.80 m headroom (e.g. 2.8 m ceiling, 1.0 m platform) is accepted; tell the editor team.
+- **Release order:** deploy the API before a mobile build with M8-05 (new object fields), M8-07 (`consentVersion`) M8-19 (MANUAL objects, 1 cm height), M8-08 (`colorHex`, `surfaceColors`) M8-10 (`structures`, `ceilingAreas` on capture) or M8-11 (`raisedAreas` on capture); `forbidNonWhitelisted` rejects unknown keys.
 - `announceError` exists on both branches: M8-04 here, and M7-05 on `feature/mobile-m7`. Keep one when merging M7
   into M8.
 - `ListRow` gained subtitle support in M8-07.
