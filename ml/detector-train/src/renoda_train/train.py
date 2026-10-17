@@ -267,7 +267,7 @@ def _to_device(batch, device):
 
 
 def fit(private, export_name, profile='pilot', resume=False, *, allow_tainted_val=False,
-        settings=None, device=None,
+        run_suffix=None, settings=None, device=None,
         experiment_factory=build_experiment, ema_factory=model_ema,
         evaluator=evaluate_dataset, temperature=None, clock=time.monotonic):
     """CLI uses fixed profiles/CUDA; settings/device injection is for synthetic smoke tests.
@@ -279,17 +279,17 @@ def fit(private, export_name, profile='pilot', resume=False, *, allow_tainted_va
         return _fit(private, export_name, profile, resume, settings=settings, device=device,
                     experiment_factory=experiment_factory, ema_factory=ema_factory,
                     evaluator=evaluator, temperature=temperature, clock=clock,
-                    allow_tainted_val=allow_tainted_val)
+                    allow_tainted_val=allow_tainted_val, run_suffix=run_suffix)
 
 
 def _fit(private, export_name, profile, resume, *, settings, device, experiment_factory,
-         ema_factory, evaluator, temperature, clock, allow_tainted_val):
+         ema_factory, evaluator, temperature, clock, allow_tainted_val, run_suffix=None):
     if profile not in PROFILES:
         raise ValueError('UnknownProfile')
     options = dict(PROFILES[profile], input_size=(640, 640), seed=20261017, bg_cls_weight=1 / 48)
     options.update(settings or {})
     options['allow_tainted_val'] = bool(allow_tainted_val)
-    run_id = safe_name(f'yolox-{safe_name(export_name)}-{profile}')
+    run_id = safe_name(f'yolox-{safe_name(export_name)}-{profile}' + (f'-{safe_name(run_suffix)}' if run_suffix else ''))
     root = private.path('runs', run_id)
     contract = None
     with pipeline_lock(private):

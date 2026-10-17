@@ -21,6 +21,7 @@ def parser():
     fit.add_argument('--profile', choices=('pilot', 'full'), default='pilot')
     fit.add_argument('--resume', action='store_true')
     fit.add_argument('--allow-tainted-val', action='store_true')
+    fit.add_argument('--run-suffix', help='new run id when settings change (letters, digits, -)')
     evaluate = commands.add_parser('evaluate', allow_abbrev=False)
     evaluate.add_argument('--run', required=True)
     evaluate.add_argument('--split', default='val')
@@ -37,6 +38,8 @@ def main(argv=None):
             from . import train
             if args.command == 'fit':
                 options = {'allow_tainted_val': True} if args.allow_tainted_val else {}
+                if args.run_suffix:
+                    options['run_suffix'] = args.run_suffix
                 result = train.fit(private, args.export, args.profile, args.resume, **options)
             elif args.command == 'evaluate':
                 result = train.evaluate_run(private, args.run, args.split)
