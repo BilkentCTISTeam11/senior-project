@@ -2,26 +2,28 @@
 
 import contextlib
 import copy
+import errno
 import importlib.util
 import io
 import json
 import os
-from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import mock_open, patch
-
 
 SPEC = importlib.util.spec_from_file_location(
     'share_private_readonly', Path(__file__).parents[1] / 'tools/share_private_readonly.py')
 helper = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(helper)
-UO, U, GO, G, M, O = 1, 2, 4, 8, 16, 32
-BASE = [[UO, None, 6], [GO, None, 0], [O, None, 0]]
+UO, U, GO, G, M, OTHER = 1, 2, 4, 8, 16, 32
+BASE = [[UO, None, 6], [GO, None, 0], [OTHER, None, 0]]
 TARGET = 31415
+RETIRED = 27181
 
 
 def effective(entries):
@@ -34,42 +36,112 @@ class TransformTests(unittest.TestCase):
     def test_mask_expansion_preserves_every_unrelated_effective_right(self):
         for mask in range(8):
             for bits in range(8):
-                entries = [[UO, None, 7], [U, 27182, bits], [U, TARGET, 7],
-                           [GO, None, bits], [G, 27182, bits], [M, None, mask], [O, None, 5]]
+                entries = [[UO, None, 7], [U, 27182, bits], [G, TARGET, 7],
+                           [GO, None, bits], [G, 27182, bits], [M, None, mask], [OTHER, None, 5]]
                 for desired in (1, 4, 5):
-                    updated = helper.grant(entries, TARGET, desired)
+                    updated = helper.grant(entries, G, TARGET, desired)
                     rights = effective(updated)
-                    self.assertEqual(rights[U, TARGET], desired)
-                    self.assertFalse(rights[U, TARGET] & 2)
+                    self.assertEqual(rights[G, TARGET], desired)
+                    self.assertFalse(rights[G, TARGET] & 2)
                     for key, value in effective(entries).items():
-                        if key != (U, TARGET):
+                        if key != (G, TARGET):
                             self.assertEqual(rights[key], value)
-                    self.assertEqual(helper.grant(updated, TARGET, desired), updated)
+                    self.assertEqual(helper.grant(updated, G, TARGET, desired), updated)
 
     def test_basic_acl_and_home_traverse_only(self):
-        updated = helper.grant(BASE, TARGET, 1)
-        self.assertEqual(effective(updated)[U, TARGET], 1)
+        updated = helper.grant(BASE, G, TARGET, 1)
+        self.assertEqual(effective(updated)[G, TARGET], 1)
         self.assertEqual(effective(updated)[UO, None], 6)
-        self.assertEqual(effective(updated)[O, None], 0)
+        self.assertEqual(effective(updated)[OTHER, None], 0)
 
     def test_basic_acl_mask_only_unions_existing_group_and_target_rights(self):
         for group in range(8):
-            original = [[UO, None, 7], [GO, None, group], [O, None, 0]]
+            original = [[UO, None, 7], [GO, None, group], [OTHER, None, 0]]
             for desired in (1, 4, 5):
-                updated = helper.grant(original, TARGET, desired)
+                updated = helper.grant(original, G, TARGET, desired)
                 self.assertEqual(next(bits for tag, _, bits in updated if tag == M), group | desired)
                 rights = effective(updated)
                 self.assertEqual(rights[GO, None], group)
-                self.assertEqual(rights[U, TARGET], desired)
-                self.assertEqual(helper.grant(updated, TARGET, desired), updated)
+                self.assertEqual(rights[G, TARGET], desired)
+                self.assertEqual(helper.grant(updated, G, TARGET, desired), updated)
 
     def test_absent_default_does_not_inherit_unrelated_named_rights(self):
         access = BASE + [[U, 27182, 7], [M, None, 7]]
         template = helper.default_template(access)
         self.assertEqual(template, BASE)
-        default = helper.grant(template, TARGET, 5)
+        default = helper.grant(template, G, TARGET, 5)
         self.assertEqual(effective(default)[GO, None], 0)
         self.assertNotIn((U, 27182), effective(default))
+
+    def test_tag_aware_grant_does_not_replace_same_id_named_user(self):
+        entries = BASE + [[U, TARGET, 2], [M, None, 2]]
+        after = helper.grant(entries, G, TARGET, 4)
+        self.assertEqual(effective(after)[U, TARGET], 2)
+        self.assertEqual(effective(after)[G, TARGET], 4)
+
+
+class RetirementTransformTests(unittest.TestCase):
+    def test_exact_bits_only_and_mask_unchanged(self):
+        for desired in (1, 4, 5):
+            for bits in range(8):
+                with self.subTest(desired=desired, bits=bits):
+                    original = helper.canonical(BASE + [[U, RETIRED, bits], [U, 27182, 7],
+                        [G, TARGET, 5], [M, None, 5]])
+                    result, outcome = helper.retire(original, RETIRED, TARGET, desired)
+                    self.assertEqual(outcome, 'retired' if bits == desired else 'kept')
+                    self.assertEqual([entry for entry in result if entry[0] == M], [[M, None, 5]])
+                    self.assertIn([U, 27182, 7], result)
+                    self.assertIn([G, TARGET, 5], result)
+                    if bits == desired:
+                        self.assertNotIn((U, RETIRED), effective(result))
+                    else:
+                        self.assertIn([U, RETIRED, bits], result)
+
+    def test_group_and_mask_must_cover_all_retired_bits_without_gap(self):
+        for group, mask in ((0, 7), (4, 7), (5, 4), (None, 7)):
+            entries = BASE + [[U, RETIRED, 5], [M, None, mask]]
+            if group is not None:
+                entries.append([G, TARGET, group])
+            with self.subTest(group=group, mask=mask):
+                result, outcome = helper.retire(entries, RETIRED, TARGET, 5)
+                self.assertEqual(outcome, 'kept_nogroup')
+                self.assertEqual(result, helper.canonical(entries))
+
+    def test_missing_target_is_noop_and_write_deny_or_inexact_read_stay(self):
+        result, outcome = helper.retire(BASE, RETIRED, TARGET, 5)
+        self.assertIsNone(outcome)
+        self.assertEqual(result, helper.canonical(BASE))
+        for bits in (0, 2, 4, 6, 7):
+            entries = BASE + [[U, RETIRED, bits], [G, TARGET, 7], [M, None, 7]]
+            result, outcome = helper.retire(entries, RETIRED, TARGET, 5)
+            self.assertEqual(outcome, 'kept')
+            self.assertIn([U, RETIRED, bits], result)
+
+    def test_removing_overriding_user_cannot_expose_effective_group_write(self):
+        for writable in (G, GO):
+            for team_write in (False, True):
+                if writable == GO and team_write:
+                    continue
+                entries = [[UO, None, 7], [U, RETIRED, 4],
+                           [GO, None, 6 if writable == GO else 0],
+                           [G, TARGET, 6 if team_write else 4], [M, None, 6], [OTHER, None, 0]]
+                if writable == G and not team_write:
+                    entries.append([G, 27182, 6])
+                with self.subTest(writable=writable, team_write=team_write):
+                    result, outcome = helper.retire(entries, RETIRED, TARGET, 4)
+                    self.assertEqual(outcome, 'kept')
+                    self.assertEqual(result, helper.canonical(entries))
+
+    def test_masked_group_write_and_owner_write_do_not_block_safe_retirement(self):
+        for mask, extra in ((5, [[G, 27182, 6], [GO, None, 6]]),
+                            (7, [[GO, None, 0]])):
+            entries = [[UO, None, 7], [U, RETIRED, 4], [G, TARGET, 4],
+                       [M, None, mask], [OTHER, None, 0], *extra]
+            with self.subTest(mask=mask):
+                result, outcome = helper.retire(entries, RETIRED, TARGET, 4)
+                self.assertEqual(outcome, 'retired')
+                self.assertNotIn((U, RETIRED), effective(result))
+                self.assertEqual([entry for entry in result if entry[0] == M], [[M, None, mask]])
 
 
 class FakeACL:
@@ -105,8 +177,8 @@ class UpdateTests(unittest.TestCase):
         self.acl, self.journal = FakeACL(), MemoryJournal()
         self.guard = SimpleNamespace(check=lambda fd: 42)
         self.work = helper.Pass(self.acl, self.journal, self.guard, self.fd,
-                                uid=TARGET, owner=os.getuid())
-        self.desired = helper.grant(BASE, TARGET, 4)
+                                gid=TARGET, owner=os.getuid())
+        self.desired = helper.grant(BASE, G, TARGET, 4)
 
     def apply(self):
         self.work.update(self.fd, helper.ACCESS, self.desired, [])
@@ -124,6 +196,55 @@ class UpdateTests(unittest.TestCase):
         self.apply()
         self.assertEqual(len(self.acl.writes), 1)
         self.assertEqual(self.journal.stores, stores)
+
+    def test_interrupted_write_retry_restores_original_without_false_conflict(self):
+        for stage in ('grant', 'retire'):
+            for code in (6, 4):
+                with self.subTest(stage=stage, code=code):
+                    acl, journal = FakeACL(), MemoryJournal()
+                    original = helper.canonical(BASE + [[U, RETIRED, 4], [M, None, 4]])
+                    acl.current = copy.deepcopy(original)
+                    guard = SimpleNamespace(check=lambda fd: 42)
+                    work = helper.Pass(acl, journal, guard, self.fd,
+                                       gid=TARGET, owner=os.getuid())
+                    desired = helper.grant(original, G, TARGET, 4)
+                    if stage == 'retire':
+                        work.update(self.fd, helper.ACCESS, desired, [])
+                        desired, outcome = helper.retire(desired, RETIRED, TARGET, 4)
+                        self.assertEqual(outcome, 'retired')
+                    before = copy.deepcopy(acl.current)
+                    write = acl.write
+
+                    def interrupt(*args):
+                        raise helper.Refused(code)
+
+                    # Both failures occur after the durable journal store and
+                    # before any ACL mutation; the inode still has `from`.
+                    if code == 6:
+                        guard.check = interrupt
+                    else:
+                        acl.write = interrupt
+                    with self.assertRaises(helper.Refused) as error:
+                        work.update(self.fd, helper.ACCESS, desired, [])
+                    self.assertEqual(error.exception.code, code)
+                    self.assertEqual(acl.current, before)
+                    record = journal.record[str(helper.ACCESS)]
+                    self.assertEqual(record['from'], before)
+                    self.assertEqual(record['last'], desired)
+                    self.assertEqual(record['original'], original)
+                    self.assertFalse(record['conflict'])
+                    guard.check, acl.write = lambda fd: 42, write
+                    work.update(self.fd, helper.ACCESS, desired, [])
+                    self.assertEqual(acl.current, desired)
+                    self.assertFalse(journal.record[str(helper.ACCESS)]['conflict'])
+                    self.assertEqual(journal.record[str(helper.ACCESS)]['original'], original)
+                    work.restore = True
+                    work.update(self.fd, helper.ACCESS, desired, [])
+                    self.assertEqual(acl.current, original)
+                    self.assertEqual(work.counts['conflicts'], 0)
+                    work.update(self.fd, helper.ACCESS, desired, [])
+                    self.assertEqual(work.counts['conflicts'], 1)
+                    self.assertEqual(acl.current, original)
 
     def test_restore_only_exact_last_and_preserve_later_changes(self):
         self.apply()
@@ -176,6 +297,72 @@ class UpdateTests(unittest.TestCase):
             self.apply()
         self.assertEqual(self.acl.writes, [])
 
+    def test_grant_retire_journal_chain_restores_pre_migration_user_acl(self):
+        original = helper.canonical(BASE + [[U, RETIRED, 4], [M, None, 4]])
+        self.acl.current = copy.deepcopy(original)
+        granted = helper.grant(original, G, TARGET, 4)
+        self.work.update(self.fd, helper.ACCESS, granted, [])
+        retired, outcome = helper.retire(granted, RETIRED, TARGET, 4)
+        self.assertEqual(outcome, 'retired')
+        self.work.update(self.fd, helper.ACCESS, retired, [])
+        record = self.journal.record[str(helper.ACCESS)]
+        self.assertEqual(record['original'], original)
+        self.assertEqual(record['last'], retired)
+        self.assertFalse(record['conflict'])
+        self.work.restore = True
+        self.work.update(self.fd, helper.ACCESS, retired, [])
+        self.assertEqual(self.acl.current, original)
+
+    def test_retirement_chain_carries_prior_conflict_forward(self):
+        original = helper.canonical(BASE + [[U, RETIRED, 4], [M, None, 4]])
+        self.acl.current = copy.deepcopy(original)
+        granted = helper.grant(original, G, TARGET, 4)
+        self.work.update(self.fd, helper.ACCESS, granted, [])
+        self.journal.record[str(helper.ACCESS)]['conflict'] = True
+        retired, _ = helper.retire(granted, RETIRED, TARGET, 4)
+        self.work.update(self.fd, helper.ACCESS, retired, [])
+        self.assertTrue(self.journal.record[str(helper.ACCESS)]['conflict'])
+        self.work.restore = True
+        self.work.update(self.fd, helper.ACCESS, retired, [])
+        self.assertEqual(self.acl.current, retired)
+        self.assertEqual(self.work.counts['conflicts'], 1)
+
+    def test_file_visit_retirement_uses_same_journal_and_numeric_counters(self):
+        original = helper.canonical(BASE + [[U, RETIRED, 4], [G, TARGET, 4], [M, None, 4]])
+        self.acl.current = original
+        work = helper.Pass(self.acl, self.journal, self.guard, self.fd,
+                           gid=TARGET, owner=os.getuid(), retire_uids=(RETIRED,))
+        with patch.object(helper, 'mount_id', return_value=42):
+            work.visit(self.fd, [])
+        self.assertNotIn((U, RETIRED), effective(self.acl.current))
+        self.assertEqual(work.counts['retired'], 1)
+        self.assertEqual(set(work.counts), {'scanned', 'retired', 'kept', 'kept_nogroup',
+                                           'skipped', 'conflicts', 'errors'})
+        self.assertEqual(self.journal.record[str(helper.ACCESS)]['original'], original)
+
+    def test_retire_snapshot_race_preserves_new_user_write_or_lost_group_coverage(self):
+        for changed_tag, changed_id, bits in ((U, RETIRED, 6), (G, TARGET, 0), (M, None, 0)):
+            with self.subTest(tag=changed_tag):
+                acl, journal, reads = FakeACL(), MemoryJournal(), []
+                acl.current = helper.canonical(BASE + [[U, RETIRED, 4], [G, TARGET, 4], [M, None, 4]])
+                read = acl.read
+                def drift(fd, kind):
+                    reads.append(1)
+                    if len(reads) == 2:
+                        for entry in acl.current:
+                            if entry[:2] == [changed_tag, changed_id]:
+                                entry[2] = bits
+                    return read(fd, kind)
+                acl.read = drift
+                work = helper.Pass(acl, journal, self.guard, self.fd,
+                                   gid=TARGET, owner=os.getuid(), retire_uids=(RETIRED,))
+                with patch.object(helper, 'mount_id', return_value=42), self.assertRaises(helper.Refused) as error:
+                    work.visit(self.fd, [])
+                self.assertEqual(error.exception.code, 6)
+                self.assertEqual(acl.writes, [])
+                self.assertEqual(journal.stores, 0)
+                self.assertIn([U, RETIRED, 6 if changed_tag == U else 4], acl.current)
+
 
 class MountTests(unittest.TestCase):
     def check(self, *, filesystem='ext4', name='renoda-veri', uuid='CRYPT-LUKS2-synthetic-renoda-veri', mounted=True):
@@ -208,11 +395,246 @@ class MountTests(unittest.TestCase):
                 self.check(**values)
 
 
+class RecipientTests(unittest.TestCase):
+    def setUp(self):
+        # Process-status fixtures below never inspect the host's /proc mount.
+        visibility = patch.object(helper, 'check_proc_visibility', return_value=None)
+        visibility.start()
+        self.addCleanup(visibility.stop)
+
+    def group(self, name='renoda-team', gid=TARGET, members=()):
+        return SimpleNamespace(gr_name=name, gr_gid=gid, gr_mem=list(members))
+
+    def lookup(self, group, aliases=None):
+        def find(name):
+            if name == 'renoda-team':
+                return group
+            if aliases and name in aliases:
+                return self.group(name, aliases[name])
+            raise KeyError(name)
+        return find
+
+    def test_group_gid_is_resolved_without_hard_coding(self):
+        group = self.group(gid=41592)
+        with patch.object(helper.grp, 'getgrnam', side_effect=self.lookup(group)):
+            self.assertIs(helper.resolve_group('renoda-team', 1000), group)
+
+    def test_refuse_missing_low_owner_forbidden_name_or_privileged_gid_alias(self):
+        for requested, group, aliases in [
+            ('renoda-team', None, None), ('renoda-team', self.group(gid=0), None),
+            ('renoda-team', self.group(gid=999), None),
+            ('renoda-team', self.group(gid=1000), None),
+            ('sudo', self.group(), None), ('adm', self.group(), None),
+            ('root', self.group(), None), ('other', self.group(), None),
+            ('renoda-team', self.group(name='sudo'), None),
+            ('renoda-team', self.group(), {'sudo': TARGET}),
+            ('renoda-team', self.group(), {'adm': TARGET}),
+            ('renoda-team', self.group(), {'root': TARGET})]:
+            def lookup(name):
+                if group is None:
+                    raise KeyError(name)
+                return self.lookup(group, aliases)(name)
+            with self.subTest(requested=requested, group=group, aliases=aliases), patch.object(
+                helper.grp, 'getgrnam', side_effect=lookup
+            ), self.assertRaises(helper.Refused) as error:
+                helper.resolve_group(requested, 1000)
+            self.assertEqual(error.exception.code, 2)
+
+    def test_retirement_requires_membership_supports_primary_gid_and_checks_processes(self):
+        group = self.group(members=['synthetic-a'])
+        users = {'synthetic-a': SimpleNamespace(pw_uid=RETIRED, pw_gid=2000, pw_name='synthetic-a'),
+                 'synthetic-b': SimpleNamespace(pw_uid=RETIRED + 1, pw_gid=TARGET, pw_name='synthetic-b')}
+        with patch.object(helper.pwd, 'getpwnam', side_effect=users.__getitem__), patch.object(
+            helper, 'check_process_groups'
+        ) as processes:
+            result = helper.retirement_users(list(users), group)
+        self.assertEqual(set(result), {RETIRED, RETIRED + 1})
+        processes.assert_called_once_with({RETIRED, RETIRED + 1}, TARGET)
+
+    def test_retire_refuses_unknown_owner_and_nonmember_before_process_check(self):
+        group = self.group()
+        for user in (None, SimpleNamespace(pw_uid=helper.OWNER, pw_gid=TARGET, pw_name='ulas'),
+                     SimpleNamespace(pw_uid=RETIRED, pw_gid=2000, pw_name='outsider')):
+            def lookup(name):
+                if user is None:
+                    raise KeyError(name)
+                return user
+            with self.subTest(user=user), patch.object(helper.pwd, 'getpwnam', side_effect=lookup), patch.object(
+                helper, 'check_process_groups'
+            ) as processes, self.assertRaises(helper.Refused) as error:
+                helper.retirement_users(['synthetic-user'], group)
+            self.assertEqual(error.exception.code, 2)
+            processes.assert_not_called()
+
+    def test_process_groups_are_checked_for_every_live_target_uid(self):
+        with tempfile.TemporaryDirectory() as temp:
+            paths = {}
+            for pid, uid, groups in ((101, RETIRED, f'1000 {TARGET}'),
+                                     (102, RETIRED + 1, f'{TARGET}'), (103, 99999, '1000')):
+                path = Path(temp) / str(pid)
+                path.write_text(f'Name:\tsynthetic\nUid:\t{uid} {uid} {uid} {uid}\nGroups:\t{groups}\n')
+                paths[f'/proc/{pid}/status'] = path
+            real_open = os.open
+            def opened(path, flags, *args, **kwargs):
+                self.assertEqual(flags & os.O_ACCMODE, os.O_RDONLY)
+                self.assertTrue(flags & os.O_NOFOLLOW)
+                self.assertTrue(flags & os.O_CLOEXEC)
+                return real_open(paths[str(path)], flags, *args, **kwargs)
+            def scanned(path):
+                self.assertEqual(str(path), '/proc')
+                return contextlib.nullcontext(iter([SimpleNamespace(name=str(pid)) for pid in (101, 102, 103)]))
+            with patch.object(helper.os, 'scandir', side_effect=scanned), patch.object(
+                helper.os, 'open', side_effect=opened
+            ):
+                helper.check_process_groups({RETIRED, RETIRED + 1}, TARGET)
+                paths['/proc/102/status'].write_text(
+                    f'Uid:\t{RETIRED + 1} {RETIRED + 1} {RETIRED + 1} {RETIRED + 1}\nGroups:\t1000\n')
+                with self.assertRaises(helper.Refused) as error:
+                    helper.check_process_groups({RETIRED, RETIRED + 1}, TARGET)
+                self.assertEqual(error.exception.code, 2)
+
+    def test_no_processes_or_exited_process_pass_but_unreadable_status_refuses(self):
+        with patch.object(helper.os, 'scandir', return_value=contextlib.nullcontext(iter([]))):
+            helper.check_process_groups({RETIRED}, TARGET)
+        for exception, refused in ((FileNotFoundError(errno.ENOENT, 'exited'), False),
+                                   (PermissionError(errno.EACCES, 'unreadable'), True)):
+            with self.subTest(exception=type(exception).__name__), patch.object(
+                helper.os, 'scandir', return_value=contextlib.nullcontext(iter([SimpleNamespace(name='123')]))
+            ), patch.object(helper.os, 'open', side_effect=exception):
+                if refused:
+                    with self.assertRaises(helper.Refused) as error:
+                        helper.check_process_groups({RETIRED}, TARGET)
+                    self.assertEqual(error.exception.code, 2)
+                else:
+                    helper.check_process_groups({RETIRED}, TARGET)
+
+
+class VisibilityTests(unittest.TestCase):
+    @staticmethod
+    def row(*, root=b'/', filesystem=b'proc', mount_options=b'rw', super_options=b'rw'):
+        return b'35 23 0:5 ' + root + b' /proc ' + mount_options + b' - ' + filesystem + b' proc ' + super_options + b'\n'
+
+    def test_unfiltered_proc_and_explicit_off_are_allowed_from_metadata_bytes(self):
+        for mount_options, super_options in ((b'rw', b'rw'), (b'rw,hidepid=0', b'rw'),
+                                              (b'rw', b'rw,hidepid=off')):
+            info = self.row(mount_options=mount_options, super_options=super_options)
+            with self.subTest(options=(mount_options, super_options)), patch(
+                'builtins.open', mock_open(read_data=info)
+            ) as opened:
+                helper.check_proc_visibility()
+                opened.assert_called_once_with('/proc/self/mountinfo', 'rb')
+
+    def test_hidepid_filtered_proc_rejected_before_any_process_scan(self):
+        for option in (b'hidepid=1', b'hidepid=2', b'hidepid=invisible', b'hidepid=ptraceable'):
+            for field in ('mount_options', 'super_options'):
+                info = self.row(**{field: b'rw,' + option})
+                with self.subTest(option=option, field=field), patch(
+                    'builtins.open', mock_open(read_data=info)
+                ), patch.object(helper.os, 'scandir') as scanned, self.assertRaises(helper.Refused) as error:
+                    helper.check_process_groups({RETIRED}, TARGET)
+                self.assertEqual(error.exception.code, 2)
+                scanned.assert_not_called()
+
+    def test_missing_ambiguous_nonproc_subtree_or_malformed_mount_rejected(self):
+        for info in (b'', self.row() * 2, self.row(filesystem=b'ext4'), self.row(root=b'/subtree'),
+                     b'35 23 0:5 / /proc\n', b'35 23 0:5 / /proc rw\n'):
+            with self.subTest(info=info), patch('builtins.open', mock_open(read_data=info)), self.assertRaises(
+                helper.Refused
+            ) as error:
+                helper.check_proc_visibility()
+            self.assertEqual(error.exception.code, 2)
+
+    def test_unreadable_mount_metadata_fails_closed_before_scanning(self):
+        with patch('builtins.open', side_effect=PermissionError()), patch.object(
+            helper.os, 'scandir'
+        ) as scanned, self.assertRaises(helper.Refused) as error:
+            helper.check_process_groups({RETIRED}, TARGET)
+        self.assertEqual(error.exception.code, 2)
+        scanned.assert_not_called()
+
+
+class OldWatcherLockTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.states = [Path(self.temp.name) / name for name in ('utku', 'kagan')]
+        for state in self.states:
+            state.mkdir(mode=0o700)
+            lock = state / 'helper.lock'
+            lock.write_text('')
+            lock.chmod(0o600)
+        self.addCleanup(patch.stopall)
+        patch.object(helper, 'OLD_STATES', tuple(self.states)).start()
+        @contextlib.contextmanager
+        def directory(path):
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                yield fd
+            finally:
+                os.close(fd)
+        patch.object(helper, 'absolute_directory', directory).start()
+
+    def test_old_locks_held_until_exit_and_only_exact_lock_files_opened(self):
+        opened, real_open = [], os.open
+        def tracked(path, flags, *args, **kwargs):
+            if str(path) == 'helper.lock':
+                opened.append(flags)
+                self.assertEqual(flags & os.O_ACCMODE, os.O_RDONLY)
+                self.assertFalse(flags & os.O_CREAT)
+                self.assertTrue(flags & os.O_NOFOLLOW)
+                self.assertTrue(flags & os.O_CLOEXEC)
+            else:
+                self.assertIn(Path(path), self.states)
+            return real_open(path, flags, *args, **kwargs)
+        with patch.object(helper.os, 'open', side_effect=tracked), helper.old_watcher_locks():
+            for state in self.states:
+                fd = real_open(state / 'helper.lock', os.O_RDONLY)
+                try:
+                    with self.assertRaises(BlockingIOError):
+                        helper.fcntl.flock(fd, helper.fcntl.LOCK_EX | helper.fcntl.LOCK_NB)
+                finally:
+                    os.close(fd)
+        self.assertEqual(len(opened), 2)
+        with helper.old_watcher_locks():
+            pass  # All descriptors/locks from the prior context were released.
+
+    def test_held_old_watcher_refuses_retirement(self):
+        fd = os.open(self.states[1] / 'helper.lock', os.O_RDONLY)
+        try:
+            helper.fcntl.flock(fd, helper.fcntl.LOCK_EX | helper.fcntl.LOCK_NB)
+            with self.assertRaises(helper.Refused) as error:
+                with helper.old_watcher_locks():
+                    self.fail('held old watcher lock accepted')
+            self.assertEqual(error.exception.code, 7)
+        finally:
+            os.close(fd)
+
+    def test_missing_old_lock_is_ignored_without_creating_or_reading_other_files(self):
+        (self.states[0] / 'helper.lock').unlink()
+        marker = self.states[0] / 'do-not-open.json'
+        marker.write_text('synthetic-private-state')
+        real_open = os.open
+        def tracked(path, flags, *args, **kwargs):
+            self.assertIn(str(path), ('helper.lock', *(str(state) for state in self.states)))
+            return real_open(path, flags, *args, **kwargs)
+        with patch.object(helper.os, 'open', side_effect=tracked), helper.old_watcher_locks():
+            pass
+        self.assertFalse((self.states[0] / 'helper.lock').exists())
+        self.assertEqual(set(self.states[0].iterdir()), {marker})
+
+    def test_unsafe_old_lock_permissions_refused(self):
+        (self.states[0] / 'helper.lock').chmod(0o644)
+        with self.assertRaises(helper.Refused) as error:
+            with helper.old_watcher_locks():
+                self.fail('world-readable old lock accepted')
+        self.assertEqual(error.exception.code, 5)
+
+
 class CLITests(unittest.TestCase):
     def test_non_linux_fails_closed_numeric_only(self):
         output = io.StringIO()
         with patch.object(helper.sys, 'platform', 'darwin'), contextlib.redirect_stdout(output):
-            self.assertEqual(helper.main(['--root', str(helper.ROOT), '--user', 'utku']), 8)
+            self.assertEqual(helper.main(['--root', str(helper.ROOT), '--group', 'renoda-team']), 8)
         self.assertEqual(json.loads(output.getvalue()), {'errors': 1, 'code': 8})
 
     def test_watch_retries_replacements_and_waits_for_remount(self):
@@ -220,11 +642,16 @@ class CLITests(unittest.TestCase):
         def directory(*args, **kwargs):
             yield 123
         output = io.StringIO()
-        owner = SimpleNamespace(pw_uid=1000, pw_dir='/home/ulas')
-        target = SimpleNamespace(pw_uid=1002)
+        owner = SimpleNamespace(pw_uid=1000, pw_gid=1000, pw_dir='/home/ulas')
+        target = SimpleNamespace(gr_gid=TARGET, gr_name='renoda-team', gr_mem=[])
+        def group(name):
+            if name != 'renoda-team':
+                raise KeyError(name)
+            return target
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(helper.sys, 'platform', 'linux'))
-            stack.enter_context(patch.object(helper.pwd, 'getpwnam', side_effect=[owner, target]))
+            stack.enter_context(patch.object(helper.pwd, 'getpwnam', return_value=owner))
+            stack.enter_context(patch.object(helper.grp, 'getgrnam', side_effect=group))
             stack.enter_context(patch.object(helper.os, 'getuid', return_value=1000))
             stack.enter_context(patch.object(helper.os, 'geteuid', return_value=1000))
             stack.enter_context(patch.object(helper, 'ACL'))
@@ -238,7 +665,7 @@ class CLITests(unittest.TestCase):
                 FileNotFoundError(), helper.Refused(6), helper.Unmounted(), {'changed': 2, 'errors': 0}]))
             stack.enter_context(patch.object(helper.time, 'sleep', side_effect=[None, None, None, KeyboardInterrupt()]))
             stack.enter_context(contextlib.redirect_stdout(output))
-            self.assertEqual(helper.main(['--root', str(helper.ROOT), '--user', 'utku', '--watch']), 0)
+            self.assertEqual(helper.main(['--root', str(helper.ROOT), '--group', 'renoda-team', '--watch']), 0)
         self.assertEqual(passes.call_count, 4)
         self.assertEqual([json.loads(line) for line in output.getvalue().splitlines()], [
             {'retry': 1, 'errors': 0}, {'retry': 1, 'errors': 0},
@@ -258,6 +685,120 @@ class CLITests(unittest.TestCase):
                         self.fail('unsafe lock accepted')
             finally:
                 os.close(fd)
+
+    def test_retire_is_mutually_exclusive_with_watch_and_restore(self):
+        for mode in ('--watch', '--restore'):
+            output = io.StringIO()
+            with self.subTest(mode=mode), contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as error:
+                helper.main(['--root', str(helper.ROOT), '--group', 'renoda-team',
+                             '--retire-user', 'synthetic-user', mode])
+            self.assertEqual(error.exception.code, 2)
+            self.assertEqual(json.loads(output.getvalue()), {'errors': 1, 'code': 2})
+
+    def test_team_singleton_refuses_retire_before_old_state_or_user_checks(self):
+        @contextlib.contextmanager
+        def directory(*args, **kwargs):
+            yield 123
+        @contextlib.contextmanager
+        def busy(*args, **kwargs):
+            raise helper.Refused(7)
+            yield
+        owner = SimpleNamespace(pw_uid=1000, pw_gid=1000, pw_dir=str(helper.HOME))
+        target = SimpleNamespace(gr_gid=TARGET, gr_name='renoda-team', gr_mem=[])
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for obj, name, value in ((helper.sys, 'platform', 'linux'),):
+                stack.enter_context(patch.object(obj, name, value))
+            stack.enter_context(patch.object(helper.os, 'getuid', return_value=1000))
+            stack.enter_context(patch.object(helper.os, 'geteuid', return_value=1000))
+            stack.enter_context(patch.object(helper.pwd, 'getpwnam', return_value=owner))
+            stack.enter_context(patch.object(helper, 'resolve_group', return_value=target))
+            stack.enter_context(patch.object(helper, 'ACL'))
+            stack.enter_context(patch.object(helper, 'Mount'))
+            stack.enter_context(patch.object(helper, 'absolute_directory', directory))
+            stack.enter_context(patch.object(helper, 'singleton', busy))
+            old = stack.enter_context(patch.object(helper, 'old_watcher_locks'))
+            users = stack.enter_context(patch.object(helper, 'retirement_users'))
+            stack.enter_context(patch.object(helper.os, 'fstat', return_value=SimpleNamespace(
+                st_uid=1000, st_mode=stat.S_IFDIR | 0o700)))
+            stack.enter_context(patch.object(helper.os, 'open', return_value=456))
+            stack.enter_context(patch.object(helper.os, 'close'))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            self.assertEqual(helper.main(['--root', str(helper.ROOT), '--group', 'renoda-team',
+                                          '--retire-user', 'synthetic-user']), 7)
+        old.assert_not_called()
+        users.assert_not_called()
+        self.assertEqual(json.loads(output.getvalue()), {'errors': 1, 'code': 7})
+
+
+class LauncherTests(unittest.TestCase):
+    def test_tmux_stub_started_running_creation_race_dead_and_prerequisite_failure(self):
+        launcher = Path(__file__).parents[1] / 'tools/team-access-start.sh'
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            state = directory / 'state'
+            test_launcher = directory / 'launcher.sh'
+            # Run the production shell logic with only its fixed deployment path
+            # redirected to a disposable fixture; no production path override exists.
+            test_launcher.write_text(launcher.read_text().replace(
+                '/home/ulas/.renoda-team-access', str(state)))
+            stub = directory / 'tmux'
+            stub.write_text('''#!/bin/sh
+printf '%s\\n' "$*" >> "$TMUX_TEST_LOG"
+case "$TMUX_TEST_SCENARIO:$1" in
+  running:has-session) exit 0 ;;
+  started:has-session) test -f "$TMUX_TEST_MARKER" ;;
+  started:new-session) touch "$TMUX_TEST_MARKER"; exit 0 ;;
+  dead:new-session) exit 0 ;;
+  race:new-session) touch "$TMUX_TEST_MARKER"; exit 1 ;;
+  race:has-session) test -f "$TMUX_TEST_MARKER" ;;
+  *) exit 1 ;;
+esac
+''')
+            stub.chmod(0o700)
+            sleeper = directory / 'sleep'
+            sleeper.write_text('#!/bin/sh\nprintf "sleep %s\\n" "$*" >> "$TMUX_TEST_LOG"\n')
+            sleeper.chmod(0o700)
+            for scenario, expected, code in (('running', 'running', 0), ('started', 'started', 0),
+                                              ('race', 'running', 0), ('failure', '{"errors":1,"code":8}', 8),
+                                              ('dead', '{"errors":1,"code":8}', 8),
+                                              ('missing-state', '{"errors":1,"code":8}', 8),
+                                              ('state-file', '{"errors":1,"code":8}', 8),
+                                              ('missing-helper', '{"errors":1,"code":8}', 8),
+                                              ('helper-directory', '{"errors":1,"code":8}', 8)):
+                with self.subTest(scenario=scenario):
+                    # Each scenario has its own fresh deployment prerequisites.
+                    state = directory / scenario / 'state'
+                    state.parent.mkdir()
+                    if scenario == 'state-file':
+                        state.write_text('synthetic')
+                    elif scenario != 'missing-state':
+                        state.mkdir(mode=0o700)
+                        if scenario == 'helper-directory':
+                            (state / 'share_private_readonly.py').mkdir()
+                        elif scenario != 'missing-helper':
+                            (state / 'share_private_readonly.py').write_text('# synthetic placeholder\n')
+                    test_launcher.write_text(launcher.read_text().replace(
+                        '/home/ulas/.renoda-team-access', str(state)))
+                    log = directory / f'{scenario}.log'
+                    env = dict(os.environ, PATH=f'{directory}:/usr/bin:/bin',
+                               TMUX_TEST_SCENARIO=scenario, TMUX_TEST_LOG=str(log),
+                               TMUX_TEST_MARKER=str(directory / f'{scenario}-marker'))
+                    result = subprocess.run(['/bin/sh', str(test_launcher)], env=env,
+                                            capture_output=True, text=True, timeout=5)
+                    self.assertEqual(result.returncode, code)
+                    self.assertEqual(result.stdout, expected + '\n')
+                    calls = log.read_text().splitlines()
+                    self.assertEqual(calls[0], 'has-session -t =renoda-team-access')
+                    if scenario == 'running':
+                        self.assertEqual(len(calls), 1)
+                    elif scenario in ('missing-state', 'state-file', 'missing-helper', 'helper-directory'):
+                        self.assertEqual(calls, ['has-session -t =renoda-team-access'])
+                    else:
+                        self.assertIn('--group renoda-team --watch', calls[1])
+                        self.assertIn(str(state / 'watch.log'), calls[1])
+                        if scenario in ('started', 'dead'):
+                            self.assertEqual(calls[2:], ['sleep 1', 'has-session -t =renoda-team-access'])
 
 
 @unittest.skipUnless(sys.platform == 'linux', 'Linux O_PATH/libacl required; run on synthetic Linux fixtures before deployment')
@@ -280,9 +821,10 @@ class LinuxACLTests(unittest.TestCase):
         self.addCleanup(os.close, self.state_fd)
         self.guard = SimpleNamespace(uuid='synthetic', check=lambda fd: helper.mount_id(self.root_fd))
 
-    def run_pass(self, restore=False):
+    def run_pass(self, restore=False, retire_uids=()):
         work = helper.Pass(self.acl, helper.Journal(self.state_fd, 'synthetic'), self.guard,
-                           self.root_fd, uid=TARGET, owner=os.getuid(), restore=restore)
+                           self.root_fd, gid=TARGET, owner=os.getuid(), restore=restore,
+                           retire_uids=retire_uids)
         work.visit(self.root_fd, [])
         return work.counts
 
@@ -295,9 +837,9 @@ class LinuxACLTests(unittest.TestCase):
 
     def test_file_directory_default_no_write_and_idempotent_timestamps(self):
         self.run_pass()
-        self.assertEqual(effective(self.read(self.file))[U, TARGET], 4)
-        self.assertEqual(effective(self.read(self.root))[U, TARGET], 5)
-        self.assertEqual(effective(self.read(self.root, helper.DEFAULT))[U, TARGET], 5)
+        self.assertEqual(effective(self.read(self.file))[G, TARGET], 4)
+        self.assertEqual(effective(self.read(self.root))[G, TARGET], 5)
+        self.assertEqual(effective(self.read(self.root, helper.DEFAULT))[G, TARGET], 5)
         before = [(p.stat().st_ctime_ns, p.stat().st_atime_ns) for p in (self.root, self.file)]
         state_before = {p.name: p.stat().st_mtime_ns for p in self.state.iterdir()}
         self.assertEqual(self.run_pass()['changed'], 0)
@@ -315,7 +857,7 @@ class LinuxACLTests(unittest.TestCase):
                 try:
                     original = self.acl.read(fd, helper.ACCESS)
                     self.assertFalse(any(tag == M for tag, _, _ in original))
-                    self.acl.write(fd, helper.ACCESS, helper.grant(original, TARGET, desired))
+                    self.acl.write(fd, helper.ACCESS, helper.grant(original, G, TARGET, desired))
                     self.assertFalse(os.fstat(fd).st_mode & 0o022)
                     self.assertEqual(effective(self.acl.read(fd, helper.ACCESS))[GO, None],
                                      effective(original)[GO, None])
@@ -335,16 +877,16 @@ class LinuxACLTests(unittest.TestCase):
                     os.close(fd)
 
     def test_existing_target_write_and_unrelated_masked_access_and_default(self):
-        entries = [[UO, None, 7], [U, TARGET, 7], [U, 27182, 7],
-                   [GO, None, 7], [G, 27182, 7], [M, None, 2], [O, None, 0]]
+        entries = [[UO, None, 7], [G, TARGET, 7], [U, 27182, 7],
+                   [GO, None, 7], [G, 27182, 7], [M, None, 2], [OTHER, None, 0]]
         self.acl.write(self.root_fd, helper.ACCESS, entries)
         self.acl.write(self.root_fd, helper.DEFAULT, entries)
         self.run_pass()
         for kind in (helper.ACCESS, helper.DEFAULT):
             after = effective(self.read(self.root, kind))
-            self.assertEqual(after[U, TARGET], 5)
+            self.assertEqual(after[G, TARGET], 5)
             for key, value in effective(entries).items():
-                if key != (U, TARGET):
+                if key != (G, TARGET):
                     self.assertEqual(after[key], value)
 
     def test_symlink_special_hardlink_and_mount_crossing_skipped(self):
@@ -363,7 +905,7 @@ class LinuxACLTests(unittest.TestCase):
         with patch.object(helper, 'mount_id', side_effect=mount_id):
             self.assertEqual(self.run_pass()['skipped'], 4)
         self.assertEqual(outside.stat().st_ctime_ns, before)
-        self.assertNotIn((U, TARGET), effective(self.read(outside)))
+        self.assertNotIn((G, TARGET), effective(self.read(outside)))
 
     def test_atomic_replacement_mode600_and_new_mode700_directory_repaired(self):
         self.run_pass()
@@ -373,10 +915,10 @@ class LinuxACLTests(unittest.TestCase):
         os.replace(replacement, self.file)
         child = self.root / 'new-directory'
         child.mkdir(mode=0o700)
-        self.assertNotEqual(effective(self.read(child)).get((U, TARGET), 0), 5)
+        self.assertNotEqual(effective(self.read(child)).get((G, TARGET), 0), 5)
         self.run_pass()
-        self.assertEqual(effective(self.read(self.file))[U, TARGET], 4)
-        self.assertEqual(effective(self.read(child))[U, TARGET], 5)
+        self.assertEqual(effective(self.read(self.file))[G, TARGET], 4)
+        self.assertEqual(effective(self.read(child))[G, TARGET], 5)
 
     def test_restore_original_and_remove_added_default(self):
         original = self.read(self.file)
@@ -384,6 +926,52 @@ class LinuxACLTests(unittest.TestCase):
         self.run_pass(restore=True)
         self.assertEqual(self.read(self.file), original)
         self.assertEqual(self.read(self.root, helper.DEFAULT), [])
+
+    def test_home_grant_is_traverse_only_without_defaults_or_children(self):
+        before = self.read(self.file)
+        work = helper.Pass(self.acl, helper.Journal(self.state_fd, 'synthetic'), self.guard,
+                           self.root_fd, gid=TARGET, owner=os.getuid())
+        work.visit(self.root_fd, [], home=True)
+        self.assertEqual(effective(self.read(self.root))[G, TARGET], 1)
+        self.assertEqual(self.read(self.root, helper.DEFAULT), [])
+        self.assertEqual(self.read(self.file), before)
+
+    def test_grant_retire_restore_journal_chain_on_real_access_and_defaults(self):
+        root_original = helper.canonical(self.read(self.root) + [[U, RETIRED, 5], [M, None, 5]])
+        file_original = helper.canonical(self.read(self.file) + [[U, RETIRED, 4], [M, None, 4]])
+        self.acl.write(self.root_fd, helper.ACCESS, root_original)
+        self.acl.write(self.root_fd, helper.DEFAULT, root_original)
+        file_fd = os.open(self.file, helper.path_flags())
+        try:
+            self.acl.write(file_fd, helper.ACCESS, file_original)
+        finally:
+            os.close(file_fd)
+        self.run_pass()
+        retired = self.run_pass(retire_uids=(RETIRED,))
+        self.assertEqual(retired['retired'], 3)
+        self.assertEqual(retired['errors'], 0)
+        self.assertEqual(retired['conflicts'], 0)
+        for path, kind in ((self.root, helper.ACCESS), (self.root, helper.DEFAULT),
+                           (self.file, helper.ACCESS)):
+            after = self.read(path, kind)
+            self.assertNotIn((U, RETIRED), effective(after))
+            self.assertIn((G, TARGET), effective(after))
+        self.run_pass(restore=True)
+        self.assertEqual(self.read(self.root), root_original)
+        self.assertEqual(self.read(self.root, helper.DEFAULT), root_original)
+        self.assertEqual(self.read(self.file), file_original)
+
+    def test_retirement_without_group_grant_keeps_user_and_mask(self):
+        original = helper.canonical(self.read(self.file) + [[U, RETIRED, 4], [M, None, 4]])
+        fd = os.open(self.file, helper.path_flags())
+        try:
+            self.acl.write(fd, helper.ACCESS, original)
+        finally:
+            os.close(fd)
+        counts = self.run_pass(retire_uids=(RETIRED,))
+        self.assertEqual(counts['kept_nogroup'], 1)
+        self.assertEqual(counts['retired'], 0)
+        self.assertEqual(self.read(self.file), original)
 
     def test_regular_files_only_opened_opath_directory_enumeration_noatime(self):
         opened = []

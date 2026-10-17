@@ -58,11 +58,18 @@ stay masked).
    - **No gap:** remove only if the same ACL already has the `renoda-team` `GROUP`
      entry with at least those bits and the mask covers them; otherwise count
      `kept_nogroup`.
+   - **No new write:** count `kept` if any named-group or `GROUP_OBJ` entry has
+     effective write permission. Removing an overriding user entry could otherwise
+     expose the union of matching groups' write rights; masked write bits do not block retirement.
    - Leave the mask unchanged.
    - **Journal chain:** retire goes through `Pass.update()` with the same per-kind key:
      keep the existing `original`, set `last` to the retired ACL, carry the conflict
      flag forward. Therefore `--restore` returns each ACL to its pre-migration state
      (group entry removed, utku/kagan entries back). Document this rollback meaning.
+     The write-ahead record also saves `from` (the ACL before the attempted write),
+     so retrying an interrupted write does not introduce a false conflict. A repeated
+     `--restore` may report conflicts for already-restored entries; these are harmless
+     skips and leave the pre-migration ACL unchanged.
    - Report counts only: `scanned`, `retired`, `kept`, `kept_nogroup`, `skipped`,
      `conflicts`, `errors`.
 5. **Startup helper** `ml/detector-data/tools/team-access-start.sh` (copied to
@@ -71,6 +78,9 @@ stay masked).
    /home/ulas/renoda-veri --group renoda-team --watch >> /home/ulas/.renoda-team-access/watch.log 2>&1`.
    Idempotent; prints one line `started` or `running`. The launcher change in
    `review-preserve-backups.py` is a deployment step (orchestrator), not repo code.
+   Before creating a session, require the state directory and regular helper file;
+   after creation, re-check the session after one second. Missing prerequisites or
+   an immediately dead session produce code-8 JSON and exit 8.
 6. Help text and epilog describe group mode, retire mode and codes. Update
    `M8-18c-utku-read-access.md` with a one-line pointer to this document.
 
@@ -101,7 +111,9 @@ existing symlink/inode-swap/mount tests still pass with the group recipient.
 5. Stop the `utku-read-access` and `kagan-read-access` sessions; confirm the sessions are
    absent and `pgrep -u ulas -f 'read-access|share_private'` shows only the team watcher.
    Stop the team watcher, run `--retire-user utku --retire-user kagan`, restart the team
-   watcher, re-verify counts.
+   watcher, re-verify counts. If `kept_nogroup` is nonzero, allow one team watcher pass,
+   stop it and rerun `--retire-user`; repeat until `kept_nogroup` is 0, then restart
+   the team watcher and verify again.
 6. Old state directories and `~/kagan-read-access.py` are removed only with the owner's
    confirmation.
 

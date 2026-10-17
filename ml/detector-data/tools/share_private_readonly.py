@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Owner-run Linux ACL maintenance. Never opens regular dataset files for reading.
 
+Share through renoda-team; --retire-user migrates exact, group-covered user grants.
 Runtime output is numeric JSON only. --help describes error codes and operation.
 There is deliberately no production test-mode or root/identity bypass.
 """
@@ -8,21 +9,24 @@ There is deliberately no production test-mode or root/identity bypass.
 import argparse
 import contextlib
 import ctypes
+import errno
 import fcntl
+import grp
 import json
 import os
-from pathlib import Path
 import pwd
 import secrets
 import stat
 import sys
 import time
-
+from pathlib import Path
 
 ROOT = Path('/home/ulas/renoda-veri')
 HOME = ROOT.parent
-STATE = Path('/home/ulas/.utku-read-access')
-OWNER, RECIPIENT = 1000, 1002
+STATE = Path('/home/ulas/.renoda-team-access')
+OLD_STATES = (HOME / '.utku-read-access', HOME / '.kagan-read-access')
+TEAM = 'renoda-team'
+OWNER = 1000
 USER_OBJ, USER, GROUP_OBJ, GROUP, MASK, OTHER = 1, 2, 4, 8, 16, 32
 ACCESS, DEFAULT = 0x8000, 0x4000
 
@@ -41,17 +45,120 @@ def canonical(entries):
     return sorted([list(e) for e in entries], key=lambda e: (e[0], e[1] or 0))
 
 
-def grant(entries, uid, permissions):
+def grant(entries, tag, recipient, permissions):
     """Expand the mask only after removing previously masked unrelated rights."""
-    old = {(tag, who): bits for tag, who, bits in entries}
+    if tag not in (USER, GROUP):
+        raise Refused(2)
+    old = {(entry_tag, who): bits for entry_tag, who, bits in entries}
     # A basic ACL's group mode bits are GROUP_OBJ, not an implicit rwx mask.
     mask = old.get((MASK, None), old[GROUP_OBJ, None])
     for key in old:
         if key[0] in (GROUP_OBJ, USER, GROUP):
             old[key] &= mask
-    old[USER, uid] = permissions  # Removes existing target write/execute on files.
+    old[tag, recipient] = permissions  # Removes existing target write/execute on files.
     old[MASK, None] = mask | permissions
     return canonical((tag, who, bits) for (tag, who), bits in old.items())
+
+
+def retire(entries, uid, gid, permissions):
+    """Remove only an exact legacy grant already covered by the team's ACL."""
+    current = {(tag, who): bits for tag, who, bits in entries}
+    bits = current.get((USER, uid))
+    if bits is None:
+        return canonical(entries), None
+    if bits != permissions:
+        return canonical(entries), 'kept'
+    mask = current.get((MASK, None), current[GROUP_OBJ, None])
+    if current.get((GROUP, gid), 0) & mask & permissions != permissions:
+        return canonical(entries), 'kept_nogroup'
+    # Named-user entries override the union of matching groups. Without knowing
+    # every membership, conservatively keep a user grant if removal could add write.
+    if any(tag in (GROUP_OBJ, GROUP) and bits & mask & 2 for tag, _, bits in entries):
+        return canonical(entries), 'kept'
+    return canonical(entry for entry in entries if (entry[0], entry[1]) != (USER, uid)), 'retired'
+
+
+def resolve_group(name, owner_gid):
+    if name != TEAM:
+        raise Refused(2)
+    try:
+        group = grp.getgrnam(name)
+        if group.gr_name != TEAM or group.gr_gid < 1000 or group.gr_gid == owner_gid:
+            raise Refused(2)
+        for forbidden in ('sudo', 'adm', 'root'):
+            try:
+                if grp.getgrnam(forbidden).gr_gid == group.gr_gid:
+                    raise Refused(2)
+            except KeyError:
+                pass
+        return group
+    except KeyError:
+        raise Refused(2) from None
+
+
+def check_proc_visibility():
+    """Do not mistake a hidepid-filtered process listing for no live users."""
+    try:
+        with open('/proc/self/mountinfo', 'rb') as source:
+            rows = [line.split() for line in source]
+        rows = [row for row in rows if len(row) > 4 and row[4] == b'/proc']
+        if len(rows) != 1:
+            raise Refused(2)
+        row = rows[0]
+        separator = row.index(b'-')
+        options = row[5].split(b',') + row[separator + 3].split(b',')
+        if row[3] != b'/' or row[separator + 1] != b'proc' or any(
+                option.startswith(b'hidepid=') and option not in (b'hidepid=0', b'hidepid=off')
+                for option in options):
+            raise Refused(2)
+    except (OSError, ValueError, IndexError):
+        raise Refused(2) from None
+
+
+def check_process_groups(uids, gid):
+    """Read kernel process metadata; retain only numeric UID/group fields."""
+    check_proc_visibility()
+    try:
+        with os.scandir('/proc') as processes:
+            for process in processes:
+                if not process.name.isdecimal():
+                    continue
+                try:
+                    fd = os.open(f'/proc/{process.name}/status',
+                                 os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                    with os.fdopen(fd, 'rb') as status:
+                        content = status.read(65537)
+                except OSError as error:
+                    if isinstance(error, (FileNotFoundError, ProcessLookupError)) or error.errno in (errno.ENOENT, errno.ESRCH):
+                        continue  # The process exited while /proc was enumerated.
+                    raise Refused(2) from None
+                if len(content) > 65536:
+                    raise Refused(2)
+                fields = {line.split(b':', 1)[0]: line.split(b':', 1)[1].split()
+                          for line in content.splitlines() if line.startswith((b'Uid:', b'Groups:'))}
+                owners = [int(value) for value in fields[b'Uid']]
+                if len(owners) != 4 or any(value < 0 for value in owners):
+                    raise Refused(2)
+                if set(owners) & set(uids):
+                    groups = [int(value) for value in fields[b'Groups']]
+                    if gid not in groups:
+                        raise Refused(2)
+    except (KeyError, ValueError, OSError):
+        raise Refused(2) from None
+
+
+def retirement_users(names, group):
+    uids = set()
+    for name in names:
+        try:
+            user = pwd.getpwnam(name)
+        except KeyError:
+            raise Refused(2) from None
+        if user.pw_uid == OWNER or (user.pw_gid != group.gr_gid and name not in group.gr_mem):
+            raise Refused(2)
+        uids.add(user.pw_uid)
+    check_process_groups(uids, group.gr_gid)
+    return sorted(uids)
 
 
 def default_template(access):
@@ -256,14 +363,20 @@ class Journal:
 
 
 class Pass:
-    def __init__(self, acl, journal, guard, root_fd, uid=RECIPIENT, owner=OWNER, restore=False):
+    def __init__(self, acl, journal, guard, root_fd, gid, owner=OWNER, restore=False,
+                 retire_uids=()):
         self.acl, self.journal, self.guard, self.root_fd = acl, journal, guard, root_fd
-        self.uid, self.owner, self.restore = uid, owner, restore
+        self.gid, self.owner, self.restore = gid, owner, restore
+        self.retire_uids = tuple(retire_uids)
         self.mount = guard.check(root_fd)
-        self.counts = dict(scanned=0, changed=0, skipped=0, conflicts=0, waiting=0, errors=0)
+        self.counts = (dict(scanned=0, retired=0, kept=0, kept_nogroup=0, skipped=0,
+                            conflicts=0, errors=0) if self.retire_uids else
+                       dict(scanned=0, changed=0, skipped=0, conflicts=0, waiting=0, errors=0))
 
-    def update(self, fd, kind, desired, links):
+    def update(self, fd, kind, desired, links, *, expected=None):
         current = self.acl.read(fd, kind)
+        if expected is not None and current != expected:
+            raise Refused(6)
         name, record = self.journal.load(fd)
         key = str(kind)
         previous = record.get(key)
@@ -280,8 +393,10 @@ class Pass:
         if not self.restore:
             record[key] = {
                 'original': previous['original'] if previous else current,
+                'from': current,
                 'last': desired,
-                'conflict': bool(previous and (previous.get('conflict') or current != previous['last'])),
+                'conflict': bool(previous and (previous.get('conflict') or
+                                 current not in (previous['last'], previous.get('from')))),
             }
             # Write ahead: interruption must not create an untracked grant.
             self.journal.store(name, record)
@@ -295,7 +410,24 @@ class Pass:
         self.acl.write(fd, kind, desired)
         if self.acl.read(fd, kind) != desired:
             raise Refused(4)
-        self.counts['changed'] += 1
+        if 'changed' in self.counts:
+            self.counts['changed'] += 1
+
+    def change(self, fd, kind, current, permissions, links, template=None):
+        if not self.retire_uids:
+            self.update(fd, kind, grant(current or template, GROUP, self.gid, permissions), links,
+                        expected=current)
+            return
+        desired, retired = current, 0
+        for uid in self.retire_uids:
+            desired, outcome = retire(desired, uid, self.gid, permissions)
+            if outcome == 'retired':
+                retired += 1
+            elif outcome:
+                self.counts[outcome] += 1
+        # Keep the group's original grant and retirement in the same journal chain.
+        self.update(fd, kind, desired, links, expected=current)
+        self.counts['retired'] += retired
 
     def visit(self, fd, links, home=False):
         s = os.fstat(fd)
@@ -305,10 +437,10 @@ class Pass:
             return
         self.counts['scanned'] += 1
         access = self.acl.read(fd, ACCESS)
-        self.update(fd, ACCESS, grant(access, self.uid, 1 if home else 5 if directory else 4), links)
+        self.change(fd, ACCESS, access, 1 if home else 5 if directory else 4, links)
         if directory and not home:
             default = self.acl.read(fd, DEFAULT)
-            self.update(fd, DEFAULT, grant(default or default_template(access), self.uid, 5), links)
+            self.change(fd, DEFAULT, default, 5, links, template=default_template(access))
             # O_PATH cannot list; this descriptor can enumerate directories only.
             listing = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NOATIME | os.O_CLOEXEC, dir_fd=fd)
             try:
@@ -344,7 +476,27 @@ def singleton(directory):
         os.close(fd)
 
 
-def run_pass(acl, directory, mount, restore=False):
+@contextlib.contextmanager
+def old_watcher_locks():
+    """Probe only existing legacy lock files; hold their locks through retirement."""
+    with contextlib.ExitStack() as stack:
+        for state in OLD_STATES:
+            try:
+                directory = stack.enter_context(absolute_directory(state))
+                fd = os.open('helper.lock', os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                             dir_fd=directory)
+            except FileNotFoundError:
+                continue
+            stack.callback(os.close, fd)
+            private_file(fd)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Refused(7) from None
+        yield
+
+
+def run_pass(acl, directory, mount, gid, restore=False, retire_uids=()):
     try:
         with absolute_directory(HOME) as home:
             if os.fstat(home).st_uid != OWNER:
@@ -358,7 +510,8 @@ def run_pass(acl, directory, mount, restore=False):
                 if os.fstat(root).st_uid != OWNER:
                     raise Refused(2)
                 journal = Journal(directory, mount.uuid)
-                work = Pass(acl, journal, mount, root, restore=restore)
+                work = Pass(acl, journal, mount, root, gid=gid, restore=restore,
+                            retire_uids=retire_uids)
                 work.visit(home, [], home=True)
                 work.visit(root, [(home, ROOT.name, root)])
                 mount.check(root)
@@ -380,19 +533,25 @@ class Parser(argparse.ArgumentParser):
 
 
 def main(argv=None):
-    parser = Parser(description=__doc__, epilog='Codes: 2 identity/path; 3 mount; 4 ACL; 5 state; 6 concurrent change; 7 already running; 8 IO/platform. Restore skips changed ACLs. Watch polls every 10 seconds. Filesystem read-only only: shared review tokens still permit labelling.')
+    parser = Parser(description=__doc__, epilog='Codes: 2 identity/path/membership/process groups; 3 mount; 4 ACL; 5 state; 6 concurrent change; 7 team or legacy helper already running; 8 IO/platform. Restore conditionally returns ACLs to their pre-migration state, including legacy user grants. Retire removes exact old user grants only after effective group coverage; all live recipient processes must carry the group. Watch polls every 10 seconds. Filesystem read-only only: shared review tokens still permit labelling.')
     parser.add_argument('--root', required=True, help='Must be /home/ulas/renoda-veri')
-    parser.add_argument('--user', required=True, help='Must be utku (uid 1002); run as ulas (uid 1000)')
+    parser.add_argument('--group', required=True, help='Must be renoda-team; run as ulas (uid 1000)')
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--watch', action='store_true')
     modes.add_argument('--restore', action='store_true', help='Conditionally restore recorded original ACLs')
+    modes.add_argument('--retire-user', action='append', default=[], metavar='NAME',
+                       help='One-shot migration; repeat for each existing team member')
     args = parser.parse_args(argv)
     try:
         if sys.platform != 'linux':
             raise Refused(8)
-        owner, target = pwd.getpwnam('ulas'), pwd.getpwnam('utku')
-        if args.root != str(ROOT) or args.user != 'utku' or os.getuid() != OWNER or os.geteuid() != OWNER or owner.pw_uid != OWNER or owner.pw_dir != str(HOME) or target.pw_uid != RECIPIENT:
+        try:
+            owner = pwd.getpwnam('ulas')
+        except KeyError:
+            raise Refused(2) from None
+        if args.root != str(ROOT) or os.getuid() != OWNER or os.geteuid() != OWNER or owner.pw_uid != OWNER or owner.pw_dir != str(HOME):
             raise Refused(2)
+        group = resolve_group(args.group, owner.pw_gid)
         acl, mount = ACL(), Mount(ROOT)
         with absolute_directory(STATE, create=True) as state_path:
             s = os.fstat(state_path)
@@ -401,23 +560,15 @@ def main(argv=None):
             directory = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=state_path)
             try:
                 with singleton(directory):
-                    while True:
-                        try:
-                            emit(**run_pass(acl, directory, mount, args.restore))
-                        except Unmounted:
-                            if not args.watch:
-                                raise
-                            emit(waiting=1, errors=0)
-                        except (FileNotFoundError, Refused) as error:
-                            if not args.watch or (isinstance(error, Refused) and error.code != 6):
-                                raise
-                            emit(retry=1, errors=0)
-                        if not args.watch:
-                            break
-                        time.sleep(10)
+                    with contextlib.ExitStack() as locks:
+                        if args.retire_user:
+                            locks.enter_context(old_watcher_locks())
+                            retiring = retirement_users(args.retire_user, group)
+                        else:
+                            retiring = ()
+                        return run(acl, directory, mount, group.gr_gid, args, retiring)
             finally:
                 os.close(directory)
-        return 0
     except Refused as error:
         emit(errors=1, code=error.code)
         return error.code
@@ -426,6 +577,24 @@ def main(argv=None):
         return 8
     except KeyboardInterrupt:
         return 0
+
+
+def run(acl, directory, mount, gid, args, retiring):
+    while True:
+        try:
+            emit(**run_pass(acl, directory, mount, gid, args.restore, retire_uids=retiring))
+        except Unmounted:
+            if not args.watch:
+                raise
+            emit(waiting=1, errors=0)
+        except (FileNotFoundError, Refused) as error:
+            if not args.watch or (isinstance(error, Refused) and error.code != 6):
+                raise
+            emit(retry=1, errors=0)
+        if not args.watch:
+            break
+        time.sleep(10)
+    return 0
 
 
 if __name__ == '__main__':

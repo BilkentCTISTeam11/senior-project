@@ -1,5 +1,7 @@
 # M8-18c — Owner-authorized read access for utku
 
+Successor: [Team read access through renoda-team](M8-18c-team-read-access.md) replaces per-user grants and documents migration/rollback.
+
 Status: deployed and metadata-verified, 2026-10-15. Recipient login check pending.
 
 ## Authorization and verified environment
