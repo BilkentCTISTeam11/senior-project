@@ -1,6 +1,7 @@
 """Consented private data lifecycle. Output is numeric metadata only."""
 
 import hashlib
+import os
 import re
 import shutil
 from collections import Counter
@@ -208,6 +209,24 @@ def status(private, classes):
 def forget(private, code, confirm):
     if code != confirm:
         raise ValueError('ConfirmationMismatch')
+    # Caller holds pipeline_lock, shared with training-run registration. Never
+    # erase inputs while a registered trainer still has them open in workers.
+    for run in private.rows('runs.jsonl'):
+        if code not in codes_in_run(run):
+            continue
+        active = private.path('runs', run['run_id'], '.active')
+        if not active.exists():
+            continue
+        try:
+            pid = int(active.read_text().strip())
+            if pid <= 0:
+                raise ValueError('InvalidPid')
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            continue  # Dead PID: retain the stale marker and retained checkpoints.
+        except (OSError, ValueError) as error:
+            raise ValueError('ActiveRun') from error
+        raise ValueError('ActiveRun')
     target = home(private, code)
     clear_review_lock(private, target)
     tombstone = next((row for row in private.rows('forgotten.jsonl') if row['code'] == code), None)

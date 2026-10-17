@@ -1,0 +1,606 @@
+"""Private training lifecycle, epoch-granularity resume and bounded stop policies."""
+
+import contextlib
+import hashlib
+import json
+import math
+import os
+import random
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from renoda_data import data as lifecycle
+from renoda_data.privacy import offline, pipeline_lock
+from torch.utils.data import DataLoader
+
+from .data import ExportDataset, RepeatFactorSampler, collate, dynamic_rescale_batch
+from .evaluate import evaluate_dataset
+from .exp import PROFILES, build_experiment, model_ema
+
+
+def seed_all(seed):
+    random.seed(seed)
+    np.random.seed(seed % (2 ** 32))
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def seed_worker(worker):
+    # The DataLoader generator is reset from seed+epoch at each epoch boundary.
+    seed = torch.initial_seed() % (2 ** 32)
+    random.seed(seed)
+    np.random.seed(seed)
+
+
+@contextlib.contextmanager
+def quiet_libraries():
+    """External YOLOX/native output may contain paths or tensors; suppress both FDs."""
+    with open(os.devnull, 'w') as sink:
+        copies = [os.dup(fd) for fd in (1, 2)]
+        try:
+            for fd in (1, 2):
+                os.dup2(sink.fileno(), fd)
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                yield
+        finally:
+            for fd, copied in zip((1, 2), copies):
+                os.dup2(copied, fd)
+                os.close(copied)
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def safe_name(name):
+    if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,119}', name):
+        raise ValueError('InvalidRunName')
+    return name
+
+
+def source_commit():
+    value = os.environ.get('RENODA_TRAIN_GIT_COMMIT')
+    if value is None:
+        result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).parent,
+                                capture_output=True, text=True, timeout=5)
+        value = result.stdout.strip() if result.returncode == 0 else ''
+    if not re.fullmatch('[0-9a-f]{40}', value):
+        raise ValueError('SourceRevisionRequired')
+    return value
+
+
+def exported(private, name, *, allow_tainted_val=False):
+    """Read only a train export and its provenance. Never accept eval/ as input."""
+    name = safe_name(name)
+    root = private.path('exports', name)
+    manifest = private.read_json(private.path(root / 'export.json'))
+    if not manifest:
+        raise ValueError('ExportUnavailable')
+    rows = [row for row in private.rows('runs.jsonl') if row['run_id'] == 'export:' + name]
+    if not rows or rows[-1].get('tainted'):
+        raise ValueError('TaintedOrUnregisteredExport')
+    validation_taint = manifest.get('tainted', False)
+    if isinstance(validation_taint, dict):
+        if (set(validation_taint) - {'val_same_site'}
+                or any(type(value) is not bool for value in validation_taint.values())):
+            raise ValueError('InvalidValidationTaint')
+        validation_taint = any(validation_taint.values())
+    elif validation_taint is not False:
+        raise ValueError('InvalidValidationTaint')
+    if validation_taint and not allow_tainted_val:
+        raise ValueError('TaintedValidation')
+    row = rows[-1]
+    if row['codes'] != manifest['codes']:
+        raise ValueError('ExportLedgerMismatch')
+    codes = lifecycle.codes_in_run(row)
+    for forgotten in private.rows('forgotten.jsonl'):
+        if forgotten['code'] in codes or set(row['video_sha256']) & set(forgotten.get('video_sha256', [])):
+            raise ValueError('ForgottenExport')
+    train = private.read_json(private.path(root / 'train.json'))
+    val = private.read_json(private.path(root / 'val.json'))
+    categories = train['categories']
+    names = [category['name'] for category in categories]
+    if (len(names) != 48 or len(set(names)) != 48 or categories != val['categories']
+            or names != manifest['classes'] or len({c['id'] for c in categories}) != 48
+            or manifest.get('class_list_sha256', digest(names)) not in (
+                digest(names), hashlib.sha256(json.dumps(names, separators=(',', ':')).encode()).hexdigest())):
+        raise ValueError('TrainingClassContractMismatch')
+    return root, manifest, row, categories, lifecycle.sha256(root / 'export.json')
+
+
+def pid_alive(path):
+    if not path.exists():
+        return False
+    try:
+        pid = int(path.read_text().strip())
+        if pid <= 0:
+            raise ValueError('InvalidPid')
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, ValueError):
+        return True  # Malformed/inaccessible markers fail closed.
+    return True
+
+
+class StopPolicy:
+    def __init__(self, limit_seconds, *, prior_seconds=0, clock=time.monotonic):
+        self.clock, self.limit = clock, limit_seconds
+        self.started, self.prior = clock(), prior_seconds
+        self.nonfinite, self.hot_since = 0, None
+
+    @property
+    def elapsed(self):
+        return self.prior + max(0, self.clock() - self.started)
+
+    def check(self, *, finite=None, temperature=0, free_bytes=20 * 1024 ** 3,
+              export_valid=True):
+        if finite is not None:
+            self.nonfinite = 0 if finite else self.nonfinite + 1
+        now = self.clock()
+        if temperature > 85:
+            if self.hot_since is None:
+                self.hot_since = now
+        else:
+            self.hot_since = None
+        if not export_valid:
+            return 'export_unavailable_or_forgotten'
+        if free_bytes < 20 * 1024 ** 3:
+            return 'disk_space'
+        if self.nonfinite >= 3:
+            return 'nonfinite_loss'
+        if self.hot_since is not None and now - self.hot_since >= 300:
+            return 'gpu_temperature'
+        if self.elapsed >= self.limit:
+            return 'wall_clock'
+        return None
+
+    def projected_overrun(self, completed_epochs, total_epochs):
+        return bool(completed_epochs == 1 and self.elapsed * total_epochs > self.limit)
+
+
+class Temperature:
+    def __init__(self):
+        import pynvml
+        self.nvml = pynvml
+        pynvml.nvmlInit()
+        self.handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+
+    def __call__(self):
+        return float(self.nvml.nvmlDeviceGetTemperature(self.handle, self.nvml.NVML_TEMPERATURE_GPU))
+
+    def close(self):
+        self.nvml.nvmlShutdown()
+
+
+def rng_state():
+    return dict(python=random.getstate(), numpy=np.random.get_state(), torch=torch.get_rng_state(),
+                cuda=torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [])
+
+
+def restore_rng(value):
+    random.setstate(value['python'])
+    np.random.set_state(value['numpy'])
+    torch.set_rng_state(value['torch'].cpu())
+    if torch.cuda.is_available() and value['cuda']:
+        torch.cuda.set_rng_state_all([v.cpu() for v in value['cuda']])
+
+
+def save_checkpoint(private, root, model, ema, optimizer, scaler, *, epoch, step,
+                    wall_clock, contract, name='checkpoint.pt'):
+    state = dict(model=model.state_dict(), ema=ema.ema.state_dict(),
+                 ema_updates=getattr(ema, 'updates', 0), optimizer=optimizer.state_dict(),
+                 scaler=scaler.state_dict(), rng=rng_state(), epoch=epoch, step=step,
+                 wall_clock_seconds=wall_clock, contract=contract)
+    with private.atomic_file(root / name, binary=True) as stream:
+        torch.save(state, stream)
+
+
+class TrainingStop(Exception):
+    """An evaluator progress check hit a bounded-run stop condition."""
+
+
+def write_event(private, root, event):
+    # No paths, per-box labels or tensors enter logs. Nonfinite scalars become null.
+    event = {key: value if not isinstance(value, float) or math.isfinite(value) else None
+             for key, value in event.items()}
+    fd = os.open(private.path(root / 'events.jsonl'), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'a') as file:
+        file.write(json.dumps(event, allow_nan=False, separators=(',', ':')) + '\n')
+    print(json.dumps(event, allow_nan=False, separators=(',', ':')), flush=True)
+
+
+@contextlib.contextmanager
+def retry_pipeline_lock(private, *, timeout=600, clock=None, sleep=None):
+    """Retry only contention; yield False at the bounded deadline, never a lock."""
+    clock, sleep = clock or time.monotonic, sleep or time.sleep
+    started, delay = clock(), 1
+    with contextlib.ExitStack() as stack:
+        while True:
+            try:
+                stack.enter_context(pipeline_lock(private))
+            except ValueError as error:
+                if error.args != ('PipelineBusy',):
+                    raise
+                remaining = timeout - (clock() - started)
+                if remaining <= 0:
+                    yield False
+                    return
+                sleep(min(delay, remaining))
+                delay = min(delay * 2, 30)
+            else:
+                yield True
+                return
+
+
+def check_epoch_export(private, name, sha, run_id, *, allow_tainted_val=False):
+    try:
+        with retry_pipeline_lock(private) as acquired:
+            if not acquired:
+                return None  # Deferred: .active still prevents forgetting inputs.
+            _, _, _, _, current = exported(private, name, allow_tainted_val=allow_tainted_val)
+            rows = [r for r in private.rows('runs.jsonl') if r['run_id'] == run_id]
+            return current == sha and len(rows) == 1 and not rows[0].get('tainted')
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def projected_runtime(training_seconds, subset_seconds, epochs, eval_interval,
+                      total_images, subset_images, overhead=0):
+    """Estimate the schedule, with one calibration evaluation after epoch one."""
+    intermediate = set(range(eval_interval, epochs, eval_interval))
+    if epochs > 1:
+        intermediate.add(1)
+    full_seconds = subset_seconds * total_images / max(subset_images, 1)
+    return overhead + training_seconds * epochs + subset_seconds * len(intermediate) + full_seconds
+
+
+def _to_device(batch, device):
+    return {key: value.to(device, non_blocking=True) if torch.is_tensor(value) else value
+            for key, value in batch.items()}
+
+
+def fit(private, export_name, profile='pilot', resume=False, *, allow_tainted_val=False,
+        settings=None, device=None,
+        experiment_factory=build_experiment, ema_factory=model_ema,
+        evaluator=evaluate_dataset, temperature=None, clock=time.monotonic):
+    """CLI uses fixed profiles/CUDA; settings/device injection is for synthetic smoke tests.
+
+    Resume deliberately restarts an interrupted epoch; it is not bitwise resume.
+    """
+    private.startup()
+    with offline():
+        return _fit(private, export_name, profile, resume, settings=settings, device=device,
+                    experiment_factory=experiment_factory, ema_factory=ema_factory,
+                    evaluator=evaluator, temperature=temperature, clock=clock,
+                    allow_tainted_val=allow_tainted_val)
+
+
+def _fit(private, export_name, profile, resume, *, settings, device, experiment_factory,
+         ema_factory, evaluator, temperature, clock, allow_tainted_val):
+    if profile not in PROFILES:
+        raise ValueError('UnknownProfile')
+    options = dict(PROFILES[profile], input_size=(640, 640), seed=20261017, bg_cls_weight=1 / 48)
+    options.update(settings or {})
+    options['allow_tainted_val'] = bool(allow_tainted_val)
+    run_id = safe_name(f'yolox-{safe_name(export_name)}-{profile}')
+    root = private.path('runs', run_id)
+    contract = None
+    with pipeline_lock(private):
+        source, manifest, source_row, categories, export_sha = exported(
+            private, export_name, allow_tainted_val=allow_tainted_val)
+        contract = dict(export_sha256=export_sha, classes_sha256=manifest['classes_sha256'],
+                        categories=categories, settings=options)
+        config_sha = digest(contract)
+        if root.exists() and not resume:
+            raise ValueError('RunExists')
+        if resume and not root.exists():
+            raise ValueError('ResumeUnavailable')
+        if pid_alive(private.path(root / '.active')):
+            raise ValueError('ActiveRun')
+        rows = [row for row in private.rows('runs.jsonl') if row['run_id'] == run_id]
+        if rows and (len(rows) != 1 or rows[0].get('tainted') or rows[0]['config_sha256'] != config_sha):
+            raise ValueError('RunProvenanceMismatch')
+        if resume and not rows:
+            raise ValueError('RunLedgerRequired')
+        if resume and not private.path(root / 'checkpoint.pt').is_file():
+            raise ValueError('ResumeCheckpointRequired')
+        private.mkdir(root)
+        revision = source_commit() if not rows else rows[0]['git_commit']
+        active = private.path(root / '.active')
+        active.unlink(missing_ok=True)  # Stale marker only, checked under the lock.
+        with private.create_file(active) as file:
+            file.write(str(os.getpid()))
+        try:
+            if not rows:
+                private.append_row('runs.jsonl', dict(run_id=run_id, export=export_name,
+                    codes=source_row['codes'], site_ids=source_row['site_ids'],
+                    video_sha256=source_row['video_sha256'], config_sha256=config_sha,
+                    classes_sha256=manifest['classes_sha256'], git_commit=revision,
+                    seed=options['seed'], allow_tainted_val=bool(allow_tainted_val),
+                    created_at=lifecycle.now()))
+        except BaseException:
+            active.unlink(missing_ok=True)
+            raise
+    completed_epoch, global_step, reason = 0, 0, None
+    model = ema = optimizer = scaler = monitor = None
+    checkpoint_ready = False
+    policy = StopPolicy(options['wall_clock_hours'] * 3600, clock=clock)
+    status = dict(state='starting', epoch=0, step=0, wall_clock_seconds=0, resume=resume,
+                  allow_tainted_val=bool(allow_tainted_val), evaluation_failures=0,
+                  cleanup_pending=False, export_checks_deferred=0)
+    try:
+        previous_status = private.read_json(root / 'status.json', default={}) if resume else {}
+        policy.prior = previous_status.get('wall_clock_seconds', 0)
+        status['evaluation_failures'] = previous_status.get('evaluation_failures', 0)
+        status['wall_clock_seconds'] = policy.elapsed
+        private.write_json(root / 'status.json', status)
+        seed_all(options['seed'])
+        if device is None:
+            if not torch.cuda.is_available():
+                raise RuntimeError('CUDARequired')
+            device = 'cuda'
+        device = torch.device(device)
+        if temperature is None:
+            monitor = Temperature() if device.type == 'cuda' else None
+            temperature = monitor if monitor else lambda: 0
+        torch.backends.cudnn.benchmark = device.type == 'cuda'
+        dataset = ExportDataset(private, source / 'train.json', training=True, mosaic=True,
+                                input_size=options['input_size'], seed=options['seed'])
+        if not len(dataset):
+            raise ValueError('EmptyTrainingSplit')
+        sampler = RepeatFactorSampler(dataset, seed=options['seed'])
+        loader = DataLoader(dataset, batch_size=options['batch_size'], sampler=sampler,
+                            num_workers=options['workers'], pin_memory=True, collate_fn=collate,
+                            worker_init_fn=seed_worker, drop_last=False,
+                            generator=torch.Generator().manual_seed(options['seed']))
+        with quiet_libraries():
+            experiment = experiment_factory(len(categories), profile=profile,
+                input_size=options['input_size'], bg_cls_weight=options['bg_cls_weight'])
+            experiment.max_epoch = options['epochs']
+            experiment.warmup_epochs = options['warmup_epochs']
+            experiment.no_aug_epochs = options['no_aug_epochs']
+            experiment.basic_lr_per_img = options['basic_lr_per_img']
+            experiment.output_dir = str(root)
+            model = experiment.get_model().to(device)
+            model.train()
+            optimizer = experiment.get_optimizer(options['batch_size'])
+            scheduler = experiment.get_lr_scheduler(options['basic_lr_per_img'] * options['batch_size'], len(loader))
+            ema = ema_factory(model)
+        scaler = torch.amp.GradScaler('cuda', enabled=device.type == 'cuda')
+        if resume:
+            # Trusted private checkpoint only. Includes Python/NumPy RNG state.
+            state = torch.load(private.path(root / 'checkpoint.pt'), map_location=device, weights_only=False)
+            if digest(state['contract']) != config_sha:
+                raise ValueError('CheckpointContractMismatch')
+            model.load_state_dict(state['model'])
+            ema.ema.load_state_dict(state['ema'])
+            ema.updates = state.get('ema_updates', 0)
+            optimizer.load_state_dict(state['optimizer'])
+            scaler.load_state_dict(state['scaler'])
+            restore_rng(state['rng'])
+            completed_epoch, global_step = state['epoch'], state['step']
+            policy.prior = max(state['wall_clock_seconds'], previous_status.get('wall_clock_seconds', 0))
+        checkpoint_ready = True
+        if not resume:
+            save_checkpoint(private, root, model, ema, optimizer, scaler, epoch=0,
+                            step=0, wall_clock=policy.elapsed, contract=contract)
+
+        def evaluation_progress():
+            stop = policy.check(temperature=temperature(),
+                                free_bytes=shutil.disk_usage(private.root).free)
+            if stop:
+                raise TrainingStop(stop)
+        class_names = [c['name'] for c in categories]
+        model_path = root / 'model.json'
+        model_contract = private.read_json(model_path, default={}) if resume else {}
+        model_contract.update(input_color='BGR', input_range=[0, 255], normalization='none',
+            letterbox=dict(padding_value=114, padding='bottom-right'),
+            input_size=list(options['input_size']), classes=class_names,
+            class_order_sha256=hashlib.sha256(json.dumps(class_names, separators=(',', ':')).encode()).hexdigest(),
+            num_classes=48, outputs=48,
+            chosen_score=model_contract.get('chosen_score', 'obj_cls'),
+            output_contract='decoded cx,cy,w,h,objectness,48 class probabilities')
+        private.write_json(model_path, model_contract)
+        size = tuple(options['input_size'])
+        total_val_images = len(private.read_json(source / 'val.json')['images'])
+        for epoch in range(completed_epoch, options['epochs']):
+            epoch_started = policy.elapsed
+            valid = check_epoch_export(private, export_name, export_sha, run_id,
+                                       allow_tainted_val=allow_tainted_val)
+            if valid is None:
+                status['export_checks_deferred'] += 1
+            reason = policy.check(export_valid=valid is not False, temperature=temperature(),
+                                  free_bytes=shutil.disk_usage(private.root).free)
+            if reason:
+                break
+            dataset.set_epoch(epoch)
+            sampler.set_epoch(epoch)
+            loader.generator.manual_seed(options['seed'] + epoch)
+            dataset.mosaic = epoch < options['epochs'] - options['no_aug_epochs']
+            model.head.use_l1 = not dataset.mosaic
+            totals, steps = {}, 0
+            maxima = dict(targets=0, zones=0, ignores=0)
+            for batch in loader:
+                batch = _to_device(batch, device)
+                if global_step % 10 == 0:
+                    shift = random.randint(-options['multiscale_range'], options['multiscale_range']) * 32
+                    size = tuple(max(32, int(v) + shift) for v in options['input_size'])
+                batch = dynamic_rescale_batch(batch, size)
+                for key, count in (('targets', 'target_counts'), ('zones', 'zone_counts'), ('ignores', 'ignore_counts')):
+                    maxima[key] = max(maxima[key], int(batch[count].max().item()))
+                model.head.set_mask_metadata(batch)
+                optimizer.zero_grad(set_to_none=True)
+                with torch.autocast(device_type=device.type, enabled=device.type == 'cuda', dtype=torch.float16):
+                    losses = model(batch['images'], batch['targets'])
+                    loss = losses['total_loss']
+                finite = bool(torch.isfinite(loss).all().item())
+                reason = policy.check(finite=finite, temperature=temperature(),
+                                      free_bytes=shutil.disk_usage(private.root).free)
+                if finite and not reason:
+                    scaler.scale(loss).backward()
+                    scaler.step(optimizer)
+                    scaler.update()
+                    ema.update(model)
+                global_step += 1
+                learning_rate = scheduler.update_lr(global_step)
+                for group in optimizer.param_groups:
+                    group['lr'] = learning_rate
+                stats = dict(loss=float(loss.detach()), learning_rate=float(learning_rate))
+                stats.update({key: float(value) for key, value in model.head.last_loss_stats.items()})
+                for key, name in (('conf_loss', 'loss_obj'), ('cls_loss', 'loss_cls'), ('iou_loss', 'loss_iou')):
+                    if key in losses:
+                        stats[name] = float(losses[key].detach())
+                write_event(private, root, dict(kind='step', epoch=epoch+1, step=global_step, **stats))
+                for key, value in stats.items():
+                    if math.isfinite(value):
+                        totals[key] = totals.get(key, 0.) + value
+                steps += 1
+                if reason:
+                    break
+            if reason:
+                break
+            completed_epoch = epoch + 1
+            epoch_stats = dict(kind='epoch', epoch=completed_epoch, step=global_step,
+                              wall_clock_seconds=policy.elapsed, **{k: v / max(steps, 1) for k, v in totals.items()},
+                              max_targets=maxima['targets'], max_zones=maxima['zones'], max_ignores=maxima['ignores'],
+                              **sampler.stats)
+            write_event(private, root, epoch_stats)
+            training_seconds = policy.elapsed - epoch_started
+            if (completed_epoch == 1 or completed_epoch % options['eval_interval'] == 0
+                    or completed_epoch == options['epochs']):
+                evaluation_started, evaluation_ok = policy.elapsed, False
+                try:
+                    with quiet_libraries():
+                        report = evaluator(private, ema.ema, source / 'val.json', root,
+                            device=device, input_size=options['input_size'], seed=options['seed'],
+                            progress=evaluation_progress,
+                            subset_size=None if completed_epoch == options['epochs'] else 1000)
+                    evaluation_ok = True
+                    if report.get('chosen_score'):
+                        model_contract['chosen_score'] = report['chosen_score']
+                        private.write_json(model_path, model_contract)
+                except TrainingStop:
+                    raise
+                except Exception as error:
+                    status['evaluation_failures'] += 1
+                    status['evaluation_error_type'] = type(error).__name__
+                if completed_epoch == 1:
+                    status['evaluation_cost_estimated'] = evaluation_ok
+                    evaluation_seconds = policy.elapsed - evaluation_started
+                    status['projected_wall_clock_seconds'] = projected_runtime(
+                        training_seconds, evaluation_seconds, options['epochs'],
+                        options['eval_interval'], total_val_images,
+                        total_val_images if options['epochs'] == 1 else min(1000, total_val_images),
+                        overhead=epoch_started)
+            status.update(state='running', epoch=completed_epoch, step=global_step,
+                          wall_clock_seconds=policy.elapsed, **maxima)
+            private.write_json(root / 'status.json', status)
+            save_checkpoint(private, root, model, ema, optimizer, scaler, epoch=completed_epoch,
+                            step=global_step, wall_clock=policy.elapsed, contract=contract)
+            if completed_epoch == 1 and status['projected_wall_clock_seconds'] > policy.limit:
+                reason = 'projected_overrun'
+                break
+        reason = reason or 'completed'
+    except KeyboardInterrupt:
+        reason = 'interrupted'
+    except TrainingStop as stopped:
+        reason = stopped.args[0]
+    except Exception as error:
+        reason = 'error'
+        status['error_type'] = type(error).__name__
+    finally:
+        if checkpoint_ready:
+            try:
+                save_checkpoint(private, root, model, ema, optimizer, scaler, epoch=completed_epoch,
+                                step=global_step, wall_clock=policy.elapsed, contract=contract,
+                                name='checkpoint.pt' if reason == 'completed' else 'stop-checkpoint.pt')
+            except Exception as error:
+                reason = 'checkpoint_error'
+                status['error_type'] = type(error).__name__
+        status.update(state='completed' if reason == 'completed' else 'stopped', reason=reason,
+                      epoch=completed_epoch, step=global_step, wall_clock_seconds=policy.elapsed)
+        try:
+            private.write_json(root / 'status.json', status)
+        finally:
+            if monitor:
+                with contextlib.suppress(Exception):
+                    monitor.close()
+            try:
+                with retry_pipeline_lock(private) as acquired:
+                    status['cleanup_pending'] = not acquired
+                    if acquired:
+                        active = private.path(root / '.active')
+                        if active.exists() and active.read_text().strip() == str(os.getpid()):
+                            active.unlink()
+            except (Exception, KeyboardInterrupt) as error:
+                status['cleanup_pending'] = True
+                status['cleanup_error_type'] = type(error).__name__
+            if status['cleanup_pending']:
+                with contextlib.suppress(Exception):
+                    private.write_json(root / 'status.json', status)
+    return dict(completed=int(reason == 'completed'), stopped=int(reason != 'completed'),
+                epochs=completed_epoch, steps=global_step, wall_clock_seconds=policy.elapsed)
+
+
+def evaluate_run(private, run_id, split='val'):
+    private.startup()
+    with offline():
+        run_id = safe_name(run_id)
+        root = private.path('runs', run_id)
+        if pid_alive(private.path(root / '.active')):
+            raise ValueError('ActiveRun')
+        rows = [row for row in private.rows('runs.jsonl') if row['run_id'] == run_id]
+        if len(rows) != 1:
+            raise ValueError('RunLedgerRequired')
+        contract = private.read_json(root / 'model.json')
+        state = torch.load(private.path(root / 'checkpoint.pt'), map_location='cpu', weights_only=False)
+        training_categories = state['contract']['categories']
+        if (digest(state['contract']) != rows[0]['config_sha256']
+                or contract['classes'] != [c['name'] for c in training_categories]):
+            raise ValueError('CheckpointContractMismatch')
+        if split == 'val':
+            annotation = private.path('exports', safe_name(rows[0]['export']), 'val.json')
+            output, allow_eval = root, False
+        elif split.startswith('eval/') and len(split.split('/')) == 2:
+            name = safe_name(split.split('/')[1])
+            annotation = private.path('eval', name, 'val.json')
+            output, allow_eval = private.path(root / ('eval-' + name)), True
+        else:
+            raise ValueError('InvalidEvaluationSplit')
+        if private.read_json(annotation)['categories'] != training_categories:
+            raise ValueError('EvaluationClassContractMismatch')
+        if not torch.cuda.is_available():
+            raise RuntimeError('CUDARequired')
+        with quiet_libraries():
+            experiment = build_experiment(len(contract['classes']), input_size=contract['input_size'])
+            model = experiment.get_model().to('cuda')
+            model.load_state_dict(state['ema'])
+            report = evaluate_dataset(private, model, annotation, output, device='cuda',
+                input_size=tuple(contract['input_size']), seed=rows[0]['seed'],
+                allow_eval=allow_eval, chosen_score=contract['chosen_score'])
+        return dict(score_definitions=len(report['scores']), splits=sum(
+            len(score['splits']) for score in report['scores'].values()))
+
+
+def status(private):
+    private.startup()
+    counts = dict(runs=0, active=0, completed=0, stopped=0, tainted=0)
+    with offline():
+        for row in private.rows('runs.jsonl'):
+            if 'export' not in row:
+                continue
+            counts['runs'] += 1
+            counts['tainted'] += int(bool(row.get('tainted')))
+            root = private.path('runs', safe_name(row['run_id']))
+            counts['active'] += int(pid_alive(private.path(root / '.active')))
+            value = private.read_json(root / 'status.json', default={})
+            if value.get('state') in ('completed', 'stopped'):
+                counts[value['state']] += 1
+    return counts

@@ -172,9 +172,9 @@ run longer than 3 h.
 - Frames, boxes and model checkpoints stay inside `~/renoda-veri`. No agent opens images or prints box contents.
 - A model trained on an export is `tainted` for `forget`: `data.forget` taints runs that list the code; add a test
   with a real run row. **Owner decision (2026-10-17, option C): tainted runs are kept, not deleted. A run tainted only by a forgotten store (`M…`) may still be converted and shipped until the next retrain; a run tainted by a forgotten home (`E…`) is never converted or shipped unless the KVKK review allows it.** `forget` deletes videos, frames, labels and
-  exports as today and marks runs tainted; checkpoints stay in `runs/<id>/`. A tainted run can never be converted,
-  exported or shipped: `renoda-train` refuses `evaluate --export-model`/conversion and any future conversion tool
-  must check the ledger. The consent promise covers videos and frames, not weights. Open legal question for the KVKK
+  exports as today and marks runs tainted; checkpoints stay in `runs/<id>/`. `renoda-train` has no conversion command; any
+  future conversion tool must check the ledger and the forgotten codes, applying option C (store-only taint →
+  allowed until the next retrain; any home taint → blocked). The consent promise covers videos and frames, not weights. Open legal question for the KVKK
   review: whether erasure of a home must also remove models trained on it (if yes, switch to deletion).
 - No weights leave the machine in this task (no conversion, no upload).
 

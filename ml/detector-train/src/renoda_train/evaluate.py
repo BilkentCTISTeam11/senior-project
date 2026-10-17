@@ -1,0 +1,406 @@
+"""Counts-only federated detection evaluation; no COCO exhaustiveness assumptions.
+
+COCO annotations/predictions use xywh; export ignore regions use xyxy. Score
+selection is confined to public validation. Best-F1 values are descriptive, never
+used as the operating threshold or as a test-set threshold selection rule.
+"""
+
+import math
+from collections import defaultdict
+
+import numpy as np
+
+SCORE_DEFINITIONS = ('obj_cls', 'cls')
+
+
+def _xyxy(box):
+    x, y, w, h = map(float, box)
+    if not all(math.isfinite(v) for v in (x, y, w, h)) or min(w, h) <= 0:
+        raise ValueError('InvalidEvaluationBox')
+    return (x, y, x + w, y + h)
+
+
+def _intersection(a, b):
+    return max(0., min(a[2], b[2]) - max(a[0], b[0])) * max(
+        0., min(a[3], b[3]) - max(a[1], b[1]))
+
+
+def _area(box):
+    return max(0., box[2] - box[0]) * max(0., box[3] - box[1])
+
+
+def _iou(a, b):
+    intersection = _intersection(a, b)
+    return intersection / max(_area(a) + _area(b) - intersection, 1e-12)
+
+
+def wilson(successes, total):
+    """Two-sided 95% Wilson interval; no denominator means no estimate."""
+    if not total:
+        return None
+    z = 1.959963984540054
+    p, z2 = successes / total, z * z
+    centre = (p + z2 / (2 * total)) / (1 + z2 / total)
+    radius = z * math.sqrt(p * (1 - p) / total + z2 / (4 * total * total)) / (1 + z2 / total)
+    return [max(0., centre - radius), min(1., centre + radius)]
+
+
+def _ranked(rows, boxes, threshold=None):
+    rows = sorted((r for r in rows if threshold is None or r[0] >= threshold),
+                  key=lambda r: -r[0])
+    tp = np.cumsum([r[1] for r in rows], dtype=float)
+    fp = np.cumsum([1 - r[1] for r in rows], dtype=float)
+    precision = tp / np.maximum(tp + fp, 1)
+    recall = tp / max(boxes, 1)
+    return rows, tp, fp, precision, recall
+
+
+def _ap(rows, boxes):
+    if not boxes:
+        return None
+    _, _, _, precision, recall = _ranked(rows, boxes)
+    if not len(precision):
+        return 0.
+    envelope = np.maximum.accumulate(precision[::-1])[::-1]
+    indices = np.searchsorted(recall, np.linspace(0, 1, 101), side='left')
+    values = np.zeros(101)
+    valid = indices < len(envelope)
+    values[valid] = envelope[indices[valid]]
+    return float(np.mean(values))
+
+
+def _operating(rows, boxes, threshold):
+    rows, tp, fp, _, _ = _ranked(rows, boxes, threshold)
+    positives = int(tp[-1]) if len(tp) else 0
+    false = int(fp[-1]) if len(fp) else 0
+    return dict(threshold=float(threshold), true_positives=positives, false_positives=false,
+                precision=positives / len(rows) if rows else None,
+                recall=positives / boxes if boxes else None,
+                precision_ci95=wilson(positives, len(rows)), recall_ci95=wilson(positives, boxes))
+
+
+def _best_f1(rows, boxes):
+    if not rows or not boxes:
+        return None
+    ranked, _, _, precision, recall = _ranked(rows, boxes)
+    f1 = 2 * precision * recall / np.maximum(precision + recall, 1e-12)
+    # Equal-score detections must all be included at a threshold.
+    ends = [i for i, row in enumerate(ranked) if i == len(ranked) - 1 or ranked[i + 1][0] != row[0]]
+    index = max(ends, key=lambda i: f1[i])
+    return dict(_operating(rows, boxes, ranked[index][0]), f1=float(f1[index]), diagnostic_only=True)
+
+
+def _prepare_predictions(coco, predictions, score_definition, test_conf, nms_iou, max_detections):
+    image_ids = {im['id'] for im in coco['images']}
+    category_ids = {c['id'] for c in coco['categories']}
+    grouped = defaultdict(list)
+    for prediction in predictions:
+        image, category = prediction['image_id'], prediction['category_id']
+        if image not in image_ids or category not in category_ids:
+            raise ValueError('UnknownPredictionIdentity')
+        score = prediction.get('score')
+        if 'class_score' in prediction:
+            score = float(prediction['class_score'])
+            obj = float(prediction['objectness'])
+            if not all(math.isfinite(v) and 0 <= v <= 1 for v in (score, obj)):
+                raise ValueError('InvalidPredictionScore')
+            if score_definition == 'obj_cls':
+                score *= obj
+        if score is None or not math.isfinite(float(score)) or not 0 <= float(score) <= 1:
+            raise ValueError('InvalidPredictionScore')
+        box = _xyxy(prediction['bbox'])
+        if float(score) >= test_conf:
+            grouped[image].append((float(score), category, box))
+    output = {}
+    for image, detections in grouped.items():
+        # NumPy suppression avoids Python pairwise loops over decoded YOLOX anchors.
+        order = np.argsort(-np.array([d[0] for d in detections]), kind='stable')
+        boxes = np.array([d[2] for d in detections])
+        categories = np.array([d[1] for d in detections])
+        areas = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
+        keep = []
+        while len(order) and len(keep) < max_detections:
+            index, rest = order[0], order[1:]
+            keep.append(int(index))
+            a = boxes[index]
+            intersection = np.maximum(0, np.minimum(a[2:], boxes[rest, 2:])
+                                      - np.maximum(a[:2], boxes[rest, :2])).prod(axis=1)
+            iou = intersection / np.maximum(areas[index] + areas[rest] - intersection, 1e-12)
+            order = rest[(categories[rest] != categories[index]) | (iou <= nms_iou)]
+        output[image] = [detections[i] for i in keep]
+    return output
+
+
+def _domain(image, split):
+    if image.get('source') != 'owner' and image.get('domain') != 'home':
+        return 'public-val'
+    role = image.get('role', image.get('split', split))
+    if role and ('test' in role or str(role).startswith('eval/')):
+        return 'test'
+    return 'calibration'
+
+
+def _match(image, category, detections, ground_truth):
+    boxes = ground_truth.get((image['id'], category), [])
+    matched, rows, ignored = set(), [], 0
+    regions = [r['bbox'] for r in image.get('ignore_regions', [])
+               if r.get('category_id') in (None, category)]
+    for score, pred_class, box in detections:
+        if pred_class != category:
+            continue
+        available = [i for i in range(len(boxes)) if i not in matched]
+        best = max(available, key=lambda i: _iou(box, boxes[i]), default=None)
+        if best is not None and _iou(box, boxes[best]) >= .5:
+            matched.add(best)
+            rows.append((score, 1))
+        elif any(_intersection(box, region) / _area(box) >= .5 for region in regions):
+            ignored += 1
+        else:
+            rows.append((score, 0))
+    return rows, len(boxes), ignored
+
+
+def _bootstrap(outcomes, images, iterations, rng, home, progress=None):
+    if not iterations:
+        return dict(ap50_ci95=None, bootstrap_samples=0, bootstrap_unit='site' if home else 'image')
+    if home:
+        groups = defaultdict(list)
+        for im in images:
+            groups[im.get('site_id')].append(im['id'])
+        if None in groups or len(groups) < 3:
+            return dict(ap50_ci95=None, bootstrap_samples=0, bootstrap_unit='site')
+        units = list(groups.values())
+    else:
+        units = [[im['id']] for im in images]
+    values = []
+    for iteration in range(iterations):
+        if progress is not None and iteration % 10 == 0:
+            progress()
+        selected = [image for index in rng.integers(0, len(units), size=len(units)) for image in units[index]]
+        rows = [row for image in selected for row in outcomes[image][0]]
+        boxes = sum(outcomes[image][1] for image in selected)
+        ap = _ap(rows, boxes)
+        if ap is not None:
+            values.append(ap)
+    return dict(ap50_ci95=np.percentile(values, [2.5, 97.5]).tolist() if values else None,
+                bootstrap_samples=len(values), bootstrap_unit='site' if home else 'image')
+
+
+def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_definition='obj_cls',
+                         fixed_threshold=.30, split=None, test_conf=.01, nms_iou=.65, max_detections=300,
+                         _prepared=None, progress=None):
+    """Evaluate export-id, xywh detections without exposing paths or identities.
+
+    A score-only detection is already scored; objectness/class_score detections
+    support the two pilot score definitions. Empty-GT classes have undefined AP.
+    Home confidence intervals require at least three known physical sites.
+    """
+    if score_definition not in SCORE_DEFINITIONS or bootstrap < 0 or max_detections < 1:
+        raise ValueError('InvalidEvaluationConfig')
+    if not 0 <= test_conf <= fixed_threshold <= 1 or not 0 <= nms_iou <= 1:
+        raise ValueError('InvalidEvaluationConfig')
+    image_ids = [im['id'] for im in coco['images']]
+    categories = [c['id'] for c in coco['categories']]
+    if len(set(image_ids)) != len(image_ids) or len(set(categories)) != len(categories):
+        raise ValueError('DuplicateEvaluationIdentity')
+    gt = defaultdict(list)
+    known_images, known_categories = set(image_ids), set(categories)
+    for annotation in coco['annotations']:
+        if annotation['image_id'] not in known_images or annotation['category_id'] not in known_categories:
+            raise ValueError('UnknownAnnotationIdentity')
+        gt[annotation['image_id'], annotation['category_id']].append(_xyxy(annotation['bbox']))
+    prepared = (_prepare_predictions(coco, predictions, score_definition, test_conf, nms_iou, max_detections)
+                if _prepared is None else _prepared)
+    domains = defaultdict(list)
+    for image in coco['images']:
+        domains[_domain(image, split)].append(image)
+    result = dict(score_definition=score_definition, fixed_threshold=fixed_threshold,
+                  best_f1_policy='diagnostic-only; never selects operating or test thresholds', splits={})
+    rng = np.random.default_rng(seed)
+    for domain, images in domains.items():
+        home = domain != 'public-val'
+        per_class = []
+        for category in coco['categories']:
+            if progress is not None:
+                progress()
+            cid = category['id']
+            eligible = [im for im in images if cid in im.get('exhaustive_category_ids', [])]
+            outcomes = {im['id']: _match(im, cid, prepared.get(im['id'], []), gt) for im in eligible}
+            rows = [r for value in outcomes.values() for r in value[0]]
+            boxes = sum(v[1] for v in outcomes.values())
+            sites = {im.get('site_id') for im in eligible}
+            site_insufficient = home and (None in sites or len(sites) < 3)
+            status = 'no-eval' if not eligible else ('insufficient' if boxes < 20 or site_insufficient else 'ok')
+            interval = _bootstrap(outcomes, eligible, bootstrap, rng, home, progress) if eligible else dict(
+                ap50_ci95=None, bootstrap_samples=0, bootstrap_unit='site' if home else 'image')
+            per_class.append(dict(category_id=cid, name=category['name'], status=status,
+                                  images=len(eligible), boxes=boxes, sites=len(sites - {None}) if home else None,
+                                  insufficient_boxes=boxes < 20, insufficient_sites=bool(site_insufficient),
+                                  ignored_detections=sum(v[2] for v in outcomes.values()),
+                                  ap50=_ap(rows, boxes), fixed=_operating(rows, boxes, fixed_threshold),
+                                  best_f1_diagnostic=_best_f1(rows, boxes), **interval))
+        aps = [c['ap50'] for c in per_class if c['ap50'] is not None]
+        result['splits'][domain] = dict(images=len(images), domain='home' if home else 'web photos',
+                                       mean_ap50=float(np.mean(aps)) if aps else None,
+                                       gate_judged=False, classes=per_class)
+    result['quality_gate'] = 'not judged; public validation does not establish home-domain quality'
+    return result
+
+
+def _markdown(report):
+    lines = ['# Federated evaluation', '', report['quality_gate'], '',
+             '| Score | Split | Class | Images | Boxes | AP50 | Precision @ .30 | Recall @ .30 | Status |',
+             '|---|---|---|---:|---:|---:|---:|---:|---|']
+    def fmt(value):
+        return '—' if value is None else f'{value:.4f}'
+    for score, scored in report['scores'].items():
+        for split, domain in scored['splits'].items():
+            for row in domain['classes']:
+                # Category names belong to the fixed class list, never image metadata.
+                name = row['name'].replace('|', ' ').replace('\n', ' ')
+                lines.append(f"| {score} | {split} | {name} | {row['images']} | {row['boxes']} | "
+                             f"{fmt(row['ap50'])} | {fmt(row['fixed']['precision'])} | "
+                             f"{fmt(row['fixed']['recall'])} | {row['status']} |")
+    return '\n'.join(lines) + '\n'
+
+
+def _decode_batch(raw, images, scales, category_ids, *, test_conf=.01, nms_iou=.65,
+                  topk=1000, max_detections=300):
+    """Decode on the tensor device; transfer only the retained, capped detections.
+
+    Top-k ranks anchors by their best class, separately for each score definition.
+    Every qualifying class on each selected anchor survives to class-aware NMS.
+    Nonfinite raw rows are counted once and masked before either ranking path.
+    """
+    import torch
+    from torchvision.ops import batched_nms
+
+    classes = len(category_ids)
+    if (raw.ndim != 3 or raw.shape[0] != len(images) or raw.shape[2] != 5 + classes
+            or not classes or topk < 1 or max_detections < 1):
+        raise ValueError('InvalidInferenceShape')
+    raw = raw.detach().float()
+    finite = torch.isfinite(raw).all(dim=-1)
+    nonfinite_rows = int((~finite).sum().item())
+    raw = torch.where(finite.unsqueeze(-1), raw, torch.zeros_like(raw))
+    if bool(((raw[..., 4:] < 0) | (raw[..., 4:] > 1)).any().item()):
+        raise ValueError('InvalidInferenceScores')
+    scales = torch.as_tensor(scales, device=raw.device, dtype=raw.dtype)
+    sizes = torch.tensor([[im['width'], im['height']] for im in images],
+                         device=raw.device, dtype=raw.dtype)
+    half_size = raw[..., 2:4] / 2
+    lower = ((raw[..., :2] - half_size) / scales[:, None]).clamp(min=0)
+    upper = torch.minimum((raw[..., :2] + half_size) / scales[:, None], sizes[:, None])
+    boxes = torch.cat((lower, upper), dim=-1)
+    valid = finite & (upper > lower).all(dim=-1)
+    count = min(topk, raw.shape[1])
+    output = {score: {im['id']: [] for im in images} for score in SCORE_DEFINITIONS}
+    if not count:
+        return output, nonfinite_rows
+    category_tensor = torch.as_tensor(category_ids, device=raw.device)
+    for definition in SCORE_DEFINITIONS:
+        scores = raw[..., 5:]
+        if definition == 'obj_cls':
+            scores = scores * raw[..., 4:5]
+        best = scores.amax(dim=-1)
+        best = torch.where(valid & (best >= test_conf), best, -torch.inf)
+        top_scores, anchors = best.topk(count, dim=1, sorted=True)
+        selected_scores = scores.gather(1, anchors.unsqueeze(-1).expand(-1, -1, classes))
+        selected_boxes = boxes.gather(1, anchors.unsqueeze(-1).expand(-1, -1, 4))
+        batch, anchor, category = torch.where(
+            (selected_scores >= test_conf) & torch.isfinite(top_scores).unsqueeze(-1))
+        candidate_boxes = selected_boxes[batch, anchor]
+        candidate_scores = selected_scores[batch, anchor, category]
+        keep = batched_nms(candidate_boxes, candidate_scores, batch * classes + category, nms_iou)
+        kept_images = batch[keep]
+        # Only this small per-image loop reaches Python; never anchor/class pairs.
+        for index, image in enumerate(images):
+            chosen = keep[kept_images == index][:max_detections]
+            retained = torch.cat((candidate_scores[chosen, None],
+                                  category_tensor[category[chosen], None], candidate_boxes[chosen]), dim=1)
+            output[definition][image['id']] = [
+                (row[0], int(row[1]), tuple(row[2:])) for row in retained.cpu().tolist()]
+    return output, nonfinite_rows
+
+
+def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu', input_size=(640, 640),
+                     seed=0, bootstrap=200, allow_eval=False, chosen_score=None, progress=None,
+                     batch_size=8, subset_size=None):
+    """Inference/write adapter. All IO stays inside the guarded root, outputs in runs/."""
+    from renoda_data.privacy import offline
+
+    private.startup()
+    with offline():
+        import torch
+
+        from .data import ExportDataset, letterbox
+
+        annotation_path = private.path(annotation_path)
+        output = private.path(output_dir)
+        if not output.is_relative_to(private.path('runs')) or output == private.path('runs'):
+            raise ValueError('EvaluationOutputOutsideRuns')
+        if chosen_score is not None and chosen_score not in SCORE_DEFINITIONS:
+            raise ValueError('InvalidScoreDefinition')
+        if (type(batch_size) is not int or batch_size < 1
+                or (subset_size is not None and (type(subset_size) is not int or subset_size < 1))):
+            raise ValueError('InvalidEvaluationBatchOrSubset')
+        dataset = ExportDataset(private, annotation_path, training=False, allow_eval=allow_eval)
+        coco = private.read_json(annotation_path)
+        total_images = len(dataset)
+        indices = list(range(total_images))
+        if subset_size is not None and subset_size < total_images:
+            indices = sorted(np.random.default_rng(seed).choice(total_images, subset_size, replace=False).tolist())
+        selected_images = [coco['images'][index] for index in indices]
+        selected_ids = {image['id'] for image in selected_images}
+        coco = dict(coco, images=selected_images,
+                    annotations=[ann for ann in coco['annotations'] if ann['image_id'] in selected_ids])
+        prepared = {score: {} for score in SCORE_DEFINITIONS}
+        nonfinite_rows = 0
+        was_training = model.training
+        model.eval()
+        try:
+            with torch.inference_mode():
+                for start in range(0, len(indices), batch_size):
+                    tensors, metadata, scales = [], [], []
+                    for position in range(start, min(start + batch_size, len(indices))):
+                        if progress is not None:
+                            progress()
+                        sample = dataset[indices[position]]
+                        resized = letterbox(sample, input_size)
+                        h, w = sample['image'].shape[:2]
+                        ratio = min(input_size[0] / h, input_size[1] / w)
+                        scales.append(resized.get('scale_xy', (ratio, ratio)))
+                        metadata.append(selected_images[position])
+                        tensors.append(torch.as_tensor(resized['image'], dtype=torch.float32))
+                    inputs = torch.stack(tensors).to(device)
+                    raw = model(inputs)
+                    if isinstance(raw, tuple):
+                        raw = raw[0]
+                    decoded, invalid = _decode_batch(raw, metadata, scales, [c['id'] for c in coco['categories']])
+                    nonfinite_rows += invalid
+                    for score in SCORE_DEFINITIONS:
+                        prepared[score].update(decoded[score])
+        finally:
+            model.train(was_training)
+        split = ('eval/' if annotation_path.relative_to(private.root).parts[0] == 'eval' else '')
+        split += annotation_path.parent.name
+        scores = {score: evaluate_predictions(coco, [], seed=seed, bootstrap=bootstrap, _prepared=prepared[score],
+                                              score_definition=score, split=split, progress=progress)
+                  for score in SCORE_DEFINITIONS}
+        if chosen_score is None:
+            available = [(score, values['splits'].get('public-val', {}).get('mean_ap50'))
+                         for score, values in scores.items()]
+            available = [(score, ap) for score, ap in available if ap is not None]
+            chosen_score = max(available, key=lambda value: value[1])[0] if available else None
+            selection = 'public-val AP50 only' if available else 'unselected; no public validation'
+        else:
+            selection = 'locked from prior validation; not tuned on this split'
+        report = dict(scores=scores, chosen_score=chosen_score, score_selection=selection,
+                      evaluation=dict(mode='subset' if len(indices) < total_images else 'full',
+                                      total_images=total_images, images=len(indices), seed=seed,
+                                      nonfinite_rows=nonfinite_rows, batch_size=batch_size),
+                      quality_gate='not judged; public validation does not establish home-domain quality')
+        private.mkdir(output)
+        private.write_json(output / 'metrics.json', report)
+        private.write_text(output / 'metrics.md', _markdown(report))
+        return report
