@@ -1,6 +1,8 @@
 # M8-18e — Ten new detector classes (48 → 58) with a third class era
 
-Status: implemented and verified locally, 2026-10-18; Deployment excluded. The owner declared the pending list complete
+Status: deployed 2026-10-18. Era 3 served from 2026-10-18T16:16:13Z; 61 homes
+snapshotted (419 reviewed frames frozen at their baseline); 61/61 services serve 58
+classes, labels valid, served state equals disk; export era check passes on the server. The owner declared the pending list complete
 (`M8-18e-pending-classes.md`) and asked to add the classes to labelling.
 
 ## Scope of the change
