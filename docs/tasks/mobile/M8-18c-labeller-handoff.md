@@ -197,7 +197,10 @@ the Turkish name of every class and a search box. Its rules, in short:
 |---|---|---|
 | Owner | M01, M02, E01, M09, M10 (and M03–M08 later) | M01 8765, M02 8766, E01 8767, M09 8768, M10 8769 |
 | **Teammate** | **M11–M20** | M11 8770, M12 8771, M13 8772, M14 8773, M15 8774, M16 8775, M17 8776, M18 8777, M19 8778, M20 8779 |
-| Not assigned yet | M21–M60 | 8780–8819, port = 8780 + (M number −21); sessions `batch-20261016-<CODE>` |
+| Kağan (assigned 2026-10-18) | M21–M30 | 8780–8789, port = 8780 + (M number −21); sessions `batch-20261016-<CODE>` |
+| Dilara (assigned 2026-10-18) | M31–M40 | 8790–8799, same formula and sessions |
+| Arda (assigned 2026-10-18) | M41–M50 | 8800–8809, same formula and sessions |
+| Not assigned yet | M51–M60 | 8810–8819, same formula and sessions |
 
 **Never two people on the same code.** Review servers run as user `ulas`; the owner or orchestrator manages them.
 On 2026-10-15, M01, M02, M09, M10 and M11–M20 were moved to the original Auto ID UI in tmux sessions
