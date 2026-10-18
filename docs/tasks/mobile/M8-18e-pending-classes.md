@@ -15,3 +15,4 @@ earlier 8-class addition. Existing frames are not re-labelled for new classes.
 | 6 | stool | tabure | "tabure" (backless seat; chair and armchair exist separately) |
 | 7 | led_panel | led panel | "led panel" (ceiling-mounted or recessed LED panel light; spotlight and surface_spotlight exist separately) |
 | 8 | robot_vacuum | robot süpürge | "robot süpürgesi" (separate from vacuum_cleaner; charging dock boxed together with the robot) |
+| 9 | small_appliance | küçük ev aleti | owner asked how to label "mutfak robotu"; countertop plug-in kitchen devices (food processor, blender, toaster, kettle, coffee machine, air fryer); microwave/oven/hob/fridge stay separate |
