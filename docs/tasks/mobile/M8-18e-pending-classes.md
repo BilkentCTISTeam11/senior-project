@@ -1,0 +1,10 @@
+# Pending new detector classes (owner list, collecting)
+
+Status: collecting since 2026-10-18. Do not add to the class list until the owner
+says the list is complete. Then: add all at once (class-map.json, Turkish search
+names, label tool class list, configs, class era with a new `served_from`), as in the
+earlier 8-class addition. Existing frames are not re-labelled for new classes.
+
+| # | Proposed key | Turkish name | Owner wording |
+|---|---|---|---|
+| 1 | trash_can | çöp kovası | "çöp kovası" |
