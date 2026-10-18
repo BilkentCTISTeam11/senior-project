@@ -92,7 +92,7 @@ but they are not access-controlled. Check the R2 public-access setup (public dom
 `proxy-meshes/`, or a separate bucket) before launch.
 
 ## Phone tests
-None yet. The checklist artifact is created at the end of M8.
+Checklist artifact (2026-10-18): https://claude.ai/artifact/Hu7FYDiPvhBiGRzA9RkLys (source `M8-phone-checklist.html`; results in its `checks` collection, readable with ArtifactData). Run after the M7 phone tests, with the M8 API, worker, web and Metro.
 
 ## Merge notes
 - **Shared scene-engine change (M8-11):** `raisedAreas.ts` and `ceilingAreas.ts` use one `MIN_HEADROOM = 1.8` with a 1e-9 epsilon, so an exact 1.80 m headroom (e.g. 2.8 m ceiling, 1.0 m platform) is accepted; tell the editor team.

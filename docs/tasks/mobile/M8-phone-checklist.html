@@ -1,0 +1,284 @@
+<title>M8 Telefon Testleri</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+/* Layout: one reading column; sticky progress bar; sections as numbered task groups (order = test order). */
+:root{
+  --bg:#f6f5f2; --surface:#ffffff; --fg:#1f2a2e; --muted:#5d6a6f; --line:#dcdfdc;
+  --accent:#1f6f6b; --accent-soft:#e2efed;
+  --ok:#2f7d3b; --ok-soft:#e3f1e5; --bad:#b4442c; --bad-soft:#f7e3dd; --skip:#7a6a2e; --skip-soft:#f2edda;
+  --display:"Fraunces",Georgia,serif; --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#141a1c; --surface:#1c2427; --fg:#e4e9e8; --muted:#9aa7a8; --line:#2e393c;
+  --accent:#5fb8b1; --accent-soft:#1f3433;
+  --ok:#7cc488; --ok-soft:#1f3324; --bad:#ec8c74; --bad-soft:#3a2420; --skip:#d6c27a; --skip-soft:#35301c; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#141a1c; --surface:#1c2427; --fg:#e4e9e8; --muted:#9aa7a8; --line:#2e393c;
+  --accent:#5fb8b1; --accent-soft:#1f3433;
+  --ok:#7cc488; --ok-soft:#1f3324; --bad:#ec8c74; --bad-soft:#3a2420; --skip:#d6c27a; --skip-soft:#35301c; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.5}
+.wrap{max-width:860px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 64px;display:flex;flex-direction:column;gap:20px}
+h1{font-family:var(--display);font-size:clamp(26px,5vw,36px);margin:0;text-wrap:balance;letter-spacing:-.01em}
+h2{font-family:var(--display);font-size:20px;margin:0;text-wrap:balance}
+p{margin:0}
+.lede{color:var(--muted);max-width:65ch}
+code,.mono{font-family:var(--mono);font-size:13px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-block:10px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.meter{flex:1 1 220px;min-width:0;height:8px;border-radius:4px;background:var(--line);overflow:hidden;display:flex}
+.meter span{display:block;height:100%}
+.counts{display:flex;gap:12px;flex-wrap:wrap;font-variant-numeric:tabular-nums;font-size:13px;color:var(--muted)}
+.counts b{color:var(--fg);font-weight:600}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filters button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:6px 12px;min-height:36px;cursor:pointer}
+.filters button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
+.status-line{font-size:13px;color:var(--muted)}
+.prep{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.prep ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+section.task{display:flex;flex-direction:column;gap:10px}
+.task-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.task-id{font-family:var(--mono);font-size:13px;color:var(--accent);font-weight:500}
+.task-meta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
+.task-note{color:var(--muted);font-size:14px;max-width:65ch}
+.step{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.step[data-status="ok"]{border-left-color:var(--ok)}
+.step[data-status="bad"]{border-left-color:var(--bad)}
+.step[data-status="skip"]{border-left-color:var(--skip)}
+.step-text{display:flex;gap:10px}
+.step-num{font-family:var(--mono);font-size:12px;color:var(--muted);padding-top:3px;min-width:2.2em}
+.step-body{min-width:0}
+.controls{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.controls button{font:inherit;font-size:13px;min-height:36px;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
+.controls button[data-v="ok"][aria-pressed="true"]{background:var(--ok-soft);border-color:var(--ok);color:var(--ok);font-weight:600}
+.controls button[data-v="bad"][aria-pressed="true"]{background:var(--bad-soft);border-color:var(--bad);color:var(--bad);font-weight:600}
+.controls button[data-v="skip"][aria-pressed="true"]{background:var(--skip-soft);border-color:var(--skip);color:var(--skip);font-weight:600}
+.controls .saved{font-size:12px;color:var(--muted);margin-left:auto}
+textarea{font:inherit;font-size:14px;width:100%;box-sizing:border-box;min-height:38px;resize:vertical;border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--bg);color:var(--fg)}
+button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hidden-by-filter{display:none}
+@media (prefers-reduced-motion: no-preference){.meter span{transition:width .3s}}
+</style>
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:8px">
+    <p class="mono" style="color:var(--accent)">feature/mobile-m8 · com.keyif.app (Debug)</p>
+    <h1>M8 Telefon Testleri</h1>
+    <p class="lede">Oda tarama v2'nin telefonda ve tarayıcıda denenecek adımları, uygulama sırasıyla. Her adımı Geçti, Sorun ya da Atlandı olarak işaretle; sorunlarda kısa bir not yaz. İşaretler kaydedilir, ben de buradan okuyup düzeltmeleri planlarım. Ayrıntılar her bölümdeki doğrulama belgesinde.</p>
+  </header>
+
+  <div class="bar" role="region" aria-label="İlerleme">
+    <div class="meter" aria-hidden="true"><span id="m-ok" style="background:var(--ok);width:0"></span><span id="m-bad" style="background:var(--bad);width:0"></span><span id="m-skip" style="background:var(--skip);width:0"></span></div>
+    <div class="counts" id="counts" aria-live="polite"></div>
+    <div class="filters" role="group" aria-label="Göster">
+      <button type="button" id="f-all" data-f="all" aria-pressed="true">Hepsi</button>
+      <button type="button" id="f-open" data-f="open" aria-pressed="false">Bekleyenler</button>
+      <button type="button" id="f-bad" data-f="bad" aria-pressed="false">Sorunlar</button>
+    </div>
+    <p class="status-line" id="sync">Kayıt bağlantısı kuruluyor…</p>
+  </div>
+
+  <div class="prep">
+    <h2>Başlamadan önce</h2>
+    <ol>
+      <li><b>M7 telefon testleri bitmiş olmalı.</b> M8 geliştirme istemcisi aynı paket kimliğini (<code>com.keyif.app</code>) kullanır ve M7 istemcisinin yerine geçer.</li>
+      <li><b>Dev DB hazır:</b> M8-07, M8-13, M8-17 ve M8-20 migration'ları ve 34 hazır model dev'e uygulandı. Ek migration gerekmiyor.</li>
+      <li><b>Sunucular M8 worktree'sinden çalışmalı</b> (<code>~/projects/keyif-mobile-m8</code>): API, worker (yeni <code>room-capture</code> kuyruğu bunda), web editör ve Metro. M7'nin worker'ı açıkken oda kontrolü "kontrol ediliyor"da kalır.</li>
+      <li><b>Eski odaları da kontrol ettirmek istersen</b> worker açıkken: <code>pnpm --filter @keyif/worker room-capture:backfill --dry-run</code>, sonra <code>--apply</code>.</li>
+      <li><b>Telefona Debug istemci kur</b> (LiDAR'lı iPhone), yakalama izni olan hesapla gir. Testleri Türkçe ve İngilizce dene.</li>
+      <li><b>Yayın sırası (prod):</b> migration → worker → API → web → mobil. Eski API, yeni alanları içeren tarama isteklerini reddeder.</li>
+    </ol>
+  </div>
+
+  <div id="tasks"></div>
+</div>
+
+<script>
+const TASKS = [
+ {id:"M8-07", title:"Onay metni sürümü ve v3", doc:"M8-07 + M8-08", steps:[
+  "v2 onayı olan bir hesapla Tarama'yı aç: \"onay metni değişti\" bandı, tek bir v3 maddesi ve tam v3 metni çıkıyor; kutu işaretsiz. Türkçe ve İngilizce bak.",
+  "Onaylayıp bir tarama kaydet, Tarama'ya geri dön: yeniden onay istenmiyor.",
+  "Ayarlar'da onay satırında verildiği tarih görünüyor; geri çekme hâlâ çalışıyor."]},
+ {id:"M8-02", title:"Kare akışı yoklaması (DEBUG)", doc:"M8-02-verification.md", steps:[
+  "Probe kapalıyken kısa bir tarama: Bitti → önizleme → Onayla. Ham taramayı paylaş; v2 oturum bilgisi var, probe yok.",
+  "Aynı odayı üç kez (~3 dk) tara: Default, Custom session, Custom + rerun. Ham dosyaları ayrı etiketle.",
+  "Dosyalarda derinlik sayıları, düşen kareler, takip durumu ve duvar eşleşme sapmalarını karşılaştır (ayrıntı belgede).",
+  "İptal, arka plana alma ve ardından yeni tarama: kare toplama duruyor, ARFrame uyarısı yok."]},
+ {id:"M8-04", title:"İncelemede kapı ve pencere düzeltmeleri", doc:"M8-04-verification.md", steps:[
+  "Perdeli balkon penceresi olan odayı tara; birleşmiş geniş pencereyi \"Böl\" ile kapı + pencereye ayır, parçalar üst üste binmiyor.",
+  "Dar bir kapının genişliğini düzelt (RoomPlan kasanın içini ölçer), açılış yönünü seç.",
+  "Bir açıklığı gizle; sayı azalıyor, plandan kalkıyor.",
+  "Kaydet ve editörde düzeltilmiş ölçüleri, bölünmüş parçaları, gizlenenin yokluğunu kontrol et."]},
+ {id:"M8-05", title:"Eşya türleri ve bağlam sınıflandırması", doc:"M8-05b + M8-06", steps:[
+  "TV ünitesi ve mutfak olan bir oda tara: TV ünitesi ve mutfak dolapları doğru adla çıkıyor.",
+  "Düşük güvenli bir satırda \"Kontrol et\" açıklaması ve \"Doğru\" çalışıyor.",
+  "Bir eşyanın türünü öneriler / yapı elemanları / arama (\"kose\" → Köşe koltuk) ile değiştir; \"Taranan türe dön\" çalışıyor.",
+  "Bir eşyayı gizle, başka bir değişikliği İptal et; iptal edilen kalıcı olmuyor.",
+  "Kaydet; editör düzeltilmiş türler ve gizlenenlerle açılıyor, yürüme yolu uyarıları beklendiği gibi."]},
+ {id:"M8-19", title:"Taramada eşya işaretleme", doc:"M8-19-verification.md", steps:[
+  "\"Eşya ekle\" ile avize, iki spot, perde, halı, petek ve bir cam kapı işaretle (dokunarak).",
+  "Halıyı duvara koymayı dene: reddediliyor, sayı artmıyor.",
+  "VoiceOver açıkken \"Ortadakini işaretle\" ile işaretle; duyurular ve odak doğru.",
+  "Bir işareti 5 sn içinde geri al; 5 sn sonra Geri Al kayboluyor.",
+  "Bitti → işlenme → taramayı kullan: tavandakiler tavana, halı zemine, petek duvara oturmuş.",
+  "Var olan bir kapının içine cam kapı işaretle: tek kapı oluyor, kopya yok.",
+  "1,6× yazı boyutunda düğme çubuğu kesilmiyor; RoomPlan yönlendirmesi ve kamera görüntüsü görünür kalıyor."]},
+ {id:"M8-08", title:"Renk örnekleme", doc:"M8-08-verification.md", steps:[
+  "Gün ışığında belirgin renkli duvar, halı ve kanepe olan odayı tara; bir işaret koy, birini geri alıp yenisini ekle.",
+  "İncelemede duvar/zemin/tavan ve eşya renk örnekleri gerçeğe yakın; ahşap ve bej \"Kahverengi\" / \"Bej\" diye okunuyor.",
+  "Aynı odayı sıcak lamba altında dene ve karşılaştır.",
+  "\"Renkleri kaydet\"i kapatıp kaydet: renk gönderilmiyor, ham taramadan da siliniyor.",
+  "Tarama akıcı, takılma yok; DEBUG logunda örnekleyici 25 ms'yi aşmıyor."]},
+ {id:"M8-10", title:"Kolon, iç duvar ve asma tavan", doc:"M8-10-verification.md", steps:[
+  "Kolon, iç duvar çıkıntısı ve asma tavan kutusu olan odayı tara; kolon ve duvarı onayla ya da tür seç (ya da taramada işaretle).",
+  "\"Yapı elemanları\" kartında düşük güvenli kolon kapalı başlıyor; \"Doğru\" deyince açılıyor.",
+  "Bir parçayı kapat/aç: planda kutu ile koyu yapı dolgusu arasında değişiyor; eşya sayısına girmiyor.",
+  "Tavan yüksekliğini ±0,1 ile değiştir; kolon ve asma tavan anında güncelleniyor, nedenler yazıyor.",
+  "Duvara 3 cm taşan kolon içeri kayıyor, daha fazla taşan eşya kalıyor (nedeni yazıyor).",
+  "Kaydet; editörde tek bir katı kolon/duvar ve asma tavan var, kopya kutu yok."]},
+ {id:"M8-11", title:"Seviye farkı (platform)", doc:"M8-11-verification.md", steps:[
+  "Duvara dayalı bir platform ya da basamak olan odayı tara; \"Seviye farkı\" kartı çıkıyor (büyük podyumda anahtar açık).",
+  "Duvar seç, köşeden uzaklık / uzunluk / derinlik / yükseklik ile ayarla; plan anında güncelleniyor.",
+  "Oda dışına taşan ya da tavan boşluğu yetmeyen değerde neden yazıyor, kayıt engelleniyor.",
+  "Platformun üstündeki asma tavan kutusu eşya olarak kalıyor (\"tavan boşluğu\").",
+  "Kaydet; editörde tek yükseltilmiş zemin, eşyalar taranan yükseklikte."]},
+ {id:"M8-12", title:"Editörde taranan eşyalar", doc:"M8-12-verification.md", steps:[
+  "Taranan bir eşyaya dokun: türü ve \"Taranan\" rozeti görünüyor; ürün ve taranan eşya aynı anda seçili olmuyor.",
+  "Gizle → menüdeki \"Gizlenen taranan eşyalar\"dan geri getir; geri al/yinele çalışıyor.",
+  "Renk seç; 3B ve plan aynı rengi gösteriyor; \"Taranan renk\" eski haline döndürüyor.",
+  "Döndür ve adım düğmeleriyle (Sola/Sağa/İleri/Geri) taşı; duvar/tavan eşyalarında bu düğmeler yok.",
+  "Buzdolabını \"Ürünle değiştir\": katalog buzdolabı kategorisinde açılıyor; seçilen ürün aynı yere konuyor ve <b>önü odaya bakıyor</b> (90°/180° fark varsa not et).",
+  "Değiştiren ürünü sil: taranan eşya geri geliyor.",
+  "Aynı odanın ikinci tasarımında bu düzenlemeler görünmüyor."]},
+ {id:"M8-12c", title:"Taranan eşyayı sürükleme", doc:"M8-12c-verification.md", steps:[
+  "Seçili değilken taranan eşyanın üstünden kaydırınca görünüm dönüyor; dokununca seçiliyor.",
+  "Seçiliyken sürükle: oda sınırında duruyor; bir Geri Al sürüklemenin tamamını geri alıyor.",
+  "Telefonda ikinci parmak sürüklemeyi bozmuyor.",
+  "Taranan kutunun içindeki bir ürün hâlâ sürüklenebiliyor."]},
+ {id:"M8-12b", title:"Editörde tür değiştirme (oda düzeyi)", doc:"M8-12b-verification.md", steps:[
+  "İki tasarımı olan bir odada \"Türü değiştir\": öneriler, yapı elemanları, arama çalışıyor.",
+  "Onay penceresi doğru tasarım sayısını söylüyor; İptal değişiklik yapmıyor.",
+  "Bir eşyayı Kolon yap: taşıma/değiştirme düğmeleri kalkıyor, model kutuya dönüyor.",
+  "Öbür tasarımı aç: yeni tür orada da var."]},
+ {id:"M8-13", title:"Hazır modeller", doc:"M8-13-verification.md", steps:[
+  "Kanepe, buzdolabı ve yatak olan bir taramayı editörde aç: her biri türüne benziyor, ölçüye oturuyor, odaya bakıyor.",
+  "Modeller opak ve hafif soluk; seçince çerçeve görünüyor; içindeki ürüne tıklama çalınmıyor.",
+  "Bulaşık makinesi ve modeli olmayan eşyalar kutu olarak kalıyor."]},
+ {id:"M8-20", title:"Katalog kategorileri", doc:"M8-20-verification.md", steps:[
+  "Katalogda Beyaz Eşya, İklimlendirme, Banyo ve Elektronik kökleri ve alt kategorileri görünüyor.",
+  "Yönetim panelinde bu kategorilerdeki bir ürün \"kategori uygun\" denetiminden geçiyor."]},
+ {id:"M8-17", title:"Oda kontrolü ve \"Odanı kontrol et\"", doc:"M8-17 + M8-17b", steps:[
+  "Yeni bir tarama kaydet: oda özetinde \"Kontrol ediliyor\" görünüp sonuca dönüyor (M8 worker'ı açık olmalı).",
+  "Onay gerektiren odada listedeki \"Kontrol et\" rozeti kartı açıyor.",
+  "Sorular planda görüldüğü gibi adlandırılıyor (ör. \"3,20 m'lik duvardaki kapı…\"); satıra dokununca plan gösteriyor.",
+  "\"Doğru\" kart görünürken soruyu kapatıyor; ekran kaymıyor.",
+  "\"Editörde düzelt\" doğru sekmeyi açıp kapıyı/yapıyı seçiyor.",
+  "Yanlış yerdeki eşyada \"Türü değiştir\" çalışıyor; düzeltilemeyenlerde \"yeniden tara\" notu var.",
+  "VoiceOver durum değişikliklerini duyuruyor."]},
+ {id:"M8-21", title:"Ek işler", doc:"M8-21-verification.md", steps:[
+  "Bir ürünü ya da taranan eşyayı sürüklerken Esc: eski yerine dönüyor, geri alma adımı eklenmiyor.",
+  "İki sekmede aynı odayı düzenle: ikinci kayıt \"oda değişti\" diyor, girdiğin değerler duruyor; oda biçimi değiştiyse alanlar yenileniyor.",
+  "Oda adını değiştirmek her yerde sorunsuz çalışıyor."]}
+];
+
+const LABELS = {ok:"Geçti", bad:"Sorun", skip:"Atlandı"};
+const state = {};      // stepId -> {status, note}
+let db = null, col = null, filter = "all";
+try { const f = localStorage.getItem("m8-filter"); if (f) filter = f; } catch (e) {}
+
+const root = document.getElementById("tasks");
+function stepId(t, i){ return t.id.toLowerCase().replace(/[^a-z0-9]/g,"") + "-" + (i+1); }
+
+function render(){
+  root.innerHTML = "";
+  TASKS.forEach(t => {
+    const sec = document.createElement("section"); sec.className = "task";
+    const head = document.createElement("div"); head.className = "task-head";
+    head.innerHTML = `<span class="task-id">${t.id}</span><h2></h2><span class="task-meta"></span>`;
+    head.querySelector("h2").textContent = t.title;
+    sec.appendChild(head);
+    const note = document.createElement("p"); note.className = "task-note"; note.textContent = "Ayrıntı: " + t.doc; sec.appendChild(note);
+    t.steps.forEach((s, i) => {
+      const id = stepId(t, i);
+      const el = document.createElement("article"); el.className = "step"; el.dataset.id = id;
+      el.innerHTML = `<div class="step-text"><span class="step-num">${i+1}</span><div class="step-body"></div></div>
+        <div class="controls" role="group" aria-label="Sonuç">
+          ${["ok","bad","skip"].map(v=>`<button type="button" data-v="${v}" aria-pressed="false">${LABELS[v]}</button>`).join("")}
+          <span class="saved"></span></div>
+        <label class="mono" style="font-size:12px;color:var(--muted)" for="n-${id}">Not</label>
+        <textarea id="n-${id}" rows="1" placeholder="Sorun varsa ne gördün?"></textarea>`;
+      el.querySelector(".step-body").innerHTML = s;
+      el.querySelectorAll(".controls button").forEach(b => b.addEventListener("click", () => setStatus(id, b.dataset.v)));
+      const ta = el.querySelector("textarea");
+      ta.addEventListener("change", () => save(id, { note: ta.value.trim() }));
+      sec.appendChild(el);
+    });
+    root.appendChild(sec);
+  });
+  paint();
+}
+
+function paint(){
+  let ok=0,bad=0,skip=0,total=0;
+  document.querySelectorAll(".step").forEach(el => {
+    const s = state[el.dataset.id] || {};
+    total++; if (s.status==="ok") ok++; else if (s.status==="bad") bad++; else if (s.status==="skip") skip++;
+    el.dataset.status = s.status || "";
+    el.querySelectorAll(".controls button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === s.status)));
+    const ta = el.querySelector("textarea");
+    if (document.activeElement !== ta) ta.value = s.note || "";
+    const show = filter==="all" || (filter==="open" && !s.status) || (filter==="bad" && s.status==="bad");
+    el.classList.toggle("hidden-by-filter", !show);
+  });
+  document.querySelectorAll("section.task").forEach(sec => {
+    const steps = [...sec.querySelectorAll(".step")];
+    const done = steps.filter(e => e.dataset.status).length;
+    sec.querySelector(".task-meta").textContent = `${done}/${steps.length}`;
+    sec.classList.toggle("hidden-by-filter", steps.every(e => e.classList.contains("hidden-by-filter")));
+  });
+  const open = total-ok-bad-skip;
+  document.getElementById("counts").innerHTML = `<span><b>${ok}</b> geçti</span><span><b>${bad}</b> sorun</span><span><b>${skip}</b> atlandı</span><span><b>${open}</b> bekliyor</span><span>/ ${total}</span>`;
+  [["m-ok",ok],["m-bad",bad],["m-skip",skip]].forEach(([id,n]) => document.getElementById(id).style.width = (total? n/total*100:0)+"%");
+  document.querySelectorAll(".filters button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.f===filter)));
+}
+
+function setStatus(id, v){
+  const cur = state[id] || {};
+  save(id, { status: cur.status === v ? null : v });
+}
+
+async function save(id, patch){
+  const next = { ...(state[id] || {}), ...patch };
+  state[id] = next; paint();
+  const el = document.querySelector(`.step[data-id="${id}"] .saved`);
+  if (!col) { if (el) el.textContent = "Kaydedilemedi: bağlantı yok"; return; }
+  try {
+    if (el) el.textContent = "Kaydediliyor…";
+    await col.doc(id).set({ status: next.status || null, note: next.note || "", updatedAt: new Date().toISOString() });
+    if (el) el.textContent = "Kaydedildi";
+  } catch (e) {
+    if (el) el.textContent = e && e.code === "permission_denied" ? "Bu sayfayı düzenleme iznin yok" : "Kaydedilemedi, tekrar dene";
+  }
+}
+
+document.querySelectorAll(".filters button").forEach(b => b.addEventListener("click", () => {
+  filter = b.dataset.f; try { localStorage.setItem("m8-filter", filter); } catch (e) {} paint();
+}));
+
+render();
+
+(async () => {
+  const sync = document.getElementById("sync");
+  try {
+    db = window.claude ? await window.claude.use("db") : null;
+  } catch (e) { db = null; }
+  if (!db) { sync.textContent = "Kayıt kullanılamıyor: işaretler bu görünümde saklanmaz."; return; }
+  col = db.collection("checks");
+  col.onSnapshot(snap => {
+    snap.docs.forEach(d => { const v = d.data() || {}; state[d.id] = { status: v.status || null, note: v.note || "" }; });
+    sync.textContent = "İşaretler kaydediliyor.";
+    paint();
+  }, () => { sync.textContent = "Kayıt bağlantısı koptu; sayfayı yenile."; });
+})();
+</script>
