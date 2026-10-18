@@ -27,7 +27,7 @@ CLASS_ERAS = [
     dict(classes_sha256='e65db83c41da7cd92a8565a27aa9e9f026e3b53ffdf1681248960ac4a4dbd828',
          served_from='2026-10-14T08:14:19Z', class_count=48, prefix_sha256=PREFIX_SHA256),
     dict(classes_sha256='4accc51384aaaf125be280433a2b60010ee7c3554d8ef4df1b0c108734f786f3',
-         served_from=None, class_count=58, prefix_sha256=PREFIX_SHA256),
+         served_from='2026-10-18T16:16:13Z', class_count=58, prefix_sha256=PREFIX_SHA256),
 ]
 
 
