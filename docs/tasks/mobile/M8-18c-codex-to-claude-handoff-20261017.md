@@ -199,7 +199,7 @@ verification. No SSH keys or credentials are in this document.
 | M01 / M02 / E01 | 8765 / 8766 / 8767; E01 session `review3` |
 | M09 / M10 | 8768 / 8769 |
 | M11–M20 | 8770–8779; M01/M02/M09/M10/M11–20 `restored-<CODE>` |
-| M03–M08 | No active service known; choose free ports when authorized |
+| M03–M08 | 8820–8825 (M03=8820 … M08=8825); sessions `review-<CODE>`; prelabels rebuilt without Florence 2026-10-18 (old file kept as `prelabels.before-no-florence.json`) |
 | M21–M60 | port = 8780 + (M number −21), range8780–8819; `batch-20261016-<CODE>` |
 
 Tunnel only the required port(s) with `ssh -N -L PORT:127.0.0.1:PORT ...`.
