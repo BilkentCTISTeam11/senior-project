@@ -5489,6 +5489,8 @@ export interface components {
             widthMinCm?: number;
         };
         UpdateRoomDto: {
+            /** Format: date-time */
+            baseUpdatedAt?: string;
             /** @description Replaces the dropped ceiling rectangle (empty array removes it) */
             ceilingAreas?: {
                 depth: number;

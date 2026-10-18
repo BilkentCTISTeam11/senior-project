@@ -2520,6 +2520,9 @@
     "captureSoon": "LiDAR ile oda taraması telefonda yakında."
   },
   "editor": {
+    "roomFieldsReset": "Oda değişti; alanlar yenilendi.",
+    "conflictReloadHint": "Güncel odayı görmek için sayfayı yenile.",
+    "draftOpeningCancelled": "Duvar kaldırıldığı için kaydedilmemiş kapı veya pencere iptal edildi.",
     "addProduct": "Ürün ekle",
     "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
     "placements": "{{count}} ürün yerleştirildi",

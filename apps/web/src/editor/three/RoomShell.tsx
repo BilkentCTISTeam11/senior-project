@@ -430,6 +430,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   useEffect(() => () => {
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
   }, []);
+  const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const setActiveStructure = useEditorStore((s) => s.setActiveStructure);
@@ -943,6 +944,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                         position={[cx, o.sillHeight + o.height / 2, cz]}
                         rotation={[0, angle, 0]}
                       >
+                        {o.id === activeOpeningId && <mesh userData={{ openingHighlight: o.id }} raycast={() => null} renderOrder={10}>
+                          <boxGeometry args={[o.width + 0.08, o.height + 0.08, 0.04]} />
+                          <meshBasicMaterial color="#059669" wireframe depthTest={false} />
+                        </mesh>}
                         {o.id === draftOpeningId ? (
                           <DraggableOpening
                             opening={o}

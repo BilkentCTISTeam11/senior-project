@@ -2520,6 +2520,9 @@
     "captureSoon": "LiDAR room capture is coming to the phone app."
   },
   "editor": {
+    "roomFieldsReset": "The room changed; the fields were reset.",
+    "conflictReloadHint": "Reload the page to get the latest room.",
+    "draftOpeningCancelled": "The wall was removed, so the unsaved door or window was cancelled.",
     "addProduct": "Add product",
     "no3dModel": "This product has no 3D model, so it can't be added to a room.",
     "placements": "{{count}} items placed",

@@ -191,6 +191,23 @@ export class RoomsService {
   async update(userId: string, id: string, dto: UpdateRoomDto): Promise<RoomView> {
     const existing = await this.prisma.room.findFirst({ where: { id, userId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+    if (dto.baseUpdatedAt !== undefined && Date.parse(dto.baseUpdatedAt) !== existing.updatedAt.getTime())
+      throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+    // Renames must work even for legacy documents and cannot overwrite geometry.
+    if (dto.name !== undefined && Object.keys(dto).every((key) => key === 'name' || key === 'baseUpdatedAt' || dto[key as keyof UpdateRoomDto] === undefined)) {
+      const result = await this.prisma.room.updateMany({
+        where: { id, userId, deletedAt: null },
+        data: { name: dto.name },
+      });
+      if (result.count === 0)
+        throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      const room = await this.prisma.room.findFirst({
+        where: { id, userId, deletedAt: null },
+        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      });
+      if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      return this.view(room, room._count.designs);
+    }
     const current = RoomDocumentSchema.parse(existing.document);
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
@@ -247,21 +264,26 @@ export class RoomsService {
     );
     const changed = existing.source === RoomSource.CAPTURE && captureFingerprint(current) !== captureFingerprint(document);
     const room = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.room.updateMany({
+        where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
+        data: {
+          ...(changed ? { captureStatus: 'PENDING' as const } : {}),
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          floorPolygon: document.floorPolygon,
+          ceilingHeight,
+          document: document as unknown as Prisma.InputJsonValue,
+        },
+      });
+      if (result.count === 0)
+        throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
       if (dto.openings) {
         await tx.roomOpening.deleteMany({ where: { roomId: id } });
         await tx.roomOpening.createMany({
           data: document.openings.map((o) => ({ id: o.id, roomId: id, ...openingRow(o) })),
         });
       }
-      return tx.room.update({
+      return tx.room.findUniqueOrThrow({
         where: { id },
-        data: {
-          ...(changed ? { captureStatus: 'PENDING' as const } : {}),
-          name: dto.name ?? existing.name,
-          floorPolygon: document.floorPolygon,
-          ceilingHeight,
-          document: document as unknown as Prisma.InputJsonValue,
-        },
         include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
       });
     });

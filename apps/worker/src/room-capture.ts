@@ -107,20 +107,7 @@ export async function sweepPendingCaptures(
     `SELECT id FROM rooms WHERE source = 'CAPTURE' AND capture_status = 'PENDING' AND deleted_at IS NULL`,
   );
   if (!rows.length) return;
-  const jobs = await queue.getJobs(
-    ['active', 'wait', 'delayed', 'prioritized', 'waiting-children'],
-    0,
-    -1,
-  );
-  const fresh = new Set<string>();
-  for (const job of jobs) {
-    const state = await job.getState();
-    if (
-      ['waiting', 'delayed', 'prioritized', 'waiting-children'].includes(state) ||
-      (state === 'active' && now - (job.processedOn ?? job.timestamp) < ROOM_CAPTURE_SWEEP_MS)
-    )
-      fresh.add(job.data.roomId);
-  }
+  const fresh = await freshCaptureRoomIds(queue, now);
   for (const row of rows) {
     if (fresh.has(row.id)) continue;
     await queue.add(
@@ -132,4 +119,20 @@ export async function sweepPendingCaptures(
       },
     );
   }
+}
+
+/** Shared by the PENDING sweep and owner backfill; active jobs expire after ten minutes. */
+export async function freshCaptureRoomIds(
+  queue: Pick<Queue<ValidateRoomCaptureJob>, 'getJobs'>,
+  now = Date.now(),
+): Promise<Set<string>> {
+  const [queued, active] = await Promise.all([
+    queue.getJobs(['wait', 'delayed', 'prioritized', 'waiting-children'], 0, -1),
+    queue.getJobs(['active'], 0, -1),
+  ]);
+  return new Set([
+    ...queued.map((job) => job.data.roomId),
+    ...active.filter((job) => now - (job.processedOn ?? job.timestamp) < ROOM_CAPTURE_SWEEP_MS)
+      .map((job) => job.data.roomId),
+  ]);
 }

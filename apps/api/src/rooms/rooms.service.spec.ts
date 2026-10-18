@@ -43,6 +43,8 @@ const tx = {
     updateMany: vi.fn(),
     findUniqueOrThrow: vi.fn(),
   },
+  $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
   userConsent: { findMany: vi.fn(), create: vi.fn() },
   roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() },
 };
@@ -62,12 +64,14 @@ beforeEach(async () => {
   service = module.get(RoomsService);
   tx.room.findFirst.mockResolvedValue(record);
   tx.room.update.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+  tx.room.updateMany.mockResolvedValue({ count: 1 });
+  tx.room.findUniqueOrThrow.mockImplementation(async () => ({ ...record, ...tx.room.updateMany.mock.calls.at(-1)?.[0].data }));
   prisma.$transaction.mockImplementation(async (fn) => fn(tx));
 });
 it('Nest wiring resolves the room-capture queue; rename never enqueues', async () => {
   await service.update('owner', 'room', { name: 'renamed' });
   expect(queue.add).not.toHaveBeenCalled();
-  expect(tx.room.update.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
 });
 it('capture geometry update sets PENDING in same write; unique enqueues happen after transaction resolves', async () => {
   let resolved = false;
@@ -81,7 +85,7 @@ it('capture geometry update sets PENDING in same write; unique enqueues happen a
   });
   await service.update('owner', 'room', { ceilingHeight: 2.9 });
   await service.update('owner', 'room', { ceilingHeight: 2.8 });
-  expect(tx.room.update.mock.calls[0]?.[0].data).toMatchObject({ captureStatus: 'PENDING' });
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data).toMatchObject({ captureStatus: 'PENDING' });
   expect(queue.add).toHaveBeenCalledTimes(2);
   expect(queue.add.mock.calls[0]?.[2].jobId).not.toBe(queue.add.mock.calls[1]?.[2].jobId);
 });
@@ -93,7 +97,7 @@ it('configurator rooms never enqueue or set PENDING', async () => {
   });
   await service.update('owner', 'room', { ceilingHeight: 2.8 });
   expect(queue.add).not.toHaveBeenCalled();
-  expect(tx.room.update.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
 });
 it('enqueue failure never fails a saved capture; create enqueues after consent transaction', async () => {
   let committed = false;
@@ -159,5 +163,62 @@ it('document comparison ignores nested JSON property order, preserving rename/no
   });
   await service.update('owner', 'room', { name: 'Rename with reordered JSON' });
   expect(queue.add).not.toHaveBeenCalled();
-  expect(tx.room.update.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
+  expect(tx.room.updateMany.mock.calls[0]?.[0].data).not.toHaveProperty('captureStatus');
+});
+
+it('stale baseUpdatedAt rejects before building or writing; equivalent ISO timestamps pass', async () => {
+  await expect(service.update('owner', 'room', { ceilingHeight: 2.8, baseUpdatedAt: '2000-01-01T00:00:00Z' }))
+    .rejects.toMatchObject({ response: { code: 'ROOM_CHANGED' } });
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+  await service.update('owner', 'room', { ceilingHeight: 2.8, baseUpdatedAt: record.updatedAt.toISOString() });
+  expect(tx.room.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: {
+    id: 'room', userId: 'owner', deletedAt: null, updatedAt: record.updatedAt,
+  } }));
+});
+it('a read/write race rejects before touching openings or enqueueing', async () => {
+  tx.room.updateMany.mockResolvedValue({ count: 0 });
+  await expect(service.update('owner', 'room', { openings: [] }))
+    .rejects.toMatchObject({ response: { code: 'ROOM_CHANGED' } });
+  expect(tx.roomOpening.deleteMany).not.toHaveBeenCalled();
+  expect(tx.roomOpening.createMany).not.toHaveBeenCalled();
+  expect(tx.room.findUniqueOrThrow).not.toHaveBeenCalled();
+  expect(queue.add).not.toHaveBeenCalled();
+});
+it('rename bypasses document parsing and CAS for legacy rooms', async () => {
+  tx.room.findFirst.mockResolvedValueOnce({ ...record, document: { legacy: true } }).mockResolvedValueOnce(record);
+  await service.update('owner', 'room', { name: 'renamed' });
+  expect(tx.room.updateMany).toHaveBeenCalledWith({ where: { id: 'room', userId: 'owner', deletedAt: null }, data: { name: 'renamed' } });
+  expect(tx.room.update).not.toHaveBeenCalled();
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+});
+
+it('confirmation leaves updated_at untouched so the same geometry baseUpdatedAt still passes', async () => {
+  tx.$queryRaw.mockResolvedValue([{ source: 'CAPTURE', capture_status: 'NEEDS_USER', capture_report: {
+    version: 1, rulesVersion: 1, checkedAt: 'revision', items: [{ key: 'check', code: 'CEILING_HEIGHT', severity: 'ASK', target: { kind: 'room' }, params: { height: 2 }, fingerprint: 'fp' }],
+  } }]);
+  await service.confirmCaptureCheck('owner', 'room', 'check', 'revision');
+  const sql = tx.$executeRaw.mock.calls[0]![0].join('');
+  expect(sql).toContain('UPDATE rooms SET capture_status');
+  expect(sql).not.toContain('updated_at');
+  expect(tx.room.update).not.toHaveBeenCalled();
+  await service.update('owner', 'room', { ceilingHeight: 2.8, baseUpdatedAt: record.updatedAt.toISOString() });
+  expect(tx.room.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ updatedAt: record.updatedAt }) }));
+});
+
+it('an explicitly supplied stale revision is checked even on a rename', async () => {
+  await expect(service.update('owner', 'room', { name: 'renamed', baseUpdatedAt: '2000-01-01T00:00:00Z' }))
+    .rejects.toMatchObject({ response: { code: 'ROOM_CHANGED' } });
+  expect(tx.room.update).not.toHaveBeenCalled();
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+});
+
+it('rename of a room deleted after reading returns 404 without a throwing single-row update', async () => {
+  tx.room.updateMany.mockResolvedValue({ count: 0 });
+  await expect(service.update('owner', 'room', { name: 'renamed' })).rejects.toMatchObject({ response: { code: 'NOT_FOUND' }, status: 404 });
+  expect(tx.room.update).not.toHaveBeenCalled();
+  expect(tx.room.findFirst).toHaveBeenCalledTimes(1);
+});
+it('rename returns 404 if deletion wins before the response read', async () => {
+  tx.room.findFirst.mockResolvedValueOnce(record).mockResolvedValueOnce(null);
+  await expect(service.update('owner', 'room', { name: 'renamed' })).rejects.toMatchObject({ status: 404 });
 });

@@ -116,7 +116,7 @@ test('fix is available only for ceiling, opening and wall thickness checks; unfi
     expect(screen.queryByRole('button', { name: `Fix in editor: ${sentence}` })).toBeNull();
   }
   await fireEvent.press(screen.getAllByRole('button', { name: /^Fix in editor:/ })[0]!);
-  expect(openRoom).toHaveBeenCalledWith(expect.objectContaining({ id: 'room', name: 'Living room' }));
+  expect(openRoom).toHaveBeenCalledWith(expect.objectContaining({ id: 'room', name: 'Living room' }), false, { panel: 'dimensions', focus: undefined });
 });
 
 test.each([false, true])('anchor Change type uses shared picker and handles ROOM_CHANGED=%s', async (conflict) => {
@@ -220,4 +220,16 @@ test.each([undefined, 'CEILING'] as const)('MANUAL picker preserves effective ce
     }
   }
   expect(screen.getByTestId('capture-object-option-search-lighting.spotlight')).toBeTruthy();
+});
+
+test.each([
+  ['CEILING_HEIGHT', 'dimensions', { kind: 'room' }, undefined],
+  ['DOOR_WIDTH', 'openings', { kind: 'opening', id: 'door' }, 'door'],
+  ['OPENING_ABOVE_CEILING', 'openings', { kind: 'opening', id: 'door' }, 'door'],
+  ['WALL_THICKNESS', 'structures', { kind: 'structure', id: 'wall' }, 'wall'],
+] as const)('Fix maps %s to its editor tab and focus', async (code, panel, target, focus) => {
+  const item = check(code, target, {});
+  const screen = await render(<RoomCheckCard {...props()} room={room([item])} />);
+  await fireEvent.press(screen.getByRole('button', { name: /^Fix in editor:/ }));
+  await waitFor(() => expect(openRoom).toHaveBeenCalledWith(expect.objectContaining({ id: 'room' }), false, { panel, focus }));
 });

@@ -12,6 +12,7 @@ import { handleCapturedKey } from './capturedKeyboard';
 vi.mock('react-router', () => ({
   useParams: () => ({ designId: 'loading-design' }),
   useNavigate: () => vi.fn(),
+  useSearchParams: () => [new URLSearchParams(), vi.fn()],
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
@@ -104,24 +105,27 @@ const escape = () =>
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
   );
 it.each(['scan', 'item'])(
-  'Escape during a %s drag keeps selection, pose and active drag; after release it deselects',
+  'Escape cancels an owned %s drag and keeps selection and sheet',
   (kind) => {
+    const original = useEditorStore.getState().scene;
     act(() => {
       const store = useEditorStore.getState();
       if (kind === 'scan') store.selectCaptured('scan');
       else store.select('item');
+      store.openSheet('openings');
       store.setDragging(true, 7);
       if (kind === 'scan') store.moveCapturedTo('scan', 3, 3);
+      else store.moveItem('item', { x: 3, y: 0, z: 3 });
     });
     const before = useEditorStore.getState();
     escape();
-    expect(useEditorStore.getState().dragging).toBe(true);
-    expect(useEditorStore.getState().scene).toBe(before.scene);
+    expect(useEditorStore.getState().dragging).toBe(false);
+    expect(useEditorStore.getState().scene).toBe(original);
+    expect(useEditorStore.getState().past).toBe(before.past);
+    expect(useEditorStore.getState().future).toBe(before.future);
+    expect(useEditorStore.getState().sheet).toBe('openings');
     expect(useEditorStore.getState().selectedCapturedId).toBe(before.selectedCapturedId);
     expect(useEditorStore.getState().selectedId).toBe(before.selectedId);
-    act(() => useEditorStore.getState().setDragging(false));
-    escape();
-    expect(useEditorStore.getState()).toMatchObject({ selectedCapturedId: null, selectedId: null });
   },
 );
 
@@ -148,7 +152,6 @@ it.each(['scan', 'item'])(
       { key: 'z', ctrlKey: true },
       { key: 'z', ctrlKey: true, shiftKey: true },
       { key: 'z', metaKey: true },
-      { key: 'Escape' },
     ]) {
       act(() =>
         document.body.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true })),
@@ -179,4 +182,28 @@ it('the captured key router also rejects edits during a drag when called directl
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(useEditorStore.getState().scene).toBe(before);
   }
+});
+
+it.each(['opening', 'slider'])('Escape during an unowned %s drag does nothing', () => {
+  act(() => useEditorStore.getState().setDragging(true));
+  const before = useEditorStore.getState();
+  escape();
+  expect(useEditorStore.getState()).toBe(before);
+});
+
+it.each(['scan', 'item'])('Escape during an owned %s drag cancels before a focused input owns keys', (kind) => {
+  const original = useEditorStore.getState().scene;
+  act(() => {
+    const store = useEditorStore.getState();
+    if (kind === 'scan') store.selectCaptured('scan'); else store.select('item');
+    store.openSheet('openings'); store.setDragging(true, 7);
+    if (kind === 'scan') store.moveCapturedTo('scan', 3, 3); else store.moveItem('item', { x: 3, y: 0, z: 3 });
+  });
+  const input = document.createElement('input'); document.body.appendChild(input); input.focus();
+  const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  act(() => input.dispatchEvent(event));
+  expect(event.defaultPrevented).toBe(true);
+  expect(useEditorStore.getState()).toMatchObject({ dragging: false, sheet: 'openings' });
+  expect(useEditorStore.getState().scene).toBe(original);
+  input.remove();
 });

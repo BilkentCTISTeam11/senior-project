@@ -1,5 +1,5 @@
 import { type ThreeEvent, useThree } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Plane, Raycaster, Vector3 } from 'three';
 import type { CapturedObject } from '@keyif/scene-schema';
 import { capturedPermissions } from '../capturedEdits';
@@ -11,7 +11,15 @@ import { pointerRay } from './pointerRay';
 export function useCapturedDrag(object: CapturedObject, editable: boolean) {
   const { camera, gl } = useThree();
   const raycaster = useMemo(() => new Raycaster(), []);
-  const drag = useRef<{ pointerId: number; plane: Plane; offset: Vector3 } | null>(null);
+  const drag = useRef<{ target: Element; pointerId: number; plane: Plane; offset: Vector3 } | null>(null);
+
+  useEffect(() => useEditorStore.subscribe((store) => {
+    const current = drag.current;
+    if (current && (!store.dragging || store.dragPointerId !== current.pointerId)) {
+      drag.current = null;
+      current.target.releasePointerCapture?.(current.pointerId);
+    }
+  }), []);
 
   const onPointerDown = (event: ThreeEvent<PointerEvent>) => {
     const store = useEditorStore.getState();
@@ -29,6 +37,7 @@ export function useCapturedDrag(object: CapturedObject, editable: boolean) {
     const plane = new Plane(new Vector3(0, 1, 0), -hit.y);
     event.stopPropagation();
     drag.current = {
+      target: event.target as Element,
       pointerId: event.pointerId,
       plane,
       offset: new Vector3(object.position.x - hit.x, 0, object.position.z - hit.z),

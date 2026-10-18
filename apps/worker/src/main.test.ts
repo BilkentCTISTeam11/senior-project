@@ -13,7 +13,7 @@ vi.mock('./config.js', () => ({
   config: {
     NODE_ENV: 'production',
     LOG_LEVEL: 'silent',
-    WORKER_TMP_DIR: '/tmp/keyif-m8-17-worker-tmp',
+    WORKER_TMP_DIR: '/tmp/keyif-m8-21-worker-tmp',
     REDIS_URL: 'unused',
     ROOM_CAPTURE_CONCURRENCY: 2,
   },
@@ -71,11 +71,11 @@ it('startup installs signals before a nonblocking sweep; hung Redis sweeps canno
   await import('./main.js'); // A top-level await on Redis would prevent this from resolving.
   expect(state.events.indexOf('SIGINT')).toBeLessThan(state.events.indexOf('query'));
   expect(state.events.indexOf('SIGTERM')).toBeLessThan(state.events.indexOf('query'));
-  expect(state.getJobs).toHaveBeenCalledTimes(1);
+  expect(state.getJobs).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(3_000);
   expect(state.error).toHaveBeenCalledWith(expect.stringContaining('timed out'));
   await vi.advanceTimersByTimeAsync(10 * 60_000);
-  expect(state.getJobs).toHaveBeenCalledTimes(1);
+  expect(state.getJobs).toHaveBeenCalledTimes(2);
   signals.get('SIGTERM')!();
   await vi.advanceTimersByTimeAsync(3_501);
   expect(state.close).toHaveBeenCalledTimes(3); // both consumers plus their queue

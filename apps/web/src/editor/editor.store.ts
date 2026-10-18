@@ -111,6 +111,8 @@ interface EditorState {
    * and collision keep using the saved room.
    */
   structureDrafts: RoomStructure[] | null;
+  /** Door/window highlighted from its card or an editor deep link. */
+  activeOpeningId: string | null;
   /** The structure whose card is being edited (highlighted in 3D); a click on one in 3D picks it. */
   activeStructureId: string | null;
   /** Center of the selection toolbar in viewport pixels; null uses the bottom-center default. */
@@ -177,6 +179,7 @@ interface EditorState {
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
   toggleMeasurement: (kind: MeasurementKind) => void;
   setDragging: (dragging: boolean, pointerId?: number) => void;
+  cancelDrag: () => void;
 
   /** Every mutation goes through commit(): pushes undo history, marks dirty, re-validates. */
   commit: (
@@ -257,6 +260,7 @@ interface EditorState {
   /** Drops the draft flag without changing the room (used by older local flows). */
   clearDraftOpening: () => void;
   setStructureDrafts: (structures: RoomStructure[] | null) => void;
+  setActiveOpening: (id: string | null) => void;
   setActiveStructure: (id: string | null) => void;
 }
 
@@ -356,6 +360,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   measurements: readMeasurementsPref(),
   draftOpeningId: null,
   structureDrafts: null,
+  activeOpeningId: null,
   activeStructureId: null,
 
   load: ({ designId, roomId, name, version, room, scene: saved, products }) => {
@@ -381,6 +386,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       hoveredHandle: null,
       orbiting: false,
       structureDrafts: null,
+      activeOpeningId: null,
       activeStructureId: null,
       elevationWall: 0,
       dragging: false,
@@ -561,6 +567,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       wallPick: false,
       hoveredWall: null,
       replaceTarget: null,
+      ...(sheet !== 'openings' ? { activeOpeningId: null } : {}),
+      ...(sheet !== 'structures' ? { activeStructureId: null } : {}),
       ...(sheet === 'wall' ? { wallTarget: 'all' } : {}),
     }),
   setWallTarget: (wallTarget) => set({ wallTarget }),
@@ -628,6 +636,20 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
       // Full validation (including walkway) runs on the settled scene.
       validation: room && scene ? validateScene(room, scene, dimsOf(products)) : get().validation,
+    });
+  },
+
+  cancelDrag: () => {
+    const { dragging, dragPointerId, dragStartScene, scene, room, products } = get();
+    if (!dragging || dragPointerId === null || !dragStartScene) return;
+    const changed = scene !== dragStartScene;
+    set({
+      scene: dragStartScene,
+      dragging: false,
+      dragPointerId: null,
+      dragStartScene: null,
+      ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
+      validation: room ? validateScene(room, dragStartScene, dimsOf(products)) : get().validation,
     });
   },
 
@@ -1221,6 +1243,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       return {
         room,
         scene,
+        activeOpeningId: room.openings.some((opening) => opening.id === s.activeOpeningId) ? s.activeOpeningId : null,
+        activeStructureId: room.structures?.some((structure) => structure.id === s.activeStructureId) ? s.activeStructureId : null,
         selectedCapturedId:
           scene && effectiveCapturedObjects(room, scene).some(
             (object) => object.id === s.selectedCapturedId && object.visible,
@@ -1332,6 +1356,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   clearDraftOpening: () => set({ draftOpeningId: null }),
   setStructureDrafts: (structureDrafts) => set({ structureDrafts }),
+  setActiveOpening: (activeOpeningId) => set({ activeOpeningId }),
   setActiveStructure: (activeStructureId) => set({ activeStructureId }),
 }));
 

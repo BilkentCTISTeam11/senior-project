@@ -91,7 +91,7 @@ export function RoomCheckCard({ room, document, timedOut, retry, selectedKey, on
           }} />
           {tab && <>
             <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t(`roomCheck.editorHint.${tab}`)}</Text>
-            <Action label={t('roomCheck.fix')} sentence={sentence} disabled={disabled} onPress={() => { void run(() => openRoom(room)); }} />
+            <Action label={t('roomCheck.fix')} sentence={sentence} disabled={disabled} onPress={() => { void run(() => openRoom(room, false, { panel: tab, focus: item.target.kind === 'opening' || item.target.kind === 'structure' ? item.target.id : undefined })); }} />
           </>}
           {rescanOnly(item.code) && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('roomCheck.rescan')}</Text>}
           {item.code === 'OBJECT_ANCHOR' && document.capturedObjects.some((object) => object.id === item.target.id) &&

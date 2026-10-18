@@ -19,6 +19,7 @@ import { WalkthroughExit } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
+import { useEditorDeepLink } from './useEditorDeepLink';
 import { usePlaceProduct } from './usePlaceProduct';
 import { issueText } from './issues';
 import { FloorPlanView } from './FloorPlanView';
@@ -46,6 +47,7 @@ export function EditorPage() {
   const save = useSaveDesign(designId);
   const store = useEditorStore();
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null);
+  useEditorDeepLink(designId, loaded);
   const { notice: placeNotice } = usePlaceProduct(designId, loaded);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -117,7 +119,13 @@ export function EditorPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useEditorStore.getState();
-      if (s.dragging) return;
+      if (s.dragging) {
+        if (e.key === 'Escape' && s.dragPointerId !== null) {
+          e.preventDefault();
+          s.cancelDrag();
+        }
+        return;
+      }
       // Typing and menu navigation own their keys: no shortcut (Delete, R, Ctrl+Z…) fires from there.
       const target = e.target as HTMLElement | null;
       if (

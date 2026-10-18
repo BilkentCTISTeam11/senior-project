@@ -100,14 +100,12 @@ it('sweep recovers PENDING, ignores legacy null rows via SQL, fresh jobs dedupli
     .fn()
     .mockResolvedValue({ rows: [{ id: 'fresh' }, { id: 'missing' }, { id: 'old' }] });
   const queue = {
-    getJobs: vi.fn().mockResolvedValue([
-      { data: { roomId: 'fresh' }, timestamp: now, getState: async () => 'waiting' },
+    getJobs: vi.fn().mockImplementation(async (states: string[]) => states.includes('active') ? [
       {
         data: { roomId: 'old' },
         timestamp: now - ROOM_CAPTURE_SWEEP_MS - 1,
-        getState: async () => 'active',
       },
-    ]),
+    ] : [{ data: { roomId: 'fresh' }, timestamp: now }]),
     add: vi.fn(),
   };
   await sweepPendingCaptures({ query }, queue, now);
@@ -176,11 +174,10 @@ it('old waiting, delayed, prioritized and waiting-children jobs prevent duplicat
   const states = ['waiting', 'delayed', 'prioritized', 'waiting-children', 'active'];
   const query = vi.fn().mockResolvedValue({ rows: states.map((id) => ({ id })) });
   const queue = {
-    getJobs: vi.fn().mockResolvedValue(
-      states.map((state) => ({
+    getJobs: vi.fn().mockImplementation(async (requested: string[]) =>
+      states.filter((state) => requested.includes(state === 'waiting' ? 'wait' : state)).map((state) => ({
         data: { roomId: state },
         timestamp: now - ROOM_CAPTURE_SWEEP_MS - 1,
-        getState: async () => state,
       })),
     ),
     add: vi.fn(),

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useSession } from '../../auth/session';
 import { WEB_URL } from '../../config';
-import { editorUrl, isValidDesignId, originOf, type HostToWeb } from '../../editor/bridge';
+import { editorLinkQuery, isValidEditorPanel, type EditorLinkOptions, editorUrl, isValidDesignId, originOf, type HostToWeb } from '../../editor/bridge';
 import { EditorStatus, PerfBadge } from '../../editor/EditorStatus';
 import { useEditorBridge } from '../../editor/useEditorBridge';
 import { colors } from '../../theme';
@@ -21,18 +21,20 @@ function closeEditor() {
 }
 
 export default function EditorScreen() {
-  const { designId, place: rawPlace } = useLocalSearchParams<{ designId: string; place?: string }>();
+  const { designId, place: rawPlace, panel: rawPanel, focus: rawFocus } = useLocalSearchParams<{ designId: string; place?: string; panel?: string; focus?: string }>();
   const place = isValidDesignId(rawPlace) ? rawPlace : undefined;
+  const panel = isValidEditorPanel(rawPanel) ? rawPanel : undefined;
+  const focus = isValidDesignId(rawFocus) ? rawFocus : undefined;
   const status = useSession((state) => state.status);
   if (status === 'guest') {
-    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}${place ? `?place=${place}` : ''}` } }} />;
+    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}${`${place ? `&place=${place}` : ''}${editorLinkQuery({ panel, focus })}`.replace(/^&/, '?')}` } }} />;
   }
   if (!isValidDesignId(designId)) return <Redirect href="/rooms" />;
   if (status === 'booting') return <EditorStatus error={null} onRetry={() => {}} onClose={closeEditor} />;
-  return <EditorFrame place={place} designId={designId} />;
+  return <EditorFrame panel={panel} focus={focus} place={place} designId={designId} />;
 }
 
-function EditorFrame({ designId, place }: { designId: string; place?: string }) {
+function EditorFrame({ designId, place, panel, focus }: { designId: string; place?: string } & EditorLinkOptions) {
   const { t } = useTranslation();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const send = useCallback((message: HostToWeb) => {
@@ -55,7 +57,7 @@ function EditorFrame({ designId, place }: { designId: string; place?: string }) 
       ref={frameRef}
       title={t('editor.frameTitle')}
       data-testid="editor-frame"
-      src={editorUrl(WEB_URL, designId, { perf: __DEV__, appWeb: true, place })}
+      src={editorUrl(WEB_URL, designId, { perf: __DEV__, appWeb: true, place, panel, focus })}
       style={{ flex: 1, width: '100%', height: '100%', border: 0 }}
       allow="fullscreen"
     />

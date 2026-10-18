@@ -33,7 +33,7 @@ export function usePlaceProduct(designId: string | undefined, loaded: boolean) {
     const current = { designId };
     request.current = current;
     // Replace before fetching: a reload or failed request must never replay the intent.
-    setParams((previous) => { const next = new URLSearchParams(previous); next.delete('place'); return next; }, { replace: true });
+    setParams((previous) => { const next = new URLSearchParams(previous); next.delete('place'); next.delete('panel'); next.delete('focus'); return next; }, { replace: true });
     void fetchProductsBatch([productId!]).then(([product]) => {
       const store = useEditorStore.getState();
       if (!mounted.current || request.current !== current || store.designId !== designId || !store.scene) return;

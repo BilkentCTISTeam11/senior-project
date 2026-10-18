@@ -801,6 +801,7 @@ export function Draggable({
     if (useEditorStore.getState().hoveredItemId === item.id) setHoveredItem(null);
   };
   const dragState = useRef<{
+    target: Element;
     pointerId: number;
     plane: Plane;
     offset: Vector3;
@@ -809,6 +810,14 @@ export function Draggable({
     alongOffset: number;
   } | null>(null);
   const raycaster = useMemo(() => new Raycaster(), []);
+
+  useEffect(() => useEditorStore.subscribe((store) => {
+    const current = dragState.current;
+    if (current && (!store.dragging || store.dragPointerId !== current.pointerId)) {
+      dragState.current = null;
+      current.target.releasePointerCapture?.(current.pointerId);
+    }
+  }), []);
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
@@ -835,6 +844,7 @@ export function Draggable({
       }
     }
     dragState.current = {
+      target: e.target as Element,
       pointerId: e.pointerId,
       plane,
       // A ceiling item has no grab offset: it goes straight above the floor point under the cursor.
@@ -952,7 +962,8 @@ export function Draggable({
     e.stopPropagation();
     dragState.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
-    setDragging(false, e.pointerId);
+    const store = useEditorStore.getState();
+    if (store.dragging && store.dragPointerId === e.pointerId) setDragging(false, e.pointerId);
   };
 
   const rotation: [number, number, number] = [

@@ -122,3 +122,31 @@ test('explicit New design creates separately while opening the same room is wait
   expect(router.push).toHaveBeenLastCalledWith({ pathname: '/editor/[designId]', params: { designId: 'existing' } });
   expect(mockFetch).toHaveBeenCalledTimes(2);
 });
+
+test('openRoom forwards panel and focus while retaining in-flight dedupe', async () => {
+  let finish!: (response: Response) => void;
+  mockFetch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const options = { panel: 'openings', focus: '01234567-89ab-cdef-0123-456789abcdef' };
+  const first = openRoom({ id: 'room', name: 'Room' }, false, options);
+  const repeated = openRoom({ id: 'room', name: 'Room' }, false, options);
+  expect(repeated).toBe(first);
+  await Promise.resolve(); await Promise.resolve();
+  finish(response([{ id: 'design', roomId: 'room', updatedAt: '2026-10-18' }]));
+  await first;
+  expect(router.push).toHaveBeenCalledTimes(1);
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/editor/[designId]', params: { designId: 'design', ...options } });
+});
+
+test('two quick taps share the operation but the latest tab and focus win', async () => {
+  let finish!: (value: Response) => void;
+  mockFetch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const first = openRoom({ id: 'room', name: 'Room' }, false, { panel: 'openings', focus: 'door' });
+  const latest = { panel: 'structures', focus: 'wall' };
+  const second = openRoom({ id: 'room', name: 'Room' }, false, latest);
+  expect(second).toBe(first);
+  await Promise.resolve(); await Promise.resolve();
+  finish(response([{ id: 'design', roomId: 'room', updatedAt: '2026-10-18' }]));
+  await first;
+  expect(router.push).toHaveBeenCalledTimes(1);
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/editor/[designId]', params: { designId: 'design', ...latest } });
+});

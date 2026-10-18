@@ -13,6 +13,7 @@ import {
   type ValidatorConstraintInterface,
   IsEnum,
   IsInt,
+  IsISO8601,
   IsIn,
   ValidateIf,
   type ValidationArguments,
@@ -190,6 +191,7 @@ export class CreateFromTemplateDto {
 }
 
 export class UpdateRoomDto {
+  @ApiPropertyOptional({ format: 'date-time' }) @IsOptional() @IsISO8601() baseUpdatedAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) name?: string;
   @ApiPropertyOptional({ description: 'metres' })
   @IsOptional()

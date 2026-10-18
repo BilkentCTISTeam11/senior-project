@@ -5736,6 +5736,10 @@
       },
       "UpdateRoomDto": {
         "properties": {
+          "baseUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "ceilingAreas": {
             "description": "Replaces the dropped ceiling rectangle (empty array removes it)",
             "items": {

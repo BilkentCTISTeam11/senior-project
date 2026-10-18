@@ -56,6 +56,7 @@ function SceneContents() {
   const wallPick = useEditorStore((s) => s.wallPick);
   const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
+  const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const { invalidate } = useThree();
   useEffect(
@@ -68,6 +69,7 @@ function SceneContents() {
       mode,
       structureDrafts,
       activeStructureId,
+      activeOpeningId,
       invalidate,
     ],
   );

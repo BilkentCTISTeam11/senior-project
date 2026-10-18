@@ -267,3 +267,22 @@ it.each([false, true])(
     expect(useEditorStore.getState().past).toHaveLength(1);
   },
 );
+
+it.each([false, true])('cancel restores item pose on coarse pointer %s and late release cannot commit', (coarse) => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: coarse })));
+  const original = useEditorStore.getState().scene;
+  fire(itemHandlers, 'onPointerDown', eventAt(new Vector3(4, 0, 4)));
+  fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(3, 0, 3)));
+  const history = useEditorStore.getState().past;
+  act(() => { useEditorStore.getState().markSaved(2); useEditorStore.getState().cancelDrag(); });
+  expect(useEditorStore.getState().scene).toBe(original);
+  expect(useEditorStore.getState().dirty).toBe(true);
+  expect(itemTarget.releasePointerCapture).toHaveBeenCalledTimes(1);
+  const settled = useEditorStore.getState();
+  fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(5, 0, 5)));
+  fire(itemHandlers, 'onPointerUp', eventAt(new Vector3(5, 0, 5)));
+  fire(itemHandlers, 'onPointerCancel', eventAt(new Vector3(5, 0, 5)));
+  expect(useEditorStore.getState()).toBe(settled);
+  expect(settled.past).toBe(history);
+  expect(settled.validation).not.toBeNull();
+});

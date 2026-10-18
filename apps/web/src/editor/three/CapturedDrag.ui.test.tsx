@@ -360,3 +360,23 @@ it('TOP_DOWN uses the orthographic camera and honours the grab offset', () => {
   });
   fire('onPointerUp');
 });
+
+it.each([false, true])('cancel restores capturedEdits by reference on coarse pointer %s and releases its capture', (coarse) => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: coarse })));
+  act(() => { useEditorStore.getState().selectCaptured('scan'); useEditorStore.getState().nudgeCaptured('scan', 0.1, 0); });
+  const original = useEditorStore.getState().scene!;
+  const history = useEditorStore.getState().past;
+  fire('onPointerDown');
+  fire('onPointerMove', event(7, { clientX: 280 }));
+  expect(useEditorStore.getState().scene).not.toBe(original);
+  act(() => { useEditorStore.getState().markSaved(2); useEditorStore.getState().cancelDrag(); });
+  const settled = useEditorStore.getState();
+  expect(settled.scene).toBe(original);
+  expect(settled.scene!.capturedEdits).toBe(original.capturedEdits);
+  expect(settled.dirty).toBe(true);
+  expect(settled.past).toBe(history);
+  expect(target.releasePointerCapture).toHaveBeenCalledWith(7);
+  fire('onPointerUp'); fire('onPointerCancel');
+  fire('onPointerMove', event(7, { clientX: 290 }));
+  expect(useEditorStore.getState()).toBe(settled);
+});

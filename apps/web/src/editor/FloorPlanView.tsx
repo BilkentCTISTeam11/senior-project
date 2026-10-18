@@ -22,6 +22,7 @@ export function FloorPlanView() {
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
+  const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const selectedId = useEditorStore((s) => s.selectedId);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const selectCaptured = useEditorStore((s) => s.selectCaptured);
@@ -179,7 +180,8 @@ export function FloorPlanView() {
             bz = az + w.dir[1] * o.width;
           const arc = o.type === 'DOOR' ? doorSwingPolygon(poly, o) : null;
           return (
-            <g key={o.id}>
+            <g key={o.id} data-testid="opening-plan" data-selected={activeOpeningId === o.id}>
+              {activeOpeningId === o.id && <line x1={ax} y1={az} x2={bx} y2={bz} stroke="#059669" strokeWidth={0.2} strokeDasharray="0.08 0.04" />}
               <line
                 x1={ax}
                 y1={az}

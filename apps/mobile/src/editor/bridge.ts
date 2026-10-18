@@ -67,12 +67,20 @@ export function isValidDesignId(value: unknown): value is string {
 
 export { originOf, isAllowedWebOrigin, webViewNavigation, createWebViewTrust, injectedBootstrap, hostMessageScript, type WebViewNavigation } from '../embed/bridge';
 
+export type EditorLinkOptions = { panel?: string; focus?: string };
+export function isValidEditorPanel(value: unknown): value is 'dimensions' | 'openings' | 'structures' {
+  return value === 'dimensions' || value === 'openings' || value === 'structures';
+}
+export function editorLinkQuery(options: EditorLinkOptions): string {
+  return `${isValidEditorPanel(options.panel) ? `&panel=${encodeURIComponent(options.panel)}` : ''}${isValidDesignId(options.focus) ? `&focus=${encodeURIComponent(options.focus)}` : ''}`;
+}
+
 export function editorUrl(
   webUrl: string,
   designId: string,
-  options: { perf: boolean; appWeb?: boolean; place?: string },
+  options: { perf: boolean; appWeb?: boolean; place?: string } & EditorLinkOptions,
 ): string {
   const base = webUrl.replace(/\/+$/, '');
   const query = `perf=${options.perf ? 1 : 0}${options.appWeb ? '&host=app-web' : ''}${isValidDesignId(options.place) ? `&place=${options.place}` : ''}`;
-  return `${base}/editor/${encodeURIComponent(designId)}?${query}`;
+  return `${base}/editor/${encodeURIComponent(designId)}?${query}${editorLinkQuery(options)}`;
 }
