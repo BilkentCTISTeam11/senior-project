@@ -12,3 +12,4 @@ earlier 8-class addition. Existing frames are not re-labelled for new classes.
 | 3 | vacuum_cleaner | elektrikli süpürge | "elektrikli süpürge" (süpürgelik = skirting_board is a different class) |
 | 4 | fan | vantilatör | "vantilatör" (standing/desk fan; ceiling_fan already exists as a separate class) |
 | 5 | air_cooler | hava soğutucusu | "hava soğutucusu" (portable evaporative cooler; air_conditioner exists separately) |
+| 6 | stool | tabure | "tabure" (backless seat; chair and armchair exist separately) |
