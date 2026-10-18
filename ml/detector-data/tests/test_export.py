@@ -19,6 +19,9 @@ from renoda_data import export as exporter
 
 class ExportTests(unittest.TestCase):
     def setUp(self):
+        eras = copy.deepcopy(exporter.CLASS_ERAS)
+        eras[-1]['served_from'] = '2026-10-18T00:00:00Z'
+        self.enterContext(patch.object(exporter, 'CLASS_ERAS', eras))
         self.context = synthetic_root()
         self.private = self.context.__enter__()
         self.addCleanup(self.context.__exit__, None, None, None)
@@ -90,7 +93,13 @@ class ExportTests(unittest.TestCase):
 
     def run_export(self, name='synthetic', *, test=False):
         self.write_config()
+        if not self.private.path('class-eras', 'era3-homes.json').exists():
+            self.snapshot_era()
         return exporter.export_dataset(self.private, name, self.config_path, test=test)
+
+    def snapshot_era(self):
+        exporter.snapshot_class_era(self.private, self.config, 'era3',
+                                    [meta['code'] for meta in data.all_meta(self.private)])
 
     def read(self, file='train.json', *, name='synthetic', test=False):
         return self.private.read_json(self.private.path('eval' if test else 'exports', name, file))
@@ -104,6 +113,7 @@ class ExportTests(unittest.TestCase):
         self.save_owner('E03', record)
         # A live review token and lock must survive this read-only snapshot unchanged.
         root = data.home(self.private, 'E01')
+        self.snapshot_era()
         self.private.write_text(root / '.review-token', 'synthetic-secret-token')
         self.private.write_text(root / '.review.lock', '12345')
         with patch('renoda_data.review_server.Store', side_effect=AssertionError('StoreCalled')), patch(
@@ -189,9 +199,36 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(output['f0']['exhaustive_category_ids'], [1, 2])
         self.assertEqual(output['f1']['exhaustive_category_ids'], [1, 2, 3])
         self.config['owner']['m01_all_frames_rechecked'] = True
+        # A separate generated pre-deployment fixture exercises the legacy override.
+        self.private.path('class-eras', 'era3-homes.json').unlink()
+        (data.home(self.private, 'M01') / 'class-era-era3.json').unlink()
         self.run_export('rechecked')
         self.assertTrue(all(i['exhaustive_category_ids'] == [1, 2, 3]
                             for i in self.read(name='rechecked')['images']))
+
+    def test_train_and_test_exports_share_frozen_48_and_new_58_rule_and_count_ledger(self):
+        self.config['classes'] = exporter.latest_classes()[0]
+        for code, role in [('E01', 'train'), ('E02', 'test')]:
+            record = self.owner(code, role=role, frames=2)
+            record['labels']['frames']['f0'].update(
+                exhaustive=True, exhaustive_classes=self.config['classes'][:48])
+            record['labels']['frames']['f1']['reviewed'] = False
+            self.save_owner(code, record)
+        self.snapshot_era()
+        for code in ('E01', 'E02'):
+            record = self.private.read_json(data.home(self.private, code) / 'labels.json')
+            record['labels']['frames']['f1']['reviewed'] = True
+            self.save_owner(code, record)
+        self.run_export()
+        self.run_export('heldout', test=True)
+        for name, test, output in [('synthetic', False, 'train.json'), ('heldout', True, 'val.json')]:
+            images = self.read(output, name=name, test=test)['images']
+            self.assertEqual({i['frame_id']: len(i['exhaustive_category_ids']) for i in images},
+                             {'f0': 48, 'f1': 58})
+        ledger = self.private.rows('runs.jsonl')[0]['class_era_decisions']['E01']
+        self.assertEqual(ledger['frame_counts_by_class_count'], {'40': 0, '48': 1, '58': 1})
+        self.assertEqual(ledger['era_tag'], 'era3')
+        self.assertNotIn('unreviewed_frame_ids', json.dumps(ledger))
 
     def test_wrong_classes_hash_fails_closed(self):
         self.owner()
@@ -431,8 +468,10 @@ class ExportTests(unittest.TestCase):
         import contextlib
 
         self.owner()
+        self.snapshot_era()
         state = {'locked': False, 'reads': 0, 'cache': 0}
         actual_read = Path.read_bytes
+        actual_read_text = Path.read_text
 
         @contextlib.contextmanager
         def observed_lock(private):
@@ -455,10 +494,16 @@ class ExportTests(unittest.TestCase):
                 state['reads'] += 1
             return actual_read(path)
 
+        def observed_text(path, *args, **kwargs):
+            if path.name == 'labels.json':
+                self.assertTrue(state['locked'])
+                state['reads'] += 1
+            return actual_read_text(path, *args, **kwargs)
+
         self.cache_mock.side_effect = observed_cache
         with patch.object(exporter, 'pipeline_lock', observed_lock), patch.object(
             Path, 'read_bytes', observed_read
-        ):
+        ), patch.object(Path, 'read_text', observed_text):
             self.run_export()
         self.assertEqual(state['reads'], 1)
         self.assertEqual(state['cache'], 1)
@@ -512,6 +557,7 @@ class ExportTests(unittest.TestCase):
     def test_duplicate_owner_key_across_splits_is_rejected(self):
         self.owner()
         config = copy.deepcopy(self.config)
+        self.snapshot_era()
         records, snapshots, metadata = exporter.snapshot_owner(self.private, config)
         duplicate = copy.deepcopy(records[0])
         duplicate['split'] = 'val'

@@ -266,12 +266,13 @@ def test_collate_dynamic_padding_no_cap_and_multiscale():
     torch.testing.assert_close(batch['targets'][0, 0], torch.tensor([1., 4, 6, 16, 14]))
 
 
-def test_all_48_exhaustive_columns_survive_float32_collation():
+@pytest.mark.parametrize('num_classes', [48, 58])
+def test_all_exhaustive_columns_survive_float32_collation(num_classes):
     raw = sample()
-    raw['zones'] = np.asarray([[0, 0, 20, 10, *[i % 2 for i in range(48)]]], dtype=np.float32)
+    raw['zones'] = np.asarray([[0, 0, 20, 10, *[i % 2 for i in range(num_classes)]]], dtype=np.float32)
     batch = collate([letterbox(raw, (10, 20))])
-    assert batch['zones'].shape == (1, 1, 52)
-    assert batch['zones'][0, 0, 4:].tolist() == [i % 2 for i in range(48)]
+    assert batch['zones'].shape == (1, 1, 4 + num_classes)
+    assert batch['zones'][0, 0, 4:].tolist() == [i % 2 for i in range(num_classes)]
 
 
 def test_sampler_image_frequency_deterministic_and_epoch_seed(tmp_path):
@@ -308,3 +309,20 @@ def test_invalid_categories_fail_closed(tmp_path, kind):
     annotation.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match='InvalidCategories|UnknownCategory'):
         ExportDataset(private, annotation)[0]
+
+
+@pytest.mark.parametrize('num_classes', [48, 58])
+def test_loading_last_class_preserves_order_and_exhaustive_bit(tmp_path, num_classes):
+    private, annotation, payload = make_export(tmp_path)
+    payload['categories'] = [dict(id=index + 1, name=f'class_{index}')
+                             for index in range(num_classes)]
+    payload['annotations'][0]['category_id'] = num_classes
+    payload['images'][0]['exhaustive_category_ids'] = [num_classes]
+    payload['images'][0]['ignore_regions'] = []
+    annotation.write_text(json.dumps(payload))
+    dataset = ExportDataset(private, annotation, training=False)
+    raw = dataset[0]
+    assert dataset.num_classes == num_classes
+    assert raw['targets'][0, 0] == num_classes - 1
+    assert raw['zones'].shape == (1, 4 + num_classes)
+    assert raw['zones'][0, 4:].tolist() == [0] * (num_classes - 1) + [1]

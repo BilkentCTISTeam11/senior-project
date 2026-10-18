@@ -161,14 +161,15 @@ def test_empty_labels_padding_and_missing_zones_are_finite():
     assert outputs.grad.count_nonzero() == 0
 
 
-def test_zone_membership_and_independent_48_class_bits():
-    head = make_head_class(FakeHead)(48)
-    data = batch(48, targets=[], exhaustive=[0] * 47 + [1])
+@pytest.mark.parametrize('num_classes', [48, 58])
+def test_zone_membership_and_independent_class_bits(num_classes):
+    head = make_head_class(FakeHead)(num_classes)
+    data = batch(num_classes, targets=[], exhaustive=[0] * (num_classes - 1) + [1])
     data["zones"][0, 0, 2] = 16
     values, outputs = loss(head, data)
     values[0].backward()
-    assert outputs.grad[0, :2, 5 + 47].count_nonzero() == 2
-    assert outputs.grad[0, :, 5:5 + 47].count_nonzero() == 0
+    assert outputs.grad[0, :2, 5 + num_classes - 1].count_nonzero() == 2
+    assert outputs.grad[0, :, 5:5 + num_classes - 1].count_nonzero() == 0
     assert outputs.grad[0, 2:].count_nonzero() == 0
 
 
@@ -237,7 +238,8 @@ def test_profiles_and_pinned_checkout_guard(monkeypatch, tmp_path):
         build_experiment(3, profile="unknown")
 
 
-def test_build_experiment_uses_random_yolox_s_and_original_optimizer_scheduler():
+@pytest.mark.parametrize('num_classes', [48, 58])
+def test_build_experiment_uses_random_yolox_s_and_original_optimizer_scheduler(num_classes):
     class BaseExp:
         act = "silu"
 
@@ -260,12 +262,12 @@ def test_build_experiment_uses_random_yolox_s_and_original_optimizer_scheduler()
         YOLOPAFPN=lambda depth, width, **kwargs: torch.nn.Identity(), YOLOXHead=Head, YOLOX=Model)}
     with patch("renoda_train.exp.load_yolox"), patch(
             "renoda_train.exp.importlib.import_module", side_effect=modules.__getitem__):
-        experiment = build_experiment(48)
+        experiment = build_experiment(num_classes)
         model = experiment.get_model()
     assert model is experiment.get_model()
     assert experiment.depth == .33 and experiment.width == .5
-    assert model.head.num_classes == 48
-    assert model.head.bg_cls_weight == 1 / 48
+    assert model.head.num_classes == num_classes
+    assert model.head.bg_cls_weight == 1 / num_classes
     assert model.head.bias_probability == .01
     assert experiment.get_optimizer(24) == ("original optimizer", 24)
     assert experiment.get_lr_scheduler(.001, 100) == ("original scheduler", .001, 100)

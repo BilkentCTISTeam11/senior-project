@@ -125,7 +125,7 @@ classes (`decoration`, `tv_upper_module`, `skirting_board`, `surface_spotlight`,
 ## 5. The review page
 
 Every review server serves the page built from `review.html` (class search and
-rename included). The48-class build and original Auto ID UI are retained; old
+rename included). The committed build has 58 classes (server rollout is a separate owner operation); the original Auto ID UI is retained. Old
 server counts/start times from the initial rollout are historical.
 
 **Current training flow (2026-10-15).** Auto ID is enabled by default. The object list can start empty. Select a
@@ -161,11 +161,12 @@ boxes with `D`; fix coordinates in the side panel. 5) *Frame fully labelled*. 6)
 - Tokens: every review server start creates a new token, so every URL stops working after a restart. Old tabs with
   unsaved edits cannot save after a restart.
 
-**Classes (48).** refrigerator, oven, hob, range_hood, dishwasher, microwave, washing_machine, dryer,
+**Classes (58, committed source; deploy separately).** refrigerator, oven, hob, range_hood, dishwasher, microwave, washing_machine, dryer,
 air_conditioner, chandelier, pendant_light, spotlight, floor_lamp, table_lamp, painting_frame, mirror, curtain, rug,
 potted_plant, tv_unit, television, glass_door, radiator, water_dispenser, sofa, armchair, chair, table, bed,
 wardrobe, shelf, cabinet, kitchen_units, toilet, sink, bathtub, shower, combi_boiler, water_heater, ceiling_fan,
-decoration, tv_upper_module, skirting_board, surface_spotlight, track_light, security_camera, cushion, room_divider.
+decoration, tv_upper_module, skirting_board, surface_spotlight, track_light, security_camera, cushion, room_divider, trash_can, box, vacuum_cleaner, fan, air_cooler, stool, led_panel, robot_vacuum,
+small_appliance, smoke_detector.
 
 **Labelling guide (artifact, owner-private; Turkish):** https://claude.ai/artifact/3hUie7jgiwFWSVGxyvHshz. It has
 the Turkish name of every class and a search box. Its rules, in short:
@@ -189,7 +190,28 @@ the Turkish name of every class and a search box. Its rules, in short:
   clear object unlabelled.
 - **There is no column class.** Columns come from RoomPlan geometry (M8-10) and manual marking (M8-19). Do not
   label or ignore columns.
-- Note: `README.md` in `ml/detector-data` still says 40 classes; the shipped `classes.json` has 48.
+- `fan` = standing or desk fan; ceiling fans remain `ceiling_fan`.
+- `small_appliance` = countertop kitchen appliance (blender, toaster, kettle, coffee machine);
+  excludes microwave, oven, hob, fridge, vacuum cleaner and robot vacuum.
+- `robot_vacuum` includes its charging dock in one box.
+- `stool` = backless seating, including bar stools.
+
+| New key | Turkish UI name |
+|---|---|
+| trash_can | çöp kovası |
+| box | kutu |
+| vacuum_cleaner | elektrikli süpürge |
+| fan | vantilatör |
+| air_cooler | hava soğutucusu |
+| stool | tabure |
+| led_panel | led panel |
+| robot_vacuum | robot süpürge |
+| small_appliance | küçük ev aleti |
+| smoke_detector | yangın alarmı |
+
+The ten new classes have no teacher suggestions in existing records. Do not re-label
+or re-prelabel old frames for this addition. The era-3 snapshot preserves the scope of
+frames already reviewed before rollout; newly reviewed frames cover all 58 classes.
 
 ## 6. Who labels what, and how to connect
 

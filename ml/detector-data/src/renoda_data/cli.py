@@ -46,6 +46,11 @@ def parser():
         export = commands.add_parser(command)
         export.add_argument('name')
         export.add_argument('--config', required=True)
+    era = commands.add_parser('class-era').add_subparsers(dest='era_command', required=True)
+    snapshot = era.add_parser('snapshot')
+    snapshot.add_argument('--tag', choices=('era3',), required=True)
+    snapshot.add_argument('codes', nargs='+')
+    snapshot.add_argument('--config', help='Optional export configuration for the historical M01 override')
     commands.add_parser('status').add_argument('--json', action='store_true')
     forget = commands.add_parser('forget')
     forget.add_argument('code')
@@ -73,6 +78,12 @@ def execute(args):
         if args.command in ('export', 'export-test'):
             from .export import export_dataset
             return export_dataset(private, args.name, args.config, test=args.command == 'export-test')
+        if args.command == 'class-era':
+            from .export import snapshot_class_era
+            if args.config:
+                from .public_meta import load_export_config
+                config = load_export_config(args.config)
+            return snapshot_class_era(private, config, args.tag, args.codes)
         if args.command == 'review':
             from .review_server import serve
             data.meta(private, args.code)

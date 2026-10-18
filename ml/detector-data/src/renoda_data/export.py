@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
 import subprocess
 from collections import Counter
@@ -20,10 +21,14 @@ from . import data, public_meta
 from .privacy import offline, pipeline_lock
 
 CLASSES_PATH = Path(__file__).with_name('classes.json')
-CLASS_ERAS = [{
-    'classes_sha256': 'e65db83c41da7cd92a8565a27aa9e9f026e3b53ffdf1681248960ac4a4dbd828',
-    'served_from': '2026-10-14T08:14:19Z',
-}]
+# Prefix serialization: UTF-8 compact JSON, insertion order classes then prompts.
+PREFIX_SHA256 = 'd30671a25669461a4e9fb47e04f546009e99c37a66175453175f1ce74ef79ead'
+CLASS_ERAS = [
+    dict(classes_sha256='e65db83c41da7cd92a8565a27aa9e9f026e3b53ffdf1681248960ac4a4dbd828',
+         served_from='2026-10-14T08:14:19Z', class_count=48, prefix_sha256=PREFIX_SHA256),
+    dict(classes_sha256='4accc51384aaaf125be280433a2b60010ee7c3554d8ef4df1b0c108734f786f3',
+         served_from=None, class_count=58, prefix_sha256=PREFIX_SHA256),
+]
 
 
 class BackupHeader:
@@ -151,15 +156,24 @@ class BackupHeader:
         return result
 
 
-def latest_classes():
+def latest_classes(*, require_served=True):
     raw = CLASSES_PATH.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
-    if digest != CLASS_ERAS[-1]['classes_sha256']:
+    era = CLASS_ERAS[-1]
+    if digest not in ({era['classes_sha256']} if require_served else {
+        entry['classes_sha256'] for entry in CLASS_ERAS
+    }) or (require_served and era['served_from'] is None):
         raise ValueError('UnknownClassEra')
-    return json.loads(raw)['classes'], digest
+    value = json.loads(raw)
+    prefix = json.dumps(dict(classes=value['classes'][:48], prompts=value['prompts'][:48]),
+                        separators=(',', ':')).encode()
+    if hashlib.sha256(prefix).hexdigest() != era['prefix_sha256']:
+        raise ValueError('UnknownClassEra')
+    return value['classes'], digest
 
 
-def era_decision(private, root, code, config, all_classes):
+def baseline_decision(private, root, code, config, all_classes):
+    """Freeze the era-1/era-2 rule; era 3 never changes this cutoff or cap."""
     backups = private.path(root / 'backups')
     choices = []
     if backups.exists():
@@ -172,18 +186,133 @@ def era_decision(private, root, code, config, all_classes):
         revision, _, path = min(choices)
         with path.open(encoding='utf-8') as file:
             header = BackupHeader(file).read()
-    override = code == 'M01' and config['owner'].get('m01_all_frames_rechecked', False)
+    override = code == 'M01' and config.get('owner', {}).get('m01_all_frames_rechecked', False)
     modern = bool(header and revision == 0 and datetime.fromisoformat(
         header['saved_at'].replace('Z', '+00:00')) >= datetime.fromisoformat(
-            CLASS_ERAS[-1]['served_from'].replace('Z', '+00:00')))
+            CLASS_ERAS[0]['served_from'].replace('Z', '+00:00')))
     decision = dict(backup_revision=revision, backup_saved_at=header.get('saved_at') if header else None,
                     revision_zero_current_era=modern, m01_all_frames_rechecked=override,
-                    rule='all_current' if modern or override else 'original_40_plus_unreviewed')
+                    rule='all_current' if modern or override else 'original_40_plus_unreviewed',
+                    default_class_count=48 if modern or override else 40,
+                    unreviewed_frame_ids=sorted(key for key, reviewed in (
+                        header['reviewed'].items() if header else []) if reviewed is False))
     def exhaustive(frame_id):
-        if modern or override or (header and header['reviewed'].get(frame_id) is False):
-            return set(all_classes)
-        return set(all_classes[:40])
+        count = 48 if modern or override or frame_id in decision['unreviewed_frame_ids'] else 40
+        return set(all_classes[:count])
     return decision, exhaustive
+
+
+def snapshot_class_era(private, config, tag, codes):
+    """Create an offline, complete era-3 transaction; publish the registry last.
+
+    Files are staged at mode 600 then atomically linked into place (no replacement).
+    On failure only this transaction's files are removed, so a retry is safe.
+    """
+    if tag != 'era3':
+        raise ValueError('UnknownClassEra')
+    with offline(), pipeline_lock(private):
+        all_classes, _ = latest_classes(require_served=False)
+        homes = {meta['code']: data.home(private, meta['code']) for meta in data.all_meta(private)}
+        if len(codes) != len(set(codes)) or set(codes) != set(homes):
+            raise ValueError('EraSnapshotCoverageRequired')
+        registry_path = private.path('class-eras', tag + '-homes.json')
+        if registry_path.exists():
+            raise ValueError('EraSnapshotExists')
+        planned, reviewed_count = [], 0
+        timestamp = data.now()
+        for code, root in sorted(homes.items()):
+            # Do not inspect a PID or clean stale locks: the owner decides.
+            if private.path(root / '.review.lock').exists():
+                raise ValueError('ReviewLocked')
+            path = private.path(root / ('class-era-' + tag + '.json'))
+            if path.exists():
+                raise ValueError('EraSnapshotExists')
+            record = private.read_json(root / 'labels.json')
+            frames = record['labels']['frames'] if record is not None else {}
+            if record is None:
+                baseline = dict(rule='all_current', backup_revision=None, backup_saved_at=None,
+                                revision_zero_current_era=False, m01_all_frames_rechecked=False,
+                                default_class_count=48, unreviewed_frame_ids=[])
+            else:
+                baseline, _ = baseline_decision(private, root, code, config, all_classes)
+                baseline['unreviewed_frame_ids'] = sorted(
+                    set(baseline['unreviewed_frame_ids']) & set(frames))
+            reviewed = sorted(key for key, frame in frames.items() if frame.get('reviewed') is True)
+            reviewed_count += len(reviewed)
+            value = dict(tag=tag, snapshot_at=timestamp, reviewed_frame_ids=reviewed, baseline=baseline)
+            raw = json.dumps(value, separators=(',', ':'), allow_nan=False).encode()
+            planned.append((code, path, raw))
+        registry = dict(tag=tag, snapshot_at=timestamp, homes={
+            code: hashlib.sha256(raw).hexdigest() for code, _, raw in planned})
+        private.mkdir(registry_path.parent)
+        pending = [(path, raw) for _, path, raw in planned] + [(
+            registry_path, json.dumps(registry, separators=(',', ':'), allow_nan=False).encode())]
+        staged, published = [], []
+        try:
+            for path, raw in pending:
+                temp = private.path(path.parent / ('.' + path.name + '-' + secrets.token_hex(12) + '.tmp'))
+                staged.append(temp)
+                with private.create_file(temp, binary=True) as file:
+                    file.write(raw)
+            for (path, _), temp in zip(pending, staged, strict=True):
+                os.link(temp, private.path(path))
+                published.append(path)
+        except BaseException:
+            for path in reversed(published):
+                private.path(path).unlink()
+            raise
+        finally:
+            for path in staged:
+                private.path(path).unlink(missing_ok=True)
+        return dict(homes=len(homes), snapshots=len(planned), reviewed_frames=reviewed_count)
+
+
+def era_decision(private, root, code, config, all_classes, *, label_frame_ids=None):
+    """Shared train/test rule; frozen reviewed IDs remain conservative forever."""
+    era = CLASS_ERAS[-1]
+    if era['served_from'] is None:
+        raise ValueError('UnknownClassEra')
+    path = private.path('class-eras', 'era3-homes.json')
+    if not path.exists():
+        raise ValueError('EraSnapshotMissing')
+    raw = path.read_bytes()
+    registry = json.loads(raw)
+    if registry.get('tag') != 'era3' or not isinstance(registry.get('homes'), dict):
+        raise ValueError('InvalidEraSnapshot')
+    registry_hash = hashlib.sha256(raw).hexdigest()
+    decision = dict(era_tag='era3', registry_sha256=registry_hash)
+    if code not in registry['homes']:
+        created = data.meta(private, code).get('created_at')
+        if not created or datetime.fromisoformat(created.replace('Z', '+00:00')) < datetime.fromisoformat(
+                era['served_from'].replace('Z', '+00:00')):
+            raise ValueError('EraSnapshotMissing')
+        return dict(decision, rule='created_in_era3'), lambda _: set(all_classes[:era['class_count']])
+    raw = private.path(root / 'class-era-era3.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest() != registry['homes'][code]:
+        raise ValueError('EraSnapshotHashMismatch')
+    snapshot = json.loads(raw)
+    baseline = snapshot['baseline']
+    reviewed = snapshot['reviewed_frame_ids']
+    unreviewed = baseline['unreviewed_frame_ids']
+    if (snapshot.get('tag') != 'era3' or baseline.get('default_class_count') not in (40, 48)
+            or baseline.get('rule') not in ('all_current', 'original_40_plus_unreviewed')
+            or not isinstance(reviewed, list) or not isinstance(unreviewed, list)
+            or any(not isinstance(key, str) for key in reviewed + unreviewed)
+            or len(set(reviewed)) != len(reviewed) or len(set(unreviewed)) != len(unreviewed)):
+        raise ValueError('InvalidEraSnapshot')
+    if label_frame_ids is None:
+        labels = private.read_json(root / 'labels.json', default={'labels': {'frames': {}}})
+        label_frame_ids = labels['labels']['frames']
+    allowed = set(label_frame_ids) | {
+        row['frame_id'] for row in private.read_json(root / 'dropped.json', default=[])}
+    if not (set(reviewed) | set(unreviewed)) <= allowed:
+        raise ValueError('EraSnapshotFrameMismatch')
+    frozen, era2 = set(reviewed), set(unreviewed)
+    def exhaustive(frame_id):
+        count = (48 if frame_id in era2 else baseline['default_class_count']) if frame_id in frozen else 58
+        return set(all_classes[:count])
+    return dict(decision, rule='frozen_baseline_plus_era3', baseline={
+        key: value for key, value in baseline.items() if key != 'unreviewed_frame_ids'}), exhaustive
 
 
 def clamp(bounds, width, height):
@@ -238,7 +367,10 @@ def snapshot_owner(private, config, test=False):
         frame_meta = {f['id']: f for f in manifest['frames']}
         if len(frame_meta) != len(manifest['frames']) or set(frame_meta) != set(manifest['keyframes']) or set(frame_meta) != set(labels['frames']):
             raise ValueError('OwnerFrameMismatch')
-        decision, exhaustive = era_decision(private, root, code, config, all_classes)
+        decision, exhaustive = era_decision(private, root, code, config, all_classes,
+                                            label_frame_ids=labels['frames'])
+        decision['frame_counts_by_class_count'] = {str(size): sum(
+            len(exhaustive(key)) == size for key in labels['frames']) for size in (40, 48, 58)}
         snapshots[code] = dict(revision=record['revision'], saved_at=record['saved_at'],
                                sha256=hashlib.sha256(raw).hexdigest(), exhaustive_decision=decision)
         metadata[code] = meta
@@ -471,7 +603,8 @@ def export_dataset(private, name, config_path, test=False):
                 if not test:
                     data_row = dict(run_id='export:' + name, codes=codes,
                                     site_ids=sorted({m['site_id'] for m in metadata.values()}),
-                                    video_sha256=sorted({h for m in metadata.values() for h in data.hashes(m)}), created_at=data.now())
+                                    video_sha256=sorted({h for m in metadata.values() for h in data.hashes(m)}), created_at=data.now(),
+                                    class_era_decisions={code: snapshot['exhaustive_decision'] for code, snapshot in snapshots.items()})
                     private.append_row('runs.jsonl', data_row)
                 check_forgotten(private, metadata)
                 os.rename(stage, destination)

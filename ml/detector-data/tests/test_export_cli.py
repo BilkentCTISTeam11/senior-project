@@ -77,3 +77,47 @@ def test_deployed_revision_stamp_must_be_full_git_sha(monkeypatch):
         monkeypatch.setenv('RENODA_DATA_GIT_COMMIT', value)
         with pytest.raises(ValueError, match='SourceRevisionRequired'):
             export.git_commit()
+
+
+def test_class_era_snapshot_dispatch_is_offline_numbers_only_and_delegates_lock(monkeypatch):
+    private = SimpleNamespace(startup=lambda: None)
+    monkeypatch.setattr(cli, 'PrivateRoot', lambda: private)
+    monkeypatch.setattr(cli, 'load_config', lambda _: {'owner': {}})
+
+    def snapshot(guard, config, tag, codes):
+        with pytest.raises(PrivacyError):
+            socket.create_connection(('example.invalid', 1))
+        assert guard is private and config == {'owner': {}}
+        assert tag == 'era3' and codes == ['M01', 'E01']
+        return {'homes': 2, 'snapshots': 2, 'reviewed_frames': 5}
+
+    monkeypatch.setattr(export, 'snapshot_class_era', snapshot)
+    args = cli.parser().parse_args(['class-era', 'snapshot', '--tag', 'era3', 'M01', 'E01'])
+    assert cli.execute(args) == {'homes': 2, 'snapshots': 2, 'reviewed_frames': 5}
+
+
+@pytest.mark.parametrize('override', [False, True])
+def test_real_class_era_cli_handles_m01_default_class_config_and_optional_override(monkeypatch, override):
+    from support import init, synthetic_root
+
+    from renoda_data import data
+
+    with synthetic_root() as private:
+        init(private, 'M01', kind='store')
+        root = data.home(private, 'M01')
+        private.write_json(root / 'labels.json', {
+            'labels': {'frames': {'f0': {'reviewed': True}}},
+            'revision': 2, 'saved_at': '2026-10-17T00:00:00Z',
+        })
+        monkeypatch.setattr(cli, 'PrivateRoot', lambda: private)
+        monkeypatch.setattr(private, 'startup', lambda: None)
+        args = ['class-era', 'snapshot', '--tag', 'era3', 'M01']
+        if override:
+            path = private.path('export-config.yaml')
+            private.write_json(path, {'classes': ['mirror'], 'owner': {'m01_all_frames_rechecked': True}})
+            args += ['--config', str(path)]
+        result = cli.execute(cli.parser().parse_args(args))
+        assert result == {'homes': 1, 'snapshots': 1, 'reviewed_frames': 1}
+        baseline = private.read_json(root / 'class-era-era3.json')['baseline']
+        assert baseline['m01_all_frames_rechecked'] is override
+        assert baseline['default_class_count'] == (48 if override else 40)

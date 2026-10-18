@@ -47,7 +47,17 @@
     "track_light",
     "security_camera",
     "cushion",
-    "room_divider"
+    "room_divider",
+    "trash_can",
+    "box",
+    "vacuum_cleaner",
+    "fan",
+    "air_cooler",
+    "stool",
+    "led_panel",
+    "robot_vacuum",
+    "small_appliance",
+    "smoke_detector"
   ],
   "prompts": [
     "refrigerator",
@@ -97,7 +107,17 @@
     "track light",
     "security camera",
     "throw pillow cushion",
-    "metal mesh room divider partition"
+    "metal mesh room divider partition",
+    "trash can waste bin",
+    "cardboard box storage box",
+    "upright or canister vacuum cleaner",
+    "standing fan or desk fan",
+    "portable evaporative air cooler",
+    "backless stool or bar stool",
+    "ceiling LED panel light",
+    "robot vacuum cleaner",
+    "countertop kitchen appliance blender toaster kettle coffee machine",
+    "ceiling smoke detector"
   ],
   "singleton_min_score": 0.4,
   "teacher_thresholds": {

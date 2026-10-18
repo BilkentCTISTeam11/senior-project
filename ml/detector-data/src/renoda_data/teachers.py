@@ -23,10 +23,14 @@ torch.set_num_threads(8)
 
 
 def canonical(label, prompts, classes):
-    text = re.sub(r'[^a-z0-9 ]', ' ', label.lower()).strip()
-    text = re.sub(r'\s+', ' ', text)
-    matches = [(p, c) for p, c in zip(prompts, classes) if text in (p, 'a ' + p, 'a photo of a ' + p)]
-    return matches[0][1] if len(matches) == 1 else None
+    def normalized(value):
+        text = re.sub(r'[^a-z0-9 ]', ' ', value.lower()).strip()
+        return re.sub(r'\s+', ' ', text)
+
+    text = normalized(label)
+    matches = [c for p, c in zip(prompts, classes)
+               if text in (normalized(p), 'a ' + normalized(p), 'a photo of a ' + normalized(p))]
+    return matches[0] if len(matches) == 1 else None
 
 
 def boxes_from_result(result, label_lookup, model, width, height):

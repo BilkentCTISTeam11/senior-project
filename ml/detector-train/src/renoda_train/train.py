@@ -104,10 +104,12 @@ def exported(private, name, *, allow_tainted_val=False):
             raise ValueError('ForgottenExport')
     train = private.read_json(private.path(root / 'train.json'))
     val = private.read_json(private.path(root / 'val.json'))
+    num_classes = len(manifest['classes'])
     categories = train['categories']
     names = [category['name'] for category in categories]
-    if (len(names) != 48 or len(set(names)) != 48 or categories != val['categories']
-            or names != manifest['classes'] or len({c['id'] for c in categories}) != 48
+    if (not num_classes or len(categories) != num_classes or len(set(names)) != num_classes
+            or categories != val['categories'] or names != manifest['classes']
+            or len({c['id'] for c in categories}) != num_classes
             or manifest.get('class_list_sha256', digest(names)) not in (
                 digest(names), hashlib.sha256(json.dumps(names, separators=(',', ':')).encode()).hexdigest())):
         raise ValueError('TrainingClassContractMismatch')
@@ -286,7 +288,7 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
          ema_factory, evaluator, temperature, clock, allow_tainted_val, run_suffix=None):
     if profile not in PROFILES:
         raise ValueError('UnknownProfile')
-    options = dict(PROFILES[profile], input_size=(640, 640), seed=20261017, bg_cls_weight=1 / 48)
+    options = dict(PROFILES[profile], input_size=(640, 640), seed=20261017)
     options.update(settings or {})
     options['allow_tainted_val'] = bool(allow_tainted_val)
     run_id = safe_name(f'yolox-{safe_name(export_name)}-{profile}' + (f'-{safe_name(run_suffix)}' if run_suffix else ''))
@@ -295,6 +297,8 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
     with pipeline_lock(private):
         source, manifest, source_row, categories, export_sha = exported(
             private, export_name, allow_tainted_val=allow_tainted_val)
+        num_classes = len(manifest['classes'])
+        options.setdefault('bg_cls_weight', 1 / num_classes)
         contract = dict(export_sha256=export_sha, classes_sha256=manifest['classes_sha256'],
                         categories=categories, settings=options)
         config_sha = digest(contract)
@@ -405,9 +409,9 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
             letterbox=dict(padding_value=114, padding='bottom-right'),
             input_size=list(options['input_size']), classes=class_names,
             class_order_sha256=hashlib.sha256(json.dumps(class_names, separators=(',', ':')).encode()).hexdigest(),
-            num_classes=48, outputs=48,
+            num_classes=num_classes, outputs=num_classes,
             chosen_score=model_contract.get('chosen_score', 'obj_cls'),
-            output_contract='decoded cx,cy,w,h,objectness,48 class probabilities')
+            output_contract=f'decoded cx,cy,w,h,objectness,{num_classes} class probabilities')
         private.write_json(model_path, model_contract)
         size = tuple(options['input_size'])
         total_val_images = len(private.read_json(source / 'val.json')['images'])

@@ -26,27 +26,28 @@ class Clock:
 
 
 class SyntheticHead(torch.nn.Module):
-    def __init__(self):
+    def __init__(self, num_classes):
         super().__init__()
+        self.num_classes = num_classes
         self.last_loss_stats = {}
         self.seen = []
 
     def set_mask_metadata(self, batch):
         assert all(batch[key].dtype == torch.float32 for key in ('targets', 'zones', 'ignores'))
-        assert batch['zones'].shape[-1] == 52
+        assert batch['zones'].shape[-1] == 4 + self.num_classes
         self.seen.append(tuple(batch['images'].shape[-2:]))
 
 
 class SyntheticModel(torch.nn.Module):
-    def __init__(self, nonfinite=False):
+    def __init__(self, nonfinite=False, num_classes=48):
         super().__init__()
         self.weight = torch.nn.Parameter(torch.tensor(0.))
-        self.head = SyntheticHead()
+        self.head = SyntheticHead(num_classes)
         self.nonfinite = nonfinite
 
     def forward(self, images, targets=None):
         if targets is None:
-            values = images.new_zeros((len(images), 1, 53))
+            values = images.new_zeros((len(images), 1, 5 + self.head.num_classes))
             values[..., :4] = images.new_tensor([16, 16, 16, 16])
             values[..., 4:6] = .9
             return values
@@ -60,8 +61,8 @@ class SyntheticModel(torch.nn.Module):
 
 
 class SyntheticExperiment:
-    def __init__(self, nonfinite=False):
-        self.model = SyntheticModel(nonfinite)
+    def __init__(self, nonfinite=False, num_classes=48):
+        self.model = SyntheticModel(nonfinite, num_classes)
 
     def get_model(self):
         return self.model
@@ -84,7 +85,8 @@ class SyntheticEMA:
 
 
 @pytest.fixture
-def private_export(tmp_path, monkeypatch):
+def private_export(tmp_path, monkeypatch, request):
+    num_classes = getattr(request, 'param', 48)
     root = tmp_path.resolve()
     monkeypatch.setenv('RENODA_PRIVATE_ROOT', str(root))
     monkeypatch.setenv('RENODA_TEST_UNENCRYPTED_ROOT', '1')
@@ -96,10 +98,10 @@ def private_export(tmp_path, monkeypatch):
     folder = private.mkdir('exports', 'synthetic')
     image = private.path('generated.jpg')
     assert cv2.imwrite(str(image), np.full((16, 16, 3), 75, dtype=np.uint8))
-    categories = [dict(id=index + 1, name=f'class_{index}') for index in range(48)]
+    categories = [dict(id=index + 1, name=f'class_{index}') for index in range(num_classes)]
     payload = dict(categories=categories, images=[dict(id=index, source='owner',
         site_id='synthetic-site', file_name=str(image), width=16, height=16,
-        exhaustive_category_ids=list(range(1, 49)), ignore_regions=[]) for index in range(4)],
+        exhaustive_category_ids=list(range(1, num_classes + 1)), ignore_regions=[]) for index in range(4)],
         annotations=[dict(id=index, image_id=index, category_id=1, bbox=[4, 4, 8, 8])
                      for index in range(4)])
     for name in ('train.json', 'val.json'):
@@ -117,8 +119,9 @@ SETTINGS = dict(epochs=2, batch_size=2, workers=0, input_size=(32, 32),
 
 
 def fit(private, *, experiments=None, **kwargs):
-    def factory(*args, **options):
-        experiment = SyntheticExperiment()
+    def factory(num_classes, **options):
+        experiment = SyntheticExperiment(num_classes=num_classes)
+        assert options['bg_cls_weight'] == 1 / num_classes
         if experiments is not None:
             experiments.append(experiment)
         return experiment
@@ -134,6 +137,7 @@ def checkpoint(private):
     return torch.load(run_root(private) / 'checkpoint.pt', weights_only=False, map_location='cpu')
 
 
+@pytest.mark.parametrize('private_export', [48, 58], indirect=True)
 def test_two_epoch_cpu_lifecycle_checkpoint_ledger_masks_metrics(private_export, capsys):
     private = private_export
     experiments = []
@@ -154,7 +158,12 @@ def test_two_epoch_cpu_lifecycle_checkpoint_ledger_masks_metrics(private_export,
     assert run[0]['site_ids'] == ['synthetic-site']
     assert private.read_json(root / 'status.json')['state'] == 'completed'
     model = private.read_json(root / 'model.json')
-    assert model['input_color'] == 'BGR' and model['num_classes'] == 48
+    num_classes = len(state['contract']['categories'])
+    assert model['input_color'] == 'BGR' and model['num_classes'] == num_classes
+    assert model['outputs'] == num_classes and len(model['classes']) == num_classes
+    assert model['output_contract'] == (
+        f'decoded cx,cy,w,h,objectness,{num_classes} class probabilities')
+    assert state['contract']['settings']['bg_cls_weight'] == 1 / num_classes
     metrics = private.read_json(root / 'metrics.json')
     assert set(metrics['scores']) == {'obj_cls', 'cls'}
     assert (root / 'metrics.md').is_file()
@@ -347,3 +356,30 @@ def test_real_yolox_cuda_two_epoch_synthetic_smoke(private_export):
     events = [json.loads(line) for line in (run_root(private_export) / 'events.jsonl').read_text().splitlines()]
     losses = [event['loss'] for event in events if event['kind'] == 'step']
     assert losses and all(value is not None and np.isfinite(value) for value in losses)
+
+
+@pytest.mark.parametrize('private_export', [48, 58], indirect=True)
+@pytest.mark.parametrize('kind', ['count', 'duplicate_name', 'duplicate_id', 'val_order'])
+def test_export_class_contract_mismatch_fails_closed(private_export, kind):
+    path = private_export.path('exports', 'synthetic', 'train.json')
+    payload = private_export.read_json(path)
+    if kind == 'count':
+        payload['categories'].pop()
+    elif kind == 'duplicate_name':
+        payload['categories'][-1]['name'] = payload['categories'][0]['name']
+    elif kind == 'duplicate_id':
+        payload['categories'][-1]['id'] = payload['categories'][0]['id']
+    else:
+        path = private_export.path('exports', 'synthetic', 'val.json')
+        payload['categories'].reverse()
+    private_export.write_json(path, payload)
+    if kind != 'val_order':
+        private_export.write_json(private_export.path('exports', 'synthetic', 'val.json'), payload)
+    if kind == 'duplicate_name':
+        manifest_path = private_export.path('exports', 'synthetic', 'export.json')
+        manifest = private_export.read_json(manifest_path)
+        manifest['classes'] = [category['name'] for category in payload['categories']]
+        manifest['class_list_sha256'] = train.digest(manifest['classes'])
+        private_export.write_json(manifest_path, manifest)
+    with pytest.raises(ValueError, match='TrainingClassContractMismatch'):
+        train.exported(private_export, 'synthetic')

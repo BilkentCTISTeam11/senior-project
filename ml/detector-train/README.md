@@ -1,6 +1,7 @@
 # Private detector training
 
-Standalone YOLOX-S training from random weights for the 48-class M8-18d export.
+Standalone YOLOX-S training from random weights for M8-18d exports.
+The ordered class contract is read from each export (48 or 58 classes).
 No weights, images, detections or review secrets are printed or uploaded. The
 data package validates the encrypted private root; all run outputs stay in its
 `runs/` directory. There is no conversion or shipping command.
@@ -66,11 +67,11 @@ checkpoint remains available.
 
 ## Loss and metrics
 
-Float32 zones carry one exhaustive indicator per class, avoiding a 48-bit integer
+Float32 zones carry one exhaustive indicator per class, avoiding a packed integer
 mask's loss of precision. Targets, zones and ignores have separate dynamic batch
 padding and explicit counts. Foreground positives take priority over ignores;
 objectness negatives require fully exhaustive zones. Federated background-class
-negatives exclude ignores and same-class GT interiors and have weight `1/48`.
+negatives exclude ignores and same-class GT interiors and have weight `1 / num_classes`.
 Masked logits pass through `torch.where` before BCE so masked NaNs cannot leak
 gradients. A null/all-class ignore also removes every non-target class term at
 foreground anchors; this intentionally extends rule 2's class-specific wording.
@@ -98,8 +99,8 @@ continues. Wall-clock, thermal and disk `TrainingStop` signals still stop the ru
 an evaluation failure can leave the last successful metrics report in place.
 
 `model.json` records BGR 0–255, no normalization, bottom/right 114 letterbox
-padding, input dimensions, ordered classes and their SHA, 48 class outputs and
-score semantics. Evaluation checks the ordered category contract before inference.
+padding, input dimensions, ordered classes and their SHA, the export-derived class
+output count and score semantics. Evaluation checks the ordered category contract before inference.
 
 ## Forgetting and option C
 

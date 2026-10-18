@@ -50,7 +50,10 @@ revisions in `~/renoda/models`. Private commands enforce HF offline mode and blo
 Python sockets and DNS. Video decoding uses an extension-selected demuxer and FFmpeg's
 `protocol_whitelist=file`; a playlist renamed as a video is refused.
 
-The shipped `classes.json` contains the 48 target keys (the 40 audit keys plus decoration, tv_upper_module, skirting_board, surface_spotlight, track_light, security_camera, cushion and room_divider). `RENODA_CLASSES_CONFIG` can
+The committed `classes.json` contains 58 target keys: the original 48 followed by
+trash_can, box, vacuum_cleaner, fan, air_cooler, stool, led_panel, robot_vacuum,
+small_appliance and smoke_detector. `configs/full.yaml` uses all 58;
+`configs/pilot-2026-10.yaml` retains the historical 48-class pilot export. `RENODA_CLASSES_CONFIG` can
 select a JSON configuration inside the private root. Per-teacher progress reports only the
 teacher id, completed frame count, box count and elapsed seconds; library output is suppressed.
 
@@ -83,6 +86,46 @@ Run from a Git checkout or set `RENODA_DATA_GIT_COMMIT` to the full 40-character
 the deployed source. Missing/invalid source revisions fail closed. Module checksums also
 identify the exact implementation, including local changes. No server execution or training
 is performed by the synthetic development tests.
+
+### Class-era snapshots (M8-18e)
+
+Before the coordinated class rollout, with **all review services stopped**, the owner
+runs the offline private command with every existing record code, across all roles:
+
+```sh
+uv run renoda-data class-era snapshot --tag era3 M01 M02 E01 # include every existing code
+```
+
+The optional `--config <export-config.yaml>` reads the historical
+`owner.m01_all_frames_rechecked` override from the same export configuration used
+previously. Without it the override defaults to false; no recheck is inferred.
+
+The command takes the pipeline lock and refuses any `.review.lock`, including stale
+locks, and existing snapshot/registry files. It creates mode-600 atomic per-home
+`class-era-era3.json` snapshots and `class-eras/era3-homes.json`, returning counts only.
+Files are staged as `.tmp` files, then published by atomic no-replace hard links;
+the registry is published last. This preserves refusal to overwrite across platforms.
+Ordinary failures roll back this transaction; an interrupted process can leave orphan
+snapshots, which cause a safe refusal and require owner inspection before retrying.
+Snapshots freeze the reviewed-frame list and each frame's historical 40/48 baseline;
+exports no longer need retained revision-0 backups. Frozen frames retain that baseline
+even after edits or re-review; other frames receive 58-class coverage. A new record
+outside the registry must have `created_at` at or after the era-3 installation time.
+Snapshot IDs may include frames in `dropped.json`; unknown IDs and hash mismatches fail.
+
+The era-3 hash is committed, while `served_from` deliberately remains `None` until the
+owner's deployment. Exports fail closed until that timestamp is recorded and the file
+hash matches. Snapshot creation can run before that timestamp is set. The prefix hash
+uses compact JSON (`separators=(',', ':')`) of `classes` and `prompts`, in that key order,
+with both lists sliced to their original 48 entries. No pending reviews or per-frame
+exhaustiveness flags are changed. Training and held-out exports share these rules.
+
+Teacher prompts remain in groups of six. The longest group has a conservative BERT
+WordPiece upper bound of 173 tokens including special tokens (ASCII characters bound
+WordPiece pieces), below DINO's 256-token limit; no model/tokenizer download is required.
+The punctuation-free `small_appliance` prompt keeps exact canonical label matching.
+Related LVIS mappings remain marked for human review; no speculative mapping is added
+for the ten new classes.
 
 ## Private root and file safety
 

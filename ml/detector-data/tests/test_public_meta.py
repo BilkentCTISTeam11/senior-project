@@ -384,11 +384,11 @@ def test_invalid_config_fails_closed(pool, change):
         pm.load_export_config(pool.path)
 
 
-def test_committed_configs_all_48_classes_and_caps():
+def test_committed_configs_class_counts_and_caps():
     directory = Path(__file__).parents[1] / 'configs'
-    for name, cap in [('pilot-2026-10', 10000), ('full', 40000)]:
+    for name, count, cap in [('pilot-2026-10', 48, 10000), ('full', 58, 40000)]:
         config = pm.load_export_config(directory / f'{name}.yaml')
-        assert len(config['classes']) == 48
+        assert len(config['classes']) == count
         assert config['public']['train_total_cap'] == cap
         assert config['owner']['val_codes'] == []
 

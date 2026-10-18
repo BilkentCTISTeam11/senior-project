@@ -1,6 +1,6 @@
 # M8-18e — Ten new detector classes (48 → 58) with a third class era
 
-Status: spec, 2026-10-18. The owner declared the pending list complete
+Status: implemented and verified locally, 2026-10-18; Deployment excluded. The owner declared the pending list complete
 (`M8-18e-pending-classes.md`) and asked to add the classes to labelling.
 
 ## Scope of the change
@@ -80,8 +80,8 @@ be relied on to still have its revision-0 backup after the restart; `exhaustive(
      `served_from`; otherwise `EraSnapshotMissing`;
    - snapshot ids are validated against labels frames plus `dropped.json` (a dropped
      frame id is allowed), not by equality.
-4. **Ledger:** record era tag, registry SHA-256, rule name, and counts of frames per set
-   size (40/48/58); counts only.
+4. **Ledger:** record era tag, registry SHA-256, rule name, backup revision/time metadata
+   and counts of frames per set size (40/48/58); no label content.
 5. **Unchanged:** the per-frame `exhaustive` / `exhaustive_classes` flags stay as they are
    (false everywhere, ignored by export; test that an exhaustive frame keeps its 48-entry
    frozen list). Era 3 must **not** use `add_pending` / `pending_classes` (re-review is not
@@ -94,13 +94,35 @@ be relied on to still have its revision-0 backup after the restart; `exhaustive(
    `small_appliance` prompt do not break `canonical()` label matching (exact prompt
    text); simplify the prompt if needed. Thresholds are per teacher, not per class.
 
+## Local implementation decisions (architect review, 2026-10-18)
+
+- Historical baseline resolution is fixed to era 2 (48 classes and its original
+  installation timestamp), independent of the era-3 deployment placeholder.
+- Frozen baselines persist the per-frame 40/48 distinction in addition to the rule
+  and backup metadata. This is necessary after backup retention removes revision 0.
+- Snapshot preflight requires every existing record across all roles, checks every
+  review lock before writing, and refuses existing artifacts.
+- Temporary snapshot files publish through atomic no-replace hard links rather
+  than overwrite-capable rename. The registry publishes last; ordinary failures
+  roll back this transaction. Interrupted orphan snapshots fail closed on retry.
+- Prefix hashing uses compact JSON of `classes` then `prompts`, each sliced to 48.
+- The small-appliance prompt is simplified to `countertop kitchen appliance blender
+  toaster kettle coffee machine` to preserve exact canonical label matching.
+- Canonical matching normalizes prompts as well as labels, including LED case and
+  punctuation; ambiguous normalized matches remain rejected.
+- All training contracts and background weights derive their class count from the
+  export, including model metadata; tests cover both 48 and 58 classes.
+
 ## Deployment (orchestrator, not Codex)
 
 1. Owner agrees a restart window; active labellers close their pages first.
 2. Tell labellers to save and close their pages (unsaved work in an open tab is lost; old
    tabs get 403 on save after the token changes). Stop all review services (M01, M02,
    M03–M08, M09–M20, M21–M60, E01); the team ACL watcher keeps running. Take the snapshot
-   for every existing home while stopped.
+   for every existing home while stopped, always with `--config configs/full.yaml` (without
+   it the M01 override would be frozen as false). No service may start between the lock
+   check and the restart step. If a snapshot run is killed mid-publish, remove only that
+   run's `class-era-era3.json` files (owner-confirmed) before retrying.
 3. Install the committed `classes.json`/`review.html` on the server, restart every
    service with the launcher (same ports; **tokens change**, links must be re-shared).
 4. Record the install time as era-3 `served_from`, commit it, install the code on the
@@ -117,3 +139,21 @@ retraining, Core ML, changing the pilot export, any UI change beyond the class n
 
 `cd ml/detector-data && UV_OFFLINE=1 uv run pytest -q`; ruff on changed files;
 `git diff --check`. Report counts in Turkish. Do not commit; no server access.
+
+
+### Local verification result (2026-10-18)
+
+- Detector-data: `UV_OFFLINE=1 uv run pytest -q` — 210 passed, 13 skipped,
+  132 subtests passed (18.77s).
+- Detector-train: `.venv/bin/python -m pytest -q` — 162 passed, 3 skipped,
+  20 warnings (1.84s). Existing venv used because offline uv resolution required
+  an uncached psutil package. No dependency download was performed.
+- Ruff on every changed Python file: passed. `git diff --check`: passed.
+- Architect spec review and independent implementation review completed; findings
+  resolved (M01 real CLI configuration and one-read owner-label snapshot).
+- First 48 class names/prompts match HEAD exactly; full config has 58 classes,
+  historical pilot config remains 48. Longest DINO group conservative bound is
+  173 tokens, below 256. No actual model/tokenizer download or inference was run.
+- No server access, deployment, private data inspection, training, or commit.
+  Era-3 `served_from` remains `None`; export deliberately refuses until deployment.
+- Task QA and remaining manual checks: [M8-qa-status.md](M8-qa-status.md).

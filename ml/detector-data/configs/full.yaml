@@ -47,6 +47,16 @@ classes:
   - security_camera
   - cushion
   - room_divider
+  - trash_can
+  - box
+  - vacuum_cleaner
+  - fan
+  - air_cooler
+  - stool
+  - led_panel
+  - robot_vacuum
+  - small_appliance
+  - smoke_detector
 owner:
   codes: all-finished
   val_codes: []
