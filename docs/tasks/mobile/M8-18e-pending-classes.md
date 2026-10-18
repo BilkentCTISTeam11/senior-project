@@ -9,4 +9,4 @@ earlier 8-class addition. Existing frames are not re-labelled for new classes.
 |---|---|---|---|
 | 1 | trash_can | çöp kovası | "çöp kovası" |
 | 2 | box | kutu | "kutu" |
-| 3 | broom | süpürge | "süpürge yoksa onu da ekle" (not in class list; süpürgelik = skirting_board is a different class; broom vs vacuum cleaner to confirm) |
+| 3 | vacuum_cleaner | elektrikli süpürge | "elektrikli süpürge" (süpürgelik = skirting_board is a different class) |
