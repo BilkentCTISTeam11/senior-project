@@ -8,3 +8,4 @@ earlier 8-class addition. Existing frames are not re-labelled for new classes.
 | # | Proposed key | Turkish name | Owner wording |
 |---|---|---|---|
 | 1 | trash_can | çöp kovası | "çöp kovası" |
+| 2 | box | kutu | "kutu" |
