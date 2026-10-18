@@ -14,3 +14,4 @@ earlier 8-class addition. Existing frames are not re-labelled for new classes.
 | 5 | air_cooler | hava soğutucusu | "hava soğutucusu" (portable evaporative cooler; air_conditioner exists separately) |
 | 6 | stool | tabure | "tabure" (backless seat; chair and armchair exist separately) |
 | 7 | led_panel | led panel | "led panel" (ceiling-mounted or recessed LED panel light; spotlight and surface_spotlight exist separately) |
+| 8 | robot_vacuum | robot süpürge | "robot süpürgesi" (separate from vacuum_cleaner; charging dock boxed together with the robot) |
