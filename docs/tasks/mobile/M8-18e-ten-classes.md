@@ -38,57 +38,73 @@ the finished pilot export; mark it historical in a comment), `README.md`,
 other count), and the detector-train README/tests only where they claim the committed
 config size (the training code must read the class count from the export, not 48).
 
-## Class era 3 (the real work)
+## Class era 3 (the real work) — architect-reviewed
 
-Today `export.py` has one `CLASS_ERAS` entry and `era_decision()` treats a home as
-all-current if its revision-0 backup was saved after `served_from`, otherwise only the
-first 40 classes are exhaustive on frames that were already reviewed at revision 0
-(unreviewed frames are all-current). Adding classes while homes are mid-labelling needs
-a third era, exact per frame:
+Constraints found in review: `ReviewStore.write()` keeps only 60 backups, so no home can
+be relied on to still have its revision-0 backup after the restart; `exhaustive()` in
+`era_decision()` returns `set(all_classes)` in three places that would silently become 58;
+`detector-train/src/renoda_train/train.py:109` hard-codes 48; `export-test` shares
+`era_decision()`.
 
-1. `CLASS_ERAS` becomes an ordered list of three entries, each
-   `{classes_sha256, served_from, class_count}` (40/48/58 in that order; the first entry's
-   hash/time is not recoverable, so keep today's entry as era 2 with `class_count` 48 and
-   a documented era-1 rule). `latest_classes()` keeps requiring the file hash to equal
-   the last entry. The era-3 `served_from` and hash are filled in at deployment
-   (see below); until then the repo must fail closed (`UnknownClassEra`) rather than
-   guess — implement with a clearly marked placeholder that the tests cover.
-2. **Snapshot file per home.** New command
-   `renoda-data class-era snapshot --tag era3 CODE...` (private, offline, numbers-only
-   output) reads `labels.json` read-only and writes
-   `<home>/class-era-era3.json` = `{tag, snapshot_at, reviewed_frame_ids: [...]}`
-   atomically (`.tmp` → rename), mode 600, refusing if a review service holds the home
-   (use the existing mutability/lock checks) and refusing to overwrite an existing
-   snapshot. Homes ingested after the deployment have no snapshot.
-3. **Per-frame exhaustive classes** in `era_decision()`:
-   Evaluate in order:
-   - home started in era 3 (revision-0 backup saved ≥ era-3 `served_from`) → all 58 for
-     every frame;
-   - otherwise take the existing era-1/era-2 result as the baseline set per frame
-     (first 40 for frames reviewed at revision 0 of a pre-era-2 home, else first 48);
-     then if the home has an era-3 snapshot, frames **not** in `reviewed_frame_ids`
-     are upgraded to all 58 (they were reviewed, if at all, after the new classes
-     were served); frames in the snapshot keep the baseline set;
-   - a home that is mid-labelling but has **no** snapshot at era-3 export time is an
-     export error (`EraSnapshotMissing`), never a silent guess.
-   Record the rule name, snapshot presence and counts of frames per set size in the
-   export ledger (counts only).
-4. `federated` negatives and `exhaustive_category_ids` must use these per-frame sets
-   (they already consume `exhaustive(frame_id)`); add tests with synthetic homes for:
-   era-3-start home, era-2 home with snapshot (reviewed vs unreviewed frames), era-1
-   home with snapshot, missing snapshot error, snapshot immutability, class id stability
-   (existing 48 ids unchanged), and that no frame ever claims exhaustiveness over a class
-   that was not being served when it was reviewed.
+1. **Eras.** `CLASS_ERAS` becomes an ordered list `{classes_sha256, served_from,
+   class_count, prefix_sha256}` for 48 (today's entry) and 58. Era 1 (40 classes) stays a
+   documented rule inside the baseline computation. **Era sets are
+   `all_classes[:era.class_count]`; no code path may return `set(all_classes)` except
+   era 3** (modern homes, the M01 override and frames unreviewed at r0 are capped at 48).
+   `prefix_sha256` is the hash of the first 48 class names and first 48 prompts: tests
+   assert the new `classes.json` keeps the era-2 list as an exact prefix (ids stable).
+   Commit the era-3 `classes_sha256` now; only `served_from` is a placeholder (`None` →
+   `UnknownClassEra`, fail closed). `served_from` = the moment the new `classes.json` is
+   installed with all services stopped and snapshots done; the installed file's sha256
+   must equal the committed one. Exports fail closed on both hash and placeholder.
+2. **Snapshot command** `renoda-data class-era snapshot --tag era3 CODE...` (private,
+   offline, `pipeline_lock`, numbers-only output). Refuse if `.review.lock` exists at all
+   (never call `clear_review_lock`; a stale lock is the owner's decision). For every home
+   that exists, with or without `labels.json`, write atomically (`.tmp` → rename, mode
+   600, refuse to overwrite) `<home>/class-era-era3.json` =
+   `{tag, snapshot_at, reviewed_frame_ids, baseline}` where `baseline` is the current
+   `era_decision` result computed with `class_count` 48 (rule, backup_revision,
+   backup_saved_at) so it never needs the pruned r0 backup again. A home with no
+   `labels.json` gets an empty list and baseline `all_current` (cap 48 until served).
+   Also write a registry `class-eras/era3-homes.json` (outside the homes) listing every
+   home code and each snapshot's SHA-256.
+3. **Export rule** (`era_decision`, shared by `export` and `export-test`; era rules and
+   snapshots apply identically to test homes such as E01, registry covers all roles):
+   - code in the registry: use its frozen baseline plus its snapshot, never re-read
+     backups; snapshot hash mismatch → error. Frames in `reviewed_frame_ids` keep the
+     baseline set (≤ 48); every other frame is upgraded to all 58 — **a snapshot frame
+     edited, unreviewed or re-reviewed after the restart stays at its baseline**
+     (deliberate and conservative: there is no per-frame review time to prove the
+     labeller checked the new classes);
+   - code not in the registry: era 3 only if `meta.json` `created_at` ≥ era-3
+     `served_from`; otherwise `EraSnapshotMissing`;
+   - snapshot ids are validated against labels frames plus `dropped.json` (a dropped
+     frame id is allowed), not by equality.
+4. **Ledger:** record era tag, registry SHA-256, rule name, and counts of frames per set
+   size (40/48/58); counts only.
+5. **Unchanged:** the per-frame `exhaustive` / `exhaustive_classes` flags stay as they are
+   (false everywhere, ignored by export; test that an exhaustive frame keeps its 48-entry
+   frozen list). Era 3 must **not** use `add_pending` / `pending_classes` (re-review is not
+   wanted and export would raise `PendingReviewRequired`).
+6. **Training code:** replace the `48` literal in `detector-train/.../train.py` with
+   `len(manifest['classes'])` and assert it equals the categories' length; parametrise
+   `test_train.py` / `test_head.py` / `test_data.py` over 48 and 58.
+7. **Teachers:** `teachers.py` sends prompt groups to DINO as one text; check the token
+   budget of the longest group with the new prompts and that commas in the
+   `small_appliance` prompt do not break `canonical()` label matching (exact prompt
+   text); simplify the prompt if needed. Thresholds are per teacher, not per class.
 
 ## Deployment (orchestrator, not Codex)
 
 1. Owner agrees a restart window; active labellers close their pages first.
-2. Stop all review services (M01, M02, M03–M08, M09–M20, M21–M60, E01) and the team ACL
-   watcher stays running. Take the snapshot for every existing home while stopped.
+2. Tell labellers to save and close their pages (unsaved work in an open tab is lost; old
+   tabs get 403 on save after the token changes). Stop all review services (M01, M02,
+   M03–M08, M09–M20, M21–M60, E01); the team ACL watcher keeps running. Take the snapshot
+   for every existing home while stopped.
 3. Install the committed `classes.json`/`review.html` on the server, restart every
    service with the launcher (same ports; **tokens change**, links must be re-shared).
-4. Record the restart time as era-3 `served_from`, compute the file hash, commit the era
-   entry, install it on the server. Do not run any export before this commit.
+4. Record the install time as era-3 `served_from`, commit it, install the code on the
+   server. Do not run any export before this commit.
 5. Verify numerically: 58 classes served, every service up, snapshot count equals
    home count, all labels still validate, backups intact.
 
