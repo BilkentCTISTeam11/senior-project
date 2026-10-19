@@ -15,7 +15,7 @@ class Element extends EventTarget {
   add(value){this.children.push(value);if(!this.value)this.value=value.value;}
   append(...values){for(const value of values){this.children.push(value);if(typeof value==='object')value.parentElement=this;}}
   replaceChildren(){this.children=[];this.value='';}
-  click(){return this.onclick?.();}
+  click(){if(!this.disabled)return this.onclick?.();}
   get clientWidth(){return this.id==='frameColumn'?Math.round(columnWidth):this.id==='viewport'?columnWidth:this.id==='boxes'?350:100;}
   get clientHeight(){return this.id==='viewport'?Math.min(0.72*window.innerHeight,parseFloat(el('canvas').style.height)||80):this.id==='boxes'?50:80;}
   get scrollWidth(){return this.id==='viewport'?Math.max(this.clientWidth,parseFloat(el('canvas').style.width)||0):this.clientWidth;}
@@ -41,19 +41,20 @@ let columnWidth=100;
 const window=Object.assign(new EventTarget(),{innerHeight:800});
 const manifest={frames:[{id:'test',file:'synthetic.jpg',width:100,height:80,time_s:0}],keyframes:['test']};
 const labels={schema_version:1,inventory_done:false,finished:false,objects:[],timing:{inventory_seconds:0,labelling_seconds:0},frames:{test:{reviewed:false,exhaustive:false,exhaustive_classes:[],ignore_regions:[],boxes:[{id:'b1',class:'mirror',box:[1,2,40,50],instance_id:null,ignore:false,accepted:false,origin:'teacher',provenance:[]}]}}};
-let revision=0,latest,fetchFailure=null,releaseSave=null,holdSave=false,fakeNow=0,intervalCallback,scheduledSave=null,promptValue='';
+let revision=0,latest,fetchFailure=null,releaseSave=null,holdSave=false,fakeNow=0,intervalCallback,scheduledSave=null,promptValue='',confirmResult=true,confirmCalls=0,dropCalls=0;
 class FakeDate extends Date {static now(){return fakeNow;}}
-const context=vm.createContext({document,window,Image:class{constructor(){this.complete=false;this.naturalWidth=0;}set src(value){this.source=value;/* No pixels are loaded. */}},Option:class{constructor(label,value){this.label=label;this.value=value;}},Event:class{constructor(type){this.type=type;}},crypto,structuredClone,Date:FakeDate,console,confirm:()=>true,prompt:()=>promptValue,setTimeout:fn=>{scheduledSave=fn;return 123;},clearTimeout(){scheduledSave=null;},setInterval:fn=>{intervalCallback=fn;},fetch:async(path,options)=>{
+const context=vm.createContext({document,window,Image:class{constructor(){this.complete=false;this.naturalWidth=0;}set src(value){this.source=value;/* No pixels are loaded. */}},Option:class{constructor(label,value){this.label=label;this.value=value;}},Event:class{constructor(type){this.type=type;}},crypto,structuredClone,Date:FakeDate,console,confirm:()=>{confirmCalls++;return confirmResult;},prompt:()=>promptValue,setTimeout:fn=>{scheduledSave=fn;return 123;},clearTimeout(){scheduledSave=null;},setInterval:fn=>{intervalCallback=fn;},fetch:async(path,options)=>{
   if(path==='/api/state')return{ok:true,json:async()=>({manifest,classes:['mirror','refrigerator','radiator','water_dispenser'],token:'synthetic',revision,labels:structuredClone(labels)})};
   const body=JSON.parse(options.body);assert.equal(body.revision,revision);
   if(holdSave){holdSave=false;await new Promise(resolve=>releaseSave=resolve);}
   if(fetchFailure==='network')throw new Error('Synthetic network error');
   if(fetchFailure==='http')return{ok:false};
   if(fetchFailure==='json')return{ok:true,json:async()=>{throw new Error('Synthetic JSON error');}};
-  if(path==='/api/drop'){delete latest.frames[body.frame_id];manifest.keyframes=[];manifest.frames=[];return{ok:true,json:async()=>({revision:++revision,labels:structuredClone(latest),manifest:structuredClone(manifest)})};}
+  if(path==='/api/drop'){dropCalls++;delete latest.frames[body.frame_id];manifest.keyframes=[];manifest.frames=[];return{ok:true,json:async()=>({revision:++revision,labels:structuredClone(latest),manifest:structuredClone(manifest)})};}
   latest=body.labels;return{ok:true,json:async()=>({revision:++revision})};
 }});
-const source=fs.readFileSync(path.join(__dirname,'../src/renoda_data/review.html'),'utf8').split('<script>')[1].split('</script>')[0];
+const html=fs.readFileSync(path.join(__dirname,'../src/renoda_data/review.html'),'utf8');
+const source=html.split('<script>')[1].split('</script>')[0];
 vm.runInContext(source,context);
 const code=source=>vm.runInContext(source,context);
 const el=id=>document.getElementById(id);
@@ -61,6 +62,57 @@ function event(type,fields={}){return {type,target:{tagName:'BODY'},key:'',preve
 function key(key,fields={}){const e=event('keydown',{key,...fields});document.dispatchEvent(e);return e;}
 function wheel(deltaY,fields={}){const e=event('wheel',{clientX:50,clientY:40,deltaY,deltaMode:0,...fields});el('viewport').dispatchEvent(e);return e;}
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+async function toolbarTests(){
+  const toolbar=html.match(/<div id="shortcutToolbar"[^>]*>([\s\S]*?)<\/div>/);
+  assert.ok(toolbar,'A toolbar must exist');assert.match(toolbar[0],/role="toolbar"/);assert.match(toolbar[0],/aria-label="[^"]+"/);
+  assert.ok(html.indexOf('id="frameColumn"')<toolbar.index&&toolbar.index<html.indexOf('id="viewport"'));
+  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length,'HTML ids must be unique');
+  for(const label of ['◀ Prev (P)','Next (N) ▶','Draw box (D)','Ignore region (R)','Accept (A)','Ignore (I)','Background (B)','Labels (L)','Delete (⌫)','↑ Prev box','↓ Next box','Fit (0)','Save (⌘S)','Drop frame (X)'])assert.ok(toolbar[1].includes(label),label);
+  for(const id of ['zoomOut','zoomIn','zoomFit','zoomLabel'])assert.ok(toolbar[1].includes('id="'+id+'"'));
+  const snapshot=code('JSON.stringify(state)'),oldIndex=code('index');
+  function reset(){code('state=JSON.parse('+JSON.stringify(snapshot)+');index='+oldIndex+';selected=-1;drawing=false;regionDrawing=false;startPoint=null;z=1;render();applyZoom()');el('setChoice').value='on';el('showLabels').checked=true;el('autoId').checked=false;}
+  const selectedButtons=['tbAccept','tbIgnore','tbBackground','tbDelete'];
+  for(const id of selectedButtons)assert.equal(el(id).disabled,true,id);
+  assert.equal(el('tbPrev').disabled,el('prev').disabled);assert.equal(el('tbNext').disabled,el('next').disabled);
+  // Each equivalent shortcut starts from the same synthetic state; focus remains on a button.
+  for(const [id,shortcut,setup,probe] of [
+    ['tbDraw','d','', 'drawing'],['tbRegion','r','', 'drawing&&regionDrawing'],
+    ['tbAccept','a','selected=0;current().boxes[0].ignore=true;current().boxes[0].accepted=false;render()', 'box().accepted'],
+    ['tbIgnore','i','selected=0;render()', 'box().ignore'],
+    ['tbBackground','b',"selected=0;render();$('autoId').checked=true", "[box().instance_id,$('setChoice').value]"],
+    ['tbLabels','l','', "$('showLabels').checked"],
+    ['tbDelete','Backspace','selected=0;render()', 'current().boxes.length'],
+    ['tbPrevBox','ArrowUp','', 'selected'],['tbNextBox','ArrowDown','', 'selected'],
+    ['zoomIn','+','', 'z'],['zoomOut','-','z=3;applyZoom()', 'z'],['zoomFit','0','z=3;applyZoom()', 'z']
+  ]){
+    reset();if(setup)code(setup);const before=code('JSON.stringify('+probe+')');
+    assert.equal(el(id).disabled,false,id);await el(id).click();const actual=code('JSON.stringify('+probe+')');assert.notEqual(actual,before,id);
+    reset();if(setup)code(setup);key(shortcut,{target:{tagName:'BUTTON'}});assert.equal(code('JSON.stringify('+probe+')'),actual,id+' matches key');
+  }
+  reset();code('selected=0;render()');for(const id of selectedButtons)assert.equal(el(id).disabled,false,id);
+  code('current().boxes=[];selected=-1;render()');for(const id of [...selectedButtons,'tbPrevBox','tbNextBox'])assert.equal(el(id).disabled,true,id);
+  for(const id of ['tbPrevBox','tbNextBox'])el(id).click();assert.equal(code('selected'),-1);
+  reset();code('selected=0;render()');el('tbDraw').click();el('canvas').onpointerdown({clientX:5,clientY:5,pointerId:12});
+  for(const id of ['tbPrevBox','tbNextBox'])assert.equal(el(id).disabled,true,id+' during drag');
+  el('tbNextBox').click();assert.equal(code('selected'),0);el('canvas').onpointercancel();
+  for(const id of ['tbPrevBox','tbNextBox'])assert.equal(el(id).disabled,false,id+' after cancel');
+  reset();assert.equal(el('zoomOut').disabled,true);assert.equal(el('zoomFit').disabled,true);code('z=6;applyZoom()');assert.equal(el('zoomIn').disabled,true);
+  // Navigation keeps the old save-before-move path and existing button guards.
+  reset();code('manifest.frames.push({id:"toolbar-second",file:"synthetic-toolbar.jpg",width:100,height:80,time_s:1});manifest.keyframes.push("toolbar-second");state.frames["toolbar-second"]=structuredClone(current());render()');
+  assert.equal(el('tbPrev').disabled,true);assert.equal(el('tbNext').disabled,false);
+  await el('tbNext').click();assert.equal(code('index'),1);assert.equal(el('tbNext').disabled,true);assert.equal(el('tbPrev').disabled,false);
+  await el('tbPrev').click();assert.equal(code('index'),0);key('n',{target:{tagName:'BUTTON'}});await tick();assert.equal(code('index'),1);key('p',{target:{tagName:'BUTTON'}});await tick();assert.equal(code('index'),0);
+  code('manifest.keyframes.pop();manifest.frames.pop();delete state.frames["toolbar-second"]');reset();
+  await el('tbSave').click();assert.match(el('saveNowStatus').textContent,/^Saved\./);
+  fetchFailure='network';await el('tbSave').click();assert.equal(el('saveNowStatus').className,'error');fetchFailure=null;
+  // Both X paths retain the exact privacy confirmation and honour cancellation.
+  confirmResult=false;const confirmations=confirmCalls,drops=dropCalls;
+  await el('tbDrop').click();key('x',{target:{tagName:'BUTTON'}});await tick();
+  assert.equal(confirmCalls,confirmations+2);assert.equal(dropCalls,drops);assert.equal(code('manifest.keyframes.length'),1);confirmResult=true;
+  reset();const dropManifest=structuredClone(manifest),keyDropCalls=dropCalls;
+  key('x',{target:{tagName:'BUTTON'}});await tick();assert.equal(code('manifest.keyframes.length'),0);assert.equal(code('Object.keys(state.frames).length'),0);assert.equal(dropCalls,keyDropCalls+1);
+  Object.assign(manifest,dropManifest);code('manifest=JSON.parse('+JSON.stringify(JSON.stringify(dropManifest))+')');reset();
+}
 async function main(){
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(code('state.inventory_done'),false);
@@ -195,8 +247,10 @@ async function main(){
   await code('save().catch(()=>{})');assert.equal(el('saveNowStatus').textContent,'Save failed. Keep this page open and retry; changes remain in this tab.');
   fetchFailure='http';await code('save().catch(()=>{})');assert.equal(el('saveNowStatus').textContent,'');assert.equal(el('saveNowStatus').className,'');fetchFailure=null;
   el('zoomFit').click();
-  el('dropReason').value='person';await el('dropFrame').click();assert.equal(code('manifest.keyframes.length'),0);assert.equal(code('Object.keys(state.frames).length'),0);
+  await toolbarTests();
+  el('dropReason').value='person';await el('tbDrop').click();assert.equal(code('manifest.keyframes.length'),0);assert.equal(code('Object.keys(state.frames).length'),0);
   assert.equal(key('ArrowDown').prevented,true);assert.equal(key('ArrowUp').prevented,true);assert.equal(code('selected'),-1);
+  for(const id of ['tbPrev','tbNext','tbPrevBox','tbNextBox','tbAccept','tbIgnore','tbBackground','tbDelete'])assert.equal(el(id).disabled,true,id+' without frames');
   console.log('synthetic_review_ui_accept_delete_relabel_draw_ids_ignore_exhaustive_regions_drop_finish_zoom_keys_save_status_passed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

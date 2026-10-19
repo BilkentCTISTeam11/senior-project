@@ -173,6 +173,26 @@ Implemented on 2026-10-19 in `feature/mobile-m7`, within the task's allowed file
   arrows, and stale error class) were resolved and independently reviewed on
   2026-10-19; no unresolved concrete findings remain.
 
+Toolbar addendum implementation (2026-10-19):
+
+- Added a compact, wrapping 13px toolbar immediately above `#viewport`, inside
+  `#frameColumn`, with a named toolbar role and shortcut labels. Existing controls
+  remain in place; only the zoom controls/label moved, preserving their IDs.
+  Drop frame is last, visually separated and styled as a destructive action.
+- Keyboard branches and toolbar buttons share named actions that delegate to the
+  original handlers and checkbox paths. The existing form/modifier/save guards and
+  privacy confirmation are preserved. No focus/blur or page scrolling calls were added.
+- Toolbar disabled states synchronize in `render()`; zoom bounds still synchronize in
+  `applyZoom()`. Pointer start/end/cancel also synchronize box-arrow availability so
+  arrows cannot select boxes during a drag. Empty frames and no-keyframe states are covered.
+- Extended the synthetic harness with disabled-button click semantics, HTML checks
+  for toolbar placement/labels/unique IDs, button-versus-key action comparisons,
+  Background auto-ID changes, navigation save paths, save failure feedback, and
+  cancelled/accepted Drop confirmations through both keys and toolbar buttons.
+- Architect review preceded implementation; independent code review found no
+  unresolved concrete findings. The verification commands below were rerun for
+  the toolbar addendum and passed (including all 10 Python tests).
+
 Verification:
 
 - PASS — `node ml/detector-data/tests/test_review_ui.cjs` (output retains the
@@ -194,3 +214,28 @@ Copyable manual results (use PASS/FAIL/SKIP and notes for each):
 - [ ] Drawing/selection/ignore regions at fit and zoom; frame zoom/centre persistence.
 - [ ] Mac Backspace and arrows; form/modifier/drag guards; only internal containers move.
 - [ ] Save now/Ctrl+S/Cmd+S success, failed save, and edits during an in-flight save.
+- [ ] Toolbar: narrow-width wrapping, button focus plus shortcuts, disabled states, and Drop confirmation.
+
+## Addendum — shortcut toolbar above the frame (owner request, 2026-10-19)
+
+Owner tried the mock page; everything else is accepted. Add a toolbar directly above `#viewport`
+(inside `#frameColumn`) that shows one button for every keyboard shortcut, each labelled with its key:
+
+`◀ Prev (P)`, `Next (N) ▶`, `Draw box (D)`, `Ignore region (R)`, `Accept (A)`, `Ignore (I)`,
+`Background (B)`, `Labels (L)`, `Delete (⌫)`, `↑ Prev box`, `↓ Next box`, the existing zoom
+controls `− / + / Fit (0)` with the zoom label (move them into the toolbar, keep their ids),
+`Save (⌘S)`, and `Drop frame (X)` (visually separated at the end, danger style; it keeps its confirm).
+
+- Each toolbar button runs exactly the same code path as its key (refactor the keydown branches into
+  small named action functions used by both the keys and the buttons; no behaviour change to keys).
+- Disabled state mirrors the key guards: Prev/Next follow `#prev`/`#next`; Accept/Ignore/Background/
+  Delete need a selected box; ↑/↓ need boxes in the frame; zoom − / Fit disabled at z=1, + at z=6.
+  Update the states in `render()`/`applyZoom()` (not in `paint()`).
+- Keep the existing buttons elsewhere on the page unchanged (no duplicate ids: toolbar buttons get new
+  ids such as `tbPrev`). Toolbar buttons must not keep keyboard focus in a way that breaks shortcuts
+  (buttons are not form fields, so shortcuts keep working; do not call focus()/blur hacks that scroll).
+- Compact: one row that wraps on narrow widths, small font (13–14px), `role="toolbar"` with an
+  aria-label. Not sticky. No scrolling side effects.
+- Update the help text line to say the toolbar above the frame lists every shortcut.
+- Tests: each toolbar button triggers the same state change as its key in the harness; disabled
+  states for no selection / empty frame / zoom clamps.
