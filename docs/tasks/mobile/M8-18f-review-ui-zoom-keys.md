@@ -1,6 +1,6 @@
 # M8-18f — Review page: zoom, Mac delete key, arrow-key box navigation, Save now status
 
-Status: spec + architect fixes, 2026-10-19; rollback target review.html SHA-256 e1d70db6a920b6a3c51eaee36e4d84a0e332b0509cd58b79859107c0f6c50fcf. Requested by the owner (teammate feedback). This is a requested
+Status: deployed 2026-10-19 (see Deployment result); spec + architect fixes; rollback target review.html SHA-256 e1d70db6a920b6a3c51eaee36e4d84a0e332b0509cd58b79859107c0f6c50fcf. Requested by the owner (teammate feedback). This is a requested
 UI change; it must not reintroduce the withdrawn action-feedback UI
 (`M8-18c-action-feedback-fix.md`) or change anything not listed here.
 
@@ -239,3 +239,16 @@ controls `− / + / Fit (0)` with the zoom label (move them into the toolbar, ke
 - Update the help text line to say the toolbar above the frame lists every shortcut.
 - Tests: each toolbar button triggers the same state change as its key in the harness; disabled
   states for no selection / empty frame / zoom clamps.
+
+## Deployment result (2026-10-19, owner-authorized)
+
+- No label saves in the 10 minutes before the restart. Installed review.html SHA-256
+  `be5adf91165814ee3ca4dc6135f97611ee996a5b76f1ee6295c37e7b826b8022` (repo commit 8969223);
+  previous file kept at `~/renoda-veri/.tmp/review.before-m8-18f.html` (`e1d70db6…`, rollback target).
+- 61 services restarted sequentially on the same ports and sessions (inventory
+  `~/renoda-veri/.tmp/services-before-m8-18f.txt`); team ACL watcher kept running. M13 took ~40 s to
+  bind; all 61 up. Tokens changed.
+- Verified numerically: 61/61 serve the new HTML, served state equals disk with 58 classes, 61/61
+  labels validate, no backup lost. 59 labels files byte-identical; M01 and M13 got one new revision at
+  startup (existing drop-tombstone re-application in `Store.__init__`), no content loss.
+- Real-browser checks were done by the owner on the synthetic mock page before deployment.
