@@ -171,6 +171,40 @@ struct RoomDetectorTests {
       detectorFuse(&spots,cls: e.cls,entry: e,point: .zero,size: SIMD2(1,2),score: 0.8,surface: "ceiling",surfaceId: nil)
     }
     assert(spots.count == 2 && spots[0].n == 2 && spots[1].n == 1)
+    // Live -> processed positions reuse the real mark fit, for clusters and placed detections.
+    let fit = RoomRigidFit(yaw: .pi / 2, translationX: 10, translationY: 2, translationZ: -3, rms: 0)
+    let liveRows: [[String: Any]] = [
+      ["cls": "spotlight", "position": [Float(1), 2, 3]],
+      ["t": 1, "placed": ["surface": "ceiling", "position": [Double(1), 2, 3]]],
+      ["position": [NSNumber(value: 1), NSNumber(value: 2), NSNumber(value: 3)]],
+      ["cls": "unplaced"], ["position": [1, 2]], ["position": [true, false, true]],
+    ]
+    let fitted = detectorApplyFit(rows: liveRows, fit: fit)
+    for row in [fitted[0], fitted[1]["placed"] as! [String: Any], fitted[2]] {
+      let processed = row["processedPosition"] as! [Float]
+      assert(simd_length(SIMD3(processed[0], processed[1], processed[2]) - SIMD3(13, 4, -4)) < 0.0001)
+      assert((row["position"] as! [NSNumber]).map(\.intValue) == [1, 2, 3])
+    }
+    assert(fitted[0]["cls"] as? String == "spotlight")
+    assert((fitted[1]["placed"] as! [String: Any])["surface"] as? String == "ceiling")
+    for row in fitted.suffix(3) { assert(row["processedPosition"] == nil) }
+    let unfitted = detectorApplyFit(rows: liveRows, fit: nil)
+    assert(unfitted[0]["processedPosition"] is NSNull)
+    assert((unfitted[1]["placed"] as! [String: Any])["processedPosition"] is NSNull)
+    for bad in [Double.nan, Double.infinity, -Double.infinity, Double.greatestFiniteMagnitude] {
+      let rows = detectorApplyFit(rows: [["position": [1, bad, 3],
+        "placed": ["position": [bad, 2, 3]], "processedPosition": [1, 2, 3]]], fit: fit)
+      assert(rows[0]["position"] == nil && rows[0]["processedPosition"] == nil)
+      let placed = rows[0]["placed"] as! [String: Any]
+      assert(placed["position"] == nil && placed["processedPosition"] == nil)
+      assert(JSONSerialization.isValidJSONObject(rows))
+    }
+    let overflowFit = RoomRigidFit(yaw: 0, translationX: Double(Float.greatestFiniteMagnitude),
+      translationY: 0, translationZ: 0, rms: 0)
+    let overflow = detectorApplyFit(rows: [["position": [Float.greatestFiniteMagnitude, 0, 0]]], fit: overflowFit)
+    assert(overflow[0]["position"] != nil && overflow[0]["processedPosition"] == nil)
+    let processedBlock = detectorBoundedJSON(["clusters": fitted, "detections": unfitted, "bad": Double.nan])!
+    assert(processedBlock["bad"] == nil && JSONSerialization.isValidJSONObject(processedBlock))
     let bounded = detectorBoundedJSON(["frames": Array(repeating: ["t": 1], count: 2000), "detections": Array(repeating: ["cls": String(repeating: "x",count: 256)],count: 4000), "bad": Double.nan, "stats": ["p95": NSNull()]])!
     assert(bounded["bad"] == nil && (bounded["frames"] as! [Any]).count <= 1500)
     let sampled = detectorBoundedJSON(["frames": (1...2000).map { ["t": $0] },"stats": ["frameRowsDropped": 7]])!

@@ -438,7 +438,18 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     if droppedMarks > 0 { NSLog("Room marks dropped nonfinite: %ld", droppedMarks) }
     result["marks"] = finiteMarks.map { $0.json }
     #if DEBUG
-    if let detectorResult { result["detector"] = detectorResult }
+    if var detectorResult {
+      let matches = matchRoomWalls(live: liveWalls, processed: PlacementRoom(room).walls)
+      let fit = fitRoomWalls(matches)
+      for key in ["clusters", "detections"] {
+        if let rows = detectorResult[key] as? [[String: Any]] {
+          detectorResult[key] = detectorApplyFit(rows: rows, fit: fit)
+        }
+      }
+      detectorResult["fit"] = ["matchedWalls": matches.count,
+        "byIdentifier": matches.filter { $0.byIdentifier }.count, "applied": fit != nil]
+      result["detector"] = detectorBoundedJSON(detectorResult)
+    }
     if let probe { result["probe"] = probe.result(live: liveWalls, processed: room) }
     #endif
     #if DEBUG

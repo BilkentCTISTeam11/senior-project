@@ -194,6 +194,33 @@ func detectorFuse(_ clusters: inout [DetectorCluster], cls: String, entry: RoomD
     c.add(point: point, size: size, score: score); clusters.append(c)
   }
 }
+/// Keep live coordinates for comparison; add processed coordinates using the marking fit.
+/// A missing fit is explicit null. Invalid input/output points are never serialized.
+func detectorApplyFit(rows: [[String: Any]], fit: RoomRigidFit?) -> [[String: Any]] {
+  func apply(_ value: [String: Any]) -> [String: Any] {
+    var value = value
+    value.removeValue(forKey: "processedPosition")
+    guard let coordinates = value["position"] as? [NSNumber], coordinates.count == 3,
+      coordinates.allSatisfy({ CFGetTypeID($0) != CFBooleanGetTypeID() }) else { return value }
+    let point = SIMD3(coordinates[0].floatValue, coordinates[1].floatValue, coordinates[2].floatValue)
+    guard (0..<3).allSatisfy({ point[$0].isFinite }) else {
+      value.removeValue(forKey: "position")
+      return value
+    }
+    if let fit {
+      let processed = placementFitPoint(point, fit: fit)
+      if (0..<3).allSatisfy({ processed[$0].isFinite }) {
+        value["processedPosition"] = [processed.x, processed.y, processed.z]
+      }
+    } else { value["processedPosition"] = NSNull() }
+    return value
+  }
+  return rows.map { row in
+    var result = apply(row)
+    if let placed = row["placed"] as? [String: Any] { result["placed"] = apply(placed) }
+    return result
+  }
+}
 /// Strict numeric/string-only whitelist at the JSON boundary; never accepts arbitrary objects or buffers.
 func detectorJSONValue(_ value: Any) -> Any? {
   if let n = value as? NSNumber { return n.doubleValue.isFinite ? n : nil }

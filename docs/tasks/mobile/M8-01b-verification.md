@@ -165,3 +165,37 @@ Repeat with `-configuration Release` after pod install **without** opt-in. Run w
 - Run prebuild as `KEYIF_DETECTOR=1 pnpm --filter @keyif/mobile exec expo prebuild --platform ios`. Without the
   variable the model is dropped and the status line shows `MODEL_MISSING`.
 - Then follow the device commands in `M7-01b-verification.md` step 2 from this worktree.
+
+## Addendum — processed positions
+
+Implemented `M8-01b-addendum-processed-positions.md`. In Debug `completeScan`, only when a detector result exists, one `matchRoomWalls` → `fitRoomWalls` pass supplies `fit: {matchedWalls, byIdentifier, applied}`. The pure `detectorApplyFit` helper reuses the existing `placementFitPoint` for cluster `processedPosition` and detection `placed.processedPosition`. Live positions remain available; a missing fit produces explicit null processed positions. Nonfinite/unrepresentable input positions and nonfinite transformed outputs are dropped. The enriched block runs through `detectorBoundedJSON` again, preserving byte/row limits and dropped-row accounting, followed by the existing validate-or-remove fallback.
+
+Changed only `RoomCaptureHost.swift`, `RoomDetectorMath.swift`, `RoomDetectorTests.swift` and this document. Marks, `reseatMarks`, serializer, normalizer and JS are unchanged. Detector-Off and Release behavior are unchanged. Independent native/mobile and privacy reviews found no issues.
+
+| Addendum check | Result / log |
+| --- | --- |
+| Swift harness, DEBUG, warnings as errors | PASS; `/tmp/keyif-m8-01b-addendum-swift-tests.log`; current model contract count 61 |
+| Debug simulator pod, existing opted-in pods | PASS; `/tmp/keyif-m8-01b-addendum-build-Debug.log` |
+| Mobile typecheck | PASS; `/tmp/keyif-m8-01b-addendum-mobile-typecheck.log` |
+| Diff / scope / ignored model | PASS; `git diff --check`, model ignored and unstaged |
+
+The host harness now also compiles the existing pure placement/fit/color helpers, so it tests the actual shared transform without duplicating its math. Use this expanded command instead of the earlier minimal detector-only compile command:
+
+```sh
+xcrun swiftc -D DEBUG -swift-version 5 -warnings-as-errors \
+  -module-cache-path /tmp/keyif-m8-01b-helper-cache \
+  apps/mobile/modules/capabilities/ios/CaptureUtilities.swift \
+  apps/mobile/modules/capabilities/ios/SurfacePlacement.swift \
+  apps/mobile/modules/capabilities/ios/RoomColorMath.swift \
+  apps/mobile/modules/capabilities/ios/RoomDetectorMath.swift \
+  apps/mobile/modules/capabilities/ios/RoomDetectorInput.swift \
+  apps/mobile/modules/capabilities/tests/RoomDetectorTests.swift \
+  -o /tmp/keyif-m8-01b-detector-tests
+/tmp/keyif-m8-01b-detector-tests /tmp/keyif-m8-01b-model/RenodaDetector.mlmodelc
+zsh /tmp/keyif-m8-01b-build.sh Debug review-with
+pnpm --filter @keyif/mobile typecheck
+```
+
+New tests cover known yaw plus translation, unchanged live points, nested detection placements, null without a fit, missing/malformed/Boolean coordinates, nonfinite inputs, Float overflow on input/output and valid bounded JSON. Only synthetic buffers and model metadata are used. The established CoreVideo/Xcode sandbox escalation was needed; no prebuild or pod install ran. Existing pods still include the ignored model with `KEYIF_DETECTOR=1`. No device build, camera-pixel output, prohibited services/commands, staging or commit occurred.
+
+Phone alignment remains pending: compare `processedPosition` with raw RoomPlan object positions only when `fit.applied` is true, and record match counts. Null means no usable wall fit; it is not a successful alignment measurement.
