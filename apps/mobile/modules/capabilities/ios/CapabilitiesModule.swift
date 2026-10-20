@@ -193,6 +193,8 @@ public class CapabilitiesModule: Module {
   }
 
   #if DEBUG
+  private var roomDetectorMode: RoomDetectorMode = .off
+  private var roomDetectorClasses: [RoomDetectorClass]?
   private var roomProbeSetup: RoomProbeSetup = .off
   #endif
 
@@ -222,6 +224,8 @@ public class CapabilitiesModule: Module {
       roomMarkKeys = (try? JSONDecoder().decode([RoomMarkKey].self, from: data)) ?? []
     }
     #if DEBUG
+    roomDetectorMode = RoomDetectorMode(rawValue: options["detector"] ?? "off") ?? .off
+    roomDetectorClasses = roomDetectorMode == .off ? nil : detectorClassesFromJSON(options["detectorClasses"])
     roomProbeSetup = RoomProbeSetup(rawValue: options["probe"] ?? "off") ?? .off
     #endif
     capturePromise = promise
@@ -266,7 +270,7 @@ public class CapabilitiesModule: Module {
       }
       #if DEBUG
       let host = MainActor.assumeIsolated {
-        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup) { [weak self] outcome in
+        RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }

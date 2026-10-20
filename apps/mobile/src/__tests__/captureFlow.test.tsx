@@ -990,6 +990,7 @@ it('hides the probe selector in production', async () => {
   try {
     const screen = await renderScreen(Capture);
     expect(screen.queryByTestId('capture-probe')).toBeNull();
+    expect(screen.queryByTestId('capture-detector')).toBeNull();
   } finally {
     Object.defineProperty(globalThis, '__DEV__', { value: original, configurable: true, writable: true });
   }
@@ -1792,4 +1793,16 @@ it('RAISED_AREA_INVALID shows the localized toast and keeps the review open for 
     expect(router.push).not.toHaveBeenCalled();
     expect(createDesign).not.toHaveBeenCalled();
   } finally { show.mockRestore(); }
+});
+
+it('selects a DEBUG detector independently from the probe', async () => {
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  (useMe as jest.Mock).mockReturnValue(me(true, [consent]));
+  const native = jest.spyOn(captureNative, 'startCapture').mockRejectedValueOnce({ code: 'CANCELLED' });
+  const screen = await renderScreen(Capture);
+  expect(screen.getByTestId('capture-detector-off').props.accessibilityState.checked).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-detector-ane'));
+  expect(screen.getByTestId('capture-detector-ane').props.accessibilityState.checked).toBe(true);
+  await fireEvent.press(screen.getByTestId('capture-start'));
+  await waitFor(() => expect(native).toHaveBeenCalledWith({ probe: 'off', detector: 'ane' }));
 });

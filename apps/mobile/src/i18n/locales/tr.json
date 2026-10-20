@@ -926,6 +926,13 @@
         "HEIGHT": "Bu açıklık tavanı aşıyor. Yüksekliğini ve eşiğini kontrol et."
       }
     },
+    "detector": {
+      "title": "Nesne tanıma (deneysel)",
+      "off": "Kapalı",
+      "ane": "ANE",
+      "gpu": "GPU",
+      "status": "Tanıma: {n} kare · p95 {ms} ms · {k} nesne"
+    },
     "probe": {
       "title": "Ölçüm deneyi",
       "off": "Kapalı",

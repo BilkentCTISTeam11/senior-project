@@ -929,6 +929,13 @@
         "HEIGHT": "This opening extends above the ceiling. Check its height and sill."
       }
     },
+    "detector": {
+      "title": "Object detection (experimental)",
+      "off": "Off",
+      "ane": "ANE",
+      "gpu": "GPU",
+      "status": "Detection: {n} frames · p95 {ms} ms · {k} items"
+    },
     "probe": {
       "title": "Probe",
       "off": "Off",

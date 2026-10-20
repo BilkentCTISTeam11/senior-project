@@ -145,3 +145,25 @@ it('sends ordered localized registry keys, anchors and folded terms as a bounded
   expect(keys.find((entry: { key: string }) => entry.key === 'climate.radiator')).toMatchObject({ anchors: ['WALL'], terms: expect.arrayContaining(['petek']) });
   expect(keys.some((entry: { key: string }) => entry.key === 'unknown' || entry.key.startsWith('surfaces.') || entry.key === 'openings.door')).toBe(false);
 });
+
+it.each(['ane', 'gpu'] as const)('passes detector %s and its taxonomy only in dev', async (detector) => {
+  const native = { listRoomScans: jest.fn(), startCapture: jest.fn().mockResolvedValue(sampleScanV2()) };
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue(native);
+  await startCapture({ detector });
+  const options = native.startCapture.mock.calls[0]![1];
+  expect(options.detector).toBe(detector);
+  expect(JSON.parse(options.detectorClasses)).toHaveLength(61);
+});
+it.each([true, false])('omits detector options when off (dev=%s)', async (dev) => {
+  const original = __DEV__;
+  Object.defineProperty(globalThis, '__DEV__', { value: dev, configurable: true, writable: true });
+  try {
+    const native = { listRoomScans: jest.fn(), startCapture: jest.fn().mockResolvedValue(sampleScanV2()) };
+    (requireOptionalNativeModule as jest.Mock).mockReturnValue(native);
+    await startCapture({ detector: dev ? 'off' : 'ane' });
+    const options = native.startCapture.mock.calls[0]![1];
+    expect(options).not.toHaveProperty('detector');
+    expect(options).not.toHaveProperty('detectorClasses');
+    expect(native.startCapture.mock.calls[0]![0]).not.toHaveProperty('detectorStatus');
+  } finally { Object.defineProperty(globalThis, '__DEV__', { value: original, configurable: true, writable: true }); }
+});

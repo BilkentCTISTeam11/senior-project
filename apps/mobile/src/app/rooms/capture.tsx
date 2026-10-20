@@ -1,3 +1,4 @@
+import type { DetectorMode } from '../../capture/detectorClasses';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, Text, View } from 'react-native';
@@ -28,6 +29,7 @@ export default function Capture() {
   const { t, i18n } = useTranslation();
   const status = useSession((s) => s.status);
   const me = useMe();
+  const [detector, setDetector] = useState<DetectorMode>('off');
   const [probe, setProbe] = useState<CaptureProbeSetup>('off');
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -83,7 +85,7 @@ export default function Capture() {
       else {
         const { scan, rawScan } = sample
           ? { scan: sampleScan(), rawScan: null }
-          : await startCapture(__DEV__ ? { probe } : undefined);
+          : await startCapture(__DEV__ ? { probe, ...(detector !== 'off' ? { detector } : {}) } : undefined);
         rawScanKept = rawScan !== null;
         // A native scan can outlive the authenticated screen/session that started it.
         if (useSession.getState().principal?.id !== principalId) return;
@@ -193,6 +195,18 @@ export default function Capture() {
                     accessibilityRole="radio" accessibilityState={{ checked: probe === setup }}
                     disabled={busy} onPress={() => setProbe(setup)}>
                     {t(`capture.probe.${setup}`)}
+                  </Button>
+                ))}
+              </Card>
+            )}
+            {__DEV__ && (
+              <Card testID="capture-detector" style={{ gap: spacing[2] }}>
+                <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.detector.title')}</Text>
+                {(['off', 'ane', 'gpu'] as const).map((mode) => (
+                  <Button key={mode} testID={`capture-detector-${mode}`} variant="secondary"
+                    accessibilityRole="radio" accessibilityState={{ checked: detector === mode }}
+                    disabled={busy} onPress={() => setDetector(mode)}>
+                    {t(`capture.detector.${mode}`)}
                   </Button>
                 ))}
               </Card>

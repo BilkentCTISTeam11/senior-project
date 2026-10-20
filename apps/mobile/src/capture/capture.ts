@@ -4,6 +4,7 @@ import { capabilityClass } from '../capabilities';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import type { CaptureProbeSetup, CaptureResult } from './types';
+import type { DetectorMode, detectorClassesJSON as BuildDetectorClassesJSON } from './detectorClasses';
 import { markKeysJSON } from './markDefaults';
 import type { RawScanRecord } from './rawScans';
 
@@ -12,12 +13,12 @@ export interface CaptureScan {
   rawScan: RawScanRecord | null;
 }
 
-export interface CaptureOptions { probe?: CaptureProbeSetup }
+export interface CaptureOptions { probe?: CaptureProbeSetup; detector?: DetectorMode }
 
 type RoomCaptureModule = {
   startCapture(
     labels: Record<string, string>,
-    options?: { ownerKey: string; probe?: CaptureProbeSetup; markKeys: string },
+    options?: { ownerKey: string; probe?: CaptureProbeSetup; detector?: DetectorMode; detectorClasses?: string; markKeys: string },
   ): Promise<CaptureResult | { result: CaptureResult; rawScan: RawScanRecord | null }>;
   listRoomScans?: unknown;
 };
@@ -34,6 +35,7 @@ export async function startCapture(options: CaptureOptions = {}): Promise<Captur
     throw Object.assign(new Error('UNSUPPORTED'), { code: 'UNSUPPORTED' });
   }
   const labels = {
+    ...(__DEV__ && options.detector && options.detector !== 'off' ? { detectorStatus: i18n.t('capture.detector.status') } : {}),
     cancel: i18n.t('capture.native.cancel'),
     done: i18n.t('capture.native.done'),
     confirm: i18n.t('capture.native.confirm'),
@@ -43,7 +45,14 @@ export async function startCapture(options: CaptureOptions = {}): Promise<Captur
     ...Object.fromEntries(['addItem', 'searchItems', 'markPrompt', 'markCentre', 'markAdded', 'markMiss', 'markSteady', 'markLimit', 'markAnchor', 'undo', 'surfaceWall', 'surfaceFloor', 'surfaceCeiling', 'surfaceSurface'].map((key) => [key, i18n.t(`capture.native.${key}`)])),
   };
   // Expo rejects extra arguments on old clients, so feature-detect before calling.
-  const nativeOptions = { ownerKey, markKeys: markKeysJSON(i18n.language.startsWith('tr') ? 'tr' : 'en'), ...(__DEV__ && options.probe ? { probe: options.probe } : {}) };
+  let detectorOptions: { detector?: DetectorMode; detectorClasses?: string } = {};
+  if (__DEV__ && options.detector && options.detector !== 'off') {
+    // Metro removes this development-only require from Release bundles.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { detectorClassesJSON } = require('./detectorClasses') as { detectorClassesJSON: typeof BuildDetectorClassesJSON };
+    detectorOptions = { detector: options.detector, detectorClasses: detectorClassesJSON(i18n.language.startsWith('tr') ? 'tr' : 'en') };
+  }
+  const nativeOptions = { ownerKey, ...detectorOptions, markKeys: markKeysJSON(i18n.language.startsWith('tr') ? 'tr' : 'en'), ...(__DEV__ && options.probe ? { probe: options.probe } : {}) };
   const result = native.listRoomScans
     ? await native.startCapture(labels, nativeOptions)
     : await native.startCapture(labels);

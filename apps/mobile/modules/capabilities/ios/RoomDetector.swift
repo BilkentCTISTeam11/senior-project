@@ -1,0 +1,268 @@
+#if DEBUG
+import ARKit
+import CoreImage
+import CoreML
+import CoreVideo
+import QuartzCore
+import RoomPlan
+import UIKit
+
+extension DetectorOrientation {
+  init(_ value: UIInterfaceOrientation) {
+    switch value {
+    case .portraitUpsideDown: self = .upsideDown
+    case .landscapeRight: self = .landscapeRight
+    case .landscapeLeft: self = .landscapeLeft
+    default: self = .portrait
+    }
+  }
+}
+struct DetectorOverlayResult {
+  let timestamp: Double
+  let sensor: CGSize
+  let boxes: [(CGRect, String)]
+  let frames: Int
+  let p95: Double?
+  let count: Int
+  let status: String?
+}
+/// The lock protects admission/orientation/cancellation only. Model, clusters and statistics
+/// belong exclusively to queue. The tap owns renderer; no camera sample escapes its call.
+final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
+  private let queue = DispatchQueue(label: "com.keyif.room-detector", qos: .utility)
+  private let lock = NSLock()
+  private var busy = false
+  private var stopped = false
+  private var ready = false
+  private var orientation: DetectorOrientation = .portrait
+  private let renderer = DetectorRenderer()
+  private let mode: RoomDetectorMode
+  private let classes: [String: RoomDetectorClass]
+  private let classesValid: Bool
+  private let room: LiveRoomMailbox
+  private var model: MLModel?
+  private var labels: [String] = []
+  private var modelInfo: [String: Any] = [:]
+  private var status: String?
+  private var loadMs: Double = 0
+  private var seen = 0, inferred = 0, skippedBusy = 0, unplacedTracking = 0
+  private var preprocessing: [Double] = [], inference: [Double] = [], post: [Double] = []
+  private var frameLog = DetectorRowLog(capacity: 1500)
+  private var detectionLog = DetectorRowLog(capacity: 3000)
+  private var clusters: [DetectorCluster] = []
+  private var thermalSeconds: [String: Double] = [:]
+  private var thermalSince: Double?
+  private var thermalState = "nominal"
+  private var thermalObserver: NSObjectProtocol?
+  var deliver: (@Sendable (DetectorOverlayResult) -> Void)?
+
+  init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox) {
+    self.mode = mode; self.room = room
+    classesValid = classes != nil
+    modelInfo = ["classCount": NSNull(), "computeUnits": mode == .gpu ? "cpuAndGPU" : "all"]
+    self.classes = Dictionary((classes ?? []).map { ($0.cls, $0) }, uniquingKeysWith: { first, _ in first })
+  }
+  func setOrientation(_ value: UIInterfaceOrientation) {
+    lock.lock(); orientation = DetectorOrientation(value); lock.unlock()
+  }
+  private var active: Bool { lock.lock(); defer { lock.unlock() }; return !stopped }
+  private func thermal(_ state: ProcessInfo.ThermalState, at now: Double) {
+    if let since = thermalSince { thermalSeconds[thermalState, default: 0] += max(0, now - since) }
+    thermalSince = now
+    switch state {
+    case .nominal: thermalState = "nominal"
+    case .fair: thermalState = "fair"
+    case .serious: thermalState = "serious"
+    case .critical: thermalState = "critical"
+    @unknown default: thermalState = "critical"
+    }
+  }
+  func start() {
+    recordThermal()
+    thermalObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: nil) { [weak self] _ in self?.recordThermal() }
+    queue.async { [self] in
+      guard active else { return }
+      if !classesValid { refuse("CLASSES_INVALID") }
+      let start = CACurrentMediaTime()
+      defer { loadMs = (CACurrentMediaTime() - start) * 1000 }
+      guard let url = Bundle.main.url(forResource: "RenodaDetector", withExtension: "mlmodelc") else { refuse("MODEL_MISSING"); return }
+      do {
+        let config = MLModelConfiguration(); config.computeUnits = mode == .gpu ? .cpuAndGPU : .all
+        let loaded = try MLModel(contentsOf: url, configuration: config)
+        let description = loaded.modelDescription
+        let meta = description.metadata[.creatorDefinedKey] as? [String: String] ?? [:]
+        guard let names = detectorModelLabels(description) else { refuse("MODEL_CONTRACT"); return }
+        guard active else { return }
+        model = loaded; labels = names
+        modelInfo = ["run_id": meta["run_id"] ?? "", "epoch": meta["epoch"] ?? "", "class_order_sha256": meta["class_order_sha256"] ?? "", "classCount": names.count, "computeUnits": mode == .gpu ? "cpuAndGPU" : "all"]
+        lock.lock(); ready = !stopped; lock.unlock()
+      } catch { refuse("MODEL_CONTRACT") }
+    }
+  }
+  private func recordThermal() {
+    let state = ProcessInfo.processInfo.thermalState, now = CACurrentMediaTime()
+    queue.async { [self] in if active { thermal(state, at: now) } }
+  }
+  private func refuse(_ code: String) {
+    status = code
+    if active { deliver?(DetectorOverlayResult(timestamp: CACurrentMediaTime(), sensor: .zero, boxes: [], frames: inferred, p95: nil, count: 0, status: code)) }
+  }
+  func roomFrameTap(didSample sample: FrameSample) {
+    lock.lock()
+    let allowed = !stopped && ready && !busy
+    let wasBusy = busy
+    let rotation = orientation
+    if allowed { busy = true }
+    let running = !stopped
+    lock.unlock()
+    guard running else { return }
+    queue.async { [self] in seen += 1; if wasBusy { skippedBusy += 1 } }
+    guard allowed else { return }
+    let normal: Bool
+    if case .normal = sample.trackingState { normal = true } else { normal = false }
+    let t = sample.timestamp, intrinsics = sample.intrinsics, camera = sample.cameraTransform, resolution = sample.imageResolution
+    let geometry = DetectorGeometry(width: CVPixelBufferGetWidth(sample.capturedImage), height: CVPixelBufferGetHeight(sample.capturedImage), orientation: rotation)
+    let start = CACurrentMediaTime()
+    // Synchronous copy/transform to OUR buffer, while tap owns the camera reference.
+    let input = renderer.render(sample.capturedImage, geometry: geometry)
+    let preprocessMs = (CACurrentMediaTime() - start) * 1000
+    // Only geometry, numbers, a COW room and our derived model input survive. Never sample/capturedImage.
+    let snapshot = normal ? room.peek().map(PlacementRoom.init) : nil
+    queue.async { [self, input] in
+      defer { lock.lock(); busy = false; lock.unlock() }
+      guard active, let model, let input else { return }
+      let inferenceStart = CACurrentMediaTime()
+      do {
+        let provider = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input)])
+        let output = try model.prediction(from: provider)
+        let ms = (CACurrentMediaTime() - inferenceStart) * 1000
+        let postStart = CACurrentMediaTime()
+        guard active, let boxes = output.featureValue(for: "boxes")?.multiArrayValue,
+          let scores = output.featureValue(for: "scores")?.multiArrayValue,
+          boxes.shape.count == 3, scores.shape.count == 3,
+          boxes.shape[0].intValue == 1, scores.shape[0].intValue == 1,
+          boxes.shape[2].intValue == 4, scores.shape[2].intValue == labels.count,
+          boxes.shape[1].intValue == scores.shape[1].intValue,
+          [.float16, .float32].contains(boxes.dataType), [.float16, .float32].contains(scores.dataType) else { return }
+        let decoded = detectorDecodeArrays(boxes: boxes, scores: scores, classes: labels.count, image: geometry.imageRect)
+        inferred += 1
+        if !normal { unplacedTracking += 1 }
+        // Numeric durations only: keep whole-scan percentiles/max even after log row caps.
+        preprocessing.append(preprocessMs); inference.append(ms)
+        var frameDetections: [[String: Any]] = []
+        var overlay: [(CGRect, String)] = []
+        for detection in decoded {
+          let cls = labels[detection.cls], entry = classes[labels[detection.cls]]
+          let rect = geometry.sensorBox(detection.rect).intersection(CGRect(origin: .zero, size: geometry.sensor))
+          guard !rect.isNull, rect.width > 0, rect.height > 0 else { continue }
+          if detection.score >= 0.5 { overlay.append((rect, "\(entry?.name ?? cls) \(Int(min(1, max(0, detection.score)) * 100))%")) }
+          var row: [String: Any] = ["t": t, "cls": cls, "score": detection.score,
+            "box": [rect.minX / geometry.sensor.width, rect.minY / geometry.sensor.height, rect.maxX / geometry.sensor.width, rect.maxY / geometry.sensor.height].map { ($0 * 1000).rounded() / 1000 }]
+          if normal, detection.score >= 0.4, let entry, entry.key != nil,
+            entry.anchors.first != "SURFACE", let snapshot {
+            let point = geometry.sensorAnchor(detection.rect, key: entry.key, anchor: entry.anchors.first)
+            let u = Float(point.x / geometry.sensor.width * resolution.width)
+            let v = Float(point.y / geometry.sensor.height * resolution.height)
+            let ray = placementImageRay(u: u, v: v, intrinsics: intrinsics, cameraTransform: camera)
+            let hits = snapshot.walls.compactMap { placementWallHit(ray, wall: $0) } + snapshot.planes(ray)
+            if let hit = placementNearest(hits.filter { placementAllows(anchors: entry.anchors, surface: $0.kind) }) {
+              let size = geometry.uprightSize(detection.rect, distance: hit.distance, resolution: resolution,
+                fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
+              detectorFuse(&clusters, cls: cls, entry: entry, point: hit.worldPoint, size: size, score: detection.score, surface: hit.kind.rawValue, surfaceId: hit.surfaceId?.uuidString)
+              row["placed"] = ["surface": hit.kind.rawValue, "position": [hit.worldPoint.x, hit.worldPoint.y, hit.worldPoint.z], "distance": hit.distance]
+            }
+          }
+          frameDetections.append(row)
+        }
+        let postMs = (CACurrentMediaTime() - postStart) * 1000
+        post.append(postMs)
+        frameLog.append(frame: inferred, rows: [["t": t, "n": decoded.count, "ms": ms, "preprocess": preprocessMs, "post": postMs]])
+        detectionLog.append(frame: inferred, rows: frameDetections)
+        if active { deliver?(DetectorOverlayResult(timestamp: t, sensor: geometry.sensor, boxes: overlay, frames: inferred, p95: detectorPercentile(inference, 0.95), count: decoded.count, status: status)) }
+      } catch { /* Detection failure cannot fail or stop RoomPlan. */ }
+    }
+  }
+  /// Call only after stopping and draining the tap. Queue barrier then snapshots all numeric state.
+  func snapshot(manual: [DetectorManualPoint], completion: @escaping @Sendable ([String: Any]?) -> Void) {
+    queue.async { [self] in
+      var slots = max(0, 40 - manual.count)
+      let rows = clusters.sorted { $0.maxScore > $1.maxScore }.map { c -> [String: Any] in
+        let reason = c.reason(manual: manual, slots: slots)
+        if reason == "eligible" { slots -= 1 }
+        var row: [String: Any] = ["cls": c.cls, "key": c.entry.key ?? "", "n": c.n, "maxScore": c.maxScore,
+          "position": [c.position.x, c.position.y, c.position.z], "size": [c.size.x, c.size.y], "surface": c.surface, "wouldMark": reason == "eligible", "reason": reason]
+        if let id = c.surfaceId { row["surfaceId"] = id }
+        return row
+      }
+      func latency(_ values: [Double]) -> [String: Any] {
+        ["p50": detectorPercentile(values, 0.5) as Any? ?? NSNull(), "p95": detectorPercentile(values, 0.95) as Any? ?? NSNull(), "max": values.max() as Any? ?? NSNull()]
+      }
+      completion(detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.5, "placementScore": 0.4, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": 0.5, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
+        "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
+        "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows]))
+    }
+  }
+  func finishSampling() {
+    if let observer = thermalObserver { NotificationCenter.default.removeObserver(observer) }; thermalObserver = nil
+    let now = CACurrentMediaTime()
+    queue.async { [self] in
+      if let since = thermalSince { thermalSeconds[thermalState, default: 0] += max(0, now - since); thermalSince = nil }
+    }
+  }
+  func stop() {
+    lock.lock(); stopped = true; ready = false; lock.unlock()
+    finishSampling()
+    queue.async { [self] in model = nil; labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll() }
+  }
+}
+
+@MainActor
+final class RoomDetectorOverlay: UIView {
+  private var boxes: [(CGRect, String)] = []
+  private var lastTimestamp = -Double.infinity
+  private var timer: Timer?
+  private let statusLabel = UILabel()
+  private let template: String
+  private let effectiveRate: () -> Double
+  init(template: String, effectiveRate: @escaping () -> Double) {
+    self.template = template; self.effectiveRate = effectiveRate
+    super.init(frame: .zero)
+    isOpaque = false; backgroundColor = .clear; isUserInteractionEnabled = false; isAccessibilityElement = false
+    accessibilityElementsHidden = true
+    statusLabel.font = .systemFont(ofSize: 12); statusLabel.textColor = .white; statusLabel.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+    statusLabel.numberOfLines = 2; statusLabel.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(statusLabel)
+    NSLayoutConstraint.activate([statusLabel.topAnchor.constraint(equalTo: topAnchor, constant: 4), statusLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8)])
+    timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, !detectorResultFresh(timestamp: self.lastTimestamp, now: CACurrentMediaTime(), effectiveRate: self.effectiveRate()) else { return }
+        self.boxes.removeAll(); self.setNeedsDisplay()
+      }
+    }
+  }
+  required init?(coder: NSCoder) { nil }
+  func update(_ result: DetectorOverlayResult, display: CGAffineTransform?) {
+    guard result.timestamp >= lastTimestamp else { return }
+    lastTimestamp = result.timestamp
+    statusLabel.text = result.status ?? template.replacingOccurrences(of: "{n}", with: String(result.frames))
+      .replacingOccurrences(of: "{ms}", with: result.p95.map { String(Int($0.rounded())) } ?? "—")
+      .replacingOccurrences(of: "{k}", with: String(result.count))
+    boxes = []
+    if detectorResultFresh(timestamp: result.timestamp, now: CACurrentMediaTime(), effectiveRate: self.effectiveRate()), let display, result.sensor.width > 0, result.sensor.height > 0 {
+      let transform = CGAffineTransform(scaleX: 1 / result.sensor.width, y: 1 / result.sensor.height)
+        .concatenating(display).concatenating(CGAffineTransform(scaleX: bounds.width, y: bounds.height))
+      boxes = result.boxes.map { ($0.0.applying(transform), $0.1) }
+    }
+    setNeedsDisplay()
+  }
+  override func draw(_ rect: CGRect) {
+    guard let context = UIGraphicsGetCurrentContext() else { return }
+    context.setStrokeColor(UIColor.systemYellow.cgColor); context.setLineWidth(2)
+    for (box, label) in boxes {
+      context.stroke(box)
+      (label as NSString).draw(at: CGPoint(x: max(0, box.minX), y: max(30, box.minY)), withAttributes: [.font: UIFont.systemFont(ofSize: 12), .foregroundColor: UIColor.white, .backgroundColor: UIColor.black.withAlphaComponent(0.7)])
+    }
+  }
+  func stop() { timer?.invalidate(); timer = nil; boxes.removeAll(); removeFromSuperview() }
+}
+#endif

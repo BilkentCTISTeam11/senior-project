@@ -12,6 +12,17 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
   s.frameworks = 'RoomPlan', 'AVFoundation', 'UIKit', 'QuickLook', 'ARKit', 'RealityKit'
+  detector_included = File.exist?(File.join(__dir__, 'Detector', 'RenodaDetector.mlmodelc')) && ENV['KEYIF_DETECTOR'] == '1'
+  if detector_included
+    s.resources = 'Detector/RenodaDetector.mlmodelc'
+    Pod::UI.warn 'Including local private RenodaDetector model for Debug only; Release builds will fail. Remove after field test.'
+  end
+  s.preserve_paths = 'DetectorReleaseGuard.sh'
+  s.script_phase = {
+    :name => 'Reject private detector weights in Release',
+    :execution_position => :before_compile,
+    :script => "KEYIF_DETECTOR_INCLUDED=#{detector_included ? '1' : '0'} /bin/sh \"${PODS_TARGET_SRCROOT}/DetectorReleaseGuard.sh\""
+  }
   s.source_files = '**/*.{h,m,swift}'
   # The explicit condition documents that the probe compiles only in Debug;
   # CocoaPods already supplies DEBUG, so this is intentionally redundant.
