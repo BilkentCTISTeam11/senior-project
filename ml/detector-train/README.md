@@ -1,7 +1,7 @@
 # Private detector training
 
 Standalone YOLOX-S training from random weights for M8-18d exports.
-The ordered class contract is read from each export (48 or 58 classes).
+The ordered class contract is read from each export (48, 58 or 61 classes).
 No weights, images, detections or review secrets are printed or uploaded. The
 data package validates the encrypted private root; all run outputs stay in its
 `runs/` directory. There is no conversion or shipping command.

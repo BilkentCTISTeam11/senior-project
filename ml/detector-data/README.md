@@ -50,9 +50,9 @@ revisions in `~/renoda/models`. Private commands enforce HF offline mode and blo
 Python sockets and DNS. Video decoding uses an extension-selected demuxer and FFmpeg's
 `protocol_whitelist=file`; a playlist renamed as a video is refused.
 
-The committed `classes.json` contains 58 target keys: the original 48 followed by
+The committed `classes.json` contains 61 target keys: the original 48 followed by
 trash_can, box, vacuum_cleaner, fan, air_cooler, stool, led_panel, robot_vacuum,
-small_appliance and smoke_detector. `configs/full.yaml` uses all 58;
+small_appliance, smoke_detector, freezer, heater and coat_rack. `configs/full.yaml` uses all 61;
 `configs/pilot-2026-10.yaml` retains the historical 48-class pilot export. `RENODA_CLASSES_CONFIG` can
 select a JSON configuration inside the private root. Per-teacher progress reports only the
 teacher id, completed frame count, box count and elapsed seconds; library output is suppressed.
@@ -87,45 +87,58 @@ the deployed source. Missing/invalid source revisions fail closed. Module checks
 identify the exact implementation, including local changes. No server execution or training
 is performed by the synthetic development tests.
 
-### Class-era snapshots (M8-18e)
+### Class-era snapshots (M8-18g)
 
-Before the coordinated class rollout, with **all review services stopped**, the owner
-runs the offline private command with every existing record code, across all roles:
+Era 3 (58 classes) remains the historical input to era 4 (61 classes). The owner
+coordinates this rollout with all review pages saved and closed:
 
-```sh
-uv run renoda-data class-era snapshot --tag era3 M01 M02 E01 # include every existing code
-```
+1. Stop every review service; the team ACL watcher keeps running.
+2. Install the committed package (code, `classes.json`, `review.html`) with era-4
+   `served_from=None`. Check that launchers/services do not set `RENODA_CLASSES_CONFIG`.
+3. While every review service remains stopped, snapshot every existing record code
+   across all roles, using the same full export configuration:
 
-The optional `--config <export-config.yaml>` reads the historical
-`owner.m01_all_frames_rechecked` override from the same export configuration used
-previously. Without it the override defaults to false; no recheck is inferred.
+   ```sh
+   uv run renoda-data class-era snapshot --tag era4 --config configs/full.yaml M01 M02 E01 # include every existing code
+   ```
 
-The command takes the pipeline lock and refuses any `.review.lock`, including stale
-locks, and existing snapshot/registry files. It creates mode-600 atomic per-home
-`class-era-era3.json` snapshots and `class-eras/era3-homes.json`, returning counts only.
-Files are staged as `.tmp` files, then published by atomic no-replace hard links;
-the registry is published last. This preserves refusal to overwrite across platforms.
-Ordinary failures roll back this transaction; an interrupted process can leave orphan
-snapshots, which cause a safe refusal and require owner inspection before retrying.
-Snapshots freeze the reviewed-frame list and each frame's historical 40/48 baseline;
-exports no longer need retained revision-0 backups. Frozen frames retain that baseline
-even after edits or re-review; other frames receive 58-class coverage. A new record
-outside the registry must have `created_at` at or after the era-3 installation time.
-Snapshot IDs may include frames in `dropped.json`; unknown IDs and hash mismatches fail.
+4. Restart each review service and verify that every port serves 61 classes; tokens change.
+5. Record the verified era-4 service timestamp as `served_from`, commit and install it.
+   Exports fail closed until that timestamp is recorded and the class-file hash matches.
 
-The era-3 hash is committed, while `served_from` deliberately remains `None` until the
-owner's deployment. Exports fail closed until that timestamp is recorded and the file
-hash matches. Snapshot creation can run before that timestamp is set. The prefix hash
-uses compact JSON (`separators=(',', ':')`) of `classes` and `prompts`, in that key order,
-with both lists sliced to their original 48 entries. No pending reviews or per-frame
-exhaustiveness flags are changed. Training and held-out exports share these rules.
+`--config` reads the historical `owner.m01_all_frames_rechecked` override. Without
+it the override defaults to false; no recheck is inferred. The snapshot requires the
+installed file to match the committed era-4 digest, even while its timestamp is unset.
+
+The command takes the pipeline lock, plans every home's era-3 decision before any
+write, and refuses any `.review.lock` (including stale locks) or existing artifacts.
+It creates mode-600 `class-era-era4.json` snapshots and `class-eras/era4-homes.json`,
+returning counts only. Files publish by atomic no-replace hard links, with the registry
+last. Ordinary failures roll back this transaction; interrupted orphan snapshots cause
+a safe refusal and require owner inspection before retrying.
+
+Era 4 freezes each reviewed frame at its era-3 size (40, 48 or 58 classes), plus all
+frames already frozen below 58 even if currently unreviewed. Other frames receive all
+61 classes. Frozen frames retain their size after editing, unreviewing or re-reviewing.
+The era-3 decision uses its own timestamp, registry and hash-verified snapshots; it
+never re-reads old label backups or depends on the era-4 timestamp. A home without
+labels receives an empty frozen map only after its era-3 decision passes. A home
+outside the era-4 registry must have `created_at` at or after era-4 `served_from`.
+Snapshot IDs may include frames in `dropped.json`; invalid IDs, frozen sizes and hashes
+fail closed. Source era-3 registry hashes are recorded for provenance. Training and
+held-out exports share these rules and ledger counts for 40/48/58/61-class frames.
+
+The class-era prefix chain uses compact JSON (`separators=(',', ':')`) of `classes`
+then `prompts`, sliced to the prior era's count: 48 for era 3 and 58 for era 4. IDs and
+prompts in both historical prefixes remain unchanged. No pending reviews, human
+labels or per-frame exhaustiveness flags are changed.
 
 Teacher prompts remain in groups of six. The longest group has a conservative BERT
-WordPiece upper bound of 173 tokens including special tokens (ASCII characters bound
+WordPiece upper bound of 206 tokens including special tokens (ASCII characters bound
 WordPiece pieces), below DINO's 256-token limit; no model/tokenizer download is required.
-The punctuation-free `small_appliance` prompt keeps exact canonical label matching.
-Related LVIS mappings remain marked for human review; no speculative mapping is added
-for the ten new classes.
+New prompts have unambiguous canonical matches against all prompts and class names.
+Related LVIS mappings remain marked for human review; no speculative mapping or public
+class-map change is included for freezer, heater or coat_rack.
 
 ## Private root and file safety
 

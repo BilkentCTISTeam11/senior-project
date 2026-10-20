@@ -20,7 +20,8 @@ from renoda_data import export as exporter
 class ExportTests(unittest.TestCase):
     def setUp(self):
         eras = copy.deepcopy(exporter.CLASS_ERAS)
-        eras[-1]['served_from'] = '2026-10-18T00:00:00Z'
+        eras[1]['served_from'] = '2026-10-18T00:00:00Z'
+        eras[2]['served_from'] = '2026-10-20T00:00:00Z'
         self.enterContext(patch.object(exporter, 'CLASS_ERAS', eras))
         self.context = synthetic_root()
         self.private = self.context.__enter__()
@@ -93,13 +94,15 @@ class ExportTests(unittest.TestCase):
 
     def run_export(self, name='synthetic', *, test=False):
         self.write_config()
-        if not self.private.path('class-eras', 'era3-homes.json').exists():
+        if not self.private.path('class-eras', 'era4-homes.json').exists():
             self.snapshot_era()
         return exporter.export_dataset(self.private, name, self.config_path, test=test)
 
     def snapshot_era(self):
-        exporter.snapshot_class_era(self.private, self.config, 'era3',
-                                    [meta['code'] for meta in data.all_meta(self.private)])
+        codes = [meta['code'] for meta in data.all_meta(self.private)]
+        if not self.private.path('class-eras', 'era3-homes.json').exists():
+            exporter.snapshot_class_era(self.private, self.config, 'era3', codes)
+        exporter.snapshot_class_era(self.private, self.config, 'era4', codes)
 
     def read(self, file='train.json', *, name='synthetic', test=False):
         return self.private.read_json(self.private.path('eval' if test else 'exports', name, file))
@@ -200,13 +203,14 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(output['f1']['exhaustive_category_ids'], [1, 2, 3])
         self.config['owner']['m01_all_frames_rechecked'] = True
         # A separate generated pre-deployment fixture exercises the legacy override.
-        self.private.path('class-eras', 'era3-homes.json').unlink()
-        (data.home(self.private, 'M01') / 'class-era-era3.json').unlink()
+        for tag in ('era3', 'era4'):
+            self.private.path('class-eras', tag + '-homes.json').unlink()
+            (data.home(self.private, 'M01') / ('class-era-' + tag + '.json')).unlink()
         self.run_export('rechecked')
         self.assertTrue(all(i['exhaustive_category_ids'] == [1, 2, 3]
                             for i in self.read(name='rechecked')['images']))
 
-    def test_train_and_test_exports_share_frozen_48_and_new_58_rule_and_count_ledger(self):
+    def test_train_and_test_exports_share_frozen_48_and_new_61_rule_and_count_ledger(self):
         self.config['classes'] = exporter.latest_classes()[0]
         for code, role in [('E01', 'train'), ('E02', 'test')]:
             record = self.owner(code, role=role, frames=2)
@@ -224,11 +228,57 @@ class ExportTests(unittest.TestCase):
         for name, test, output in [('synthetic', False, 'train.json'), ('heldout', True, 'val.json')]:
             images = self.read(output, name=name, test=test)['images']
             self.assertEqual({i['frame_id']: len(i['exhaustive_category_ids']) for i in images},
-                             {'f0': 48, 'f1': 58})
+                             {'f0': 48, 'f1': 61})
         ledger = self.private.rows('runs.jsonl')[0]['class_era_decisions']['E01']
-        self.assertEqual(ledger['frame_counts_by_class_count'], {'40': 0, '48': 1, '58': 1})
-        self.assertEqual(ledger['era_tag'], 'era3')
+        self.assertEqual(ledger['frame_counts_by_class_count'], {'40': 0, '48': 1, '58': 0, '61': 1})
+        self.assertEqual(ledger['era_tag'], 'era4')
+        self.assertEqual(ledger['source_registry_sha256'], data.sha256(
+            self.private.path('class-eras', 'era3-homes.json')))
         self.assertNotIn('unreviewed_frame_ids', json.dumps(ledger))
+
+    def test_train_test_ledgers_cover_all_four_sizes_and_all_label_frames(self):
+        self.config['classes'] = exporter.latest_classes()[0]
+        for code, role in [('E01', 'train'), ('E02', 'test')]:
+            record = self.owner(code, role=role, frames=4, era_after=False)
+            for i, frame in enumerate(record['labels']['frames'].values()):
+                frame['reviewed'] = i < 2
+            self.save_owner(code, record)
+            path = next((data.home(self.private, code) / 'backups').glob('*.json'))
+            backup = self.private.read_json(path)
+            backup['labels']['frames']['f0']['reviewed'] = True
+            self.private.write_json(path, backup)
+        codes = [meta['code'] for meta in data.all_meta(self.private)]
+        exporter.snapshot_class_era(self.private, self.config, 'era3', codes)
+        for code in codes:
+            record = self.private.read_json(data.home(self.private, code) / 'labels.json')
+            for i, frame in enumerate(record['labels']['frames'].values()):
+                frame['reviewed'] = i == 2
+            self.save_owner(code, record)
+        self.snapshot_era()
+        for code in codes:
+            record = self.private.read_json(data.home(self.private, code) / 'labels.json')
+            for frame in record['labels']['frames'].values():
+                frame['reviewed'] = True
+            self.save_owner(code, record)
+        for test, name, file, code in [(False, 'train-sizes', 'train.json', 'E01'),
+                                       (True, 'test-sizes', 'val.json', 'E02')]:
+            self.run_export(name, test=test)
+            output = self.read(file, name=name, test=test)
+            self.assertEqual({image['frame_id']: len(image['exhaustive_category_ids'])
+                              for image in output['images']}, dict(f0=40, f1=48, f2=58, f3=61))
+            ledger = self.read('export.json', name=name, test=test)['owner_snapshots'][code][
+                'exhaustive_decision']
+            self.assertEqual(ledger['frame_counts_by_class_count'],
+                             {'40': 1, '48': 1, '58': 1, '61': 1})
+            self.assertEqual(sum(ledger['frame_counts_by_class_count'].values()), 4)
+            self.assertEqual(ledger['rule'], 'frozen_era3_sizes_plus_era4')
+
+    def test_ledger_refuses_an_unexpected_class_set_size(self):
+        self.owner()
+        with patch.object(exporter, 'era_decision', return_value=({}, lambda _: set(range(49)))):
+            with self.assertRaisesRegex(ValueError, 'InvalidEraClassCount'):
+                self.run_export()
+        self.assertFalse(self.private.path('exports', 'synthetic').exists())
 
     def test_wrong_classes_hash_fails_closed(self):
         self.owner()

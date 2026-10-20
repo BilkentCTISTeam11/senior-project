@@ -57,6 +57,9 @@ classes:
   - robot_vacuum
   - small_appliance
   - smoke_detector
+  - freezer
+  - heater
+  - coat_rack
 owner:
   codes: all-finished
   val_codes: []

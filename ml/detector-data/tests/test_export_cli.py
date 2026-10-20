@@ -88,11 +88,11 @@ def test_class_era_snapshot_dispatch_is_offline_numbers_only_and_delegates_lock(
         with pytest.raises(PrivacyError):
             socket.create_connection(('example.invalid', 1))
         assert guard is private and config == {'owner': {}}
-        assert tag == 'era3' and codes == ['M01', 'E01']
+        assert tag == 'era4' and codes == ['M01', 'E01']
         return {'homes': 2, 'snapshots': 2, 'reviewed_frames': 5}
 
     monkeypatch.setattr(export, 'snapshot_class_era', snapshot)
-    args = cli.parser().parse_args(['class-era', 'snapshot', '--tag', 'era3', 'M01', 'E01'])
+    args = cli.parser().parse_args(['class-era', 'snapshot', '--tag', 'era4', 'M01', 'E01'])
     assert cli.execute(args) == {'homes': 2, 'snapshots': 2, 'reviewed_frames': 5}
 
 
@@ -111,13 +111,20 @@ def test_real_class_era_cli_handles_m01_default_class_config_and_optional_overri
         })
         monkeypatch.setattr(cli, 'PrivateRoot', lambda: private)
         monkeypatch.setattr(private, 'startup', lambda: None)
-        args = ['class-era', 'snapshot', '--tag', 'era3', 'M01']
+        config = {'owner': {'m01_all_frames_rechecked': override}}
+        # Era-3 creation stays a historical Python API, no longer a CLI option.
+        export.snapshot_class_era(private, config, 'era3', ['M01'])
+        args = ['class-era', 'snapshot', '--tag', 'era4', 'M01']
         if override:
             path = private.path('export-config.yaml')
-            private.write_json(path, {'classes': ['mirror'], 'owner': {'m01_all_frames_rechecked': True}})
+            private.write_json(path, {'classes': ['mirror'], **config})
             args += ['--config', str(path)]
         result = cli.execute(cli.parser().parse_args(args))
         assert result == {'homes': 1, 'snapshots': 1, 'reviewed_frames': 1}
-        baseline = private.read_json(root / 'class-era-era3.json')['baseline']
-        assert baseline['m01_all_frames_rechecked'] is override
-        assert baseline['default_class_count'] == (48 if override else 40)
+        frozen = private.read_json(root / 'class-era-era4.json')['frozen']
+        assert frozen == {'f0': 48 if override else 40}
+
+
+def test_cli_rejects_historical_era3_snapshot_creation():
+    with pytest.raises(SystemExit):
+        cli.parser().parse_args(['class-era', 'snapshot', '--tag', 'era3', 'E01'])

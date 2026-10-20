@@ -57,7 +57,10 @@
     "led_panel",
     "robot_vacuum",
     "small_appliance",
-    "smoke_detector"
+    "smoke_detector",
+    "freezer",
+    "heater",
+    "coat_rack"
   ],
   "prompts": [
     "refrigerator",
@@ -117,7 +120,10 @@
     "ceiling LED panel light",
     "robot vacuum cleaner",
     "countertop kitchen appliance blender toaster kettle coffee machine",
-    "ceiling smoke detector"
+    "ceiling smoke detector",
+    "chest freezer or upright freezer",
+    "portable electric space heater",
+    "standing coat rack or clothes rack"
   ],
   "singleton_min_score": 0.4,
   "teacher_thresholds": {

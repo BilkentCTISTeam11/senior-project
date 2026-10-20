@@ -125,7 +125,7 @@ classes (`decoration`, `tv_upper_module`, `skirting_board`, `surface_spotlight`,
 ## 5. The review page
 
 Every review server serves the page built from `review.html` (class search and
-rename included). The committed build has 58 classes (server rollout is a separate owner operation); the original Auto ID UI is retained. Old
+rename included). The committed build has 61 classes (server rollout is a separate owner operation); the original Auto ID UI is retained. Old
 server counts/start times from the initial rollout are historical.
 
 **Current training flow (2026-10-15).** Auto ID is enabled by default. The object list can start empty. Select a
@@ -146,7 +146,8 @@ boxes with `D`; fix coordinates in the side panel. 5) *Frame fully labelled*. 6)
 - **Rename / Delete** (next to each object): Rename updates every box that uses the ID and keeps frames "fully
   labelled". Delete only works for unused IDs.
 - **Search box** above both class selects: type English or Turkish (`kanepe`, `yastik`, `paravan`, `ray`); case and
-  Turkish letters are ignored; Enter picks the first match.
+  Turkish letters are ignored; Enter picks the first match. Typing `heater` matches both
+  `heater` and `water_heater`; check the selected class before accepting.
 - **Ignore:** `I` ignores a box (reflections in mirrors, cut-off or doubtful things). `R` draws an **ignore region**
   (crowded small clutter, far background). Ignored areas are excluded from training instead of counting as empty.
 - **Drop frame:** `X`, with a reason; asks for confirmation and deletes the frame permanently.
@@ -161,12 +162,12 @@ boxes with `D`; fix coordinates in the side panel. 5) *Frame fully labelled*. 6)
 - Tokens: every review server start creates a new token, so every URL stops working after a restart. Old tabs with
   unsaved edits cannot save after a restart.
 
-**Classes (58, committed source; deploy separately).** refrigerator, oven, hob, range_hood, dishwasher, microwave, washing_machine, dryer,
+**Classes (61, committed source; deploy separately).** refrigerator, oven, hob, range_hood, dishwasher, microwave, washing_machine, dryer,
 air_conditioner, chandelier, pendant_light, spotlight, floor_lamp, table_lamp, painting_frame, mirror, curtain, rug,
 potted_plant, tv_unit, television, glass_door, radiator, water_dispenser, sofa, armchair, chair, table, bed,
 wardrobe, shelf, cabinet, kitchen_units, toilet, sink, bathtub, shower, combi_boiler, water_heater, ceiling_fan,
 decoration, tv_upper_module, skirting_board, surface_spotlight, track_light, security_camera, cushion, room_divider, trash_can, box, vacuum_cleaner, fan, air_cooler, stool, led_panel, robot_vacuum,
-small_appliance, smoke_detector.
+small_appliance, smoke_detector, freezer, heater, coat_rack.
 
 **Labelling guide (artifact, owner-private; Turkish):** https://claude.ai/artifact/3hUie7jgiwFWSVGxyvHshz. It has
 the Turkish name of every class and a search box. Its rules, in short:
@@ -195,6 +196,10 @@ the Turkish name of every class and a search box. Its rules, in short:
   excludes microwave, oven, hob, fridge, vacuum cleaner and robot vacuum.
 - `robot_vacuum` includes its charging dock in one box.
 - `stool` = backless seating, including bar stools.
+- `freezer` = standalone chest or upright freezer only; a fridge-freezer is one `refrigerator` box.
+- `heater` = portable electric, fan or oil-filled heater only; `radiator`, `combi_boiler` and
+  `water_heater` remain separate classes.
+- `coat_rack` = free-standing or wall-mounted coat/clothes rack; `wardrobe` remains separate.
 
 | New key | Turkish UI name |
 |---|---|
@@ -208,10 +213,22 @@ the Turkish name of every class and a search box. Its rules, in short:
 | robot_vacuum | robot süpürge |
 | small_appliance | küçük ev aleti |
 | smoke_detector | yangın alarmı |
+| freezer | dondurucu |
+| heater | ısıtıcı |
+| coat_rack | askılık |
 
-The ten new classes have no teacher suggestions in existing records. Do not re-label
-or re-prelabel old frames for this addition. The era-3 snapshot preserves the scope of
-frames already reviewed before rollout; newly reviewed frames cover all 58 classes.
+The latest three additions have no teacher suggestions in existing records. Do not
+re-label or re-prelabel old frames for this addition. The era-4 snapshot freezes reviewed
+frames at their era-3 scope (40, 48 or 58 classes) and preserves every frame already
+frozen below 58, even if currently unreviewed. Other frames cover all 61 classes. Editing,
+unreviewing or re-reviewing a frozen frame does not expand its recorded scope.
+
+For the owner-managed rollout: save and close pages, stop every review service, install
+the package with era-4 `served_from=None`, take the era-4 snapshot for every home with
+`--config configs/full.yaml`, restart, verify every port serves 61 classes, then record
+and install the verified `served_from` timestamp. Check launchers/services do not set
+`RENODA_CLASSES_CONFIG`. Tokens change; exports remain blocked until the timestamp is
+recorded. This document does not claim that the server rollout has happened.
 
 ## 6. Who labels what, and how to connect
 

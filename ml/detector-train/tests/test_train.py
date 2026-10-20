@@ -137,7 +137,7 @@ def checkpoint(private):
     return torch.load(run_root(private) / 'checkpoint.pt', weights_only=False, map_location='cpu')
 
 
-@pytest.mark.parametrize('private_export', [48, 58], indirect=True)
+@pytest.mark.parametrize('private_export', [48, 58, 61], indirect=True)
 def test_two_epoch_cpu_lifecycle_checkpoint_ledger_masks_metrics(private_export, capsys):
     private = private_export
     experiments = []
@@ -358,7 +358,7 @@ def test_real_yolox_cuda_two_epoch_synthetic_smoke(private_export):
     assert losses and all(value is not None and np.isfinite(value) for value in losses)
 
 
-@pytest.mark.parametrize('private_export', [48, 58], indirect=True)
+@pytest.mark.parametrize('private_export', [48, 58, 61], indirect=True)
 @pytest.mark.parametrize('kind', ['count', 'duplicate_name', 'duplicate_id', 'val_order'])
 def test_export_class_contract_mismatch_fails_closed(private_export, kind):
     path = private_export.path('exports', 'synthetic', 'train.json')

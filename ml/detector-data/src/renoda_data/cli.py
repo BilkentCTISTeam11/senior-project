@@ -48,7 +48,7 @@ def parser():
         export.add_argument('--config', required=True)
     era = commands.add_parser('class-era').add_subparsers(dest='era_command', required=True)
     snapshot = era.add_parser('snapshot')
-    snapshot.add_argument('--tag', choices=('era3',), required=True)
+    snapshot.add_argument('--tag', choices=('era4',), required=True)
     snapshot.add_argument('codes', nargs='+')
     snapshot.add_argument('--config', help='Optional export configuration for the historical M01 override')
     commands.add_parser('status').add_argument('--json', action='store_true')

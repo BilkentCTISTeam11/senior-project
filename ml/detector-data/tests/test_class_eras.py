@@ -16,7 +16,7 @@ from renoda_data import data, export
 @pytest.fixture
 def state(monkeypatch):
     eras = copy.deepcopy(export.CLASS_ERAS)
-    eras[-1]['served_from'] = '2026-10-18T12:00:00Z'
+    eras[1]['served_from'] = '2026-10-18T12:00:00Z'
     monkeypatch.setattr(export, 'CLASS_ERAS', eras)
     with synthetic_root() as private:
         yield private, {'owner': {'m01_all_frames_rechecked': False}}
@@ -42,8 +42,8 @@ def snapshot(private, config):
 
 
 def resolve(private, config, code='E01'):
-    return export.era_decision(private, data.home(private, code), code, config,
-                               export.latest_classes()[0])
+    return export.era3_decision(private, data.home(private, code), code, config,
+                               export.latest_classes(require_served=False)[0])
 
 
 def edit_snapshot(private, code, change):
@@ -60,7 +60,7 @@ def edit_snapshot(private, code, change):
 def test_snapshot_placeholder_allowed_export_placeholder_and_wrong_hash_fail_closed(state, monkeypatch):
     private, config = state
     home(private)
-    export.CLASS_ERAS[-1]['served_from'] = None
+    export.CLASS_ERAS[1]['served_from'] = None
     assert snapshot(private, config) == {'homes': 1, 'snapshots': 1, 'reviewed_frames': 2}
     with pytest.raises(ValueError, match='UnknownClassEra'):
         export.latest_classes()
@@ -77,7 +77,7 @@ def test_exact_prefix_digest_and_active_hash():
     prefix = dict(classes=value['classes'][:48], prompts=value['prompts'][:48])
     assert hashlib.sha256(json.dumps(prefix, separators=(',', ':')).encode()).hexdigest() == export.PREFIX_SHA256
     assert hashlib.sha256(export.CLASSES_PATH.read_bytes()).hexdigest() == export.CLASS_ERAS[-1]['classes_sha256']
-    assert [entry['class_count'] for entry in export.CLASS_ERAS] == [48, 58]
+    assert [entry['class_count'] for entry in export.CLASS_ERAS] == [48, 58, 61]
 
 
 def test_all_roles_empty_home_coverage_modes_no_overwrite_and_no_review_mutation(state):
@@ -143,7 +143,7 @@ def test_frozen_mixed_baseline_survives_pruned_backups_and_later_review_changes(
     private, config = state
     root = home(private)
     record = private.read_json(root / 'labels.json')
-    record['labels']['frames']['f1'].update(exhaustive=True, exhaustive_classes=export.latest_classes()[0][:48])
+    record['labels']['frames']['f1'].update(exhaustive=True, exhaustive_classes=export.latest_classes(require_served=False)[0][:48])
     private.write_json(root / 'labels.json', record)
     before = (root / 'labels.json').read_bytes()
     snapshot(private, config)

@@ -266,7 +266,7 @@ def test_collate_dynamic_padding_no_cap_and_multiscale():
     torch.testing.assert_close(batch['targets'][0, 0], torch.tensor([1., 4, 6, 16, 14]))
 
 
-@pytest.mark.parametrize('num_classes', [48, 58])
+@pytest.mark.parametrize('num_classes', [48, 58, 61])
 def test_all_exhaustive_columns_survive_float32_collation(num_classes):
     raw = sample()
     raw['zones'] = np.asarray([[0, 0, 20, 10, *[i % 2 for i in range(num_classes)]]], dtype=np.float32)
@@ -311,7 +311,7 @@ def test_invalid_categories_fail_closed(tmp_path, kind):
         ExportDataset(private, annotation)[0]
 
 
-@pytest.mark.parametrize('num_classes', [48, 58])
+@pytest.mark.parametrize('num_classes', [48, 58, 61])
 def test_loading_last_class_preserves_order_and_exhaustive_bit(tmp_path, num_classes):
     private, annotation, payload = make_export(tmp_path)
     payload['categories'] = [dict(id=index + 1, name=f'class_{index}')

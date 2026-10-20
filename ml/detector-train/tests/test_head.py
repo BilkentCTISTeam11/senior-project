@@ -161,7 +161,7 @@ def test_empty_labels_padding_and_missing_zones_are_finite():
     assert outputs.grad.count_nonzero() == 0
 
 
-@pytest.mark.parametrize('num_classes', [48, 58])
+@pytest.mark.parametrize('num_classes', [48, 58, 61])
 def test_zone_membership_and_independent_class_bits(num_classes):
     head = make_head_class(FakeHead)(num_classes)
     data = batch(num_classes, targets=[], exhaustive=[0] * (num_classes - 1) + [1])
@@ -238,7 +238,7 @@ def test_profiles_and_pinned_checkout_guard(monkeypatch, tmp_path):
         build_experiment(3, profile="unknown")
 
 
-@pytest.mark.parametrize('num_classes', [48, 58])
+@pytest.mark.parametrize('num_classes', [48, 58, 61])
 def test_build_experiment_uses_random_yolox_s_and_original_optimizer_scheduler(num_classes):
     class BaseExp:
         act = "silu"

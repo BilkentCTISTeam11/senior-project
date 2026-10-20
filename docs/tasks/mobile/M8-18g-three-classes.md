@@ -137,3 +137,67 @@ commit; no server access.
 
 Verification commands that worked for M8-18e apply (server tests need `RENODA_DATA_GIT_COMMIT`
 only on the server). Reply in Turkish with counts.
+
+## Implementation and verification
+
+Implemented locally on 2026-10-20 in `feature/mobile-m7`; no commit, push or server
+operation was performed.
+
+- Appended `freezer`, `heater`, `coat_rack` at positions 58–60 (61 total). All first
+  58 class names/prompts and all non-list class settings match the prior file exactly.
+  Full export configuration has 61 classes; historical pilot configuration remains
+  byte-for-byte unchanged at 48. The only `review.html` change is the Turkish TR map;
+  toolbar, zoom, keys and save behavior are unchanged.
+- Era 3 now has an explicit decision function pinned to its own timestamp/count.
+  Era 4 plans every home's historical decision before staging snapshot artifacts,
+  reads labels once per home, freezes reviewed frames at 40/48/58 and retains
+  sub-58 frozen frames even when unreviewed. Remaining frames receive 61. Empty
+  label records are accepted only after the historical decision passes.
+- Snapshot publication retains pipeline locking, all-role coverage, refusal of any
+  review lock or existing artifact, mode 600, atomic no-replace links, registry-last
+  publication and rollback of this transaction on ordinary failure. The CLI accepts
+  only `--tag era4`; era-3 creation remains a historical Python API for tests.
+- Snapshot reads check registry/file tags, digest, exact integer frozen sizes and
+  frame IDs against label frames plus tombstones. Registered missing files raise
+  `EraSnapshotMissing`. Latest export reads only era-4 artifacts, independent of
+  historical backup/registry retention. Ledger records era/rule/registry provenance
+  hashes and 40/48/58/61 aggregate counts; unexpected sizes fail closed and the
+  count sum must equal every label frame, including currently unreviewed frames.
+- Era-4 `served_from` remains `None`, so exports deliberately refuse before rollout.
+  The installed class file must match the era-4 digest for snapshot creation. Prefix
+  validation uses the era matched by the file digest, including historical files.
+- Committed-code constants prepared (no Git commit made): `classes_sha256` =
+  `15526bcf8b80e4ca6f6acc1842ad1851e226f20a0b45b52514705baa51e5802d`;
+  first-58 compact classes/prompts `prefix_sha256` =
+  `5c9fc907bcdafbaf4a872118477933229b7611fc87e7003637b58abe944676a8`.
+- Offline teacher checks confirm canonical matching across the vocabulary and each
+  group. The longest conservative DINO group bound is 206, below 256; no model,
+  tokenizer download or inference was used. Training tests cover 48, 58 and 61.
+- `related-classes.json` remains unchanged: it is a provisional related-LVIS ignore
+  map, and no verified new correspondence was established. The public class map
+  is not in this checkout; missing rows are treated as unmapped. Human mapping
+  review would be needed before using mapped public examples for these classes;
+  no public data/map was changed or accessed.
+- Architect review preceded implementation. Independent code and safety/catalog
+  reviews found no unresolved concrete findings. New regressions cover mixed
+  40/48/58/61 scopes, later review edits, missing/modified/tag-invalid snapshots,
+  strict frozen sizes, dropped IDs, no-write planning failures, one labels read,
+  lock/coverage/orphan/publication failures, historical prefix selection, CLI
+  restrictions, and train/test ledger parity including invalid-size refusal.
+
+Verification results:
+
+- PASS — detector-data: `UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never uv run pytest -q`
+  — **237 passed, 13 skipped, 132 subtests passed** (19.42s).
+- PASS — detector-train existing venv: `.venv/bin/python -m pytest -q`
+  — **171 passed, 3 skipped, 21 warnings** (2.04s); warnings concern pinned memory
+  without an available accelerator. No dependency download was performed.
+- PASS — Ruff on all 11 changed Python files.
+- PASS — `node ml/detector-data/tests/test_review_ui.cjs`.
+- PASS — `git diff --check` and exact old-prefix/pilot/non-TR HTML comparisons.
+- Independent targeted runs: code review **76 passed, 6 subtests passed**;
+  safety/catalog review **28 passed**.
+
+Deployment, live launcher/environment checks, real-home snapshot creation, service
+restarts and server verification remain for the orchestrator. No private data,
+server, labels or review session was accessed or modified by this implementation.
