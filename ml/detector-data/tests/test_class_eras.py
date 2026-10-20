@@ -61,6 +61,7 @@ def test_snapshot_placeholder_allowed_export_placeholder_and_wrong_hash_fail_clo
     private, config = state
     home(private)
     export.CLASS_ERAS[1]['served_from'] = None
+    export.CLASS_ERAS[2]['served_from'] = None
     assert snapshot(private, config) == {'homes': 1, 'snapshots': 1, 'reviewed_frames': 2}
     with pytest.raises(ValueError, match='UnknownClassEra'):
         export.latest_classes()

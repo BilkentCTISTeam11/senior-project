@@ -28,7 +28,7 @@ CLASS_ERAS = [
          served_from='2026-10-14T08:14:19Z', class_count=48, prior_count=48, prefix_sha256=PREFIX_SHA256),
     dict(classes_sha256='4accc51384aaaf125be280433a2b60010ee7c3554d8ef4df1b0c108734f786f3',
          served_from='2026-10-18T16:16:13Z', class_count=58, prior_count=48, prefix_sha256=PREFIX_SHA256),
-    dict(classes_sha256='15526bcf8b80e4ca6f6acc1842ad1851e226f20a0b45b52514705baa51e5802d', served_from=None, class_count=61, prior_count=58,
+    dict(classes_sha256='15526bcf8b80e4ca6f6acc1842ad1851e226f20a0b45b52514705baa51e5802d', served_from='2026-10-20T09:17:09Z', class_count=61, prior_count=58,
          prefix_sha256='5c9fc907bcdafbaf4a872118477933229b7611fc87e7003637b58abe944676a8'),
 ]
 

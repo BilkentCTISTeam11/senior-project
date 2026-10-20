@@ -201,3 +201,17 @@ Verification results:
 Deployment, live launcher/environment checks, real-home snapshot creation, service
 restarts and server verification remain for the orchestrator. No private data,
 server, labels or review session was accessed or modified by this implementation.
+
+## Deployment result (2026-10-20, owner-authorized "şu an ekleyebilirsin")
+
+- Only the owner was active (last save 14 min earlier, no teammate sessions or tunnels). Backups before
+  the change: code `~/renoda-veri/.tmp/code-before-era4/`, service inventory
+  `services-before-era4.txt`, per-home label hashes and backup counts `labels-before-era4.txt`.
+- Order (architect fix 2): stop 61 services → install package (`classes.json` sha256 `15526bcf…`) →
+  era-4 snapshot for all 61 homes (641 reviewed frames frozen at their era-3 size; registry
+  `class-eras/era4-homes.json`) → restart all 61 sequentially (same ports/sessions, tokens changed).
+- Era 4 `served_from` = 2026-10-20T09:17:09Z (`~/renoda-veri/.tmp/era4-served-from.txt`), committed
+  in `export.py`; the era-3 placeholder test now also clears the era-4 placeholder.
+- Verified numerically: 61/61 services up and serving the installed HTML, 61 classes served, served
+  state equals disk, 61/61 labels validate, no backup lost. 58 labels files byte-identical; M01, M10
+  and M13 each got one new revision at startup (existing drop-tombstone re-application), no content loss.
