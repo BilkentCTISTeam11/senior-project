@@ -141,3 +141,27 @@ Repeat with `-configuration Release` after pod install **without** opt-in. Run w
 3. Check TR/EN labels/status, portrait and both landscapes, horizontal/vertical size estimates, box corners, mount/floor-edge alignment and heat/smoothness. Boxes should remain stable at 1 Hz and expire when sampling stops. Check manual marks, buttons/picker, VoiceOver focus, RoomPlan coaching, Done/Cancel/background cleanup and missing/invalid model/class-table statuses. Saving must remain available, and automatic detected marks must not appear in review.
 4. Share local numeric JSON via Settings → Ham taramalar. Inspect model identity/classCount, preprocess/inference/post p95, thermal seconds, unplacedTracking, dropped-row counters, early/late logged timestamps, upright sizes and wouldMark reasons. Record device/iOS/orientation and measured placement errors. Do not collect camera images/depth/crops.
 5. After the field test, delete the local `Detector/` folder and run `pod install` **without** `KEYIF_DETECTOR` (`env -u KEYIF_DETECTOR pod install`). Verify generated resources omit RenodaDetector before any Release/TestFlight build. A Release build from opted-in pods intentionally fails even if the build command itself omits the variable. An existing model in a Release app bundle also fails the guard; clean that app build before retrying.
+
+## Final model (orchestrator, 2026-10-20 ~20:45Z)
+- **Model:** run `yolox-second-2026-10-all-pilot`, completed 40 epochs in 68 min on ai-server. It was trained on 12
+  finished stores (9,426 store boxes) plus 10k public images, with 61 classes.
+- **Public-photo validation:** mean AP50 0.217 over the 27 scorable classes. There is no store validation split,
+  because the owner put all 12 stores into training.
+- **Core ML parity on the Mac:**
+
+  | Compute units | IoU p1 (score ≥ 0.25) | Max score gap |
+  |---|---|---|
+  | ALL | 0.979 | 0.034 |
+  | CPU_AND_GPU | 0.990 | 0.001 |
+  | CPU_ONLY | 0.976 | 0.011 |
+
+- **Installed:** the 61-class `RenodaDetector.mlmodelc` (18 MB) replaced the 48-class pilot at
+  `apps/mobile/modules/capabilities/ios/Detector/` and in `/tmp/keyif-m8-01b-model/`. It is ignored and unstaged.
+- **Contract smoke test:** `/tmp/keyif-m8-01b-detector-tests <model>` reports "Local model contract passed; class
+  count: 61" and all RoomDetector tests passed.
+- Pods are unchanged: same resource path, still installed with `KEYIF_DETECTOR=1`.
+
+**Morning build, owner:**
+- Run prebuild as `KEYIF_DETECTOR=1 pnpm --filter @keyif/mobile exec expo prebuild --platform ios`. Without the
+  variable the model is dropped and the status line shows `MODEL_MISSING`.
+- Then follow the device commands in `M7-01b-verification.md` step 2 from this worktree.
