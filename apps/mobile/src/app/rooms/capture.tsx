@@ -191,7 +191,7 @@ export default function Capture() {
               <Card testID="capture-probe" style={{ gap: spacing[2] }}>
                 <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.probe.title')}</Text>
                 {probeSetups.map((setup) => (
-                  <Button key={setup} testID={`capture-probe-${setup}`} variant="secondary"
+                  <Button key={setup} testID={`capture-probe-${setup}`} variant={probe === setup ? 'primary' : 'secondary'}
                     accessibilityRole="radio" accessibilityState={{ checked: probe === setup }}
                     disabled={busy} onPress={() => setProbe(setup)}>
                     {t(`capture.probe.${setup}`)}
@@ -203,7 +203,7 @@ export default function Capture() {
               <Card testID="capture-detector" style={{ gap: spacing[2] }}>
                 <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.detector.title')}</Text>
                 {(['off', 'ane', 'gpu'] as const).map((mode) => (
-                  <Button key={mode} testID={`capture-detector-${mode}`} variant="secondary"
+                  <Button key={mode} testID={`capture-detector-${mode}`} variant={detector === mode ? 'primary' : 'secondary'}
                     accessibilityRole="radio" accessibilityState={{ checked: detector === mode }}
                     disabled={busy} onPress={() => setDetector(mode)}>
                     {t(`capture.detector.${mode}`)}
