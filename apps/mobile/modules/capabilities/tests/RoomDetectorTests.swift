@@ -131,6 +131,75 @@ struct RoomDetectorTests {
       for channel in 0..<3 { assert(abs(Int(p[padding+channel]) - 114) <= 1) }
       CVPixelBufferUnlockBaseAddress(output, .readOnly)
     }
+    // Live floors can exist with no usable corners. Exercise the production geometry on the host.
+    let corners: [simd_float3] = [SIMD3(-2,-1.5,-2), SIMD3(2,-1.5,-2), SIMD3(2,-1.5,2), SIMD3(-2,-1.5,2)]
+    let polygon = corners.map { SIMD2($0.x, $0.z) }
+    let edges = placementPolygonEdges(polygon)
+    assert(placementPolygonArea(polygon) == 16 && placementPolygonUsable(polygon))
+    assert(placementPolygonArea(polygon.reversed()) == 16)
+    assert(placementPolygonContains(.zero, edges: edges))
+    assert(!placementPolygonContains(SIMD2(2.2,0), edges: edges))
+    assert(abs(placementPolygonEdgeDistance(SIMD2(2.2,0), edges: edges) - 0.2) < 0.0001)
+    assert(placementPolygonEdgeDistance(SIMD2(3,0), edges: edges) == 1)
+    assert(!placementPolygonContains(.zero, edges: []))
+    assert(placementPolygonEdgeDistance(.zero, edges: []).isInfinite)
+    assert(placementPolygonEdgeDistance(SIMD2(1,0), edges: [(.zero,.zero)]) == 1)
+    for invalid in [Array(polygon.prefix(2)), [SIMD2<Float>(0,0),SIMD2(1,0),SIMD2(2,0)],
+                    [SIMD2<Float>(0,0),SIMD2(0.4,0),SIMD2(0,0.4)],
+                    [SIMD2<Float>(.nan,0),SIMD2(1,0),SIMD2(0,1)]] {
+      assert(!placementPolygonUsable(invalid))
+    }
+    assert(placementPolygonUsable([SIMD2<Float>(0,0),SIMD2(1,0),SIMD2(0,1)])) // Exactly 0.5 m².
+    let walls = [(0.0,-2.0,0.0), (2.0,0.0,Double.pi / 2), (0.0,2.0,0.0), (-2.0,0.0,Double.pi / 2)].map { x,z,yaw in
+      RoomWallSnapshot(identifier: UUID().uuidString, x: x, y: 0, z: z, yaw: yaw, width: 4, height: 3, depth: 0.1)
+    }
+    let validRoom = PlacementRoom(walls: walls, floorCorners: corners, floors: 1)
+    for invalid in [[], Array(corners.prefix(1)), Array(corners.prefix(2)),
+                    [SIMD3<Float>(0,-8,0),SIMD3(0.4,-8,0),SIMD3(0,-8,0.4)]] {
+      let room = PlacementRoom(walls: walls, floorCorners: invalid, floors: 1)
+      assert(room.polygonSource == "walls" && room.edges.count == 4 && room.wallEdges.count == 4)
+      assert(room.floor == -1.5 && room.ceiling == 1.5 && room.contains(.zero))
+      for direction: Float in [-1,1] {
+        let hits = room.planes(PlacementRay(origin: .zero, direction: SIMD3(0,direction,0)))
+        assert(hits.count == 1 && hits[0].kind == (direction < 0 ? .floor : .ceiling))
+        assert(room.planeIntersections(PlacementRay(origin: .zero, direction: SIMD3(0,direction,0)))[0].acceptedBy == .walls)
+      }
+    }
+    let smallRoom = PlacementRoom(walls: walls, floorCorners: corners.map { SIMD3($0.x / 2,$0.y,$0.z / 2) }, floors: 1)
+    assert(smallRoom.polygonSource == "floor" && smallRoom.wallEdges.count == 4)
+    func vertical(_ x: Float, _ up: Bool = false) -> PlacementRay {
+      PlacementRay(origin: SIMD3(x,0,0), direction: SIMD3(0,up ? 1 : -1,0))
+    }
+    assert(validRoom.planeIntersections(vertical(0))[0].acceptedBy == .polygon)
+    assert(smallRoom.planeIntersections(vertical(1.5))[0].acceptedBy == .walls)
+    for up in [false,true] {
+      assert(validRoom.planeIntersections(vertical(2.2,up))[0].acceptedBy == .margin)
+      assert(validRoom.planes(vertical(3,up)).isEmpty)
+      assert(PlacementRoom(walls: []).planes(vertical(0,up)).isEmpty)
+    }
+    // snap still requires the primary polygon and its existing 0.25 m tolerance.
+    assert(validRoom.snap(SIMD3(0,-1.4,0), origin: .zero)?.kind == .floor)
+    assert(smallRoom.snap(SIMD3(1.5,-1.4,0), origin: .zero) == nil)
+    assert(validRoom.snap(SIMD3(0,-1.2,0), origin: .zero) == nil)
+    var debug = DetectorPlacementDebug()
+    for t in 0..<1000 { debug.sample(validRoom, t: Double(t)) }
+    assert(debug.liveRooms.count == 40)
+    assert(debug.liveRooms.first!["t"] as! Double == 0 && debug.liveRooms.last!["t"] as! Double == 390)
+    for pair in zip(debug.liveRooms,debug.liveRooms.dropFirst()) {
+      assert((pair.1["t"] as! Double) - (pair.0["t"] as! Double) >= 10)
+    }
+    for (room,x,up) in [(validRoom,Float(0),false),(smallRoom,1.5,false),(validRoom,2.2,true)] {
+      let intersections = room.planeIntersections(vertical(x,up))
+      debug.record(t: 1, cls: "chair", intersections: intersections, wallHits: 1, selected: intersections[0].hit)
+    }
+    for t in 0..<100 {
+      debug.record(t: Double(t), cls: "chair", intersections: validRoom.planeIntersections(vertical(3,t % 2 == 0)), wallHits: 0, selected: nil)
+    }
+    assert(debug.rays == 103 && debug.floorPlaneHits == 52 && debug.ceilingPlaneHits == 51)
+    assert(debug.floorAccepted == 2 && debug.ceilingAccepted == 1 && debug.wallHits == 3 && debug.noHit == 100)
+    assert(debug.acceptedBy == ["polygon":1,"walls":1,"margin":1] && debug.rejectedRays.count == 40)
+    assert(debug.rejectedRays.first!["edgeDistance"] as! Float == 1)
+    assert(JSONSerialization.isValidJSONObject(detectorBoundedJSON(["placementDebug": debug.json])!))
     // Synthetic tensors only: independent dtypes, padded strides and IOSurface backing.
     func tensor(_ values: [[Float]], type: MLMultiArrayDataType, pixelBacked: Bool = false) throws -> MLMultiArray {
       let array: MLMultiArray
@@ -163,6 +232,49 @@ struct RoomDetectorTests {
     let pixelScores = try tensor([[0.2,0.75],[0.1,0.6]],type: .float16,pixelBacked: true)
     let pixelDecoded = detectorDecodeArrays(boxes: pixelBoxes,scores: pixelScores,classes: 2,image: CGRect(x: 0,y: 0,width: 640,height: 320))
     assert(pixelDecoded.count == 1 && pixelDecoded[0].score == 0.75)
+    // Contiguous vector path must match the scalar decoder, including ties/nonfinite scores.
+    func contiguous(_ values: [[Float]], type: MLMultiArrayDataType) throws -> MLMultiArray {
+      let result = try MLMultiArray(shape: [1,NSNumber(value: values.count),NSNumber(value: values[0].count)], dataType: type)
+      result.withUnsafeMutableBytes { bytes, strides in
+        for a in values.indices { for c in values[a].indices {
+          let i = a * strides[1] + c * strides[2]
+          if type == .float16 { bytes.baseAddress!.assumingMemoryBound(to: UInt16.self)[i] = Float16(values[a][c]).bitPattern }
+          else { bytes.baseAddress!.assumingMemoryBound(to: Float.self)[i] = values[a][c] }
+        } }
+      }
+      return result
+    }
+    let decodeImage = CGRect(x: 0,y: 0,width: 640,height: 320)
+    let decoder = DetectorArrayDecoder()
+    for type in [MLMultiArrayDataType.float16,.float32] {
+      for scoreRows: [[Float]] in [rawScores, [[0.75,0.75],[0.5,0.25],[0.25,0.25],[0.9,0.1],[0.9,0.1]],
+        [[.nan,0.75],[.infinity,0.5],[0.25,-.infinity],[.nan,.nan],[0.9,0.1]]] {
+        let b = try contiguous(rawBoxes,type: type), s = try contiguous(scoreRows,type: type)
+        let reference = detectorDecode(anchors: 5,classes: 2,image: decodeImage,box: { rawBoxes[$0][$1] },score: { scoreRows[$0][$1] })
+        let actual = detectorDecodeArrays(boxes: b,scores: s,classes: 2,image: decodeImage,decoder: decoder)
+        assert(actual.count == reference.count)
+        for (a,b) in zip(actual,reference) { assert(a.cls == b.cls && a.rect == b.rect && abs(a.score - b.score) < 0.001) }
+      }
+    }
+    // Timing excludes synthetic tensor creation and includes bulk Float16 conversion + NMS.
+    let largeBoxes = (0..<8400).map { a -> [Float] in [Float(a % 32) * 20 + 10,Float(a / 32 % 16) * 20 + 10,8,8] }
+    let largeScores = (0..<8400).map { a -> [Float] in
+      var row = [Float](repeating: 0.125, count: 61)
+      if a % 37 == 0 { row[a % 61] = 0.75 }
+      return row
+    }
+    let timingBoxes = try contiguous(largeBoxes,type: .float16), timingScores = try contiguous(largeScores,type: .float16)
+    let expectedLarge = detectorDecode(anchors: 8400,classes: 61,image: decodeImage,box: { largeBoxes[$0][$1] },score: { largeScores[$0][$1] })
+    var timings: [Double] = []
+    for _ in 0..<10 {
+      let start = ProcessInfo.processInfo.systemUptime
+      let actual = detectorDecodeArrays(boxes: timingBoxes,scores: timingScores,classes: 61,image: decodeImage,decoder: decoder)
+      timings.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+      assert(actual.count == 20 && actual.map(\.cls) == expectedLarge.map(\.cls))
+    }
+    let maximumMs = timings.max()!
+    print(String(format: "Synthetic Float16 1×8400×61 decode, -Onone: max %.3f ms (10 runs; limit 15 ms)", maximumMs))
+    assert(maximumMs <= 15)
     // Different detector classes sharing a taxonomy key must remain separate.
     var spots: [DetectorCluster] = []
     let spotlight = RoomDetectorClass(cls: "spotlight",key: "lighting.spotlight",name: "Spot",anchors: ["CEILING"],roomPlanDuplicate: false)

@@ -229,3 +229,65 @@ Phone alignment remains pending: compare `processedPosition` with raw RoomPlan o
 - **Installed:** the 18 MB model at `Detector/` and `/tmp/keyif-m8-01b-model/`, ignored. The contract smoke test
   reports 61 classes, the Swift tests pass, and the Debug simulator pod build succeeds. The pod resources still
   include the model (`KEYIF_DETECTOR=1` install retained).
+
+
+## Fix 2 — live floor/ceiling placement and fast decode (2026-10-21)
+
+Implemented `M8-01b-fix-floor-ceiling.md` on `feature/mobile-m8`. Changed `SurfacePlacement.swift`,
+`RoomDetector.swift`, `RoomDetectorInput.swift`, `RoomDetectorMath.swift`, `RoomDetectorTests.swift` and this
+verification document. No new source file or podspec change was needed.
+
+`PlacementRoom` now rejects floor polygons with fewer than three corners or horizontal area below 0.5 m²,
+using the existing wall edges and lowest wall-bottom height instead. Wall edges are also retained when the
+floor polygon is valid. Floor/ceiling ray intersections accept the floor polygon, wall polygon, or horizontal
+edge distance ≤0.30 m from either polygon. `snap()` still uses only the primary polygon and its existing
+0.25 m snap tolerance. The RoomPlan initializer delegates to a pure initializer so the host harness exercises
+the production fallback, plane and snap implementations. Polygon area/validity, containment and segment distance
+are pure free functions in the same file.
+
+The DEBUG detector block adds `placementDebug`: `rays`, `floorPlaneHits`, `floorAccepted`, `ceilingPlaneHits`,
+`ceilingAccepted`, `wallHits`, `acceptedBy: {polygon, walls, margin}`, `noHit`, `liveRooms` and `rejectedRays`.
+Ray counters cover only FLOOR/CEILING-default detections that reach the ray step. Plane hits count forward
+intersections within the existing 8 m range; accepted counters/reasons describe polygon acceptance before the
+nearest allowed surface is selected. `wallHits` counts finite wall intersections; `noHit` counts rays with no
+selected allowed hit. Wall-fallback polygons count under `acceptedBy.walls`. Live samples are at least 10 s
+apart, capped at 40, and contain the requested counts/area/heights/source. Rejections retain only the first
+40 plane misses, with time/class/surface/world point/edge distance. An absent edge distance is JSON null.
+The existing finite-value sanitizer and sub-1 MB block bound still apply. No pixels or tensors enter diagnostics.
+
+Each tensor is accessed through one scoped base pointer with its strides hoisted. A serial-queue-owned
+`DetectorArrayDecoder` reuses Float32 score storage; `vImageConvert_Planar16FtoPlanarF` converts the Float16
+score span in bulk, and contiguous rows use `vDSP_maxvi` with the runtime class count. Non-contiguous scores
+use the scalar loop. A vector sum detects nonfinite scores and selects the scalar path to preserve its
+ignore-nonfinite semantics. Thresholds, ties, NMS, padding-centre rules, class table, JS, normalizer and Release
+guard are unchanged.
+
+| Fix 2 check | Result / log |
+| --- | --- |
+| Swift host harness, `-D DEBUG -Onone`, warnings as errors | PASS; `/tmp/keyif-m8-01b-fix2-swift-tests.log`; current local model metadata contract count 61 |
+| Synthetic Float16 1×8400×61 decode timing, conversion + NMS included | PASS; max **1.398 ms** over 10 runs, including first allocation; limit 15 ms; same log |
+| Debug simulator pod, existing opted-in pods | PASS; `zsh /tmp/keyif-m8-01b-build.sh Debug review-with`; `/tmp/keyif-m8-01b-fix2-build-Debug.log` |
+| Mobile typecheck | PASS; `/tmp/keyif-m8-01b-fix2-mobile-typecheck.log` |
+| Mobile ESLint, zero warnings | PASS; `/tmp/keyif-m8-01b-fix2-mobile-lint.log` |
+| Full mobile Jest | PASS; 75 suites, 1,125 tests, 1 existing todo, 3 snapshots; `/tmp/keyif-m8-01b-fix2-mobile-jest.log` |
+| Existing synthetic Release-guard test | PASS; `/tmp/keyif-m8-01b-fix2-guard-tests.log` |
+| Independent native/mobile and privacy reviews | Completed; source-attribution observation fixed and covered; no remaining findings |
+| Diff / ignored model / index | `git diff --check` passes; model ignored and unstaged; no staging or commit |
+
+Use the expanded host command in **Addendum — processed positions**, adding `-Onone` to `swiftc`; its file
+list is unchanged. New tests cover inside/margin/1 m outside/empty edges, zero/one/two-corner and small-area
+fallbacks, the exact 0.5 m² boundary, floor/ceiling hits through wall fallback, valid-floor wall-union acceptance,
+unchanged snapping, diagnostic counters and caps, contiguous Float16/Float32 parity, ties and nonfinite scores.
+Existing padded-stride, mixed-dtype, IOSurface, rendering, fusion and bounded-JSON tests still pass.
+
+Initial sandbox runs could not access the existing CoreVideo IOSurface allocation or Xcode module-session
+cache; the same commands passed with the established sandbox escalation. No prebuild, pod install, device
+build/install/signing, dependency changes, camera-pixel output, Metro/API/worker/server action or storage
+command ran. Existing opted-in pods/model remain in place.
+
+Device verification remains necessary: the owner should rebuild the Debug client, scan floor furniture and a
+ceiling fixture, and inspect `detector.placementDebug` alongside `detections[].placed.surface` and post-processing
+latency. Check wall fallback source/corners/area when live floors are unusable, then confirm floor/ceiling
+accepted counts and placements are nonzero for visible confident detections. Also test manual M8-19 floor and
+ceiling marks. The Mac timing is synthetic decode performance, not a measured phone post-processing speedup;
+actual room geometry and phone latency remain pending.

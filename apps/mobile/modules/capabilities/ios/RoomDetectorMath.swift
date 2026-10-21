@@ -98,6 +98,48 @@ func detectorThinRows(_ rows: [Any], limit: Int) -> [Any] {
   guard limit > 1 else { return limit == 1 ? Array(rows.suffix(1)) : [] }
   return (0..<limit).map { rows[$0 * (rows.count - 1) / (limit - 1)] }
 }
+/// Queue-owned, bounded numeric placement diagnostics. No frame or buffer references.
+struct DetectorPlacementDebug {
+  private(set) var rays = 0, floorPlaneHits = 0, floorAccepted = 0
+  private(set) var ceilingPlaneHits = 0, ceilingAccepted = 0, wallHits = 0, noHit = 0
+  private(set) var acceptedBy = ["polygon": 0, "walls": 0, "margin": 0]
+  private(set) var liveRooms: [[String: Any]] = []
+  private(set) var rejectedRays: [[String: Any]] = []
+  private var lastSample: Double?
+  mutating func sample(_ room: PlacementRoom, t: Double) {
+    guard t.isFinite, liveRooms.count < 40, lastSample.map({ t - $0 >= 10 }) ?? true else { return }
+    lastSample = t
+    liveRooms.append(["t": t, "floors": room.floors, "floorCorners": room.floorCorners,
+      "floorArea": room.floorArea, "edges": room.edges.count, "wallEdges": room.wallEdges.count,
+      "floorY": room.floor, "ceilingY": room.ceiling, "walls": room.walls.count,
+      "polygonSource": room.polygonSource])
+  }
+  mutating func record(t: Double, cls: String, intersections: [PlacementPlaneIntersection],
+                       wallHits: Int, selected: SurfaceHit?) {
+    rays += 1
+    self.wallHits += wallHits
+    if selected == nil { noHit += 1 }
+    for intersection in intersections {
+      let floor = intersection.hit.kind == .floor
+      if floor { floorPlaneHits += 1 } else { ceilingPlaneHits += 1 }
+      if let reason = intersection.acceptedBy {
+        if floor { floorAccepted += 1 } else { ceilingAccepted += 1 }
+        acceptedBy[reason.rawValue, default: 0] += 1
+      } else if rejectedRays.count < 40 {
+        let p = intersection.hit.worldPoint
+        rejectedRays.append(["t": t, "cls": cls, "surface": intersection.hit.kind.rawValue,
+          "point": [p.x, p.y, p.z],
+          "edgeDistance": intersection.edgeDistance.isFinite ? intersection.edgeDistance as Any : NSNull()])
+      }
+    }
+  }
+  var json: [String: Any] {
+    ["rays": rays, "floorPlaneHits": floorPlaneHits, "floorAccepted": floorAccepted,
+      "ceilingPlaneHits": ceilingPlaneHits, "ceilingAccepted": ceilingAccepted,
+      "wallHits": wallHits, "acceptedBy": acceptedBy, "noHit": noHit,
+      "liveRooms": liveRooms, "rejectedRays": rejectedRays]
+  }
+}
 struct DetectorBox {
   let cls: Int
   let score: Float
@@ -120,15 +162,22 @@ func detectorNMS(_ candidates: [DetectorBox]) -> [DetectorBox] {
 /// Readers are stride/type-aware in the Core ML adapter. Best class per anchor only.
 func detectorDecode(anchors: Int, classes: Int, image: CGRect,
                     box: (Int, Int) -> Float, score: (Int, Int) -> Float) -> [DetectorBox] {
-  guard anchors > 0, classes > 0 else { return [] }
-  var candidates: [DetectorBox] = []
-  for a in 0..<anchors {
+  detectorDecodeBest(anchors: anchors, image: image, box: box) { a in
     var best: (Int, Float)?
-    for c in 0..<classes {
+    for c in 0..<max(0, classes) {
       let s = score(a, c)
       if s.isFinite && (best == nil || s > best!.1) { best = (c, s) }
     }
-    guard let (cls, s) = best, s >= 0.25 else { continue }
+    return best
+  }
+}
+/// Both tensor paths share box validation, padding-centre filtering, threshold and NMS.
+func detectorDecodeBest(anchors: Int, image: CGRect, box: (Int, Int) -> Float,
+                        best: (Int) -> (Int, Float)?) -> [DetectorBox] {
+  guard anchors > 0 else { return [] }
+  var candidates: [DetectorBox] = []
+  for a in 0..<anchors {
+    guard let (cls, s) = best(a), s >= 0.25 else { continue }
     let values = (0..<4).map { box(a, $0) }
     guard values.allSatisfy({ $0.isFinite }), values[2] > 0, values[3] > 0,
       image.contains(CGPoint(x: CGFloat(values[0]), y: CGFloat(values[1]))) else { continue }

@@ -87,6 +87,119 @@ func placementImageRay(u: Float, v: Float, intrinsics: simd_float3x3, cameraTran
   return PlacementRay(origin: simd_float3(cameraTransform.columns.3.x, cameraTransform.columns.3.y, cameraTransform.columns.3.z), direction: simd_normalize(simd_float3(world.x, world.y, world.z)))
 }
 
+typealias PlacementEdge = (simd_float2, simd_float2)
+func placementPolygonEdges(_ corners: [simd_float2]) -> [PlacementEdge] {
+  guard corners.count >= 3 else { return [] }
+  return corners.indices.map { (corners[$0], corners[($0 + 1) % corners.count]) }
+}
+func placementPolygonArea(_ corners: [simd_float2]) -> Float {
+  guard corners.count >= 3, corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return 0 }
+  // Translate to the first corner to avoid cancellation far from the world origin.
+  let origin = corners[0]
+  return abs(corners.indices.reduce(Float(0)) { sum, i in
+    let a = corners[i] - origin, b = corners[(i + 1) % corners.count] - origin
+    return sum + a.x * b.y - b.x * a.y
+  }) / 2
+}
+func placementPolygonUsable(_ corners: [simd_float2]) -> Bool {
+  let area = placementPolygonArea(corners)
+  return corners.count >= 3 && area.isFinite && area >= 0.5
+}
+func placementPolygonContains(_ point: simd_float2, edges: [PlacementEdge]) -> Bool {
+  var inside = false
+  for (a, b) in edges where (a.y > point.y) != (b.y > point.y) {
+    if point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x { inside.toggle() }
+  }
+  return inside
+}
+func placementPolygonEdgeDistance(_ point: simd_float2, edges: [PlacementEdge]) -> Float {
+  edges.reduce(Float.infinity) { nearest, edge in
+    let (a, b) = edge, direction = b - a
+    let squared = simd_length_squared(direction)
+    let t = squared > 0 ? min(1, max(0, simd_dot(point - a, direction) / squared)) : 0
+    return min(nearest, simd_distance(point, a + t * direction))
+  }
+}
+enum PlacementPlaneAcceptance: String { case polygon, walls, margin }
+struct PlacementPlaneIntersection {
+  let hit: SurfaceHit
+  let acceptedBy: PlacementPlaneAcceptance?
+  let edgeDistance: Float
+}
+
+struct PlacementRoom {
+  let walls: [RoomWallSnapshot]
+  let floor: Float
+  let ceiling: Float
+  let edges: [PlacementEdge]
+  let wallEdges: [PlacementEdge]
+  let floors: Int
+  let floorCorners: Int
+  let floorArea: Float
+  let polygonSource: String
+  /// Pure initializer shared by the live RoomPlan adapter and the host harness.
+  init(walls: [RoomWallSnapshot], floorCorners corners: [simd_float3] = [], floors: Int = 0) {
+    self.walls = walls
+    self.floors = floors
+    floorCorners = corners.count
+    let polygon = corners.map { simd_float2($0.x, $0.z) }
+    floorArea = placementPolygonArea(polygon)
+    wallEdges = walls.map { wall in
+      let centre = simd_float2(Float(wall.x), Float(wall.z))
+      let axis = simd_float2(Float(cos(wall.yaw)), -Float(sin(wall.yaw))) * Float(wall.width / 2)
+      return (centre - axis, centre + axis)
+    }
+    let tops = walls.map { Float($0.y + $0.height / 2) }.sorted()
+    ceiling = tops.isEmpty ? 0 : (tops[(tops.count - 1) / 2] + tops[tops.count / 2]) / 2
+    if placementPolygonUsable(polygon), corners.allSatisfy({ $0.y.isFinite }) {
+      floor = corners.reduce(0) { $0 + $1.y } / Float(corners.count)
+      edges = placementPolygonEdges(polygon)
+      polygonSource = "floor"
+    } else {
+      floor = walls.map { Float($0.y - $0.height / 2) }.min() ?? 0
+      edges = wallEdges
+      polygonSource = "walls"
+    }
+  }
+  func contains(_ point: simd_float3) -> Bool {
+    placementPolygonContains(simd_float2(point.x, point.z), edges: edges)
+  }
+  /// Keep rejected intersections as numeric geometry for DEBUG diagnostics as well as accepted hits.
+  func planeIntersections(_ ray: PlacementRay) -> [PlacementPlaneIntersection] {
+    [PlacementSurfaceKind.floor, .ceiling].compactMap { kind in
+      let normal = simd_float3(0, kind == .floor ? 1 : -1, 0)
+      guard let point = placementPlaneHit(ray, point: simd_float3(0, kind == .floor ? floor : ceiling, 0), normal: normal) else { return nil }
+      let horizontal = simd_float2(point.x, point.z)
+      let distance = min(placementPolygonEdgeDistance(horizontal, edges: edges),
+        placementPolygonEdgeDistance(horizontal, edges: wallEdges))
+      let acceptedBy: PlacementPlaneAcceptance?
+      if contains(point) { acceptedBy = polygonSource == "floor" ? .polygon : .walls }
+      else if placementPolygonContains(horizontal, edges: wallEdges) { acceptedBy = .walls }
+      else { acceptedBy = distance <= 0.30 ? .margin : nil }
+      let hit = SurfaceHit(kind: kind, surfaceId: nil, worldPoint: point, normal: normal,
+        local: horizontal, distance: simd_distance(ray.origin, point))
+      return PlacementPlaneIntersection(hit: hit, acceptedBy: acceptedBy, edgeDistance: distance)
+    }
+  }
+  func planes(_ ray: PlacementRay) -> [SurfaceHit] {
+    planeIntersections(ray).compactMap { $0.acceptedBy == nil ? nil : $0.hit }
+  }
+  func snap(_ point: simd_float3, origin: simd_float3) -> SurfaceHit? {
+    var hits = walls.map { wall -> SurfaceHit in
+      let p = placementWallPoint(point, wall: wall)
+      return SurfaceHit(kind: .wall, surfaceId: UUID(uuidString: wall.identifier), worldPoint: p,
+        normal: simd_float3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw))), local: .zero, distance: simd_distance(point, p), method: .arRaycast)
+    }
+    for kind in [PlacementSurfaceKind.floor, .ceiling] {
+      let p = simd_float3(point.x, kind == .floor ? floor : ceiling, point.z)
+      if contains(p) { hits.append(SurfaceHit(kind: kind, surfaceId: nil, worldPoint: p, normal: simd_float3(0, kind == .floor ? 1 : -1, 0), local: simd_float2(p.x, p.z), distance: simd_distance(point, p), method: .arRaycast)) }
+    }
+    guard let hit = placementNearest(hits), hit.distance <= 0.25, simd_distance(origin, hit.worldPoint) <= 8 else { return nil }
+    return SurfaceHit(kind: hit.kind, surfaceId: hit.surfaceId, worldPoint: hit.worldPoint, normal: hit.normal,
+      local: hit.local, distance: simd_distance(origin, hit.worldPoint), method: .arRaycast)
+  }
+}
+
 #if canImport(RoomPlan)
 import ARKit
 import RoomPlan
@@ -111,58 +224,20 @@ func placementWalls(_ room: CapturedRoom) -> [RoomWallSnapshot] {
       width: Double(wall.dimensions.x), height: Double(wall.dimensions.y), depth: Double(wall.dimensions.z))
   }.filter { $0.isFinite }
 }
-struct PlacementRoom {
-  let walls: [RoomWallSnapshot]
-  let floor: Float
-  let ceiling: Float
-  let edges: [(simd_float2, simd_float2)]
+extension PlacementRoom {
   init(_ room: CapturedRoom) {
-    walls = placementWalls(room)
-    let tops = walls.map { Float($0.y + $0.height / 2) }.sorted()
-    ceiling = tops.isEmpty ? 0 : (tops[(tops.count - 1) / 2] + tops[tops.count / 2]) / 2
-    if #available(iOS 17.0, *), let surface = room.floors.max(by: { $0.dimensions.x * $0.dimensions.z < $1.dimensions.x * $1.dimensions.z }) {
-      let corners = surface.polygonCorners.map { surface.transform * simd_float4($0, 1) }
-      floor = corners.isEmpty ? surface.transform.columns.3.y : corners.reduce(0) { $0 + $1.y } / Float(corners.count)
-      edges = corners.indices.map { i in
-        let a = corners[i], b = corners[(i + 1) % corners.count]
-        return (simd_float2(a.x, a.z), simd_float2(b.x, b.z))
-      }
-    } else {
-      floor = walls.map { Float($0.y - $0.height / 2) }.min() ?? 0
-      edges = walls.map { wall in
-        let centre = simd_float2(Float(wall.x), Float(wall.z))
-        let axis = simd_float2(Float(cos(wall.yaw)), -Float(sin(wall.yaw))) * Float(wall.width / 2)
-        return (centre - axis, centre + axis)
+    var corners: [simd_float3] = []
+    var floors = 0
+    if #available(iOS 17.0, *) {
+      floors = room.floors.count
+      if let surface = room.floors.max(by: { $0.dimensions.x * $0.dimensions.z < $1.dimensions.x * $1.dimensions.z }) {
+        corners = surface.polygonCorners.map {
+          let p = surface.transform * simd_float4($0, 1)
+          return simd_float3(p.x, p.y, p.z)
+        }
       }
     }
-  }
-  func contains(_ point: simd_float3) -> Bool {
-    var inside = false
-    for (a, b) in edges where (a.y > point.z) != (b.y > point.z) {
-      if point.x < (b.x - a.x) * (point.z - a.y) / (b.y - a.y) + a.x { inside.toggle() }
-    }
-    return inside
-  }
-  func planes(_ ray: PlacementRay) -> [SurfaceHit] {
-    [PlacementSurfaceKind.floor, .ceiling].compactMap { kind in
-      let normal = simd_float3(0, kind == .floor ? 1 : -1, 0)
-      guard let point = placementPlaneHit(ray, point: simd_float3(0, kind == .floor ? floor : ceiling, 0), normal: normal), contains(point) else { return nil }
-      return SurfaceHit(kind: kind, surfaceId: nil, worldPoint: point, normal: normal, local: simd_float2(point.x, point.z), distance: simd_distance(ray.origin, point))
-    }
-  }
-  func snap(_ point: simd_float3, origin: simd_float3) -> SurfaceHit? {
-    var hits = walls.map { wall -> SurfaceHit in
-      let p = placementWallPoint(point, wall: wall)
-      return SurfaceHit(kind: .wall, surfaceId: UUID(uuidString: wall.identifier), worldPoint: p,
-        normal: simd_float3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw))), local: .zero, distance: simd_distance(point, p), method: .arRaycast)
-    }
-    for kind in [PlacementSurfaceKind.floor, .ceiling] {
-      let p = simd_float3(point.x, kind == .floor ? floor : ceiling, point.z)
-      if contains(p) { hits.append(SurfaceHit(kind: kind, surfaceId: nil, worldPoint: p, normal: simd_float3(0, kind == .floor ? 1 : -1, 0), local: simd_float2(p.x, p.z), distance: simd_distance(point, p), method: .arRaycast)) }
-    }
-    guard let hit = placementNearest(hits), hit.distance <= 0.25, simd_distance(origin, hit.worldPoint) <= 8 else { return nil }
-    return SurfaceHit(kind: hit.kind, surfaceId: hit.surfaceId, worldPoint: hit.worldPoint, normal: hit.normal,
-      local: hit.local, distance: simd_distance(origin, hit.worldPoint), method: .arRaycast)
+    self.init(walls: placementWalls(room), floorCorners: corners, floors: floors)
   }
 }
 protocol SurfacePlacer { func place(_ ray: PlacementRay, room: CapturedRoom?, frame: FrameMetadata?) -> SurfaceHit? }

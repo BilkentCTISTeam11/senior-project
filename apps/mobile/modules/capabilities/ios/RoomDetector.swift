@@ -36,6 +36,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private var ready = false
   private var orientation: DetectorOrientation = .portrait
   private let renderer = DetectorRenderer()
+  private let decoder = DetectorArrayDecoder()
+  private var placementDebug = DetectorPlacementDebug()
   private let mode: RoomDetectorMode
   private let classes: [String: RoomDetectorClass]
   private let classesValid: Bool
@@ -144,7 +146,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           boxes.shape[2].intValue == 4, scores.shape[2].intValue == labels.count,
           boxes.shape[1].intValue == scores.shape[1].intValue,
           [.float16, .float32].contains(boxes.dataType), [.float16, .float32].contains(scores.dataType) else { return }
-        let decoded = detectorDecodeArrays(boxes: boxes, scores: scores, classes: labels.count, image: geometry.imageRect)
+        let decoded = detectorDecodeArrays(boxes: boxes, scores: scores, classes: labels.count, image: geometry.imageRect, decoder: decoder)
+        if let snapshot { placementDebug.sample(snapshot, t: t) }
         inferred += 1
         if !normal { unplacedTracking += 1 }
         // Numeric durations only: keep whole-scan percentiles/max even after log row caps.
@@ -164,8 +167,14 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
             let u = Float(point.x / geometry.sensor.width * resolution.width)
             let v = Float(point.y / geometry.sensor.height * resolution.height)
             let ray = placementImageRay(u: u, v: v, intrinsics: intrinsics, cameraTransform: camera)
-            let hits = snapshot.walls.compactMap { placementWallHit(ray, wall: $0) } + snapshot.planes(ray)
-            if let hit = placementNearest(hits.filter { placementAllows(anchors: entry.anchors, surface: $0.kind) }) {
+            let walls = snapshot.walls.compactMap { placementWallHit(ray, wall: $0) }
+            let intersections = snapshot.planeIntersections(ray)
+            let hits = walls + intersections.compactMap { $0.acceptedBy == nil ? nil : $0.hit }
+            let selected = placementNearest(hits.filter { placementAllows(anchors: entry.anchors, surface: $0.kind) })
+            if entry.anchors.first == "FLOOR" || entry.anchors.first == "CEILING" {
+              placementDebug.record(t: t, cls: cls, intersections: intersections, wallHits: walls.count, selected: selected)
+            }
+            if let hit = selected {
               let size = geometry.uprightSize(detection.rect, distance: hit.distance, resolution: resolution,
                 fx: intrinsics.columns.0.x, fy: intrinsics.columns.1.y)
               detectorFuse(&clusters, cls: cls, entry: entry, point: hit.worldPoint, size: size, score: detection.score, surface: hit.kind.rawValue, surfaceId: hit.surfaceId?.uuidString)
@@ -199,7 +208,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       }
       completion(detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": 0.7, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
         "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
-        "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows]))
+        "placementDebug": placementDebug.json, "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows]))
     }
   }
   func finishSampling() {
@@ -212,7 +221,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   func stop() {
     lock.lock(); stopped = true; ready = false; lock.unlock()
     finishSampling()
-    queue.async { [self] in model = nil; labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll() }
+    queue.async { [self] in model = nil; placementDebug = DetectorPlacementDebug(); labels.removeAll(); clusters.removeAll(); frameLog = DetectorRowLog(capacity: 1500); detectionLog = DetectorRowLog(capacity: 3000); preprocessing.removeAll(); inference.removeAll(); post.removeAll() }
   }
 }
 
