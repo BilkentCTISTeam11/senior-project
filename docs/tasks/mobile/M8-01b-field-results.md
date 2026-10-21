@@ -130,3 +130,113 @@ smoke_detector, kitchen_units, tv_upper_module, cushion, air_cooler.
   (with 3D), bitki, klima, televizyon/monitör.
 - **Next:** tavan-vantilatoru, plafonyer, ray-spot, beyaz eşya (buzdolabı, fırın, çamaşır makinesi, bulaşık
   makinesi, mikrodalga), banyo (klozet, küvet, lavabo).
+
+## 5. Ground truth from the test videos (owner asked; 12 frames each, deleted after review)
+
+### Study room ("study-room-kat-1")
+- **Furniture:**
+  - white bench desks with a central divider rail and red power strip, about 4 units;
+  - cantilever visitor chairs (blue and red, about 6) and swivel office chairs (brown or maroon, about 3);
+  - 2 beige armchairs.
+- **Walls and windows:**
+  - 2 windows with grey curtains (about 4 panels);
+  - 3 framed art posters (Miró ×2, Picasso);
+  - 1 whiteboard;
+  - 2 radiators under the windows;
+  - 2 white standing coat racks;
+  - wall cable trunking and socket strips.
+- **Ceiling:** about 4 surface fluorescent troffer luminaires and 1 Wi-Fi access point.
+- **Not present:** bed, bathtub, toilet, sink, refrigerator, washing machine, microwave.
+
+### Advisor room ("leyla-hoca-room")
+- **Furniture:**
+  - walnut executive desk with a mesh high-back office chair;
+  - round walnut meeting table with 4 stackable visitor chairs;
+  - 2 brown tub armchairs and a small walnut/metal coffee table;
+  - a coffee-station side table with a **mini fridge** under it, plus a kettle and coffee maker;
+  - 2 walnut glass-door bookcases/cabinets.
+- **Walls and windows:**
+  - 1 **split air conditioner**;
+  - 2 windows with **zebra roller blinds**, and 2 radiators;
+  - wall art: a three-panel canvas, small art tiles, a photo corkboard and children's drawings;
+  - 1 whiteboard;
+  - a wall decal.
+- **Desk items:** PC tower, monitor, speakers, phone, a small printer, and a round make-up mirror on the desk.
+- **Decor:** vases with artificial flowers and dried pampas.
+- **Ceiling:** 2–3 troffer luminaires.
+
+### What the detector did with them
+- **Correct or near-correct:**
+  - chairs and tables;
+  - posters and canvas as painting_frame;
+  - curtains;
+  - advisor: the split AC, the mini fridge (part of the "refrigerator"), the monitor as television, the
+    kettle/coffee maker as small_appliance, and vases/flowers as potted_plant.
+- **Missed entirely, 0 detections in both rooms:**
+  - radiators: 4 present;
+  - coat racks: 2 present;
+  - troffers as led_panel or surface_spotlight: max 0.46.
+- **Confused:**
+  - bench desks became bed or bathtub, flipping between the two on the same object;
+  - windows and the whiteboard became mirror;
+  - troffer luminaires became ceiling_fan (up to 0.98);
+  - study room: air-conditioner detections are the outdoor units of the building across, seen through the window.
+
+## 6. Why: training box counts per class (export `second-2026-10-all`, train split)
+
+| Class | Store (owner) | LVIS | Open Images | Effect in the field |
+|---|---|---|---|---|
+| radiator | **2** | 0 | 0 | never detected |
+| coat_rack | **4** | 0 | 0 | never detected |
+| air_conditioner | 1 | 212 | 0 | detected (LVIS) |
+| ceiling_fan | 32 | 0 | 471 | troffers called ceiling_fan |
+| led_panel | 196 | 0 | 0 | troffers ≠ flush panels; weak |
+| bathtub | **0** | 223 | 510 | white bench desks → bathtub |
+| toilet | **0** | 627 | 1024 | chair clutter → toilet |
+| sink | **0** | 721 | 1604 | → sink on desks |
+| bed | 220 | 466 | 2598 | long white desks → bed |
+| mirror | 281 | 936 | 1531 | windows and whiteboard → mirror |
+| table | 722 | 71 | 1058 | detected |
+| chair | 418 | 213 | 655 | detected |
+
+**Conclusions:**
+1. **Bathroom and bed classes come almost only from web photos** of white, long, rectangular objects. Our office
+   furniture (white bench desks) matches that look, and the store labels never contradict it. Stores have no
+   bathroom, and the model never saw an office.
+2. **Classes with fewer than about 20 boxes are not learned at all.** Radiator, coat rack, smoke detector and
+   surface spotlight fall in this group. They need labelled examples, from stores or test homes, before they can
+   appear.
+3. **Missing classes force wrong labels:** troffer luminaire, whiteboard, monitor, desk, office chair, blind and
+   window. The model picks the nearest known class with high confidence.
+
+## 7. Items that will not show or cannot be replaced (seed work list)
+
+| Real item (rooms) | Captured as today | Taxonomy key | Catalogue slug | Seed products |
+|---|---|---|---|---|
+| Bench / executive desk | RoomPlan table → `tables.dining` (study) or `office.desk` (advisor) | `office.desk` | calisma-masasi | **0** |
+| Office swivel / mesh chair | RoomPlan chair → `office.chair` (some) | `office.chair` | calisma-koltugu | **0** |
+| Glass-door bookcase / cabinet | RoomPlan storage → `storage.cabinet` | `storage.display_cabinet` / `storage.cabinet` | vitrin / depolama | **0 / 0** |
+| Side / console table | RoomPlan table (one of the "dining") | `tables.console` | konsol-dresuar | **0** |
+| Mini fridge | detector only (not saved) | `appliances.refrigerator` | buzdolabi | **0** |
+| Split air conditioner | detector only | `climate.air_conditioner` | klima | **0** |
+| Radiator | not detected; manual mark only | `climate.radiator` | petek | **0** |
+| Troffer luminaire | not detected (ceiling_fan confusion) | `lighting.ceiling` | plafonyer | **0** |
+| Zebra / roller blind | detector says curtain | `textiles.blind` | stor | **0** |
+| Curtain | detector only | `textiles.curtain` | perde | 3 |
+| Posters / canvas | detector only | `decor.wall_art` | tablo | 1 (no 3D) |
+| Vase / plants | detector only | `decor.plant` / `decor.vase` | bitki / dekorasyon | **0 / 0** |
+| Coat rack | not detected | `entrance.coat_rack` | ayakkabilik-portmanto | **0** |
+| Monitor / PC | detector says television | `electronics.computer` | **none** (null) | – |
+| Kettle / coffee maker | detector small_appliance | `appliances.small` | **none** (null) | – |
+| Whiteboard, corkboard | no class, no key | – | – | – |
+| Visitor chair, meeting/dining table, armchair, coffee table | RoomPlan | `seating.chair` / `tables.dining` / `seating.armchair` / `tables.coffee` | sandalye / yemek-masasi / koltuk / sehpa | 2 each |
+
+**What shows in the editor today:**
+- RoomPlan objects (chair, table, storage, sofa), windows and doors.
+- Manual marks.
+- Detector items do not show: they are logged only (§7 deferred).
+- Curtains, blinds, AC, radiators, lights and wall art reach the editor only if marked by hand.
+
+**Seed priority:** calisma-masasi, calisma-koltugu, vitrin/depolama, konsol-dresuar, klima, petek, plafonyer, stor,
+tablo (with 3D), bitki, buzdolabi (incl. mini fridge). New catalogue mappings needed for `electronics.computer`,
+`appliances.small` and a whiteboard key.
