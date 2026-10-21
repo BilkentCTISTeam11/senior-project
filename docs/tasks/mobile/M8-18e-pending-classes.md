@@ -29,3 +29,30 @@ complete (a fourth class era; same procedure as M8-18e). Existing frames are not
 | 11 | freezer | dondurucu | "dondurucu" (standalone freezer; `refrigerator` exists — decide how to label a fridge-freezer: one `refrigerator` box) |
 | 12 | heater | ısıtıcı | "ısıtıcı" (portable electric/fan/oil heater; `radiator`, `combi_boiler`, `water_heater` exist separately — define the boundary when adding) |
 | 13 | coat_rack | askılık | "askılık" (standing or wall-mounted coat/clothes rack; `wardrobe` exists separately) |
+
+## Round 3 (owner approved 2026-10-22, from the two field-test rooms)
+Pending. Add them through the usual spec → architect → Codex → restart-all procedure, with a new class era.
+
+**New classes:**
+1. ceiling_luminaire — surface fluorescent/LED troffer with a grille (`lighting.ceiling`).
+2. whiteboard.
+3. pinboard — cork or notice board.
+4. monitor — computer monitor (`electronics.computer`).
+5. computer_case — desktop PC tower.
+6. printer.
+7. desk — work or office desk (`office.desk`).
+8. office_chair — swivel or mesh office chair (`office.chair`).
+9. roller_blind — roller, zebra or venetian blind (`textiles.blind`).
+10. filing_cabinet — filing cabinet or locker (`office.filing_cabinet`).
+11. wall_shelf (`storage.wall_shelf`).
+12. Optional: socket_switch — wall sockets and switches.
+
+**Labelling notes:**
+- A mini fridge stays `refrigerator`.
+- Wall-mounted coat hooks stay `coat_rack`.
+- Radiator, coat_rack, smoke_detector and surface_spotlight already exist. They need targeted labelling, because
+  the training set has 2 / 4 / 15 / 31 boxes.
+
+**Mapping fixes (app):** map `skirting_board` → `structure.skirting`. It is still unmapped in `detectorClasses.ts`.
+
+Plan and seed work: ClickUp task z8tj1hpb28.
