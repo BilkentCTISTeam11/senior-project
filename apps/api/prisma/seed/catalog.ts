@@ -142,6 +142,12 @@ function isNotFound(error: unknown): boolean {
   );
 }
 
+function isNotImplemented(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return candidate.$metadata?.httpStatusCode === 501 || candidate.name === 'NotImplemented';
+}
+
 function createStorage(): {
   client: S3Client;
   bucket: string;
@@ -170,6 +176,17 @@ async function ensureBucket(client: S3Client, bucket: string): Promise<void> {
     await client.send(new CreateBucketCommand({ Bucket: bucket }));
   }
 
+  // R2 has no bucket policies; public reads come from the bucket's custom domain instead
+  // (docs/ops/deploy-ai-server.md).
+  try {
+    await putSeedReadPolicy(client, bucket);
+  } catch (error) {
+    if (!isNotImplemented(error)) throw error;
+    console.log(`storage: bucket policies unsupported, ${bucket} must be made public by the provider`);
+  }
+}
+
+async function putSeedReadPolicy(client: S3Client, bucket: string): Promise<void> {
   await client.send(
     new PutBucketPolicyCommand({
       Bucket: bucket,

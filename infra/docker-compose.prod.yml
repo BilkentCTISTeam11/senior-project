@@ -1,6 +1,7 @@
 # Production composition for the single VPS (CON-10, NFR-MNT-05).
 #   docker compose -f infra/docker-compose.prod.yml --env-file .env.production up -d
-# Images are built by CI and pushed to GHCR; the deploy workflow pulls them and restarts.
+# The images are meant to come from GHCR, but no workflow publishes them yet (docs/ops/deploy.md).
+# The demo on the ai-server layers docker-compose.tunnel.yml on top and builds them on the host.
 
 name: keyif-prod
 
@@ -90,7 +91,7 @@ services:
     restart: unless-stopped
 
   backup:
-    # NFR-REL-05: nightly pg_dump to the S3 bucket (R2). Restore: see docs/ops/restore.md
+    # NFR-REL-05: nightly pg_dump to the S3 bucket (R2). Restore: docs/ops/deploy.md, "Backups and restore".
     image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/postgres:latest
     env_file: ${ENV_FILE:-.env.production}
     entrypoint: ['/bin/sh', '-c']

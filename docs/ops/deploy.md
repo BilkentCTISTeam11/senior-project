@@ -1,5 +1,9 @@
 # Deployment (single VPS, Docker Compose)
 
+> **The running demo is not on a VPS.** It is on the team's ai-server behind a Cloudflare Tunnel at
+> `renoda.app`: follow [deploy-ai-server.md](deploy-ai-server.md). This page describes the planned
+> VPS setup; the environment variables, backup/restore and sizing sections apply to both.
+
 Target: one Hetzner Cloud VPS (≥ 8 GB RAM because the Blender container needs ~1.5 GB per
 conversion), Ubuntu 24.04, Docker Engine + Compose v2. Everything else is external SaaS:
 Cloudflare R2 (assets + backups), Resend (mail), MapTiler (map tiles + geocoding).
@@ -14,7 +18,9 @@ useradd -m -G docker deploy && mkdir -p /opt/keyif && chown deploy:deploy /opt/k
 # add the CI deploy public key to /home/deploy/.ssh/authorized_keys
 ```
 
-Create `/opt/keyif/.env.production` from `.env.example` with production values:
+Create `/opt/keyif/.env.production` from `infra/.env.production.example` (the annotated list of
+every variable; drop the tunnel-only `PUBLIC_HOST`, `MOBILE_HOST`, `CLOUDFLARE_TUNNEL_TOKEN` and
+`POSTGRES_HOST_PORT`) with production values:
 
 - `DATABASE_URL=postgresql://keyif:<POSTGRES_PASSWORD>@postgres:5432/keyif?schema=public`
 - `REDIS_URL=redis://valkey:6379`
@@ -27,23 +33,28 @@ Create `/opt/keyif/.env.production` from `.env.example` with production values:
 
 Point the domain's A/AAAA records at the VPS; Caddy obtains the TLS certificate on first start.
 
-## GitHub configuration
+## Images and release
 
-Environment `production` with secrets `VPS_HOST`, `VPS_USER` (`deploy`), `VPS_SSH_KEY`
-(private key), and repository secret `VITE_MAPTILER_KEY`. Images are published to GHCR under
-the repository (packages: `api`, `web`, `postgres`, `blender`).
+**There is no `Deploy` workflow yet.** `.github/workflows/ci.yml` only verifies pull requests and
+`main`; nothing builds or publishes the images to GHCR, so `docker-compose.prod.yml` cannot pull
+them. Until a workflow exists, build on the host the way `infra/deploy.sh` does for the ai-server
+(`docker compose … build`, images tagged with the commit).
 
-## Release
+The intended workflow, for when it is written: on a `v*` tag, build and push
+`ghcr.io/<owner>/<repo>/{api,web,postgres,blender}`, copy the compose file to the VPS, run
+`prisma migrate deploy` (the `migrate` service) and restart the stack, with the environment
+`production` holding `VPS_HOST`, `VPS_USER` (`deploy`), `VPS_SSH_KEY` and the repository secret
+`VITE_MAPTILER_KEY`.
 
-```bash
-git tag v0.1.0 && git push origin v0.1.0
-```
+First deploy only: the seed is not shipped in the image. Seed production data with `pnpm seed`
+from a dev machine pointed at the production `DATABASE_URL` and bucket (an SSH tunnel to a
+localhost-only Postgres port, see deploy-ai-server.md §4), or create the admin/plans by hand.
+On R2 the seed skips the bucket policy (R2 has none) and the bucket's custom domain makes the
+assets public. The seeded vendors share the public password `vendor12345`: change it before
+anyone else can sign in.
 
-The `Deploy` workflow builds and pushes the images, copies the compose file, runs
-`prisma migrate deploy` (the `migrate` service) and restarts the stack. First deploy only:
-`docker compose … run --rm api node /app/api/dist/../prisma/seed.js` is not shipped — seed
-production data with `pnpm seed` from a dev machine pointed at the production `DATABASE_URL`,
-or create the admin/plans by hand.
+FBX conversion (Blender) does not work in this composition as written: see _Known limitations_
+in deploy-ai-server.md.
 
 ## Backups and restore (NFR-REL-05)
 
