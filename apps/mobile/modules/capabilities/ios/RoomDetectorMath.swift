@@ -174,7 +174,7 @@ struct DetectorCluster {
     guard let key = entry.key else { return "unmapped" }
     if entry.roomPlanDuplicate { return "roomPlanDuplicate" }
     if n < 3 { return "observations" }
-    if maxScore < 0.5 { return "score" }
+    if maxScore < 0.7 { return "score" }
     if !entry.anchors.contains(surface.uppercased()) { return "surface" }
     if manual.contains(where: { $0.key == key && simd_distance($0.position, position) < 0.5 }) { return "manualProximity" }
     if slots <= 0 { return "limit" }

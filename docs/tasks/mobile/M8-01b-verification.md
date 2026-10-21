@@ -199,3 +199,33 @@ pnpm --filter @keyif/mobile typecheck
 New tests cover known yaw plus translation, unchanged live points, nested detection placements, null without a fit, missing/malformed/Boolean coordinates, nonfinite inputs, Float overflow on input/output and valid bounded JSON. Only synthetic buffers and model metadata are used. The established CoreVideo/Xcode sandbox escalation was needed; no prebuild or pod install ran. Existing pods still include the ignored model with `KEYIF_DETECTOR=1`. No device build, camera-pixel output, prohibited services/commands, staging or commit occurred.
 
 Phone alignment remains pending: compare `processedPosition` with raw RoomPlan object positions only when `fit.applied` is true, and record match counts. Null means no usable wall fit; it is not a successful alignment measurement.
+
+## Morning update (orchestrator, 2026-10-21 ~03:10Z): 150-epoch model and thresholds
+- **New model:** run `yolox-second-2026-10-all-full`, the same export trained with the `full` profile (150 epochs,
+  multiscale 544–736) in 3.8 h.
+- **Public-photo validation:** mean AP50 **0.321**, against 0.217 for the 40-epoch model.
+- **M42, 19 reviewed frames, not trained on (`compare_prelabels.py`):**
+
+  | Model | Threshold | Recall | Precision | Human-drawn boxes found (of 60) |
+  |---|---|---|---|---|
+  | 40-epoch | 0.5 | 0.25 | 0.28 | 16 |
+  | 150-epoch | 0.5 | 0.58 | 0.22 | 36 |
+  | 150-epoch | 0.7 | 0.48 | 0.36 | 27 |
+
+  The new model at 0.7 dominates the old model at 0.5 on both recall and precision.
+- **Thresholds raised for the new model's score calibration:**
+  - overlay 0.5 → **0.7**;
+  - placement 0.4 → **0.5**;
+  - wouldMark gate 0.5 → **0.7**.
+
+  The `settings` block logs the new values, and the tests were updated.
+- **Core ML parity (synthetic pattern, 257 strong anchors):**
+  - CPU_AND_GPU: IoU p1 0.984, score gap 0.002.
+  - CPU_ONLY: IoU p1 0.972, score gap 0.016.
+  - ALL (Neural Engine): IoU p1 0.912; score gap median 0.028, p95 0.063, max 0.089. This is just over the parity
+    script's 0.08 bar, and 7 of 257 anchors flip at the 0.7 threshold.
+  - Accepted for the field test. The morning page asks for a GPU scan as the exact-model reference next to the ANE
+    scan.
+- **Installed:** the 18 MB model at `Detector/` and `/tmp/keyif-m8-01b-model/`, ignored. The contract smoke test
+  reports 61 classes, the Swift tests pass, and the Debug simulator pod build succeeds. The pod resources still
+  include the model (`KEYIF_DETECTOR=1` install retained).

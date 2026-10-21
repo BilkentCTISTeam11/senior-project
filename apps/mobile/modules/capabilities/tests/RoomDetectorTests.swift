@@ -93,14 +93,14 @@ struct RoomDetectorTests {
       assert(c.count == 2)
     }
     var c = DetectorCluster(cls: entry.cls, entry: entry, surface: "ceiling", surfaceId: nil)
-    c.add(point: .zero,size: .zero,score: 0.6)
+    c.add(point: .zero,size: .zero,score: 0.8)
     assert(c.reason(manual: [],slots: 40) == "observations")
     c.add(point: .zero,size: .zero,score: 0.4); c.add(point: .zero,size: .zero,score: 0.4)
     assert(c.reason(manual: [],slots: 40) == "eligible")
     assert(c.reason(manual: [],slots: 0) == "limit")
     assert(c.reason(manual: [DetectorManualPoint(key: entry.key!,position: SIMD3(0.49,0,0))],slots: 40) == "manualProximity")
     assert(c.reason(manual: [DetectorManualPoint(key: entry.key!,position: SIMD3(0.51,0,0))],slots: 40) == "eligible")
-    c.maxScore = 0.49; assert(c.reason(manual: [],slots: 40) == "score"); c.maxScore = 0.6
+    c.maxScore = 0.69; assert(c.reason(manual: [],slots: 40) == "score"); c.maxScore = 0.8
     let duplicate = RoomDetectorClass(cls: "chair", key: "seating.chair", name: "Chair", anchors: ["FLOOR"], roomPlanDuplicate: true)
     var d = DetectorCluster(cls: "chair",entry: duplicate,surface: "floor",surfaceId: nil)
     for _ in 0..<40 { d.add(point: .zero,size: .zero,score: 0.9) }

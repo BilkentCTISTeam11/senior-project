@@ -155,10 +155,10 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           let cls = labels[detection.cls], entry = classes[labels[detection.cls]]
           let rect = geometry.sensorBox(detection.rect).intersection(CGRect(origin: .zero, size: geometry.sensor))
           guard !rect.isNull, rect.width > 0, rect.height > 0 else { continue }
-          if detection.score >= 0.5 { overlay.append((rect, "\(entry?.name ?? cls) \(Int(min(1, max(0, detection.score)) * 100))%")) }
+          if detection.score >= 0.7 { overlay.append((rect, "\(entry?.name ?? cls) \(Int(min(1, max(0, detection.score)) * 100))%")) }
           var row: [String: Any] = ["t": t, "cls": cls, "score": detection.score,
             "box": [rect.minX / geometry.sensor.width, rect.minY / geometry.sensor.height, rect.maxX / geometry.sensor.width, rect.maxY / geometry.sensor.height].map { ($0 * 1000).rounded() / 1000 }]
-          if normal, detection.score >= 0.4, let entry, entry.key != nil,
+          if normal, detection.score >= 0.5, let entry, entry.key != nil,
             entry.anchors.first != "SURFACE", let snapshot {
             let point = geometry.sensorAnchor(detection.rect, key: entry.key, anchor: entry.anchors.first)
             let u = Float(point.x / geometry.sensor.width * resolution.width)
@@ -197,7 +197,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       func latency(_ values: [Double]) -> [String: Any] {
         ["p50": detectorPercentile(values, 0.5) as Any? ?? NSNull(), "p95": detectorPercentile(values, 0.95) as Any? ?? NSNull(), "max": values.max() as Any? ?? NSNull()]
       }
-      completion(detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.5, "placementScore": 0.4, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": 0.5, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
+      completion(detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": 0.7, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
         "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
         "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows]))
     }
