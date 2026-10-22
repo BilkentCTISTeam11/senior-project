@@ -116,7 +116,7 @@ export interface PlacementOverview {
     mismatched: number;
     category: { id: string; name: string; depth: number };
   }[];
-  categories: { id: string; name: string; depth: number; parentId: string | null }[];
+  categories: { id: string; name: string; depth: number; isLeaf: boolean; parentId: string | null }[];
 }
 
 export interface ProxyMesh {

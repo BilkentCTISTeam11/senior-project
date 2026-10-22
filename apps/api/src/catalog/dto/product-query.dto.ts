@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
-import { AnchorType } from '../../generated/prisma/client';
+import { AnchorType, RoomType } from '../../generated/prisma/client';
 
 export enum ProductSort {
   RELEVANCE = 'relevance',
@@ -34,6 +34,11 @@ export class ProductQueryDto {
   @IsOptional()
   @IsString()
   category?: string;
+
+  @ApiPropertyOptional({ enum: RoomType, enumName: 'RoomType', description: 'Effective category room type' })
+  @IsOptional()
+  @IsEnum(RoomType)
+  roomType?: RoomType;
 
   @ApiPropertyOptional({ type: Number })
   @IsOptional()

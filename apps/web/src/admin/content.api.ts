@@ -1,3 +1,4 @@
+import type { components } from '../../../../packages/api-client/src/schema';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, isApiError } from '../api/client';
 import { type HomeModuleType, type ModuleState, type ResolvedModule } from '../catalog/home.api';
@@ -13,6 +14,7 @@ export interface AdminCategory {
   name: string;
   /** English name; null shows the Turkish one in English. */
   nameEn: string | null;
+  roomTypes: components['schemas']['RoomType'][];
   slug: string;
   parentId: string | null;
   depth: number;

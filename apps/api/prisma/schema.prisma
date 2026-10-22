@@ -355,12 +355,29 @@ model StoreLocation {
 
 // ───────────────────────────── Catalog (CAT / VND / AST) ─────────────────────────────
 
+enum RoomType {
+  LIVING
+  DINING
+  KITCHEN
+  BEDROOM
+  KIDS
+  BATHROOM
+  WC
+  HALLWAY
+  STUDY
+  LAUNDRY
+  OUTDOOR
+  OFFICE
+  RETAIL
+}
+
 model Category {
   id        String  @id @default(uuid(7))
   parentId  String? @map("parent_id")
   name      String
   /// English name (taxonomy is translated; vendor content is not). Null falls back to `name`.
   nameEn    String? @map("name_en")
+  roomTypes RoomType[] @default([]) @map("room_types")
   slug      String  @unique
   depth     Int     @default(0) // 0..2 (FR-CAT-01: three levels)
   sortOrder Int     @default(0) @map("sort_order")

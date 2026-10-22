@@ -5,7 +5,8 @@ export default defineConfig({
   test: {
     globals: false,
     root: './',
-    include: ['src/**/*.spec.ts'],
+    // DB-backed tests belong in test/*.e2e.ts and run with the API e2e configuration.
+    include: ['src/**/*.spec.ts', 'prisma/**/*.test.ts'],
     environment: 'node',
   },
   plugins: [

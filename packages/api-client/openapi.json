@@ -378,6 +378,12 @@
           "productCount": {
             "type": "number"
           },
+          "roomTypes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "type": "array"
+          },
           "slug": {
             "type": "string"
           }
@@ -387,6 +393,7 @@
           "name",
           "nameEn",
           "slug",
+          "roomTypes",
           "depth",
           "productCount",
           "children"
@@ -531,6 +538,12 @@
               "object",
               "null"
             ]
+          },
+          "roomTypes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "type": "array"
           },
           "slug": {
             "description": "Generated from the name when omitted",
@@ -4281,6 +4294,24 @@
         ],
         "type": "object"
       },
+      "RoomType": {
+        "enum": [
+          "LIVING",
+          "DINING",
+          "KITCHEN",
+          "BEDROOM",
+          "KIDS",
+          "BATHROOM",
+          "WC",
+          "HALLWAY",
+          "STUDY",
+          "LAUNDRY",
+          "OUTDOOR",
+          "OFFICE",
+          "RETAIL"
+        ],
+        "type": "string"
+      },
       "RouteDto": {
         "properties": {
           "routed": {
@@ -4731,6 +4762,12 @@
               "object",
               "null"
             ]
+          },
+          "roomTypes": {
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "type": "array"
           },
           "slug": {
             "description": "Generated from the name when omitted",
@@ -11886,6 +11923,15 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Effective category room type",
+            "in": "query",
+            "name": "roomType",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RoomType"
             }
           },
           {

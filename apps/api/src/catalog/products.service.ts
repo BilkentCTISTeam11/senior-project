@@ -57,6 +57,20 @@ export class ProductsService {
           SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
         ) SELECT id FROM sub)`);
     }
+    if (q.roomType) {
+      conditions.push(Prisma.sql`p.category_id IN (
+        WITH RECURSIVE tagged AS (
+          SELECT id, parent_id FROM categories WHERE ${q.roomType}::"RoomType" = ANY(room_types)
+        ), descendants AS (
+          SELECT id FROM tagged
+          UNION
+          SELECT c.id FROM categories c JOIN descendants d ON c.parent_id = d.id
+        ), ancestors AS (
+          SELECT id, parent_id FROM tagged
+          UNION
+          SELECT c.id, c.parent_id FROM categories c JOIN ancestors a ON a.parent_id = c.id
+        ) SELECT id FROM descendants UNION SELECT id FROM ancestors)`);
+    }
     if (q.priceMin !== undefined) conditions.push(Prisma.sql`p.price >= ${q.priceMin}`);
     if (q.priceMax !== undefined) conditions.push(Prisma.sql`p.price <= ${q.priceMax}`);
     if (q.colour?.length) conditions.push(Prisma.sql`p.colours && ${q.colour}::text[]`);

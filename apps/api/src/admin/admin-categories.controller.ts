@@ -1,12 +1,12 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags, PartialType } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
-import { CategoryFieldType, CategoryStatus, type Prisma, Role } from '../generated/prisma/client';
+import { CategoryFieldType, CategoryStatus, type Prisma, Role, RoomType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** FR-CAT-01: three levels (0, 1, 2). */
@@ -25,6 +25,14 @@ class CreateCategoryDto {
   @Length(2, 60)
   nameEn?: string | null;
 
+  @ApiPropertyOptional({ enum: RoomType, enumName: 'RoomType', isArray: true })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsArray()
+  @ArrayUnique()
+  @IsEnum(RoomType, { each: true })
+  @ArrayMaxSize(13)
+  roomTypes?: RoomType[];
+
   @ApiPropertyOptional({ pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', description: 'Generated from the name when omitted' })
   @IsOptional()
   @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/)
@@ -38,7 +46,7 @@ class CreateCategoryDto {
   parentId?: string | null;
 }
 
-class UpdateCategoryDto extends PartialType(CreateCategoryDto) {
+class UpdateCategoryDto extends PartialType(CreateCategoryDto, { skipNullProperties: false }) {
   @ApiPropertyOptional({ enum: CategoryStatus })
   @IsOptional()
   @IsEnum(CategoryStatus)
@@ -167,9 +175,9 @@ export class AdminCategoriesController {
       return await this.prisma.$transaction(async (tx) => {
         const last = await tx.category.aggregate({ where: { parentId: parent?.id ?? null }, _max: { sortOrder: true } });
         const category = await tx.category.create({
-          data: { name: dto.name.trim(), nameEn: dto.nameEn?.trim() || null, slug, parentId: parent?.id ?? null, depth, sortOrder: (last._max.sortOrder ?? -1) + 1 },
+          data: { name: dto.name.trim(), nameEn: dto.nameEn?.trim() || null, roomTypes: dto.roomTypes ?? [], slug, parentId: parent?.id ?? null, depth, sortOrder: (last._max.sortOrder ?? -1) + 1 },
         });
-        await this.audit.record({ actorId: admin.id, action: 'category.create', targetType: 'category', targetId: category.id, targetLabel: category.name, metadata: { parentId: category.parentId } }, tx);
+        await this.audit.record({ actorId: admin.id, action: 'category.create', targetType: 'category', targetId: category.id, targetLabel: category.name, metadata: { parentId: category.parentId, roomTypes: category.roomTypes } }, tx);
         return category;
       });
     } catch (err) {
@@ -210,6 +218,7 @@ export class AdminCategoriesController {
           data: {
             ...(dto.name ? { name: dto.name.trim() } : {}),
             ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn?.trim() || null } : {}),
+            ...(dto.roomTypes !== undefined ? { roomTypes: dto.roomTypes } : {}),
             ...(dto.slug ? { slug: dto.slug } : {}),
             ...(dto.status ? { status: dto.status } : {}),
             ...(moving ? { parentId: dto.parentId ?? null, depth: newDepth } : {}),
@@ -232,7 +241,7 @@ export class AdminCategoriesController {
             targetType: 'category',
             targetId: id,
             targetLabel: updated.name,
-            metadata: { before: { name: category.name, nameEn: category.nameEn, slug: category.slug, parentId: category.parentId, status: category.status } },
+            metadata: { before: { name: category.name, nameEn: category.nameEn, roomTypes: category.roomTypes, slug: category.slug, parentId: category.parentId, status: category.status } },
           },
           tx,
         );

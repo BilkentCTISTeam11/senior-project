@@ -3958,6 +3958,7 @@ export interface components {
             name: string;
             nameEn: string | null;
             productCount: number;
+            roomTypes: components["schemas"]["RoomType"][];
             slug: string;
         };
         ChangePasswordDto: {
@@ -3997,6 +3998,7 @@ export interface components {
             nameEn?: string | null;
             /** @description Parent category; omitted or null for a top-level category */
             parentId?: Record<string, never> | null;
+            roomTypes?: components["schemas"]["RoomType"][];
             /** @description Generated from the name when omitted */
             slug?: string;
         };
@@ -4992,6 +4994,8 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @enum {string} */
+        RoomType: "LIVING" | "DINING" | "KITCHEN" | "BEDROOM" | "KIDS" | "BATHROOM" | "WC" | "HALLWAY" | "STUDY" | "LAUNDRY" | "OUTDOOR" | "OFFICE" | "RETAIL";
         RouteDto: {
             routed: boolean;
         };
@@ -5111,6 +5115,7 @@ export interface components {
             nameEn?: string | null;
             /** @description Parent category; omitted or null for a top-level category */
             parentId?: Record<string, never> | null;
+            roomTypes?: components["schemas"]["RoomType"][];
             /** @description Generated from the name when omitted */
             slug?: string;
             /** @enum {string} */
@@ -9015,6 +9020,8 @@ export interface operations {
                 q?: string;
                 /** @description Category slug; includes descendants */
                 category?: string;
+                /** @description Effective category room type */
+                roomType?: components["schemas"]["RoomType"];
                 priceMin?: number;
                 priceMax?: number;
                 /** @description Comma-separated or repeated */

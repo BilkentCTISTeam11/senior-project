@@ -53,7 +53,8 @@ wall, ceiling and openings panels keep their built-in options (§9).
 4. **Retire** `mobilya` and `masa-sandalye` (empty after the moves): delete when empty, else hide.
 5. Room types: Prisma enum `RoomType`, column `categories.room_types RoomType[]` (default `{}`), authored
    on leaves. One definition everywhere: a category's *effective* tags = own ∪ ancestors' ∪
-   descendants'; the tree reports them and `?roomType=` matches them.
+   descendants'; the tree reports them and `?roomType=` matches them. HIDDEN subtrees do not
+   contribute to a visible ancestor's tags.
 6. **A leaf is a category without children**, never "depth 2". Today three places hard-code `depth = 2`
    as "leaf" (`admin-product-moderation.service.ts:94`, `AdminPlacementPage.tsx:164`,
    `AdminProxyMeshesPage.tsx:300`); with leaves at depth 1 they would fail every product and empty the
@@ -200,10 +201,12 @@ Steps, in one transaction:
      leaves the public tree;
    - proxy meshes are re-pointed to the successor (`masa-sandalye` → `masalar`, `calisma-odasi` →
      `calisma-masasi`, `mobilya` → NULL);
-   - then deleted when no product row (soft-deleted included) references them — fields and placement
-     rules cascade; otherwise `status = 'HIDDEN'`.
+   - then deleted when no product row (soft-deleted included), category field or placement rule
+     references them; otherwise `status = 'HIDDEN'` (nothing is lost through a cascade).
 9. **Depth:** recompute every row's depth from the roots in one recursive CTE at the end (the public tree
    relies on parents-first depth order to hide subtrees, `categories.controller.ts:42`).
+10. **Fail closed:** the migration aborts (and rolls back) if any depth > 2 or any tree slug's parent
+    differs from the frozen parent, e.g. a pre-existing live `mutfak` elsewhere.
 
 ### 5.3 Seed
 
@@ -212,7 +215,8 @@ Steps, in one transaction:
   `capture-categories.spec.ts` imports it).
 - Seed validation adds: depth ≤ 2, `roomTypes` ⊂ enum and non-empty on leaves, `nameEn` present.
   The leaf-only product rule stays; seed products keep their slugs (all still leaves).
-- Upsert writes `roomTypes` and `nameEn` too (same overwrite semantics as today for dev/CI).
+- Upsert writes `roomTypes` and `nameEn` too (same overwrite semantics as today). The seed overwrites
+  admin edits to names, parents and tags, so it is for dev/CI; live gets the tree from the migration.
 - `retiredCategorySlugs: ["mobilya", "masa-sandalye", "calisma-odasi"]` in `catalog.json`; the loader
   applies the §5.2-8 rule to them after the upsert. Nothing else is deleted.
 - The loader's own depth/leaf checks use "has no children" (decision 6).

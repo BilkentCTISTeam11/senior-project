@@ -71,7 +71,7 @@ export class AdminPlacementController {
       this.prisma.proxyMeshTemplate.groupBy({ by: ['anchorType'], where: { status: { not: 'ARCHIVED' } }, _count: { _all: true } }),
       this.prisma.proxyMeshTemplate.groupBy({ by: ['fixtureType'], where: { status: { not: 'ARCHIVED' } }, _count: { _all: true } }),
       this.prisma.categoryPlacementRule.findMany({ include: { category: { select: { id: true, name: true, slug: true, depth: true } } } }),
-      this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, depth: true, parentId: true } }),
+      this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, depth: true, parentId: true, status: true } }),
       this.prisma.$queryRaw<{ category_id: string; products: number; mismatched: number }[]>`
         SELECT r.category_id, count(p.id)::int AS products,
                count(p.id) FILTER (WHERE NOT (p.anchor_type = ANY (r.allowed_anchors)))::int AS mismatched
@@ -82,6 +82,7 @@ export class AdminPlacementController {
     const count = <K extends string>(rows: ({ _count: { _all: number } } & Record<K, string>)[], key: K, code: string) =>
       rows.find((r) => r[key] === code)?._count._all ?? 0;
     const stats = new Map(mismatches.map((m) => [m.category_id, m]));
+    const parents = new Set(categories.map((c) => c.parentId));
     return {
       anchors: types
         .filter((t) => t.kind === 'anchor')
@@ -90,7 +91,7 @@ export class AdminPlacementController {
         .filter((t) => t.kind === 'fixture')
         .map((t) => ({ ...t, products: count(byFixture, 'fixtureType', t.code), proxyMeshes: count(meshFixture, 'fixtureType', t.code) })),
       rules: rules.map((r) => ({ ...r, products: stats.get(r.categoryId)?.products ?? 0, mismatched: stats.get(r.categoryId)?.mismatched ?? 0 })),
-      categories,
+      categories: categories.map((c) => ({ ...c, isLeaf: c.status === 'ACTIVE' && !parents.has(c.id) })),
     };
   }
 

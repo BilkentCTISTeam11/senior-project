@@ -161,7 +161,7 @@ function Rules({ data }: { data: PlacementOverview }) {
   const categoryName = useCategoryName();
   const setRule = useSetPlacementRule();
   const removeRule = useDeletePlacementRule();
-  const leaves = data.categories.filter((c) => c.depth === 2);
+  const leaves = data.categories.filter((c) => c.isLeaf);
   const [categoryId, setCategoryId] = useState(data.rules[0]?.categoryId ?? leaves[0]?.id ?? '');
   const rule = data.rules.find((r) => r.categoryId === categoryId);
   const [draft, setDraft] = useState<{ key: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowed: Anchor[] }>();

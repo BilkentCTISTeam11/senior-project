@@ -297,7 +297,7 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
             {t('admin.placement.columns.category')}
             <select value={fields.categoryId ?? ''} onChange={(e) => set({ categoryId: e.target.value || null })} className={adminControl}>
               <option value="">{t('admin.proxy.noCategory')}</option>
-              {(placement.data?.categories ?? []).filter((c) => c.depth === 2).map((c) => (
+              {(placement.data?.categories ?? []).filter((c) => c.isLeaf).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
