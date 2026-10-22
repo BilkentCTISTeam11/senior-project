@@ -45,6 +45,14 @@ The domain `renoda.app` is registered with Cloudflare Registrar, so its DNS is a
    editor loads GLBs with XHR); that needs an **Admin Read & Write** token. With an _Object Read &
    Write_ token, add the rule by hand instead: origins `https://renoda.app` and
    `https://m.renoda.app`, methods `GET`, `HEAD`.
+   Create a second bucket `renoda-backups` for database dumps: no custom domain, public access
+   (r2.dev) left disabled, a lifecycle rule that deletes objects after 30 days and a bucket lock
+   rule that keeps them for 7 days (an Admin token used by the API covers every bucket, so the
+   lock is what stops a compromised API from deleting backups). Create its own _Object Read &
+   Write_ token for that bucket only and put it in `infra/.env.backup` (from
+   `infra/.env.backup.example`, `chmod 640`, group `renoda-team`); only the `backup` service loads that
+   file. `renoda-demo` is public through `assets.renoda.app`, so a dump there could be downloaded
+   by anyone who guesses its name; the `backup` service refuses to use it or its token.
 4. **Resend**: add the domain `renoda.app` and let it create its DKIM/SPF records in Cloudflare
    (they live on a `send.` subdomain, so they do not clash with Email Routing). Create a
    sending-only API key. Until the domain shows _Verified_, run with `MAIL_PROVIDER=noop`.
@@ -129,10 +137,17 @@ c logs -f --tail 100 api worker
 c restart api
 ```
 
-- **Backups**: the `backup` service writes `backups/keyif-YYYYMMDD-HHMM.sql.gz` to the bucket every
-  24 hours. Restore into the running database:
+- **Backups**: the `backup` service writes `backups/keyif-YYYYMMDD-HHMM.sql.gz` to the private
+  `renoda-backups` bucket when it starts and every 24 hours after; `c logs backup` shows
+  `backup: uploaded …` or `backup: FAILED`. The dump is plain SQL without `DROP` statements, so
+  restore into an empty database (with the `BACKUP_S3_*` key in
+  `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` and `AWS_DEFAULT_REGION=auto`):
   ```bash
-  aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://renoda-demo/backups/<file> - | gunzip | c exec -T postgres psql -U keyif -d keyif
+  c stop api worker
+  c exec -T postgres psql -U keyif -d postgres -c 'DROP DATABASE keyif WITH (FORCE)' -c 'CREATE DATABASE keyif'
+  aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://renoda-backups/backups/<file> - | gunzip | \
+    c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 --single-transaction
+  c start api worker
   ```
   Try it on a scratch database first.
 - **Detector training** shares the machine. Training uses the GPU and the app does not, but do not

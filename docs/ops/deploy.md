@@ -58,12 +58,20 @@ in deploy-ai-server.md.
 
 ## Backups and restore (NFR-REL-05)
 
-The `backup` service writes `backups/keyif-YYYYMMDD-HHMM.sql.gz` to the bucket daily.
-Restore:
+The `backup` service writes `backups/keyif-YYYYMMDD-HHMM.sql.gz` daily to `BACKUP_S3_BUCKET`, a
+private bucket with its own token (`BACKUP_S3_ACCESS_KEY_ID`/`BACKUP_S3_SECRET_ACCESS_KEY`) in
+`infra/.env.backup` (from `infra/.env.backup.example`), which only the `backup` service loads. It
+refuses to run without them, with the asset bucket (public on R2) or with the asset token.
+The dump has no `DROP` statements, so restore into an empty database (with the backup key as
+`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`):
 
 ```bash
-aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://$S3_BUCKET/backups/<file> - | gunzip | \
-  docker compose -f infra/docker-compose.prod.yml exec -T postgres psql -U keyif -d keyif
+c() { docker compose -f infra/docker-compose.prod.yml "$@"; }
+c stop api worker
+c exec -T postgres psql -U keyif -d postgres -c 'DROP DATABASE keyif WITH (FORCE)' -c 'CREATE DATABASE keyif'
+aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://$BACKUP_S3_BUCKET/backups/<file> - | gunzip | \
+  c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 --single-transaction
+c start api worker
 ```
 
 Test the restore on a scratch database before relying on it.
