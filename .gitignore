@@ -11,6 +11,7 @@ coverage/
 .env.*
 !.env.example
 !.env.production.example
+!.env.backup.example
 
 # prisma generated client
 apps/api/src/generated/
