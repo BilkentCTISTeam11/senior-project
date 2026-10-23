@@ -1,3 +1,4 @@
+import { isObjectProduct } from './object-product';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { CampaignStatus, CampaignType, type HomeModule, HomeModuleStatus, HomeModuleType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -30,7 +31,7 @@ export type ResolvedContent =
   | { kind: 'products'; products: ProductCard[] }
   | { kind: 'rooms'; rooms: { label: string; query: string }[] };
 
-const PUBLIC_PRODUCT: Prisma.ProductWhereInput = { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } };
+const PUBLIC_PRODUCT: Prisma.ProductWhereInput = { kind: 'OBJECT', status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (message: string) => new BadRequestException({ code: 'HOME_CONFIG', message });
@@ -155,9 +156,9 @@ export class HomeService {
             },
             orderBy: { reviewedAt: 'desc' },
             take: 10,
-            select: { products: { select: { productId: true } } },
+            select: { products: { where: { product: { kind: 'OBJECT' } }, select: { productId: true, product: { select: { kind: true } } } } },
           });
-          ids = [...new Set(campaigns.flatMap((c) => c.products.map((p) => p.productId)))].slice(0, 24);
+          ids = [...new Set(campaigns.flatMap((c) => c.products.filter((p) => isObjectProduct(p.product)).map((p) => p.productId)))].slice(0, 24);
         }
         return { kind: 'products', products: await this.publicCards(ids) };
       }
@@ -168,9 +169,9 @@ export class HomeService {
           where: { ...PUBLIC_PRODUCT, createdAt: { gte: new Date(now.getTime() - days * 86_400_000) } },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
           take: limit,
-          select: { id: true },
+          select: { id: true, kind: true },
         });
-        return { kind: 'products', products: await this.products.cardsByIds(rows.map((r) => r.id)) };
+        return { kind: 'products', products: await this.products.cardsByIds(rows.filter(isObjectProduct).map((r) => r.id)) };
       }
       case HomeModuleType.BY_ROOM:
         return { kind: 'rooms', rooms: (config.rooms as RoomsConfig['rooms']) ?? [] };
@@ -180,8 +181,8 @@ export class HomeService {
   /** Curated ids in their order, keeping only the ones customers can see. */
   async publicCards(ids: string[]): Promise<ProductCard[]> {
     if (ids.length === 0) return [];
-    const visible = await this.prisma.product.findMany({ where: { id: { in: ids }, ...PUBLIC_PRODUCT }, select: { id: true } });
-    const ok = new Set(visible.map((v) => v.id));
+    const visible = await this.prisma.product.findMany({ where: { id: { in: ids }, ...PUBLIC_PRODUCT }, select: { id: true, kind: true } });
+    const ok = new Set(visible.filter(isObjectProduct).map((v) => v.id));
     return this.products.cardsByIds(ids.filter((id) => ok.has(id)));
   }
 }

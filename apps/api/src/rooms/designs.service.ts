@@ -1,3 +1,4 @@
+import { hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import {
   BadRequestException,
   ConflictException,
@@ -207,7 +208,7 @@ export class DesignsService {
     const ids = [...new Set(scene.items.map((i) => i.productId))];
     const rows = ids.length
       ? await this.prisma.product.findMany({
-          where: { id: { in: ids }, deletedAt: null },
+          where: { kind: 'OBJECT', id: { in: ids }, deletedAt: null },
           include: {
             vendor: { select: { id: true, slug: true, companyName: true } },
             category: { select: { slug: true } },
@@ -219,6 +220,7 @@ export class DesignsService {
     const dims = new Map<string, ProductDims>();
     const priced = new Map<string, PricedProduct>();
     for (const p of rows) {
+      if (!isObjectProduct(p) || !hasRequiredGeometry(p)) continue;
       const size = geometricSize({ ...p, asset: p.assets[0] });
       dims.set(p.id, {
         productId: p.id,

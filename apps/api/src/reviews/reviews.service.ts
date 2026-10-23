@@ -1,3 +1,4 @@
+import { isObjectProduct } from '../catalog/object-product';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InteractionType, type Prisma, ProductStatus, ReviewStatus, VendorStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -52,10 +53,10 @@ export class ReviewsService {
 
   private async livePublicProduct(productId: string) {
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, deletedAt: null, takenDownAt: null, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
-      select: { id: true, vendorId: true },
+      where: { kind: 'OBJECT', id: productId, deletedAt: null, takenDownAt: null, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      select: { id: true, kind: true, vendorId: true },
     });
-    if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
     return product;
   }
 

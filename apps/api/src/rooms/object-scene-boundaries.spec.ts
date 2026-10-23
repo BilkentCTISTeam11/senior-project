@@ -1,0 +1,58 @@
+import { describe, expect, it, vi } from 'vitest';
+import { emptyScene, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { EntitlementsService } from '../entitlements/entitlements.service';
+import { DesignsService } from './designs.service';
+
+const scene = SceneDocumentSchema.parse({ ...emptyScene('room'), items: [{
+  id: 'item', productId: 'product', variantId: null, assetVersion: 1,
+  position: { x: 2, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
+}] });
+const room = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 4], [0, 4]], ceilingHeight: 2.7 });
+const object = () => ({
+  id: 'product', kind: 'OBJECT', name: 'Object', width: 1, depth: 0.5, height: 0.5, anchorType: 'FLOOR',
+  status: 'INACTIVE', price: 12, currency: 'TRY', deletedAt: null, vendor: { id: 'vendor', slug: 'vendor', companyName: 'Vendor' },
+  category: { slug: 'cabinet' }, variants: [], assets: [],
+});
+function setup(product: unknown) {
+  const design = { id: 'design', roomId: 'room', name: 'Design', version: 1, scene: emptyScene('room'), itemCount: 0,
+    createdAt: new Date(), updatedAt: new Date(), thumbnailUrl: null };
+  const prisma = {
+    product: { findMany: vi.fn().mockResolvedValue([product]), updateMany: vi.fn() },
+    room: { findUniqueOrThrow: vi.fn().mockResolvedValue({ document: room }) },
+    design: { findFirst: vi.fn().mockResolvedValue(design), update: vi.fn().mockResolvedValue({ ...design, scene, itemCount: 1, version: 2 }) },
+    interactionEvent: { createMany: vi.fn() },
+    $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),
+  };
+  const entitlements = { assertUser: vi.fn() };
+  return { prisma, service: new DesignsService(prisma as unknown as PrismaService, entitlements as unknown as EntitlementsService) };
+}
+
+describe('furniture scene identity and numeric boundary', () => {
+  it.each([
+    { ...object(), kind: 'SURFACE' }, { ...object(), kind: undefined }, { ...object(), width: null }, { ...object(), anchorType: null },
+  ])('omits unsupported/malformed catalog rows and preserves UNKNOWN_PRODUCT dry-run/save semantics', async product => {
+    const { service, prisma } = setup(product);
+    const maps = await service.catalogFor(scene);
+    expect(maps.dims.size).toBe(0); expect(maps.priced.size).toBe(0);
+    const checked = await service.check('user', 'design', scene);
+    expect(checked.validation.ok).toBe(false);
+    expect(checked.validation.issues).toContainEqual(expect.objectContaining({ code: 'UNKNOWN_PRODUCT', severity: 'BLOCK' }));
+    expect(checked.cost).toMatchObject({ total: 0, lines: [], unpriced: ['item'] });
+    await expect(service.save('user', 'design', { scene, baseVersion: 1 })).rejects.toMatchObject({ response: { code: 'PLACEMENT_BLOCKED' } });
+    expect(prisma.$transaction).not.toHaveBeenCalled(); expect(prisma.design.update).not.toHaveBeenCalled();
+    expect(prisma.interactionEvent.createMany).not.toHaveBeenCalled(); expect(prisma.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('retains undeleted unavailable OBJECT geometry and ordinary one-item price/save behavior', async () => {
+    const { service, prisma } = setup(object());
+    const maps = await service.catalogFor(scene);
+    expect(maps.dims.get('product')).toMatchObject({ width: 1, depth: 0.5, height: 0.5, anchorType: 'FLOOR' });
+    expect(maps.priced.get('product')?.price).toBe(12);
+    const checked = await service.check('user', 'design', scene);
+    expect(checked.validation.ok).toBe(true); expect(checked.cost.total).toBe(12);
+    const saved = await service.save('user', 'design', { scene, baseVersion: 1 });
+    expect(saved.version).toBe(2); expect(saved.cost.total).toBe(12);
+    expect(prisma.interactionEvent.createMany).toHaveBeenCalledOnce(); expect(prisma.product.updateMany).toHaveBeenCalledOnce();
+  });
+});

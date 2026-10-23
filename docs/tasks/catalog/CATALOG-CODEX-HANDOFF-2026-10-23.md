@@ -303,3 +303,38 @@ belong in the relevant spec/validation document and an appended continuation rec
   Implementation task /private/tmp/cv2-03b2-implementation-task.md. Dedicated%46 must stop before
   any DB integration execution for setup/target/fixture review; existing global setup mutates a
   dedicated e2e admin and must never inherit the dev DATABASE_URL. No seed/reset is authorised.
+
+- **03b1 closed locally as9c56b8f**,03b2 architect/spec committed78c0a80. Dedicated%46
+  implemented03b2 API guards and four focused test files. First Code/API-security review found R1:
+  retained own member identities were wrongly checked only with isBundle=true. Fixed unconditionally;
+  both reviewers subsequently approved source/test design, with full reports retained as03b2-code-review
+  and03b2-api-security-review. Current focused run56/56 and lint passed. Typecheck still reports
+  test-only result.isBundle inference at vendor-object-boundaries.spec.ts:111. Final static/APIunit/
+  OpenAPI-client parity, reviewed actual OBJECT integration and independent final evidence remain open.
+  No03b2 commit or DB test execution; gate still closed.
+- Actual new interruption: dedicated%46 hit5h limit(reset20:32). User said continue; live pane was
+  already Working on an owner-entered continue, so no duplicate dispatch. Source/WIP retained.
+  Resume exact current task /private/tmp/cv2-03b2-implementation-task.md and latest steering in pane;
+  current precise fixes/evidence/limits are CV2-03b2-review-fixes.md. No /new or daemon restart.
+- Next small03b3a vendor stock/CSV/campaign spec and independent architect review are ready with
+  clarifications folded in (parent-owned uncommitted docs). It follows03b2 closure; task file
+  /private/tmp/cv2-03b3a-implementation-task.md must not start until dispatched. Remaining admin
+  product/moderation and assets/model/all-writer promotion boundaries still belong to later03b3 parts.
+
+- After actual quota reset, user continue resumed%46. Narrow type assertion fixed; APIunit84/84,
+  lint/typecheck and public OpenAPI/client parity pass. Missing ordinary OBJECT bundle API regression
+  added(3cases), source lint/typecheck pass; independent Code Reviewer source/cleanup approved.
+  Parent exact isolated runner /private/tmp/cv2-03b2-api-e2e.cjs pending security gate; not yet run.
+  Five suites: catalog, catalog-bundle, rooms, tenancy, messaging. Dedicated admin must be absent
+  before setup and removed after; existing suite e2e fixture rows/files may remain, no broad cleanup.
+  Current catalogue dev3100/categories and web5273HTTP200; M8 listeners3000/5173/8081 retained,
+  no e2e3101/5274 listener. No service restart/control. Source reports/validation retain exact roles.
+
+- **03b2 ready for local commit**, both final independent reviews approve/no blocker. APIunit84,
+  lint/typecheck/public parity pass. Actual API run first failed5suite setup/34skipped because old
+  helper+parent wrapper LOG_LEVELsilent is invalid. Only those literals changed to existingerror,
+  helper static checks passed and separately reviewed retry5files/34passed. Includes new3case
+  ordinary OBJECT bundle API test+exact owned cleanup. Both0600 run artifacts prove dedicated
+  admin cleanup and closed gate; no whole-suite residual-row/file rollback claim. No migration/seed/
+  reset or manual service control. Parent post-run dev3100/5273HTTP200 and M8 listeners preserved.
+  Complete exact logs/hashes/roles/limits are03b2-validation and final reviewer reports.

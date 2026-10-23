@@ -1,3 +1,4 @@
+import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from './object-product';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InteractionType, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -35,7 +36,7 @@ export interface ProductPage {
 }
 
 // A product an admin took down (A11) is hidden everywhere public, whatever its own status is.
-const PUBLIC_WHERE = Prisma.sql`p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
+const PUBLIC_WHERE = Prisma.sql`p.kind = 'OBJECT' AND p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
 
 @Injectable()
 export class ProductsService {
@@ -137,7 +138,7 @@ export class ProductsService {
    *  an id for a draft, deleted or unapproved-vendor product is silently dropped rather than shown. */
   async cardsByIds(ids: string[]): Promise<ProductCard[]> {
     const rows = await this.prisma.product.findMany({
-      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+      where: { kind: 'OBJECT', id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
       include: {
         vendor: { select: { id: true, slug: true, companyName: true } },
         category: { select: { id: true, slug: true, name: true } },
@@ -149,7 +150,7 @@ export class ProductsService {
     const byId = new Map(rows.map((r) => [r.id, r]));
     return ids
       .map((id) => byId.get(id))
-      .filter((r): r is NonNullable<typeof r> => Boolean(r))
+      .filter((r): r is NonNullable<typeof r> => Boolean(r) && isObjectProduct(r) && hasRequiredGeometry(r!))
       .map((p) => ({
         id: p.id,
         slug: p.slug,
@@ -175,15 +176,16 @@ export class ProductsService {
   /** The common shape `editorBatch` needs from a product row — shared by the top-level products
    *  and, one level deep, by a bundle's own member products (task 19; no nested bundles). */
   private toEditorProduct(p: {
+    kind: string;
     id: string;
     slug: string;
     name: string;
     price: Prisma.Decimal;
     currency: string;
-    width: number;
-    depth: number;
-    height: number;
-    anchorType: string;
+    width: number | null;
+    depth: number | null;
+    height: number | null;
+    anchorType: string | null;
     fixtureType: string;
     status: string;
     deletedAt: Date | null;
@@ -213,6 +215,7 @@ export class ProductsService {
       isCurrent: boolean;
     }[];
   }) {
+    if (!isObjectProduct(p) || !hasRequiredGeometry(p)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
     const current = p.assets.find((a) => a.isCurrent) ?? p.assets[0] ?? null;
     return {
       id: p.id,
@@ -272,7 +275,7 @@ export class ProductsService {
       assets: { where: { status: 'VALIDATED' as const }, orderBy: { version: 'desc' as const } },
     };
     const rows = await this.prisma.product.findMany({
-      where: { id: { in: ids } },
+      where: { kind: 'OBJECT', id: { in: ids } },
       include: {
         ...memberInclude,
         bundleMembers: {
@@ -281,7 +284,9 @@ export class ProductsService {
         },
       },
     });
-    return rows.map((p) => ({
+    return rows.filter((p) => isObjectProduct(p) && hasRequiredGeometry(p) &&
+      (!p.isBundle || p.bundleMembers.every((m) => isObjectProduct(m.memberProduct) && hasRequiredGeometry(m.memberProduct))))
+      .map((p) => ({
       ...this.toEditorProduct(p),
       ...(p.isBundle && p.bundleMembers.length > 0
         ? {
@@ -300,7 +305,7 @@ export class ProductsService {
   /** FR-CAT-03: product detail incl. media, variants, current asset, vendor block + locations, vendor's other listings. */
   async detailBySlug(slug: string, viewerUserId?: string) {
     const p = await this.prisma.product.findFirst({
-      where: { slug, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      where: { kind: 'OBJECT', slug, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
       include: {
         vendor: {
           select: {
@@ -341,6 +346,7 @@ export class ProductsService {
             memberProduct: {
               select: {
                 id: true,
+                kind: true,
                 slug: true,
                 name: true,
                 width: true,
@@ -354,10 +360,11 @@ export class ProductsService {
         },
       },
     });
-    if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    if (!isObjectProduct(p) || !hasRequiredGeometry(p) ||
+      (p.isBundle && !p.bundleMembers.every((m) => isObjectProduct(m.memberProduct) && hasRequiredDimensions(m.memberProduct)))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
 
     const others = await this.prisma.product.findMany({
-      where: { vendorId: p.vendorId, id: { not: p.id }, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
+      where: { kind: 'OBJECT', vendorId: p.vendorId, id: { not: p.id }, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
       orderBy: { placeCount: 'desc' },
       take: 6,
       select: { id: true },

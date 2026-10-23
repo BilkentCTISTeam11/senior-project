@@ -1,7 +1,7 @@
 # CV2-03b2 — Legacy catalogue, own bundle and scene boundaries
 
 ClickUp `z8tj1hpghm`. Extracted from approved CV2-03b architect §1/§2/§3/§5/§7.
-Status: architect-approved after the folded clarifications below; follows03b1 local closure. No surface admission.
+Status: implemented, independent Code/API-security final approval and scoped checks complete; see CV2-03b2-validation.md. No surface admission.
 Read CV2-03b-object-boundaries.md, CV2-03b-legacy-paths.md and the complete architect report.
 
 ## Scope/ownership

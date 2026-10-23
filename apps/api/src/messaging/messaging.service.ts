@@ -1,3 +1,4 @@
+import { isObjectProduct } from '../catalog/object-product';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
@@ -68,8 +69,8 @@ export class MessagingService {
     let vendorId = input.vendorId;
     let productId: string | null = null;
     if (input.productId) {
-      const product = await this.prisma.product.findFirst({ where: { id: input.productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } });
-      if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+      const product = await this.prisma.product.findFirst({ where: { kind: 'OBJECT', id: input.productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } });
+      if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
       vendorId = product.vendorId;
       productId = product.id;
     }

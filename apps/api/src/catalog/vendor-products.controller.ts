@@ -1,3 +1,4 @@
+import { hasRequiredGeometry, isObjectProduct } from './object-product';
 import {
   BadRequestException,
   Body,
@@ -6,6 +7,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -44,6 +46,11 @@ import {
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 type SerializableProduct = {
+  kind?: unknown;
+  width?: unknown;
+  depth?: unknown;
+  height?: unknown;
+  anchorType?: unknown;
   price: unknown;
   averageScore: unknown;
   variants?: { priceDelta: unknown }[];
@@ -93,7 +100,7 @@ export class VendorProductsController {
   async list(@VendorId() vendorId: string, @Query() q: VendorProductQueryDto) {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 30;
-    const where = { vendorId, deletedAt: null, ...(q.status ? { status: q.status as ProductStatus } : {}) };
+    const where = { kind: 'OBJECT' as const, vendorId, deletedAt: null, ...(q.status ? { status: q.status as ProductStatus } : {}) };
     const [items, total, byStatus, entitlements] = await Promise.all([
       this.prisma.product.findMany({
         where,
@@ -109,11 +116,11 @@ export class VendorProductsController {
         },
       }),
       this.prisma.product.count({ where }),
-      this.prisma.product.groupBy({ by: ['status'], where: { vendorId, deletedAt: null }, _count: { _all: true } }),
+      this.prisma.product.groupBy({ by: ['status'], where: { kind: 'OBJECT', vendorId, deletedAt: null }, _count: { _all: true } }),
       this.entitlements.forVendor(vendorId),
     ]);
     return {
-      items: items.map((p) => ({
+      items: items.filter(isObjectProduct).map((p) => ({
         id: p.id,
         slug: p.slug,
         name: p.name,
@@ -158,6 +165,8 @@ export class VendorProductsController {
     await this.assertSkuFree(vendorId, dto.sku);
     const { variants, bundleMembers, isBundle, ...fields } = dto;
     if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
+    // New legacy creates have a known OBJECT identity from the closed/defaulted schema contract.
+    this.assertFormProduct({ ...fields, kind: 'OBJECT', averageScore: 0, isBundle: isBundle ?? false, bundleMembers: [] });
     const product = await this.withFreshSlug(dto.name, (slug) =>
       this.prisma.product.create({
       data: {
@@ -209,12 +218,18 @@ export class VendorProductsController {
     const hasMembersToSync = (bundleMembers?.length ?? 0) > 0;
     // Membership is only ever touched when the caller actually sends a non-empty member list, or
     // explicitly flips the flag — re-affirming isBundle (or any other field) on an already-bundle
-    // product without resending bundleMembers must never require, wipe, or re-validate membership.
+    // product without resending bundleMembers must never require/wipe the list. Retained member
+    // identities are still checked by the prospective response preflight below.
     if (hasMembersToSync && !nextIsBundle) {
       throw new BadRequestException({ code: 'BUNDLE_MEMBERS_ON_NON_BUNDLE', message: 'Set isBundle to true to save bundle members.' });
     }
     if (turningOn || hasMembersToSync) await this.assertBundleMembers(vendorId, product.id, bundleMembers ?? []);
     const syncBundle = hasMembersToSync || turningOff;
+    // Prisma ignores undefined update fields. Validate the resulting form, not the old association:
+    // explicitly replacing/clearing members can repair an unsupported retained association.
+    const prospectiveFields = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+    this.assertFormProduct({ ...product, ...prospectiveFields, isBundle: nextIsBundle,
+      bundleMembers: syncBundle ? [] : product.bundleMembers });
 
     const updated = await this.prisma
       .$transaction(async (tx) => {
@@ -263,6 +278,7 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image' })
   async activate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
+    this.assertFormProduct(product);
     if (product.status === ProductStatus.ACTIVE) return this.serialize(this.shapeBundleMembers(product));
     const imageCount = await this.prisma.productImage.count({ where: { productId: product.id } });
     if (imageCount === 0) {
@@ -286,6 +302,7 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Hide the listing from the public catalog (FR-VND-02)' })
   async deactivate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
+    this.assertFormProduct(product);
     const updated = await this.prisma.product.update({
       where: { id: product.id },
       data: { status: ProductStatus.INACTIVE },
@@ -393,7 +410,9 @@ export class VendorProductsController {
         bundleMembers: this.bundleMembersInclude,
       },
     });
-    return this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+    const product = await this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+    if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    return product;
   }
 
   /** task 19 (bundles): a member's summary as the vendor form needs it to render its picker. */
@@ -403,6 +422,7 @@ export class VendorProductsController {
       memberProduct: {
         select: {
           id: true,
+          kind: true,
           slug: true,
           name: true,
           images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
@@ -422,9 +442,19 @@ export class VendorProductsController {
     };
   }
 
+  /** Full old-form response only. Ownership/gallery/removal intentionally stay identity-only. */
+  private assertFormProduct(p: SerializableProduct): void {
+    const members = (p.bundleMembers ?? []) as { memberProduct: { kind?: unknown } | null }[];
+    if (!isObjectProduct(p) || !hasRequiredGeometry(p) ||
+      members.some((m) => !isObjectProduct(m.memberProduct))) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    }
+  }
+
   /** Reshapes the raw `bundleMembers` Prisma include into what the vendor form's `VendorProduct`
    *  type expects — a flat `product` summary per member, not the join row's own field names. */
   private shapeBundleMembers(p: SerializableProduct): SerializableProduct {
+    this.assertFormProduct(p);
     const members = p.bundleMembers as
       | {
           offsetX: number;
@@ -470,10 +500,10 @@ export class VendorProductsController {
       throw new BadRequestException({ code: 'BUNDLE_DUPLICATE_MEMBER', message: 'Each member product can only appear once.' });
     }
     const rows = await this.prisma.product.findMany({
-      where: { id: { in: ids }, vendorId, deletedAt: null },
-      select: { id: true, isBundle: true },
+      where: { kind: 'OBJECT', id: { in: ids }, vendorId, deletedAt: null },
+      select: { id: true, isBundle: true, kind: true },
     });
-    if (rows.length !== ids.length) {
+    if (rows.length !== ids.length || rows.some((r) => !isObjectProduct(r))) {
       throw new BadRequestException({ code: 'BUNDLE_MEMBER_UNKNOWN', message: 'A bundle member must be one of your own products.' });
     }
     if (rows.some((r) => r.isBundle)) {
