@@ -1,0 +1,452 @@
+# A-01 offline catalogue tools
+
+Node ESM (built-in modules), Python 3 stdlib. No installation. Only a fresh
+output directory is allowed. No application/DB/R2 writes. Outputs are preparation
+receipts, never implicit acceptance. Local integration uses a synthetic box and
+local compiled worker; it does **not** prove pinned-server behaviour.
+
+## Input v1 JSONL
+
+One candidate per line. `schema_version: 1`, safe unique `source_id`, and either
+absolute `source_path` or `abo_relative_path` (`3dmodels/original/...glb` only).
+All candidate metadata is retained verbatim. Missing acceptance fields are reported
+by manifest assembly, independently of numeric preparation:
+
+- `name`, `source_kind` (`abo`, `fixture`, `sam`), `family_id`, `variant_id`,
+  `category_slug`, `input_sha256`, `source_path` (actual staged file for assembly).
+- Named metre objects `declared_dimensions`, `target_dimensions` (SAM),
+  `source_dimensions`; preserve `nominal_variant`, `functional_opening_dimensions`
+  and their evidence separately. Historical arrays must be converted explicitly:
+  `[width,depth,height]`; glTF axes X/Y/Z are width/height/depth.
+- `mount`, `front`, `origin`, `unit_evidence`, `licence`, `author`,
+  `source_url`, `licence_url`. Unresolved contracts stay rejected.
+- `photos`: at least two objects with `source_id`, `path`, `sha256`, `width`,
+  `height`, `author`, `licence`, `source_url`, `licence_url`. Both dimensions >=800.
+  Root must supply real measured image dimensions and same-product evidence;
+  this tool checks file hashes but does not decode image dimensions or adjudicate
+  licences. Root must supply source/studio/room roles as appropriate.
+
+Never put signed URLs, credentials or environment files in inputs. Only public
+provenance URLs are allowed by the input contract. ABO fetching is streamed,
+128 MiB / 90 seconds / three attempts, with same-origin relative redirects only.
+Source mounts must be read-only. All source roots must be disjoint from output.
+
+## Preparation / four-item pilot (root executes after review)
+
+Prepare exactly four explicit rows: ABO byte failure, ABO mobile-only failure,
+ABO primary-topology failure, SAM `toaster-oven`. The reference metadata does not
+supply full provenance or paths; root constructs these rows, without guessing.
+Copy runtime receipt to the read-only task mount. On the server use:
+
+```sh
+docker run --rm --cpus=4 --memory=4g --pids-limit=128 --network=none \
+  --read-only --tmpfs /tmp:rw,size=256m --entrypoint node \
+  --mount type=bind,src="$A01_TOOLS",dst=/task,readonly \
+  --mount type=bind,src="$A01_INPUT",dst=/input,readonly \
+  --mount type=bind,src="$A01_OUTPUT",dst=/output \
+  sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac \
+  /task/prepare.mjs --input /input/pilot.jsonl --output /output/pilot-01 \
+  --worker-module /app/worker/dist/glb.js \
+  --expected-worker-sha256 0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9 \
+  --runtime-receipt /input/runtime.json --concurrency 2 --mode repair
+```
+
+All local paths inside JSONL must use `/input/...`. Host output mount is an empty,
+dedicated directory; child run directory must not exist. No private root mount,
+restart policy, credentials or env forwarding. This command uses pre-staged local
+GLBs; public download mode requires root to authorize network separately.
+
+`--mode inspect` preserves source bytes and emits a validated primary copy; mobile
+is null. `--previous FILE --failures-only true` retries failures in a new run,
+reusing only terminal successes with matching mode/recipe/runtime/tool/input/output
+hashes and complete nullable-mobile contract. Interrupted/partial runs cannot be
+reused as complete receipts. Inputs omitted from the new explicit manifest are
+not carried forward. An orphan child directory never counts as a success.
+
+## Receipt v1 and assembly
+
+`results.jsonl` and per-id `receipt.json` are immutable exclusive publications;
+`runtime.json` records pin and exports. Identity hashes source id, input SHA,
+recipe version, inspect/repair mode, tool SHA, worker SHA and image id. Parent alone publishes receipts.
+Scene/default-scene presence and missing NORMAL counts are measured directly
+from each decoded Document, independent of optional inspector report fields.
+Mandatory numeric report fields are structurally validated before use; malformed
+reports fail closed. `source_stats` records the original scene/normal evidence
+before an inspection-only scene can be added for baseline bounds; primary/mobile
+stats describe their separately decoded serialized outputs.
+
+Outputs include mode, metadata, terminal status, primary actual bytes/hash/stats/path,
+nullable mobile, recipe, warnings. Children have 768 MiB heap / 180s wall limit;
+concurrency <=4. Numeric passing receipts always have `import_ready:false`.
+Topology quarantine, decode failure, timeout, OOM-or-kill and download failure
+remain explicit. Output validation re-reads serialized GLB and scans all positions.
+
+```sh
+python3 tools/catalog-assets/manifest.py \
+  --candidates candidates.jsonl --corrections corrections.jsonl \
+  --receipts ordered-results.jsonl --visual visual.jsonl \
+  --selection selection.jsonl --output manifest-run-01
+```
+
+Candidates use the contract above. Corrections replace existing name/id pairs;
+root supplies exactly the four reviewed corrections and final-file hashes.
+Receipts are chronological observations; latest terminal failure invalidates old
+success. Visual rows: `source_id`, `decision:"pass"`, `primary_sha256`, `reviewer`,
+optional explicit `clears_prior_hold:true`. Selection rows: `source_id`,
+`category_slug`; no automatic substitution. Outputs: accepted, rejected,
+prepared_unverified, curated JSONL and report with selected failures, coverage,
+category gaps, shortfall. A selection category must match the accepted candidate's
+category. A mismatch excludes that id from curated and records
+`SELECTED_CATEGORY_MISMATCH` with requested/actual categories, even when another
+curated asset already covers the requested category. The full accepted catalogue
+is retained. Legacy/failed numeric rows cannot become import-ready.
+Root must inspect provenance/image evidence and final renders before approval.
+
+## Manifest completion contract (required for consumers)
+
+All five deliverables are strictly serialized with non-finite numbers rejected
+before output creation. The output directory is exclusive. Only after every file
+is written and flushed does an atomic exclusive `COMPLETE.json` publication commit
+the bundle. This version-1 marker lists SHA-256 and byte length for
+`accepted.jsonl`, `rejected.jsonl`, `prepared_unverified.jsonl`, `curated.jsonl`,
+and `report.json`. An interrupted directory is not a bundle and cannot be retried
+in place; use a fresh directory.
+
+Before reading or handing off any manifests, consumers **must** verify completion:
+
+```sh
+python3 tools/catalog-assets/manifest.py --verify-bundle manifest-run-01
+```
+
+Nonzero exit means no handoff/import. For a Python consumer, use
+`manifest.verify_bundle(path)` and consume its returned verified in-memory snapshot;
+it refuses missing completion/deliverables, wrong hashes/sizes, symlink files,
+invalid marker file sets and non-finite JSON. The marker provides integrity and
+completion, not authentication against a party rewriting both data and marker.
+Standalone JSONL files from partial directories are never accepted handoff inputs.
+
+Child settlement is once-only for startup failure, IPC send failure, timeout,
+exit and close. Timers are cleared on settlement; only live children are killed.
+A message without successful process completion does not count as a success.
+An inspect receipt cannot be reused as a repair receipt; legacy receipts missing
+mode are reprocessed.
+
+## Local checks
+
+```sh
+node --test tools/catalog-assets/test_*.mjs
+python3 -m unittest discover -s tools/catalog-assets -p 'test_*.py'
+node --check tools/catalog-assets/prepare.mjs
+```
+
+Residual limitations: Node heap cap is not total RSS (container enforces total
+memory); SIGKILL cannot distinguish kernel OOM from external kill. Receipt/image
+metadata is trusted root-authored evidence, not cryptographically signed. No
+actual pinned server pilot or real asset acceptance has been performed locally.
+
+## A-02: one-candidate nominal uniform fit
+
+`fit-nominal.mjs` is independent of the frozen A-01 tools. It does not invoke
+prepare/manifest or grant any acceptance. There is no network operation or batch
+runner. Root owns the 180-second hard kill of the actual per-candidate container,
+2 CPU / 2 GiB memory limits and maximum two concurrent containers.
+
+Input is one JSON object (not JSONL), schema version 1:
+
+```json
+{
+  "schema_version": 1,
+  "source_id": "washer-front-white",
+  "source_path": "/input/sam/washer-front-white.glb",
+  "input_sha256": "<actual 64-character lowercase SHA-256>",
+  "target_dimensions": {"width": 0.60, "depth": 0.55, "height": 0.85},
+  "mount": "floor",
+  "prior_visual_hold": false
+}
+```
+
+Root supplies the original fixed nominal target and current source checksum.
+`mount` is exactly `floor` or `wall`; missing fields are refused. Optional source
+metadata is retained verbatim, without supplying fictional provenance. Dimensions
+are metres, glTF X/Y/Z maps to width/height/depth. Targets describe generated
+nominal variants, never manufacturer measurements. Source files <=128 MiB only.
+
+Direct CLI (within root's bounded container):
+
+```sh
+node --max-old-space-size=768 /task/fit-nominal.mjs \
+  --input /input/washer-fit.json --output /output/washer-fit-01 \
+  --worker-module /app/worker/dist/glb.js \
+  --runtime-receipt /input/runtime.json
+```
+
+Use the existing runtime receipt (`/private/tmp/keyif-a01-runtime.json` on the
+orchestration machine, copied read-only to `/input/runtime.json`). Module bytes and
+export set must match it; image execution is pinned by root's Docker invocation:
+
+```sh
+docker run --rm --name "$A02_CONTAINER" --cpus=2 --memory=2g --pids-limit=128 \
+  --network=none --read-only --tmpfs /tmp:rw,size=256m --entrypoint node \
+  --mount type=bind,src="$A02_TOOLS",dst=/task,readonly \
+  --mount type=bind,src="$A02_INPUT",dst=/input,readonly \
+  --mount type=bind,src="$A02_OUTPUT",dst=/output \
+  sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac \
+  --max-old-space-size=768 /task/fit-nominal.mjs \
+  --input /input/washer-fit.json --output /output/washer-fit-01 \
+  --worker-module /app/worker/dist/glb.js --runtime-receipt /input/runtime.json
+```
+
+This command requires root's watchdog to kill the named container at 180 seconds;
+killing only the attached Docker CLI does not enforce a container deadline. No
+restart policy, private-root mounts, credentials or environment forwarding. Repeat
+with an explicit impossible candidate and a distinct output directory after review.
+No real asset/server invocation was performed in implementation tests.
+
+The minimax scale uses fresh unrounded bounds: `s=2/(min(a/t)+max(a/t))`.
+Already-valid three-axis <=10% models preserve original bytes. Otherwise a single
+uniform parent at original origin wraps every root once. No axis swaps,
+recentering, anisotropic transforms, target changes or prior-hold clearance.
+All three actual serialized output axes must independently remain <=10%.
+
+Supported subset is deliberately conservative: exactly one default scene, no
+shared/multiply-parented/unreachable nodes, static unskinned/unanimated triangles,
+embedded buffers/images, ordinary non-sparse SCALAR/VEC2/VEC3/VEC4/MAT4 accessors.
+**All glTF extensions are currently quarantined**, including otherwise common
+compression/material extensions. This avoids silently dropping features through
+the pinned reader/writer. Opaque buffer-view metadata and unreferenced buffer views
+are also refused. Conservative comparison may quarantine a harmless writer
+normalization/reordering rather than guessing equivalence.
+
+Floor attachment requires existing min-Y at origin within 1e-4m. Wall attachment
+requires exactly one min-Z/max-Z plane at origin within 1e-4m. Otherwise mount
+remains unresolved and the model is quarantined. The original front coordinate
+basis is retained; this does not infer which authored side is semantically front.
+Readback checks the same attachment side and uniformly scaled bounds (absolute
+1e-7m or relative 1e-6 tolerance), all original local node transforms/parents,
+scene roots, mesh/material properties, accessor logical-byte hashes and embedded
+image hashes. Binary packing and asset-generator strings may change; other
+serialized semantic changes are refused. Source/output evidence is separate.
+
+Output schema v1: exclusive `staged.glb` only for `status:"staged"`, followed by
+atomic exclusive `receipt.json` as the completion point. A lone GLB or temp file
+is incomplete. Quarantine yields terminal receipt with reason and `output:null`.
+Invalid input contract/hash/runtime pin fails before output creation. An interrupted
+run requires a fresh disjoint output directory. Receipt includes recipe/tool/runtime
+hashes and identity, unchanged source hash, original/final bounds and named
+dimensions, original targets, scale, per-axis and maximum relative errors,
+anchor/front evidence, node hierarchy and preservation hashes. Prior holds are
+retained; numeric/provenance/visual/import-ready flags remain false.
+
+Consumers must call exported `verifyReceipt(directory)` before using the staged
+path: it refuses incomplete receipts and missing/tampered/symlink output. Then
+construct a **new A-01 input row** from `receipt.output.path` and
+`receipt.output.sha256`, retain pre-fit source lineage, and run the unchanged A-01
+budget/provenance/visual gates. A-01 bounds preservation is relative to this staged
+input. Final renders must be reviewed after transformations.
+
+A-02 checks only:
+
+```sh
+node --test tools/catalog-assets/test_fit_nominal.mjs
+node --check tools/catalog-assets/fit-nominal.mjs
+```
+
+Local tests use synthetic GLBs and a local compiled-worker receipt, not the pinned
+server runtime. Root reviews before washer-front-white/impossible-candidate pilot
+and any bounded batch. Output counts cannot override quarantine.
+
+### A-02 E1: narrowly equivalent omitted glTF defaults
+
+`contentSnapshot` treats only omitted primitive `mode` as `4` (TRIANGLES) and
+omitted sampler `wrapS`/`wrapT` as `10497` (REPEAT), on both comparison sides.
+Explicit values, including CLAMP_TO_EDGE/MIRRORED_REPEAT and distinct primitive
+modes, remain exact. Only these three keys are placed in a consistent order in
+the cloned snapshot so equivalent snapshots have matching content hashes. Actual
+source/output JSON is not modified by snapshot normalization. No sampler, topology,
+index/image/accessor bounds, other property or arbitrary default is discarded.
+
+The focused suite now includes a real local-worker read/write roundtrip of a
+Blender-like embedded-texture GLB omitting exactly these fields, plus negative
+mode/wrap mutation and unrelated-default checks. Existing numeric, material/image,
+anchor/source-hash and prior-hold checks remain in place. Independent re-review
+precedes root's new pilot in a fresh versioned output directory; keep the first
+pilot quarantine receipts unchanged. This implementation did not run a server job.
+
+## A-03: evidence from the exact final public GLB
+
+New tools: `decode-evidence.mjs`, `render-evidence.py`, and focused
+`test_decode_evidence.mjs`. Frozen A-01/A-02 tools are not changed. These tools
+never save/export catalogue models, import assets to a database, or grant visual
+approval. Intermediate GLBs are **evidence-only** and must never replace final
+catalogue/source paths or enter accepted asset manifests.
+
+Root owns wrappers, exact container-image execution, source mounts, per-file
+180-second kill deadline (stop the actual container), 2 CPU / 2 GiB / 128 PID
+limits, network-none, read-only root, <=256 MiB tmpfs, and max-two concurrency.
+No source/tool/input mount is writable; only the dedicated output mount is.
+A directory must be new and disjoint from all source/config/tool/receipt roots.
+There is no scan, overwrite or resume. An interrupted directory is incomplete;
+use a new versioned directory and retain old evidence.
+
+### Meshopt-only bridge
+
+Inventory is 266 numeric-passing final primaries: 129 meshopt-compressed and 137
+without meshopt (115 without extensions, 22 with material extensions). Render
+uncompressed inputs directly. For compressed inputs use the pinned worker first:
+image `sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac`,
+module `/app/worker/dist/glb.js`, module SHA
+`0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9`.
+Pass the read-only runtime receipt; tool verifies its module hash and export set
+and awaits the existing meshoptimizer decoder readiness, without installing code.
+
+Decode input JSON v1 (one explicit final primary):
+
+```json
+{
+  "schema_version": 1,
+  "source_id": "explicit-final-id",
+  "source_path": "/input/final.glb",
+  "input_sha256": "<actual final primary SHA-256>"
+}
+```
+
+Bounded worker-container CLI:
+
+```sh
+node --max-old-space-size=768 /task/decode-evidence.mjs \
+  --input /input/candidate.decode.json --output /evidence/candidate.decode.v1 \
+  --worker-module /app/worker/dist/glb.js --runtime-receipt /input/runtime.json
+```
+
+Input <=128 MiB, embedded resources only, one default scene, static models only.
+Only `EXT_meshopt_compression` is disposed. Quantization, WebP and supported
+material/texture/light extensions remain. Unknown/undeclared extensions fail.
+Raw retained extension payloads are compared too; a reader silently ignoring an
+unknown field cannot authorize its loss. No normalize, optimize, prune, repair,
+texture conversion, axis transformation or material replacement occurs.
+
+Verification independently fresh-decodes original and intermediate. Public general
+`Root.equals()` comparisons in both directions cover decoded property content,
+scenes/nodes, meshes, material/TextureInfo samplers, images and retained extension
+properties. Only the root's physical buffer-container list is skipped; accessor
+component type/normalized flag/typed-array bytes and image bytes are separately
+hashed, and retained extension names/required flags are exact. Then the two fresh
+documents are separately serialized into deterministic canonical GLBs with only
+source meshopt transport removed. Complete canonical JSON and BIN bytes must match,
+checking graph/reference identity as well as property equivalence. Bounds and
+triangle counts must be identical. Any mismatch fails closed. Non-deterministic
+packing/reordering that cannot be proved equivalent is conservatively rejected.
+
+Exclusive output `evidence-only.glb` is followed by atomic `receipt.json` as
+completion point. Receipt v1 includes `kind:"meshopt_evidence_bridge"`, recipe,
+source id, `source:{path,sha256,bytes}`, `intermediate:{path,sha256,bytes}`,
+runtime image/module/exports, tool SHA, `removed_extensions` (exactly meshopt),
+source/retained extension inventory, canonical digest and comparison stats/data.
+Terminal status is `evidence_only`; `visual_pass`/`import_ready` are false.
+Failed/partial runs do not publish consumable completion receipts.
+
+### Pinned Blender render
+
+Use exactly Blender 4.2.3 image
+`sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163`.
+Renderer checks version and configured image digest; root's wrapper must verify
+actual image execution (a config field alone cannot attest the host/container).
+One-candidate input JSON v1:
+
+```json
+{
+  "schema_version": 1,
+  "source_id": "explicit-final-id",
+  "source_path": "/input/final.glb",
+  "input_sha256": "<actual final primary SHA-256>",
+  "blender_image_digest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+  "expected_triangle_count": 12,
+  "expected_bounds": {"min": [-0.5, 0, -1], "max": [0.5, 3, 1]},
+  "decoder_receipt": {
+    "path": "/evidence/candidate.decode.v1/receipt.json",
+    "sha256": "<actual decoder receipt file SHA-256>"
+  }
+}
+```
+
+Numbers above are illustrative synthetic geometry; root supplies exact A-01
+stats from the **final** primary, never source-photo/old pre-transform metrics.
+Omit `decoder_receipt` entirely for a direct non-meshopt GLB. For a bridge, preserve
+identical in-container `/input` and `/evidence` paths between decoder and renderer;
+do not rewrite immutable receipts. Mount decoder output read-only at `/evidence`
+and mount a separate writable `/renders` directory for rendering.
+
+Bounded Blender-container CLI:
+
+```sh
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 \
+  --python /task/render-evidence.py -- \
+  --input /input/candidate.render.json --output /renders/candidate.render.v1
+```
+
+The renderer verifies original final hash, decoder receipt hash/runtime/removal
+contract, intermediate hash, expected bounds/triangle chain, retained extension
+inventory and disjoint paths. No compressed input can bypass the bridge. Both
+original and render-input hashes appear in the final render receipt. The source
+and full bridge chain are rechecked after all three renders.
+
+The built-in glTF importer must explicitly list every retained used/required
+extension as supported. Import warning/error or diagnostic failures quarantine
+the attempt. Source material-extension dictionaries must survive importer parsing;
+all material variants must map to real node shaders. Full shader defaults/links,
+images and nested groups are recorded and rechecked after rendering. Every
+embedded image is independently image-decoded and compared with the imported
+image's actual dimensions/packed bytes; finite pixel data is required. Referenced
+texture images must occur in the imported material shaders. Missing/unused images,
+unsupported shader data or absent mapping fail conservatively, without repair.
+Image/color/material appearance remains a human decision, not a numerical approval.
+
+Import starts in an empty scene. Imported model geometry/transforms/materials are
+not changed. Imported cameras/lights are recorded and excluded; only neutral world,
+balanced area lights and evidence cameras are added. No backdrop/floor or model
+save/export. Evaluated mesh world bounds and actual triangles must match exact
+A-01 metrics, mapping glTF X/Y/Z -> Blender X/-Z/Y, tolerance
+`max(1e-5m, axis_extent*1e-4)`, exact triangle count. Models with importer duplication,
+unsupported instances or missing content are rejected, never budget-adjusted.
+
+Three square 1000px orthographic coordinate views: +Z/front (Blender -Y),
+front-right (+X,-Y,+Z), rear-left (-X,+Y,+Z). Semantic front is not inferred.
+All eight evaluated world-box corners are projected to each camera basis;
+15% framing margin, independently verified normalized-frame and full depth/clip
+coverage. Cycles CPU, 24 samples, two render threads, no GPU activity.
+
+Three PNGs are published only after actual image decode, dimensions, finite pixel
+readback and file SHA checks. Atomic terminal `receipt.json` follows only after
+all views and source/bridge rechecks. Receipt v1 records source/render-input hashes,
+renderer hash, exact configured Blender image/version, extension/import/image/
+shader evidence, world bounds/triangles, excluded cameras/lights, and each view's
+position/target/projection/clipping/eight projected corners plus PNG path/hash/
+bytes/dimensions. `status:"evidence_only"`, `visual_pass:false`, `import_ready:false`.
+Consumers must require that terminal receipt and recheck all three PNG hashes;
+partial directories or loose PNGs are not completed evidence. Category, mounting,
+provenance, opening dimensions and prior visual holds stay unresolved.
+
+### A-03 verification and remaining external gates
+
+```sh
+node --test tools/catalog-assets/test_decode_evidence.mjs
+node --check tools/catalog-assets/decode-evidence.mjs
+python3 -c "import ast,pathlib; ast.parse(pathlib.Path('tools/catalog-assets/render-evidence.py').read_text())"
+```
+
+Local focused suite: 10 passing tests, including genuine local-worker
+meshopt+WebP+quantization+clearcoat serialization, independent decode/readback,
+material/sampler/extension/node/accessor/image mutation rejection, quantization
+retention, unknown extension/payload loss, external URI refusal, exclusive/partial
+output semantics, CLI initialization and renderer bridge-chain tampering. The
+stdlib bridge test substitutes synthetic local-runtime pins **only in its test
+process**; it does not validate production worker/Blender compatibility.
+
+Renderer syntax passed. Local Blender is 5.2.2, not pinned 4.2.3; its headless
+startup attempt exited natively with code 139 before renderer validation, so no
+local render/pixel/framing success is claimed. No real assets or server jobs ran.
+Pinned Linux Blender importer compatibility, image/material appearance and actual
+PNG framing remain for independent review and root's bounded three-item pilot:
+mandatory compressed/WebP/quantized ABO, corrected fixture, transformed SAM washer.
+Root inspects resulting PNGs before the explicit approved cohort. Keep all prior
+quarantine/evidence receipts; neither numeric counts nor rendering grants approval.
