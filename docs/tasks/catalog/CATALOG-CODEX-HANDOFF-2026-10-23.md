@@ -338,3 +338,11 @@ belong in the relevant spec/validation document and an appended continuation rec
   admin cleanup and closed gate; no whole-suite residual-row/file rollback claim. No migration/seed/
   reset or manual service control. Parent post-run dev3100/5273HTTP200 and M8 listeners preserved.
   Complete exact logs/hashes/roles/limits are03b2-validation and final reviewer reports.
+
+- **03b2 closed locally ase511ba8**. Active next scope03b3a is only legacy vendor stock/CSV/
+  campaign boundaries plus TR/EN import issue. Its separate spec/architect review clarifications
+  are complete: all-kind SKU matching with unsupported rowerror, whole stock request preflight,
+  retained campaign publish guard with repair/cancel/delete preserved. Gate still CLOSED.
+  Dedicated%46 task /private/tmp/cv2-03b3a-implementation-task.md; stop before any DB execution
+  for actual setup/targets/fixture review, preserve valid tests/helper LOG_LEVELerror. Remaining
+  admin product/moderation and model/asset/all-writer promotion boundaries remain later03b3 parts.
