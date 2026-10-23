@@ -1,7 +1,7 @@
 # CV2-03b1 — Worker object and asset-target identity
 
 ClickUp `z8tj1hpghm`, first small part of CV2-03b. Base `210e884`.
-Status: architect-approved exact scope, no must-fix (2026-10-23); see CV2-03b1-architect-review.md. Product surface admission stays closed throughout.
+Status: implementation and independent code/API-security evidence approved (2026-10-23); see CV2-03b1-validation.md and the two final review reports. Product surface admission stays closed throughout.
 
 ## 1. Problem and ownership
 

@@ -11,9 +11,10 @@ interface PendingAsset {
 
 async function main(): Promise<void> {
   const { rows } = await pool.query<PendingAsset>(`
-    SELECT id, product_id, glb_object_key FROM assets_3d
-    WHERE status = 'VALIDATED' AND mobile_glb_url IS NULL AND glb_object_key IS NOT NULL
-    ORDER BY created_at, id
+    SELECT a.id, a.product_id, a.glb_object_key FROM assets_3d a
+    JOIN products p ON p.id = a.product_id
+    WHERE p.kind = 'OBJECT' AND a.status = 'VALIDATED' AND a.mobile_glb_url IS NULL AND a.glb_object_key IS NOT NULL
+    ORDER BY a.created_at, a.id
   `);
   const results: Record<string, string | number>[] = [];
   let failed = 0;

@@ -291,3 +291,15 @@ belong in the relevant spec/validation document and an appended continuation rec
   No schema/API/asset-generation change; cross-admin/worker lock alignment remains03b3. Dedicated
   %46 must stop for orchestrator inspection before any DB-writing fixture harness runs. Implementation
   task will be /private/tmp/cv2-03b1-implementation-task.md; no code written for03b yet at this entry.
+
+- **03b1 completed and independently approved for local commit.** Exact asset-parent-OBJECT
+  preflight and product-first transactional worker promotion implemented in dedicated%46; selectors
+  guarded without running backfills. Fresh worker unit31/31, lint/typecheck/build and scoped harness
+  no-emit pass. Reviewed real-PG probe first4/4 and repeat4/4; both0600 artifacts show exact fixture
+  removal and all seven existing-table fingerprints unchanged. Final Code/API-security reviews accept
+  actual evidence, preserving closed admission and worker-only concurrency limits. See03b1-validation.
+- **Next03b2** spec and independent architect closure are complete; prospective own-response
+  preflight/valid repair and pre-limit EDITORS_PICK eligibility clarifications are folded in.
+  Implementation task /private/tmp/cv2-03b2-implementation-task.md. Dedicated%46 must stop before
+  any DB integration execution for setup/target/fixture review; existing global setup mutates a
+  dedicated e2e admin and must never inherit the dev DATABASE_URL. No seed/reset is authorised.
