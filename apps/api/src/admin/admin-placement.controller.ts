@@ -63,7 +63,7 @@ export class AdminPlacementController {
   @Get()
   @ApiOperation({ summary: 'Types with their listing and template counts, category rules with mismatches, categories' })
   async overview() {
-    const live = { deletedAt: null };
+    const live = { kind: 'OBJECT' as const, deletedAt: null };
     const [types, byAnchor, byFixture, meshAnchor, meshFixture, rules, categories, mismatches] = await Promise.all([
       this.prisma.placementType.findMany({ orderBy: [{ kind: 'asc' }, { code: 'asc' }] }),
       this.prisma.product.groupBy({ by: ['anchorType'], where: live, _count: { _all: true } }),
@@ -76,7 +76,7 @@ export class AdminPlacementController {
         SELECT r.category_id, count(p.id)::int AS products,
                count(p.id) FILTER (WHERE NOT (p.anchor_type = ANY (r.allowed_anchors)))::int AS mismatched
           FROM category_placement_rules r
-          LEFT JOIN products p ON p.category_id = r.category_id AND p.deleted_at IS NULL
+          LEFT JOIN products p ON p.category_id = r.category_id AND p.kind = 'OBJECT' AND p.deleted_at IS NULL
          GROUP BY r.category_id`,
     ]);
     const count = <K extends string>(rows: ({ _count: { _all: number } } & Record<K, string>)[], key: K, code: string) =>

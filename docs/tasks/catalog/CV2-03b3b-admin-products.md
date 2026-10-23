@@ -1,6 +1,6 @@
 # CV2-03b3b — Legacy admin product moderation and placement boundaries
 
-ClickUp `z8tj1hpghm`, next small extraction of the approved03b ancillary scope. Architect-approved after the folded clarifications below; see CV2-03b3b-architect-review.md. Implementation follows03b3a closure. Admission remains CLOSED; no Surface/nullable schema/DTO/UI change.
+ClickUp `z8tj1hpghm`, next small extraction of the approved03b ancillary scope. Implemented and independently Code/API-security approved with scoped runtime evidence; see CV2-03b3b-validation.md. Admission remains CLOSED; no Surface/nullable schema/DTO/UI change.
 
 ## Source problem and ownership
 

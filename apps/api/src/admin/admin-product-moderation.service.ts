@@ -98,7 +98,7 @@ export class AdminProductModerationService {
           JOIN vendor_profiles v ON v.id = p.vendor_id
           JOIN categories c ON c.id = p.category_id
           LEFT JOIN category_placement_rules r ON r.category_id = p.category_id
-         WHERE p.deleted_at IS NULL
+         WHERE p.kind = 'OBJECT' AND p.deleted_at IS NULL
            ${
              filter.view === 'any'
                ? Prisma.empty
