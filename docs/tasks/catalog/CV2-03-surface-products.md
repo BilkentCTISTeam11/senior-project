@@ -33,14 +33,22 @@ This continues B after CV2-02b; A owns final assets/manifests. No live data/impo
    [CV2-03a](CV2-03a-kind-foundation.md). Keep numeric dimensions/legacy DTOs unchanged, default every
    old row to OBJECT, DB admission check rejects every SURFACE row. Legacy guard work is deferred to
    the same later change that relaxes admission. This part needs no textures or accepted A assets.
-2. **03b: surface-aware read/authoring/readiness and immutable maps.** Explicit opt-in DTO/route,
-   nullable N/A dimensions only behind that new contract, immutable appearance version/map lifecycle,
-   tenant validation and moderation triggers. No SURFACE publication until downstream parts close.
-3. **03c: scene/reference/area/cost/snapshots.** Writer capability guard, real room input, reference
-   transition validation, consistent quantity/unitPrice/lineTotal and both messaging snapshot readers.
-4. **03d: editor/public/mobile UX and accepted content.** Target-aware apply/rendering, authoring UI,
+2. **03b: object-consumer boundaries while admission stays closed.** Exact read-only inventory and
+   concrete guard spec precede nullable surface state; public/own/admin/import/model/worker/scene
+   consumers retain object semantics. Architect may split API/worker delivery further.
+3. **Later admission/authoring part:** explicit opt-in surface DTO/route, nullable N/A fields only
+   behind that contract, real persisted-draft integration matrix, conditional readiness/moderation.
+   Replace 03a's gate only with all required legacy guards in place; publication remains closed.
+4. **Immutable appearance/map part:** authoritative product/variant/version tuples, trusted storage,
+   history/withdrawal/revocation and map-specific image processing. Concrete contract still required.
+5. **Scene/reference/area/cost/snapshot part:** writer capability guard, owned room input, reference
+   transitions, consistent quantity/unitPrice/lineTotal and both inquiry snapshot readers.
+6. **Editor/public/mobile UX and accepted content:** target-aware apply/rendering, authoring UI,
    save/undo/estimates, old-client upgrade behavior and A's accepted licensed material payloads.
    Split accepted-content-only follow-up if A is still pending. No duplicate generation/paid APIs.
+
+Later suffixes remain provisional until each concrete part is reviewed; CV2-04 opening and the other
+ClickUp subtasks keep their identities. No staged foundation is described as complete surface support.
 
 One spec/final review per part if implementation is substantial. This umbrella draft is the
 architecture and product-decision record, not a claim that partial backend-only shipment is ready.

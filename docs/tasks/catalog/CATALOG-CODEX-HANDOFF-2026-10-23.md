@@ -267,3 +267,27 @@ belong in the relevant spec/validation document and an appended continuation rec
   and %31's watcher parent remained. No blanket restart or M8 process action was taken. Investigate
   this local dev drift separately from passing isolated 3101/5274 E2E; never claim current dev API
   availability solely from the earlier %46 preservation report.
+- **03a closed locally as `210e884`.** First PostgreSQL migration run7/7 and safe repeat7/7;
+  genuine first-deploy0600 evidence preserves all seven table fingerprints. Prisma/API lint/typecheck,
+  API unit28/28 and OpenAPI/client parity pass. Code/API-security final reports independently approve
+  the actual evidence; complete reports are saved even though code-review hand-back later hit quota.
+- 03a runtime follow-up: the orchestrator applied the exact reviewed additive SQL to `keyif_catalog`
+  separately from the e2e harness (no reset/seed), preserving45 products/0designs and all seven tables.
+  See CV2-03a-validation.md and /private/tmp/cv2-03a-dev-compat-evidence.json. Existing watcher2025
+  recovered API3100 during build; attempted wake precondition stopped before file mutation because
+  port was already listening. GET categories/products200,17roots/40publicproducts. Web5273 and M8
+  listeners retained; e2e3101/5274 empty. No manual service restart or M8 health claim.
+- User subsequently said limits reset and continue. Active next work is **03b concrete design**, with
+  a bounded read-only legacy-path explorer writing /private/tmp/cv2-03b-legacy-paths.md. Surface draft
+  admission with nullable N/A dimensions must not start before a concrete architect-reviewed isolation
+  contract. Main A is still working (read-only %7 observation); no accepted final asset handoff assumed.
+
+- 03b source inventory and architect review are complete: CV2-03b-legacy-paths.md /
+  CV2-03b-object-boundaries.md / CV2-03b-architect-review.md. Exact sequential split: worker03b1,
+  catalogue/own-bundle/scene03b2, ancillary stock/CSV/model/admin03b3. Gate stays closed throughout.
+- **Active implementation handoff:** CV2-03b1-worker-identity.md and its separate architect closure
+  approve worker-only asset→product→OBJECT preflight, product-first/asset-second transactional
+  promotion locks, object backfill selectors and focused unit/real-PG tuple+promotion checks.
+  No schema/API/asset-generation change; cross-admin/worker lock alignment remains03b3. Dedicated
+  %46 must stop for orchestrator inspection before any DB-writing fixture harness runs. Implementation
+  task will be /private/tmp/cv2-03b1-implementation-task.md; no code written for03b yet at this entry.
