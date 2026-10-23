@@ -386,3 +386,14 @@ belong in the relevant spec/validation document and an appended continuation rec
   scope. Dedicated%46 is idle, confirmed03b3a closure and waits for the exact03b3b task. Main-owned
   handoff/assets and pending05draft are separate WIP; preserve them.03b3b spec folds no newACTIVE
   raw-claim gate and safe dedicated integration avoiding legacy SCONCE teardown side effects.
+
+- CV2-05 seed/import umbrella and source inventory now independently architect-approved with
+  no umbrella mustfix. Exact local metadata hashes/counts, frozen281candidate selection/all-or-
+  nothing gate, independent scale basis, immutable source/family/variant identity, create-only
+  conflicts and per-item variant geometry/history/current writers are explicit.05a needs its own
+  pure contract/inspector/report spec;05b synthetic-only before05c. No source asset/seed/DB/R2/
+  SSH/live action. Main-owned newhandoff/assets remain unchanged uncommitted WIP.
+- Active03b3b dedicated%46 from815b2cb: three admin source boundaries implemented; independent
+  initial Code/API-security source reviews approve/no blocker. Tests/static/new bounded OBJECT
+  integration source still in preparation; DB execution must STOP for exact runner review.
+  Do not run legacy admin-moderation suite with its unconditional sharedSCONCE teardown.
