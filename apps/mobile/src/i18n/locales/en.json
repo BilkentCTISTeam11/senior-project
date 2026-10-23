@@ -1,4 +1,19 @@
 {
+  "roomType": {
+    "LIVING": "Living room",
+    "DINING": "Dining room",
+    "KITCHEN": "Kitchen",
+    "BEDROOM": "Bedroom",
+    "KIDS": "Kids/play room",
+    "BATHROOM": "Bathroom",
+    "WC": "WC",
+    "HALLWAY": "Hallway",
+    "STUDY": "Study",
+    "LAUNDRY": "Laundry room",
+    "OUTDOOR": "Balcony/garden",
+    "OFFICE": "Office",
+    "RETAIL": "Retail"
+  },
   "roleShell": {
     "goToOverview": "Go to overview",
     "overview": "Overview",

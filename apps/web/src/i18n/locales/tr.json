@@ -1469,7 +1469,9 @@
         "MULTI_SELECT": "Çoklu seçim",
         "NUMBER_UNIT": "Sayı + birim",
         "TEXT": "Metin"
-      }
+      },
+      "roomTypes": "Oda türleri",
+      "roomTypeCount": "{{count}} oda türü"
     },
     "showcase": {
       "title": "Vitrin Kürasyonu",
@@ -2875,7 +2877,8 @@
       "STRUCTURE_COLLISION": "Bu eşya bir kolonun veya iç duvarın içine giriyor.",
       "CURTAIN_NOT_ON_WINDOW": "Bu perde, penceresi olan bir duvarda değil.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
-    }
+    },
+    "addLightingProduct": "Aydınlatma ürünü ekle"
   },
   "messages": {
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
@@ -4122,5 +4125,20 @@
     "loading": "3D model yükleniyor…",
     "error": "3D önizleme yüklenemedi.",
     "dimensions": "Genişlik × derinlik × yükseklik, santimetre"
+  },
+  "roomType": {
+    "LIVING": "Oturma odası",
+    "DINING": "Yemek odası",
+    "KITCHEN": "Mutfak",
+    "BEDROOM": "Yatak odası",
+    "KIDS": "Çocuk/oyun odası",
+    "BATHROOM": "Banyo",
+    "WC": "WC",
+    "HALLWAY": "Antre/hol",
+    "STUDY": "Çalışma odası",
+    "LAUNDRY": "Çamaşır odası",
+    "OUTDOOR": "Balkon/bahçe",
+    "OFFICE": "Ofis",
+    "RETAIL": "Mağaza"
   }
 }

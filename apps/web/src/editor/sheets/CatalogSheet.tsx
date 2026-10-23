@@ -13,8 +13,8 @@ interface Props {
   onClose: () => void;
   /** Panel title; defaults to "Katalog" (Figma screen 11). */
   title?: string;
-  /** Lock the panel to one top-level category (the rail's "Dekorasyon" tool). */
-  category?: string;
+  /** Start at this branch; Tümü and Geri can navigate back to the whole tree. */
+  branch?: string;
   /** 'replace' swaps `replaceItemId`'s product in place instead of adding a new item. */
   mode?: 'add' | 'replace';
   replaceItemId?: string;
@@ -27,24 +27,30 @@ interface Props {
 export function CatalogSheet({
   onClose,
   title,
-  category: fixedCategory,
+  branch,
   mode = 'add',
   replaceItemId,
   anchorType,
 }: Props) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
-  // Nodes picked below the panel's root (the tree root, or `fixedCategory`'s own node when the
-  // panel is locked to it) — one entry per level descended, so chips can reach a leaf category.
-  const [path, setPath] = useState<CategoryNode[]>([]);
+  // Keep only navigation identity; tree refreshes/localisation supply current display nodes.
+  const [navigation, setNavigation] = useState({ branch, slug: branch });
+  if (navigation.branch !== branch) setNavigation({ branch, slug: branch });
+  const category = navigation.branch === branch ? navigation.slug : branch;
   const categories = useCategoryTree();
-  const lockedRoot = fixedCategory
-    ? categories.data?.find((c) => c.slug === fixedCategory)
-    : undefined;
-  const chipNodes = path.length
-    ? path[path.length - 1]!.children
-    : (lockedRoot?.children ?? categories.data ?? []);
-  const category = path.length ? path[path.length - 1]!.slug : fixedCategory;
+  const findPath = (nodes: CategoryNode[]): CategoryNode[] | undefined => {
+    for (const node of nodes) {
+      if (node.slug === category) return [node];
+      const childPath = findPath(node.children);
+      if (childPath) return [node, ...childPath];
+    }
+  };
+  const path = category ? (findPath(categories.data ?? []) ?? []) : [];
+  // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
+  const chipNodes = (path.at(-1)?.children ?? categories.data ?? [])
+    .filter((node) => node.productCount !== 0 || node.slug === branch);
+  const navigate = (slug?: string) => setNavigation({ branch, slug });
   const products = useInfiniteProducts({
     q: q || undefined,
     category,
@@ -60,7 +66,7 @@ export function CatalogSheet({
       ? s.scene?.items.find((i) => i.id === replaceItemId)?.productId
       : undefined,
   );
-  const allItems = products.data?.pages.flatMap((page) => page.items) ?? [];
+  const allItems = products.isPlaceholderData ? [] : products.data?.pages.flatMap((page) => page.items) ?? [];
   // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
   // never appears while replacing one.
   const items = allItems.filter((p) => p.id !== currentProductId && (mode !== 'replace' || !p.isBundle));
@@ -113,17 +119,17 @@ export function CatalogSheet({
         <p className="mb-2 truncate text-xs text-ink-500">{path.map((n) => n.name).join(' › ')}</p>
       )}
       <ChipRow className="mb-3 -mx-5 px-5">
-        <Chip active={path.length === 0} onClick={() => setPath([])}>
+        <Chip active={!category} onClick={() => navigate()}>
           {t('catalog.all')}
         </Chip>
-        {path.length > 0 && (
-          <Chip onClick={() => setPath(path.slice(0, -1))}>
+        {category && (
+          <Chip onClick={() => navigate(path.at(-2)?.slug)}>
             <ChevronLeft className="-ml-1 size-4" aria-hidden />
             {t('catalog.back')}
           </Chip>
         )}
         {chipNodes.map((c) => (
-          <Chip key={c.id} onClick={() => setPath([...path, c])}>
+          <Chip key={c.id} onClick={() => navigate(c.slug)}>
             {c.name}
           </Chip>
         ))}
@@ -139,7 +145,7 @@ export function CatalogSheet({
           {notice}
         </p>
       )}
-      {products.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
+      {(products.isPending || products.isPlaceholderData) && <p className="text-ink-500">{t('common.loading')}</p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {items.map((p) => (
           <button
@@ -181,10 +187,10 @@ export function CatalogSheet({
           </button>
         ))}
       </div>
-      {products.data && items.length === 0 && (
+      {products.data && !products.isPlaceholderData && items.length === 0 && (
         <p className="text-ink-500">{t('catalog.emptyNo3d')}</p>
       )}
-      {products.hasNextPage && (
+      {products.hasNextPage && !products.isPlaceholderData && (
         <button
           type="button"
           onClick={() => void products.fetchNextPage()}

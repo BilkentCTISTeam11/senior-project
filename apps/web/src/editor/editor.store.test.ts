@@ -1415,3 +1415,37 @@ describe('hover state', () => {
     expect(useEditorStore.getState().hoveredHandle).toBe('height'); // unrelated to orbiting
   });
 });
+
+describe('catalog shortcuts', () => {
+  it('opens a branch or whole tree and clears replacement state', () => {
+    useEditorStore.getState().startReplace('item');
+    useEditorStore.getState().openCatalog('dekorasyon');
+    expect(useEditorStore.getState()).toMatchObject({ sheet: 'catalog', catalogBranch: 'dekorasyon', replaceItemId: null });
+    useEditorStore.getState().openCatalog();
+    expect(useEditorStore.getState()).toMatchObject({ sheet: 'catalog', catalogBranch: null });
+  });
+  it('clears branch when another sheet or replacement starts', () => {
+    useEditorStore.getState().openCatalog('aydinlatma');
+    useEditorStore.getState().openSheet('lighting');
+    expect(useEditorStore.getState().catalogBranch).toBeNull();
+    useEditorStore.getState().openCatalog('dekorasyon');
+    useEditorStore.getState().startReplace('item');
+    expect(useEditorStore.getState()).toMatchObject({ sheet: 'catalog', catalogBranch: null, replaceItemId: 'item' });
+    useEditorStore.getState().openSheet(null);
+  });
+});
+
+it('starts a fresh catalog session on repeated explicit whole-tree and branch opens', () => {
+  const initial = useEditorStore.getState().catalogSession;
+  useEditorStore.getState().openCatalog();
+  useEditorStore.getState().openCatalog();
+  expect(useEditorStore.getState().catalogSession).toBe(initial + 2);
+  useEditorStore.getState().openCatalog('dekorasyon');
+  useEditorStore.getState().openCatalog('dekorasyon');
+  expect(useEditorStore.getState().catalogSession).toBe(initial + 4);
+  useEditorStore.getState().startReplace('item');
+  expect(useEditorStore.getState().catalogSession).toBe(initial + 5);
+  useEditorStore.getState().openSheet('catalog');
+  expect(useEditorStore.getState().catalogSession).toBe(initial + 6);
+  useEditorStore.getState().openSheet(null);
+});

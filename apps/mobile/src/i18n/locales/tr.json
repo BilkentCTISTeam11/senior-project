@@ -1,4 +1,19 @@
 {
+  "roomType": {
+    "LIVING": "Oturma odası",
+    "DINING": "Yemek odası",
+    "KITCHEN": "Mutfak",
+    "BEDROOM": "Yatak odası",
+    "KIDS": "Çocuk/oyun odası",
+    "BATHROOM": "Banyo",
+    "WC": "WC",
+    "HALLWAY": "Antre/hol",
+    "STUDY": "Çalışma odası",
+    "LAUNDRY": "Çamaşır odası",
+    "OUTDOOR": "Balkon/bahçe",
+    "OFFICE": "Ofis",
+    "RETAIL": "Mağaza"
+  },
   "roleShell": {
     "goToOverview": "Genel bakışa git",
     "overview": "Genel bakış",

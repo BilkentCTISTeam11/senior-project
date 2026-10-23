@@ -5,6 +5,7 @@ import { type HomeModuleType, type ModuleState, type ResolvedModule } from '../c
 
 /** Faz 4 — content & platform: categories (A12), home curation (A13), policies (A17), settings & status (A18). */
 
+export type RoomType = components['schemas']['RoomType'];
 export type CategoryStatus = 'ACTIVE' | 'HIDDEN';
 export type FieldType = 'SELECT' | 'MULTI_SELECT' | 'NUMBER_UNIT' | 'TEXT';
 export const FIELD_TYPES: FieldType[] = ['SELECT', 'MULTI_SELECT', 'NUMBER_UNIT', 'TEXT'];
@@ -14,7 +15,7 @@ export interface AdminCategory {
   name: string;
   /** English name; null shows the Turkish one in English. */
   nameEn: string | null;
-  roomTypes: components['schemas']['RoomType'][];
+  roomTypes: RoomType[];
   slug: string;
   parentId: string | null;
   depth: number;
@@ -158,10 +159,10 @@ export const useAdminCategory = (id: string | undefined) =>
   useQuery({ queryKey: [...key, 'categories', id], queryFn: () => api<CategoryDetail>(`/admin/categories/${id}`), enabled: Boolean(id) });
 
 export const useCreateCategory = () =>
-  useContentMutation((body: { name: string; nameEn?: string | null; parentId?: string | null }) => api<AdminCategory>('/admin/categories', { method: 'POST', body }), 'categories');
+  useContentMutation((body: { name: string; nameEn?: string | null; roomTypes?: RoomType[]; parentId?: string | null }) => api<AdminCategory>('/admin/categories', { method: 'POST', body }), 'categories');
 export const useUpdateCategory = () =>
   useContentMutation(
-    ({ id, ...body }: { id: string; name?: string; nameEn?: string | null; slug?: string; parentId?: string | null; status?: CategoryStatus }) =>
+    ({ id, ...body }: { id: string; name?: string; nameEn?: string | null; roomTypes?: RoomType[]; slug?: string; parentId?: string | null; status?: CategoryStatus }) =>
       api(`/admin/categories/${id}`, { method: 'PATCH', body }),
     'categories',
   );

@@ -52,7 +52,7 @@ export function DiscoverPage() {
         <Chip active={!category} onClick={() => setCategory(undefined)}>
           {t('catalog.all')}
         </Chip>
-        {categories.data?.map((c) => (
+        {categories.data?.filter((c) => c.productCount > 0).map((c) => (
           <Chip key={c.id} active={category === c.slug} onClick={() => setCategory(c.slug)}>
             {c.name}
           </Chip>

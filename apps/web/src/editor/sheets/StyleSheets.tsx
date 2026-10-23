@@ -859,6 +859,7 @@ function CompassDial({
 /** Exterior sun controls plus the existing per-fixture controls. */
 function LightingTab() {
   const { t } = useTranslation();
+  const openCatalog = useEditorStore((s) => s.openCatalog);
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
@@ -897,6 +898,9 @@ function LightingTab() {
     );
   return (
     <>
+      <button type="button" onClick={() => openCatalog('aydinlatma')} className="mb-3 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">
+        {t('editor.addLightingProduct')}
+      </button>
       <section className="rounded-xl border border-ink-200 bg-ink-50 p-3">
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-semibold">{t('editor.exteriorLight')}</p>

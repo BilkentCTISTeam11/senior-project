@@ -1469,7 +1469,9 @@
         "MULTI_SELECT": "Multiple choice",
         "NUMBER_UNIT": "Number + unit",
         "TEXT": "Text"
-      }
+      },
+      "roomTypes": "Room types",
+      "roomTypeCount": "{{count}} room types"
     },
     "showcase": {
       "title": "Showcase Curation",
@@ -2875,7 +2877,8 @@
       "STRUCTURE_COLLISION": "This item goes into a column or interior wall.",
       "CURTAIN_NOT_ON_WINDOW": "This curtain is not on a wall with a window.",
       "UNKNOWN_PRODUCT": "This product is no longer available."
-    }
+    },
+    "addLightingProduct": "Add lighting product"
   },
   "messages": {
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",
@@ -4122,5 +4125,20 @@
     "loading": "Loading 3D model…",
     "error": "The 3D preview could not be loaded.",
     "dimensions": "Width × depth × height in centimetres"
+  },
+  "roomType": {
+    "LIVING": "Living room",
+    "DINING": "Dining room",
+    "KITCHEN": "Kitchen",
+    "BEDROOM": "Bedroom",
+    "KIDS": "Kids/play room",
+    "BATHROOM": "Bathroom",
+    "WC": "WC",
+    "HALLWAY": "Hallway",
+    "STUDY": "Study",
+    "LAUNDRY": "Laundry room",
+    "OUTDOOR": "Balcony/garden",
+    "OFFICE": "Office",
+    "RETAIL": "Retail"
   }
 }

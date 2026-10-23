@@ -20,7 +20,7 @@ import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { ZoomButtons } from './ZoomButtons';
 
-type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog'>;
+type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog'> | 'decor';
 
 const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'floor', Icon: LayoutGrid, labelKey: 'editor.floor' },
@@ -81,7 +81,8 @@ function MeasurementsMenu() {
  * Right edge of the editor: one "Özelleştir" dropdown that groups the room / decoration tools, and
  * the always-visible "Ürün ekle" button (the primary action stays one tap away). Both buttons are
  * light and turn dark while pressed / open. A tool opens its panel to the left of these controls;
- * choosing it again closes the panel. From md up the panel floats over the same area as the menu, so
+ * choosing a room tool again closes its panel; catalog shortcuts start a fresh branch. From md up
+ * the panel floats over the same area as the menu, so
  * the rail sits above it (z-30 over the panel's z-20): with a panel open, the menu stays clickable.
  */
 export function ToolRail() {
@@ -89,6 +90,8 @@ export function ToolRail() {
   const sheet = useEditorStore((s) => s.sheet);
   const mode = useEditorStore((s) => s.cameraMode);
   const openSheet = useEditorStore((s) => s.openSheet);
+  const openCatalog = useEditorStore((s) => s.openCatalog);
+  const catalogBranch = useEditorStore((s) => s.catalogBranch);
   const canPlace = mode !== 'FLOOR_PLAN';
   const catalogOpen = sheet === 'catalog';
 
@@ -109,10 +112,11 @@ export function ToolRail() {
               <MenuItem
                 key={key}
                 icon={<Icon className="size-4 text-ink-500" aria-hidden />}
-                active={sheet === key}
+                active={key === 'decor' ? sheet === 'catalog' && catalogBranch === 'dekorasyon' : sheet === key}
                 disabled={!canPlace && key === 'decor'}
                 onClick={() => {
-                  openSheet(sheet === key ? null : key);
+                  if (key === 'decor') openCatalog('dekorasyon');
+                  else openSheet(sheet === key ? null : key);
                   close();
                 }}
               >
@@ -138,7 +142,7 @@ export function ToolRail() {
         label={t('editor.addProduct')}
         active={catalogOpen}
         disabled={!canPlace}
-        onClick={() => openSheet(catalogOpen ? null : 'catalog')}
+        onClick={() => openCatalog()}
       >
         <Plus className="size-5" aria-hidden />
       </Fab>

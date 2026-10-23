@@ -79,7 +79,7 @@ export function SearchBar({ initial = '', autoFocus, className, size = 'md' }: P
     setHistory([]);
   };
 
-  const popular = categories.data?.slice(0, 6) ?? [];
+  const popular = categories.data?.filter((c) => c.productCount > 0).slice(0, 6) ?? [];
   const showDropdown = open && (history.length > 0 || popular.length > 0);
 
   return (

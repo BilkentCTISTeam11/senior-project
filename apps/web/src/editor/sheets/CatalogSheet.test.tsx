@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { api } from '../../api/client';
+import type * as CatalogApi from '../../catalog/catalog.api';
+import type { ProductPage, ProductQuery } from '../../catalog/catalog.api';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { CategoryNode } from '../../catalog/categories.api';
+import { CatalogSheet } from './CatalogSheet';
+import { useEditorStore } from '../editor.store';
+
+const mocks = vi.hoisted(() => ({ tree: undefined as CategoryNode[] | undefined, products: vi.fn(), realProducts: false }));
+vi.mock('../../catalog/categories.api', () => ({ useCategoryTree: () => ({ data: mocks.tree }) }));
+vi.mock('../../api/client', () => ({ api: vi.fn() }));
+vi.mock('../../catalog/catalog.api', async (importOriginal) => {
+  const actual = await importOriginal<typeof CatalogApi>();
+  return ({
+  formatPrice: () => '',
+  useInfiniteProducts: (query: Omit<ProductQuery, 'page'>) => {
+    mocks.products(query);
+    const result = actual.useInfiniteProducts(query);
+    return mocks.realProducts ? result : { data: { pages: [{ items: [] }] } };
+  },
+}); });
+vi.mock('../editor.api', () => ({ fetchProductsBatch: vi.fn() }));
+vi.mock('../../auth/auth.api', () => ({ useMe: () => ({}) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root;
+let host: HTMLDivElement;
+let client: QueryClient;
+const node = (slug: string, productCount = 1, children: CategoryNode[] = []): CategoryNode => ({
+  id: slug, slug, name: slug, nameEn: slug, depth: 0, productCount, children,
+});
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.mocked(api).mockResolvedValue({ items: [], page: 1, pageSize: 40, total: 0 });
+  mocks.realProducts = false;
+  mocks.tree = undefined;
+  mocks.products.mockClear();
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); client.clear(); vi.unstubAllGlobals(); });
+function render(branch?: string) { act(() => root.render(<QueryClientProvider client={client}><CatalogSheet branch={branch} onClose={() => {}} /></QueryClientProvider>)); }
+function click(text: string) {
+  const button = [...host.querySelectorAll('button')].find((entry) => entry.textContent?.trim() === text);
+  expect(button, text).toBeDefined();
+  act(() => button!.click());
+}
+function queryCategory() { return mocks.products.mock.lastCall?.[0].category; }
+it('sets a full branch path after asynchronous tree arrival, and Tümü leaves it after refetch', () => {
+  render('leaf');
+  mocks.tree = [node('root', 2, [node('leaf')]), node('other')];
+  render('leaf');
+  expect(host.textContent).toContain('root › leaf');
+  expect(queryCategory()).toBe('leaf');
+  click('catalog.all');
+  expect(queryCategory()).toBeUndefined();
+  expect(host.textContent).toContain('other');
+  mocks.tree = [...mocks.tree];
+  render('leaf');
+  expect(queryCategory()).toBeUndefined();
+});
+it('Geri exits a root shortcut and a changed branch is initialized', () => {
+  mocks.tree = [node('decor', 1, [node('vase')]), node('lighting')];
+  render('decor');
+  click('catalog.back');
+  expect(queryCategory()).toBeUndefined();
+  expect(host.textContent).toContain('lighting');
+  render('lighting');
+  expect(queryCategory()).toBe('lighting');
+});
+it('hides empty chips, keeps an empty branch reachable and shows its empty state with Tümü', () => {
+  mocks.tree = [node('empty', 0), node('hidden-empty', 0), node('full', 1, [node('empty-child', 0)])];
+  render('empty');
+  expect(queryCategory()).toBe('empty');
+  expect(host.textContent).toContain('catalog.emptyNo3d');
+  click('catalog.all');
+  expect(host.textContent).toContain('empty');
+  expect(host.textContent).not.toContain('hidden-empty');
+  click('full');
+  expect(host.textContent).not.toContain('empty-child');
+});
+
+it('a new explicit catalog session resets navigation even when the branch is unchanged', () => {
+  mocks.tree = [node('root', 1, [node('leaf')]), node('other')];
+  const renderSession = () => act(() => {
+    const { catalogSession, catalogBranch } = useEditorStore.getState();
+    root.render(<QueryClientProvider client={client}><CatalogSheet key={catalogSession} branch={catalogBranch ?? undefined} onClose={() => {}} /></QueryClientProvider>);
+  });
+  useEditorStore.getState().openCatalog();
+  renderSession();
+  click('root');
+  click('leaf');
+  expect(queryCategory()).toBe('leaf');
+  useEditorStore.getState().openCatalog();
+  renderSession();
+  expect(queryCategory()).toBeUndefined();
+  useEditorStore.getState().openCatalog('root');
+  renderSession();
+  click('leaf');
+  useEditorStore.getState().openCatalog('root');
+  renderSession();
+  expect(queryCategory()).toBe('root');
+  useEditorStore.getState().openSheet(null);
+});
+
+it('queries the shortcut immediately and preserves early All through delayed tree arrival', () => {
+  render('leaf');
+  expect(mocks.products.mock.calls.every(([query]) => query.category === 'leaf')).toBe(true);
+  click('catalog.all');
+  mocks.tree = [node('root', 1, [node('leaf')])];
+  render('leaf');
+  expect(queryCategory()).toBeUndefined();
+  expect(host.textContent).not.toContain('root › leaf');
+});
+
+it('resolves a branch missing from stale cache and refreshes names, children and counts', () => {
+  mocks.tree = [node('other')];
+  render('leaf');
+  expect(queryCategory()).toBe('leaf');
+  mocks.tree = [{ ...node('root', 1, [{ ...node('leaf', 1, [node('old')]), name: 'Yaprak' }]), name: 'Kök' }];
+  render('leaf');
+  expect(host.textContent).toContain('Kök › Yaprak');
+  mocks.tree = [{ ...node('root', 2, [{ ...node('leaf', 2, [node('old', 0), node('new')]), name: 'Leaf' }]), name: 'Root' }];
+  render('leaf');
+  expect(host.textContent).toContain('Root › Leaf');
+  expect(host.textContent).not.toContain('Yaprak');
+  expect(host.textContent).not.toContain('old');
+  click('new');
+  mocks.tree = [node('root', 1, [node('leaf', 1, [node('new')])])];
+  render('leaf');
+  expect(queryCategory()).toBe('new');
+  mocks.tree = [node('other')];
+  render('leaf');
+  expect(host.textContent).not.toContain('root ›');
+  click('catalog.back');
+  expect(queryCategory()).toBeUndefined();
+});
+
+it('hides real React Query placeholder cards while a category or search response is delayed', async () => {
+  mocks.realProducts = true;
+  mocks.tree = [node('decor')];
+  const card = { id: 'cached', name: 'Cached product', price: 1, currency: 'TRY', width: 1, depth: 1, height: 1, vendor: { companyName: 'Vendor' } };
+  const page = { items: [card], page: 1, pageSize: 40, total: 1 } as ProductPage;
+  client.setQueryData(['products', 'infinite', { q: undefined, category: undefined, has3d: true, anchorType: undefined, pageSize: 40 }], { pages: [page], pageParams: [1] });
+  let resolve!: (page: ProductPage) => void;
+  vi.mocked(api).mockImplementation(() => new Promise<ProductPage>(done => { resolve = done; }) as ReturnType<typeof api>);
+  render();
+  expect(host.textContent).toContain('Cached product');
+  click('decor');
+  expect(queryCategory()).toBe('decor');
+  expect(host.textContent).not.toContain('Cached product');
+  await act(async () => { resolve(page); await new Promise(done => setTimeout(done, 10)); });
+  expect(host.textContent).toContain('Cached product');
+  const input = host.querySelector('input')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'new query');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(mocks.products.mock.lastCall?.[0].q).toBe('new query');
+  expect(host.textContent).not.toContain('Cached product');
+});

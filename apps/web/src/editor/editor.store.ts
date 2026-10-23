@@ -47,7 +47,6 @@ export type CameraMode =
 export type Sheet =
   | null
   | 'catalog'
-  | 'decor'
   | 'room'
   | 'floor'
   | 'wall'
@@ -85,6 +84,9 @@ interface EditorState {
   /** Camera mode restored when the first-person walkthrough ends. */
   walkthroughReturn: CameraMode;
   sheet: Sheet;
+  catalogBranch: string | null;
+  /** Explicit catalog opens reset navigation even when the requested branch is unchanged. */
+  catalogSession: number;
   /** Wall picker target; shared with the 3D wall click handler. */
   wallTarget: number | 'all';
   wallPick: boolean;
@@ -142,6 +144,7 @@ interface EditorState {
   enterWalkthrough: () => void;
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
+  openCatalog: (branch?: string) => void;
   setWallTarget: (target: number | 'all') => void;
   startWallPick: () => void;
   cancelWallPick: () => void;
@@ -310,6 +313,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   elevationWall: 0,
   walkthroughReturn: 'ORBIT',
   sheet: null,
+  catalogBranch: null,
+  catalogSession: 0,
   wallTarget: 'all',
   wallPick: false,
   hoveredWall: null,
@@ -363,6 +368,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       lastChangeAt: null,
       draftOpeningId: null,
       replaceItemId: null,
+      catalogBranch: null,
     });
   },
   addProducts: (products) =>
@@ -397,7 +403,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         : s,
     ),
   openSheet: (sheet) =>
-    set({ sheet, wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) }),
+    set((s) => ({ sheet, catalogBranch: null, catalogSession: s.catalogSession + (sheet === 'catalog' ? 1 : 0), wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) })),
+  openCatalog: (branch) => set((s) => ({ sheet: 'catalog', catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceItemId: null, wallPick: false, hoveredWall: null })),
   setWallTarget: (wallTarget) => set({ wallTarget }),
   startWallPick: () => set((s) => ({
     sheet: null,
@@ -411,7 +418,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   cancelWallPick: () => set({ sheet: 'wall', wallPick: false, hoveredWall: null }),
   finishWallPick: (wallTarget) => set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget }),
   setHoveredWall: (hoveredWall) => set({ hoveredWall }),
-  startReplace: (itemId) => set({ sheet: 'catalog', replaceItemId: itemId }),
+  startReplace: (itemId) => set((s) => ({ sheet: 'catalog', catalogBranch: null, catalogSession: s.catalogSession + 1, replaceItemId: itemId })),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
     set((s) => {

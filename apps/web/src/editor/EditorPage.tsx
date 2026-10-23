@@ -25,7 +25,6 @@ import { Viewport } from './three/Viewport';
 import { toErrorText } from '../lib/errorText';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
-const DECOR_CATEGORY = 'dekorasyon';
 
 /**
  * Screens 10–13 — Design editor [FR-DSN-01…04, 10, 11, 15…18, 20, 22, 23, 25, 26 · FR-MOB-05].
@@ -319,7 +318,10 @@ export function EditorPage() {
       {!walking && <ToolRail />}
       {!walking && store.sheet === 'catalog' && (
         <CatalogSheet
+          key={store.catalogSession}
           onClose={closeSheet}
+          branch={store.catalogBranch ?? undefined}
+          title={store.catalogBranch === 'dekorasyon' ? t('editor.decor') : undefined}
           mode={store.replaceItemId ? 'replace' : 'add'}
           replaceItemId={store.replaceItemId ?? undefined}
           anchorType={
@@ -328,9 +330,6 @@ export function EditorPage() {
               : undefined
           }
         />
-      )}
-      {!walking && store.sheet === 'decor' && (
-        <CatalogSheet onClose={closeSheet} title={t('editor.decor')} category={DECOR_CATEGORY} />
       )}
       {!walking &&
         (store.sheet === 'room' ||

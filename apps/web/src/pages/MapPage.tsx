@@ -99,7 +99,7 @@ export function MapPage() {
             {c}
           </Chip>
         ))}
-        {categories.data?.map((c) => (
+        {categories.data?.filter((c) => c.productCount > 0).map((c) => (
           <Chip
             key={c.id}
             active={category === c.slug}

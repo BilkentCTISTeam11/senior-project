@@ -29,7 +29,7 @@ export default function DiscoverScreen() {
       <Text style={{ color: colors.ink[700], fontSize: typography.sizes[14] }}>{t('discover.signInBody')}</Text>
       <Button onPress={() => router.push({ pathname: '/auth/login', params: { returnTo: '/' } })}>{t('auth.signIn')}</Button>
     </Card>}
-    <ChipRow><Chip active={!category} onPress={() => setCategory(undefined)}>{t('catalog.all')}</Chip>{categories.data?.map((item) => <Chip key={item.id} active={category === item.slug} onPress={() => setCategory(item.slug)}>{item.name}</Chip>)}<Chip testID="discover-map" onPress={() => router.push('/map')}>{t('mobile.mapChip')}</Chip></ChipRow>
+    <ChipRow><Chip active={!category} onPress={() => setCategory(undefined)}>{t('catalog.all')}</Chip>{categories.data?.filter((item) => item.productCount > 0).map((item) => <Chip key={item.id} active={category === item.slug} onPress={() => setCategory(item.slug)}>{item.name}</Chip>)}<Chip testID="discover-map" onPress={() => router.push('/map')}>{t('mobile.mapChip')}</Chip></ChipRow>
     {categories.isError && <Button variant="ghost" onPress={() => { void categories.refetch(); }}>{t('common.retry')}</Button>}
   </View>;
 
