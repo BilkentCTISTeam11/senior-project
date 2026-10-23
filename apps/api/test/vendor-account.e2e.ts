@@ -50,10 +50,14 @@ describe('Vendor account: plan, team, appeal, campaigns', () => {
   });
 
   afterAll(async () => {
-    await t.prisma.product.deleteMany({ where: { vendorId: { in: vendorIds } } });
-    await t.prisma.user.deleteMany({ where: { email: { in: [...emails, ...emails.map((e) => `team-${e}`)] } } });
-    await t.prisma.category.deleteMany({ where: { id: categoryId } });
-    await t.close();
+    if (!t) return;
+    try {
+      await t.prisma.product.deleteMany({ where: { vendorId: { in: vendorIds } } });
+      await t.prisma.user.deleteMany({ where: { email: { in: [...emails, ...emails.map((e) => `team-${e}`)] } } });
+      if (categoryId) await t.prisma.category.deleteMany({ where: { id: categoryId } });
+    } finally {
+      await t.close();
+    }
   });
 
   describe('plan and quota (V27)', () => {

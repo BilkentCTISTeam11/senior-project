@@ -1,3 +1,4 @@
+import { isObjectProduct } from '../catalog/object-product';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { AnchorType, ImportStatus, type Prisma, ProductStatus } from '../generated/prisma/client';
 import { uploadFileName } from '../common/upload-name';
@@ -318,11 +319,11 @@ export class VendorImportsService {
     const [products, variants, categories] = await Promise.all([
       this.prisma.product.findMany({
         where: { vendorId, deletedAt: null, sku: { not: null } },
-        select: { id: true, sku: true, price: true },
+        select: { id: true, sku: true, price: true, kind: true },
       }),
       this.prisma.productVariant.findMany({
         where: { product: { vendorId, deletedAt: null }, sku: { not: null } },
-        select: { id: true, sku: true, stock: true, productId: true },
+        select: { id: true, sku: true, stock: true, productId: true, product: { select: { kind: true } } },
       }),
       this.prisma.category.findMany({
         where: { children: { none: {} } },
@@ -394,7 +395,14 @@ export class VendorImportsService {
 
       // A row whose SKU is a variant code only updates that variant's stock figures.
       const variant = variantBySku.get(key);
-      if (variant && !productBySku.has(key)) {
+      const existing = productBySku.get(key);
+      // Match across all commercial kinds. Product SKU keeps precedence over variant SKU;
+      // an unsupported resolved target is an error, never a filtered-away CREATE candidate.
+      if ((existing || variant) && !isObjectProduct(existing ?? variant?.product)) {
+        error('PRODUCT_KIND_UNSUPPORTED', 'sku');
+        return result(null);
+      }
+      if (variant && !existing) {
         if (stock === undefined) return result(null);
         if (name || cell('price') || cell('category')) warn('VARIANT_STOCK_ONLY');
         return result('UPDATE_VARIANT', {
@@ -406,7 +414,6 @@ export class VendorImportsService {
         });
       }
 
-      const existing = productBySku.get(key);
       const product: NonNullable<PlannedRow['apply']>['product'] = {};
 
       const priceText = cell('price');

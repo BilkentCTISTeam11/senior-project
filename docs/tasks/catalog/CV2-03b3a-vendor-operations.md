@@ -1,6 +1,6 @@
 # CV2-03b3a — Legacy vendor stock, CSV and campaign boundaries
 
-ClickUp `z8tj1hpghm`, extracted from approved CV2-03b ancillary scope. Status: architect-approved after the folded clarifications below; see CV2-03b3a-architect-review.md. Implementation follows03b2 closure. Surface admission remains CLOSED.
+ClickUp `z8tj1hpghm`, extracted from approved CV2-03b ancillary scope. Status: implemented, independently Code/API-security approved with scoped runtime evidence; see CV2-03b3a-validation.md and CV2-03b3a-run-evidence.md. Surface admission remains CLOSED.
 
 ## Problem and ownership
 

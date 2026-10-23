@@ -3170,6 +3170,7 @@
     "issues": {
       "E_SKU_REQUIRED": "SKU boş",
       "E_SKU_DUPLICATE": "SKU dosyada tekrar ediyor",
+      "E_PRODUCT_KIND_UNSUPPORTED": "Bu CSV aktarımı yüzey ürünlerini desteklemiyor.",
       "E_STOCK_INVALID": "Stok 0 veya daha büyük bir tam sayı olmalı",
       "E_MIN_STOCK_INVALID": "Minimum stok geçersiz",
       "E_LEAD_TIME_INVALID": "Hazırlık süresi 0–365 gün olmalı",

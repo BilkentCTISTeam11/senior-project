@@ -3170,6 +3170,7 @@
     "issues": {
       "E_SKU_REQUIRED": "SKU is empty",
       "E_SKU_DUPLICATE": "SKU repeats in the file",
+      "E_PRODUCT_KIND_UNSUPPORTED": "Surface products are not supported by this CSV import.",
       "E_STOCK_INVALID": "Stock must be a whole number, 0 or more",
       "E_MIN_STOCK_INVALID": "Minimum stock is invalid",
       "E_LEAD_TIME_INVALID": "Lead time must be 0–365 days",

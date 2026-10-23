@@ -346,3 +346,34 @@ belong in the relevant spec/validation document and an appended continuation rec
   Dedicated%46 task /private/tmp/cv2-03b3a-implementation-task.md; stop before any DB execution
   for actual setup/targets/fixture review, preserve valid tests/helper LOG_LEVELerror. Remaining
   admin product/moderation and model/asset/all-writer promotion boundaries remain later03b3 parts.
+
+- Active03b3a dedicated%46 implementation from88253aa:3vendor product/stock/CSV/campaign
+  guards+TR/EN issue, three focused specs38/38 and fullAPIunit122/122, lint/typecheck passed.
+  Independent initial source reviews approve; security execution gate identified R1 in existing
+  vendor-account.e2e.ts: undefinedcategoryId could drop the DELETE filter after partial setup.
+  %46 added if(!t)return, if(categoryId)exactdelete and closefinally. Import test adapter now honors
+  supplied kind filters, proving all-kind lookup rejection cannot silently become CREATE.
+  Source/test+runner follow-up currently pending; NO03b3a DB execution/commit at this entry.
+- Parent exact runner /private/tmp/cv2-03b3a-api-e2e.cjs derives from corrected approved03b2
+  wrapper; selects only vendor-stock-import full10cases and nested campaigns(V17)4cases in
+  vendor-account. Barecampaigns regex would also match the topdescribe and run unrelated account
+  sections; actual extracted regex was tested to exclude plan/appeal. Same e2e/public, Redis6,
+  catalogue bucket, admin preflight/teardown and CORS guard. Wait for explicit reviewed execution.
+- Parent-owned next03b3b admin product/moderation/placement spec and architect report are ready
+  uncommitted. Folded exact existing claim eligibility (no newACTIVE gate) and moderation-suite
+  unconditional SCONCE teardown issue: dedicated subset fixture runner or snapshot/exactrestore
+  must be reviewed. Do not implement it before03b3a closes. Asset/model/all-writer locks stilllater.
+
+- **03b3a completed, final Code/API-security approved for local commit on2026-10-24.** Actual
+  selected API run2026-10-23:2files/14passed/11intentional skips, artifactff9798c1... confirms
+  dedicated admin removal/closed gate. Security final was saved before quota hand-back; Code final
+  resumed and independently accepted evidence now. Full logs/roles/limits in03b3a-run-evidence and
+  validation. No new test rerun, reset/seed/migration, R2/liveDB or push/PR/deploy.
+- User relayed main-orchestrator asset readiness for subtask4: CV2-03-assets-handoff.md plus
+  assets/ files are new UNCOMMITTED main-owned WIP, preserve separately. Local metadata checks:
+  7515unique mapped ABO ids,4779families covering exactly those ids,215curated unique ids all
+  mapped/in-family with declaredphotos>=2; SAM33source rows30ok/3review. Handoff declares7462
+  processed ABO+53budget failures,36fixtures; no ai-server artifact/acceptance verification here.
+  Current seed candidate arithmetic215+36+30=281 supersedes the old approximate count as new
+  handoff input; future spec must state exact gate/variant and failure dispositions explicitly.
+  After current closure use these in subtask4spec; R2 upload/liveDB writes require owner approval.
