@@ -249,3 +249,21 @@ belong in the relevant spec/validation document and an appended continuation rec
 - The verified idle %46 received `/private/tmp/cv2-02b-codex-takeover-task.md` using separate literal
   text/Enter commands; its response started reading the task. Fixes/checks are pending, no approval
   or final test pass implied. %29/%30/%31 and M8 services were left intact.
+- **02b closed locally as `8029681`.** Both independent successor reviewers approved the concrete
+  application fixes. Fresh lint/typecheck/tests passed (web230/mobile473); two full six-spec E2E
+  runs each 31 passed/1 skip, followed by final test-order-only category E2E 4/4. Logs and exact
+  limits in CV2-02b-validation.md. Inherited WIP preserved/committed; no push/PR/deploy/phone QA.
+- Context archive is local commit `420b7cb`. New recovery/review work is Codex; inherited agreement
+  and 02b retain predecessor attribution. Future Codex-only specs/code do not invent a Claude author.
+- CV2-03 continued through code investigation, umbrella spec and independent architect. Owner chose
+  **per-m² material-only pricing** (no labour/waste/packages) and an explicitly limited **plan-area
+  estimate** (excluding additional column/structure/riser faces). Existing legacy looks stay as a
+  compatibility default. A still owes accepted material assets; no accepted-content claim here.
+- Architect narrowed first implementation to CV2-03a: enum/default OBJECT + temporary DB gate
+  rejecting **all** SURFACE rows + kind immutability; unchanged dimensions/DTOs (untyped own/admin
+  row-spread may add constant kind). No broad guard/appearance/scene/cost/UI implementation yet.
+  Details and exact allowed scope in CV2-03a-kind-foundation.md / CV2-03a-architect-review.md.
+- Later listener check found catalogue API3100 down with an old EADDRINUSE in %31, while web5273
+  and %31's watcher parent remained. No blanket restart or M8 process action was taken. Investigate
+  this local dev drift separately from passing isolated 3101/5274 E2E; never claim current dev API
+  availability solely from the earlier %46 preservation report.
