@@ -377,3 +377,12 @@ belong in the relevant spec/validation document and an appended continuation rec
   Current seed candidate arithmetic215+36+30=281 supersedes the old approximate count as new
   handoff input; future spec must state exact gate/variant and failure dispositions explicitly.
   After current closure use these in subtask4spec; R2 upload/liveDB writes require owner approval.
+
+- **03b3a closed locally as4ec0b3d**. User saidcontinue and relayed new mainA assethandoff;
+  CV2-05-seed-import.md umbrella draft and authoritative read-only CV2-05-source-inventory.md now
+  use exact source hashes/counts and prewrite/variant/identity gaps. Independent architect review
+  of that umbrella is in progress. No asset file changes, SSH/R2/liveDB operation or seed run.
+- Resume original03b prerequisites with architect-approved03b3b admin product/moderation/placement
+  scope. Dedicated%46 is idle, confirmed03b3a closure and waits for the exact03b3b task. Main-owned
+  handoff/assets and pending05draft are separate WIP; preserve them.03b3b spec folds no newACTIVE
+  raw-claim gate and safe dedicated integration avoiding legacy SCONCE teardown side effects.
