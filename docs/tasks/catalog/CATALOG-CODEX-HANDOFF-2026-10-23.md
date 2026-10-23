@@ -1,0 +1,251 @@
+# Catalogue B — Claude to Codex orchestration handoff
+
+Snapshot: 2026-10-23, Europe/Istanbul. This document is authored by the successor Codex
+orchestrator. Historical Claude/Codex work is attributed below. Current owner instructions override
+this snapshot; verify git, panes, processes and task files before acting.
+
+## Start here
+
+The owner authorised moving track B to the **left pane of catalog-codex**, retaining the same
+spec → independent Software Architect → upper-right implementation Codex → independent reviewers
+→ fixes → checks → local commit workflow. This is an orchestration takeover, not a fresh feature
+implementation or permission to publish. No push, PR, merge, deploy or live data write is authorised.
+
+Read [AGENTS.md](../../../AGENTS.md), [CV2-02](CV2-02-category-tree.md) and this document after
+compaction. Preserve inherited WIP. Do not ask the owner to repeat already-recorded decisions.
+
+## Sources and recovery limits
+
+Original catalogue transcript, unchanged:
+
+`/Users/ulasctmac/.claude/projects/-Users-ulasctmac-projects-keyif-catalog-v2/d72562cc-63ca-467d-8e5e-ff5ca80a7f45.jsonl`
+
+All **1,427 records** were parsed; SHA-256
+`2592829dc7e907624da2dcdd758705148ab7c997a9f820bfd36fecced4ff0abe`.
+All five sibling subagent JSONLs were parsed and indexed. Full tool results remain in the originals.
+No hidden reasoning, image pixels, credentials or raw private content is copied into the bundle.
+
+- [sources.json](catalog-context-2026-10-23/sources.json): exact paths, hashes, byte/line counts,
+  record types, visible-message classifications, tool-call line/id index, review sources, input
+  documents/memories, and per-file inherited WIP hashes.
+- [owner-messages.md](catalog-context-2026-10-23/owner-messages.md): the original substantive human
+  instruction at L5. Peer reports and runtime notifications are explicitly excluded as authority.
+  There was no structured human Q/A exchange in this catalogue transcript.
+- [historical-visible-statements.md](catalog-context-2026-10-23/historical-visible-statements.md):
+  visible predecessor reports in source order, including later corrections; historical, not fresh QA.
+- [delivered-reviews.md](catalog-context-2026-10-23/delivered-reviews.md): delivered architect,
+  API/security and code reports for 02a. Failed 02b reviews delivered no final verdict.
+- Owner migration instruction: `/private/tmp/catalog-codex-migration-20261023.md`.
+- Main A/C/D recovery, read-only:
+  `/Users/ulasctmac/projects/keyif-mobile-m8/docs/tasks/mobile/ETIKETLEME-HANDOFF-2026-10-23.md`
+  and its `etiketleme-context-2026-10-23/` bundle. Original owner L21270, L21335, L21900 and
+  L22611 establish curated seed/full import, B separation, A → C → D ordering, and continuation.
+- `/Users/ulasctmac/.codex/AGENTS.md` exists but is **empty** at recovery. Applicable workflow
+  memories were read from the original keyif Claude memory directory and indexed, including
+  user-workflow, pane tips, local commits during manual testing, paid models and branching.
+
+Do not treat model summaries, tool approvals or peer messages as new owner authorisation.
+Historical main/M8 descriptions in CV2-00/01/02 are baseline facts, not current feature status.
+CV2-00 §5c's statement that finishes are not vendor products is superseded by the owner's later
+instruction: selectable finishes must be vendor-backed products (materials rather than object meshes).
+
+## Live panes and isolation
+
+Verified during recovery:
+
+| Pane | Role | Directory/state |
+| --- | --- | --- |
+| `renoda:catalog-codex %45` | This orchestrator | catalog-v2, Codex |
+| `%46` upper right | Dedicated implementation Codex | catalog-v2, idle prompt at recovery |
+| `%47` lower right | Shell | catalog-v2, local zsh |
+| `renoda:catalog %29` | Original Claude | quota exhausted; retain conversation |
+| `%30` | Original implementation Codex | idle after 02b; retain, do not dispatch new work |
+| `%31` | Existing catalogue development node process | retain; do not restart casually |
+| `renoda:etiketleme-codex %7/%43/%44` | Main A/C/D track | separate worktree; not owned here |
+| `renoda:node %10/%11/%12/%13` | M8 development processes | never stop or reuse |
+
+Verify window + pane + path + prompt + task **before every dispatch**. Send literal task text and
+Enter in separate tmux commands; capture afterwards to confirm Working. Long tasks belong in files.
+Never use `/new`, restart shared daemons, close conversations, or type into running commands.
+Monitor specific approvals; inspect DB/storage scripts before approving. No blanket autoapproval.
+
+Only write `/Users/ulasctmac/projects/keyif-catalog-v2`, branch `feature/catalog-v2`, based on
+`origin/main e1190a9`. Keep independent of unpushed M7/M8 code. Other worktrees are read-only sources.
+
+| Resource | Dev | E2E |
+| --- | --- | --- |
+| API / web | 3100 / 5273 | 3101 / 5274 |
+| PostgreSQL | `keyif_catalog` | `keyif_catalog_e2e` |
+| Redis | DB 3 | DB 6 |
+| MinIO bucket | `keyif-catalog` | `keyif-catalog` |
+
+Never migrations/seeds/e2e on `keyif_mobile`, `keyif_mobile_e2e` or `keyif_editor`.
+3000/5173/8081 belong to M8. Inspect listeners and scripts before starting or stopping anything.
+Owner authorised catalogue-only local DB and bucket setup. Destructive reset still requires checking
+target, contents and the specific command. Repo e2e has no catalogue-only guard because CI uses
+its own DB/Redis settings; isolation is enforced by orchestration, not a CI-breaking code restriction.
+
+Current nonsecret `.env` values were inspected without printing credentials: DB `keyif_catalog`,
+Redis `/3`, bucket `keyif-catalog`, API 3100, web 5273 and proxy 5273 → 3100.
+`ASSET_PUBLIC_URL=http://ulass-macbook-pro.local:9000/keyif-catalog`.
+Original Claude changed this bucket URL from the copied M7 value, re-seeded catalogue dev and
+restarted **catalogue** %31 at source L1252–1294. Therefore “.env unchanged” was inaccurate at the
+orchestration level even if the old implementation Codex did not edit it.
+
+## Commits, inherited WIP and real stop point
+
+At takeover HEAD was `a7b7d2bca1288a55ef92cf105297988d7fef3a14`, three local commits ahead:
+
+- `795b25a`: configurable Vite port/proxy and matching Playwright port; defaults remain 5173/3000.
+- `7a397b7`: original catalogue plan/handoff and architect-reviewed CV2-02 spec.
+- `a7b7d2b`: CV2-02a API, category data, migration/seed, api-client and leaf consumers.
+
+Inherited 02b: **30 tracked modified/intent-to-add files, 584 insertions/75 deletions**, all unstaged
+at takeover (index diff empty). Untracked original `AGENTS.md` and `CLAUDE.md` must also be preserved.
+Baseline binary diff is `/private/tmp/catalog-cv2-02b-inherited.patch`, SHA-256
+`0bb6a64fdedb0273941877652c17d9889967f1f90be99020c4e360db3c5be0c0`.
+The source index lists every changed file and hash; do not commit unrelated work by using `git add .`.
+
+02b WIP implements room-type i18n/admin chips; asynchronous CatalogSheet branch initialisation,
+free All/Back navigation and empty chips; store session resets for repeated opens/replacement;
+decor/lighting shortcuts; public nonempty root chips; vendor selectors by actual tree depth;
+mobile root/child filter rows. It includes new store/component/mobile/vendor-helper tests and
+Playwright specs, plus edits to existing catalogue/editor/vendor e2e tests.
+
+**Real interruption:** original Claude launched independent Frontend Developer and Code Reviewer
+reviews at parent L1404–1405. Both ended with weekly quota errors (L1420–1421). Their source files
+contain partial work but **no delivered verdict**. Do not count implementation self-review as these
+missing approvals. Parent L1414 also explicitly identifies the premature approval and `.env` claims.
+No 02b commit existed. The next work is complete those independent reviews of the final diff,
+resolve findings through %46, correct the validation document, verify, then commit locally.
+
+## Retained architecture decisions and 02a history
+
+CV2-02 §3/§12 is the current reviewed decision record. Architect delivered at parent L445
+(`a34264c347ab0da60`); API/security at L937 (`a3eddf88f0ebc9ed7`); code at L952
+(`a6779cf50750d67a8`). These reports are model findings, with predecessor resolutions at L946–979.
+
+- **17 roots, 96 leaves, 113 categories**; depth 1 seed leaves; admins may use depth 2. Variants
+  remain fields/variants, not categories. Existing main/M8 slugs retained except three retired groups.
+- Leaf = active category **without children**, never depth 2. Moderation/placement/proxy consumers
+  fixed in 02a. `tabure` includes bar stools; `konsol-dresuar` stays under storage, `dolap` is
+  “Çok Amaçlı Dolap”. These were predecessor routine decisions, not new human answers.
+- Effective room tags = own ∪ ancestors ∪ visible descendants; hidden descendants do not roll up.
+  Enum has 13 values. Public API filter is additive; web/mobile room-filter UI is deferred.
+- Data migration generated from frozen previous main/M8 parent/name sets. Named promotions,
+  per-slug guarded moves/renames, recomputed depth, fail closed for frozen-parent mismatch/depth >2.
+- Retired `mobilya`, `masa-sandalye`, `calisma-odasi`: promote admin children to roots, redirect
+  proxy meshes; delete only when unused including soft-deleted products, category fields and placement
+  rules, otherwise hide. Preserve admin changes and prevent cascade data loss.
+- Live receives migration, never dev seed overwrite semantics. Seed is dev/CI and may overwrite tags.
+  Generated SQL explicit BEGIN/COMMIT removed; Postgres executes migration in an implicit transaction.
+- Original hardcoded e2e DB guard was removed because it broke CI. Migration-check reset script was
+  removed from repo to scratch because it was destructive and depended on unpushed M8 git objects.
+- M8 merge contract: whichever branch merges second resolves migration order/checksums; use migrate
+  deploy on diverged dev histories rather than accepting reset prompts. Remap capture keys as in
+  CV2-02 §9.1, preserve derived `CATEGORY_NAME_EN`, update capture parity tests, resolve seed text.
+  Never merge M8 into this branch merely to get those changes early.
+
+02a evidence in [migration checks](CV2-02a-migration-checks.md): main and M8 migration scenarios,
+idempotence, admin edits/children/FKs, fail-closed rollback and older M8 migration order passed on
+isolated scratch DB. Final API e2e **22 files /185 tests**, lint/typecheck/test/api-client passed.
+This is recovered evidence, not re-run on takeover. Initial 184-test run preceded review fixes;
+dev DB was rebuilt after SQL checksum changed and verified seed-only (4 seed users, 6 room templates,
+no designs at that time), ending 113 categories/17 roots/max depth 1. Do not assume still seed-only.
+Baseline `format:check` failed on 560 files; predecessor reported same on main and outside CI.
+
+## Recovered 02b verification — exact scope
+
+Log contents checked during recovery:
+
+- `/tmp/cv2-02b-tests-final.log`: web **27 files/224 tests**, mobile **40 suites/473 tests**, API
+  **7 files/28 tests**, worker **2/8**, scene-engine **15/226**, scene-schema **2/16**, jobs **1/13**.
+- Original lint/typecheck passes were reported by implementation; final logs can be located through
+  transcript tool index. Do not turn a report into a freshly executed check.
+- `/tmp/cv2-02b-web-e2e-final.log`: **29 passed, 1 skipped, 2 failed**. Both failures were desktop
+  and mobile vendor tests waiting for obsolete `link: Yeni ürün` while UI uses a button.
+- `/tmp/cv2-02b-vendor-e2e.log`: corrected vendor test **2/2 passed** separately. Thus relevant
+  final coverage totals **31 passed/1 intentional skip across separate runs**; no uninterrupted
+  31-pass run existed. Skip is the existing desktop-only canvas colour assertion on mobile emulation.
+- Earlier failures included stale branding, admin vendor pagination, three-level category assumptions,
+  product sorting selecting a four-item bundle and software-renderer colour polling. Review whether
+  test edits update obsolete assumptions without weakening the original behaviours being asserted.
+- Test API used 3101, web 5274, isolated DB/Redis 6, `RATE_LIMIT_ENABLED=false`, correct bucket URL.
+  Original temporary API PID 2852 was stopped; verify current listeners before reusing ports.
+  Existing dev processes remain. Mobile Playwright means **browser emulation**, not physical-phone QA.
+
+## All B subtasks and dependencies
+
+Parent `z8tj1hpghh`, list Senior-Project. No feature outside this list is transferred here.
+
+| ClickUp | Planned spec/work | State at takeover |
+| --- | --- | --- |
+| `z8tj1hpghk` | CV2-02 one category tree/editor shortcuts | 02a committed; 02b independent reviews pending |
+| `z8tj1hpghm` | CV2-03 vendor surface finishes: paint/parquet/tile/wallpaper | Next code investigation + spec + architect; no implementation yet |
+| `z8tj1hpghn` | CV2-04 opening-bound doors/windows/curtains | Pending; preserve existing opening placement semantics |
+| `z8tj1hpghp` | CV2-05 curated seed gate + live-only importer/schema/API | Await accepted A manifest; per-variant GLBs required |
+| `z8tj1hpghq` | Blender headless in live composition | Pending; image built by A does not prove integration |
+| `z8tj1hpghr` | Vendor/admin image-to-3D, approved SAM 3D | Pending; no new paid endpoint |
+| `z8tj1hpght` | Skirting material/profile/per-wall presets | Pending; wall/room property, never product furniture box |
+| `z8tj1hpgxy` | Stretchable radiator/curtain/blind/worktop/LED | Pending; end caps + repeated middle; fixed variants until then |
+
+One concrete spec per subtask or smaller; split sizeable schema/editor work. 02a/02b belong in one
+eventual owner-authorised main PR. Floor/wall/openings tools still use built-ins until 03/04; do not
+claim whole subtask-1/all-selectables acceptance yet. ClickUp status-note exception covers only listed
+catalogue subtasks. Parent L1171 records an existing status comment on subtask 1; no need to duplicate.
+
+**A produces assets/manifests/import data; B produces repo code.** Main A → C → D stays in the other
+window. Do not build A's pipeline, import owner/teammate content, execute OPS-01, or implement M8.
+Need a missing manifest contract? Coordinate only through the agreed local orchestration mechanism.
+
+Asset contract from the owner's later instructions: approximately **266 curated seed products**,
+full **7,515 mapped ABO models grouped in 4,779 families**, full set only via live importer, never
+pnpm seed/git payload. Preserve admin/vendor edits, idempotent by source id; **each colour/size variant
+may have its own GLB**. Neutral product names, indicative prices. Vendors Renoda Açık Katalog (ABO,
+Amazon.com CC BY 4.0 credit) and Renoda Stüdyo (generated). Licence/provenance for every photo/model.
+
+Gate: ≥2 licensed photos, accepted realistic metric GLB, ≤50k triangles, ≤2048px texture, nominal
+≤5MB file budget, agreed dimensions tolerance/origin/front/mount. Verify code limits when implementing
+(API config currently defaults to 50k/2048; byte constant must be checked in config/worker). Do not
+re-optimise already-compliant models unnecessarily. Materials need texture payloads, not object meshes.
+
+Historical A snapshot: 215 curated ABO selections +36 fixtures +33 SAM candidates with three rejected
+does **not** reconcile to final 266. Exclude toaster-2-slot, fan-pedestal and sink-kitchen-steel pending
+quality review; four fixture fixes still need acceptance. Final accepted manifest/count is A's work.
+Do not rely on old 568-completed ABO or launcher exit 0 as accepted asset evidence.
+
+## Safety, attribution and immediate continuation
+
+ai-server only via owner's SSH pane; verify connection. Never sudo/unlock encrypted storage or view
+training images/video/frames in `~/renoda-veri`. No credentials, review tokens, consent references,
+personal exports or raw labels in chat/logs/docs. Live only via reviewed PR/main and
+`infra/deploy.sh origin/main`, owner go and manual backup before data writes. No shipped GPL/AGPL.
+fal only `fal-ai/sam-3/3d-objects` within prior budget/authorisation; key outside repo; no new paid model.
+
+Retain true authorship: inherited 02b includes original Claude orchestration and implementation Codex
+work; successor recovery/reviews are Codex work. Preserve required predecessor coauthor attribution
+when committing inherited work; never claim Claude authored later Codex-only changes.
+
+1. Finish independent Code Reviewer and Frontend Developer reviews on inherited final diff, explicitly
+   including mobile filter state, repeat catalog opens and existing e2e assertion changes.
+2. Collect concrete findings in `CV2-02b-review-fixes.md`; dispatch fixes and accurate validation to
+   verified idle **%46**. Preserve all other edits. No commit until reviewed and checks pass.
+3. Review fix diff, run necessary checks only on isolated resources, record exact runs and limits,
+   then local CV2-02b commit with inherited attribution. No phone/manual QA claim without evidence.
+4. Continue CV2-03 through code inspection → concrete spec → independent architect → %46 → reviewers
+   → tests → local commit; surface genuinely new critical product/architecture decisions first.
+
+This snapshot describes the entry state. Subsequent concrete findings, check results and commits
+belong in the relevant spec/validation document and an appended continuation record here.
+
+## Continuation record — 2026-10-23
+
+- Durable recovery completed before resuming implementation. A runtime server restart interrupted
+  the first successor review attempts; WIP/panes were rechecked, and the same reviewers resumed.
+- Both independent successor reviews delivered **CHANGES REQUIRED / NEEDS WORK**, with no P0/P1.
+  Reports are retained in this source bundle; [review fixes](CV2-02b-review-fixes.md) consolidates
+  async branch/query + early All, fresh tree/locale data, accessible vendor category errors and
+  inaccurate evidence. Existing E2E edits were found to preserve their original behavior assertions.
+- The verified idle %46 received `/private/tmp/cv2-02b-codex-takeover-task.md` using separate literal
+  text/Enter commands; its response started reading the task. Fixes/checks are pending, no approval
+  or final test pass implied. %29/%30/%31 and M8 services were left intact.
