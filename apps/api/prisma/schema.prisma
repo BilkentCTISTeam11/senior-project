@@ -493,6 +493,12 @@ model ProxyMeshTemplate {
   @@map("proxy_mesh_templates")
 }
 
+/// Product identity; SURFACE is reserved but blocked by products_kind_admission.
+enum ProductKind {
+  OBJECT
+  SURFACE
+}
+
 enum ProductStatus {
   DRAFT
   ACTIVE
@@ -520,6 +526,7 @@ enum FixtureType {
 }
 
 model Product {
+  kind         ProductKind   @default(OBJECT)
   id           String        @id @default(uuid(7))
   vendorId     String        @map("vendor_id")
   categoryId   String        @map("category_id")
