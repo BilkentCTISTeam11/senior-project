@@ -125,6 +125,14 @@ export const RecordSchema = z.strictObject({
   role: RoleSchema,
   mount: MountSchema,
   privateSourceName: TextSchema,
+  publicName: z.string().max(4096).optional(),
+  information: z
+    .array(
+      z.strictObject({ code: z.literal('mount_overridden'), from: MountSchema, to: MountSchema }),
+    )
+    .max(1)
+    .optional(),
+  selectionExclusion: z.strictObject({ revision: z.literal(2), reason: TextSchema }).optional(),
   sourcePhotos: z
     .array(
       z.strictObject({
@@ -136,7 +144,7 @@ export const RecordSchema = z.strictObject({
     )
     .optional(),
   nameTr: TextSchema.optional(),
-  descriptionTr: TextSchema.optional(),
+  descriptionTr: z.string().max(4096).optional(),
   indicativePrice: z.number().nonnegative().finite().optional(),
   dimensions: DimensionsSchema.optional(),
   axisMapping: z.literal('glTF:x=width,y=height,z=depth').optional(),
@@ -182,16 +190,38 @@ export const SelectionSchema = z
     revision: TextSchema,
     sourceArtifacts: z.array(ArtifactSchema).min(1),
     records: z.array(z.strictObject({ source: SourceSchema, modelId: IdSchema })),
+    policy: z
+      .strictObject({
+        revision: z.literal(2),
+        reason: TextSchema,
+        excluded: z.array(z.strictObject({ source: SourceSchema, modelId: IdSchema })),
+      })
+      .optional(),
   })
   .refine(
     (s) => new Set(s.records.map((r) => `${r.source}:${r.modelId}`)).size === s.records.length,
     'Duplicate selection identity',
+  )
+  .refine(
+    (s) =>
+      !s.policy?.excluded.some((e) =>
+        s.records.some((r) => r.source === e.source && r.modelId === e.modelId),
+      ),
+    'Excluded identity is selected',
+  )
+  .refine(
+    (s) =>
+      !s.policy ||
+      new Set(s.policy.excluded.map((r) => `${r.source}:${r.modelId}`)).size ===
+        s.policy.excluded.length,
+    'Duplicate excluded identity',
   );
 export type Selection = z.infer<typeof SelectionSchema>;
 export const ScaleEvidenceInputSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
     kind: z.enum(['approved_nominal', 'generator_params']),
+    provenance: TextSchema.optional(),
     records: z.array(
       z.strictObject({ source: SourceSchema, modelId: IdSchema, values: DimensionsSchema }),
     ),

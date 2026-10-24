@@ -666,6 +666,14 @@
       ]
     },
     {
+      "slug": "kirlent",
+      "name": "Kirlent ve Minder",
+      "nameEn": "Cushions",
+      "parentSlug": "dekorasyon",
+      "sortOrder": 9,
+      "roomTypes": ["LIVING", "BEDROOM", "KIDS", "OUTDOOR"]
+    },
+    {
       "slug": "beyaz-esya",
       "name": "Beyaz Eşya ve Ev Aletleri",
       "nameEn": "Appliances",

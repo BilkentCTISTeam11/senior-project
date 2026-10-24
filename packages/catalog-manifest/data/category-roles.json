@@ -437,9 +437,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -545,9 +545,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -605,9 +605,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -646,9 +646,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -694,9 +694,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -735,9 +735,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -747,9 +747,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -937,9 +937,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -949,9 +949,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -990,9 +990,9 @@
     "defaultMount": "surface",
     "originRules": {
       "surface": {
-        "abo": null,
-        "renoda-fixture": null,
-        "renoda-sam3d": null
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -1178,6 +1178,23 @@
         "abo": "back-centre",
         "renoda-fixture": "back-bottom",
         "renoda-sam3d": "back-bottom"
+      }
+    }
+  },
+  "kirlent": {
+    "role": "object",
+    "mounts": ["floor", "surface"],
+    "defaultMount": "floor",
+    "originRules": {
+      "floor": {
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
+      },
+      "surface": {
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   }

@@ -404,5 +404,60 @@ describe('synthetic explicit-selection dry-run', () => {
     expect(
       JSON.parse(await readFile(join(root, 'changed-report.json'), 'utf8')).records[0].reasons,
     ).toContain('selection_mismatch');
+    // Owner revision 2 keeps opening rows as quarantine, outside selected taxonomy blockers.
+    const updatedRoles = structuredClone(inputs['roles.json']) as Record<string, unknown>;
+    updatedRoles.stor = {
+      role: 'opening',
+      mounts: ['wall'],
+      defaultMount: 'wall',
+      originRules: {},
+    };
+    await writeFile(join(root, 'roles.json'), stableJson(updatedRoles), { mode: 0o600 });
+    await writeFile(
+      join(root, 'categories.json'),
+      stableJson({
+        categories: [
+          { slug: 'chair', parentSlug: null },
+          { slug: 'stor', parentSlug: null },
+        ],
+      }),
+      { mode: 0o600 },
+    );
+    await writeFile(
+      join(root, 'sam.json'),
+      stableJson([
+        {
+          name: 'roller-blind',
+          category: 'stor',
+          mount: 'wall',
+          status: 'ok',
+          source: 'source',
+          photo: 'https://example.test/photo',
+          licence: 'CC0-1.0',
+          author: 'Artist',
+        },
+      ]),
+      { mode: 0o600 },
+    );
+    expect(
+      await runCli([
+        'emit-selection',
+        ...flags,
+        '--selection-out',
+        join(root, 'opening-selection.json'),
+      ]),
+    ).toBe(0);
+    expect(
+      await runCli([
+        'dry-run',
+        ...flags,
+        '--selection',
+        'opening-selection.json',
+        ...outputFlags('opening'),
+      ]),
+    ).toBe(0);
+    const openingReport = JSON.parse(await readFile(join(root, 'opening-report.json'), 'utf8'));
+    expect(openingReport.taxonomyBlockers).toEqual({});
+    expect(openingReport.taxonomyQuarantine).toEqual({ stor: { total: 1, selected: 0 } });
   });
 });

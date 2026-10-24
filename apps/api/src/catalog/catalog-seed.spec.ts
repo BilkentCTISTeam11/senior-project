@@ -20,8 +20,18 @@ describe('catalog seed validation', () => {
   it('accepts the canonical tree and derives its English names', () => {
     const catalog = fixture();
     expect(() => validateCatalog(catalog)).not.toThrow();
-    expect(Object.keys(CATEGORY_NAME_EN)).toHaveLength(113);
+    expect(Object.keys(CATEGORY_NAME_EN)).toHaveLength(114);
     expect(CATEGORY_NAME_EN['kanepe']).toBe('Sofas');
+    expect(catalog.categories).toHaveLength(114);
+    expect(catalog.categories.find((c) => c.slug === 'kirlent')).toEqual({
+      slug: 'kirlent',
+      name: 'Kirlent ve Minder',
+      nameEn: 'Cushions',
+      parentSlug: 'dekorasyon',
+      sortOrder: 9,
+      roomTypes: ['LIVING', 'BEDROOM', 'KIDS', 'OUTDOOR'],
+    });
+    expect(CATEGORY_NAME_EN.kirlent).toBe('Cushions');
   });
 
   it('requires English names and valid, non-empty leaf room tags', () => {

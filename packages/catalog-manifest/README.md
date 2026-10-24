@@ -19,21 +19,39 @@ an unrecognized producer spelling stays unknown until explicitly reviewed.
 canonical leaves and explicit handoff identity; filenames do not establish attestations. It never
 removes a selected failure. The CLI additionally requires role keys to equal the canonical leaf set.
 
+Owner selection policy revision 2 explicitly excludes the three reviewed ABO curtain model IDs and SAM roller-blind
+(openings, CV2-04), records the reason and excluded identities in `selection.policy`, and leaves every
+other selected failure blocking. Candidate-set drift raises selection_exclusion_mismatch; an extra
+curated curtain is never silently excluded. Source lists are not edited. ABO/SAM source alias eviye→evye changes
+only category mapping; frozen family keys remain unchanged. `taxonomyBlockers` contains selected
+category/role failures; `taxonomyQuarantine` keeps the unselected equivalents visible.
+
 `data/category-roles.json` is the reviewable mapping for all CV2-02 leaves. Opening/material roles
-stay staged. Ceiling/surface origin rules are intentionally null: no convention was supplied by the
-handoff, so those rows fail closed until an explicit mapping revision is reviewed. Floor and wall
+stay staged. Surface origins are bottom-centre for every source (owner decision A2); ceiling rules
+without a handed-over convention remain null and fail closed. Kirlent is floor/surface with default
+floor until editor surface hosting exists. Floor and wall
 conventions are source-specific. Each entry has `role`, `mounts`, `defaultMount` and mount-indexed
 `originRules`. SAM/fixture source facts can supply an allowed mount; otherwise the category default
-applies. Disallowed mounts block admission. Multi-mount decisions follow the orchestrator review fixes.
+applies. When a source mount is disallowed but the default is allowed, adapters use the default and
+record `information: [{code:"mount_overridden",from,to}]`; this is informational, not an admission
+failure. ABO keeps its category default. Editor hosting is outside this package.
 
 Scale comparisons are axis-preserving, using max(5% of basis, 5mm), not the worker's legacy 35%
 validation tolerance. ABO source extents are dataset attestations about unchanged scale, not proof of
 real-world dimensions. SAM bounds cannot supply their own approved nominal basis; fixture basis must
 come from generator parameters. Dedicated `--nominal-evidence` / `--generator-evidence` files use
-`{schemaVersion:1,kind,records:[{source,modelId,values:{width,height,depth}}]}`. Their kind, exact-byte
+`{schemaVersion:1,kind,provenance?,records:[{source,modelId,values:{width,height,depth}}]}`. Their kind, exact-byte
 hash, identity and values must match the processed basis. Source lists cannot stand in for these inputs. Front/appearance attestations reference the handoff artifact hash,
-while origins, geometry and file/image metrics are measured. Near-duplicate images are not detected.
-Missing Turkish content is never generated. Image provenance and SAM model endpoint terms are separate.
+while origins, geometry and file/image metrics are measured. The 29-row owner-approved SAM nominal
+evidence lives in `data/sam3d-nominal-dimensions.json`; processed scaleBasis must reference its exact
+byte hash and matching identity/values via --nominal-evidence. The CLI does not invent missing basis
+attestations. A should scale uniformly and regenerate rather than stretch when proportions differ by
+more than 10%; the gate never rescales geometry. Near-duplicate images are not detected.
+Turkish copy is optional. `derivePublicName` uses present nameTr without stripping brand tokens;
+otherwise it debrands the private source name and humanises SAM/fixture slugs. One Unicode whole-word
+brand matcher handles stripping and blocking, preserving words such as "riveted". A present branded
+name or description blocks; unusable fallback yields public_name_unusable. Description may be empty.
+The gate recomputes publicName rather than trusting a supplied derived value. Image provenance and SAM model endpoint terms are separate.
 
 ## Explicit worker CLI
 
@@ -60,7 +78,8 @@ Before GLB decoding, an iterative/depth-bounded JSON walk rejects external resou
 extensions. Accessors require bounded bufferViews; sparse accessors are rejected. Decoded bufferView/
 accessor/meshopt allocations are capped at 64MiB and referenced vertices at 150,000. Each model/image
 runs in a child with a 256MiB V8 old-space limit and a 10s deadline (these are not an OS total-RSS cap).
-Images allow only JPEG/PNG/WebP and embedded texture MIME types use the same allow-list.
+Images and embedded textures must pass JPEG/PNG/WebP byte-signature checks before sharp; declared
+texture MIME cannot bypass that check.
 
 Outputs preflight every target for absence, stage all content in 0600 temp files, exclusively reserve
 all targets, then rename. Failures clean up files owned by that invocation; existing outputs are never

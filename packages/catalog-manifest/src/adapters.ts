@@ -1,3 +1,9 @@
+import { derivePublicName } from './names';
+import {
+  applySelectionPolicy,
+  SEED_SELECTION_POLICY,
+  validateSelectionPolicyCandidates,
+} from './selection-policy';
 import { z } from 'zod';
 import {
   AXIS_MAPPING,
@@ -22,6 +28,33 @@ import {
   type FamilyRegistry,
 } from './identity';
 
+/** Reviewed source alias; A's original lists and registry keys are never changed. */
+export const CATEGORY_SLUG_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  eviye: 'evye',
+});
+function sourceCategory(source: Source, slug: string): string {
+  return source !== 'renoda-fixture' && Object.hasOwn(CATEGORY_SLUG_ALIASES, slug)
+    ? CATEGORY_SLUG_ALIASES[slug]!
+    : slug;
+}
+function finalizeRecord(record: CatalogRecord, ctx: AdapterContext): CatalogRecord {
+  const mapping = Object.hasOwn(ctx.categoryRoles, record.categorySlug)
+    ? ctx.categoryRoles[record.categorySlug]
+    : undefined;
+  const result =
+    mapping &&
+    !mapping.mounts.includes(record.mount) &&
+    mapping.mounts.includes(mapping.defaultMount)
+      ? {
+          ...record,
+          mount: mapping.defaultMount,
+          information: [
+            { code: 'mount_overridden' as const, from: record.mount, to: mapping.defaultMount },
+          ],
+        }
+      : record;
+  return applySelectionPolicy({ ...result, publicName: derivePublicName(result) });
+}
 const AboRows = z.array(
   z.object({
     id: z.string().min(1),
@@ -101,6 +134,7 @@ function base(
   name: string,
   ctx: AdapterContext,
 ): CatalogRecord {
+  categorySlug = sourceCategory(source, categorySlug);
   const mapping = Object.hasOwn(ctx.categoryRoles, categorySlug)
     ? ctx.categoryRoles[categorySlug]
     : undefined;
@@ -123,17 +157,20 @@ function manifest(
   records: CatalogRecord[],
   ctx: AdapterContext,
 ): CatalogManifest {
+  validateSelectionPolicyCandidates(sourceSet, records);
   return ManifestSchema.parse({
     schemaVersion: 1,
     sourceSet,
     revision: ctx.revision,
     sourceArtifacts: [...ctx.sourceArtifacts].sort((a, b) => byteCompare(a.path, b.path)),
-    records: records.sort((a, b) =>
-      byteCompare(
-        `${a.source}\0${a.familyKey}\0${a.modelId}`,
-        `${b.source}\0${b.familyKey}\0${b.modelId}`,
+    records: records
+      .map((record) => finalizeRecord(record, ctx))
+      .sort((a, b) =>
+        byteCompare(
+          `${a.source}\0${a.familyKey}\0${a.modelId}`,
+          `${b.source}\0${b.familyKey}\0${b.modelId}`,
+        ),
       ),
-    ),
   });
 }
 export function adaptAbo(
@@ -258,6 +295,16 @@ export function createSelection(
     schemaVersion: 1,
     revision,
     sourceArtifacts,
+    policy: {
+      ...SEED_SELECTION_POLICY,
+      excluded: manifests
+        .flatMap((m) =>
+          m.records
+            .filter((r) => r.selectionExclusion)
+            .map((r) => ({ source: r.source, modelId: r.modelId })),
+        )
+        .sort((a, b) => byteCompare(`${a.source}:${a.modelId}`, `${b.source}:${b.modelId}`)),
+    },
     records: manifests
       .flatMap((m) =>
         m.records

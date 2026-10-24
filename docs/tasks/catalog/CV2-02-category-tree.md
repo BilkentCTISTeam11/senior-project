@@ -285,6 +285,10 @@ Steps, in one transaction:
 
 ### 9.1 M8 merge (whoever merges second)
 
+- CV2-05a2 adds `kirlent` under `dekorasyon` (sortOrder 9; 114 current categories / 97 leaves).
+  Keep this additive leaf when resolving the M8 seed/capture-tree merge; the original 113-row frozen
+  migration input and SQL stay unchanged. Apply the later `catalog_kirlent_leaf` migration too.
+
 - Migration order: `prisma migrate deploy` applies any migration not in `_prisma_migrations`, so M8's
   older `20261013150000` would still run after ours (confirm on a scratch DB during 02a and record).
   Cleaner: the branch that merges second renames its unreleased migration to a later timestamp and fixes

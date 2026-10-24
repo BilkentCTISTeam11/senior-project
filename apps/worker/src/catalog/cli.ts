@@ -329,11 +329,19 @@ async function execute(argv: string[]): Promise<number> {
     },
     taxonomyBlockers: manifests
       .flatMap((m) => m.records)
-      .filter((r) => !leaves.includes(r.categorySlug) || r.role !== 'object')
+      .filter((r) => r.selectedSeed && (!leaves.includes(r.categorySlug) || r.role !== 'object'))
       .reduce<Record<string, { total: number; selected: number }>>((acc, r) => {
         const row = (acc[r.categorySlug] ??= { total: 0, selected: 0 });
         row.total++;
-        if (r.selectedSeed) row.selected++;
+        row.selected++;
+        return acc;
+      }, Object.create(null)),
+    taxonomyQuarantine: manifests
+      .flatMap((m) => m.records)
+      .filter((r) => !r.selectedSeed && (!leaves.includes(r.categorySlug) || r.role !== 'object'))
+      .reduce<Record<string, { total: number; selected: number }>>((acc, r) => {
+        const row = (acc[r.categorySlug] ??= { total: 0, selected: 0 });
+        row.total++;
         return acc;
       }, Object.create(null)),
   };
@@ -351,6 +359,7 @@ async function execute(argv: string[]): Promise<number> {
       seedAdmissible: report.seedAdmissible,
       sourceArtifacts,
       taxonomyBlockers: report.taxonomyBlockers,
+      taxonomyQuarantine: report.taxonomyQuarantine,
     }).trim(),
   );
   return report.seedAdmissible ? 0 : 2;

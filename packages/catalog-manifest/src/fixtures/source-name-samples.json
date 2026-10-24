@@ -1,0 +1,42 @@
+[
+  {
+    "sourceName": "Amazon Brand – Rivet Bristol Natural Edge Black Metal Side Table, Walnut",
+    "expected": "Bristol Natural Edge Black Metal Side Table, Walnut"
+  },
+  {
+    "sourceName": "AmazonBasics LeatherSoft Kids/Youth Recliner with Armrest Storage, 5+ Age Group, Light Blue",
+    "expected": "LeatherSoft Kids/Youth Recliner with Armrest Storage, 5+ Age Group, Light Blue"
+  },
+  {
+    "sourceName": "Stone & Beam Tisbury Nailhead Trim Queen Bed, 66\"W, Spinnsol Cocoa",
+    "expected": "Tisbury Nailhead Trim Queen Bed, 66\"W, Spinnsol Cocoa"
+  },
+  {
+    "sourceName": "Amazon Brand - Solimo Veronica Engineered Wood Coffee Table (Espresso Finish)",
+    "expected": "Veronica Engineered Wood Coffee Table (Espresso Finish)"
+  },
+  {
+    "sourceName": "Amazon Brand – Ravenna Home Radford Modern Curved Arm Accent Chair, 28.15\"W",
+    "expected": "Radford Modern Curved Arm Accent Chair, 28.15\"W"
+  },
+  {
+    "sourceName": "Amazon Brand Movian Dofsan Chair 100 x 93 x 86 cm Grey",
+    "expected": "Dofsan Chair 100 x 93 x 86 cm Grey"
+  },
+  {
+    "sourceName": "Amazon Basics - 6'X9' Solid Color Shag Rug, Beige",
+    "expected": "6'X9' Solid Color Shag Rug, Beige"
+  },
+  {
+    "sourceName": "Marque Amazon - Movian Keitele- Canapé 3 places, 193 x 79 x 79 cm, Gris foncé",
+    "expected": "Keitele- Canapé 3 places, 193 x 79 x 79 cm, Gris foncé"
+  },
+  {
+    "sourceName": "Amazon Brand – Stone & Beam Dorffel Bed, King , Gray",
+    "expected": "Dorffel Bed, King, Gray"
+  },
+  {
+    "sourceName": "Amazon Marke - Movian Lek Schreibtisch",
+    "expected": "Lek Schreibtisch"
+  }
+]

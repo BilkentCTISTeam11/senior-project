@@ -2,6 +2,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   CategoryRolesSchema,
+  derivePublicName,
+  hasBrandToken,
+  ScaleEvidenceInputSchema,
+  RecordSchema,
+  SEED_SELECTION_POLICY,
+  REVIEWED_ABO_CURTAIN_MODEL_IDS,
   adaptAbo,
   adaptFixtures,
   adaptSam,
@@ -306,9 +312,10 @@ describe('manifest and admission contracts', () => {
       },
     ],
     [
-      'content_missing',
+      'public_name_unusable',
       (r: CatalogRecord) => {
         r.nameTr = undefined;
+        r.privateSourceName = 'Amazon Brand – Rivet';
       },
     ],
     [
@@ -658,24 +665,26 @@ describe('review regression coverage', () => {
     const m = adaptSam([row], ctx);
     expect(createSelection([m], 'r', [artifact]).records).toEqual([]);
     expect(m.records[0]!.mount).toBe('floor');
-    expect(adaptSam([{ ...row, mount: 'wall' }], ctx).records[0]!.mount).toBe('wall');
-    expect(
-      adaptSam([row], {
-        ...ctx,
-        processedFacts: [{ modelId: 'sam', status: 'ok', facts: { mount: 'wall' } }],
-      }).records[0]!.mount,
-    ).toBe('wall');
+    expect(adaptSam([{ ...row, mount: 'wall' }], ctx).records[0]!.mount).toBe('floor');
+    const overridden = adaptSam([row], {
+      ...ctx,
+      processedFacts: [{ modelId: 'sam', status: 'ok', facts: { mount: 'wall' } }],
+    }).records[0]!;
+    expect(overridden.mount).toBe('floor');
+    expect(overridden.information).toEqual([
+      { code: 'mount_overridden', from: 'wall', to: 'floor' },
+    ]);
     const bad = validRecord();
     bad.mount = 'wall';
     expect(gate(bad).records[0]!.reasons).toContain('category_role_mismatch');
   });
-  it('blocks the entire selected opening bundle and missing description alone', () => {
+  it('blocks the entire selected opening bundle but allows missing description', () => {
     const r = validRecord();
     r.role = 'opening';
     expect(gate(r).seedBlockers).toEqual(['abo:m']);
     const noDescription = validRecord();
     noDescription.descriptionTr = undefined;
-    expect(gate(noDescription).records[0]!.reasons).toEqual(['content_missing']);
+    expect(gate(noDescription).seedAdmissible).toBe(true);
   });
   it('debrands descriptions and permits small extra images without counting them', () => {
     const r = validRecord();
@@ -821,5 +830,402 @@ describe('follow-up mount refinements', () => {
         hash,
       ).records[0]!.reasons,
     ).toContain('primary_origin');
+  });
+});
+
+describe('CV2-05a2 owner decisions A1-A7', () => {
+  const actualRoles = () =>
+    CategoryRolesSchema.parse(
+      JSON.parse(readFileSync(new URL('../data/category-roles.json', import.meta.url), 'utf8')),
+    );
+  it('adds floor-default kirlent and defines all surface origins as bottom-centre', () => {
+    const table = actualRoles();
+    expect(table.kirlent).toMatchObject({
+      role: 'object',
+      mounts: ['floor', 'surface'],
+      defaultMount: 'floor',
+    });
+    for (const row of Object.values(table))
+      if (row.mounts.includes('surface'))
+        expect(row.originRules.surface).toEqual({
+          abo: 'bottom-centre',
+          'renoda-fixture': 'bottom-centre',
+          'renoda-sam3d': 'bottom-centre',
+        });
+  });
+  it('aliases source eviye without changing family identity, original source or fixture taxonomy', () => {
+    const table = actualRoles();
+    const source = [{ id: 'sink', item_id: 'up', slug: 'eviye', name: 'Sink', ext: [1, 1, 1] }];
+    const reg = createAboRegistry({ 'eviye|sink': ['sink'] }, 'r', artifact);
+    const abo = adaptAbo(source, reg, [], { ...ctx, categoryRoles: table }).records[0]!;
+    expect(abo.categorySlug).toBe('evye');
+    expect(abo.familyKey).toBe(reg.families[0]!.familyKey);
+    expect(source[0]!.slug).toBe('eviye');
+    const sam = adaptSam(
+      [
+        {
+          name: 'sink',
+          category: 'eviye',
+          mount: 'floor',
+          status: 'review',
+          source: 'source',
+          photo: 'https://example.test/p',
+          licence: 'CC0-1.0',
+          author: 'A',
+        },
+      ],
+      { ...ctx, categoryRoles: table },
+    ).records[0]!;
+    expect(sam.categorySlug).toBe('evye');
+    expect(sam.mount).toBe('surface');
+    expect(
+      adaptFixtures([{ name: 'sink', category: 'eviye' }], [], { ...ctx, categoryRoles: table })
+        .records[0]!.categorySlug,
+    ).toBe('eviye');
+  });
+  it('reports default mount overrides as information, not admission failures, preserving allowed mounts', () => {
+    const table = structuredClone(roles);
+    table.chair = {
+      ...table.chair!,
+      mounts: ['surface'],
+      defaultMount: 'surface',
+      originRules: {
+        surface: {
+          abo: 'bottom-centre',
+          'renoda-fixture': 'bottom-centre',
+          'renoda-sam3d': 'bottom-centre',
+        },
+      },
+    };
+    const row = { name: 'fixture', category: 'chair', mount: 'floor' };
+    const m = adaptFixtures([row], [], { ...ctx, categoryRoles: table });
+    expect(row.mount).toBe('floor');
+    expect(m.records[0]!.mount).toBe('surface');
+    expect(m.records[0]!.information).toEqual([
+      { code: 'mount_overridden', from: 'floor', to: 'surface' },
+    ]);
+    const r = validRecord();
+    r.mount = 'surface';
+    r.information = m.records[0]!.information;
+    const report = gate(r, table);
+    expect(report.seedAdmissible).toBe(true);
+    expect(report.records[0]!.information).toEqual(r.information);
+    expect(report.records[0]!.reasons).not.toContain('mount_overridden');
+    const allowed = adaptFixtures([{ ...row, mount: 'surface' }], [], {
+      ...ctx,
+      categoryRoles: table,
+    }).records[0]!;
+    expect(allowed.information).toBeUndefined();
+  });
+  it('records revision 2 exclusions for only eligible curtains/roller-blind and keeps other opening failures', () => {
+    const mapped = [...REVIEWED_ABO_CURTAIN_MODEL_IDS, 'd', 'unselected'].map((id) => ({
+      id,
+      item_id: id,
+      slug: id === 'd' ? 'chair' : 'perde',
+      name: id,
+      ext: [1, 1, 1],
+    }));
+    const reg = createAboRegistry(
+      Object.fromEntries(mapped.map((row) => [row.id, [row.id]])),
+      'r',
+      artifact,
+    );
+    const abo = adaptAbo(
+      mapped,
+      reg,
+      mapped.filter((r) => r.id !== 'unselected').map((r) => ({ id: r.id, family: r.id })),
+      ctx,
+    );
+    const sam = adaptSam(
+      [
+        {
+          name: 'roller-blind',
+          category: 'stor',
+          status: 'ok',
+          source: 'source',
+          photo: 'https://example.test/p',
+          licence: 'CC0-1.0',
+          author: 'A',
+        },
+      ],
+      ctx,
+    );
+    const fixture = adaptFixtures([{ name: 'opening', category: 'stor' }], [], ctx);
+    const selection = createSelection([abo, sam, fixture], 'r2', [artifact]);
+    expect(selection.policy).toEqual({
+      ...SEED_SELECTION_POLICY,
+      excluded: [
+        { source: 'abo', modelId: 'B073P1RDKL' },
+        { source: 'abo', modelId: 'B075HXBCKQ' },
+        { source: 'abo', modelId: 'B075YLTF7Q' },
+        { source: 'renoda-sam3d', modelId: 'roller-blind' },
+      ],
+    });
+    expect(selection.records).toEqual([
+      { source: 'abo', modelId: 'd' },
+      { source: 'renoda-fixture', modelId: 'opening' },
+    ]);
+    expect(abo.records.find((r) => r.modelId === 'unselected')!.selectionExclusion).toBeUndefined();
+    expect(
+      evaluateGate([abo, sam, fixture], selection, DEFAULT_LIMITS, roles, ['chair'], hash)
+        .seedAdmissible,
+    ).toBe(false);
+    expect(
+      SelectionSchema.safeParse({
+        ...selection,
+        records: [...selection.records, { source: 'abo', modelId: 'B073P1RDKL' }],
+      }).success,
+    ).toBe(false);
+    expect(stableJson(selection)).toBe(
+      stableJson(createSelection([fixture, sam, abo], 'r2', [artifact])),
+    );
+  });
+  it('parses independent nominal evidence with optional provenance and exactly 29 selected SAM names', () => {
+    const evidence = ScaleEvidenceInputSchema.parse(
+      JSON.parse(
+        readFileSync(new URL('../data/sam3d-nominal-dimensions.json', import.meta.url), 'utf8'),
+      ),
+    );
+    expect(evidence.records).toHaveLength(29);
+    expect(evidence.provenance).toBe(
+      'owner decision 2026-10-24: typical market average per product type',
+    );
+    expect(
+      evidence.records.some((r) =>
+        ['roller-blind', 'toaster-2-slot', 'fan-pedestal', 'sink-kitchen-steel'].includes(
+          r.modelId,
+        ),
+      ),
+    ).toBe(false);
+    expect(evidence.records.find((r) => r.modelId === 'washer-front-white')!.values).toEqual({
+      width: 0.6,
+      depth: 0.58,
+      height: 0.85,
+    });
+    const { provenance: _provenance, ...legacy } = evidence;
+    expect(ScaleEvidenceInputSchema.safeParse(legacy).success).toBe(true);
+    expect(evidence.records.every((r) => r.source === 'renoda-sam3d')).toBe(true);
+  });
+  it('compares measured bounds with approved nominal per axis without rescaling', () => {
+    const bytes = readFileSync(new URL('../data/sam3d-nominal-dimensions.json', import.meta.url));
+    const evidence = ScaleEvidenceInputSchema.parse(JSON.parse(bytes.toString('utf8')));
+    const nominal = evidence.records.find((r) => r.modelId === 'washer-front-white')!;
+    const values = nominal.values;
+    const r = validRecord();
+    r.source = 'renoda-sam3d';
+    r.modelId = nominal.modelId;
+    r.privateSourceName = nominal.modelId;
+    r.nameTr = undefined;
+    r.descriptionTr = '';
+    r.familyKey = `renoda-sam3d:family:${'d'.repeat(32)}`;
+    r.dimensions = values;
+    r.scaleBasis = {
+      kind: 'approved_nominal',
+      values,
+      axisOrder: AXIS_MAPPING,
+      evidenceSha256: sha256(bytes),
+    };
+    r.modelProvenance!.generator = {
+      name: 'SAM3D',
+      endpoint: 'fal-ai/sam-3/3d-objects',
+      termsUrl: 'https://example.test/terms',
+    };
+    for (const asset of [r.primary!, r.mobile!])
+      asset.bounds = {
+        min: [-values.width / 2, 0, -values.depth / 2],
+        max: [values.width / 2, values.height, values.depth / 2],
+      };
+    const m = {
+      ...manifest([r]),
+      sourceSet: r.source,
+      sourceArtifacts: [
+        artifact,
+        { path: 'nominal.json', sha256: sha256(bytes), kind: 'approved_nominal' as const },
+      ],
+    };
+    const run = () =>
+      evaluateGate(
+        [m],
+        createSelection([m], 'r', [artifact]),
+        DEFAULT_LIMITS,
+        roles,
+        ['chair'],
+        hash,
+      );
+    expect(run().seedAdmissible).toBe(true);
+    r.primary!.bounds.max[1] *= 1.11;
+    const prior = structuredClone(r.primary!.bounds);
+    expect(run().records[0]!.reasons).toContain('primary_scale_mismatch');
+    expect(r.primary!.bounds).toEqual(prior);
+    expect(run().evidencePolicy.scaleRemediation).toContain('more than 10%');
+  });
+  it('derives public names from committed source samples without requiring A assets in CI', () => {
+    const samples = JSON.parse(
+      readFileSync(new URL('./fixtures/source-name-samples.json', import.meta.url), 'utf8'),
+    ) as { sourceName: string; expected: string }[];
+    for (const sample of samples) {
+      expect(derivePublicName({ source: 'abo', privateSourceName: sample.sourceName })).toBe(
+        sample.expected,
+      );
+      expect(hasBrandToken(sample.expected)).toBe(false);
+    }
+    expect(derivePublicName({ source: 'renoda-sam3d', privateSourceName: 'fridge-combi' })).toBe(
+      'Fridge Combi',
+    );
+    expect(derivePublicName({ source: 'renoda-fixture', privateSourceName: 'wooden_table' })).toBe(
+      'Wooden Table',
+    );
+    expect(
+      derivePublicName({ source: 'abo', privateSourceName: ' - Amazon Brand – Rivet, - ' }),
+    ).toBe('');
+    expect(
+      derivePublicName({ source: 'renoda-fixture', privateSourceName: 'amazon_brand_rivet_table' }),
+    ).toBe('Table');
+    expect(derivePublicName({ source: 'abo', privateSourceName: 'riveted steel chair' })).toBe(
+      'riveted steel chair',
+    );
+    expect(hasBrandToken('riveted steel chair')).toBe(false);
+    expect(hasBrandToken('preRivetpost')).toBe(false);
+    expect(hasBrandToken('rIvEt')).toBe(true);
+    expect(hasBrandToken('Stone & Beam')).toBe(true);
+  });
+  it('blocks present branded Turkish names without stripping, permits absent/empty descriptions and source fallback', () => {
+    const r = validRecord();
+    r.nameTr = 'Rivet sandalye';
+    expect(gate(r).records[0]!.publicName).toBe('Rivet sandalye');
+    expect(gate(r).records[0]!.reasons).toContain('brand_name');
+    r.nameTr = undefined;
+    r.privateSourceName = 'Amazon Brand – Rivet, Sandalye';
+    r.descriptionTr = '';
+    expect(RecordSchema.safeParse(r).success).toBe(true);
+    expect(gate(r).seedAdmissible).toBe(true);
+    expect(gate(r).records[0]!.publicName).toBe('Sandalye');
+    r.privateSourceName = 'Amazon Brand –';
+    expect(gate(r).records[0]!.reasons).toContain('public_name_unusable');
+    r.privateSourceName = 'Sandalye';
+    r.descriptionTr = 'Amazon';
+    expect(gate(r).records[0]!.reasons).toContain('brand_name');
+  });
+});
+
+describe('CV2-05a2 review fixes F1-F6', () => {
+  it('debrands all 215 curated ABO source names without separator runs', () => {
+    const fixture = JSON.parse(
+      readFileSync(new URL('./fixtures/curated-abo-names.json', import.meta.url), 'utf8'),
+    ) as { modelId: string; sourceName: string }[];
+    expect(fixture).toHaveLength(215);
+    for (const row of fixture) {
+      const name = derivePublicName({ source: 'abo', privateSourceName: row.sourceName });
+      expect(name, row.modelId).not.toBe('');
+      expect(hasBrandToken(name), row.modelId).toBe(false);
+      expect(name, row.modelId).not.toMatch(/[,;:|–—-]\s*[,;:|–—-]|\s+,/u);
+      expect(name, row.modelId).not.toMatch(
+        /amazon\s*basics|(?:marque|marca|marchio|marke)\s+amazon|\b(?:rivet|solimo|movian)\b|stone\s*&\s*beam|ravenna\s+home/iu,
+      );
+    }
+  });
+  it.each(['Amazon Basics', 'MARQUE AMAZON', 'Marca Amazon', 'Marchio Amazon', 'Marke Amazon'])(
+    'shares blocking/stripping for %s',
+    (token) => {
+      expect(hasBrandToken(token)).toBe(true);
+      expect(
+        derivePublicName({ source: 'abo', privateSourceName: `${token} - Movian - Chair, Gray` }),
+      ).toBe('Chair, Gray');
+      const r = validRecord();
+      r.nameTr = `${token} Chair`;
+      expect(gate(r).records[0]!.reasons).toContain('brand_name');
+    },
+  );
+  it('rejects a fourth curated curtain and missing/retagged reviewed exclusions', () => {
+    const ids = [...REVIEWED_ABO_CURTAIN_MODEL_IDS, 'fourth'];
+    const mapped = ids.map((id) => ({
+      id,
+      item_id: id,
+      slug: 'perde',
+      name: 'Curtain',
+      ext: [1, 1, 1],
+    }));
+    const reg = createAboRegistry(Object.fromEntries(ids.map((id) => [id, [id]])), 'r', artifact);
+    const curated = REVIEWED_ABO_CURTAIN_MODEL_IDS.map((id) => ({ id, family: id }));
+    const valid = adaptAbo(mapped, reg, curated, ctx);
+    expect(
+      valid.records
+        .filter((r) => r.selectionExclusion)
+        .map((r) => r.modelId)
+        .sort(),
+    ).toEqual([...REVIEWED_ABO_CURTAIN_MODEL_IDS]);
+    expect(() =>
+      adaptAbo(mapped, reg, [...curated, { id: 'fourth', family: 'fourth' }], ctx),
+    ).toThrow('selection_exclusion_mismatch');
+    expect(() => adaptAbo(mapped, reg, curated.slice(1), ctx)).toThrow(
+      'selection_exclusion_mismatch',
+    );
+    expect(() => adaptAbo(mapped, reg, [], ctx)).toThrow('selection_exclusion_mismatch');
+    expect(() =>
+      adaptAbo(
+        mapped.map((r, i) => (i === 0 ? { ...r, slug: 'chair' } : r)),
+        reg,
+        curated,
+        ctx,
+      ),
+    ).toThrow('selection_exclusion_mismatch');
+  });
+  it('fails when an explicitly stored publicName diverges from recomputation', () => {
+    const r = validRecord();
+    r.publicName = 'Hand edited';
+    expect(gate(r).records[0]!.reasons).toContain('public_name_mismatch');
+    expect(gate(r).seedAdmissible).toBe(false);
+    r.publicName = derivePublicName(r);
+    expect(gate(r).seedAdmissible).toBe(true);
+    r.nameTr = undefined;
+    r.publicName = 'Old Turkish Copy';
+    r.privateSourceName = 'Amazon Basics Chair';
+    expect(gate(r).records[0]!.publicName).toBe('Chair');
+    expect(gate(r).records[0]!.reasons).toContain('public_name_mismatch');
+  });
+  it('copies the real SAM input and identifies exactly the eight selected surface overrides', () => {
+    const rows = JSON.parse(
+      readFileSync(new URL('./fixtures/sam3d-sources.json', import.meta.url), 'utf8'),
+    ) as { status: string; name: string }[];
+    expect(rows).toHaveLength(33);
+    const table = CategoryRolesSchema.parse(
+      JSON.parse(readFileSync(new URL('../data/category-roles.json', import.meta.url), 'utf8')),
+    );
+    const m = adaptSam(rows, { ...ctx, categoryRoles: table });
+    const actual = m.records.filter(
+      (r) => r.selectedSeed && r.information?.some((i) => i.code === 'mount_overridden'),
+    );
+    expect(actual.map((r) => r.modelId).sort()).toEqual(
+      [
+        'microwave-solo-20l',
+        'microwave-grill-25l',
+        'toaster-oven',
+        'coffee-maker-drip',
+        'coffee-machine-espresso',
+        'hob-induction-portable',
+        'hob-ceramic-77',
+        'faucet-basin',
+      ].sort(),
+    );
+    for (const row of actual)
+      expect(row.information).toEqual([{ code: 'mount_overridden', from: 'floor', to: 'surface' }]);
+    expect(m.records.filter((r) => r.selectedSeed)).toHaveLength(29);
+    expect(
+      m.records
+        .filter((r) => !r.selectedSeed && r.information?.length)
+        .map((r) => r.modelId)
+        .sort(),
+    ).toEqual(['sink-kitchen-steel', 'toaster-2-slot']);
+    const eligible = adaptSam(
+      rows.filter((r) => r.status === 'ok'),
+      { ...ctx, categoryRoles: table },
+    );
+    expect(eligible.records.filter((r) => r.information?.length)).toHaveLength(8);
+    expect(() =>
+      adaptSam(
+        rows.map((r) => (r.name === 'roller-blind' ? { ...r, status: 'review' } : r)),
+        { ...ctx, categoryRoles: table },
+      ),
+    ).toThrow('selection_exclusion_mismatch');
   });
 });

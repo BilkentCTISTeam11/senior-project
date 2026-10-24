@@ -1,3 +1,4 @@
+import { derivePublicName, hasBrandToken } from './names';
 import { DEFAULT_ASSET_BUDGET } from '@keyif/jobs';
 import { z } from 'zod';
 import {
@@ -5,6 +6,7 @@ import {
   SelectionSchema,
   CategoryRolesSchema,
   type AssetFacts,
+  type CatalogRecord,
   type CatalogManifest,
   type CategoryRoles,
   type Dimensions,
@@ -64,7 +66,7 @@ export function boundsSize(asset: AssetFacts): Dimensions {
 }
 const dimsMatch = (a: Dimensions, b: Dimensions, limits: Limits) =>
   (['width', 'depth', 'height'] as const).every((axis) => withinScale(a[axis], b[axis], limits));
-const brands = /amazon(?:basics|\s*brand)?|rivet|stone\s*&\s*beam|solimo|ravenna\s*home|movian/i;
+
 export function evaluateGate(
   input: CatalogManifest[],
   inputSelection: Selection,
@@ -105,6 +107,8 @@ export function evaluateGate(
     admitted: boolean;
     reasons: string[];
     scaleEvidence: string;
+    publicName: string;
+    information: NonNullable<CatalogRecord['information']>;
     identity: ReturnType<typeof planIdentity> | null;
   }[] = [];
   const bytes = { primary: 0, mobile: 0, images: 0, aggregateUnique: 0 };
@@ -147,10 +151,13 @@ export function evaluateGate(
       if (record.role !== 'object' || mapping?.role !== 'object') fail('role_unsupported');
       if (mapping && (!mapping.mounts.includes(record.mount) || mapping.role !== record.role))
         fail('category_role_mismatch');
-      if (!record.nameTr || !record.descriptionTr) fail('content_missing');
+      const publicName = derivePublicName(record);
+      if (record.publicName !== undefined && record.publicName !== publicName)
+        fail('public_name_mismatch');
+      if (!publicName || hasBrandToken(publicName)) fail('public_name_unusable');
       if (
-        (record.nameTr && brands.test(record.nameTr)) ||
-        (record.descriptionTr && brands.test(record.descriptionTr))
+        (record.nameTr !== undefined && hasBrandToken(record.nameTr)) ||
+        hasBrandToken(record.descriptionTr ?? '')
       )
         fail('brand_name');
       if (!record.dimensions || !record.axisMapping) fail('dimensions_missing');
@@ -295,6 +302,8 @@ export function evaluateGate(
         id,
         selected: selected.has(id),
         admitted: reasons.size === 0,
+        publicName,
+        information: record.information ?? [],
         reasons: [...reasons].sort(byteCompare),
         scaleEvidence:
           record.scaleBasis?.kind === 'source_model_extent'
@@ -310,6 +319,8 @@ export function evaluateGate(
         selected: true,
         admitted: false,
         reasons: ['selected_record_missing'],
+        publicName: '',
+        information: [],
         scaleEvidence: 'missing',
         identity: null,
       });
@@ -351,6 +362,8 @@ export function evaluateGate(
       ],
       attested: ['front +Z', 'source scale basis', 'appearance not independently verified'],
       nearDuplicateImagesDetected: false,
+      scaleRemediation:
+        'A should scale uniformly; regenerate rather than stretch when proportions differ by more than 10%. Importer never rescales geometry.',
     },
     records: results,
   };

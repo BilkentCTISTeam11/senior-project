@@ -1,0 +1,32 @@
+import type { CatalogRecord } from './schema';
+/** One Unicode whole-word matcher for both admission and stripping (e.g. "riveted" is not Rivet). */
+const BRAND_TOKENS =
+  /(?<![\p{L}\p{N}_])(?:(?:marque|marca|marchio|marke)\s+amazon|amazon(?:\s*basics|\s+brand|\s+marke)?|rivet|stone\s*&\s*beam|solimo|ravenna\s+home|movian)(?![\p{L}\p{N}_])/giu;
+export function hasBrandToken(value: string): boolean {
+  return value.search(BRAND_TOKENS) !== -1;
+}
+function tidy(value: string): string {
+  return value
+    .replace(/(?:\s*[,;:|–—-]\s*){2,}/gu, ' - ')
+    .replace(/\s+([,;:])/gu, '$1')
+    .replace(/\s+/gu, ' ')
+    .replace(/^[\s,;:|–—-]+|[\s,;:|–—-]+$/gu, '')
+    .trim();
+}
+export function derivePublicName(
+  record: Pick<CatalogRecord, 'nameTr' | 'source' | 'privateSourceName'>,
+): string {
+  // Explicit Turkish copy is never debranded: the gate must block a branded provided name.
+  if (record.nameTr !== undefined) return tidy(record.nameTr);
+  const sourceName =
+    record.source === 'abo'
+      ? record.privateSourceName
+      : record.privateSourceName.replace(/[-_]+/g, ' ');
+  const debranded = tidy(sourceName.replace(BRAND_TOKENS, ' '));
+  return record.source === 'abo'
+    ? debranded
+    : debranded.replace(
+        /(^|\s)(\p{L})/gu,
+        (_match, space: string, letter: string) => space + letter.toUpperCase(),
+      );
+}
