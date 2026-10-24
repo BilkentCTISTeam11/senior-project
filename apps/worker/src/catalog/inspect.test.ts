@@ -245,6 +245,7 @@ describe('inspector transitive import graph', () => {
             );
         }
     };
+    await walk(resolve(directory, 'bundle-entry.ts'));
     await walk(resolve(directory, 'inspect.ts'));
     await walk(resolve(directory, 'cli.ts'));
     await walk(resolve(directory, 'inspect-child.ts'));

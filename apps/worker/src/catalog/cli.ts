@@ -31,6 +31,7 @@ import {
   type InspectionOptions,
 } from './inspect.js';
 import { inspectionCode, inspectionError, parseJson } from './errors.js';
+import { IS_INSPECTOR_BUNDLE } from './runtime.js';
 const Descriptor = z.strictObject({
   source: SourceSchema,
   modelId: ProcessedFactsSchema.shape.modelId,
@@ -361,7 +362,11 @@ export async function runCli(argv: string[]): Promise<number> {
     throw inspectionError(error);
   }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+if (
+  !IS_INSPECTOR_BUNDLE &&
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+)
   runCli(process.argv.slice(2))
     .then((code) => {
       process.exitCode = code;

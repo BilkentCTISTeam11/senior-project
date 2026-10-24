@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { safeRelativePath, type AssetFacts, type ImageFacts } from '@keyif/catalog-manifest';
 import { inspectionCode } from './errors.js';
+import { IS_INSPECTOR_BUNDLE, INSPECTION_CHILD_ARG } from './runtime.js';
 import type { InspectionOptions } from './inspect-core.js';
 export {
   DEFAULT_READ_CAP,
@@ -31,12 +32,14 @@ async function isolated<T>(
   const timeout = options.timeoutMs ?? 10000;
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 10000)
     throw new Error('invalid_timeout');
-  const source = import.meta.url.endsWith('.ts');
+  const source = !IS_INSPECTOR_BUNDLE && import.meta.url.endsWith('.ts');
   const entry = fileURLToPath(
-    new URL(source ? './inspect-child.ts' : './inspect-child.js', import.meta.url),
+    IS_INSPECTOR_BUNDLE
+      ? import.meta.url
+      : new URL(source ? './inspect-child.ts' : './inspect-child.js', import.meta.url),
   );
   return new Promise<T>((resolveResult, reject) => {
-    const child = fork(entry, [], {
+    const child = fork(entry, IS_INSPECTOR_BUNDLE ? [INSPECTION_CHILD_ARG] : [], {
       execArgv: ['--max-old-space-size=256', ...(source ? ['--import', 'tsx'] : [])],
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
