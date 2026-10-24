@@ -41,7 +41,7 @@ function matches(row: Row, where: Row = {}): boolean {
   });
 }
 function project(row: Row, query: Query): Row {
-  if (!query.select && !query.include) return { ...row };
+  if (!query.select && !query.include) { const { product: _product, ...scalar } = row; return scalar; }
   const result: Row = query.select ? {} : { ...row };
   for (const [key, selection] of Object.entries(query.select ?? query.include ?? {})) {
     if (selection === true) result[key] = row[key];
@@ -55,6 +55,8 @@ function fixture() {
   const products = [object()]; const assets = [model()]; const requests = [requestRow()];
   const audits: Row[] = []; const tenantLogs: Row[] = [];
   const effects: string[] = [];
+  const operations: string[] = [];
+  let onProductLock: (() => void) | undefined;
   let beforeClaim: (() => void) | undefined;
   let locked: Row | undefined;
   const attach = (row: Row): Row => ({ ...row, product: products.find(p => p.id === row.productId) });
@@ -67,13 +69,14 @@ function fixture() {
       findMany: vi.fn(async (q: Query) => read(q).slice(q.skip ?? 0, q.take === undefined ? undefined : (q.skip ?? 0) + q.take).map(r => project(r, q))),
       count: vi.fn(async (q: Query) => read(q).length),
       updateMany: vi.fn(async (q: Query) => {
+        operations.push(`${resource}.write`);
         const hook = beforeClaim; beforeClaim = undefined; hook?.();
         const selected = rows.filter(r => matches(attach(r), q.where));
         if (selected.length) effects.push(`${resource}.update`);
         selected.forEach(r => Object.assign(r, q.data)); return { count: selected.length };
       }),
       update: vi.fn(async (q: Query) => { const row = rows.find(r => matches(attach(r), q.where)); if (!row) throw Error('missing fixture'); effects.push(`${resource}.update`); Object.assign(row, q.data); return project(attach(row), q); }),
-      create: vi.fn(async (q: Query) => { effects.push(`${resource}.create`); const row = { id: `new-${resource}`, ...q.data }; rows.push(row); return project(attach(row), q); }),
+      create: vi.fn(async (q: Query) => { operations.push(`${resource}.create`); effects.push(`${resource}.create`); const row = { id: `new-${resource}`, ...q.data }; rows.push(row); return project(attach(row), q); }),
       groupBy: vi.fn(async () => []), aggregate: vi.fn(async () => ({ _avg: { processingMs: null } })),
     };
   }
@@ -84,7 +87,19 @@ function fixture() {
     vendorProfile: { findUniqueOrThrow: vi.fn(async () => { effects.push('quota'); return { plan: { modelQuota: 10 } }; }) },
     tenantAccessLog: { create: vi.fn(async (q: Query) => { tenantLogs.push(q.data!); }) },
     interactionEvent: { count: vi.fn(async () => 3) }, vendorAiUsage: { count: vi.fn(async () => 2) },
-    $queryRaw: vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => [locked ?? { status: requests[0]!.status, product_id: requests[0]!.productId, delivered_asset_id: requests[0]!.deliveredAssetId }]),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('?');
+      if (sql.includes('FROM products')) {
+        operations.push('lock:product'); onProductLock?.();
+        return products.filter(p => p.id === values[0]).map(p => ({ kind: p.kind }));
+      }
+      if (sql.includes('FROM assets_3d')) {
+        operations.push('lock:asset');
+        return assets.filter(a => a.id === values[0] && a.productId === values[1] && a.status === 'VALIDATED').map(a => ({ id: a.id }));
+      }
+      operations.push('lock:request');
+      return [locked ?? { status: requests[0]!.status, product_id: requests[0]!.productId, delivered_asset_id: requests[0]!.deliveredAssetId }];
+    }),
   };
   const transaction = async <T>(fn: ((tx: typeof prisma) => Promise<T>) | Promise<unknown>[]): Promise<T> => {
       const snapshot = structuredClone({ products, assets, requests, audits });
@@ -101,7 +116,8 @@ function fixture() {
   const db = { ...prisma, $transaction: transaction } as unknown as PrismaService;
   const tenant = new TenantService(db);
   return {
-    products, assets, requests, audits, effects, tenantLogs, prisma, storage, queue, audit,
+    products, assets, requests, audits, effects, operations, tenantLogs, prisma, storage, queue, audit,
+    onProductLock: (fn: () => void) => { onProductLock = fn; },
     race: (fn: () => void) => { beforeClaim = fn; }, lock: (row: Row) => { locked = row; },
     vendor: new VendorAssetsController(db, tenant, storage as unknown as StorageService, { assetBudget: { bytes: 10 } } as unknown as AppConfigService, queue as unknown as Queue<AssetJob>),
     vendorRequests: new VendorModelRequestsController(db, storage as unknown as StorageService, tenant),
@@ -118,10 +134,10 @@ async function error(promise: Promise<unknown>, status: number, code: string, me
   }
 }
 function assertDeliveryLock(f: ReturnType<typeof fixture>) {
-  expect(f.prisma.$queryRaw).toHaveBeenCalledTimes(1);
-  const sql = f.prisma.$queryRaw.mock.calls[0]![0].join('?').replace(/\s+/g, ' ').trim();
-  expect(sql).toMatch(/^SELECT status, product_id, delivered_asset_id FROM model_requests WHERE id = \? FOR UPDATE$/i);
-  expect(sql).not.toMatch(/\bproducts\b|FOR\s+(?:SHARE|KEY\s+SHARE|NO\s+KEY\s+UPDATE)\b/i);
+  expect(f.prisma.$queryRaw).toHaveBeenCalledTimes(2);
+  const calls = f.prisma.$queryRaw.mock.calls.map(call => call[0].join('?').replace(/\s+/g, ' ').trim());
+  expect(calls[0]).toMatch(/^SELECT kind FROM products WHERE id = \? FOR UPDATE$/i);
+  expect(calls[1]).toMatch(/^SELECT status, product_id, delivered_asset_id FROM model_requests WHERE id = \? FOR UPDATE$/i);
 }
 const pristine = (f: ReturnType<typeof fixture>) => {
   expect(f.effects).toEqual([]); expect(f.audits).toEqual([]);
@@ -334,5 +350,67 @@ describe('asset OBJECT boundaries: retry and delivery staging', () => {
     expect(f.storage.delete).not.toHaveBeenCalled(); expect(f.audits[0]!.action).toBe('model_request.deliver');
     const g = fixture(); g.queue.add.mockRejectedValueOnce(Error('offline'));
     await error(g.adminRequests.deliver('r', file, user), 503, 'QUEUE_UNAVAILABLE'); expect(g.assets.find(a => a.id === 'new-asset')?.status).toBe('FAILED'); expect(g.audits.map(a => a.action)).toEqual(['model_request.deliver', 'model_request.deliver_failed']); expect(g.storage.delete).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('c2 product-first promotion order', () => {
+  it('vendor locks product then rechecks VALIDATED target before sibling/target writes; camelCase response unchanged', async () => {
+    const f = fixture(); f.assets[0]!.status = 'VALIDATED';
+    const result = await f.vendor.makeCurrent('v', 'p', 'a', user, req);
+    expect(f.operations).toEqual(['lock:product', 'lock:asset', 'asset.write', 'asset.write']);
+    expect(result).toEqual({ ...f.assets[0], isCurrent: true });
+    expect(result).not.toHaveProperty('product_id');
+  });
+  it('vendor checks eligibility after acquiring the product lock, with unchanged error shape and no writes', async () => {
+    const f = fixture(); f.assets[0]!.status = 'VALIDATED';
+    f.onProductLock(() => { f.assets[0]!.status = 'REJECTED'; });
+    await error(f.vendor.makeCurrent('v', 'p', 'a', user, req), 400, 'ASSET_NOT_VALIDATED', 'Only a validated version can be made current.');
+    expect(f.operations).toEqual(['lock:product', 'lock:asset']); expect(f.effects).toEqual([]);
+  });
+  it('vendor tuple mismatch leaves flags unchanged', async () => {
+    const f = fixture(); f.assets[0]!.status = 'VALIDATED'; f.assets[0]!.productId = 'other';
+    await error(f.vendor.makeCurrent('v', 'p', 'a', user, req), 400, 'ASSET_NOT_VALIDATED');
+    expect(f.effects).toEqual([]);
+  });
+  it.each(['SURFACE', undefined])('locked unsupported %s product prevents writes after vendor preflight', async kind => {
+    const f = fixture(); f.onProductLock(() => { f.products[0]!.kind = kind; });
+    await error(f.vendor.makeCurrent('v', 'p', 'a', user, req), 404, 'NOT_FOUND', 'Not found.');
+    expect(f.operations).toEqual(['lock:product']); expect(f.effects).toEqual([]);
+  });
+  it('approve locks the product before claim and parent-scoped promotion writes', async () => {
+    const f = fixture();
+    const result = await f.admin.approve('a', user);
+    expect(f.operations).toEqual(['lock:product', 'asset.write', 'asset.write', 'asset.write', 'request.write']);
+    const claim = f.prisma.asset3D.updateMany.mock.calls[0]![0];
+    expect(claim.where).toMatchObject({ id: 'a', productId: 'p', product: { kind: 'OBJECT' }, status: 'ADMIN_REVIEW' });
+    expect(result).toMatchObject({ id: 'a', productId: 'p', isCurrent: true, status: 'VALIDATED' });
+    expect(result).not.toHaveProperty('product');
+  });
+  it('approve claim and fallback keep captured parent scope if the asset tuple moves', async () => {
+    const f = fixture(); f.products.push(object('other'));
+    const flags = f.assets.map(a => ({ id: a.id, isCurrent: a.isCurrent }));
+    f.race(() => { f.assets[0]!.productId = 'other'; });
+    await error(f.admin.approve('a', user), 404, 'NOT_FOUND', 'Asset not found.');
+    expect(f.prisma.asset3D.count).toHaveBeenCalledWith({ where: { id: 'a', productId: 'p', product: { kind: 'OBJECT' } } });
+    expect(f.assets.map(a => ({ id: a.id, isCurrent: a.isCurrent }))).toEqual(flags);
+    expect(f.audits).toEqual([]);
+  });
+  it('approve rejects a product that becomes unsupported before the lock without writes', async () => {
+    const f = fixture(); f.onProductLock(() => { f.products[0]!.kind = 'SURFACE'; });
+    await error(f.admin.approve('a', user), 404, 'NOT_FOUND', 'Asset not found.');
+    expect(f.operations).toEqual(['lock:product']); expect(f.effects).toEqual([]);
+  });
+  it('deliver product lock precedes request lock/create; staging stays outside transaction', async () => {
+    const f = fixture(); const result = await f.adminRequests.deliver('r', file, user);
+    expect(f.operations).toEqual(['lock:product', 'lock:request', 'asset.create']);
+    expect(f.effects).toEqual(['put', 'asset.create', 'request.update', 'queue']);
+    expect(result.request).toEqual({ id: 'r', status: 'IN_PROGRESS', deliveredAssetId: 'new-asset' });
+  });
+  it('deliver late unsupported product cleans only the new staging key and preserves not-found', async () => {
+    const f = fixture(); f.onProductLock(() => { f.products[0]!.kind = 'SURFACE'; });
+    await error(f.adminRequests.deliver('r', file, user), 404, 'NOT_FOUND', 'Request not found.');
+    expect(f.operations).toEqual(['lock:product']); expect(f.effects).toEqual(['put']);
+    expect(f.storage.delete).toHaveBeenCalledExactlyOnceWith('new/staged-key'); expect(f.queue.add).not.toHaveBeenCalled();
   });
 });

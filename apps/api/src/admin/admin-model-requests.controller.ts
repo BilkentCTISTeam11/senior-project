@@ -1,3 +1,4 @@
+import { lockObjectProduct } from '../assets/object-promotion';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
   BadRequestException,
@@ -195,6 +196,8 @@ export class AdminModelRequestsController {
     let asset;
     try {
       asset = await this.prisma.$transaction(async (tx) => {
+        // Product first: request-first delivery could deadlock with approval's linked-request update.
+        if (!await lockObjectProduct(tx, request.productId)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Request not found.' });
         // Locks the request: two deliveries at once cannot both attach a model.
         const [locked] = await tx.$queryRaw<{ status: ModelRequestStatus; product_id: string; delivered_asset_id: string | null }[]>`
           SELECT status, product_id, delivered_asset_id FROM model_requests WHERE id = ${id} FOR UPDATE`;

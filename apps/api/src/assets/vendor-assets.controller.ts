@@ -33,6 +33,8 @@ import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 
+import { lockObjectProduct, PromotionTargetError, setCurrent } from './object-promotion';
+
 const MAX_RAW_UPLOAD = 60 * 1024 * 1024; // raw scans can be large before conversion; CON-06 applies to the output
 
 class ParametricDto {
@@ -188,13 +190,18 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
-    const asset = await this.prisma.asset3D.findFirst({ where: { id: assetId, productId: product.id, status: AssetStatus.VALIDATED } });
-    if (!asset) throw new BadRequestException({ code: 'ASSET_NOT_VALIDATED', message: 'Only a validated version can be made current.' });
-    await this.prisma.$transaction([
-      this.prisma.asset3D.updateMany({ where: { productId: product.id }, data: { isCurrent: false } }),
-      this.prisma.asset3D.update({ where: { id: asset.id }, data: { isCurrent: true } }),
-    ]);
-    return { ...asset, isCurrent: true };
+    return this.prisma.$transaction(async (tx) => {
+      if (!await lockObjectProduct(tx, product.id)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+      const [locked] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM assets_3d WHERE id = ${assetId} AND product_id = ${product.id}
+          AND status = 'VALIDATED' FOR UPDATE`;
+      const invalid = () => new BadRequestException({ code: 'ASSET_NOT_VALIDATED', message: 'Only a validated version can be made current.' });
+      if (!locked) throw invalid();
+      const asset = await tx.asset3D.findUniqueOrThrow({ where: { id: locked.id } });
+      try { await setCurrent(tx, product.id, asset.id); }
+      catch (error) { if (error instanceof PromotionTargetError) throw invalid(); throw error; }
+      return { ...asset, isCurrent: true };
+    });
   }
 
   /**
