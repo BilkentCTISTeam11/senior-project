@@ -421,3 +421,10 @@ belong in the relevant spec/validation document and an appended continuation rec
 - 03b3c umbrella marked architect-approved; concrete part `CV2-03b3c1-api-guards.md` written from
   the report (§1-§4, §6 c1). Next: architect closure of c1 → %46 → reviewers → local commit; then
   CV2-03b3c2 (product-first lock order incl. admin delivery).
+- 2026-10-24 (Claude %29): 03b3c1 `75ed387` and 03b3c2 `ac0f521` closed (reviewed; c2 real-PG check 8/8
+  on keyif_catalog_e2e); 03b isolation complete. catalog-codex window closed; implementation is %30.
+- CV2-05a closed: spec `d0fb201`, code `2951d89`, hardening `d8b5523` (package 89, worker 78 tests;
+  reviewers re-verified). Dry-run over A's lists blocks all records until processed facts exist.
+  Open owner decisions before seed (05d): add leaf `kirlent`? drop 3 curated `perde` to CV2-04?
+  (`eviye`→`evye` is a mapping fix.) Next: inspector run on the ai-server needs owner go + pane;
+  then 05b (provenance/identity, isolated apply) or CV2-03 admission.
