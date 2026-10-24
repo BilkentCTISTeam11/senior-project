@@ -1,7 +1,7 @@
 # CV2-09 — Recessed / built-in items (sinks, hobs, inset basins, taps)
 
-ClickUp: Katalog v2 (parent z8tj1hpghh); extends CV2-08 (surface placement). Status: PLAN for architect
-review (2026-10-24). Owner decision (2026-10-24): recessed items must not be excluded; plan them.
+ClickUp: Katalog v2 (parent z8tj1hpghh); extends CV2-08 (surface placement). Status: architect-reviewed plan
+(2026-10-24, APPROVE WITH CLARIFICATIONS, §6 binding). Owner decision (2026-10-24): recessed items must not be excluded; plan them.
 
 ## 1. Problem
 
@@ -63,3 +63,36 @@ Is a placement mode on the scene item (schema change) needed, or can the mode be
 product's category rule? Best cut-out technique in the current three.js/R3F setup (stencil vs clipping
 planes vs a precomputed hole in the host top) and its cost on mobile WebView? Where does `rimHeight`
 belong (product column vs asset metadata), given per-variant assets in CV2-05c?
+
+## 6. Architect clarifications (2026-10-24, binding; override §2-§5)
+
+R1. Mode is **derived, not stored**: the item keeps `anchor: SURFACE` + `parentItemId`; it is recessed
+    when its resolved `recessDepth > 0`. `lavabo`/`ocak` hold both countertop and built-in products, so
+    the category alone cannot decide.
+R2. `rimHeight` → **`recessDepth`** (model base to the underside of the rim), a nullable `Asset3D`
+    column beside `heightMap`/bounds (per-variant assets carry their own value, CV2-05c). Resolution:
+    asset → category `defaultRecessDepth` (set for `evye`; null for `lavabo`/`ocak`). Resolved on the
+    same key as `heightMap`. Outer-ring `heightMap.min` may cross-check (warning only).
+R3. Cut-out rendering = **shader discard** via `onBeforeCompile` on the already cloned per-instance host
+    materials (`PlacedItemMesh.tsx:598-611`): discard inside up to 4 oriented rectangles (world XZ) and
+    a y band `[top − recessDepth − ε, top + ε]`; same on `customDepthMaterial`/`customDistanceMaterial`
+    (shadows); fixed array + constant `customProgramCacheKey`. Not stencil, clipping planes or CSG.
+    Mask = footprint inset ≈ 0.015 m (rim covers the edge); also covers the proxy-box host
+    (`:686-705`), floor drag (`:1030`) and the ortho remount.
+R4. Amend CV2-08: depth 2 is allowed **only** for a tap on a recessed `evye`/`lavabo`; a tap on `kuvet`
+    or `lavabo-dolabi` is an ordinary level-1 guest; a tap on the worktop has the worktop as host.
+R5. Delete, move/rotate and `replaceItem` are transitive (one undo step each, cycle detection).
+R6. Tolerances: `|y − (host.y + h − recessDepth)| ≤ 0.01`; no overhang, margin ≥ 0.03 m on all four
+    sides in host-local axes; `recessDepth ≤ h − 0.02` and `0 < recessDepth < height`; single host only
+    (spanning two units → BLOCK); recessed vs recessed on one host → BLOCK; normal guest over a recessed
+    opening → WARNING.
+R7. `acceptsRecessed` and `mountsOn` are `CategoryPlacementRule` columns and `category-roles.json`
+    fields; a wall-mounted `mutfak-dolabi`/`lavabo-dolabi` is never a recess host.
+R8. 09a sets bottom-centre origin rules for `evye`, `ocak`, `lavabo`, `batarya` (null today → gate
+    `origin_rule_missing`).
+R9. Seed has none of these products: e2e needs fixtures (worktop, sink, hob, vanity, inset basin, tap).
+R10. Compat: no SURFACE item saves today; later `recessDepth`/`acceptsRecessed` changes are WARNINGs
+    and the editor re-levels on load; AI proposals omit recessed items.
+R11. Tests: engine tests with real heightMaps (two holes on one host, margin edges, a tap over the bowl
+    rejected by CV2-08 S2), server/web parity, render evidence from above, below and the shadow side
+    on mobile WebView. 09c has no blocking issue.
