@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import * as worker from '../../apps/worker/dist/glb.js';
-import {normalize,compareRestored,parseGlb,residual,hash,run,publishResult,verifyStage,VERSION,PIN,decoderReady} from './normalize-origin.mjs';
+import {normalize,compareRestored,parseGlb,residual,hash,run,publishResult,verifyStage,VERSION,PIN,WRITER_GENERATOR,decoderReady} from './normalize-origin.mjs';
 const moduleFile=path.resolve('apps/worker/dist/glb.js'),require=createRequire(moduleFile);
 const sharp=require('sharp');
 const {KHRMaterialsClearcoat}=await import(pathToFileURL(require.resolve('@gltf-transform/extensions').replace(/\.cjs$/,'.js')));
@@ -294,11 +294,15 @@ test('A04 R2 morph targets reject before decoding (writer would add mesh.extras.
  await assert.rejects(normalize({readGlb:()=>{calls++;}},bytes,rehash(f.row,bytes)),/UNSUPPORTED_RAW_PROPERTY/);
  assert.equal(calls,0);
 });
-test('A04 R1 raw asset owner guard rejects common-mode generator loss without masking it',async()=>{
+test('A04 R3 declares the old R1 generator replacement and retains source provenance',async()=>{
  const f=await fixture(),raw=parseGlb(f.bytes);
  raw.json.asset.generator='source-authored generator provenance';
  const bytes=repack(raw);
- await assert.rejects(normalize(worker,bytes,rehash(f.row,bytes)),/RAW_ASSET_METADATA_MISMATCH/);
+ const result=await normalize(worker,bytes,rehash(f.row,bytes));
+ assert.equal(result.action,'translate_parent');
+ assert.equal(result.source_asset_generator,'source-authored generator provenance');
+ assert.equal(result.proof.source_asset_generator,result.source_asset_generator);
+ assert.equal(result.output_asset_generator,WRITER_GENERATOR);
  assert.equal(parseGlb(bytes).json.asset.generator,'source-authored generator provenance');
 });
 test('A04 R1 metadata with actual Material/Image/TextureInfo SDK owners still survives exactly',async()=>{
@@ -313,4 +317,111 @@ test('A04 R1 metadata with actual Material/Image/TextureInfo SDK owners still su
  assert.deepEqual(out.materials[0].pbrMetallicRoughness.baseColorTexture.extras,raw.json.materials[0].pbrMetallicRoughness.baseColorTexture.extras);
  const corrupt={...worker,writeGlb:async d=>{d.getRoot().listMaterials()[0].setExtras({changed:'not preserved'});return worker.writeGlb(d);}};
  await assert.rejects(normalize(corrupt,bytes,row),/FULL_DOCUMENT_MISMATCH/);
+});
+
+
+test('A04 R3 writer constant is independent and matches resolved core 4.5.0 (local worker only)',async()=>{
+ assert.equal(WRITER_GENERATOR,'glTF-Transform v4.5.0');
+ const corePackage=JSON.parse(await fs.readFile(path.resolve(path.dirname(require.resolve('@gltf-transform/core')),'../package.json'),'utf8'));
+ assert.equal(corePackage.version,'4.5.0');
+ const bytes=await worker.buildParametricBox({width:1,depth:2,height:3});
+ assert.equal(parseGlb(bytes).json.asset.generator,WRITER_GENERATOR);
+ assert.equal((await worker.readGlb(bytes)).getRoot().getAsset().generator,WRITER_GENERATOR);
+});
+
+test('A04 R3 MI2glTF, Blender and absent generators translate with proof and receipt provenance',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r3-generator-'));
+ try{
+  for(const [i,generator]of ['MI2glTF','Khronos glTF Blender I/O v4.2.70',null].entries()){
+   const f=await fixture('FLOOR',[2,-3,4],{texture:true}),raw=parseGlb(f.bytes);
+   if(generator===null)delete raw.json.asset.generator;else raw.json.asset.generator=generator;
+   raw.json.asset.copyright='© Synthetic licence retained';raw.json.asset.extras={owner:'synthetic',revision:3};
+   const bytes=repack(raw),original=Buffer.from(bytes),result=await normalize(worker,bytes,rehash(f.row,bytes));
+   assert.equal(result.status,'staged');assert.equal(result.action,'translate_parent');
+   assert.equal(result.source_asset_generator,generator);assert.equal(result.output_asset_generator,WRITER_GENERATOR);
+   assert.equal(result.proof.source_asset_generator,generator);assert.equal(result.proof.output_asset_generator,WRITER_GENERATOR);
+   const output=parseGlb(result.output).json.asset,source={...raw.json.asset};
+   delete source.generator;const rest={...output};delete rest.generator;
+   assert.deepEqual(rest,source);assert.deepEqual(bytes,original);
+   assert.deepEqual(parseGlb(result.output).json.nodes.slice(0,-1),raw.json.nodes);
+   const {output:staged,...evidence}=result;
+   const receipt={schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false};
+   await publishResult(dir+'/'+i,receipt,staged);
+   const verified=await verifyStage(dir+'/'+i);
+   assert.equal(verified.recipe_version,'a04-editor-origin-v2');
+   assert.equal(verified.source_asset_generator,generator);assert.equal(verified.output_asset_generator,WRITER_GENERATOR);
+  }
+ }finally{await fs.rm(dir,{recursive:true});}
+});
+
+test('A04 R3 preserve_bytes retains arbitrary or absent generator exactly',async()=>{
+ for(const generator of ['MI2glTF','Khronos glTF Blender I/O v4.2.70',null]){
+  const f=await fixture('FLOOR',[0,0,0]),raw=parseGlb(f.bytes);
+  if(generator===null)delete raw.json.asset.generator;else raw.json.asset.generator=generator;
+  const bytes=repack(raw),r=await normalize(worker,bytes,rehash(f.row,bytes));
+  assert.equal(r.action,'preserve_bytes');assert.deepEqual(r.output,bytes);
+  assert.equal(r.source_asset_generator,generator);assert.equal(r.output_asset_generator,generator);
+  const changed=parseGlb(bytes);changed.json.asset.generator='different output writer';
+  await assert.rejects(compareRestored(worker,bytes,repack(changed),[0,0,0],false),/RAW_ASSET_METADATA_MISMATCH/);
+ }
+});
+
+test('A04 R3 unexpected writer generator and raw copyright/extras mutations fail exact asset check',async()=>{
+ const f=await fixture(),raw=parseGlb(f.bytes);
+ raw.json.asset.generator='MI2glTF';raw.json.asset.copyright='Synthetic licence';raw.json.asset.extras={revision:3};
+ const bytes=repack(raw),row=rehash(f.row,bytes);
+ for(const mutate of [asset=>asset.generator='unapproved writer',asset=>delete asset.generator,
+  asset=>asset.copyright='different licence',asset=>delete asset.copyright,asset=>asset.extras={revision:4}]){
+  const corrupt={...worker,writeGlb:async doc=>{const written=parseGlb(Buffer.from(await worker.writeGlb(doc)));mutate(written.json.asset);return repack(written);}};
+  await assert.rejects(normalize(corrupt,bytes,row),/RAW_ASSET_METADATA_MISMATCH/);
+ }
+ const extra={...worker,writeGlb:async doc=>{const written=parseGlb(Buffer.from(await worker.writeGlb(doc)));written.json.asset.unknownKey='must reject';return repack(written);}};
+ await assert.rejects(normalize(extra,bytes,row),/UNSUPPORTED_RAW_PROPERTY/);
+});
+
+test('A04 R3 empty/non-string generator and copyright reject before any decode on both paths',async()=>{
+ for(const position of [[0,0,0],[2,-3,4]]){
+  const f=await fixture('FLOOR',position);
+  for(const key of ['generator','copyright'])for(const value of ['',null,0,false,[],{}]){
+   const raw=parseGlb(f.bytes);raw.json.asset[key]=value;const bytes=repack(raw);let reads=0;
+   await assert.rejects(normalize({readGlb:()=>{reads++;assert.fail('invalid asset metadata reached decoder');}},bytes,rehash(f.row,bytes)),/UNSUPPORTED_RAW_PROPERTY/);
+   assert.equal(reads,0);
+  }
+ }
+});
+
+test('A04 R3 runtime decoded generator mismatch aborts without writing',async()=>{
+ for(const position of [[0,0,0],[2,-3,4]]){
+  const f=await fixture('FLOOR',position);let writes=0;
+  const wrongRuntime={...worker,readGlb:async bytes=>{const doc=await worker.readGlb(bytes);doc.getRoot().getAsset().generator='another runtime';return doc;},writeGlb:()=>{writes++;assert.fail('runtime mismatch reached writer');}};
+  await assert.rejects(normalize(wrongRuntime,f.bytes,f.row),/RUNTIME_GENERATOR_MISMATCH/);assert.equal(writes,0);
+ }
+});
+
+test('A04 R3 R1 common-mode reader copyright loss remains rejected by raw proof',async()=>{
+ const f=await fixture(),raw=parseGlb(f.bytes);raw.json.asset.generator='MI2glTF';raw.json.asset.copyright='Synthetic immutable licence';
+ const bytes=repack(raw);let reads=0;
+ const lossy={...worker,readGlb:async bytes=>{reads++;const doc=await worker.readGlb(bytes);delete doc.getRoot().getAsset().copyright;return doc;}};
+ await assert.rejects(normalize(lossy,bytes,rehash(f.row,bytes)),/RAW_ASSET_METADATA_MISMATCH/);
+ assert.equal(reads,3);assert.equal(parseGlb(bytes).json.asset.copyright,'Synthetic immutable licence');
+});
+
+test('A04 R3 verifyStage rejects v1 and malformed or action-inconsistent generator provenance',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r3-receipt-'));
+ try{
+  for(const [index,position]of [[0,0,0],[2,-3,4]].entries()){
+   const f=await fixture('FLOOR',position),raw=parseGlb(f.bytes);delete raw.json.asset.generator;
+   const bytes=repack(raw),r=await normalize(worker,bytes,rehash(f.row,bytes)),{output,...evidence}=r;
+   const destination=dir+'/'+index;
+   await publishResult(destination,{schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+   const good=await verifyStage(destination),file=destination+'/receipt.json';
+   for(const mutate of [r=>r.recipe_version='a04-editor-origin-v1',r=>delete r.source_asset_generator,
+    r=>r.source_asset_generator='',r=>r.source_asset_generator=false,r=>delete r.output_asset_generator,
+    r=>r.output_asset_generator='unapproved writer',r=>r.action='unknown']){
+    const bad=structuredClone(good);mutate(bad);await fs.writeFile(file,JSON.stringify(bad));
+    await assert.rejects(verifyStage(destination),/INCOMPLETE_RECEIPT/);
+   }
+   await fs.writeFile(file,JSON.stringify(good));assert.equal((await verifyStage(destination)).action,r.action);
+  }
+ }finally{await fs.rm(dir,{recursive:true});}
 });

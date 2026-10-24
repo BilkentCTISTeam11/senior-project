@@ -5,7 +5,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {createRequire} from 'node:module';
 
-export const VERSION='a04-editor-origin-v1';
+export const VERSION='a04-editor-origin-v2';
 export const TRANSPORT='EXT_meshopt_compression';
 export const MAX_BYTES=128*1024**2;
 export const SUPPORTED=new Set([TRANSPORT,'KHR_mesh_quantization','EXT_texture_webp','KHR_texture_transform','KHR_lights_punctual',
@@ -106,6 +106,8 @@ export async function decoderReady(moduleFile){
 export const PIN=Object.freeze({imageId:'sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac',
  workerModule:'/app/worker/dist/glb.js',workerSha256:'0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9',
  exports:Object.freeze(['buildMobileDerivative','buildParametricBox','computeBounds','computeHeightMap','inspectGlb','normalizeGlb','readGlb','validateGlb','writeGlb'])});
+// Pinned worker uses glTF-Transform core 4.5.0. Never infer this from output/getAsset().
+export const WRITER_GENERATOR='glTF-Transform v4.5.0';
 const WRAPPER='a04-editor-bbox-bottom-center';
 const AXES=['width','depth','height'];
 const validId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
@@ -121,6 +123,8 @@ function assertRawSchema(j){
  const keys=(v,allowed)=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!allowed.split(' ').includes(k)))fail('UNSUPPORTED_RAW_PROPERTY');};
  keys(j,'asset accessors bufferViews buffers images samplers textures materials meshes nodes scenes scene extensionsUsed extensionsRequired extensions extras cameras skins animations');
  keys(j.asset,'version generator copyright extras');
+ // R3 also tightens preserve_bytes: present provenance strings cannot be empty/non-string.
+ for(const key of ['generator','copyright'])if(Object.hasOwn(j.asset,key)&&(typeof j.asset[key]!=='string'||j.asset[key].length===0))fail('UNSUPPORTED_RAW_PROPERTY');
  for(const b of j.buffers??[])keys(b,'byteLength extensions'); // No opaque storage metadata is ignored.
  for(const b of j.bufferViews??[])keys(b,'buffer byteOffset byteLength byteStride target extensions');
  for(const a of j.accessors??[]){keys(a,'name bufferView byteOffset componentType normalized count type max min extras extensions');}
@@ -184,9 +188,15 @@ export async function compareRestored(w,sourceBytes,outputBytes,translation,chan
  if(residual(after.bounds).some(v=>Math.abs(v)>1e-6))fail('BOTTOM_CENTER_RESIDUAL');
  const rawA=parseGlb(sourceBytes),rawB=parseGlb(outputBytes);
  const usedA=sourceContract(rawA),usedB=sourceContract(rawB);
- // Root.asset has an SDK owner, but readers may reset generator/copyright.
- // Prove the raw asset dictionary too; never hide common-mode reader loss.
- if(!isDeepStrictEqual(rawA.json.asset,rawB.json.asset))fail('RAW_ASSET_METADATA_MISMATCH');
+ // The pinned SDK never reads source generator. Permit only its truthful writer
+ // identity on translation; raw licence/other metadata remains exact. No SDK masks.
+ const sourceGenerator=rawA.json.asset.generator??null,outputGenerator=rawB.json.asset.generator??null;
+ if(changed){
+  const assetA={...rawA.json.asset},assetB={...rawB.json.asset};
+  if(!Object.hasOwn(assetB,'generator')||assetB.generator!==WRITER_GENERATOR)fail('RAW_ASSET_METADATA_MISMATCH');
+  delete assetA.generator;delete assetB.generator;
+  if(!isDeepStrictEqual(assetA,assetB))fail('RAW_ASSET_METADATA_MISMATCH');
+ }else if(!isDeepStrictEqual(rawA.json.asset,rawB.json.asset))fail('RAW_ASSET_METADATA_MISMATCH');
  if(!isDeepStrictEqual(usedA.filter(e=>e!==TRANSPORT),usedB.filter(e=>e!==TRANSPORT)))fail('RETAINED_EXTENSION_MISMATCH');
  if(!isDeepStrictEqual(rawA.json.nodes,changed?rawB.json.nodes?.slice(0,-1):rawB.json.nodes))fail('RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH');
  const sceneA=structuredClone(rawA.json.scenes),sceneB=structuredClone(rawB.json.scenes);
@@ -213,6 +223,7 @@ export async function compareRestored(w,sourceBytes,outputBytes,translation,chan
  const ca=parseGlb(Buffer.from(await w.writeGlb(a))),cb=parseGlb(Buffer.from(await w.writeGlb(b)));
  if(!isDeepStrictEqual(ca.json,cb.json)||!ca.bin.equals(cb.bin))fail('CANONICAL_DOCUMENT_MISMATCH');
  return {source:before,final:after,source_dimensions:sourceSize,final_dimensions:finalSize,original_residual:residual(before.bounds),final_residual:residual(after.bounds),
+  source_asset_generator:sourceGenerator,output_asset_generator:outputGenerator,
   data,canonical_sha256:hash(Buffer.from(stable({json:ca.json,bin_sha256:hash(ca.bin),data}))),source_extensions:usedA,output_extensions:usedB};
 }
 export async function normalize(w,bytes,row){
@@ -220,6 +231,7 @@ export async function normalize(w,bytes,row){
  const reason=contractReason(row);if(reason)return {status:'quarantined',reason,output:null};
  const raw=parseGlb(bytes),used=sourceContract(raw); // Must precede every decoder call.
  const doc=await w.readGlb(bytes);
+ if(doc.getRoot().getAsset().generator!==WRITER_GENERATOR)fail('RUNTIME_GENERATOR_MISMATCH');
  if(!isDeepStrictEqual(doc.getRoot().listExtensionsUsed().map(e=>e.extensionName).sort(),used))fail('READER_EXTENSION_LOSS');
  const before=numericEvidence(doc,w);checkBounds(before.bounds,row.expected_bounds,'SOURCE_BOUNDS_MISMATCH');
  for(const k of AXES)if(Math.abs(sizeOf(before.bounds)[k]-row.expected_dimensions[k])>Math.max(1e-6,row.expected_dimensions[k]*1e-6))fail('SOURCE_DIMENSIONS_MISMATCH');
@@ -234,7 +246,7 @@ export async function normalize(w,bytes,row){
  }
  let proof;
  try{proof=await compareRestored(w,bytes,output,translation,changed);}catch(error){error.evidence={source_metrics:before,original_residual:r,attempted_translation:translation,removed_transport_extensions:removed};throw error;}
- return {status:'staged',action:changed?'translate_parent':'preserve_bytes',translation,removed_transport_extensions:removed,proof,output};
+ return {status:'staged',action:changed?'translate_parent':'preserve_bytes',translation,removed_transport_extensions:removed,source_asset_generator:proof.source_asset_generator,output_asset_generator:proof.output_asset_generator,proof,output};
 }
 
 async function atomic(file,bytes){
@@ -262,6 +274,9 @@ export async function verifyStage(directory){
  const receipt=strictJSON(await fs.readFile(receiptFile));
  if(receipt.schema_version!==1||receipt.recipe_version!==VERSION||receipt.terminal!==true||receipt.import_ready!==false||receipt.visual_pass!==false||receipt.provenance_pass!==false)fail('INCOMPLETE_RECEIPT');
  if(receipt.status==='staged'){
+  if(!(receipt.source_asset_generator===null||(typeof receipt.source_asset_generator==='string'&&receipt.source_asset_generator.length>0))
+   ||(receipt.action==='translate_parent'?receipt.output_asset_generator!==WRITER_GENERATOR
+    :receipt.action==='preserve_bytes'?receipt.output_asset_generator!==receipt.source_asset_generator:true))fail('INCOMPLETE_RECEIPT');
   const file=path.join(directory,'staged.glb');
   if((await fs.lstat(file)).isSymbolicLink()||await fs.realpath(receipt.output.path)!==await fs.realpath(file))fail('OUTPUT_PATH_MISMATCH');
   const bytes=await fs.readFile(file);if(bytes.length!==receipt.output.bytes||hash(bytes)!==receipt.output.sha256)fail('OUTPUT_HASH_MISMATCH');

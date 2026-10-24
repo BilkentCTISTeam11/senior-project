@@ -648,3 +648,48 @@ node --test tools/catalog-assets/test_*.mjs
 Root must review E3 before any fresh pinned render pilot/cohort. These local tests
 exercise synthetic topology and fake evaluated meshes; they do not claim a pinned
 E3 render or visual pass. All evidence/import acceptance flags remain false.
+
+### A-04 R3: declared writer identity, receipt v2
+
+Recipe `a04-editor-origin-v2` permits exactly one raw asset difference on
+`translate_parent`: `asset.generator` may become the named constant
+`WRITER_GENERATOR='glTF-Transform v4.5.0'`, documented next to the immutable worker
+pin. The expected string is never inferred from output or `getAsset()` alone.
+`normalize` separately checks that the decoded source Root asset generator equals
+that constant; a mismatch fails `RUNTIME_GENERATOR_MISMATCH` before writing.
+
+Before any decoder call, present `asset.generator` and `asset.copyright` must be
+non-empty strings or the input fails `UNSUPPORTED_RAW_PROPERTY`. This deliberately
+also tightens `preserve_bytes`. Absent source generator is represented as null.
+On translation, output must have the exact constant; raw asset copies with only
+`generator` removed must be deep-equal. Copyright, extras and all other allowed
+asset keys retain exact values and key sets. Extra keys/minVersion remain refused
+by the existing raw schema. On `preserve_bytes`, raw asset dictionaries and source
+bytes remain exact, including an arbitrary or absent valid generator.
+
+No neutralization is added to `Root.equals`, canonical rewriting or any skip set:
+core 4.5.0 does not copy the raw source generator on read, so these comparisons
+already see the same SDK identity. Every other property/byte/content gate is unchanged.
+The staged GLB truthfully records its current writer; the receipt is the only record
+of a replaced source generator. Later A-01 rebuilds must carry that provenance from
+this receipt, not infer it from the new GLB.
+
+Proof and staged receipts record `source_asset_generator` (non-empty string or
+null) and `output_asset_generator`. `verifyStage` requires the constant for
+`translate_parent`, exact source/output generator equality for `preserve_bytes`,
+and a known action with both fields present. v1 receipts now fail
+`INCOMPLETE_RECEIPT`; the recipe/tool identity hash also changes. No old receipt is
+silently promoted.
+
+The old R1 generator-loss assertion is now a positive declared-replacement test.
+Its common-mode preservation intent is retained by a reader deleting Root copyright
+on all three decodes: the raw check still fails `RAW_ASSET_METADATA_MISMATCH` even
+though the SDK Documents lost the same metadata. Written-raw mutations separately
+prove unexpected generator, copyright change/drop and extras change still fail;
+extra asset keys fail `UNSUPPORTED_RAW_PROPERTY`.
+
+Local checks: 29/29 focused A04 tests, 74/74 catalogue Node tests and 21/21 Python
+tests passed; Node syntax and diff checks passed. The resolved core package version
+is explicitly asserted as 4.5.0 and its actual writer output is checked against the
+constant. This uses the local compiled worker, **not** the pinned worker module;
+no server job, real source asset or pinned-runtime success is claimed.
