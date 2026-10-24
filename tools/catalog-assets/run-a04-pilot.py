@@ -14,7 +14,7 @@ import subprocess
 import sys
 import uuid
 
-VERSION = 'a04-editor-origin-v2'
+VERSION = 'a04-editor-origin-v3'
 WRITER_GENERATOR = 'glTF-Transform v4.5.0'
 MAX_BYTES = 128 * 1024**2
 PIN = dict(imageId='sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac',
@@ -162,7 +162,7 @@ def checked_file(path, expected, root):
     return resolved
 
 
-def read_asset(path):
+def read_glb_json(path):
     need(Path(path).stat().st_size <= MAX_BYTES, 'SOURCE_TOO_LARGE')
     with Path(path).open('rb') as stream:
         head = stream.read(20)
@@ -170,7 +170,22 @@ def read_asset(path):
              and struct.unpack_from('<I', head, 16)[0] == 0x4E4F534A, 'SOURCE_GLB_INVALID')
         length = struct.unpack_from('<I', head, 12)[0]
         need(length % 4 == 0 and 20 + length <= Path(path).stat().st_size, 'SOURCE_GLB_INVALID')
-        return strict_json(stream.read(length))['asset']
+        return strict_json(stream.read(length))
+
+
+def read_asset(path):
+    return read_glb_json(path)['asset']
+
+
+def validate_run_label(value):
+    need(isinstance(value, str) and re.fullmatch(r'v[0-9]{1,3}', value) is not None, 'RUN_LABEL_INVALID')
+    need(value != 'v1', 'V1_RUN_LABEL_FORBIDDEN')
+    return value
+
+
+def run_paths(base, label):
+    label = validate_run_label(label)
+    return dict(tools=base/('tools-reviewed-'+label), inputs=base/('pilot-inputs-'+label), output=base/('pilot-'+label))
 
 
 def verify_evidence(row, a01_root, a03_root):
@@ -205,6 +220,7 @@ def verify_evidence(row, a01_root, a03_root):
 
 def preflight(args, *, catalog_root=None):
     """Read-only preflight. No directory creation, subprocess or approval activation."""
+    label = validate_run_label(getattr(args, 'run_label', None))
     root = Path(catalog_root or Path.home() / 'catalog-assets').absolute()
     need(root.resolve(strict=True) == root, 'PUBLIC_ROOT_SYMLINK')
     a01, a03 = root / 'a01-20261023', root / 'a03-20261023'
@@ -222,10 +238,12 @@ def preflight(args, *, catalog_root=None):
          and isinstance(pin.get('exports'), list) and sorted(pin['exports']) == sorted(PIN['exports']), 'RUNTIME_PIN_MISMATCH')
     sources = {row['source_id']: verify_evidence(row, a01, a03) for row in rows}
     base = root / 'a04-20261024'
-    need(not base.exists() and not base.is_symlink(), 'PILOT_DIRECTORY_EXISTS')
-    # Incoming reviewed files must be outside the exclusively-created run tree.
-    need(all(not p.is_relative_to(base) for p in (contracts, tool, runtime, wrapper)), 'INPUT_OUTPUT_OVERLAP')
-    return dict(root=root, a01=a01, a03=a03, base=base, contracts=contracts, tool=tool,
+    need(not base.is_symlink() and (not base.exists() or base.is_dir()), 'PILOT_BASE_INVALID')
+    targets = run_paths(base, label)
+    need(all(not p.exists() and not p.is_symlink() for p in targets.values()), 'PILOT_DIRECTORY_EXISTS')
+    # Existing labels are immutable; incoming files cannot overlap this new label's trees.
+    need(all(not p.is_relative_to(target) for p in (contracts, tool, runtime, wrapper) for target in targets.values()), 'INPUT_OUTPUT_OVERLAP')
+    return dict(root=root, a01=a01, a03=a03, base=base, run_label=label, contracts=contracts, tool=tool,
                 runtime=runtime, wrapper=wrapper, rows=rows, sources=sources, pin=pin)
 
 
@@ -238,8 +256,11 @@ def write_new(path, value):
 
 def prepare_directories(plan, args):
     base = plan['base']
-    base.mkdir(mode=0o700, exist_ok=False)
-    tools, inputs, output = (base / name for name in ('tools-reviewed-r3', 'pilot-inputs-v1', 'pilot-v1'))
+    need(not base.is_symlink() and (not base.exists() or base.is_dir()), 'PILOT_BASE_INVALID')
+    if not base.exists():
+        base.mkdir(mode=0o700, exist_ok=False)
+    targets = run_paths(base, plan['run_label'])
+    tools, inputs, output = (targets[key] for key in ('tools', 'inputs', 'output'))
     for directory in (tools, inputs, output):
         directory.mkdir(mode=0o700, exist_ok=False)
     copies = [(plan['tool'], tools / 'normalize-origin.mjs', args.tool_sha256),
@@ -275,6 +296,53 @@ def container_command(plan, paths, row, name):
                    '--worker-module', PIN['workerModule'], '--runtime-receipt', str(paths['tools'] / 'keyif-a01-runtime.json')]
 
 
+
+def validate_dropped_names(receipt):
+    staged = receipt.get('status') == 'staged'
+    proof = receipt.get('proof', {})
+    need(isinstance(proof, dict), 'RESULT_DROPPED_NAMES_INVALID')
+    if staged:
+        need('dropped_texture_names' in receipt and 'dropped_texture_names' in proof, 'RESULT_DROPPED_NAMES_INVALID')
+    names, proof_names = receipt.get('dropped_texture_names', []), proof.get('dropped_texture_names', [])
+    need(isinstance(names, list) and isinstance(proof_names, list) and names == proof_names, 'RESULT_DROPPED_NAMES_INVALID')
+    # Python treats 0 == False == 0.0; validate both shapes before trusting equality.
+    for copy_names in (names, proof_names):
+        for entry in copy_names:
+            need(isinstance(entry, dict) and set(entry) == {'source_index', 'slot_refs', 'name'}
+                 and type(entry['source_index']) is int and 0 <= entry['source_index'] <= 2**53-1
+                 and isinstance(entry['name'], str) and len(entry['name']) > 0
+                 and isinstance(entry['slot_refs'], list) and len(entry['slot_refs']) > 0
+                 and all(isinstance(value, str) and re.fullmatch(r'/materials/(0|[1-9][0-9]*)/(?:[^~]|~[01])*Texture', value)
+                         for value in entry['slot_refs']), 'RESULT_DROPPED_NAMES_INVALID')
+    if names:
+        need(staged and receipt.get('action') == 'translate_parent'
+             and receipt.get('source_asset_generator') == 'MI2glTF', 'UNEXPECTED_DROPPED_TEXTURE_NAMES')
+    return names
+
+
+def validate_accessor_mapping(receipt, source, output=None):
+    proof = receipt.get('proof', {})
+    need(isinstance(proof, dict), 'RESULT_ACCESSOR_MAPPING_INVALID')
+    mappings = [container['accessor_mapping'] for container in (receipt, proof) if 'accessor_mapping' in container]
+    if not mappings:
+        return None
+    source_accessors = read_glb_json(source).get('accessors', [])
+    need(isinstance(source_accessors, list), 'RESULT_ACCESSOR_MAPPING_INVALID')
+    count = len(source_accessors)
+    for mapping in mappings:
+        need(isinstance(mapping, list) and len(mapping) == count, 'RESULT_ACCESSOR_MAPPING_INVALID')
+        need(all(isinstance(pair, dict) and set(pair) == {'source_index', 'output_index'}
+                 and type(pair['source_index']) is int and type(pair['output_index']) is int for pair in mapping),
+             'RESULT_ACCESSOR_MAPPING_INVALID')
+        need({pair['source_index'] for pair in mapping} == set(range(count))
+             and {pair['output_index'] for pair in mapping} == set(range(count)), 'RESULT_ACCESSOR_MAPPING_INVALID')
+    need(all(mapping == mappings[0] for mapping in mappings), 'RESULT_ACCESSOR_MAPPING_INVALID')
+    if output is not None:
+        output_accessors = read_glb_json(output).get('accessors', [])
+        need(isinstance(output_accessors, list) and len(output_accessors) == count, 'RESULT_ACCESSOR_MAPPING_INVALID')
+    return mappings[0]
+
+
 def verify_result(plan, paths, row, tool_hash):
     sid = row['source_id']
     directory = paths['output'] / sid
@@ -292,6 +360,8 @@ def verify_result(plan, paths, row, tool_hash):
          and receipt.get('runtime') == plan['pin'], 'RESULT_RECEIPT_INVALID')
     status = receipt.get('status')
     need(status == row['pilot_expected_status'], 'UNEXPECTED_PILOT_STATUS')
+    names = validate_dropped_names(receipt)
+    staged = None
     if status == 'staged':
         need(receipt.get('action') == row['pilot_expected_action'], 'UNEXPECTED_PILOT_ACTION')
         need(receipt.get('source_asset_generator') == row['source_asset_generator'], 'RESULT_SOURCE_GENERATOR_MISMATCH')
@@ -311,7 +381,9 @@ def verify_result(plan, paths, row, tool_hash):
     else:
         need(receipt.get('reason') == 'UNRESOLVED_OR_EXCLUDED_BINDING' and receipt.get('output') is None
              and not (directory / 'staged.glb').exists(), 'EXPECTED_CONTRACT_QUARANTINE_REQUIRED')
+    mapping = validate_accessor_mapping(receipt, plan['sources'][sid], staged)
     return dict(source_id=sid, status=status, action=receipt.get('action'), reason=receipt.get('reason'),
+                dropped_texture_names=names, accessor_mapping=mapping,
                 source_asset_generator=receipt.get('source_asset_generator', row['source_asset_generator']),
                 output_asset_generator=receipt.get('output_asset_generator'), translation=receipt.get('translation'),
                 receipt_path=str(rp), receipt_sha256=hash_file(rp), import_ready=False)
@@ -371,7 +443,7 @@ def execute(plan, args):
                  and same_hash(paths['tools'] / 'approved-contracts.jsonl', args.contracts_sha256))
     statuses = dict(Counter(result['status'] for result in results))
     passed = statuses == {'staged': 6, 'quarantined': 1} and originals_ok and copies_ok
-    summary = dict(explicit_candidates=7, statuses=statuses, import_ready=0,
+    summary = dict(explicit_candidates=7, run_label=plan['run_label'], statuses=statuses, import_ready=0,
                    all_originals_unchanged=originals_ok, reviewed_tools_unchanged=copies_ok,
                    expected_results_match=passed, max_concurrency=2)
     temporary = paths['output'] / ('.SUMMARY-' + uuid.uuid4().hex + '.tmp')
@@ -385,6 +457,7 @@ def execute(plan, args):
 
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
+    result.add_argument('--run-label', required=True, type=validate_run_label)
     for name in ('contracts', 'tool', 'runtime-receipt'):
         result.add_argument('--' + name, required=True, type=Path)
     for name in ('contracts-sha256', 'tool-sha256', 'runtime-sha256', 'wrapper-sha256'):

@@ -5,7 +5,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {createRequire} from 'node:module';
 
-export const VERSION='a04-editor-origin-v2';
+export const VERSION='a04-editor-origin-v3';
 export const TRANSPORT='EXT_meshopt_compression';
 export const MAX_BYTES=128*1024**2;
 export const SUPPORTED=new Set([TRANSPORT,'KHR_mesh_quantization','EXT_texture_webp','KHR_texture_transform','KHR_lights_punctual',
@@ -50,17 +50,25 @@ export function sourceContract(raw){
  function visitNode(id){if(!Number.isInteger(id)||!j.nodes?.[id]||seen.has(id))fail('AMBIGUOUS_NODE_PARENTS');seen.add(id);for(const child of j.nodes[id].children??[])visitNode(child);}
  for(const id of j.scenes[0].nodes)visitNode(id);
  if(seen.size!==j.nodes?.length)fail('UNREACHABLE_NODES');
+ rawAccessorUses(j);rawTextureSlots(j);
  return [...extensions].sort();
 }
 function retainedExtensionPayloads(json){
- const evidence=[];
+ const evidence=[],projected=structuredClone(json),slots=rawTextureSlots(projected);
+ // Only reference ordinals are projected. Retained payload keys/values stay exact.
+ for(const slot of slots){
+  const texture=projected.textures[slot.index];slot.info.index=textureSource(projected,slot.index);
+  for(const [name,data] of Object.entries(texture.extensions??{}))if(name!==TRANSPORT)evidence.push({location:slot.pointer+'/texture',name,data});
+ }
+ delete projected.textures; // Texture-definition payloads are now attached to their material uses.
+
  function visit(value,location){
   if(!value||typeof value!=='object')return;
   for(const [name,data] of Object.entries(value.extensions??{}))if(name!==TRANSPORT)evidence.push({location,name,data});
   if(Array.isArray(value))value.forEach((item,i)=>visit(item,location+'/'+i));
   else for(const [key,item] of Object.entries(value))if(key!=='extensions')visit(item,location+'/'+key);
  }
- visit(json,'');return evidence.sort((a,b)=>(a.location+'/'+a.name).localeCompare(b.location+'/'+b.name));
+ visit(projected,'');return evidence.sort((a,b)=>(a.location+'/'+a.name).localeCompare(b.location+'/'+b.name));
 }
 function extensions(doc){return doc.getRoot().listExtensionsUsed().map(e=>({name:e.extensionName,required:e.isRequired()})).filter(e=>e.name!==TRANSPORT).sort((a,b)=>a.name.localeCompare(b.name));}
 function removeTransport(doc){
@@ -75,7 +83,7 @@ function bytesEvidence(array){
 function dataEvidence(doc){
  const root=doc.getRoot();
  return {
-  accessors:root.listAccessors().map(a=>({name:a.getName(),componentType:a.getComponentType(),type:a.getType(),normalized:a.getNormalized(),array:bytesEvidence(a.getArray())})),
+  accessors:root.listMeshes().flatMap((m,mi)=>m.listPrimitives().flatMap((p,pi)=>[...p.listSemantics().sort().map(semantic=>[semantic,p.getAttribute(semantic)]),...(p.getIndices()?[['indices',p.getIndices()]]:[])].map(([slot,a])=>({mesh:mi,primitive:pi,slot,name:a.getName(),componentType:a.getComponentType(),type:a.getType(),normalized:a.getNormalized(),array:bytesEvidence(a.getArray())})))),
   images:root.listTextures().map(t=>({name:t.getName(),mime:t.getMimeType(),image:bytesEvidence(t.getImage())})),
   extensions:extensions(doc)
  };
@@ -132,7 +140,7 @@ function assertRawSchema(j){
  for(const a of j.nodes??[])keys(a,'name children mesh camera matrix rotation scale translation weights extras extensions');
  for(const a of j.images??[])keys(a,'name mimeType bufferView uri extras extensions');
  for(const a of j.samplers??[])keys(a,'magFilter minFilter wrapS wrapT'); // Sampler metadata has no independent Document owner.
- for(const a of j.textures??[])keys(a,'sampler source extensions'); // glTF texture metadata has no SDK owner (Texture owns image metadata).
+ for(const a of j.textures??[]){keys(a,'name sampler source extensions');if(Object.hasOwn(a,'name')&&(typeof a.name!=='string'||a.name.length===0))fail('UNSUPPORTED_RAW_PROPERTY');} // Names have no SDK owner; R4 records their declared drop.
  for(const m of j.meshes??[]){keys(m,'name primitives weights extras extensions');for(const p of m.primitives??[])keys(p,'attributes indices material mode targets extras extensions');}
  for(const m of j.materials??[]){
   keys(m,'name pbrMetallicRoughness normalTexture occlusionTexture emissiveTexture emissiveFactor alphaMode alphaCutoff doubleSided extras extensions');
@@ -153,6 +161,81 @@ function assertRawSchema(j){
  for(const list of [j.accessors,j.scenes,j.nodes,j.images,j.meshes,j.materials,j.cameras])for(const o of list??[])owned(o);
  for(const m of j.meshes??[])for(const p of m.primitives??[]){owned(p);if('targets' in p)fail('UNSUPPORTED_RAW_PROPERTY');} // writer adds mesh.extras.targetNames
  for(const m of j.materials??[]){const p=m.pbrMetallicRoughness;for(const t of [p?.baseColorTexture,p?.metallicRoughnessTexture,m.emissiveTexture,m.normalTexture,m.occlusionTexture])owned(t);}
+}
+
+// A2: only primitive attributes/indices are accessor sites under the existing raw gates.
+function rawAccessorUses(j){
+ const uses=[],referenced=new Set(),positions=new Set();
+ const add=(pointer,index,position=false)=>{
+  if(!Number.isSafeInteger(index)||index<0||!j.accessors?.[index])fail('RAW_ACCESSOR_REFERENCE_MISMATCH');
+  uses.push({pointer,index});referenced.add(index);if(position)positions.add(index);
+ };
+ for(const [mi,m] of (j.meshes??[]).entries())for(const [pi,p] of (m.primitives??[]).entries()){
+  const prefix=`/meshes/${mi}/primitives/${pi}`;
+  for(const semantic of Object.keys(p.attributes??{}).sort())add(prefix+'/attributes/'+pointerToken(semantic),p.attributes[semantic],semantic==='POSITION');
+  if(Object.hasOwn(p,'indices'))add(prefix+'/indices',p.indices);
+ }
+ if(referenced.size!==(j.accessors??[]).length)fail('UNREFERENCED_RAW_ACCESSOR');
+ for(const [index,a] of (j.accessors??[]).entries()){
+  const min=Object.hasOwn(a,'min'),max=Object.hasOwn(a,'max');
+  if(positions.has(index)?!min||!max:min||max)fail('RAW_ACCESSOR_RANGE_MISMATCH');
+ }
+ return uses;
+}
+function compareAccessorUses(a,b){
+ const source=rawAccessorUses(a),output=rawAccessorUses(b),forward=new Map(),reverse=new Map();
+ if(source.length!==output.length)fail('RAW_ACCESSOR_REFERENCE_MISMATCH');
+ for(let i=0;i<source.length;i++){
+  const x=source[i],y=output[i];
+  if(x.pointer!==y.pointer||(forward.has(x.index)&&forward.get(x.index)!==y.index)||(reverse.has(y.index)&&reverse.get(y.index)!==x.index))fail('RAW_ACCESSOR_REFERENCE_MISMATCH');
+  forward.set(x.index,y.index);reverse.set(y.index,x.index);
+  const aa=a.accessors[x.index],bb=b.accessors[y.index];
+  for(const key of ['min','max'])if(Object.hasOwn(aa,key)!==Object.hasOwn(bb,key)||!isDeepStrictEqual(aa[key],bb[key]))fail('RAW_ACCESSOR_RANGE_MISMATCH');
+  for(const key of ['type','componentType','count','normalized'])if(!isDeepStrictEqual(key==='normalized'?(aa[key]??false):aa[key],key==='normalized'?(bb[key]??false):bb[key]))fail('RAW_ACCESSOR_METADATA_MISMATCH');
+ }
+ if(forward.size!==a.accessors.length||reverse.size!==b.accessors.length)fail('RAW_ACCESSOR_REFERENCE_MISMATCH');
+ return [...forward].map(([source_index,output_index])=>({source_index,output_index}));
+}
+const pointerToken=key=>key.replaceAll('~','~0').replaceAll('/','~1');
+function textureSource(j,index){
+ const t=j.textures?.[index];if(!Number.isSafeInteger(index)||index<0||!t)fail('RAW_TEXTURE_REFERENCE_MISMATCH');
+ const source=t.source??t.extensions?.EXT_texture_webp?.source;
+ if(!Number.isSafeInteger(source)||source<0||!j.images?.[source])fail('RAW_TEXTURE_SOURCE_MISMATCH');
+ return source;
+}
+function rawTextureSlots(j){
+ const slots=[],referenced=new Set();
+ function visit(value,pointer){
+  if(!value||typeof value!=='object')return;
+  for(const [key,child] of Object.entries(value)){
+   if(key==='extras')continue; // Authored metadata is never a glTF texture-reference site.
+   const location=pointer+'/'+pointerToken(key);
+   if(key.endsWith('Texture')&&child&&typeof child==='object'&&Number.isInteger(child.index)){
+    textureSource(j,child.index);slots.push({pointer:location,index:child.index,info:child});referenced.add(child.index);
+   }
+   visit(child,location);
+  }
+ }
+ for(const [i,m] of (j.materials??[]).entries())visit(m,`/materials/${i}`);
+ if(referenced.size!==(j.textures??[]).length)fail('UNREFERENCED_RAW_TEXTURE');
+ return slots.sort((a,b)=>a.pointer.localeCompare(b.pointer));
+}
+function compareTextureUses(a,b,changed){
+ const source=rawTextureSlots(a),output=rawTextureSlots(b);
+ if(changed&&(b.textures??[]).some(t=>Object.hasOwn(t,'name')))fail('RAW_TEXTURE_NAME_MISMATCH');
+ if(source.length!==output.length||source.some((s,i)=>s.pointer!==output[i].pointer||textureSource(a,s.index)!==textureSource(b,output[i].index)))fail('RAW_TEXTURE_SOURCE_MISMATCH');
+ if(!changed)return [];
+ return (a.textures??[]).flatMap((t,source_index)=>Object.hasOwn(t,'name')?[{source_index,slot_refs:source.filter(s=>s.index===source_index).map(s=>s.pointer),name:t.name}]:[]);
+}
+function accessorCoverage(root){
+ const referenced=new Set();
+ for(const m of root.listMeshes())for(const p of m.listPrimitives()){
+  for(const semantic of p.listSemantics())referenced.add(p.getAttribute(semantic));
+  if(p.getIndices())referenced.add(p.getIndices());
+ }
+ const accessors=root.listAccessors();
+ if(referenced.size!==accessors.length||accessors.some(a=>!referenced.has(a)))fail('DOCUMENT_ACCESSOR_COVERAGE_MISMATCH');
+ return accessors.length;
 }
 
 export function contractReason(row){
@@ -180,14 +263,15 @@ function verifyRawWrapper(original,output,translation){
   ||Object.keys(wrapper).some(k=>!['name','children','translation','rotation','scale'].includes(k)))fail('WRAPPER_CONTENT_MISMATCH');
 }
 export async function compareRestored(w,sourceBytes,outputBytes,translation,changed){
+ const rawA=parseGlb(sourceBytes),rawB=parseGlb(outputBytes);
+ const usedA=sourceContract(rawA),usedB=sourceContract(rawB);
+ const accessor_mapping=compareAccessorUses(rawA.json,rawB.json),dropped_texture_names=compareTextureUses(rawA.json,rawB.json,changed);
  const a=await w.readGlb(sourceBytes),b=await w.readGlb(outputBytes);
  const before=numericEvidence(a,w),after=numericEvidence(b,w),expected={min:before.bounds.min.map((v,i)=>v+translation[i]),max:before.bounds.max.map((v,i)=>v+translation[i])};
  checkBounds(after.bounds,expected,'TRANSLATED_BOUNDS_MISMATCH');
  const sourceSize=sizeOf(before.bounds),finalSize=sizeOf(after.bounds);
  for(const k of AXES)if(Math.abs(sourceSize[k]-finalSize[k])>Math.max(1e-6,sourceSize[k]*1e-6))fail('EXTENTS_CHANGED');
  if(residual(after.bounds).some(v=>Math.abs(v)>1e-6))fail('BOTTOM_CENTER_RESIDUAL');
- const rawA=parseGlb(sourceBytes),rawB=parseGlb(outputBytes);
- const usedA=sourceContract(rawA),usedB=sourceContract(rawB);
  // The pinned SDK never reads source generator. Permit only its truthful writer
  // identity on translation; raw licence/other metadata remains exact. No SDK masks.
  const sourceGenerator=rawA.json.asset.generator??null,outputGenerator=rawB.json.asset.generator??null;
@@ -202,8 +286,6 @@ export async function compareRestored(w,sourceBytes,outputBytes,translation,chan
  const sceneA=structuredClone(rawA.json.scenes),sceneB=structuredClone(rawB.json.scenes);
  sceneB[0].nodes=sceneA[0].nodes;
  if(!isDeepStrictEqual(sceneA,sceneB))fail('RAW_SCENE_METADATA_MISMATCH');
- const ranges=j=>(j.accessors??[]).map(a=>({min:a.min,max:a.max}));
- if(!isDeepStrictEqual(ranges(rawA.json),ranges(rawB.json)))fail('RAW_ACCESSOR_RANGE_MISMATCH');
  if(changed){
   verifyRawWrapper(rawA,rawB,translation);
   const root=b.getRoot(),scene=root.getDefaultScene(),wrapper=root.listNodes()[rawA.json.nodes.length];
@@ -216,14 +298,14 @@ export async function compareRestored(w,sourceBytes,outputBytes,translation,chan
  const data=dataEvidence(a);
  if(!isDeepStrictEqual(data,dataEvidence(b)))fail('TYPED_DATA_IMAGE_OR_EXTENSION_MISMATCH');
  if(!isDeepStrictEqual(retainedExtensionPayloads(rawA.json),retainedExtensionPayloads(rawB.json)))fail('RAW_RETAINED_EXTENSION_MISMATCH');
- // Complete recursive public-property comparison; no semantic property skip.
- // Root buffer containers are storage only (raw buffer metadata was rejected).
- if(!a.getRoot().equals(b.getRoot(),new Set(['buffers']))||!b.getRoot().equals(a.getRoot(),new Set(['buffers'])))fail('FULL_DOCUMENT_MISMATCH');
+ // Accessor root-list order is storage ordering; each use is still deeply compared through meshes.
+ if(accessorCoverage(a.getRoot())!==accessorCoverage(b.getRoot()))fail('DOCUMENT_ACCESSOR_COVERAGE_MISMATCH');
+ if(!a.getRoot().equals(b.getRoot(),new Set(['buffers','accessors']))||!b.getRoot().equals(a.getRoot(),new Set(['buffers','accessors'])))fail('FULL_DOCUMENT_MISMATCH');
  stripTransport(a);stripTransport(b);
  const ca=parseGlb(Buffer.from(await w.writeGlb(a))),cb=parseGlb(Buffer.from(await w.writeGlb(b)));
  if(!isDeepStrictEqual(ca.json,cb.json)||!ca.bin.equals(cb.bin))fail('CANONICAL_DOCUMENT_MISMATCH');
  return {source:before,final:after,source_dimensions:sourceSize,final_dimensions:finalSize,original_residual:residual(before.bounds),final_residual:residual(after.bounds),
-  source_asset_generator:sourceGenerator,output_asset_generator:outputGenerator,
+  source_asset_generator:sourceGenerator,output_asset_generator:outputGenerator,accessor_mapping,dropped_texture_names,
   data,canonical_sha256:hash(Buffer.from(stable({json:ca.json,bin_sha256:hash(ca.bin),data}))),source_extensions:usedA,output_extensions:usedB};
 }
 export async function normalize(w,bytes,row){
@@ -246,7 +328,7 @@ export async function normalize(w,bytes,row){
  }
  let proof;
  try{proof=await compareRestored(w,bytes,output,translation,changed);}catch(error){error.evidence={source_metrics:before,original_residual:r,attempted_translation:translation,removed_transport_extensions:removed};throw error;}
- return {status:'staged',action:changed?'translate_parent':'preserve_bytes',translation,removed_transport_extensions:removed,source_asset_generator:proof.source_asset_generator,output_asset_generator:proof.output_asset_generator,proof,output};
+ return {status:'staged',action:changed?'translate_parent':'preserve_bytes',translation,removed_transport_extensions:removed,source_asset_generator:proof.source_asset_generator,output_asset_generator:proof.output_asset_generator,dropped_texture_names:proof.dropped_texture_names,proof,output};
 }
 
 async function atomic(file,bytes){
@@ -277,6 +359,11 @@ export async function verifyStage(directory){
   if(!(receipt.source_asset_generator===null||(typeof receipt.source_asset_generator==='string'&&receipt.source_asset_generator.length>0))
    ||(receipt.action==='translate_parent'?receipt.output_asset_generator!==WRITER_GENERATOR
     :receipt.action==='preserve_bytes'?receipt.output_asset_generator!==receipt.source_asset_generator:true))fail('INCOMPLETE_RECEIPT');
+  const dropped=receipt.dropped_texture_names;
+  const pointer=value=>typeof value==='string'&&/^\/materials\/(0|[1-9][0-9]*)\/(?:[^~]|~[01])*Texture$/.test(value);
+  if(!Array.isArray(dropped)||dropped.some(d=>!d||Object.keys(d).sort().join(',')!=='name,slot_refs,source_index'||!Number.isSafeInteger(d.source_index)||d.source_index<0||typeof d.name!=='string'||!d.name.length||!Array.isArray(d.slot_refs)||!d.slot_refs.length||d.slot_refs.some(p=>!pointer(p)))
+   ||!isDeepStrictEqual(dropped,receipt.proof?.dropped_texture_names)
+   ||(receipt.action==='preserve_bytes'&&dropped.length))fail('INCOMPLETE_RECEIPT');
   const file=path.join(directory,'staged.glb');
   if((await fs.lstat(file)).isSymbolicLink()||await fs.realpath(receipt.output.path)!==await fs.realpath(file))fail('OUTPUT_PATH_MISMATCH');
   const bytes=await fs.readFile(file);if(bytes.length!==receipt.output.bytes||hash(bytes)!==receipt.output.sha256)fail('OUTPUT_HASH_MISMATCH');

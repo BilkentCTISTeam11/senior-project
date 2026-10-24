@@ -694,58 +694,156 @@ is explicitly asserted as 4.5.0 and its actual writer output is checked against 
 constant. This uses the local compiled worker, **not** the pinned worker module;
 no server job, real source asset or pinned-runtime success is claimed.
 
-### A-04 prepared seven-item pilot (not executed)
 
-New `docs/tasks/mobile/A-04-pilot-contracts.jsonl` contains seven **pending** root
-contracts with verified public A01/A03 receipt paths/hashes, bounds, dimensions and
-source generators. No selected fixture was superseded by fix3. Selected SAM
-`fridge-mini` is already bottom-centred; MI2glTF table `abo-B07GFG6JN7` needs a
-0.107633 m Z translation. The radiator's ordinary WALL binding/front remains an
-explicit root decision; the built-in oven stays excluded.
+### A-04 R4: reference-based preservation, receipt v3
 
-`run-a04-pilot.py` refuses execution until **all seven** `root_approval` fields are
-`approved`. Evidence booleans remain false in pending contracts. Only after that
-external root approval does the wrapper activate the booleans in new input copies;
-it never edits the reviewed contract file. Every source/receipt/tool/runtime hash
-and resolved public path is checked before creating anything. Existing/partial
-output trees are refused. Jobs have fixed pins, readonly mounts, two workers,
-180-second timeout and named stop/kill; outputs expect six staged and one contract
-quarantine. No acceptance flag is set. This task ran no Docker/server job or write.
+`normalize-origin.mjs` now emits `a04-editor-origin-v3`. Accessor ordinals may
+change when the pinned glTF-Transform 4.5.0 writer groups primitive attributes and
+indices. Raw comparisons therefore pair accessors by mesh/primitive/attribute
+semantic or indices reference, with a consistent two-way bijection (shared
+accessors remain legal), exact min/max presence/values, type/componentType/count
+and effective normalized flag (omitted means false). Typed evidence uses the same
+reference traversal. Root equality skips only buffer containers and accessor-list
+ordering; equal accessor counts and complete reference coverage are explicit,
+and recursive mesh/primitive equality still deeply compares the accessors.
+Canonical comparison is unchanged; the source is never rewritten before the
+independent comparison. Unreferenced accessors now fail
+`UNREFERENCED_RAW_ACCESSOR`. POSITION without min/max and ranges on accessors
+without POSITION uses fail `RAW_ACCESSOR_RANGE_MISMATCH` on either action.
 
-After review, root copies the wrapper, unchanged R3 tool and **approved** JSONL to
-new `/home/ulas/catalog-assets/a04-pilot-upload-r3/` (outside the future run tree).
-Run exactly as `ulas` on ai-server; `set -C` protects the new launcher log:
+Only valid non-empty `textures[i].name` strings are newly accepted. On translation,
+all output texture names must be absent, and the bound image source must match at
+every material `*Texture` slot JSON pointer, including extension slots and WebP
+extension sources. Texture order/dedup and sampler defaults may change; Document
+and canonical checks still prove their semantics. Unreferenced textures, named
+or unnamed, fail `UNREFERENCED_RAW_TEXTURE`; other unsupported texture keys and
+invalid names still fail `UNSUPPORTED_RAW_PROPERTY` before decoding. Retained raw
+extension comparison projects only TextureInfo reference ordinals to their bound
+image source and compares texture-definition extension payloads at their material
+slot paths. All other payload keys/values, including KHR_texture_transform and
+unknown fields, stay exact; reader/writer loss still fails.
+
+Proof and receipt record `dropped_texture_names` as
+`[{source_index, slot_refs, name}]`, one entry per named source texture definition.
+`slot_refs` are JSON pointers to TextureInfo objects. `verifyStage` requires the
+new shape and permits a non-empty list only for `translate_parent`.
+`preserve_bytes` retains exact bytes/names and records `[]`; v1/v2 receipts are
+refused. Existing generator provenance checks and immutable runtime pins remain.
+
+Policy grep of A01 prepare/manifest and app/package code (including the compiled
+worker GLB helper) found no lookup keyed on glTF texture-object names. Worker
+texture conversion/inspection uses image bytes and material references; the
+other name matches refer to materials or scene objects. SDK `Texture.getName()`
+means image metadata and is not the unsupported raw texture-object name.
+
+Root-provided counts, **not recounted**: 263 main-cohort A01 primaries; MI2glTF
+named single-primitive **85**; Blender multi **34**, single **10**;
+glTF-Transform multi **1**, single **133**. Up to **85 + 35 = 120** primaries may
+benefit when translation is required. This is scope evidence, not a new pilot
+result. No server access, Docker or real-asset/pinned pilot rerun in R4.
+
+R4 review fixes: slot discovery never descends into an `extras` subtree; extras
+remain preserved metadata and cannot rescue an orphan texture from rejection.
+Receipt `dropped_texture_names` must exactly equal the proof's list. The Blender
+fixture now has four distinct POSITION arrays inside the same original bounds;
+separate regressions swap POSITION references and reorder two distinct images.
+`preserve_bytes` is stricter than pre-R4: it must also pass the complete raw
+reference/range gates (no unreferenced accessor/texture, POSITION min/max required,
+non-POSITION ranges refused). The unchanged fridge-mini preserve action and its
+approved bounds will be re-checked by the v2 pilot, without modifying contracts.
+
+Local R4 review-fix verification: **43/43** focused Node tests, **103/103** full
+catalog-assets Node tests and **50/50** Python tests (the detector-data venv, zero skips). Syntax
+and diff checks passed; independent code review found no blocking finding and
+independently ran 43/43 focused tests. These are synthetic local-worker checks;
+real pinned R4 pilot remains unrun and requires separate root authorization.
+
+### A-04 prepared seven-item pilot v2 (not executed)
+
+The same seven root-approved contracts are reused unchanged: six staged with their
+original actions (including fridge-mini preserve_bytes) and one excluded built-in
+oven quarantine. No bound, anchor, binding, source or expectation was changed.
+The repo's `A-04-pilot-contracts.jsonl` remains the original pending reference;
+**do not substitute it for the approved server file**. The existing approved file
+is `/home/ulas/catalog-assets/a04-pilot-upload-r3/A-04-pilot-contracts.jsonl`, SHA-256
+`614fa37d634958840dfe3bafa8cd1903d68cae7857845735dd12a69ed7ee8b7d`.
+Read-only hash verification matched the existing upload and immutable pilot-v1
+copy. No server writes or jobs were performed.
+
+`run-a04-pilot.py` now requires `--run-label` fully matching `v[0-9]{1,3}` and
+rejects literal `v1`. The normal existing `a04-20261024` parent is allowed; a symlink
+or non-directory parent is refused. Only selected-label targets are checked for
+absence, then each is created with `exist_ok=False`. For v2 they are:
+
+- `~/catalog-assets/a04-20261024/tools-reviewed-v2/`
+- `~/catalog-assets/a04-20261024/pilot-inputs-v2/`
+- `~/catalog-assets/a04-20261024/pilot-v2/`
+
+Existing `tools-reviewed-r3`, `pilot-inputs-v1` and `pilot-v1` contents/modes stay
+untouched. New/partial label trees are never overwritten or resumed. Reviewed
+incoming files cannot overlap the new label's run trees. All source/evidence/hash,
+root approval, fixed runtime and read-only mount gates remain; concurrency 2,
+180s named-container watchdog/kill fallback and resource budgets are unchanged.
+
+Result validation requires recipe `a04-editor-origin-v3`, matching the frozen R4
+tool. Staged `dropped_texture_names` and proof lists must both have valid A4 shape
+and match; each copy separately rejects Python bool/float indices, preventing
+`0 == False == 0.0` from hiding an invalid proof. Non-empty lists are allowed only
+for MI2glTF translate_parent rows; every other staged row requires []. Existing
+excluded contract-quarantine receipts omit this field/proof; omission is treated
+as [] in observations only, and any present list must be []. Receipts are never
+rewritten. Optional accessor_mapping is validated wherever present (receipt,
+proof or both): exact integer-index bijection 0..N-1, raw source/staged accessor
+counts equal, both copies equal when both exist. Duplicates, omissions, out-of-range
+indices and bool/float indices fail. Absence in both locations remains allowed.
+
+After root review, copy only the frozen R4 tool and new wrapper into a **new**
+`/home/ulas/catalog-assets/a04-pilot-upload-v2/` directory. Reuse the existing
+approved contracts and runtime paths below without modifying them. Run as `ulas`
+on ai-server; this exact command is **prepared, not executed**:
 
 ```sh
-A04_UPLOAD=/home/ulas/catalog-assets/a04-pilot-upload-r3
+A04_UPLOAD=/home/ulas/catalog-assets/a04-pilot-upload-v2
 set -C
 nohup python3 -B -u "$A04_UPLOAD/run-a04-pilot.py" \
-  --contracts "$A04_UPLOAD/A-04-pilot-contracts.jsonl" \
-  --contracts-sha256 "$(sha256sum "$A04_UPLOAD/A-04-pilot-contracts.jsonl" | cut -d ' ' -f 1)" \
+  --run-label v2 \
+  --contracts /home/ulas/catalog-assets/a04-pilot-upload-r3/A-04-pilot-contracts.jsonl \
+  --contracts-sha256 614fa37d634958840dfe3bafa8cd1903d68cae7857845735dd12a69ed7ee8b7d \
   --tool "$A04_UPLOAD/normalize-origin.mjs" \
-  --tool-sha256 16201395744f90ecb052c31436df93c479c652ff77f6ca4b4bea56231d459d95 \
+  --tool-sha256 43ff198754e5cc724fd857382dfe8acbf45aaf4022791e7fe1a31fbcfa40ed8f \
   --runtime-receipt /home/ulas/catalog-assets/a03-20261023/tools-reviewed-e2/keyif-a01-runtime.json \
   --runtime-sha256 5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84 \
-  --wrapper-sha256 2663f24625f66df7d5989af9cb3241da7f4703cc9cb7cf16dde8ad8113e885db \
-  > "$A04_UPLOAD/pilot-launch.log" 2>&1 < /dev/null &
+  --wrapper-sha256 202dc6e4e3265168b4e51f5512719224fd05a51b4bf0ef08a08627deb173c71b \
+  > "$A04_UPLOAD/pilot-v2-launch.log" 2>&1 < /dev/null &
 ```
 
-The wrapper exclusively creates
-`~/catalog-assets/a04-20261024/{tools-reviewed-r3,pilot-inputs-v1,pilot-v1}`.
-It is safe under nohup and never resumes or overwrites an earlier attempt.
-After root copies six staged candidate directories back, run locally:
+Literal SHA-256 values:
+
+| File | SHA-256 |
+|---|---|
+| Approved contracts (unchanged) | `614fa37d634958840dfe3bafa8cd1903d68cae7857845735dd12a69ed7ee8b7d` |
+| Frozen normalize-origin.mjs | `43ff198754e5cc724fd857382dfe8acbf45aaf4022791e7fe1a31fbcfa40ed8f` |
+| run-a04-pilot.py | `202dc6e4e3265168b4e51f5512719224fd05a51b4bf0ef08a08627deb173c71b` |
+| Runtime receipt (existing pin) | `5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84` |
+
+After the separately authorized pilot, root may copy six staged candidate
+directories and the unchanged approved contracts locally and use the existing
+placement checker (unchanged in this task):
 
 ```sh
 node tools/catalog-assets/check-a04-pilot-placement.mjs \
-  --directory /private/tmp/a04-pilot-v1 \
-  --contracts docs/tasks/mobile/A-04-pilot-contracts.jsonl
+  --directory /private/tmp/a04-pilot-v2 \
+  --contracts /private/tmp/a04-pilot-v2-approved-contracts.jsonl
 ```
 
-That checker hashes local GLBs against unchanged copied receipts, never follows or
-rewrites remote `output.path`, and uses actual existing editor placement math for
-floor contact, WALL back plane and CEILING reach. Its synthetic tests are math-only;
-no actual pilot output or interactive QA is claimed. Preparation checks: **76 Node
-and 39 Python tests passed** (including two new placement and 18 pure wrapper tests),
-syntax/AST and diff checks passed; pending rows correctly refuse execution with
-zero Docker calls. Public metadata was read via SSH only; no private root access,
-server writes, dependency changes or commit.
+Actual preparation checks: **43/43** normalize tests, **26/26** pure wrapper tests,
+**103/103** full catalog-assets Node and **58/58** Python tests via the detector-data
+venv, **0 failures/skips**. Node syntax, Python AST and diff checks passed.
+Independent reviews closed both tasks; the wrapper proof-type finding was fixed
+and re-reviewed with 26/26 tests. Tests use temporary synthetic public trees and
+mock jobs only; v1 bytes/modes, labels, fixed expectations, v3/name-policy and
+optional bijection failures are covered. Logs are in
+`/private/tmp/keyif-a04-followup/final-node.log` and `final-python.log`.
+No Docker, server writes, contract/bound changes, commit or push. No actual v2
+pilot, placement result, A01/A03 rebuild or import is claimed; those remain for
+root's separately authorized execution.

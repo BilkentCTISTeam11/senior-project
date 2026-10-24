@@ -241,7 +241,7 @@ test('A04 raw matrix/range metadata loss cannot be hidden by identical SDK-decod
  const withRanges=repack(ranges);
  await assert.rejects(normalize(worker,withRanges,rehash(f.row,withRanges)),/RAW_ACCESSOR_RANGE_MISMATCH/);
 });
-test('A04 R1 PBR extras and texture name/extras reject before decoding, even for empty authored values',async()=>{
+test('A04 R1 PBR/texture extras and invalid texture names reject before decoding, even for empty authored values',async()=>{
  const f=await fixture('FLOOR',[2,-3,4],{texture:true});
  for(const value of [{source:'must not disappear'},{},[],null,'',false,0]){
   for(const target of ['pbr-extras','texture-name','texture-extras']){
@@ -348,7 +348,7 @@ test('A04 R3 MI2glTF, Blender and absent generators translate with proof and rec
    const receipt={schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false};
    await publishResult(dir+'/'+i,receipt,staged);
    const verified=await verifyStage(dir+'/'+i);
-   assert.equal(verified.recipe_version,'a04-editor-origin-v2');
+   assert.equal(verified.recipe_version,'a04-editor-origin-v3');
    assert.equal(verified.source_asset_generator,generator);assert.equal(verified.output_asset_generator,WRITER_GENERATOR);
   }
  }finally{await fs.rm(dir,{recursive:true});}
@@ -415,7 +415,7 @@ test('A04 R3 verifyStage rejects v1 and malformed or action-inconsistent generat
    const destination=dir+'/'+index;
    await publishResult(destination,{schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
    const good=await verifyStage(destination),file=destination+'/receipt.json';
-   for(const mutate of [r=>r.recipe_version='a04-editor-origin-v1',r=>delete r.source_asset_generator,
+   for(const mutate of [r=>r.recipe_version='a04-editor-origin-v1',r=>r.recipe_version='a04-editor-origin-v2',r=>delete r.source_asset_generator,
     r=>r.source_asset_generator='',r=>r.source_asset_generator=false,r=>delete r.output_asset_generator,
     r=>r.output_asset_generator='unapproved writer',r=>r.action='unknown']){
     const bad=structuredClone(good);mutate(bad);await fs.writeFile(file,JSON.stringify(bad));
@@ -424,4 +424,197 @@ test('A04 R3 verifyStage rejects v1 and malformed or action-inconsistent generat
    await fs.writeFile(file,JSON.stringify(good));assert.equal((await verifyStage(destination)).action,r.action);
   }
  }finally{await fs.rm(dir,{recursive:true});}
+});
+
+async function blenderLikeFixture(shared=false){
+ const f=await fixture(),doc=await worker.readGlb(f.bytes),mesh=doc.getRoot().listMeshes()[0],first=mesh.listPrimitives()[0];
+ for(let i=1;i<4;i++){
+  const primitive=first.clone();
+  if(!shared){
+   for(const semantic of first.listSemantics())primitive.setAttribute(semantic,first.getAttribute(semantic).clone().setName(`${i}-${semantic}`));
+   // Distinct geometry stays inside primitive 0's original bbox, so no contract metrics change.
+   const position=primitive.getAttribute('POSITION');
+   position.setArray(new Float32Array(position.getArray().map(v=>v*(1-i*.15))));
+   primitive.setIndices(first.getIndices().clone().setName(`${i}-indices`));
+  }
+  mesh.addPrimitive(primitive);
+ }
+ const raw=parseGlb(Buffer.from(await worker.writeGlb(doc))),order=[];
+ // Reproduce Blender's per-primitive P/N/UV/I raw order rather than SDK bucket order.
+ for(const p of raw.json.meshes[0].primitives){
+  for(const semantic of ['POSITION','NORMAL','TEXCOORD_0'])if(p.attributes[semantic]!==undefined)order.push(p.attributes[semantic]);
+  order.push(p.indices);
+ }
+ const unique=[...new Set(order)],mapping=new Map(unique.map((old,index)=>[old,index]));
+ assert.equal(unique.length,raw.json.accessors.length);
+ raw.json.accessors=unique.map(index=>raw.json.accessors[index]);
+ for(const a of raw.json.accessors)delete a.normalized; // Blender omits the false default.
+ for(const p of raw.json.meshes[0].primitives){for(const semantic of Object.keys(p.attributes))p.attributes[semantic]=mapping.get(p.attributes[semantic]);p.indices=mapping.get(p.indices);}
+ raw.json.asset.generator='Khronos glTF Blender I/O v4.2.70';
+ const bytes=repack(raw);return {...f,bytes,row:rehash(f.row,bytes)};
+}
+async function namedTextureFixture(position=[2,-3,4],compressed=false){
+ const f=await fixture('FLOOR',position,{texture:true,compressed}),raw=parseGlb(f.bytes);raw.json.asset.generator='MI2glTF';
+ const definition={...raw.json.textures[0]};raw.json.samplers=[{}];
+ raw.json.textures=[0,1,2].map(i=>({...definition,sampler:0,name:`MI2 texture ${i}`}));
+ const m=raw.json.materials[0];m.pbrMetallicRoughness.baseColorTexture.index=1;
+ m.pbrMetallicRoughness.metallicRoughnessTexture={index:2};m.extensions.KHR_materials_clearcoat.clearcoatTexture={index:0};
+ const bytes=repack(raw);return {...f,bytes,row:rehash(f.row,bytes)};
+}
+function corruptWritten(mutate){return {...worker,writeGlb:async doc=>{const raw=parseGlb(Buffer.from(await worker.writeGlb(doc)));mutate(raw.json);return repack(raw);}};}
+
+test('A04 R4 Blender four-primitive accessor order stages with reference-ordered typed evidence',async()=>{
+ const f=await blenderLikeFixture(),before=parseGlb(f.bytes).json,result=await normalize(worker,f.bytes,f.row),after=parseGlb(result.output).json;
+ assert.equal(VERSION,'a04-editor-origin-v3');assert.equal(result.status,'staged');
+ assert.equal(before.accessors.length,16);assert.equal(result.proof.accessor_mapping.length,16);
+ assert.notEqual(before.meshes[0].primitives[1].attributes.POSITION,after.meshes[0].primitives[1].attributes.POSITION);
+ assert(result.proof.accessor_mapping.some(p=>p.source_index!==p.output_index));
+ assert.equal(result.proof.data.accessors.length,16);assert.equal(result.proof.source.triangles,48);
+ assert.equal(new Set(result.proof.data.accessors.filter(a=>a.slot==='POSITION').map(a=>a.array.sha256)).size,4);
+ assert.deepEqual(result.proof.source.bounds,f.row.expected_bounds);
+ assert.deepEqual(result.dropped_texture_names,[]);
+ for(const key of ['min','max'])for(let p=0;p<4;p++)assert.deepEqual(before.accessors[before.meshes[0].primitives[p].attributes.POSITION][key],after.accessors[after.meshes[0].primitives[p].attributes.POSITION][key]);
+});
+test('A04 R4 reference-paired range/type/count/component mutations still fail',async()=>{
+ const f=await blenderLikeFixture();
+ for(const key of ['min','max'])await assert.rejects(normalize(corruptWritten(j=>{j.accessors[j.meshes[0].primitives[2].attributes.POSITION][key][0]+=.25;}),f.bytes,f.row),/RAW_ACCESSOR_RANGE_MISMATCH/);
+ await assert.rejects(normalize(corruptWritten(j=>{
+  const p=j.meshes[0].primitives[1],a=j.accessors[p.attributes.POSITION],b=j.accessors[p.indices];
+  [a.count,b.count]=[b.count,a.count];[a.componentType,b.componentType]=[b.componentType,a.componentType];
+ }),f.bytes,f.row),/RAW_ACCESSOR_METADATA_MISMATCH/);
+ for(const mutate of [a=>a.count++,a=>a.componentType=5122,a=>a.type='VEC4',a=>a.normalized=true]){
+  await assert.rejects(normalize(corruptWritten(j=>mutate(j.accessors[j.meshes[0].primitives[2].attributes.POSITION])),f.bytes,f.row),/RAW_ACCESSOR_METADATA_MISMATCH/);
+ }
+});
+test('A04 R4 shared accessor references remain legal, but split/merged aliases fail',async()=>{
+ const shared=await blenderLikeFixture(true),result=await normalize(worker,shared.bytes,shared.row);
+ assert.equal(result.status,'staged');assert.equal(result.proof.accessor_mapping.length,4);assert.equal(result.proof.data.accessors.length,16);
+ await assert.rejects(normalize(corruptWritten(j=>{const p=j.meshes[0].primitives[1];j.accessors.push(structuredClone(j.accessors[p.indices]));p.indices=j.accessors.length-1;}),shared.bytes,shared.row),/RAW_ACCESSOR_REFERENCE_MISMATCH/);
+ const distinct=await blenderLikeFixture();
+ await assert.rejects(normalize(corruptWritten(j=>{
+  const a=j.meshes[0].primitives[0].indices,b=j.meshes[0].primitives[1].indices;
+  j.meshes[0].primitives[1].indices=a;
+  // Keep every output accessor referenced while merging one alias relation.
+  j.meshes[0].primitives[2].indices=b;
+  j.meshes[0].primitives[3].attributes.NORMAL=j.meshes[0].primitives[2].attributes.NORMAL;
+ }),distinct.bytes,distinct.row),/UNREFERENCED_RAW_ACCESSOR|RAW_ACCESSOR_REFERENCE_MISMATCH/);
+});
+test('A04 R4 unused accessors and unsupported range sites reject before decoding on both paths',async()=>{
+ for(const position of [[0,0,0],[2,-3,4]]){
+  const f=await fixture('FLOOR',position);
+  for(const [mutate,error] of [
+   [j=>j.accessors.push(structuredClone(j.accessors[0])),/UNREFERENCED_RAW_ACCESSOR/],
+   [j=>delete j.accessors[j.meshes[0].primitives[0].attributes.POSITION].min,/RAW_ACCESSOR_RANGE_MISMATCH/],
+   [j=>{j.accessors[j.meshes[0].primitives[0].attributes.NORMAL].min=[-1,-1,-1];},/RAW_ACCESSOR_RANGE_MISMATCH/],
+  ]){
+   const raw=parseGlb(f.bytes);mutate(raw.json);const bytes=repack(raw);let reads=0;
+   await assert.rejects(normalize({readGlb:()=>{reads++;assert.fail('invalid reference/range reached decoder');}},bytes,rehash(f.row,bytes)),error);assert.equal(reads,0);
+  }
+ }
+});
+test('A04 R4 texture reorder/dedup and extension slots retain source binding and record all names',async()=>{
+ const f=await namedTextureFixture(),result=await normalize(worker,f.bytes,f.row),out=parseGlb(result.output).json;
+ assert.equal(out.textures.length,1);assert.equal(Object.hasOwn(out.textures[0],'name'),false);
+ const expected=[
+  {source_index:0,slot_refs:['/materials/0/extensions/KHR_materials_clearcoat/clearcoatTexture'],name:'MI2 texture 0'},
+  {source_index:1,slot_refs:['/materials/0/pbrMetallicRoughness/baseColorTexture'],name:'MI2 texture 1'},
+  {source_index:2,slot_refs:['/materials/0/pbrMetallicRoughness/metallicRoughnessTexture'],name:'MI2 texture 2'},
+ ];
+ assert.deepEqual(result.dropped_texture_names,expected);assert.deepEqual(result.proof.dropped_texture_names,expected);
+ assert.deepEqual(out.samplers,[{wrapS:10497,wrapT:10497}]); // Legitimate SDK defaults, not a raw-field equality.
+});
+test('A04 R4 named preserve_bytes stays exact and records no name loss',async()=>{
+ const f=await namedTextureFixture([0,0,0]),r=await normalize(worker,f.bytes,f.row);
+ assert.equal(r.action,'preserve_bytes');assert.deepEqual(r.output,f.bytes);assert.deepEqual(r.dropped_texture_names,[]);assert.deepEqual(r.proof.dropped_texture_names,[]);
+ assert.equal(parseGlb(r.output).json.textures[0].name,'MI2 texture 0');
+});
+test('A04 R4 unnamed/named unused textures, invalid names and extra texture keys reject before decoder',async()=>{
+ const f=await namedTextureFixture();
+ const mutations=[
+  [j=>j.textures.push({...j.textures[0]}),/UNREFERENCED_RAW_TEXTURE/],
+  [j=>{const t={...j.textures[0]};delete t.name;j.textures.push(t);},/UNREFERENCED_RAW_TEXTURE/],
+  ...['',0,false,null,{},[]].map(name=>[j=>j.textures[0].name=name,/UNSUPPORTED_RAW_PROPERTY/]),
+  [j=>j.textures[0].extras={ownerless:1},/UNSUPPORTED_RAW_PROPERTY/],
+  [j=>j.textures[0].unknown=1,/UNSUPPORTED_RAW_PROPERTY/],
+ ];
+ for(const [mutate,error] of mutations){const raw=parseGlb(f.bytes);mutate(raw.json);const bytes=repack(raw);let reads=0;
+  await assert.rejects(normalize({readGlb:()=>{reads++;assert.fail('invalid texture reached decoder');}},bytes,rehash(f.row,bytes)),error);assert.equal(reads,0);}
+});
+test('A04 R4 writer cannot keep/change any texture name or swap bound sources',async()=>{
+ const f=await namedTextureFixture();
+ for(const name of ['MI2 texture 0','changed name'])await assert.rejects(normalize(corruptWritten(j=>j.textures[0].name=name),f.bytes,f.row),/RAW_TEXTURE_NAME_MISMATCH/);
+ const doc=await worker.readGlb((await fixture('FLOOR',[2,-3,4],{texture:true})).bytes);
+ const png=await sharp({create:{width:8,height:8,channels:3,background:'#aa2233'}}).png().toBuffer();
+ const second=doc.createTexture('second image').setImage(new Uint8Array(png)).setMimeType('image/png');doc.getRoot().listMaterials()[0].setNormalTexture(second);
+ const bytes=Buffer.from(await worker.writeGlb(doc)),base=await fixture(),row=rehash(base.row,bytes);
+ await assert.rejects(normalize(corruptWritten(j=>{const i=j.materials[0].pbrMetallicRoughness.baseColorTexture.index;j.textures[i].source=1-j.textures[i].source;}),bytes,row),/RAW_TEXTURE_SOURCE_MISMATCH/);
+});
+test('A04 R4 extension TextureInfo transform stays exact across texture dedup; common-mode field loss fails',async()=>{
+ const f=await namedTextureFixture(),raw=parseGlb(f.bytes);raw.json.extensionsUsed.push('KHR_texture_transform');
+ raw.json.materials[0].extensions.KHR_materials_clearcoat.clearcoatTexture.extensions={KHR_texture_transform:{offset:[.2,.3],rotation:.1,scale:[.8,.9]}};
+ const bytes=repack(raw),row=rehash(f.row,bytes),r=await normalize(worker,bytes,row);
+ assert.equal(r.status,'staged');assert.deepEqual(parseGlb(r.output).json.materials[0].extensions.KHR_materials_clearcoat.clearcoatTexture.extensions,raw.json.materials[0].extensions.KHR_materials_clearcoat.clearcoatTexture.extensions);
+ const unknown=parseGlb(bytes);unknown.json.materials[0].extensions.KHR_materials_clearcoat.clearcoatTexture.extensions.KHR_texture_transform.unknownField='must survive or reject';
+ const bad=repack(unknown);await assert.rejects(normalize(worker,bad,rehash(f.row,bad)),/RAW_RETAINED_EXTENSION_MISMATCH/);
+});
+test('A04 R4 dropped-name receipts require v3, valid pointers/indices/names and correct action',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r4-receipt-'));
+ try{
+  const f=await namedTextureFixture(),r=await normalize(worker,f.bytes,f.row),{output,...evidence}=r;
+  await publishResult(dir+'/translated',{schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+  const good=await verifyStage(dir+'/translated'),file=dir+'/translated/receipt.json';assert.deepEqual(good.dropped_texture_names,r.dropped_texture_names);
+  for(const mutate of [r=>delete r.proof.dropped_texture_names,r=>r.proof.dropped_texture_names=[],r=>r.proof.dropped_texture_names[0].name='different proof name',r=>r.dropped_texture_names=[],r=>r.dropped_texture_names[0].name='different receipt name',r=>delete r.dropped_texture_names,r=>r.dropped_texture_names=null,r=>r.dropped_texture_names=[{}],r=>r.dropped_texture_names[0].source_index=-1,r=>r.dropped_texture_names[0].source_index=.5,r=>r.dropped_texture_names[0].slot_refs=[],r=>r.dropped_texture_names[0].slot_refs=['not/a/pointer'],r=>r.dropped_texture_names[0].slot_refs=['/materials/0/bad~2Texture'],r=>r.dropped_texture_names[0].name='',r=>r.dropped_texture_names[0].name=7,r=>r.recipe_version='a04-editor-origin-v2']){
+   const bad=structuredClone(good);mutate(bad);await fs.writeFile(file,JSON.stringify(bad));await assert.rejects(verifyStage(dir+'/translated'),/INCOMPLETE_RECEIPT/);
+  }
+  const preserved=await namedTextureFixture([0,0,0]),pr=await normalize(worker,preserved.bytes,preserved.row),{output:pb,...pe}=pr;
+  await publishResult(dir+'/preserved',{schema_version:1,recipe_version:VERSION,...pe,import_ready:false,visual_pass:false,provenance_pass:false},pb);
+  const pgood=await verifyStage(dir+'/preserved');pgood.dropped_texture_names=good.dropped_texture_names;await fs.writeFile(dir+'/preserved/receipt.json',JSON.stringify(pgood));await assert.rejects(verifyStage(dir+'/preserved'),/INCOMPLETE_RECEIPT/);
+ }finally{await fs.rm(dir,{recursive:true});}
+});
+
+test('A04 R4 WebP extension sources survive named texture dedup; absent source/unknown payload loss fails',async()=>{
+ const f=await namedTextureFixture([2,-3,4],true),raw=parseGlb(f.bytes);
+ assert.equal(raw.json.textures[0].source,undefined);assert.equal(raw.json.textures[0].extensions.EXT_texture_webp.source,0);
+ const r=await normalize(worker,f.bytes,f.row),out=parseGlb(r.output).json;
+ assert.equal(r.status,'staged');assert.equal(out.textures.length,1);assert.equal(out.textures[0].extensions.EXT_texture_webp.source,0);assert.equal(r.dropped_texture_names.length,3);
+ await assert.rejects(normalize(corruptWritten(j=>delete j.textures[0].extensions.EXT_texture_webp.source),f.bytes,f.row),/RAW_TEXTURE_SOURCE_MISMATCH/);
+ raw.json.textures[0].extensions.EXT_texture_webp.unknownField='must not silently disappear';
+ const bad=repack(raw);await assert.rejects(normalize(worker,bad,rehash(f.row,bad)),/RAW_RETAINED_EXTENSION_MISMATCH/);
+});
+
+test('A04 R4 review extras cannot supply texture references at any nesting depth',async()=>{
+ const f=await namedTextureFixture();
+ for(const setExtras of [
+  (m,index)=>m.extras={hiddenTexture:{index}},
+  (m,index)=>m.extras={nested:[{deeper:{hiddenTexture:{index}}}]},
+  (m,index)=>m.extensions.KHR_materials_clearcoat.extras={hiddenTexture:{index}},
+ ]){
+  const raw=parseGlb(f.bytes);raw.json.textures.push({...raw.json.textures[0],name:'orphan'});setExtras(raw.json.materials[0],3);
+  const bytes=repack(raw);let reads=0;
+  await assert.rejects(normalize({readGlb:()=>{reads++;assert.fail('orphan hidden in extras reached decoder');}},bytes,rehash(f.row,bytes)),/UNREFERENCED_RAW_TEXTURE/);assert.equal(reads,0);
+ }
+ // Valid material extras remain exact metadata and are not rejected or rewritten.
+ const raw=parseGlb(f.bytes);raw.json.materials[0].extras={hiddenTexture:{index:99}};
+ const bytes=repack(raw),r=await normalize(worker,bytes,rehash(f.row,bytes));
+ assert.deepEqual(parseGlb(r.output).json.materials[0].extras,raw.json.materials[0].extras);
+});
+test('A04 R4 review distinct primitive POSITION-reference swap is rejected with unchanged bounds',async()=>{
+ const f=await blenderLikeFixture();
+ await assert.rejects(normalize(corruptWritten(j=>{
+  const [a,b]=j.meshes[0].primitives.slice(1,3);
+  [a.attributes.POSITION,b.attributes.POSITION]=[b.attributes.POSITION,a.attributes.POSITION];
+ }),f.bytes,f.row),/RAW_ACCESSOR_RANGE_MISMATCH/);
+});
+test('A04 R4 review texture order changes with two distinct images and preserves each slot source',async()=>{
+ const f=await fixture('FLOOR',[2,-3,4],{texture:true}),doc=await worker.readGlb(f.bytes);
+ const png=await sharp({create:{width:8,height:8,channels:3,background:'#2244bb'}}).png().toBuffer();
+ doc.getRoot().listMaterials()[0].setNormalTexture(doc.createTexture('distinct normal image').setImage(new Uint8Array(png)).setMimeType('image/png'));
+ const raw=parseGlb(Buffer.from(await worker.writeGlb(doc)));assert.equal(raw.json.textures.length,2);
+ raw.json.textures.reverse();raw.json.textures.forEach((t,i)=>t.name=`named distinct ${i}`);
+ const material=raw.json.materials[0];material.pbrMetallicRoughness.baseColorTexture.index=1;material.normalTexture.index=0;
+ const bytes=repack(raw),r=await normalize(worker,bytes,rehash(f.row,bytes)),out=parseGlb(r.output).json;
+ assert.equal(r.status,'staged');assert.equal(new Set(r.proof.data.images.map(i=>i.image.sha256)).size,2);
+ assert.equal(material.pbrMetallicRoughness.baseColorTexture.index,1);assert.equal(out.materials[0].pbrMetallicRoughness.baseColorTexture.index,0);
+ for(const [sourceInfo,outputInfo] of [[material.pbrMetallicRoughness.baseColorTexture,out.materials[0].pbrMetallicRoughness.baseColorTexture],[material.normalTexture,out.materials[0].normalTexture]])assert.equal(raw.json.textures[sourceInfo.index].source,out.textures[outputInfo.index].source);
+ assert.deepEqual(r.dropped_texture_names,[{source_index:0,slot_refs:['/materials/0/normalTexture'],name:'named distinct 0'},{source_index:1,slot_refs:['/materials/0/pbrMetallicRoughness/baseColorTexture'],name:'named distinct 1'}]);
 });

@@ -1,5 +1,8 @@
 """Pure wrapper regressions. No SSH, Docker, server path or real asset access."""
 import copy
+import contextlib
+import io
+import re
 import importlib.util
 import json
 from pathlib import Path
@@ -22,8 +25,8 @@ def write(path, value):
     return p.sha(data)
 
 
-def glb(generator):
-    data = json.dumps(dict(asset=dict(version='2.0', generator=generator))).encode()
+def glb(generator, accessor_count=2):
+    data = json.dumps(dict(asset=dict(version='2.0', generator=generator), accessors=[dict(type='SCALAR', componentType=5126, count=1) for _ in range(accessor_count)])).encode()
     data += b' ' * (-len(data) % 4)
     return struct.pack('<IIIII', 0x46546C67, 2, 28+len(data)+4, len(data), 0x4E4F534A) + data + struct.pack('<II', 4, 0x004E4942) + b'\0'*4
 
@@ -37,7 +40,7 @@ def environment(root):
     rows = []
     for sid, (anchor, status, action) in p.EXPECTED.items():
         source = a01/sid/'primary.glb'
-        generator = 'MI2glTF'
+        generator = ('MI2glTF' if sid in ('abo-B07255WMBH', 'abo-B07GFG6JN7') else 'Khronos glTF Blender I/O v4.2.70' if sid.startswith('fixture-') else p.WRITER_GENERATOR)
         source_hash = write(source, glb(generator))
         bounds = dict(min=[-1, 0, -1], max=[1, 2, 1]) if action == 'preserve_bytes' else dict(min=[1, 0, 0], max=[3, 2, 2])
         dims = dict(width=2, depth=2, height=2)
@@ -67,7 +70,7 @@ def environment(root):
     tool_hash = write(tool, b'// synthetic tool; never executed\n')
     runtime = a03/'tools'/'keyif-a01-runtime.json'
     runtime_hash = write(runtime, p.PIN)
-    args = NS(contracts=contracts, contracts_sha256=p.hash_file(contracts), tool=tool,
+    args = NS(run_label='v2', contracts=contracts, contracts_sha256=p.hash_file(contracts), tool=tool,
               tool_sha256=tool_hash, runtime_receipt=runtime, runtime_sha256=runtime_hash,
               wrapper_sha256=p.hash_file(Path(p.__file__)))
     return rows, args
@@ -86,6 +89,30 @@ class WrapperTests(unittest.TestCase):
 
     def preflight(self):
         return p.preflight(self.args, catalog_root=self.root)
+
+    def result_fixture(self, row=None):
+        plan = self.preflight()
+        row = row or self.rows[0]
+        index = getattr(self, '_result_number', 0)
+        self._result_number = index + 1
+        output = self.root/('mock-result-'+str(index))
+        directory = output/row['source_id']
+        directory.mkdir(parents=True)
+        paths = dict(output=output, activated={row['source_id']: p.activate_contract(row)})
+        generator = p.WRITER_GENERATOR if row['pilot_expected_action'] == 'translate_parent' else row['source_asset_generator']
+        data = glb(generator) if row['pilot_expected_action'] == 'translate_parent' else Path(row['source_path']).read_bytes()
+        staged = directory/'staged.glb'
+        staged.write_bytes(data)
+        receipt = dict(schema_version=1, recipe_version=p.VERSION, source_id=row['source_id'], terminal=True,
+            import_ready=False, visual_pass=False, provenance_pass=False, source_hash_unchanged=True,
+            tool_sha256=self.args.tool_sha256, metadata=paths['activated'][row['source_id']],
+            source=dict(path=row['source_path'], sha256=row['input_sha256']), runtime=p.PIN, status='staged',
+            action=row['pilot_expected_action'], source_asset_generator=row['source_asset_generator'], output_asset_generator=generator,
+            dropped_texture_names=[], proof=dict(dropped_texture_names=[]),
+            translation=[-v if v != 0 else 0 for v in p.residual(row['expected_bounds'])] if row['pilot_expected_action'] == 'translate_parent' else [0, 0, 0],
+            output=dict(path=str(staged), sha256=p.sha(data), bytes=len(data)))
+        write(directory/'receipt.json', receipt)
+        return plan, paths, row, receipt, staged
 
     def test_read_only_preflight_accepts_complete_reviewed_set_before_any_directory_or_job(self):
         before = set(self.root.rglob('*'))
@@ -176,7 +203,7 @@ class WrapperTests(unittest.TestCase):
             self.preflight()
 
     def test_existing_partial_directory_is_never_resumed(self):
-        (self.root/'a04-20261024').mkdir()
+        (self.root/'a04-20261024'/'pilot-v2').mkdir(parents=True)
         with self.assertRaisesRegex(p.PilotError, 'PILOT_DIRECTORY_EXISTS'):
             self.preflight()
 
@@ -196,7 +223,7 @@ class WrapperTests(unittest.TestCase):
 
     def test_container_command_has_fixed_budget_and_only_new_output_is_writable(self):
         plan = self.preflight()
-        paths = dict(tools=plan['base']/'tools-reviewed-r3', inputs=plan['base']/'pilot-inputs-v1', output=plan['base']/'pilot-v1')
+        paths = dict(tools=plan['base']/'tools-reviewed-v2', inputs=plan['base']/'pilot-inputs-v2', output=plan['base']/'pilot-v2')
         command = p.container_command(plan, paths, self.rows[0], 'synthetic-container-name')
         for argument in ['--network=none', '--read-only', '--cpus=2', '--memory=2g', '--pids-limit=128',
                          '/tmp:rw,size=256m', '--max-old-space-size=768', p.PIN['imageId'], '--pull=never']:
@@ -280,6 +307,7 @@ class WrapperTests(unittest.TestCase):
                 receipt.update(action=action, source_asset_generator=row['source_asset_generator'],
                                output_asset_generator=generator,
                                translation=[-v if v != 0 else 0 for v in p.residual(row['expected_bounds'])] if action == 'translate_parent' else [0, 0, 0],
+                               dropped_texture_names=[], proof=dict(dropped_texture_names=[], accessor_mapping=[dict(source_index=0, output_index=1), dict(source_index=1, output_index=0)]),
                                output=dict(path=str(staged), sha256=p.sha(data), bytes=len(data)))
             else:
                 receipt.update(reason='UNRESOLVED_OR_EXCLUDED_BINDING', output=None)
@@ -314,20 +342,182 @@ class WrapperTests(unittest.TestCase):
         try:
             with patch.object(p, 'run_one', side_effect=fake_job), patch('builtins.print'):
                 self.assertEqual(p.execute(plan, self.args), 1)
-            output = plan['base']/'pilot-v1'
+            output = plan['base']/'pilot-v2'
             summary = json.loads((output/'SUMMARY.json').read_text())
             self.assertEqual(summary['statuses'], {'execution_failure': 7})
             self.assertFalse(summary['all_originals_unchanged'])
             self.assertEqual(summary['import_ready'], 0)
             self.assertEqual(len((output/'observations.jsonl').read_text().splitlines()), 7)
         finally:
-            (plan['base']/'tools-reviewed-r3').chmod(0o755)
-            (plan['base']/'pilot-inputs-v1').chmod(0o755)
+            (plan['base']/'tools-reviewed-v2').chmod(0o755)
+            (plan['base']/'pilot-inputs-v2').chmod(0o755)
 
     def test_strict_json_rejects_nonfinite_tokens_and_overflow(self):
         for raw in ('{"v":NaN}', '{"v":Infinity}', '{"v":1e999}'):
             with self.assertRaises(p.PilotError):
                 p.strict_json(raw)
+
+
+    def test_run_label_is_required_validated_before_artifacts_and_v1_refused(self):
+        flags = []
+        for key in ('contracts', 'contracts_sha256', 'tool', 'tool_sha256', 'runtime_receipt', 'runtime_sha256', 'wrapper_sha256'):
+            flags += ['--'+key.replace('_', '-'), str(getattr(self.args, key))]
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            p.parser().parse_args(flags)
+        for label in ('v0', 'v01', 'v2', 'v999'):
+            self.assertEqual(p.parser().parse_args(['--run-label', label]+flags).run_label, label)
+        for label in (None, '', 'v1', 'v1000', 'V2', 'v-2', '../v2', 'v2/other', 'v2\n'):
+            self.args.run_label = label
+            before = set(self.root.rglob('*'))
+            with patch.object(p.subprocess, 'run', side_effect=AssertionError('No jobs')), self.assertRaises(p.PilotError):
+                self.preflight()
+            self.assertEqual(set(self.root.rglob('*')), before)
+
+    def test_existing_v1_tree_is_untouched_and_different_labels_create_new_siblings(self):
+        base = self.root/'a04-20261024'
+        old = []
+        for name in ('tools-reviewed-r3', 'pilot-inputs-v1', 'pilot-v1'):
+            directory = base/name
+            directory.mkdir(parents=True, exist_ok=True)
+            file = directory/'immutable-v1.txt'
+            file.write_bytes(b'original v1')
+            file.chmod(0o444)
+            directory.chmod(0o555)
+            self.addCleanup(directory.chmod, 0o755)
+            old.append((directory, file, directory.stat().st_mode, file.stat().st_mode))
+        for label in ('v2', 'v3'):
+            self.args.run_label = label
+            plan = self.preflight()
+            paths = p.prepare_directories(plan, self.args)
+            self.addCleanup(paths['tools'].chmod, 0o755)
+            self.addCleanup(paths['inputs'].chmod, 0o755)
+            self.assertEqual(paths['tools'].name, 'tools-reviewed-'+label)
+            self.assertEqual(paths['inputs'].name, 'pilot-inputs-'+label)
+            self.assertEqual(paths['output'].name, 'pilot-'+label)
+            for directory, file, dm, fm in old:
+                self.assertEqual(file.read_bytes(), b'original v1')
+                self.assertEqual(directory.stat().st_mode, dm)
+                self.assertEqual(file.stat().st_mode, fm)
+
+    def test_base_symlink_file_and_each_existing_label_directory_are_refused(self):
+        base = self.root/'a04-20261024'
+        base.symlink_to(self.root/'a01-20261023', target_is_directory=True)
+        with self.assertRaisesRegex(p.PilotError, 'PILOT_BASE_INVALID'):
+            self.preflight()
+        base.unlink()
+        base.write_bytes(b'file')
+        with self.assertRaisesRegex(p.PilotError, 'PILOT_BASE_INVALID'):
+            self.preflight()
+        base.unlink()
+        base.mkdir()
+        for name in ('tools-reviewed-v2', 'pilot-inputs-v2', 'pilot-v2'):
+            child = base/name
+            child.mkdir()
+            with self.assertRaisesRegex(p.PilotError, 'PILOT_DIRECTORY_EXISTS'):
+                self.preflight()
+            child.rmdir()
+            child.symlink_to(base/'missing', target_is_directory=True)
+            with self.assertRaisesRegex(p.PilotError, 'PILOT_DIRECTORY_EXISTS'):
+                self.preflight()
+            child.unlink()
+
+    def test_seven_pilot_expectations_are_the_unchanged_approved_set(self):
+        self.assertEqual(p.EXPECTED, {
+            'abo-B0711Q7WK7': ('CEILING', 'staged', 'translate_parent'),
+            'abo-B07255WMBH': ('WALL', 'staged', 'translate_parent'),
+            'abo-B082JHMPP2': ('FLOOR', 'staged', 'translate_parent'),
+            'fridge-mini': ('FLOOR', 'staged', 'preserve_bytes'),
+            'fixture-panel-radiator-t22-600x600': ('WALL', 'staged', 'translate_parent'),
+            'abo-B07GFG6JN7': ('FLOOR', 'staged', 'translate_parent'),
+            'fixture-builtin-oven-60': ('FLOOR', 'quarantined', None),
+        })
+
+    def test_v3_version_matches_frozen_tool_and_v2_receipts_are_refused(self):
+        tool = Path(p.__file__).with_name('normalize-origin.mjs').read_text()
+        self.assertEqual(re.search(r"export const VERSION='([^']+)'", tool).group(1), p.VERSION)
+        self.assertEqual(p.VERSION, 'a04-editor-origin-v3')
+        plan, paths, row, receipt, staged = self.result_fixture()
+        receipt['recipe_version'] = 'a04-editor-origin-v2'
+        write(staged.parent/'receipt.json', receipt)
+        with self.assertRaisesRegex(p.PilotError, 'RESULT_RECEIPT_INVALID'):
+            p.verify_result(plan, paths, row, self.args.tool_sha256)
+
+    def test_dropped_names_policy_shape_and_proof_equality(self):
+        names = [dict(source_index=0, slot_refs=['/materials/0/pbrMetallicRoughness/baseColorTexture'], name='MI2 texture')]
+        base = dict(status='staged', action='translate_parent', source_asset_generator='MI2glTF',
+                    dropped_texture_names=copy.deepcopy(names), proof=dict(dropped_texture_names=copy.deepcopy(names)))
+        self.assertEqual(p.validate_dropped_names(base), names)
+        for mutate in (lambda r: r.update(source_asset_generator=p.WRITER_GENERATOR),
+                       lambda r: r.update(action='preserve_bytes'), lambda r: r.update(status='quarantined'),
+                       lambda r: r['proof'].update(dropped_texture_names=[]),
+                       lambda r: r.pop('dropped_texture_names'), lambda r: r['proof'].pop('dropped_texture_names')):
+            bad = copy.deepcopy(base)
+            mutate(bad)
+            with self.assertRaises(p.PilotError):
+                p.validate_dropped_names(bad)
+        for change in (dict(source_index=True), dict(source_index=-1), dict(source_index=0.5),
+                       dict(slot_refs=[]), dict(slot_refs=['not-pointer']), dict(slot_refs=['/materials/0/bad~2Texture']),
+                       dict(name=''), dict(name=None)):
+            bad = copy.deepcopy(base)
+            bad['dropped_texture_names'][0].update(change)
+            bad['proof']['dropped_texture_names'] = copy.deepcopy(bad['dropped_texture_names'])
+            with self.assertRaisesRegex(p.PilotError, 'RESULT_DROPPED_NAMES_INVALID'):
+                p.validate_dropped_names(bad)
+        for proof_index in (False, 0.0):
+            bad = copy.deepcopy(base)
+            bad['proof']['dropped_texture_names'][0]['source_index'] = proof_index
+            self.assertEqual(bad['dropped_texture_names'], bad['proof']['dropped_texture_names'])  # Python coercion trap.
+            with self.assertRaisesRegex(p.PilotError, 'RESULT_DROPPED_NAMES_INVALID'):
+                p.validate_dropped_names(bad)
+        self.assertEqual(p.validate_dropped_names(dict(status='quarantined')), [])
+        self.assertEqual(p.validate_dropped_names(dict(status='quarantined', dropped_texture_names=[])), [])
+        for bad in (dict(status='quarantined', dropped_texture_names=None),
+                    dict(status='quarantined', proof=dict(dropped_texture_names=names))):
+            with self.assertRaises(p.PilotError):
+                p.validate_dropped_names(bad)
+
+    def test_accessor_mapping_optional_top_proof_or_both_and_complete_bijection(self):
+        plan, paths, row, receipt, staged = self.result_fixture()
+        mapping = [dict(source_index=0, output_index=1), dict(source_index=1, output_index=0)]
+        for place in ('neither', 'receipt', 'proof', 'both'):
+            good = copy.deepcopy(receipt)
+            if place in ('receipt', 'both'):
+                good['accessor_mapping'] = mapping
+            if place in ('proof', 'both'):
+                good['proof']['accessor_mapping'] = mapping
+            write(staged.parent/'receipt.json', good)
+            result = p.verify_result(plan, paths, row, self.args.tool_sha256)
+            self.assertEqual(result['accessor_mapping'], None if place == 'neither' else mapping)
+        malformed = [None, {}, [], mapping[:1], mapping+[mapping[0]],
+            [dict(source_index=0, output_index=0), dict(source_index=0, output_index=1)],
+            [dict(source_index=0, output_index=0), dict(source_index=1, output_index=0)],
+            [dict(source_index=-1, output_index=0), dict(source_index=1, output_index=1)],
+            [dict(source_index=0, output_index=2), dict(source_index=1, output_index=1)],
+            [dict(source_index=False, output_index=0), dict(source_index=1, output_index=1)],
+            [dict(source_index=0, output_index=True), dict(source_index=1, output_index=0)],
+            [dict(source_index=0.0, output_index=0), dict(source_index=1, output_index=1)]]
+        for bad_mapping in malformed:
+            bad = copy.deepcopy(receipt)
+            bad['proof']['accessor_mapping'] = bad_mapping
+            write(staged.parent/'receipt.json', bad)
+            with self.assertRaisesRegex(p.PilotError, 'RESULT_ACCESSOR_MAPPING_INVALID'):
+                p.verify_result(plan, paths, row, self.args.tool_sha256)
+        bad = copy.deepcopy(receipt)
+        bad['accessor_mapping'] = mapping
+        bad['proof']['accessor_mapping'] = [dict(source_index=0, output_index=0), dict(source_index=1, output_index=1)]
+        write(staged.parent/'receipt.json', bad)
+        with self.assertRaisesRegex(p.PilotError, 'RESULT_ACCESSOR_MAPPING_INVALID'):
+            p.verify_result(plan, paths, row, self.args.tool_sha256)
+
+    def test_mapping_requires_equal_source_and_staged_accessor_counts(self):
+        plan, paths, row, receipt, staged = self.result_fixture()
+        receipt['proof']['accessor_mapping'] = [dict(source_index=0, output_index=0), dict(source_index=1, output_index=1)]
+        data = glb(receipt['output_asset_generator'], accessor_count=3)
+        staged.write_bytes(data)
+        receipt['output'].update(sha256=p.sha(data), bytes=len(data))
+        write(staged.parent/'receipt.json', receipt)
+        with self.assertRaisesRegex(p.PilotError, 'RESULT_ACCESSOR_MAPPING_INVALID'):
+            p.verify_result(plan, paths, row, self.args.tool_sha256)
 
 
 if __name__ == '__main__':
