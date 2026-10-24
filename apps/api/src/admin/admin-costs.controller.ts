@@ -6,6 +6,7 @@ import { type Queue } from 'bullmq';
 import { IsOptional, Matches } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
+import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import { claimLost } from '../common/claim';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -94,7 +95,7 @@ export class AdminCostsController {
       this.prisma.asset3D.count({ where: { status: AssetStatus.FAILED, updatedAt: { gte: start, lt: monthRange(month).end } } }),
       this.prisma.asset3D.aggregate({ where: { createdAt: { gte: start, lt: monthRange(month).end }, processingMs: { not: null } }, _avg: { processingMs: true } }),
       this.prisma.asset3D.findMany({
-        where: { status: AssetStatus.FAILED },
+        where: { status: AssetStatus.FAILED, product: { kind: 'OBJECT' } },
         orderBy: { updatedAt: 'desc' },
         take: 20,
         select: {
@@ -134,14 +135,19 @@ export class AdminCostsController {
   async retry(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
     const asset = await this.prisma.asset3D.findUnique({
       where: { id },
-      include: { product: { select: { id: true, name: true, width: true, depth: true, height: true, anchorType: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } } } } },
+      include: { product: { select: { id: true, kind: true, name: true, width: true, depth: true, height: true, anchorType: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } } } } },
     });
-    if (!asset) throw new NotFoundException({ code: 'NOT_FOUND', message: '3D job not found.' });
-    const generated = asset.sourceFormat === SourceFormat.GENERATED;
+    const generated = asset?.sourceFormat === SourceFormat.GENERATED;
+    if (!asset || !isObjectProduct(asset.product) || !(generated ? hasRequiredGeometry(asset.product) : hasRequiredDimensions(asset.product))) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: '3D job not found.' });
+    }
     if (!generated && !asset.rawObjectKey) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'The source file of this job is gone; ask for a new upload.' });
     await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.asset3D.updateMany({ where: { id, status: AssetStatus.FAILED }, data: { status: AssetStatus.PENDING, rejectionReason: null } });
-      if (claimed.count === 0) throw claimLost(true, { code: 'ASSET_NOT_FAILED', message: 'This job is no longer failed.' });
+      const claimed = await tx.asset3D.updateMany({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' }, status: AssetStatus.FAILED }, data: { status: AssetStatus.PENDING, rejectionReason: null } });
+      if (claimed.count === 0) {
+        const exists = await tx.asset3D.count({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' } } });
+        throw claimLost(exists > 0, { code: 'ASSET_NOT_FAILED', message: 'This job is no longer failed.' }, '3D job not found.');
+      }
       await this.audit.record({ actorId: admin.id, action: 'asset.retry', targetType: 'asset', targetId: id, targetLabel: asset.product.name, metadata: { version: asset.version, tier: asset.tier } }, tx);
     });
     const declared = { width: asset.product.width, depth: asset.product.depth, height: asset.product.height };
@@ -155,7 +161,7 @@ export class AdminCostsController {
       // The claim committed but no job exists: put the asset back to FAILED (with its old reason) so it stays visible
       // in the failed list and can be retried again, and record that this retry did not reach the queue.
       await this.prisma.$transaction(async (tx) => {
-        await tx.asset3D.updateMany({ where: { id, status: AssetStatus.PENDING }, data: { status: AssetStatus.FAILED, rejectionReason: asset.rejectionReason } });
+        await tx.asset3D.updateMany({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' }, status: AssetStatus.PENDING }, data: { status: AssetStatus.FAILED, rejectionReason: asset.rejectionReason } });
         await this.audit.record({ actorId: admin.id, action: 'asset.retry_failed', targetType: 'asset', targetId: id, targetLabel: asset.product.name, metadata: { version: asset.version } }, tx);
       });
       throw new ServiceUnavailableException({ code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; the job is still failed. Try again later.' });

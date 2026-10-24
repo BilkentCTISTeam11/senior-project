@@ -5,6 +5,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  Logger,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -23,6 +24,7 @@ import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
+import { hasRequiredDimensions, isObjectProduct } from '../catalog/object-product';
 import { claimLost } from '../common/claim';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -88,6 +90,8 @@ const DELIVERY_OPEN: AssetStatus[] = [AssetStatus.PENDING, AssetStatus.CONVERTIN
 @AdminAreas('catalog')
 @Controller('admin/model-requests')
 export class AdminModelRequestsController {
+  private readonly log = new Logger(AdminModelRequestsController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -99,6 +103,7 @@ export class AdminModelRequestsController {
   @ApiOperation({ summary: 'Model requests, oldest first (default: open ones)' })
   async list(@Query() query: ListModelRequestsQuery) {
     const where: Prisma.ModelRequestWhereInput = {
+      product: { kind: 'OBJECT' },
       status: query.status ?? { in: [ModelRequestStatus.SUBMITTED, ModelRequestStatus.IN_PROGRESS] },
       ...(query.vendorId ? { vendorId: query.vendorId } : {}),
     };
@@ -116,11 +121,11 @@ export class AdminModelRequestsController {
     ]);
     const assetIds = rows.map((r) => r.deliveredAssetId).filter((id): id is string => Boolean(id));
     const assets = assetIds.length
-      ? await this.prisma.asset3D.findMany({ where: { id: { in: assetIds } }, select: { id: true, status: true, version: true, rejectionReason: true } })
+      ? await this.prisma.asset3D.findMany({ where: { id: { in: assetIds } }, select: { id: true, productId: true, status: true, version: true, rejectionReason: true } })
       : [];
-    const byId = new Map(assets.map((a) => [a.id, a]));
+    const byId = new Map(assets.map(({ productId, ...a }) => [`${a.id}:${productId}`, a]));
     return paged(
-      rows.map((r) => ({ ...r, deliveredAsset: r.deliveredAssetId ? (byId.get(r.deliveredAssetId) ?? null) : null })),
+      rows.map((r) => ({ ...r, deliveredAsset: r.deliveredAssetId ? (byId.get(`${r.deliveredAssetId}:${r.productId}`) ?? null) : null })),
       total,
       query,
     );
@@ -136,11 +141,11 @@ export class AdminModelRequestsController {
     const finished = dto.status === ModelRequestStatus.REJECTED;
     return this.prisma.$transaction(async (tx) => {
       const claimed = await tx.modelRequest.updateMany({
-        where: { id, status: { in: FROM[dto.status] } },
+        where: { id, product: { kind: 'OBJECT' }, status: { in: FROM[dto.status] } },
         data: { status: dto.status, ...(note ? { adminNote: note } : {}), resolvedAt: finished ? new Date() : null },
       });
       if (claimed.count === 0) {
-        const current = await tx.modelRequest.findUnique({ where: { id }, select: { status: true } });
+        const current = await tx.modelRequest.findFirst({ where: { id, product: { kind: 'OBJECT' } }, select: { status: true } });
         throw claimLost(
           Boolean(current),
           {
@@ -178,7 +183,12 @@ export class AdminModelRequestsController {
       throw new BadRequestException({ code: 'ASSET_FORMAT', message: 'Team deliveries must be binary glTF (.glb).' });
     }
     const request = await this.prisma.modelRequest.findUnique({ where: { id }, include: { product: true } });
-    if (!request) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Request not found.' });
+    if (!request || !isObjectProduct(request.product) || !hasRequiredDimensions(request.product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Request not found.' });
+
+    if (request.deliveredAssetId) {
+      const previous = await this.prisma.asset3D.findUnique({ where: { id: request.deliveredAssetId }, select: { productId: true } });
+      if (previous && previous.productId !== request.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Request not found.' });
+    }
 
     const rawKey = this.storage.newKey(`products/${request.productId}/raw`, 'glb');
     await this.storage.put(rawKey, file.buffer, 'model/gltf-binary', 'private, max-age=0');
@@ -186,13 +196,15 @@ export class AdminModelRequestsController {
     try {
       asset = await this.prisma.$transaction(async (tx) => {
         // Locks the request: two deliveries at once cannot both attach a model.
-        const [locked] = await tx.$queryRaw<{ status: ModelRequestStatus; delivered_asset_id: string | null }[]>`
-          SELECT status, delivered_asset_id FROM model_requests WHERE id = ${id} FOR UPDATE`;
+        const [locked] = await tx.$queryRaw<{ status: ModelRequestStatus; product_id: string; delivered_asset_id: string | null }[]>`
+          SELECT status, product_id, delivered_asset_id FROM model_requests WHERE id = ${id} FOR UPDATE`;
+        if (locked && locked.product_id !== request.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Request not found.' });
         if (!locked || (locked.status !== ModelRequestStatus.SUBMITTED && locked.status !== ModelRequestStatus.IN_PROGRESS)) {
           throw new ConflictException({ code: 'REQUEST_TRANSITION', message: `A ${locked?.status ?? 'missing'} request cannot receive a model.` });
         }
         if (locked.delivered_asset_id) {
-          const previous = await tx.asset3D.findUnique({ where: { id: locked.delivered_asset_id }, select: { status: true } });
+          const previous = await tx.asset3D.findUnique({ where: { id: locked.delivered_asset_id }, select: { status: true, productId: true } });
+          if (previous && previous.productId !== request.productId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Request not found.' });
           if (previous && DELIVERY_OPEN.includes(previous.status)) {
             throw new ConflictException({ code: 'DELIVERY_IN_PROGRESS', message: 'The previous model for this request is still being processed or reviewed.' });
           }
@@ -217,7 +229,7 @@ export class AdminModelRequestsController {
         return created;
       });
     } catch (err) {
-      await this.storage.delete(rawKey).catch(() => undefined);
+      await this.storage.delete(rawKey).catch((err) => this.log.error({ err, key: rawKey }, 'failed to delete staged delivery object'));
       throw err;
     }
 

@@ -4,6 +4,7 @@ import {
   Body,
   Controller,
   Get,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -21,6 +22,7 @@ import { IsBoolean, IsOptional } from 'class-validator';
 import { type Request } from 'express';
 import { extname } from 'node:path';
 import { type AuthUser } from '../auth/auth.types';
+import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
@@ -102,6 +104,7 @@ export class VendorAssetsController {
       });
     }
 
+    if (!hasRequiredDimensions(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const rawKey = this.storage.newKey(`products/${product.id}/raw`, format.toLowerCase());
     await this.storage.put(rawKey, file.buffer, file.mimetype || 'application/octet-stream', 'private, max-age=0');
@@ -142,6 +145,7 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
+    if (!hasRequiredGeometry(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const photo = dto.usePhoto === false ? null : await this.prisma.productImage.findFirst({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
     const asset = await this.prisma.asset3D.create({
@@ -211,6 +215,8 @@ export class VendorAssetsController {
 
   private async owned(productId: string, vendorId: string, user: AuthUser, req: Request) {
     const row = await this.prisma.product.findFirst({ where: { id: productId, deletedAt: null } });
-    return this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+    const product = await this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+    if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+    return product;
   }
 }
