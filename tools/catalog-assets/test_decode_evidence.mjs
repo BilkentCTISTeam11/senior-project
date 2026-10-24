@@ -165,3 +165,103 @@ print('bridge chain checks passed')`;
  assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/bridge chain checks passed/);
  }finally{await fs.rm(c.dir,{recursive:true});}
 });
+
+// E2 unit behavior uses explicit test doubles for bpy RNA classes. Actual pinned
+// RNA/importer behavior is reserved for root's Blender 4.2.3 pilot.
+const E2_PYTHON=`import copy, importlib.util, json
+from types import SimpleNamespace as NS
+spec=importlib.util.spec_from_file_location('a03render','tools/catalog-assets/render-evidence.py')
+r=importlib.util.module_from_spec(spec);spec.loader.exec_module(r)
+class Material:
+    bl_rna=NS(identifier='Material')
+class ShaderNodeTree:
+    bl_rna=NS(identifier='ShaderNodeTree')
+types=NS(Material=Material,ShaderNodeTree=ShaderNodeTree)
+def fixture():
+    document={'materials':[{'extensions':{
+      'KHR_materials_transmission':{'transmissionFactor':0.4,'transmissionTexture':{'index':2,'texCoord':1}},
+      'KHR_materials_volume':{'thicknessFactor':0.2,'attenuationColor':[0.1,0.2,0.3]}
+    }},{}]}
+    parsed=[NS(extensions=copy.deepcopy(document['materials'][0]['extensions'])),NS(extensions=None)]
+    return document,parsed
+def reject(fn,reason='MATERIAL_EXTENSION_DATA_LOSS'):
+    try:fn()
+    except ValueError as error:assert reason in str(error),str(error)
+    else:raise AssertionError('invalid material payload accepted')
+`;
+function e2Python(code){
+ const result=spawnSync('python3',['-B','-c',E2_PYTHON+'\n'+code],{encoding:'utf8',timeout:10000});
+ assert.equal(result.status,0,result.stderr);
+}
+test('E2 new typed caches are boundary-only JSON-safe evidence; frozen source remains exact',()=>{
+ e2Python(`document,parsed=fixture(); original=copy.deepcopy(document)
+frozen=r.freeze_material_extensions(document,parsed)
+payload=parsed[0].extensions['KHR_materials_transmission']
+payload['blender_mat']=Material();payload['blender_nodetree']=ShaderNodeTree()
+evidence=r.compare_material_extensions(frozen,parsed,types)
+assert evidence==[[{'extension':'KHR_materials_transmission','key':'blender_mat','rna_type':'Material'}, {'extension':'KHR_materials_transmission','key':'blender_nodetree','rna_type':'ShaderNodeTree'}],[]]
+json.dumps(evidence,allow_nan=False)
+assert document==original
+assert frozen[0]==original['materials'][0]['extensions']
+assert r.VERSION=='a03-render-evidence-e2-v1'
+# No caches, or only one cache, is valid too; neither cache is required.
+document,parsed=fixture();frozen=r.freeze_material_extensions(document,parsed)
+assert r.compare_material_extensions(frozen,parsed,types)==[[],[]]
+parsed[0].extensions['KHR_materials_volume']['blender_nodetree']=ShaderNodeTree()
+assert len(r.compare_material_extensions(frozen,parsed,types)[0])==1
+# Protect against shared dictionaries: after freeze a mutation can never redefine
+# what the source was, even if a parser and raw input happened to share objects.
+document,parsed=fixture();parsed[0].extensions=document['materials'][0]['extensions']
+frozen=r.freeze_material_extensions(document,parsed)
+parsed[0].extensions['KHR_materials_transmission']['transmissionFactor']=0.9
+assert frozen[0]['KHR_materials_transmission']['transmissionFactor']==0.4
+reject(lambda:r.compare_material_extensions(frozen,parsed,types))`);
+});
+test('E2 pre-create parsed mismatches and reserved source cache keys reject',()=>{
+ e2Python(`for key in ('blender_mat','blender_nodetree'):
+    for nested in (False,True):
+        document,parsed=fixture()
+        location=document['materials'][0]['extensions']['KHR_materials_transmission']
+        if nested:location=location['transmissionTexture']
+        location[key]='source-authored-reserved-key'
+        parsed[0].extensions=copy.deepcopy(document['materials'][0]['extensions'])
+        reject(lambda:r.freeze_material_extensions(document,parsed),'RESERVED_SOURCE_MATERIAL_CACHE_KEY')
+for mutate in (
+    lambda p:p[0].extensions['KHR_materials_transmission'].__setitem__('transmissionFactor',0.8),
+    lambda p:p[0].extensions.pop('KHR_materials_transmission'),
+    lambda p:p[0].extensions['KHR_materials_transmission'].__setitem__('extra',1),
+    lambda p:p[0].extensions['KHR_materials_transmission'].__setitem__('blender_mat',Material()),
+):
+    document,parsed=fixture();mutate(parsed)
+    reject(lambda:r.freeze_material_extensions(document,parsed))`);
+});
+test('E2 post-create source loss, unexpected extras, texture mutation and nested masking reject',()=>{
+ e2Python(`mutations=[
+    lambda p:p[0].extensions['KHR_materials_transmission'].__setitem__('transmissionFactor',0.8),
+    lambda p:p[0].extensions['KHR_materials_transmission'].pop('transmissionFactor'),
+    lambda p:p[0].extensions.pop('KHR_materials_transmission'),
+    lambda p:p[0].extensions.__setitem__('KHR_materials_ior',{'ior':1.5}),
+    lambda p:p[0].extensions['KHR_materials_transmission'].__setitem__('blender_other_cache',{}),
+    lambda p:p[0].extensions['KHR_materials_transmission']['transmissionTexture'].__setitem__('index',3),
+    lambda p:p[0].extensions['KHR_materials_transmission']['transmissionTexture'].__setitem__('blender_mat',Material()),
+    lambda p:p[0].extensions['KHR_materials_transmission']['transmissionTexture'].__setitem__('blender_nodetree',ShaderNodeTree()),
+    lambda p:p[0].extensions['KHR_materials_volume']['attenuationColor'].__setitem__(0,0.9),
+    lambda p:p[0].extensions.__setitem__('blender_mat',Material()),
+]
+for mutate in mutations:
+    document,parsed=fixture();frozen=r.freeze_material_extensions(document,parsed)
+    # Presence of otherwise valid caches must never mask changed source values.
+    parsed[0].extensions['KHR_materials_transmission']['blender_mat']=Material()
+    mutate(parsed)
+    reject(lambda:r.compare_material_extensions(frozen,parsed,types))`);
+});
+test('E2 wrong RNA class, null/string caches and identifier-only spoofing reject',()=>{
+ e2Python(`class WrongMaterial(Material):
+    bl_rna=NS(identifier='NotMaterial')
+for key in ('blender_mat','blender_nodetree'):
+    wrong=ShaderNodeTree() if key=='blender_mat' else Material()
+    for value in (None,{},'Material',42,wrong,WrongMaterial(),NS(bl_rna=NS(identifier='Material'))):
+        document,parsed=fixture();frozen=r.freeze_material_extensions(document,parsed)
+        parsed[0].extensions['KHR_materials_transmission'][key]=value
+        reject(lambda:r.compare_material_extensions(frozen,parsed,types),'MATERIAL_CACHE_TYPE_MISMATCH')`);
+});

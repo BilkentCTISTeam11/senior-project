@@ -17,7 +17,7 @@ import sys
 import tempfile
 import uuid
 
-VERSION = 'a03-render-evidence-v1'
+VERSION = 'a03-render-evidence-e2-v1'
 BLENDER_IMAGE = 'sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163'
 WORKER_IMAGE = 'sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac'
 WORKER_SHA = '0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9'
@@ -253,6 +253,70 @@ def shader_snapshot(material):
     return trees
 
 
+MATERIAL_CACHE_TYPES = {'blender_mat': 'Material', 'blender_nodetree': 'ShaderNodeTree'}
+
+
+def material_payload_json(value):
+    try:
+        return json.dumps(value, sort_keys=True, allow_nan=False, separators=(',', ':'))
+    except (TypeError, ValueError):
+        raise ValueError('MATERIAL_EXTENSION_DATA_LOSS') from None
+
+
+def freeze_material_extensions(document, materials):
+    """Freeze exact JSON before Blender.create can attach runtime RNA caches."""
+    raw_materials = document.get('materials', [])
+    require(len(materials) == len(raw_materials), 'MATERIAL_EXTENSION_DATA_LOSS')
+    def reject_reserved(value):
+        if isinstance(value, dict):
+            require(not set(value).intersection(MATERIAL_CACHE_TYPES), 'RESERVED_SOURCE_MATERIAL_CACHE_KEY')
+            for child in value.values():
+                reject_reserved(child)
+        elif isinstance(value, list):
+            for child in value:
+                reject_reserved(child)
+    frozen = []
+    for raw, parsed in zip(raw_materials, materials):
+        source = raw.get('extensions', {})
+        require(isinstance(source, dict), 'MATERIAL_EXTENSION_DATA_LOSS')
+        require(all(name in ALLOWED and name.startswith('KHR_materials_') and isinstance(payload, dict)
+                    for name, payload in source.items()), 'MATERIAL_EXTENSION_BOUNDARY')
+        reject_reserved(source)
+        actual = parsed.extensions if parsed.extensions is not None else {}
+        require(isinstance(actual, dict) and material_payload_json(actual) == material_payload_json(source),
+                'MATERIAL_EXTENSION_DATA_LOSS')
+        frozen.append(strict_json(material_payload_json(source)))
+    return frozen
+
+
+def compare_material_extensions(frozen, materials, bpy_types):
+    """Allow only newly attached, genuinely typed RNA caches at one boundary."""
+    require(len(materials) == len(frozen), 'MATERIAL_EXTENSION_DATA_LOSS')
+    evidence = []
+    for source, parsed in zip(frozen, materials):
+        actual = parsed.extensions if parsed.extensions is not None else {}
+        require(isinstance(actual, dict) and set(actual) == set(source), 'MATERIAL_EXTENSION_DATA_LOSS')
+        caches = []
+        for extension, payload in actual.items():
+            require(isinstance(payload, dict), 'MATERIAL_EXTENSION_DATA_LOSS')
+            added = set(payload) - set(source[extension])
+            require(added <= set(MATERIAL_CACHE_TYPES), 'MATERIAL_EXTENSION_DATA_LOSS')
+            # Never recurse with a key mask: nested texture/factor dictionaries
+            # and every original source property remain exact JSON comparisons.
+            content = {key: value for key, value in payload.items() if key not in added}
+            require(material_payload_json(content) == material_payload_json(source[extension]),
+                    'MATERIAL_EXTENSION_DATA_LOSS')
+            for key in sorted(added):
+                type_name = MATERIAL_CACHE_TYPES[key]
+                value = payload[key]
+                require(isinstance(value, getattr(bpy_types, type_name))
+                        and getattr(getattr(value, 'bl_rna', None), 'identifier', None) == type_name,
+                        'MATERIAL_CACHE_TYPE_MISMATCH')
+                caches.append({'extension': extension, 'key': key, 'rna_type': type_name})
+        evidence.append(caches)
+    return evidence
+
+
 def import_document(bpy, file, document, binary):
     import addon_utils
     if not addon_utils.check('io_scene_gltf2')[1]:
@@ -278,7 +342,9 @@ def import_document(bpy, file, document, binary):
     with contextlib.redirect_stdout(messages), contextlib.redirect_stderr(messages):
         importer.read()
         importer.checks()
+        frozen_extensions = freeze_material_extensions(document, importer.data.materials or [])
         BlenderGlTF.create(importer)
+        cache_evidence = compare_material_extensions(frozen_extensions, importer.data.materials or [], bpy.types)
     require(not any(level in ('WARNING', 'ERROR') for level, _ in log.records), 'IMPORT_WARNING_OR_ERROR')
     require(not re.search(r'\b(warning|error|unsupported|missing|failed)\b', messages.getvalue(), re.I), 'IMPORT_DIAGNOSTIC_FAILURE')
     images = []
@@ -303,7 +369,6 @@ def import_document(bpy, file, document, binary):
     materials = []
     for index, raw in enumerate(document.get('materials', [])):
         imported = importer.data.materials[index]
-        require((imported.extensions or {}) == raw.get('extensions', {}), 'MATERIAL_EXTENSION_DATA_LOSS')
         mapping = getattr(imported, 'blender_material', None)
         require(mapping, 'IMPORTED_MATERIAL_MISSING')
         variants = []
@@ -315,7 +380,8 @@ def import_document(bpy, file, document, binary):
             variants.append({'name': name, 'node_types': sorted(n.bl_idname for n in nodes),
                              'image_nodes': sorted(n.image.name for n in nodes if n.type == 'TEX_IMAGE' and n.image),
                              'links': len(material.node_tree.links), 'shader_snapshot': shader_snapshot(material)})
-        materials.append({'index': index, 'source_material': raw, 'extensions': raw.get('extensions', {}), 'shader_evidence': variants})
+        materials.append({'index': index, 'source_material': raw, 'extensions': raw.get('extensions', {}), 'shader_evidence': variants,
+                          'runtime_cache_evidence': cache_evidence[index]})
     # Every referenced texture image must occur in some imported material shader;
     # unused or unmapped data is quarantined, not silently treated as imported.
     used_image_names = {name for mat in materials for variant in mat['shader_evidence'] for name in variant['image_nodes']}
