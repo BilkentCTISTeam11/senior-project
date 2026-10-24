@@ -1,0 +1,216 @@
+import { z } from 'zod';
+
+export const SourceSchema = z.enum(['abo', 'renoda-fixture', 'renoda-sam3d']);
+export type Source = z.infer<typeof SourceSchema>;
+export const HashSchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const TextSchema = z.string().min(1).max(4096);
+export const IdSchema = z.string().min(1).max(256);
+export const ArtifactSchema = z.strictObject({
+  path: TextSchema,
+  sha256: HashSchema,
+  kind: z
+    .enum([
+      'source_list',
+      'handoff',
+      'approved_nominal',
+      'generator_params',
+      'processed_facts',
+      'taxonomy',
+      'selection',
+    ])
+    .optional(),
+});
+export const DimensionsSchema = z.strictObject({
+  width: z.number().positive().finite(),
+  depth: z.number().positive().finite(),
+  height: z.number().positive().finite(),
+});
+export type Dimensions = z.infer<typeof DimensionsSchema>;
+const VectorSchema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+export const BoundsSchema = z
+  .strictObject({ min: VectorSchema, max: VectorSchema })
+  .refine((b) => b.max.every((n, i) => n >= b.min[i]!), 'Inverted bounds');
+export const MountSchema = z.enum(['floor', 'wall', 'ceiling', 'surface']);
+export const RoleSchema = z.enum(['object', 'opening', 'material', 'other']);
+export const OriginRuleSchema = z.enum([
+  'bottom-centre',
+  'back-centre',
+  'back-bottom',
+  'opening-bottom-centre',
+]);
+export const CategoryRolesSchema = z.record(
+  z.string(),
+  z.strictObject({
+    role: RoleSchema,
+    mounts: z.array(MountSchema).min(1),
+    defaultMount: MountSchema,
+    originRules: z.partialRecord(
+      MountSchema,
+      z
+        .strictObject({
+          abo: OriginRuleSchema.nullable(),
+          'renoda-fixture': OriginRuleSchema.nullable(),
+          'renoda-sam3d': OriginRuleSchema.nullable(),
+        })
+        .optional(),
+    ),
+  }),
+);
+export type CategoryRoles = z.infer<typeof CategoryRolesSchema>;
+export const LicenceSchema = z.strictObject({
+  id: TextSchema,
+  termsUrl: z.url(),
+  attribution: TextSchema,
+  changes: TextSchema,
+  author: TextSchema,
+  sourceUrl: z.url(),
+});
+export const AttestationSchema = z.strictObject({ value: TextSchema, artifactSha256: HashSchema });
+export const ModelProvenanceSchema = z.strictObject({
+  licence: LicenceSchema,
+  appearance: AttestationSchema.optional(),
+  generator: z
+    .strictObject({ name: TextSchema, endpoint: TextSchema.optional(), termsUrl: z.url() })
+    .optional(),
+});
+export const ScaleBasisSchema = z.strictObject({
+  kind: z.enum(['source_model_extent', 'generator_params', 'approved_nominal']),
+  values: DimensionsSchema,
+  axisOrder: z.literal('glTF:x=width,y=height,z=depth'),
+  evidenceSha256: HashSchema,
+});
+export const AssetFactsSchema = z.strictObject({
+  path: TextSchema,
+  sha256: HashSchema,
+  bytes: z.number().int().positive().safe(),
+  triangles: z.number().int().nonnegative().safe(),
+  maxTexturePx: z.number().int().nonnegative().safe(),
+  unreadableTexture: z.boolean(),
+  pbr: z.strictObject({
+    everyPrimitiveHasMaterial: z.boolean(),
+    unlit: z.boolean(),
+    materialCount: z.number().int().nonnegative(),
+    primitiveCount: z.number().int().nonnegative(),
+  }),
+  bounds: BoundsSchema,
+  origin: z.literal('measured_bounds'),
+  front: AttestationSchema.optional(),
+});
+export type AssetFacts = z.infer<typeof AssetFactsSchema>;
+export const ImageFactsSchema = z.strictObject({
+  path: TextSchema,
+  sha256: HashSchema,
+  bytes: z.number().int().positive().safe(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  role: z.enum(['source_photo', 'catalogue_photo', 'studio_render', 'room_render']),
+  licence: LicenceSchema.optional(),
+});
+export type ImageFacts = z.infer<typeof ImageFactsSchema>;
+export const RecordSchema = z.strictObject({
+  source: SourceSchema,
+  familyKey: z.string().regex(/^(abo|renoda-fixture|renoda-sam3d):family:[a-f0-9]{32}$/),
+  modelId: IdSchema,
+  upstreamItemId: IdSchema.optional(),
+  selectedSeed: z.boolean(),
+  status: z.enum(['ok', 'review', 'budget_failed', 'unknown']),
+  categorySlug: IdSchema,
+  role: RoleSchema,
+  mount: MountSchema,
+  privateSourceName: TextSchema,
+  sourcePhotos: z
+    .array(
+      z.strictObject({
+        sourceUrl: z.url(),
+        licenceId: TextSchema,
+        author: TextSchema,
+        changes: TextSchema.optional(),
+      }),
+    )
+    .optional(),
+  nameTr: TextSchema.optional(),
+  descriptionTr: TextSchema.optional(),
+  indicativePrice: z.number().nonnegative().finite().optional(),
+  dimensions: DimensionsSchema.optional(),
+  axisMapping: z.literal('glTF:x=width,y=height,z=depth').optional(),
+  scaleBasis: ScaleBasisSchema.optional(),
+  errors: z
+    .array(z.strictObject({ path: TextSchema, error: z.string().regex(/^[a-z][a-z0-9_]*$/) }))
+    .optional(),
+  facts: z.enum(['missing', 'inspected']),
+  primary: AssetFactsSchema.optional(),
+  mobile: AssetFactsSchema.optional(),
+  images: z.array(ImageFactsSchema).max(100),
+  modelProvenance: ModelProvenanceSchema.optional(),
+});
+export type CatalogRecord = z.infer<typeof RecordSchema>;
+export const ManifestSchema = z
+  .strictObject({
+    schemaVersion: z.literal(1),
+    sourceSet: SourceSchema,
+    revision: TextSchema,
+    sourceArtifacts: z.array(ArtifactSchema).min(1),
+    records: z.array(RecordSchema),
+  })
+  .superRefine((manifest, ctx) => {
+    const ids = new Set<string>();
+    for (const [i, row] of manifest.records.entries()) {
+      if (
+        row.source !== manifest.sourceSet ||
+        !row.familyKey.startsWith(`${row.source}:family:`) ||
+        ids.has(row.modelId)
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['records', i],
+          message: 'Source mismatch or duplicate model id',
+        });
+      ids.add(row.modelId);
+    }
+  });
+export type CatalogManifest = z.infer<typeof ManifestSchema>;
+export const SelectionSchema = z
+  .strictObject({
+    schemaVersion: z.literal(1),
+    revision: TextSchema,
+    sourceArtifacts: z.array(ArtifactSchema).min(1),
+    records: z.array(z.strictObject({ source: SourceSchema, modelId: IdSchema })),
+  })
+  .refine(
+    (s) => new Set(s.records.map((r) => `${r.source}:${r.modelId}`)).size === s.records.length,
+    'Duplicate selection identity',
+  );
+export type Selection = z.infer<typeof SelectionSchema>;
+export const ScaleEvidenceInputSchema = z
+  .strictObject({
+    schemaVersion: z.literal(1),
+    kind: z.enum(['approved_nominal', 'generator_params']),
+    records: z.array(
+      z.strictObject({ source: SourceSchema, modelId: IdSchema, values: DimensionsSchema }),
+    ),
+  })
+  .refine(
+    (input) =>
+      new Set(input.records.map((r) => `${r.source}:${r.modelId}`)).size === input.records.length,
+    'Duplicate evidence identity',
+  );
+export const ProcessedFactsSchema = z.strictObject({
+  modelId: IdSchema,
+  status: z.string(),
+  facts: RecordSchema.pick({
+    mount: true,
+    errors: true,
+    dimensions: true,
+    axisMapping: true,
+    scaleBasis: true,
+    primary: true,
+    mobile: true,
+    images: true,
+    modelProvenance: true,
+    nameTr: true,
+    descriptionTr: true,
+    indicativePrice: true,
+  }).partial(),
+});
+export type ProcessedFacts = z.infer<typeof ProcessedFactsSchema>;
+export const AXIS_MAPPING = 'glTF:x=width,y=height,z=depth' as const;

@@ -1,0 +1,270 @@
+import { z } from 'zod';
+import {
+  AXIS_MAPPING,
+  type ArtifactSchema,
+  ManifestSchema,
+  MountSchema,
+  ProcessedFactsSchema,
+  SelectionSchema,
+  type CatalogManifest,
+  type CatalogRecord,
+  type CategoryRoles,
+  type ProcessedFacts,
+  type Selection,
+  type Source,
+} from './schema';
+import {
+  byteCompare,
+  createAboRegistry,
+  indexRegistry,
+  sha256,
+  stableJson,
+  type FamilyRegistry,
+} from './identity';
+
+const AboRows = z.array(
+  z.object({
+    id: z.string().min(1),
+    item_id: z.string().min(1),
+    slug: z.string(),
+    name: z.string(),
+    ext: z.tuple([z.number().positive(), z.number().positive(), z.number().positive()]),
+  }),
+);
+const CuratedRows = z.array(z.object({ id: z.string().min(1), family: z.string().min(1) }));
+const SamRows = z.array(
+  z.object({
+    name: z.string().min(1),
+    category: z.string(),
+    mount: MountSchema.optional(),
+    source: z.string(),
+    status: z.string(),
+    photo: z.string(),
+    licence: z.string(),
+    author: z.string(),
+    note: z.string().optional(),
+  }),
+);
+const FixtureRows = z.array(
+  z
+    .object({ name: z.string().min(1), category: z.string(), mount: MountSchema.optional() })
+    .passthrough(),
+);
+export interface AdapterContext {
+  revision: string;
+  sourceArtifacts: z.infer<typeof ArtifactSchema>[];
+  categoryRoles: CategoryRoles;
+  processedFacts?: ProcessedFacts[];
+  scaleEvidenceSha256?: string;
+}
+function unique<T>(rows: T[], id: (row: T) => string): Map<string, T> {
+  const result = new Map<string, T>();
+  for (const row of rows) {
+    const key = id(row);
+    if (result.has(key)) throw new Error(`Duplicate identity: ${key}`);
+    result.set(key, row);
+  }
+  return result;
+}
+function enrich(record: CatalogRecord, facts: Map<string, ProcessedFacts>): CatalogRecord {
+  const supplied = facts.get(record.modelId);
+  if (!supplied) return record;
+  // Source extents for ABO cannot be replaced by same-bounds processed metadata.
+  return {
+    ...record,
+    ...supplied.facts,
+    ...(record.source === 'abo' ? { scaleBasis: record.scaleBasis, mount: record.mount } : {}),
+    facts: 'inspected',
+    status: normalizeStatus(supplied.status),
+  };
+}
+function factsIndex(ctx: AdapterContext, ids: Set<string>): Map<string, ProcessedFacts> {
+  const rows = z.array(ProcessedFactsSchema).parse(ctx.processedFacts ?? []);
+  const result = unique(rows, (row) => row.modelId);
+  for (const id of result.keys())
+    if (!ids.has(id)) throw new Error(`Unknown processed identity: ${id}`);
+  return result;
+}
+/** Explicit source vocabulary only; no fallback from source list claims or hardcoded failed ids. */
+export function normalizeStatus(status: string): CatalogRecord['status'] {
+  const vocabulary: Record<string, CatalogRecord['status']> = {
+    ok: 'ok',
+    review: 'review',
+    budget_failed: 'budget_failed',
+  };
+  return Object.hasOwn(vocabulary, status) ? vocabulary[status]! : 'unknown';
+}
+function base(
+  source: Source,
+  modelId: string,
+  categorySlug: string,
+  name: string,
+  ctx: AdapterContext,
+): CatalogRecord {
+  const mapping = Object.hasOwn(ctx.categoryRoles, categorySlug)
+    ? ctx.categoryRoles[categorySlug]
+    : undefined;
+  return {
+    source,
+    familyKey: `${source}:family:${sha256(modelId).slice(0, 32)}`,
+    modelId,
+    selectedSeed: false,
+    status: 'unknown',
+    categorySlug,
+    role: mapping?.role ?? 'other',
+    mount: mapping?.defaultMount ?? 'floor',
+    privateSourceName: name,
+    facts: 'missing',
+    images: [],
+  };
+}
+function manifest(
+  sourceSet: Source,
+  records: CatalogRecord[],
+  ctx: AdapterContext,
+): CatalogManifest {
+  return ManifestSchema.parse({
+    schemaVersion: 1,
+    sourceSet,
+    revision: ctx.revision,
+    sourceArtifacts: [...ctx.sourceArtifacts].sort((a, b) => byteCompare(a.path, b.path)),
+    records: records.sort((a, b) =>
+      byteCompare(
+        `${a.source}\0${a.familyKey}\0${a.modelId}`,
+        `${b.source}\0${b.familyKey}\0${b.modelId}`,
+      ),
+    ),
+  });
+}
+export function adaptAbo(
+  mapped: unknown,
+  registry: FamilyRegistry,
+  curated: unknown,
+  ctx: AdapterContext,
+): CatalogManifest {
+  const scaleEvidence = ctx.scaleEvidenceSha256;
+  if (!scaleEvidence || !ctx.sourceArtifacts.some((a) => a.sha256 === scaleEvidence))
+    throw new Error('Mapped extent evidence hash missing');
+  const rows = AboRows.parse(mapped);
+  const index = unique(rows, (row) => row.id);
+  const familyIndex = indexRegistry(registry);
+  for (const key of familyIndex.keys())
+    if (key.startsWith('abo:') && !index.has(key.slice(4)))
+      throw new Error('Unknown registry model');
+  const choices = unique(CuratedRows.parse(curated), (row) => row.id);
+  for (const row of choices.values()) {
+    const family = registry.families.find(
+      (f) => f.originalKey === row.family || f.aliases.includes(row.family),
+    );
+    if (!index.has(row.id) || !family || family.familyKey !== familyIndex.get(`abo:${row.id}`))
+      throw new Error('Unknown curated model/family');
+  }
+  const facts = factsIndex(ctx, new Set(index.keys()));
+  return manifest(
+    'abo',
+    rows.map((row) => {
+      const familyKey = familyIndex.get(`abo:${row.id}`);
+      if (!familyKey) throw new Error('Unknown family for model');
+      const dimensions = { width: row.ext[0], depth: row.ext[2], height: row.ext[1] };
+      const record: CatalogRecord = {
+        ...base('abo', row.id, row.slug, row.name, ctx),
+        familyKey,
+        upstreamItemId: row.item_id,
+        selectedSeed: choices.has(row.id),
+        dimensions,
+        axisMapping: AXIS_MAPPING,
+        scaleBasis: {
+          kind: 'source_model_extent',
+          values: dimensions,
+          axisOrder: AXIS_MAPPING,
+          evidenceSha256: scaleEvidence,
+        },
+      };
+      return enrich(record, facts);
+    }),
+    ctx,
+  );
+}
+export function adaptSam(sources: unknown, ctx: AdapterContext): CatalogManifest {
+  const rows = SamRows.parse(sources);
+  const indexed = unique(rows, (row) => row.name);
+  const facts = factsIndex(ctx, new Set(indexed.keys()));
+  return manifest(
+    'renoda-sam3d',
+    rows.map((row) =>
+      enrich(
+        {
+          ...base('renoda-sam3d', row.name, row.category, row.name, ctx),
+          ...(row.mount ? { mount: row.mount } : {}),
+          sourcePhotos: [
+            {
+              sourceUrl: row.photo,
+              licenceId: row.licence,
+              author: row.author,
+              ...(row.note ? { changes: row.note } : {}),
+            },
+          ],
+          selectedSeed: row.status === 'ok',
+        },
+        facts,
+      ),
+    ),
+    ctx,
+  );
+}
+/** Fix rows replace a name once; two distinct rows for one name in either layer are ambiguous. */
+export function adaptFixtures(
+  input: unknown,
+  overrides: unknown,
+  ctx: AdapterContext,
+): CatalogManifest {
+  const dedupe = (rows: z.infer<typeof FixtureRows>) => {
+    const index = new Map<string, z.infer<typeof FixtureRows>[number]>();
+    for (const row of rows) {
+      const old = index.get(row.name);
+      if (old && stableJson(old) !== stableJson(row))
+        throw new Error('Conflicting fixture duplicate');
+      index.set(row.name, row);
+    }
+    return index;
+  };
+  const rows = dedupe(FixtureRows.parse(input));
+  for (const [key, row] of dedupe(FixtureRows.parse(overrides))) {
+    if (!rows.has(key)) throw new Error('Unknown fixture override');
+    rows.set(key, row);
+  }
+  const facts = factsIndex(ctx, new Set(rows.keys()));
+  return manifest(
+    'renoda-fixture',
+    [...rows.values()].map((row) =>
+      enrich(
+        {
+          ...base('renoda-fixture', row.name, row.category, row.name, ctx),
+          ...(row.mount ? { mount: row.mount } : {}),
+          selectedSeed: true,
+        },
+        facts,
+      ),
+    ),
+    ctx,
+  );
+}
+export function createSelection(
+  manifests: CatalogManifest[],
+  revision: string,
+  sourceArtifacts: z.infer<typeof ArtifactSchema>[],
+): Selection {
+  return SelectionSchema.parse({
+    schemaVersion: 1,
+    revision,
+    sourceArtifacts,
+    records: manifests
+      .flatMap((m) =>
+        m.records
+          .filter((r) => r.selectedSeed)
+          .map((r) => ({ source: r.source, modelId: r.modelId })),
+      )
+      .sort((a, b) => byteCompare(`${a.source}:${a.modelId}`, `${b.source}:${b.modelId}`)),
+  });
+}
+export { createAboRegistry };
