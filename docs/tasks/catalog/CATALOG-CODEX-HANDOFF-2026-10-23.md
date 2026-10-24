@@ -428,3 +428,9 @@ belong in the relevant spec/validation document and an appended continuation rec
   Open owner decisions before seed (05d): add leaf `kirlent`? drop 3 curated `perde` to CV2-04?
   (`eviye`→`evye` is a mapping fix.) Next: inspector run on the ai-server needs owner go + pane;
   then 05b (provenance/identity, isolated apply) or CV2-03 admission.
+- 2026-10-24 later (Claude %29): owner decisions applied in CV2-05a2 `2f6b807` (kirlent leaf migrated on
+  local catalogue DBs, selection 241, SAM market-average nominal sizes, debranded public names, no
+  Turkish copy required). Plans architect-reviewed and committed: CV2-07 mountable products, CV2-08
+  surface placement, CV2-09 recessed/built-in items (owner: not excluded). Inspector bundle `d2801e5`/
+  `11a793a` + hardened owner runbook `1501784` (sha256 0fee20b4…). Waiting for the owner's ai-server
+  manifest schema sample to write the descriptor converter before the scan.

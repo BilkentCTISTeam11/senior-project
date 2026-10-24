@@ -124,3 +124,7 @@ push or deploy. No real asset, physical size, appearance, orientation or licence
 Previous bundle provenance is historical: rebuild only after review and commit before any owner
 server run. The descriptor-converter stop gate remains open. Independent Code Reviewer re-review is
 for the orchestrator; this implementation reports evidence without claiming that approval.
+
+## Local migration run (orchestrator Claude, 2026-10-24)
+
+`prisma migrate deploy` applied `20261024090000_catalog_kirlent_leaf` to `keyif_catalog_e2e` and dev `keyif_catalog` (catalogue-only local DBs): `kirlent` under `dekorasyon`, depth 1, sort 9, rooms LIVING/BEDROOM/KIDS/OUTDOOR. Re-running the SQL on e2e was a no-op. Dev API: 17 roots / 97 leaves. Live (renoda.app) only through a reviewed PR + deploy with the owner's go.
