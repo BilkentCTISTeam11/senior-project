@@ -1,0 +1,334 @@
+"""Pure wrapper regressions. No SSH, Docker, server path or real asset access."""
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('pilot_wrapper', Path(__file__).with_name('run-a04-pilot.py'))
+p = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(p)
+
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = value if isinstance(value, bytes) else json.dumps(value).encode()
+    path.write_bytes(data)
+    return p.sha(data)
+
+
+def glb(generator):
+    data = json.dumps(dict(asset=dict(version='2.0', generator=generator))).encode()
+    data += b' ' * (-len(data) % 4)
+    return struct.pack('<IIIII', 0x46546C67, 2, 28+len(data)+4, len(data), 0x4E4F534A) + data + struct.pack('<II', 4, 0x004E4942) + b'\0'*4
+
+
+def environment(root):
+    a01, a03 = root/'a01-20261023', root/'a03-20261023'
+    a01.mkdir(parents=True)
+    a03.mkdir()
+    incoming = root/'incoming'
+    incoming.mkdir()
+    rows = []
+    for sid, (anchor, status, action) in p.EXPECTED.items():
+        source = a01/sid/'primary.glb'
+        generator = 'MI2glTF'
+        source_hash = write(source, glb(generator))
+        bounds = dict(min=[-1, 0, -1], max=[1, 2, 1]) if action == 'preserve_bytes' else dict(min=[1, 0, 0], max=[3, 2, 2])
+        dims = dict(width=2, depth=2, height=2)
+        a01_receipt = source.parent/'receipt.json'
+        a01_hash = write(a01_receipt, dict(source_id=sid, status='numeric_pass', terminal=True,
+                                         primary=dict(path=str(source), sha256=source_hash,
+                                                      stats=dict(bounds=bounds, size=dims))))
+        views = []
+        for index in range(3):
+            view = a03/'render'/sid/f'view-{index}.png'
+            views.append(dict(path=str(view), sha256=write(view, b'synthetic-not-pixels'), width=1000, height=1000))
+        a03_receipt = a03/'render'/sid/'receipt.json'
+        a03_hash = write(a03_receipt, dict(kind='final_glb_visual_evidence', source_id=sid,
+            source=dict(path=str(source), sha256=source_hash), source_hash_unchanged=True,
+            terminal=True, status='evidence_only', import_ready=False, visual_pass=False, views=views))
+        evidence = dict(approved=False, source_sha256=source_hash, view_receipt_path=str(a03_receipt),
+                        view_receipt_sha256=a03_hash, reviewer='root', rationale='Synthetic pending contract')
+        rows.append(dict(schema_version=1, source_id=sid, root_approval='approved', source_path=str(source),
+            input_sha256=source_hash, anchor=anchor, binding_class='ordinary_product' if status == 'staged' else 'builtin_unresolved',
+            origin_policy='editor_bbox_bottom_center', expected_bounds=bounds, expected_dimensions=dims,
+            pilot_expected_status=status, pilot_expected_action=action, source_asset_generator=generator,
+            a01_receipt=dict(path=str(a01_receipt), sha256=a01_hash),
+            placement_evidence=dict(evidence, anchor=anchor), front_evidence=dict(evidence, front_basis='+Z')))
+    contracts = incoming/'contracts.jsonl'
+    contracts.write_text(''.join(json.dumps(row)+'\n' for row in rows))
+    tool = incoming/'normalize-origin.mjs'
+    tool_hash = write(tool, b'// synthetic tool; never executed\n')
+    runtime = a03/'tools'/'keyif-a01-runtime.json'
+    runtime_hash = write(runtime, p.PIN)
+    args = NS(contracts=contracts, contracts_sha256=p.hash_file(contracts), tool=tool,
+              tool_sha256=tool_hash, runtime_receipt=runtime, runtime_sha256=runtime_hash,
+              wrapper_sha256=p.hash_file(Path(p.__file__)))
+    return rows, args
+
+
+class WrapperTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='a04-pilot-test-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()/'catalog-assets'
+        self.rows, self.args = environment(self.root)
+
+    def refresh(self):
+        self.args.contracts.write_text(''.join(json.dumps(row)+'\n' for row in self.rows))
+        self.args.contracts_sha256 = p.hash_file(self.args.contracts)
+
+    def preflight(self):
+        return p.preflight(self.args, catalog_root=self.root)
+
+    def test_read_only_preflight_accepts_complete_reviewed_set_before_any_directory_or_job(self):
+        before = set(self.root.rglob('*'))
+        with patch.object(p.subprocess, 'run', side_effect=AssertionError('No jobs')):
+            plan = self.preflight()
+        self.assertEqual(len(plan['rows']), 7)
+        self.assertEqual(set(self.root.rglob('*')), before)
+        self.assertFalse(plan['base'].exists())
+
+    def test_pending_rows_refuse_before_artifacts_and_activation_does_not_mutate_source(self):
+        for row in self.rows:
+            row['root_approval'] = 'pending'
+        self.refresh()
+        p.validate_rows(self.rows, require_approval=False)
+        with self.assertRaisesRegex(p.PilotError, 'ROOT_APPROVAL_REQUIRED'):
+            self.preflight()
+        with self.assertRaisesRegex(p.PilotError, 'ROOT_APPROVAL_REQUIRED'):
+            p.activate_contract(self.rows[0])
+        self.assertFalse((self.root/'a04-20261024').exists())
+        self.rows[0]['root_approval'] = 'approved'
+        before = copy.deepcopy(self.rows[0])
+        activated = p.activate_contract(self.rows[0])
+        self.assertTrue(activated['front_evidence']['approved'])
+        self.assertTrue(activated['placement_evidence']['approved'])
+        self.assertEqual(self.rows[0], before)
+
+    def test_wrong_count_ids_anchor_expectations_and_nonfinite_numbers_refuse(self):
+        mutations = [lambda rows: rows.pop(), lambda rows: rows.append(copy.deepcopy(rows[0])),
+                     lambda rows: rows[0].update(source_id='not-in-pilot'),
+                     lambda rows: rows[0].update(anchor='WALL'),
+                     lambda rows: rows[0].update(pilot_expected_action='preserve_bytes'),
+                     lambda rows: rows[0]['expected_bounds']['min'].__setitem__(0, float('nan')),
+                     lambda rows: rows[0].update(schema_version=True)]
+        for mutate in mutations:
+            rows = copy.deepcopy(self.rows)
+            mutate(rows)
+            with self.assertRaises(p.PilotError):
+                p.validate_rows(rows)
+
+    def test_source_hash_mismatch_refuses_before_any_output(self):
+        source = Path(self.rows[0]['source_path'])
+        source.write_bytes(source.read_bytes()+b'changed')
+        with patch.object(p.subprocess, 'run', side_effect=AssertionError('No jobs')):
+            with self.assertRaisesRegex(p.PilotError, 'INPUT_HASH_MISMATCH'):
+                self.preflight()
+        self.assertFalse((self.root/'a04-20261024').exists())
+
+    def test_tool_runtime_contract_and_wrapper_hashes_are_independently_required(self):
+        for field in ('tool_sha256', 'runtime_sha256', 'contracts_sha256', 'wrapper_sha256'):
+            old = getattr(self.args, field)
+            setattr(self.args, field, '0'*64)
+            with self.subTest(field=field), self.assertRaisesRegex(p.PilotError, 'INPUT_HASH_MISMATCH'):
+                self.preflight()
+            setattr(self.args, field, old)
+
+    def test_known_runtime_pin_must_match_even_when_file_hash_is_updated(self):
+        bad = copy.deepcopy(p.PIN)
+        bad['workerModule'] = '/unreviewed/worker.js'
+        self.args.runtime_sha256 = write(self.args.runtime_receipt, bad)
+        with self.assertRaisesRegex(p.PilotError, 'RUNTIME_PIN_MISMATCH'):
+            self.preflight()
+
+    def test_symlink_escape_outside_public_a01_or_a03_roots_refuses(self):
+        private = self.root.parent/'synthetic-outside-public.glb'
+        private.write_bytes(Path(self.rows[0]['source_path']).read_bytes())
+        source = Path(self.rows[0]['source_path'])
+        source.unlink()
+        source.symlink_to(private)
+        with self.assertRaisesRegex(p.PilotError, 'PUBLIC_PATH_REQUIRED'):
+            self.preflight()
+
+    def test_evidence_hash_mismatch_and_wrong_source_binding_refuse(self):
+        ref = self.rows[0]['front_evidence']
+        original = ref['view_receipt_sha256']
+        ref['view_receipt_sha256'] = '0'*64
+        self.refresh()
+        with self.assertRaisesRegex(p.PilotError, 'INPUT_HASH_MISMATCH'):
+            self.preflight()
+        ref['view_receipt_sha256'] = original
+        rp = Path(ref['view_receipt_path'])
+        value = json.loads(rp.read_text())
+        value['source']['sha256'] = '0'*64
+        digest = write(rp, value)
+        for evidence in ('front_evidence', 'placement_evidence'):
+            self.rows[0][evidence]['view_receipt_sha256'] = digest
+        self.refresh()
+        with self.assertRaisesRegex(p.PilotError, 'A03_RECEIPT_MISMATCH'):
+            self.preflight()
+
+    def test_existing_partial_directory_is_never_resumed(self):
+        (self.root/'a04-20261024').mkdir()
+        with self.assertRaisesRegex(p.PilotError, 'PILOT_DIRECTORY_EXISTS'):
+            self.preflight()
+
+    def test_prepared_tools_and_inputs_are_exclusive_hash_verified_immutable_copies(self):
+        plan = self.preflight()
+        before = self.args.contracts.read_bytes()
+        paths = p.prepare_directories(plan, self.args)
+        self.addCleanup(paths['tools'].chmod, 0o755)
+        self.addCleanup(paths['inputs'].chmod, 0o755)
+        self.assertEqual(self.args.contracts.read_bytes(), before)
+        self.assertEqual(p.hash_file(paths['tools']/'normalize-origin.mjs'), self.args.tool_sha256)
+        self.assertEqual((paths['tools']/'normalize-origin.mjs').stat().st_mode&0o777, 0o444)
+        row = json.loads((paths['inputs']/(self.rows[0]['source_id']+'.json')).read_text())
+        self.assertTrue(row['front_evidence']['approved'])
+        with self.assertRaises(FileExistsError):
+            p.prepare_directories(plan, self.args)
+
+    def test_container_command_has_fixed_budget_and_only_new_output_is_writable(self):
+        plan = self.preflight()
+        paths = dict(tools=plan['base']/'tools-reviewed-r3', inputs=plan['base']/'pilot-inputs-v1', output=plan['base']/'pilot-v1')
+        command = p.container_command(plan, paths, self.rows[0], 'synthetic-container-name')
+        for argument in ['--network=none', '--read-only', '--cpus=2', '--memory=2g', '--pids-limit=128',
+                         '/tmp:rw,size=256m', '--max-old-space-size=768', p.PIN['imageId'], '--pull=never']:
+            self.assertIn(argument, command)
+        mounts = [command[i+1] for i, value in enumerate(command) if value == '--mount']
+        self.assertEqual(len(mounts), 4)
+        self.assertEqual(sum('readonly' not in value for value in mounts), 1)
+        self.assertIn('src='+str(paths['output']), next(value for value in mounts if 'readonly' not in value))
+
+    def test_timeout_stops_only_the_named_candidate_without_real_subprocess(self):
+        plan = self.preflight()
+        output = self.root/'mock-output'
+        output.mkdir()
+        paths = dict(tools=self.root/'mock-tools', inputs=self.root/'mock-inputs', output=output)
+        calls = []
+        def fake(command, **kwargs):
+            calls.append((command, kwargs))
+            if command[1] == 'run':
+                self.assertEqual(kwargs['timeout'], 180)
+                raise subprocess.TimeoutExpired(command, 180)
+            return NS(returncode=0)
+        result = p.run_one(plan, paths, self.rows[0], self.args, runner=fake)
+        self.assertEqual(result['status'], 'execution_failure')
+        self.assertEqual(result['reason'], 'CONTAINER_TIMEOUT')
+        self.assertTrue(result['source_hash_unchanged'])
+        run_name = calls[0][0][calls[0][0].index('--name')+1]
+        self.assertEqual(calls[1][0], ['docker', 'stop', '--time', '1', run_name])
+        self.assertEqual(len(calls), 2)
+
+    def test_source_change_or_removal_after_mock_job_is_reported_fail_closed(self):
+        for remove in (False, True):
+            source = Path(self.rows[0]['source_path'])
+            original = source.read_bytes()
+            plan = self.preflight()
+            output = self.root/('mock-output-'+str(remove))
+            output.mkdir()
+            paths = dict(tools=self.root/'mock-tools', inputs=self.root/'mock-inputs', output=output)
+            def fake(command, **kwargs):
+                source.unlink() if remove else source.write_bytes(b'changed')
+                return NS(returncode=1)
+            result = p.run_one(plan, paths, self.rows[0], self.args, runner=fake)
+            self.assertFalse(result['source_hash_unchanged'])
+            self.assertEqual(result['reason'], 'SOURCE_CHANGED_AFTER_RUN')
+            source.write_bytes(original)
+
+    def test_nonzero_stop_uses_named_kill_fallback(self):
+        plan = self.preflight()
+        output = self.root/'mock-timeout'
+        output.mkdir()
+        paths = dict(tools=self.root/'mock-tools', inputs=self.root/'mock-inputs', output=output)
+        calls = []
+        def fake(command, **kwargs):
+            calls.append(command)
+            if command[1] == 'run':
+                raise subprocess.TimeoutExpired(command, 180)
+            return NS(returncode=1 if command[1] == 'stop' else 0)
+        result = p.run_one(plan, paths, self.rows[0], self.args, runner=fake)
+        self.assertEqual(result['reason'], 'CONTAINER_TIMEOUT')
+        self.assertEqual(calls[2], ['docker', 'kill', calls[1][-1]])
+
+    def test_result_validation_accepts_expected_staged_and_quarantine_and_checks_bytes(self):
+        plan = self.preflight()
+        output = self.root/'mock-results'
+        output.mkdir()
+        activated = {row['source_id']: p.activate_contract(row) for row in self.rows}
+        paths = dict(output=output, activated=activated)
+        for row in self.rows:
+            sid = row['source_id']
+            directory = output/sid
+            directory.mkdir()
+            receipt = dict(schema_version=1, recipe_version=p.VERSION, source_id=sid, terminal=True,
+                import_ready=False, visual_pass=False, provenance_pass=False, source_hash_unchanged=True,
+                tool_sha256=self.args.tool_sha256, metadata=activated[sid], source=dict(path=row['source_path'], sha256=row['input_sha256']),
+                runtime=p.PIN, status=row['pilot_expected_status'])
+            if row['pilot_expected_status'] == 'staged':
+                action = row['pilot_expected_action']
+                generator = p.WRITER_GENERATOR if action == 'translate_parent' else row['source_asset_generator']
+                data = glb(generator) if action == 'translate_parent' else Path(row['source_path']).read_bytes()
+                staged = directory/'staged.glb'
+                staged.write_bytes(data)
+                receipt.update(action=action, source_asset_generator=row['source_asset_generator'],
+                               output_asset_generator=generator,
+                               translation=[-v if v != 0 else 0 for v in p.residual(row['expected_bounds'])] if action == 'translate_parent' else [0, 0, 0],
+                               output=dict(path=str(staged), sha256=p.sha(data), bytes=len(data)))
+            else:
+                receipt.update(reason='UNRESOLVED_OR_EXCLUDED_BINDING', output=None)
+            write(directory/'receipt.json', receipt)
+            result = p.verify_result(plan, paths, row, self.args.tool_sha256)
+            self.assertEqual(result['status'], row['pilot_expected_status'])
+            self.assertFalse(result['import_ready'])
+            if row['pilot_expected_status'] == 'staged':
+                with staged.open('ab') as stream:
+                    stream.write(b'changed')
+                with self.assertRaisesRegex(p.PilotError, 'OUTPUT_HASH_MISMATCH'):
+                    p.verify_result(plan, paths, row, self.args.tool_sha256)
+
+    def test_result_candidate_directory_symlink_escape_is_refused(self):
+        plan = self.preflight()
+        output = self.root/'mock-result-symlink'
+        output.mkdir()
+        outside = self.root.parent/'outside-results'
+        outside.mkdir()
+        (output/self.rows[0]['source_id']).symlink_to(outside)
+        with self.assertRaisesRegex(p.PilotError, 'OUTPUT_DIRECTORY_INVALID'):
+            p.verify_result(plan, dict(output=output), self.rows[0], self.args.tool_sha256)
+
+    def test_failed_mock_jobs_still_publish_complete_numeric_summary(self):
+        plan = self.preflight()
+        def fake_job(plan, paths, row, args):
+            if row['source_id'] == self.rows[0]['source_id']:
+                plan['sources'][row['source_id']].unlink()
+            return dict(source_id=row['source_id'], status='execution_failure', reason='synthetic',
+                        action=None, source_asset_generator=row['source_asset_generator'],
+                        output_asset_generator=None, translation=None, import_ready=False)
+        try:
+            with patch.object(p, 'run_one', side_effect=fake_job), patch('builtins.print'):
+                self.assertEqual(p.execute(plan, self.args), 1)
+            output = plan['base']/'pilot-v1'
+            summary = json.loads((output/'SUMMARY.json').read_text())
+            self.assertEqual(summary['statuses'], {'execution_failure': 7})
+            self.assertFalse(summary['all_originals_unchanged'])
+            self.assertEqual(summary['import_ready'], 0)
+            self.assertEqual(len((output/'observations.jsonl').read_text().splitlines()), 7)
+        finally:
+            (plan['base']/'tools-reviewed-r3').chmod(0o755)
+            (plan['base']/'pilot-inputs-v1').chmod(0o755)
+
+    def test_strict_json_rejects_nonfinite_tokens_and_overflow(self):
+        for raw in ('{"v":NaN}', '{"v":Infinity}', '{"v":1e999}'):
+            with self.assertRaises(p.PilotError):
+                p.strict_json(raw)
+
+
+if __name__ == '__main__':
+    unittest.main()

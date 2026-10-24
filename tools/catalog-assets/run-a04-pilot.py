@@ -1,0 +1,407 @@
+"""Prepared, root-approved-only A04 pilot. Importing this module never executes jobs."""
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import copy
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import uuid
+
+VERSION = 'a04-editor-origin-v2'
+WRITER_GENERATOR = 'glTF-Transform v4.5.0'
+MAX_BYTES = 128 * 1024**2
+PIN = dict(imageId='sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac',
+           workerModule='/app/worker/dist/glb.js',
+           workerSha256='0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9',
+           exports=['buildMobileDerivative', 'buildParametricBox', 'computeBounds', 'computeHeightMap',
+                    'inspectGlb', 'normalizeGlb', 'readGlb', 'validateGlb', 'writeGlb'])
+EXPECTED = {
+    'abo-B0711Q7WK7': ('CEILING', 'staged', 'translate_parent'),
+    'abo-B07255WMBH': ('WALL', 'staged', 'translate_parent'),
+    'abo-B082JHMPP2': ('FLOOR', 'staged', 'translate_parent'),
+    'fridge-mini': ('FLOOR', 'staged', 'preserve_bytes'),
+    'fixture-panel-radiator-t22-600x600': ('WALL', 'staged', 'translate_parent'),
+    'abo-B07GFG6JN7': ('FLOOR', 'staged', 'translate_parent'),
+    'fixture-builtin-oven-60': ('FLOOR', 'quarantined', None),
+}
+
+
+class PilotError(ValueError):
+    pass
+
+
+def need(condition, code):
+    if not condition:
+        raise PilotError(code)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def hash_file(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def same_hash(path, expected):
+    try:
+        return hash_file(path) == expected
+    except OSError:
+        return False
+
+
+def strict_json(raw):
+    def reject(_):
+        raise PilotError('NONFINITE_JSON')
+    def floating(value):
+        number = float(value)
+        need(math.isfinite(number), 'NONFINITE_JSON')
+        return number
+    return json.loads(raw, parse_constant=reject, parse_float=floating)
+
+
+def is_hash(value):
+    return isinstance(value, str) and re.fullmatch(r'[a-f0-9]{64}', value) is not None
+
+
+def text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def finite(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def residual(bounds):
+    return [(bounds['min'][0] + bounds['max'][0]) / 2, bounds['min'][1],
+            (bounds['min'][2] + bounds['max'][2]) / 2]
+
+
+def validate_rows(rows, *, require_approval=True):
+    """Shape checks are pure; pending contracts can be inspected but cannot be executed."""
+    need(isinstance(rows, list) and len(rows) == 7, 'PILOT_REQUIRES_SEVEN')
+    need(all(isinstance(row, dict) for row in rows), 'ROW_INVALID')
+    ids = [row.get('source_id') for row in rows]
+    need(all(isinstance(sid, str) for sid in ids) and len(set(ids)) == 7
+         and set(ids) == set(EXPECTED), 'PILOT_IDS_MISMATCH')
+    if require_approval:
+        need(all(row.get('root_approval') == 'approved' for row in rows), 'ROOT_APPROVAL_REQUIRED')
+    else:
+        need(all(row.get('root_approval') in ('pending', 'approved') for row in rows), 'ROOT_APPROVAL_INVALID')
+    for row in rows:
+        anchor, status, action = EXPECTED[row['source_id']]
+        need(type(row.get('schema_version')) is int and row['schema_version'] == 1, 'SCHEMA_INVALID')
+        need(row.get('anchor') == anchor and row.get('pilot_expected_status') == status
+             and row.get('pilot_expected_action') == action, 'PILOT_EXPECTATION_MISMATCH')
+        need(isinstance(row.get('source_path'), str) and Path(row['source_path']).is_absolute()
+             and is_hash(row.get('input_sha256')), 'SOURCE_CONTRACT_INVALID')
+        need(row.get('origin_policy') == 'editor_bbox_bottom_center', 'ORIGIN_POLICY_INVALID')
+        bounds = row.get('expected_bounds', {})
+        need(isinstance(bounds, dict) and all(isinstance(bounds.get(k), list) and len(bounds[k]) == 3
+             and all(finite(v) for v in bounds[k]) for k in ('min', 'max'))
+             and all(bounds['max'][i] > bounds['min'][i] for i in range(3)), 'BOUNDS_INVALID')
+        dims = row.get('expected_dimensions', {})
+        need(isinstance(dims, dict) and all(finite(dims.get(k)) and dims[k] > 0
+             for k in ('width', 'depth', 'height')), 'DIMENSIONS_INVALID')
+        expected_dims = dict(width=bounds['max'][0]-bounds['min'][0],
+                             height=bounds['max'][1]-bounds['min'][1],
+                             depth=bounds['max'][2]-bounds['min'][2])
+        need(dims == expected_dims, 'DIMENSIONS_BOUNDS_MISMATCH')
+        changed = any(abs(v) > 1e-6 for v in residual(bounds))
+        if status == 'staged':
+            need(row.get('binding_class') == 'ordinary_product', 'BINDING_INVALID')
+            need(changed == (action == 'translate_parent'), 'ACTION_METRICS_MISMATCH')
+        else:
+            need(row.get('binding_class') in ('opening', 'builtin_unresolved', 'EXCLUDED'), 'EXCLUSION_REQUIRED')
+        generator = row.get('source_asset_generator')
+        need('source_asset_generator' in row and (generator is None or text(generator)), 'GENERATOR_INVALID')
+        a01 = row.get('a01_receipt', {})
+        need(isinstance(a01, dict) and text(a01.get('path')) and is_hash(a01.get('sha256')), 'A01_REFERENCE_INVALID')
+        for key in ('placement_evidence', 'front_evidence'):
+            evidence = row.get(key, {})
+            need(isinstance(evidence, dict) and type(evidence.get('approved')) is bool
+                 and evidence.get('source_sha256') == row['input_sha256']
+                 and text(evidence.get('reviewer')) and text(evidence.get('rationale'))
+                 and text(evidence.get('view_receipt_path')) and is_hash(evidence.get('view_receipt_sha256')),
+                 'EVIDENCE_CONTRACT_INVALID')
+            if row['root_approval'] == 'pending':
+                need(evidence['approved'] is False, 'PENDING_EVIDENCE_CANNOT_BE_APPROVED')
+        need(row['placement_evidence'].get('anchor') == anchor
+             and row['front_evidence'].get('front_basis') == '+Z', 'PLACEMENT_FRONT_INVALID')
+    return rows
+
+
+def activate_contract(row):
+    need(row.get('root_approval') == 'approved', 'ROOT_APPROVAL_REQUIRED')
+    result = copy.deepcopy(row)
+    for key in ('placement_evidence', 'front_evidence'):
+        result[key]['approved'] = True
+    return result
+
+
+def contained_file(value, root):
+    path = Path(value)
+    need(path.is_absolute(), 'PATH_NOT_ABSOLUTE')
+    resolved = path.resolve(strict=True)
+    need(resolved.is_relative_to(root) and resolved.is_file(), 'PUBLIC_PATH_REQUIRED')
+    return resolved
+
+
+def checked_file(path, expected, root):
+    need(is_hash(expected), 'HASH_INVALID')
+    resolved = contained_file(path, root)
+    need(hash_file(resolved) == expected, 'INPUT_HASH_MISMATCH')
+    return resolved
+
+
+def read_asset(path):
+    need(Path(path).stat().st_size <= MAX_BYTES, 'SOURCE_TOO_LARGE')
+    with Path(path).open('rb') as stream:
+        head = stream.read(20)
+        need(len(head) == 20 and struct.unpack_from('<III', head) == (0x46546C67, 2, Path(path).stat().st_size)
+             and struct.unpack_from('<I', head, 16)[0] == 0x4E4F534A, 'SOURCE_GLB_INVALID')
+        length = struct.unpack_from('<I', head, 12)[0]
+        need(length % 4 == 0 and 20 + length <= Path(path).stat().st_size, 'SOURCE_GLB_INVALID')
+        return strict_json(stream.read(length))['asset']
+
+
+def verify_evidence(row, a01_root, a03_root):
+    source = checked_file(row['source_path'], row['input_sha256'], a01_root)
+    need(source.stat().st_size <= MAX_BYTES, 'SOURCE_TOO_LARGE')
+    need(read_asset(source).get('generator') == row['source_asset_generator'], 'SOURCE_GENERATOR_MISMATCH')
+    ref = row['a01_receipt']
+    receipt_path = checked_file(ref['path'], ref['sha256'], a01_root)
+    a01 = strict_json(receipt_path.read_bytes())
+    primary = a01.get('primary', {})
+    need(a01.get('source_id') == row['source_id'] and a01.get('status') == 'numeric_pass'
+         and a01.get('terminal') is True and primary.get('sha256') == row['input_sha256']
+         and contained_file(primary.get('path', ''), a01_root) == source
+         and primary.get('stats', {}).get('bounds') == row['expected_bounds']
+         and primary.get('stats', {}).get('size') == row['expected_dimensions'], 'A01_RECEIPT_MISMATCH')
+    for field in ('placement_evidence', 'front_evidence'):
+        evidence = row[field]
+        rp = checked_file(evidence['view_receipt_path'], evidence['view_receipt_sha256'], a03_root)
+        receipt = strict_json(rp.read_bytes())
+        need(receipt.get('kind') == 'final_glb_visual_evidence' and receipt.get('terminal') is True
+             and receipt.get('status') == 'evidence_only' and receipt.get('source_id') == row['source_id']
+             and receipt.get('source', {}).get('sha256') == row['input_sha256']
+             and contained_file(receipt.get('source', {}).get('path', ''), a01_root) == source
+             and receipt.get('source_hash_unchanged') is True and receipt.get('import_ready') is False
+             and receipt.get('visual_pass') is False and len(receipt.get('views', [])) == 3,
+             'A03_RECEIPT_MISMATCH')
+        for view in receipt['views']:
+            need(view.get('width', 0) >= 1000 and view.get('height', 0) >= 1000, 'A03_VIEW_INVALID')
+            checked_file(view['path'], view['sha256'], a03_root)
+    return source
+
+
+def preflight(args, *, catalog_root=None):
+    """Read-only preflight. No directory creation, subprocess or approval activation."""
+    root = Path(catalog_root or Path.home() / 'catalog-assets').absolute()
+    need(root.resolve(strict=True) == root, 'PUBLIC_ROOT_SYMLINK')
+    a01, a03 = root / 'a01-20261023', root / 'a03-20261023'
+    need(a01.resolve(strict=True) == a01 and a03.resolve(strict=True) == a03, 'PUBLIC_ROOT_SYMLINK')
+    contracts = checked_file(args.contracts, args.contracts_sha256, root)
+    rows = [strict_json(line) for line in contracts.read_bytes().splitlines() if line.strip()]
+    validate_rows(rows)
+    tool = checked_file(args.tool, args.tool_sha256, root)
+    runtime = checked_file(args.runtime_receipt, args.runtime_sha256, a03)
+    wrapper = checked_file(Path(__file__).absolute(), args.wrapper_sha256, root) if catalog_root is None else Path(__file__).resolve()
+    if catalog_root is not None:
+        need(hash_file(wrapper) == args.wrapper_sha256, 'INPUT_HASH_MISMATCH')
+    pin = strict_json(runtime.read_bytes())
+    need(all(pin.get(k) == PIN[k] for k in ('imageId', 'workerModule', 'workerSha256'))
+         and isinstance(pin.get('exports'), list) and sorted(pin['exports']) == sorted(PIN['exports']), 'RUNTIME_PIN_MISMATCH')
+    sources = {row['source_id']: verify_evidence(row, a01, a03) for row in rows}
+    base = root / 'a04-20261024'
+    need(not base.exists() and not base.is_symlink(), 'PILOT_DIRECTORY_EXISTS')
+    # Incoming reviewed files must be outside the exclusively-created run tree.
+    need(all(not p.is_relative_to(base) for p in (contracts, tool, runtime, wrapper)), 'INPUT_OUTPUT_OVERLAP')
+    return dict(root=root, a01=a01, a03=a03, base=base, contracts=contracts, tool=tool,
+                runtime=runtime, wrapper=wrapper, rows=rows, sources=sources, pin=pin)
+
+
+def write_new(path, value):
+    with Path(path).open('xb') as stream:
+        stream.write(value)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def prepare_directories(plan, args):
+    base = plan['base']
+    base.mkdir(mode=0o700, exist_ok=False)
+    tools, inputs, output = (base / name for name in ('tools-reviewed-r3', 'pilot-inputs-v1', 'pilot-v1'))
+    for directory in (tools, inputs, output):
+        directory.mkdir(mode=0o700, exist_ok=False)
+    copies = [(plan['tool'], tools / 'normalize-origin.mjs', args.tool_sha256),
+              (plan['runtime'], tools / 'keyif-a01-runtime.json', args.runtime_sha256),
+              (plan['wrapper'], tools / 'run-a04-pilot.py', args.wrapper_sha256),
+              (plan['contracts'], tools / 'approved-contracts.jsonl', args.contracts_sha256)]
+    for original, destination, expected in copies:
+        write_new(destination, original.read_bytes())
+        need(hash_file(destination) == expected, 'COPIED_TOOL_HASH_MISMATCH')
+        destination.chmod(0o444)
+    activated = {}
+    for row in plan['rows']:
+        candidate = activate_contract(row)
+        path = inputs / (row['source_id'] + '.json')
+        write_new(path, (json.dumps(candidate, allow_nan=False, sort_keys=True) + '\n').encode())
+        path.chmod(0o444)
+        activated[row['source_id']] = candidate
+    tools.chmod(0o555)
+    inputs.chmod(0o555)
+    return dict(tools=tools, inputs=inputs, output=output, activated=activated)
+
+
+def container_command(plan, paths, row, name):
+    args = ['docker', 'run', '--rm', '--pull=never', '--name', name, '--user', f'{os.getuid()}:{os.getgid()}',
+            '--network=none', '--read-only', '--cpus=2', '--memory=2g', '--pids-limit=128',
+            '--tmpfs', '/tmp:rw,size=256m', '--entrypoint', 'node']
+    for path, readonly in [(plan['a01'], True), (paths['tools'], True),
+                           (paths['inputs'], True), (paths['output'], False)]:
+        args += ['--mount', f'type=bind,src={path},dst={path}' + (',readonly' if readonly else '')]
+    return args + [PIN['imageId'], '--max-old-space-size=768', str(paths['tools'] / 'normalize-origin.mjs'),
+                   '--input', str(paths['inputs'] / (row['source_id'] + '.json')),
+                   '--output', str(paths['output'] / row['source_id']),
+                   '--worker-module', PIN['workerModule'], '--runtime-receipt', str(paths['tools'] / 'keyif-a01-runtime.json')]
+
+
+def verify_result(plan, paths, row, tool_hash):
+    sid = row['source_id']
+    directory = paths['output'] / sid
+    rp = directory / 'receipt.json'
+    need(not directory.is_symlink() and directory.resolve(strict=True).parent == paths['output'].resolve(strict=True), 'OUTPUT_DIRECTORY_INVALID')
+    need(not rp.is_symlink() and rp.resolve(strict=True).is_relative_to(directory.resolve(strict=True)), 'RECEIPT_PATH_INVALID')
+    receipt = strict_json(rp.read_bytes())
+    need(receipt.get('schema_version') == 1 and receipt.get('recipe_version') == VERSION
+         and receipt.get('terminal') is True and receipt.get('source_id') == sid
+         and all(receipt.get(k) is False for k in ('import_ready', 'visual_pass', 'provenance_pass'))
+         and receipt.get('source_hash_unchanged') is True and receipt.get('tool_sha256') == tool_hash
+         and receipt.get('metadata') == paths['activated'][sid]
+         and receipt.get('source', {}).get('sha256') == row['input_sha256']
+         and Path(receipt.get('source', {}).get('path', '')).resolve() == plan['sources'][sid]
+         and receipt.get('runtime') == plan['pin'], 'RESULT_RECEIPT_INVALID')
+    status = receipt.get('status')
+    need(status == row['pilot_expected_status'], 'UNEXPECTED_PILOT_STATUS')
+    if status == 'staged':
+        need(receipt.get('action') == row['pilot_expected_action'], 'UNEXPECTED_PILOT_ACTION')
+        need(receipt.get('source_asset_generator') == row['source_asset_generator'], 'RESULT_SOURCE_GENERATOR_MISMATCH')
+        generator = WRITER_GENERATOR if receipt['action'] == 'translate_parent' else row['source_asset_generator']
+        need('output_asset_generator' in receipt and receipt['output_asset_generator'] == generator, 'RESULT_WRITER_GENERATOR_MISMATCH')
+        translation = [-v if v != 0 else 0 for v in residual(row['expected_bounds'])] if receipt['action'] == 'translate_parent' else [0, 0, 0]
+        need(receipt.get('translation') == translation, 'RESULT_TRANSLATION_MISMATCH')
+        staged = directory / 'staged.glb'
+        need(not staged.is_symlink() and staged.resolve(strict=True).is_relative_to(directory.resolve(strict=True)), 'OUTPUT_PATH_MISMATCH')
+        output = receipt.get('output', {})
+        need(Path(output.get('path', '')).resolve() == staged.resolve()
+             and output.get('sha256') == hash_file(staged) and output.get('bytes') == staged.stat().st_size,
+             'OUTPUT_HASH_MISMATCH')
+        need(read_asset(staged).get('generator') == generator, 'OUTPUT_RAW_GENERATOR_MISMATCH')
+        if receipt['action'] == 'preserve_bytes':
+            need(output['sha256'] == row['input_sha256'], 'PRESERVED_BYTES_MISMATCH')
+    else:
+        need(receipt.get('reason') == 'UNRESOLVED_OR_EXCLUDED_BINDING' and receipt.get('output') is None
+             and not (directory / 'staged.glb').exists(), 'EXPECTED_CONTRACT_QUARANTINE_REQUIRED')
+    return dict(source_id=sid, status=status, action=receipt.get('action'), reason=receipt.get('reason'),
+                source_asset_generator=receipt.get('source_asset_generator', row['source_asset_generator']),
+                output_asset_generator=receipt.get('output_asset_generator'), translation=receipt.get('translation'),
+                receipt_path=str(rp), receipt_sha256=hash_file(rp), import_ready=False)
+
+
+def run_one(plan, paths, row, args, *, runner=subprocess.run):
+    sid = row['source_id']
+    name = 'keyif-a04-pilot-' + uuid.uuid4().hex[:12]
+    result = dict(source_id=sid, status='execution_failure', action=None, reason=None,
+                  source_asset_generator=row['source_asset_generator'], output_asset_generator=None,
+                  translation=None, import_ready=False)
+    try:
+        need(hash_file(plan['sources'][sid]) == row['input_sha256'], 'SOURCE_CHANGED_BEFORE_RUN')
+        with (paths['output'] / (sid + '.log')).open('x') as log:
+            try:
+                completed = runner(container_command(plan, paths, row, name), stdin=subprocess.DEVNULL,
+                                   stdout=log, stderr=subprocess.STDOUT, timeout=180, check=False)
+            except subprocess.TimeoutExpired:
+                try:
+                    stopped = runner(['docker', 'stop', '--time', '1', name], stdin=subprocess.DEVNULL,
+                                     capture_output=True, timeout=15, check=False)
+                except subprocess.TimeoutExpired:
+                    stopped = None
+                if stopped is None or stopped.returncode != 0:
+                    runner(['docker', 'kill', name], stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=10, check=False)
+                raise PilotError('CONTAINER_TIMEOUT') from None
+        need(completed.returncode == 0, 'CONTAINER_EXIT_FAILURE')
+        result = verify_result(plan, paths, row, args.tool_sha256)
+    except Exception as error:
+        result['reason'] = str(error) if isinstance(error, PilotError) else type(error).__name__
+    finally:
+        result['source_hash_unchanged'] = same_hash(plan['sources'][sid], row['input_sha256'])
+        if not result['source_hash_unchanged']:
+            result.update(status='execution_failure', reason='SOURCE_CHANGED_AFTER_RUN')
+    return result
+
+
+def execute(plan, args):
+    paths = prepare_directories(plan, args)
+    results = []
+    observations = paths['output'] / 'observations.jsonl'
+    with observations.open('x') as stream, ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(run_one, plan, paths, row, args) for row in plan['rows']]
+        for future in as_completed(futures):
+            result = future.result()
+            results.append(result)
+            line = json.dumps(result, allow_nan=False, sort_keys=True)
+            stream.write(line + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+            print(line, flush=True)
+    originals_ok = all(same_hash(plan['sources'][r['source_id']], r['input_sha256']) for r in plan['rows'])
+    copies_ok = (same_hash(paths['tools'] / 'normalize-origin.mjs', args.tool_sha256)
+                 and same_hash(paths['tools'] / 'keyif-a01-runtime.json', args.runtime_sha256)
+                 and same_hash(paths['tools'] / 'run-a04-pilot.py', args.wrapper_sha256)
+                 and same_hash(paths['tools'] / 'approved-contracts.jsonl', args.contracts_sha256))
+    statuses = dict(Counter(result['status'] for result in results))
+    passed = statuses == {'staged': 6, 'quarantined': 1} and originals_ok and copies_ok
+    summary = dict(explicit_candidates=7, statuses=statuses, import_ready=0,
+                   all_originals_unchanged=originals_ok, reviewed_tools_unchanged=copies_ok,
+                   expected_results_match=passed, max_concurrency=2)
+    temporary = paths['output'] / ('.SUMMARY-' + uuid.uuid4().hex + '.tmp')
+    write_new(temporary, (json.dumps(summary, sort_keys=True, allow_nan=False) + '\n').encode())
+    try:
+        os.link(temporary, paths['output'] / 'SUMMARY.json')
+    finally:
+        temporary.unlink()
+    return 0 if passed else 1
+
+
+def parser():
+    result = argparse.ArgumentParser(description=__doc__)
+    for name in ('contracts', 'tool', 'runtime-receipt'):
+        result.add_argument('--' + name, required=True, type=Path)
+    for name in ('contracts-sha256', 'tool-sha256', 'runtime-sha256', 'wrapper-sha256'):
+        result.add_argument('--' + name, required=True)
+    return result
+
+
+def main():
+    try:
+        args = parser().parse_args()
+        plan = preflight(args)
+        return execute(plan, args)
+    except Exception as error:
+        code = str(error) if isinstance(error, PilotError) else type(error).__name__
+        print(json.dumps(dict(status='preflight_or_wrapper_failure', reason=code, import_ready=0)), flush=True)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

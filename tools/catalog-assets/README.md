@@ -693,3 +693,59 @@ tests passed; Node syntax and diff checks passed. The resolved core package vers
 is explicitly asserted as 4.5.0 and its actual writer output is checked against the
 constant. This uses the local compiled worker, **not** the pinned worker module;
 no server job, real source asset or pinned-runtime success is claimed.
+
+### A-04 prepared seven-item pilot (not executed)
+
+New `docs/tasks/mobile/A-04-pilot-contracts.jsonl` contains seven **pending** root
+contracts with verified public A01/A03 receipt paths/hashes, bounds, dimensions and
+source generators. No selected fixture was superseded by fix3. Selected SAM
+`fridge-mini` is already bottom-centred; MI2glTF table `abo-B07GFG6JN7` needs a
+0.107633 m Z translation. The radiator's ordinary WALL binding/front remains an
+explicit root decision; the built-in oven stays excluded.
+
+`run-a04-pilot.py` refuses execution until **all seven** `root_approval` fields are
+`approved`. Evidence booleans remain false in pending contracts. Only after that
+external root approval does the wrapper activate the booleans in new input copies;
+it never edits the reviewed contract file. Every source/receipt/tool/runtime hash
+and resolved public path is checked before creating anything. Existing/partial
+output trees are refused. Jobs have fixed pins, readonly mounts, two workers,
+180-second timeout and named stop/kill; outputs expect six staged and one contract
+quarantine. No acceptance flag is set. This task ran no Docker/server job or write.
+
+After review, root copies the wrapper, unchanged R3 tool and **approved** JSONL to
+new `/home/ulas/catalog-assets/a04-pilot-upload-r3/` (outside the future run tree).
+Run exactly as `ulas` on ai-server; `set -C` protects the new launcher log:
+
+```sh
+A04_UPLOAD=/home/ulas/catalog-assets/a04-pilot-upload-r3
+set -C
+nohup python3 -B -u "$A04_UPLOAD/run-a04-pilot.py" \
+  --contracts "$A04_UPLOAD/A-04-pilot-contracts.jsonl" \
+  --contracts-sha256 "$(sha256sum "$A04_UPLOAD/A-04-pilot-contracts.jsonl" | cut -d ' ' -f 1)" \
+  --tool "$A04_UPLOAD/normalize-origin.mjs" \
+  --tool-sha256 16201395744f90ecb052c31436df93c479c652ff77f6ca4b4bea56231d459d95 \
+  --runtime-receipt /home/ulas/catalog-assets/a03-20261023/tools-reviewed-e2/keyif-a01-runtime.json \
+  --runtime-sha256 5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84 \
+  --wrapper-sha256 2663f24625f66df7d5989af9cb3241da7f4703cc9cb7cf16dde8ad8113e885db \
+  > "$A04_UPLOAD/pilot-launch.log" 2>&1 < /dev/null &
+```
+
+The wrapper exclusively creates
+`~/catalog-assets/a04-20261024/{tools-reviewed-r3,pilot-inputs-v1,pilot-v1}`.
+It is safe under nohup and never resumes or overwrites an earlier attempt.
+After root copies six staged candidate directories back, run locally:
+
+```sh
+node tools/catalog-assets/check-a04-pilot-placement.mjs \
+  --directory /private/tmp/a04-pilot-v1 \
+  --contracts docs/tasks/mobile/A-04-pilot-contracts.jsonl
+```
+
+That checker hashes local GLBs against unchanged copied receipts, never follows or
+rewrites remote `output.path`, and uses actual existing editor placement math for
+floor contact, WALL back plane and CEILING reach. Its synthetic tests are math-only;
+no actual pilot output or interactive QA is claimed. Preparation checks: **76 Node
+and 39 Python tests passed** (including two new placement and 18 pure wrapper tests),
+syntax/AST and diff checks passed; pending rows correctly refuse execution with
+zero Docker calls. Public metadata was read via SSH only; no private root access,
+server writes, dependency changes or commit.
