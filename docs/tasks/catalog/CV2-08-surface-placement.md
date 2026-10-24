@@ -97,6 +97,6 @@ S9. Compat: no stored SURFACE item can save today (no parent is ever set), so st
     saved design; the editor re-snaps guest y on load when a host asset changes.
 S10. Orchestrator decisions: `televizyon`, `bitki`, `kutu-sepet`, `ses-sistemi` also allow `surface`;
     `dolap`/`vitrin` stay hosts (top only). Recessed/built-in items (`evye`, `ocak`, built-in `lavabo`,
-    `batarya` on a sink) — owner decision pending: v1 exclusion recommended, inset offset later.
+    `batarya` on a sink) — owner (2026-10-24): not excluded; planned in CV2-09 (recessed/built-in items).
 S11. e2e: seed has `masa-lambasi` (SURFACE) and hosts `komodin`, `sehpa`, `yemek-masasi`, `kitaplik`;
     the microwave-on-kitchen-unit case needs a fixture.
