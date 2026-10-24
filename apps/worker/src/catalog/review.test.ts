@@ -133,13 +133,59 @@ describe('review security regression coverage', () => {
       { path: '<invalid-path>', error: 'unsafe_path' },
     ]);
     await writeFile(join(root, 'invalid.jsonl'), '{"secret-input":', { mode: 0o600 });
-    await expect(
-      runCli(['inspect', '--root', root, '--input', 'invalid.jsonl', '--out', out]),
-    ).rejects.toThrow(/^invalid_json$/);
+    const invalidOut = join(root, 'invalid-facts.json');
+    expect(
+      await runCli(['inspect', '--root', root, '--input', 'invalid.jsonl', '--out', invalidOut]),
+    ).toBe(2);
+    expect(JSON.parse(await readFile(invalidOut, 'utf8')).descriptorErrors).toEqual([
+      { lineIndex: 0, error: 'invalid_json' },
+    ]);
     await expect(runCli(['inspect', '--root', '--input', 'invalid.jsonl'])).rejects.toThrow(
       /^invalid_cli_flag$/,
     );
     await expect(readUnderRoot(root, 'absent')).rejects.toThrow(/^file_missing$/);
+  });
+  it('captures malformed JSONL descriptors at their original zero-based line index and continues', async () => {
+    const root = await fixture();
+    await writeFile(
+      join(root, 'box.glb'),
+      await buildParametricBox({ width: 1, height: 1, depth: 1 }),
+      { mode: 0o600 },
+    );
+    const row = {
+      source: 'abo',
+      modelId: 'valid',
+      status: 'ok',
+      metadata: {},
+      primary: { path: 'box.glb' },
+      mobile: { path: 'box.glb' },
+      images: [],
+    };
+    const lines = [
+      '{"private":',
+      '',
+      JSON.stringify({ secret: '/private/host-path' }),
+      JSON.stringify({ ...row, modelId: 'm'.repeat(257) }),
+      JSON.stringify(row),
+    ];
+    await writeFile(join(root, 'input.jsonl'), lines.join('\n'), { mode: 0o600 });
+    const out = join(root, 'facts.json');
+    expect(await runCli(['inspect', '--root', root, '--input', 'input.jsonl', '--out', out])).toBe(
+      2,
+    );
+    const raw = await readFile(out, 'utf8');
+    const result = JSON.parse(raw);
+    expect(result.descriptorErrors).toEqual([
+      { lineIndex: 0, error: 'invalid_json' },
+      { lineIndex: 2, error: 'invalid_descriptor' },
+      { lineIndex: 3, error: 'invalid_descriptor' },
+    ]);
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0].modelId).toBe('valid');
+    expect(result.records[0].facts.primary.triangles).toBe(12);
+    expect(raw).not.toContain('/private/host-path');
+    expect(raw).not.toContain(root);
+    expect((await stat(out)).mode & 0o777).toBe(0o600);
   });
   it('preflights every target and does not publish partial outputs on staging failure', async () => {
     const root = await fixture();
@@ -288,6 +334,38 @@ describe('synthetic explicit-selection dry-run', () => {
     ];
     const selectionPath = join(root, 'selection.json');
     expect(await runCli(['emit-selection', ...flags, '--selection-out', selectionPath])).toBe(0);
+    const initialSelectionBytes = await readFile(selectionPath);
+    const initialSelection = JSON.parse(initialSelectionBytes.toString('utf8'));
+    expect(
+      initialSelection.sourceArtifacts.every((a: { kind: string }) =>
+        ['source_list', 'taxonomy'].includes(a.kind),
+      ),
+    ).toBe(true);
+    expect(initialSelection.sourceArtifacts.map((a: { path: string }) => a.path).sort()).toEqual(
+      [
+        'mapped.json',
+        'families.json',
+        'curated.json',
+        'sam.json',
+        'categories.json',
+        'roles.json',
+      ].sort(),
+    );
+    const revisedFacts = structuredClone(inputs['facts.json']) as { records: { status: string }[] };
+    revisedFacts.records[0]!.status = 'review';
+    await writeFile(join(root, 'revised-facts.json'), stableJson(revisedFacts), { mode: 0o600 });
+    const revisedFlags = flags.map((value) =>
+      value === 'facts.json' ? 'revised-facts.json' : value,
+    );
+    expect(
+      await runCli([
+        'emit-selection',
+        ...revisedFlags,
+        '--selection-out',
+        join(root, 'revised-selection.json'),
+      ]),
+    ).toBe(0);
+    expect(await readFile(join(root, 'revised-selection.json'))).toEqual(initialSelectionBytes);
     const outputFlags = (prefix: string) => [
       '--manifest-out',
       join(root, `${prefix}-manifest.json`),

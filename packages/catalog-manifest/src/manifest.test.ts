@@ -505,6 +505,7 @@ describe('manifest and admission contracts', () => {
     r.mount = 'wall';
     table.chair!.defaultMount = 'wall';
     table.chair!.mounts = ['wall'];
+    table.chair!.originRules = {};
     table.chair!.originRules.wall = {
       abo: 'back-centre',
       'renoda-fixture': 'back-bottom',
@@ -773,5 +774,52 @@ describe('review regression coverage', () => {
         ),
       ),
     );
+  });
+});
+
+describe('follow-up mount refinements', () => {
+  it('rejects default/origin mounts outside allowed mounts, accepts allowed multi-mount rules', () => {
+    const table = structuredClone(roles);
+    table.chair!.defaultMount = 'wall';
+    expect(CategoryRolesSchema.safeParse(table).success).toBe(false);
+    table.chair!.defaultMount = 'floor';
+    table.chair!.originRules.wall = table.chair!.originRules.floor;
+    expect(CategoryRolesSchema.safeParse(table).success).toBe(false);
+    table.chair!.mounts.push('wall');
+    expect(CategoryRolesSchema.safeParse(table).success).toBe(true);
+  });
+  it('keeps ABO default mount and blocks wall geometry until a mount source exists', () => {
+    const table = structuredClone(roles);
+    table.chair!.mounts.push('wall');
+    table.chair!.originRules.wall = {
+      abo: 'back-centre',
+      'renoda-fixture': 'back-bottom',
+      'renoda-sam3d': 'back-bottom',
+    };
+    const asset = validRecord().primary!;
+    asset.bounds = { min: [-0.5, -0.5, 0], max: [0.5, 0.5, 1] };
+    const m = adaptAbo(
+      [{ id: 'm', item_id: 'upstream', slug: 'chair', name: 'Private', ext: [1, 1, 1] }],
+      createAboRegistry({ family: ['m'] }, 'r', artifact),
+      [{ id: 'm', family: 'family' }],
+      {
+        ...ctx,
+        categoryRoles: table,
+        processedFacts: [
+          { modelId: 'm', status: 'ok', facts: { mount: 'wall', primary: asset, mobile: asset } },
+        ],
+      },
+    );
+    expect(m.records[0]!.mount).toBe('floor');
+    expect(
+      evaluateGate(
+        [m],
+        createSelection([m], 'r', [artifact]),
+        DEFAULT_LIMITS,
+        table,
+        ['chair'],
+        hash,
+      ).records[0]!.reasons,
+    ).toContain('primary_origin');
   });
 });

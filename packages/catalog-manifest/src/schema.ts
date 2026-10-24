@@ -40,21 +40,28 @@ export const OriginRuleSchema = z.enum([
 ]);
 export const CategoryRolesSchema = z.record(
   z.string(),
-  z.strictObject({
-    role: RoleSchema,
-    mounts: z.array(MountSchema).min(1),
-    defaultMount: MountSchema,
-    originRules: z.partialRecord(
-      MountSchema,
-      z
-        .strictObject({
-          abo: OriginRuleSchema.nullable(),
-          'renoda-fixture': OriginRuleSchema.nullable(),
-          'renoda-sam3d': OriginRuleSchema.nullable(),
-        })
-        .optional(),
+  z
+    .strictObject({
+      role: RoleSchema,
+      mounts: z.array(MountSchema).min(1),
+      defaultMount: MountSchema,
+      originRules: z.partialRecord(
+        MountSchema,
+        z
+          .strictObject({
+            abo: OriginRuleSchema.nullable(),
+            'renoda-fixture': OriginRuleSchema.nullable(),
+            'renoda-sam3d': OriginRuleSchema.nullable(),
+          })
+          .optional(),
+      ),
+    })
+    .refine((row) => row.mounts.includes(row.defaultMount), 'Default mount must be allowed')
+    .refine(
+      (row) =>
+        Object.keys(row.originRules).every((key) => row.mounts.some((mount) => mount === key)),
+      'Origin rules must use allowed mounts',
     ),
-  }),
 );
 export type CategoryRoles = z.infer<typeof CategoryRolesSchema>;
 export const LicenceSchema = z.strictObject({

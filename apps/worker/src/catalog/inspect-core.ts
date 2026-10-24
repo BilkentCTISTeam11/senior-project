@@ -92,6 +92,17 @@ export async function readUnderRoot(
     throw inspectionError(error);
   }
 }
+/** Check signatures before handing bytes to any image decoder, regardless of extension/MIME. */
+function hasRasterMagic(bytes: Uint8Array): boolean {
+  return (
+    (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
+    (bytes.length >= 8 &&
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)) ||
+    (bytes.length >= 12 &&
+      [0x52, 0x49, 0x46, 0x46].every((b, i) => bytes[i] === b) &&
+      [0x57, 0x45, 0x42, 0x50].every((b, i) => bytes[i + 8] === b))
+  );
+}
 export async function inspectModelInProcess(
   root: string,
   path: string,
@@ -108,8 +119,7 @@ export async function inspectModelInProcess(
       unreadableTexture = true;
       continue;
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(texture.getMimeType()))
-      throw new Error('texture_format_unsupported');
+    if (!hasRasterMagic(image)) throw new Error('texture_format_unsupported');
     try {
       await sharp(Buffer.from(image), {
         limitInputPixels: options.maxInputPixels ?? MAX_INPUT_PIXELS,
@@ -150,6 +160,7 @@ export async function inspectImageInProcess(
   options: InspectionOptions = {},
 ): Promise<Omit<ImageFacts, 'licence'>> {
   const buffer = await readUnderRoot(root, path, options);
+  if (!hasRasterMagic(buffer)) throw new Error('image_format_unsupported');
   const meta = await sharp(buffer, {
     limitInputPixels: options.maxInputPixels ?? MAX_INPUT_PIXELS,
   }).metadata();

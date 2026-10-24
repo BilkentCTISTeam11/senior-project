@@ -6,7 +6,12 @@ export default [
     rules: {
       'no-restricted-globals': [
         'error',
-        { name: 'fetch', message: 'Catalogue inspection must never fetch remote content.' },
+        {
+          globals: [
+            { name: 'fetch', message: 'Catalogue inspection must never fetch remote content.' },
+          ],
+          checkGlobalObject: true,
+        },
       ],
       'no-restricted-imports': [
         'error',
@@ -29,6 +34,14 @@ export default [
                 'node:net',
                 'node:http',
                 'node:https',
+                'node:http2',
+                'node:tls',
+                'node:dgram',
+                'node:dns',
+                'http2',
+                'tls',
+                'dgram',
+                'dns',
                 'net',
                 'http',
                 'https',

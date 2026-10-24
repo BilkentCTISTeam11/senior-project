@@ -33,7 +33,7 @@ import {
 import { inspectionCode, inspectionError, parseJson } from './errors.js';
 const Descriptor = z.strictObject({
   source: SourceSchema,
-  modelId: z.string().min(1),
+  modelId: ProcessedFactsSchema.shape.modelId,
   status: z.string(),
   metadata: RecordSchema.pick({
     mount: true,
@@ -47,11 +47,15 @@ const Descriptor = z.strictObject({
   }).partial(),
   primary: z.strictObject({
     path: z.string(),
-    front: z.strictObject({ value: z.string(), artifactSha256: HashSchema }).optional(),
+    front: z
+      .strictObject({ value: z.string().min(1).max(4096), artifactSha256: HashSchema })
+      .optional(),
   }),
   mobile: z.strictObject({
     path: z.string(),
-    front: z.strictObject({ value: z.string(), artifactSha256: HashSchema }).optional(),
+    front: z
+      .strictObject({ value: z.string().min(1).max(4096), artifactSha256: HashSchema })
+      .optional(),
   }),
   images: z.array(
     z.strictObject({
@@ -104,13 +108,20 @@ async function execute(argv: string[]): Promise<number> {
     )
       throw new Error('invalid_pixel_limit');
     const source = await load(input);
-    const rows = source.bytes
-      .toString('utf8')
-      .split(/\r?\n/)
-      .filter((line) => line.trim())
-      .map((line) => Descriptor.parse(parseJson(line)));
     const records = [];
-    for (const row of rows) {
+    const descriptorErrors: { lineIndex: number; error: string }[] = [];
+    for (const [lineIndex, line] of source.bytes.toString('utf8').split(/\r?\n/).entries()) {
+      if (!line.trim()) continue;
+      let row: z.infer<typeof Descriptor>;
+      try {
+        row = Descriptor.parse(parseJson(line));
+      } catch (error) {
+        descriptorErrors.push({
+          lineIndex,
+          error: error instanceof z.ZodError ? 'invalid_descriptor' : inspectionCode(error),
+        });
+        continue;
+      }
       const errors: { path: string; error: string }[] = [];
       const attempt = async <T>(
         raw: string,
@@ -159,10 +170,15 @@ async function execute(argv: string[]): Promise<number> {
     await writeOutputs([
       {
         path: out,
-        content: stableJson({ schemaVersion: 1, inputArtifact: source.artifact, records }),
+        content: stableJson({
+          schemaVersion: 1,
+          inputArtifact: source.artifact,
+          records,
+          descriptorErrors,
+        }),
       },
     ]);
-    return records.some((r) => r.facts.errors?.length) ? 2 : 0;
+    return descriptorErrors.length || records.some((r) => r.facts.errors?.length) ? 2 : 0;
   }
   if (mode !== 'dry-run' && mode !== 'emit-selection') throw new Error('invalid_cli_mode');
   const mappedPath = take('--mapped');
@@ -278,14 +294,18 @@ async function execute(argv: string[]): Promise<number> {
     throw new Error('fixture_input_missing');
   manifests.forEach((m) => ManifestSchema.parse(m));
   if (mode === 'emit-selection') {
-    const selection = createSelection(manifests, revision, sourceArtifacts);
+    const selection = createSelection(
+      manifests,
+      revision,
+      sourceArtifacts.filter((a) => a.kind === 'source_list' || a.kind === 'taxonomy'),
+    );
     await writeOutputs([{ path: selectionOut, content: stableJson(selection) }]);
     console.info(
       stableJson({
         mode,
         selectedCount: selection.records.length,
         selectionSha256: sha256(stableJson(selection)),
-        sourceArtifacts,
+        sourceArtifacts: selection.sourceArtifacts,
       }).trim(),
     );
     return 0;

@@ -100,7 +100,7 @@ describe('bounded read-only catalogue inspection', () => {
     const doc = await readGlb(await buildParametricBox({ width: 1, depth: 1, height: 1 }));
     const texture = doc
       .createTexture()
-      .setImage(new Uint8Array([1, 2, 3]))
+      .setImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
       .setMimeType('image/png');
     doc.getRoot().listMaterials()[0]!.setBaseColorTexture(texture);
     await writeFile(join(root, 'bad-texture.glb'), await writeGlb(doc));
@@ -155,7 +155,52 @@ describe('bounded read-only catalogue inspection', () => {
   });
 });
 
+function assertInspectorSyntax(source: ts.SourceFile): void {
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) ||
+      (ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 'require')
+    )
+      throw new Error('Dynamic import not permitted in inspector graph');
+    if (ts.isIdentifier(node) && node.text === 'fetch') throw new Error('Fetch not permitted');
+    if (
+      ts.isElementAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'globalThis' &&
+      ts.isStringLiteral(node.argumentExpression) &&
+      node.argumentExpression.text === 'fetch'
+    )
+      throw new Error('Fetch not permitted');
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+}
+const forbiddenImport =
+  /(?:config|\/db|storage|pipeline|dotenv|prisma|bullmq|ioredis|aws-sdk|^pg(?:\/|$)|^(?:node:)?(?:net|https?|http2|tls|dgram|dns)(?:\/|$)|^undici(?:\/|$))/;
 describe('inspector transitive import graph', () => {
+  it.each(['node:http2', 'node:tls', 'node:dgram', 'node:dns', 'http2', 'tls', 'dgram', 'dns'])(
+    'rejects import %s',
+    (name) => {
+      expect(name).toMatch(forbiddenImport);
+    },
+  );
+  it.each(['globalThis.fetch', 'globalThis["fetch"]'])(
+    'rejects %s in the AST guard',
+    (expression) => {
+      expect(() =>
+        assertInspectorSyntax(
+          ts.createSourceFile(
+            'blocked.ts',
+            `${expression}("https://example.test")`,
+            ts.ScriptTarget.Latest,
+            true,
+          ),
+        ),
+      ).toThrow('Fetch not permitted');
+    },
+  );
   it('can reach only glb helpers and pure package, never worker runtime/environment clients', async () => {
     const visited = new Set<string>();
     const walk = async (file: string): Promise<void> => {
@@ -167,24 +212,11 @@ describe('inspector transitive import graph', () => {
         ts.ScriptTarget.Latest,
         true,
       );
-      const visit = (node: ts.Node) => {
-        if (
-          (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) ||
-          (ts.isCallExpression(node) &&
-            ts.isIdentifier(node.expression) &&
-            node.expression.text === 'require')
-        )
-          throw new Error('Dynamic import not permitted in inspector graph');
-        if (ts.isIdentifier(node) && node.text === 'fetch') throw new Error('Fetch not permitted');
-        ts.forEachChild(node, visit);
-      };
-      visit(source);
+      assertInspectorSyntax(source);
       for (const statement of source.statements)
         if (ts.isImportDeclaration(statement)) {
           const path = (statement.moduleSpecifier as ts.StringLiteral).text;
-          expect(path).not.toMatch(
-            /(?:config|\/db|storage|pipeline|dotenv|prisma|bullmq|ioredis|aws-sdk|^pg(?:\/|$)|^(?:node:)?(?:net|https?)(?:\/|$)|^undici(?:\/|$))/,
-          );
+          expect(path).not.toMatch(forbiddenImport);
           if (path.startsWith('.'))
             await walk(
               resolve(

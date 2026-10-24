@@ -124,3 +124,55 @@ No real asset, physical scale, orientation, appearance or licence sufficiency wa
 The child heap cap is a V8 old-space limit, not an OS total-RSS limit; output staging is not an atomic
 multi-file transaction; path checks assume a stable owner-controlled root, not adversarial directory
 replacement. These limits do not change the fail-closed admission policy.
+
+## F1–F6 follow-up re-verification
+
+Date: 2026-10-24. Base HEAD: `2951d89`. Orchestrator: **Claude**; implementation: Codex.
+Status: **ready for review**, uncommitted. This follow-up implements only the re-verification section
+of `CV2-05a-review-fixes.md`. The earlier independent Code Reviewer/security reviews remain recorded
+above; no new independent review was invoked for this follow-up.
+
+- **F1:** JPEG/PNG/WebP signatures are checked before sharp receives standalone image or embedded
+  texture bytes. Texture admission uses the actual bytes rather than the declared MIME (superseding
+  the earlier MIME-based description). Tests spy on decoder entry: SVG disguised as PNG and other
+  unsupported signatures are rejected without calling sharp; all three supported signatures reach
+  the decoder. Texture cases cover SVG declared as image/png and PNG bytes declared with another MIME.
+  Corrupt data with a supported signature still undergoes bounded decoding and remains unreadable.
+- **F2:** Malformed JSON/schema descriptors are captured in top-level `descriptorErrors` entries
+  `{lineIndex,error}`; lineIndex is zero-based in the original JSONL, including blank lines. Codes are
+  `invalid_json` or `invalid_descriptor`; input contents and native diagnostics are excluded. Valid
+  later lines continue processing. Any descriptor error yields inspect exit 2. Descriptor identity/
+  attestation bounds match the processed-facts contract, so malformed rows fail at the line boundary.
+- **F3:** ESLint and the transitive import-graph guard reject http2/tls/dgram/dns imports, with and
+  without the node: prefix. Global fetch and globalThis.fetch (including computed string access) are
+  blocked. Negative tests exercise the effective ESLint rules and AST guard using source strings;
+  they make no requests.
+- **F4:** emit-selection stores only source_list and taxonomy artifacts. Its console digest uses
+  that same selection artifact list. Tests change processed-facts bytes/status and path at a fixed
+  selection revision and verify byte-identical selection output; handoff/facts are absent from its
+  artifact list. Dry-run still records those evidence inputs independently in its report.
+- **F5:** Category-role schemas reject defaultMount outside mounts and originRules keys outside
+  mounts; allowed multi-mount mappings pass. Existing exact canonical-leaf coverage still passes.
+- **F6 — expected blocker:** ABO records use the category default mount. Wall-mounted ABO TVs and
+  cabinets that use the wall/back-centre origin convention therefore fail the floor-origin check
+  until a mount source exists. The allowed wall mount alone does not infer an ABO record's mount.
+  A regression test supplies wall geometry and a wall claim in processed facts, verifies ABO keeps
+  its floor default, and verifies primary_origin blocks it. No taxonomy/mount-source repair is added.
+
+Final checks all exited 0. Every command uses `pnpm --config.verify-deps-before-run=false`:
+
+| Scope             | Command after that prefix                                            | Result                    | Evidence                                      |
+| ----------------- | -------------------------------------------------------------------- | ------------------------- | --------------------------------------------- |
+| Package build     | `--filter @keyif/catalog-manifest build`                             | ESM/CJS/declarations PASS | `/tmp/cv2-05a-followup-package-build.log`     |
+| Package typecheck | `--filter @keyif/catalog-manifest typecheck`                         | PASS                      | `/tmp/cv2-05a-followup-package-typecheck.log` |
+| Package unit      | `--filter @keyif/catalog-manifest test`                              | **89 passed**             | `/tmp/cv2-05a-followup-package-tests.log`     |
+| Worker build      | `--filter @keyif/worker build`                                       | PASS                      | `/tmp/cv2-05a-followup-worker-build.log`      |
+| Worker typecheck  | `--filter @keyif/worker typecheck`                                   | PASS                      | `/tmp/cv2-05a-followup-worker-typecheck.log`  |
+| Worker unit       | `--filter @keyif/worker test`                                        | **7 files / 78 passed**   | `/tmp/cv2-05a-followup-worker-tests.log`      |
+| Lint              | `exec eslint packages/catalog-manifest apps/worker --max-warnings 0` | PASS                      | `/tmp/cv2-05a-followup-lint.log`              |
+| Diff              | `git diff --check`                                                   | PASS                      | terminal                                      |
+
+Synthetic fixture/facts files remain disposable under `/tmp`; follow-up logs are mode 0600. No real
+asset inspection or real-list dry-run was performed in this follow-up. All five A-owned input hashes
+match the baseline recorded above; the handoff and assets are untouched. No dependency/lockfile change,
+install, DB/network/storage/SSH/service operation, commit, push or deploy was performed.
