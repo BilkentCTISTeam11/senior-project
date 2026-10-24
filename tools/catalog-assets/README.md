@@ -450,3 +450,161 @@ PNG framing remain for independent review and root's bounded three-item pilot:
 mandatory compressed/WebP/quantized ABO, corrected fixture, transformed SAM washer.
 Root inspects resulting PNGs before the explicit approved cohort. Keep all prior
 quarantine/evidence receipts; neither numeric counts nor rendering grants approval.
+
+### A-03 E2: material-extension runtime caches
+
+Renderer recipe `a03-render-evidence-e2-v1` freezes each parsed material-extension
+dictionary against the raw GLB JSON **before** `BlenderGlTF.create`. Source-authored
+`blender_mat`/`blender_nodetree` keys are rejected, including nested occurrences.
+After creation every original extension, factor, texture and nested JSON value
+must still match. Only newly added keys at the explicit known `KHR_materials_*`
+payload boundary may be runtime caches:
+
+- `blender_mat`: `isinstance(value, bpy.types.Material)` and RNA id `Material`.
+- `blender_nodetree`: `isinstance(value, bpy.types.ShaderNodeTree)` and RNA id
+  `ShaderNodeTree`.
+
+No recursive key masking or string/type-name-only acceptance occurs. Extra keys,
+wrong/null types and altered/missing source content remain failures. The importer
+cache objects are never removed or modified. Per-material `runtime_cache_evidence`
+contains only JSON-safe extension/key/RNA-type strings, not RNA objects.
+
+Existing source/bridge/image/shader and post-render immutability checks remain.
+The exact triangle-count gate is unchanged; the 21 E3 mismatches are not waived.
+Local A03 focused suite: 14/14 tests passed, including four E2 behavior regressions
+with explicit RNA-class test doubles. Python syntax/diff checks passed. These are
+not proof of pinned Blender execution. Root obtains independent review, then a
+fresh oven/radiator/glazed-door 4.2.3 pilot before retrying only the 22 explicit E2
+material failures. Preserve first-run receipts, source hashes and unresolved
+visual/provenance/category/placement decisions. No server job ran in implementation.
+
+## A-04: explicit editor-origin compatibility (translation only)
+
+New independent tool `normalize-origin.mjs`; no A01/A02/A03 module/helper changes.
+One explicitly approved static ordinary product per invocation. It does not infer
+mounts/categories/front, rotate, rescale, repair or overwrite models. Missing
+placement contracts and excluded/unresolved opening or built-in bindings yield
+`status:"quarantined"`, `output:null`; bad source/hash/path/runtime refuses output.
+Root remains responsible for the correctness of the explicit ordinary-product
+approval. A permitted anchor alone never establishes an oven/hob/opening binding.
+
+Input JSON v1 (illustrative synthetic metrics, not real-source approval):
+
+```json
+{
+  "schema_version": 1,
+  "source_id": "explicit-ordinary-id",
+  "source_path": "/input/final.glb",
+  "input_sha256": "<actual final A01 primary SHA-256>",
+  "expected_bounds": {"min": [1.5, -3, 3], "max": [2.5, 0, 5]},
+  "expected_dimensions": {"width": 1, "depth": 2, "height": 3},
+  "anchor": "FLOOR",
+  "binding_class": "ordinary_product",
+  "origin_policy": "editor_bbox_bottom_center",
+  "placement_evidence": {
+    "approved": true,
+    "anchor": "FLOOR",
+    "source_sha256": "<same actual final primary SHA-256>",
+    "reviewer": "<root reviewer>",
+    "view_receipt_sha256": "<reviewed final-model view receipt SHA-256>",
+    "rationale": "<explicit installation/ordinary binding decision>"
+  },
+  "front_evidence": {
+    "approved": true,
+    "front_basis": "+Z",
+    "source_sha256": "<same actual final primary SHA-256>",
+    "reviewer": "<root reviewer>",
+    "view_receipt_sha256": "<reviewed final-model view receipt SHA-256>",
+    "rationale": "<explicit front review; no guessed yaw>"
+  },
+  "prior_visual_hold": true
+}
+```
+
+Allowed anchors: FLOOR/WALL/CEILING/SURFACE. SURFACE additionally requires
+`support_parent_reference` (explicit safe reference) both at the top level and in
+`placement_evidence`, with exactly equal values. This reference is retained in
+receipt metadata; no host or parent is inferred or assigned in the application.
+Unresolved/missing parent references quarantine. Expected bounds/dimensions are
+fresh exact A01 metrics in metres, with glTF X/Y/Z = width/height/depth. Retain
+source provenance, previous anchor convention and holds as input metadata.
+
+Root executes this CLI in the unchanged pinned worker container:
+
+```sh
+node --max-old-space-size=768 /task/normalize-origin.mjs \
+  --input /input/candidate.origin.json --output /output/candidate.origin.v1 \
+  --worker-module /app/worker/dist/glb.js --runtime-receipt /input/runtime.json
+```
+
+The CLI enforces the exact immutable worker image id, module SHA, original module
+path in the runtime receipt and full export list from the A01 runtime pin. The
+local newer worker is intentionally rejected by CLI. Root's named-container
+watchdog enforces 180s actual container stop, network none, 2 CPU/2 GiB/128 PIDs,
+<=256 MiB tmpfs, heap768 MiB, max2 concurrent. Source/input/tool/runtime mounts are
+read-only and only the dedicated new output mount is writable. No arbitrary scan.
+
+Source <=128 MiB, embedded resources, one default scene, ordered unambiguous roots,
+static unskinned/unanimated triangles only. Raw used/required/nested extension
+inventory is checked before decoding. Unknown semantic extension/core properties,
+sparse accessors and opaque buffer/bufferView or independently named/annotated
+sampler metadata are conservatively rejected. Supported quantization/WebP/material
+extensions and their exact raw payloads are retained. For a translated compressed
+source, only meshopt transport is removed losslessly and recorded; there is no
+image conversion/dequantization/optimization. Source bytes never change.
+
+Fresh world bounds determine `(cx,minY,cz)`. All residuals <=1e-6m preserve exact
+bytes with no wrapper. Otherwise a single new parent translates all original
+ordered roots by `(-cx,-minY,-cz)` at the original coordinates. Child local
+transforms/parents, source yaw/front, scene metadata, mesh/material/sampler/image
+content remain unchanged. Output residuals must be <=1e-6m; full translated bounds
+and extents must agree within abs1e-6m or rel1e-6. No threshold relaxation.
+
+Proof independently re-decodes original and output, validates all accessor values
+and local/world matrices finite, and checks exact raw original node properties,
+scene metadata and accessor min/max. It verifies the sole wrapper's exact
+translation/identity rotation+scale/ordered roots/absence of other properties,
+then undoes only that wrapper on the fresh output Document. Full bidirectional
+public-property equality, typed-array component/normalization/bytes, images,
+retained extension payloads/flags and separately serialized canonical full JSON+
+BIN equality must pass. Only physical buffer containers are ignored, after opaque
+raw storage metadata was refused. Harmless writer re-expression that cannot meet
+this proof also quarantines; source transforms are never silently repaired.
+
+Exclusive `staged.glb` is re-read and checked before atomic `receipt.json`.
+Source/runtime/tool hashes are checked again immediately before terminal receipt
+publication; failure leaves an incomplete directory requiring a new attempt.
+Receipt v1 (`a04-editor-origin-v1`) includes source metadata/hash, runtime/tool
+hashes/identity, approved evidence references, translation, original/final bounds,
+residuals/extents, content proof digest and removed transport list. All acceptance
+flags remain false. `verifyStage(directory)` verifies completion and staged-file
+path/size/hash (not human approval or cryptographic authenticity).
+
+Downstream `mobile`, `height_map`, `visual_evidence` entries are explicitly pending
+against the new staged SHA, with null paths. Pretranslation mobile and height-map
+reuse is false. Root constructs new A01 inputs with full origin lineage, rebuilds
+mobile/recomputes origin-dependent height maps and rechecks the final A01 primary's
+origin. New A03 evidence must refer to that actual final primary hash. No old render
+is silently promoted and no output height-map path is invented.
+
+Focused verification:
+
+```sh
+node --test tools/catalog-assets/test_normalize_origin.mjs
+node --check tools/catalog-assets/normalize-origin.mjs
+```
+
+15 synthetic tests passed: ordinary anchors, exact preservation, translated nested/
+scaled hierarchy, meshopt+WebP+quantization/material retention, raw unknown/lost
+features, typed/material/sampler/image corruption, wrapper forgery, finite/expected
+metrics, excluded bindings/evidence, source/runtime/path/partial/tamper refusal,
+and interrupted completion. Representative placement uses actual existing editor
+source transpiled only into temporary files with installed TypeScript and existing
+compiled scene-engine math. Floor contact, wall back-plane, ceiling reach and
+SURFACE support top plus correct/wrong parent validation are tested. No app/build
+files are written and no interactive/mobile QA is claimed. Pure transforms use the
+local compiled worker; exact pinned CLI success awaits root's reviewed pilot.
+
+Root's explicit pilot: ceiling pendant, ordinary wall item, off-centre floor lamp,
+already-valid SAM, plus excluded opening/built-in proving quarantine. New directory
+per attempt; review before any bounded batch. No server/DB/commit ran here.
