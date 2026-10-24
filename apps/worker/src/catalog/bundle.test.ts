@@ -8,6 +8,55 @@ import { sha256 } from '@keyif/catalog-manifest';
 import { buildParametricBox } from '../glb.js';
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 describe('offline single-file inspector distribution', () => {
+  it('supports --out-dir without changing bundle bytes or private permissions', async () => {
+    const scratch = await mkdtemp('/tmp/cv2-05a-bundle-option-');
+    try {
+      const build = (directory: string) => {
+        const result = spawnSync(
+          process.execPath,
+          ['apps/worker/scripts/build-catalog-inspector.mjs', '--out-dir', directory],
+          { cwd: repository, encoding: 'utf8', timeout: 30000 },
+        );
+        expect(result.status, result.stderr).toBe(0);
+        return JSON.parse(result.stdout) as { bundle: string; sha256: string };
+      };
+      const first = build(join(scratch, 'first'));
+      const second = build(join(scratch, 'second'));
+      expect(dirname(first.bundle)).toBe(join(scratch, 'first'));
+      expect(dirname(second.bundle)).toBe(join(scratch, 'second'));
+      expect(first.sha256).toBe(second.sha256);
+      expect(await readFile(first.bundle)).toEqual(await readFile(second.bundle));
+      expect(sha256(await readFile(first.bundle))).toBe(first.sha256);
+      expect((await stat(dirname(first.bundle))).mode & 0o777).toBe(0o700);
+      expect((await stat(first.bundle)).mode & 0o777).toBe(0o600);
+      expect((await stat(`${first.bundle}.sha256`)).mode & 0o777).toBe(0o600);
+      expect(await readFile(`${first.bundle}.sha256`, 'utf8')).toContain(first.sha256);
+      expect(
+        spawnSync(
+          process.execPath,
+          ['apps/worker/scripts/build-catalog-inspector.mjs', '--out-dir'],
+          { cwd: repository },
+        ).status,
+      ).not.toBe(0);
+      expect(
+        spawnSync(
+          process.execPath,
+          ['apps/worker/scripts/build-catalog-inspector.mjs', '--out-dir', ''],
+          { cwd: repository },
+        ).status,
+      ).not.toBe(0);
+      expect(
+        spawnSync(
+          process.execPath,
+          ['apps/worker/scripts/build-catalog-inspector.mjs', '--unknown'],
+          { cwd: repository },
+        ).status,
+      ).not.toBe(0);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
   it('builds reproducibly and inspects synthetic files with the same bundle as its isolated child', async () => {
     const build = () => {
       const result = spawnSync(

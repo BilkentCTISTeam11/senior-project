@@ -1,7 +1,7 @@
 /** Offline build using the already-pinned tsup/esbuild installation. No dependency install. */
 import process from 'node:process';
 import console from 'node:console';
-import { TextEncoder } from 'node:util';
+import { TextEncoder, parseArgs } from 'node:util';
 import { createRequire, builtinModules } from 'node:module';
 import { fileURLToPath, URL } from 'node:url';
 import { resolve, relative } from 'node:path';
@@ -13,7 +13,14 @@ const packageRequire = createRequire(
 );
 const toolRequire = createRequire(packageRequire.resolve('tsup'));
 const { build } = toolRequire('esbuild');
-const outputDir = '/tmp/cv2-05a-bundle';
+const { values } = parseArgs({
+  options: { 'out-dir': { type: 'string' } },
+  strict: true,
+  allowPositionals: false,
+});
+if (values['out-dir'] === '') throw new Error('invalid_output_directory');
+const outputDir =
+  values['out-dir'] === undefined ? '/tmp/cv2-05a-bundle' : resolve(values['out-dir']);
 const externalPackages = [
   'sharp',
   '@gltf-transform/core',
