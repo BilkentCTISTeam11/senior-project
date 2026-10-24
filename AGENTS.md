@@ -53,6 +53,16 @@ Handoff and environment: `docs/tasks/catalog/CV2-01-handoff.md`.
   accurately; new Codex-only work must not be credited to Claude merely because of the old trailer rule.
 - E2E ports are API 3101 / web 5274 with `keyif_catalog_e2e`, Redis DB 6 and `keyif-catalog` bucket.
 
+## Claude orchestration resumed (2026-10-24)
+
+- Owner instruction 2026-10-24: Claude in `renoda:catalog %29` takes the catalogue orchestration back
+  from `catalog-codex %45` (stopped at its Codex usage limit after the 03b3c architect report).
+- Owner allowed closing catalog-codex once idle: %45 and %47 were closed 2026-10-24 (idle). %46
+  finishes CV2-03b3c1 (incl. review fixes); then the window is closed and implementation returns to
+  %30 in `renoda:catalog`. %31 dev node process and M8 services stay untouched.
+- Same workflow and attribution rule as above: commits orchestrated from here carry the Claude
+  trailer; earlier Codex-only work is not re-attributed.
+
 ## Workspace and isolation
 
 - Worktree `/Users/ulasctmac/projects/keyif-catalog-v2`, branch `feature/catalog-v2` (from

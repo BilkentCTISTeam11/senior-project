@@ -411,3 +411,13 @@ belong in the relevant spec/validation document and an appended continuation rec
   take20; atomicfallback consistent404/409; modeldelivery must share product-first lock order with
   adminapproval (product->asset->request) to avoid request-first FK parent deadlock. Wait for full
   concrete report/folded scope and extracted implementation spec; gate remains closed.
+
+## Claude resumes orchestration — 2026-10-24
+
+- Owner (2026-10-24): Claude in `renoda:catalog %29` re-takes orchestration. %45 had stopped at its
+  Codex usage limit right after the 03b3c architect report (`/private/tmp/cv2-03b3c-architect-
+  review.md`, now `CV2-03b3c-architect-review.md`). HEAD `110688f` (03b3b closed). Dedicated %46 idle.
+- Main-owned `CV2-03-assets-handoff.md` + `assets/` remain uncommitted and untouched.
+- 03b3c umbrella marked architect-approved; concrete part `CV2-03b3c1-api-guards.md` written from
+  the report (§1-§4, §6 c1). Next: architect closure of c1 → %46 → reviewers → local commit; then
+  CV2-03b3c2 (product-first lock order incl. admin delivery).
