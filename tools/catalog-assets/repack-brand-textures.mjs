@@ -58,8 +58,15 @@ export function rawCompare(original,output,replacements){
  if(!b.bin.subarray(0,prefix.length).equals(prefix))fail('GEOMETRY_BYTES_CHANGED');
  return {pass:true,allowed_json_changes:allowed,original_bin_sha256:hash(a.bin),preserved_prefix_sha256:hash(prefix),zeroed_old_image_slots:slots,all_other_json_identical:true,physical_geometry_identical:true};
 }
+export function receiptMetadata(config){
+ if(config.receipt_metadata===undefined)return {modification:'brand mark removed from texture',licence:'CC BY 4.0',author:'Amazon.com'};
+ const m=config.receipt_metadata;
+ if(!m||typeof m!=='object'||Array.isArray(m)||['modification','licence','author'].some(k=>typeof m[k]!=='string'||!m[k].trim()))fail('RECEIPT_METADATA');
+ if(Object.keys(m).some(k=>!['modification','licence','author','licence_url','source_url','provenance'].includes(k)))fail('RECEIPT_METADATA_FIELDS');
+ return structuredClone(m);
+}
 function accessorEvidence(doc){return doc.getRoot().listAccessors().map(a=>{const data=a.getArray();if(!data)fail('NO_ARRAY');return {name:a.getName(),type:a.getType(),componentType:a.getComponentType(),normalized:a.getNormalized(),count:a.getCount(),arrayType:data.constructor.name,byteLength:data.byteLength,sha256:hash(Buffer.from(data.buffer,data.byteOffset,data.byteLength))};});}
-async function run(configFile,out,moduleFile,pinFile){
+export async function run(configFile,out,moduleFile,pinFile){
  const c=JSON.parse(await fs.readFile(configFile)),pin=JSON.parse(await fs.readFile(pinFile));
  if(pin.imageId!=='sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac'||pin.workerSha256!=='0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9'||hash(await fs.readFile(moduleFile))!==pin.workerSha256)fail('RUNTIME_PIN');
  const w=await import(pathToFileURL(moduleFile));if(!equal(Object.keys(w).sort(),pin.exports.sort()))fail('RUNTIME_EXPORTS');await decoderReady(moduleFile);
@@ -85,7 +92,7 @@ async function run(configFile,out,moduleFile,pinFile){
  await fs.mkdir(out);const file=path.join(out,'primary.glb');await fs.writeFile(file,final,{flag:'wx'});
  const persisted=await fs.readFile(file);if(!persisted.equals(final))fail('PUBLISHED_BYTES');rawCompare(input,persisted,replacements);
  const receipt={schema_version:1,version:VERSION,source_id:c.source_id,source:{path:c.source_path,sha256:c.input_sha256,bytes:input.length},output:{path:file,sha256:hash(persisted),bytes:persisted.length},
-  modification:'brand mark removed from texture',licence:'CC BY 4.0',author:'Amazon.com',import_ready:false,visual_pass:false,terminal:true,status:'edited_evidence_only',
+  ...receiptMetadata(c),import_ready:false,visual_pass:false,terminal:true,status:'edited_evidence_only',
   method:'pinned worker setImage/writeGlb candidate; image payloads finalized in original raw skeleton with fixed geometry ranges and zeroed superseded image slots',
   worker_candidate_sha256:hash(candidate),runtime:{imageId:pin.imageId,workerSha256:pin.workerSha256},tool_sha256:hash(await fs.readFile(fileURLToPath(import.meta.url))),texture_tool:c.texture_tool,images:c.images,raw_comparison:rawProof,typed_data:{pass:true,accessors:typed},numeric,source_hash_unchanged:true};
  await fs.writeFile(path.join(out,'receipt.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify({id:c.source_id,output:receipt.output,status:receipt.status}));
