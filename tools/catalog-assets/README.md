@@ -608,3 +608,43 @@ local compiled worker; exact pinned CLI success awaits root's reviewed pilot.
 Root's explicit pilot: ceiling pendant, ordinary wall item, off-centre floor lamp,
 already-valid SAM, plus excluded opening/built-in proving quarantine. New directory
 per attempt; review before any bounded batch. No server/DB/commit ran here.
+
+
+### A-03 E3: source-derived duplicate-index face evidence
+
+`a03-render-evidence-e3-v1` preserves the exact-count path. A mismatch is accepted
+only for a single reachable mesh node, single mesh/primitive, indexed TRIANGLES,
+valid uncompressed uint index accessor and no morph/skin/instancing/repeated-index
+triangles. Sparse, malformed, misaligned and out-of-bounds layouts fail closed.
+Source duplicate counts come from raw, hash-verified source-derived index bytes
+(or the already independently verified meshopt-only bridge), never from observed loss.
+
+Canonical unordered vertex-index triples identify duplicate faces, including reversed
+winding. Independently computed source count must equal the worker count; source count
+minus duplicates must exactly equal Blender's evaluated count. Additionally, sorted-used
+index ranks reproduce the pinned importer's vertex indexing and require exact unique-source
+versus evaluated triangle topology equality and matching vertex counts. This prevents
+retained duplicates masking a lost unique face. Zero-area, coincident-position and
+near-degenerate triangles never create an allowance. No model repair, tolerance,
+importer/SDK change or worker change is made.
+
+Receipts retain the original expected/actual count fields and add `triangle_count_evidence`
+with policy, canonicalization, source/worker/duplicate/predicted/evaluated counts and
+independently hashed source/evaluated topology. Exact-count results do not claim that
+source duplicates were counted. Existing material-extension, importer diagnostic,
+image/shader, bounds, camera and source/bridge hash checks remain unchanged.
+
+`diagnose-import-triangles.py` is a numerical-only probe for the existing pinned E2
+importer; it imports/reads evaluated meshes but never renders, saves or exports a model.
+The 21 public-candidate diagnosis and minimal specification are in
+`docs/tasks/mobile/A-03-E3-diagnosis.md`. Original source, inputs, decoder bridges and
+receipts remain immutable; diagnostic artifacts live in a fresh directory only.
+
+```sh
+python3 -B -m unittest discover -s tools/catalog-assets -p 'test_*.py' -v
+node --test tools/catalog-assets/test_*.mjs
+```
+
+Root must review E3 before any fresh pinned render pilot/cohort. These local tests
+exercise synthetic topology and fake evaluated meshes; they do not claim a pinned
+E3 render or visual pass. All evidence/import acceptance flags remain false.

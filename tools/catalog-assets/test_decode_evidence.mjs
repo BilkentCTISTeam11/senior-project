@@ -203,7 +203,7 @@ assert evidence==[[{'extension':'KHR_materials_transmission','key':'blender_mat'
 json.dumps(evidence,allow_nan=False)
 assert document==original
 assert frozen[0]==original['materials'][0]['extensions']
-assert r.VERSION=='a03-render-evidence-e2-v1'
+assert r.VERSION=='a03-render-evidence-e3-v1'
 # No caches, or only one cache, is valid too; neither cache is required.
 document,parsed=fixture();frozen=r.freeze_material_extensions(document,parsed)
 assert r.compare_material_extensions(frozen,parsed,types)==[[],[]]

@@ -17,7 +17,7 @@ import sys
 import tempfile
 import uuid
 
-VERSION = 'a03-render-evidence-e2-v1'
+VERSION = 'a03-render-evidence-e3-v1'
 BLENDER_IMAGE = 'sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163'
 WORKER_IMAGE = 'sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac'
 WORKER_SHA = '0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9'
@@ -415,6 +415,116 @@ def evaluated_geometry(bpy):
     return bounds, triangles
 
 
+
+def source_duplicate_faces(document, binary):
+    """Independently count exact duplicate index triples, never geometric degeneracy."""
+    reason = 'E3_SOURCE_TOPOLOGY_UNSUPPORTED'
+    def integer(value, minimum=0):
+        require(type(value) is int and value >= minimum, reason)
+        return value
+    try:
+        require(len(document['meshes']) == 1 and len(document['meshes'][0]['primitives']) == 1, reason)
+        require(not document['meshes'][0].get('weights'), reason)
+        nodes = document['nodes']
+        mesh_nodes = [i for i, node in enumerate(nodes) if 'mesh' in node]
+        require(len(mesh_nodes) == 1 and type(nodes[mesh_nodes[0]]['mesh']) is int
+                and nodes[mesh_nodes[0]]['mesh'] == 0, reason)
+        require(len(document['scenes']) == 1 and type(document['scene']) is int and document['scene'] == 0, reason)
+        pending = list(document['scenes'][0]['nodes'])
+        seen = set()
+        while pending:
+            index = integer(pending.pop())
+            require(index < len(nodes) and index not in seen, reason)
+            seen.add(index)
+            node = nodes[index]
+            require('skin' not in node and not node.get('weights') and
+                    'EXT_mesh_gpu_instancing' not in node.get('extensions', {}), reason)
+            pending.extend(node.get('children', []))
+        require(mesh_nodes[0] in seen, reason)
+        primitive = document['meshes'][0]['primitives'][0]
+        require(type(primitive.get('mode', 4)) is int and primitive.get('mode', 4) == 4
+                and not primitive.get('targets'), reason)
+        accessors = document['accessors']
+        position_index = integer(primitive['attributes']['POSITION'])
+        position = accessors[position_index]
+        require(position['type'] == 'VEC3' and 'sparse' not in position, reason)
+        vertex_count = integer(position['count'], 1)
+        indices_index = integer(primitive['indices'])
+        indices = accessors[indices_index]
+        require(indices['type'] == 'SCALAR' and type(indices['componentType']) is int
+                and indices['componentType'] in (5121, 5123, 5125)
+                and indices.get('normalized', False) is False and 'sparse' not in indices, reason)
+        count = integer(indices['count'], 3)
+        require(count % 3 == 0, reason)
+        view = document['bufferViews'][integer(indices['bufferView'])]
+        require(integer(view.get('buffer', 0)) == 0 and 'byteStride' not in view
+                and not view.get('extensions'), reason)
+        require(len(document['buffers']) == 1 and not document['buffers'][0].get('uri'), reason)
+        buffer_size = integer(document['buffers'][0]['byteLength'], 1)
+        require(buffer_size <= len(binary) <= buffer_size + 3, reason)
+        view_offset = integer(view.get('byteOffset', 0))
+        view_size = integer(view['byteLength'], 1)
+        accessor_offset = integer(indices.get('byteOffset', 0))
+        code, width = {5121: ('B', 1), 5123: ('H', 2), 5125: ('I', 4)}[indices['componentType']]
+        require(view_offset + view_size <= buffer_size and view_offset % width == 0
+                and accessor_offset % width == 0 and accessor_offset + count * width <= view_size, reason)
+        offset = view_offset + accessor_offset
+        faces, used = set(), set()
+        for i in range(0, count, 3):
+            triangle = struct.unpack_from('<' + code * 3, binary, offset + i * width)
+            require(all(index < vertex_count for index in triangle) and len(set(triangle)) == 3, reason)
+            faces.add(tuple(sorted(triangle)))
+            used.update(triangle)
+        # The pinned importer builds vertices from sorted unique *indices* per
+        # primitive with merge_vertices=False. Positions/UVs never define identity.
+        ranks = {index: rank for rank, index in enumerate(sorted(used))}
+        topology = sorted(tuple(ranks[index] for index in face) for face in faces)
+        return {'source_triangle_count': count // 3, 'source_duplicate_face_count': count // 3 - len(faces),
+                'source_unique_triangle_count': len(faces), 'source_position_count': vertex_count,
+                'import_vertex_count': len(used), 'topology': topology}
+    except (KeyError, IndexError, TypeError, struct.error, AttributeError):
+        raise ValueError(reason) from None
+
+
+def evaluated_triangle_topology(bpy):
+    objects = [obj for obj in bpy.context.scene.objects if obj.type == 'MESH']
+    require(len(objects) == 1, 'E3_EVALUATED_TOPOLOGY_MISMATCH')
+    evaluated = objects[0].evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    try:
+        mesh.calc_loop_triangles()
+        return len(mesh.vertices), [tuple(sorted(triangle.vertices)) for triangle in mesh.loop_triangles]
+    finally:
+        evaluated.to_mesh_clear()
+
+
+def triangle_count_evidence(document, binary, expected, actual, evaluated_topology):
+    require(type(expected) is int and type(actual) is int and expected > 0 and actual > 0,
+            'IMPORTED_TRIANGLES_MISMATCH')
+    if actual == expected:
+        return {'policy': 'exact', 'worker_expected_triangle_count': expected,
+                'predicted_triangle_count': expected, 'evaluated_triangle_count': actual}
+    proof = source_duplicate_faces(document, binary)
+    duplicates = proof['source_duplicate_face_count']
+    predicted = proof['source_triangle_count'] - duplicates
+    require(proof['source_triangle_count'] == expected and duplicates > 0 and predicted == actual,
+            'IMPORTED_TRIANGLES_MISMATCH')
+    vertices, faces = evaluated_topology()
+    require(type(vertices) is int and vertices == proof['import_vertex_count']
+            and len(faces) == actual and all(len(face) == 3 and all(type(v) is int for v in face) for face in faces),
+            'E3_EVALUATED_TOPOLOGY_MISMATCH')
+    actual_topology = sorted(tuple(sorted(face)) for face in faces)
+    require(actual_topology == proof['topology'], 'E3_EVALUATED_TOPOLOGY_MISMATCH')
+    source_digest = digest(json.dumps(proof['topology'], separators=(',', ':')).encode())
+    actual_digest = digest(json.dumps(actual_topology, separators=(',', ':')).encode())
+    return {'policy': 'source_duplicate_index_faces_v1', 'canonicalization': 'unordered_vertex_index_triples',
+            'worker_expected_triangle_count': expected,
+            'source_triangle_count': proof['source_triangle_count'], 'source_duplicate_face_count': duplicates,
+            'predicted_triangle_count': predicted, 'evaluated_triangle_count': actual,
+            'source_position_count': proof['source_position_count'], 'import_vertex_count': vertices,
+            'source_topology_sha256': source_digest, 'evaluated_topology_sha256': actual_digest}
+
+
 def setup_camera(bpy, bounds, direction, label):
     from mathutils import Vector
     corners = [Vector(v) for v in itertools.product(*zip(bounds['min'], bounds['max']))]
@@ -506,7 +616,8 @@ def main():
     expected = row['expected_bounds']
     mapped = {'min': [expected['min'][0], -expected['max'][2], expected['min'][1]],
               'max': [expected['max'][0], -expected['min'][2], expected['max'][1]]}
-    require(triangles == row['expected_triangle_count'], 'IMPORTED_TRIANGLES_MISMATCH')
+    triangle_evidence = triangle_count_evidence(document, binary, row['expected_triangle_count'], triangles,
+                                                lambda: evaluated_triangle_topology(bpy))
     equal_bounds(bounds, mapped)
     scene.render.engine = 'CYCLES'
     scene.cycles.device = 'CPU'
@@ -551,6 +662,7 @@ def main():
                'renderer_sha256': digest(read_file(__file__)), 'source_extensions': sorted(extension_inventory(glb(original)[0])),
                'render_extensions': sorted(extension_inventory(document)), 'expected_bounds_gltf': expected,
                'world_bounds_blender': bounds, 'expected_triangle_count': row['expected_triangle_count'], 'actual_triangle_count': triangles,
+               'triangle_count_evidence': triangle_evidence,
                'import_evidence': imported, 'excluded_imported_cameras_lights': excluded, 'views': views,
                'terminal': True, 'status': 'evidence_only', 'source_hash_unchanged': True,
                'visual_pass': False, 'import_ready': False}
