@@ -76,6 +76,14 @@ def environment(root):
     return rows, args
 
 
+def add_r5_fields(receipt, row):
+    original = p.residual(row['expected_bounds'])
+    fields = dict(dropped_identity_trs=0, dropped_near_identity_trs=[], position_range_float32_normalized=0, spec_default_fields_added=[],
+                  preserved_residual=original if receipt['action'] == 'preserve_bytes' else None)
+    receipt.update(copy.deepcopy(fields))
+    receipt['proof'].update(copy.deepcopy(fields), original_residual=original)
+
+
 class WrapperTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='a04-pilot-test-')
@@ -111,6 +119,7 @@ class WrapperTests(unittest.TestCase):
             dropped_texture_names=[], proof=dict(dropped_texture_names=[]),
             translation=[-v if v != 0 else 0 for v in p.residual(row['expected_bounds'])] if row['pilot_expected_action'] == 'translate_parent' else [0, 0, 0],
             output=dict(path=str(staged), sha256=p.sha(data), bytes=len(data)))
+        add_r5_fields(receipt, row)
         write(directory/'receipt.json', receipt)
         return plan, paths, row, receipt, staged
 
@@ -311,6 +320,8 @@ class WrapperTests(unittest.TestCase):
                                output=dict(path=str(staged), sha256=p.sha(data), bytes=len(data)))
             else:
                 receipt.update(reason='UNRESOLVED_OR_EXCLUDED_BINDING', output=None)
+            if row['pilot_expected_status'] == 'staged':
+                add_r5_fields(receipt, row)
             write(directory/'receipt.json', receipt)
             result = p.verify_result(plan, paths, row, self.args.tool_sha256)
             self.assertEqual(result['status'], row['pilot_expected_status'])
@@ -435,7 +446,7 @@ class WrapperTests(unittest.TestCase):
     def test_v3_version_matches_frozen_tool_and_v2_receipts_are_refused(self):
         tool = Path(p.__file__).with_name('normalize-origin.mjs').read_text()
         self.assertEqual(re.search(r"export const VERSION='([^']+)'", tool).group(1), p.VERSION)
-        self.assertEqual(p.VERSION, 'a04-editor-origin-v3')
+        self.assertEqual(p.VERSION, 'a04-editor-origin-v5')
         plan, paths, row, receipt, staged = self.result_fixture()
         receipt['recipe_version'] = 'a04-editor-origin-v2'
         write(staged.parent/'receipt.json', receipt)
@@ -518,6 +529,89 @@ class WrapperTests(unittest.TestCase):
         write(staged.parent/'receipt.json', receipt)
         with self.assertRaisesRegex(p.PilotError, 'RESULT_ACCESSOR_MAPPING_INVALID'):
             p.verify_result(plan, paths, row, self.args.tool_sha256)
+
+
+    def test_r5_tolerance_is_pinned_in_both_languages_and_action_metrics(self):
+        tool = Path(p.__file__).with_name('normalize-origin.mjs').read_text()
+        self.assertEqual(float(re.search(r'export const PRESERVE_TOLERANCE=([^;]+);', tool).group(1)), p.PRESERVE_TOLERANCE)
+        self.assertEqual(p.PRESERVE_TOLERANCE, 1e-4)
+        for y in (5e-6, 2e-4):
+            rows = copy.deepcopy(self.rows)
+            row = next(r for r in rows if r['source_id'] == 'fridge-mini')
+            row['expected_bounds'] = dict(min=[-1,y,-1], max=[1,2+y,1])
+            row['expected_dimensions'] = dict(width=2, depth=2, height=(2+y)-y)
+            row['pilot_expected_action'] = 'preserve_bytes'
+            if y < p.PRESERVE_TOLERANCE:
+                p.validate_rows(rows)
+            else:
+                with self.assertRaisesRegex(p.PilotError, 'ACTION_METRICS_MISMATCH'):
+                    p.validate_rows(rows)
+
+    def test_r5_result_fields_are_strict_in_both_copies_and_action_specific(self):
+        for row in (self.rows[0], next(r for r in self.rows if r['source_id'] == 'fridge-mini')):
+            plan, paths, row, good, staged = self.result_fixture(row)
+            add_r5_fields(good, row)
+            p.validate_r5_fields(good)
+            for change in (lambda r:r.pop('preserved_residual'), lambda r:r.update(position_range_float32_normalized=True),
+                           lambda r:r['proof'].update(position_range_float32_normalized=False),
+                           lambda r:r['proof'].update(spec_default_fields_added=[dict(location='', extension='bad', key='x')]),
+                           lambda r:r['proof'].update(original_residual=[False,0,0]),
+                           lambda r:r.update(preserved_residual=[0,.001,0])):
+                bad = copy.deepcopy(good)
+                change(bad)
+                with self.assertRaises(p.PilotError):p.validate_r5_fields(bad)
+            write(staged.parent/'receipt.json', good)
+            p.verify_result(plan, paths, row, self.args.tool_sha256)
+        translated = copy.deepcopy(good)
+        translated.update(action='translate_parent', preserved_residual=None, position_range_float32_normalized=1,
+                          spec_default_fields_added=[dict(location='/materials/0', extension='KHR_materials_clearcoat', key='clearcoatFactor')])
+        translated['proof'].update({k:copy.deepcopy(translated[k]) for k in ('preserved_residual','position_range_float32_normalized','spec_default_fields_added')}, original_residual=[0,.001,0])
+        p.validate_r5_fields(translated)
+
+    def test_r6_recomputed_trs_records_ignore_self_consistent_forgery(self):
+        source = self.root/'source-trs.glb'
+        output = self.root/'output-trs.glb'
+        def data(nodes):
+            raw = json.dumps(dict(asset=dict(version='2.0'), nodes=nodes)).encode()
+            raw += b' ' * (-len(raw) % 4)
+            return struct.pack('<IIIII', 0x46546C67, 2, 28+len(raw)+4, len(raw), 0x4E4F534A)+raw+struct.pack('<II',4,0x004E4942)+b'\0'*4
+        near = [dict(node=0, key='scale', value=[1,1,1+2**-23])]
+        source.write_bytes(data([dict(scale=near[0]['value'],translation=[0,-0.0,0])]))
+        output.write_bytes(data([{},dict(translation=[0,-2,0])]))
+        good=dict(action='translate_parent', dropped_identity_trs=1, dropped_near_identity_trs=near,
+                  proof=dict(dropped_identity_trs=1,dropped_near_identity_trs=copy.deepcopy(near)))
+        self.assertEqual(p.validate_trs_records(good,source,output)['dropped_identity_trs'],1)
+        for exact, records in [(2,near),(1,[]),(True,near),(1,[dict(node=False,key='scale',value=near[0]['value'])])]:
+            bad=copy.deepcopy(good)
+            bad.update(dropped_identity_trs=exact,dropped_near_identity_trs=records)
+            bad['proof'].update(dropped_identity_trs=exact,dropped_near_identity_trs=copy.deepcopy(records))
+            with self.assertRaises(p.PilotError):p.validate_trs_records(bad,source,output)
+        for node in (dict(scale=[1+2*2**-23,1,1]),dict(scale=[1-2*2**-24,1,1]),dict(scale=[1,1,1+1e-6]),dict(translation=[0,1e-6,0]),dict(rotation=[1e-6,0,0,1]),dict(matrix=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1])):
+            with self.assertRaises(p.PilotError):p.compare_raw_nodes([node],[{}],True)
+        self.assertEqual(p.compare_raw_nodes([dict(rotation=[-0.0,0,0,1])],[{}],True)['dropped_identity_trs'],1)
+        with self.assertRaises(p.PilotError):p.compare_raw_nodes([{}],[dict(scale=[1,1,1])],True)
+
+
+    def test_root_float32_scale_neighbours_preserve_original_decimal_evidence(self):
+        self.assertEqual(p.FLOAT32_IDENTITY_SCALES, (1-2**-24,1,1+2**-23))
+        value=[1.00000011920929,0.999999940395355,1]
+        record=p.compare_raw_nodes([dict(scale=value)],[{}],True)
+        self.assertEqual(record,dict(dropped_identity_trs=0,dropped_near_identity_trs=[dict(node=0,key='scale',value=value)]))
+        for v in (1+2*2**-23,1-2*2**-24):
+            with self.assertRaises(p.PilotError):p.compare_raw_nodes([dict(scale=[v,1,1])],[{}],True)
+        for key,value in (('translation',[0,1e-9,0]),('rotation',[1e-9,0,0,1])):
+            with self.assertRaises(p.PilotError):p.compare_raw_nodes([{key:value}],[{}],True)
+
+
+    def test_retained_nonidentity_trs_signed_zero_and_real_difference(self):
+        source=dict(translation=[-0.0,10.001,-0.0],rotation=[0,.7071,-0.0,.7071],scale=[1,2,-0.0])
+        output=dict(translation=[0,10.001,0],rotation=[0,.7071,0,.7071],scale=[1,2,0])
+        self.assertEqual(p.compare_raw_nodes([source],[output],True),dict(dropped_identity_trs=0,dropped_near_identity_trs=[]))
+        for key in ('translation','rotation','scale'):
+            bad=copy.deepcopy(output)
+            bad[key][1]+=1e-9
+            with self.assertRaisesRegex(p.PilotError,'RESULT_RAW_NODE_MISMATCH'):
+                p.compare_raw_nodes([source],[bad],True)
 
 
 if __name__ == '__main__':

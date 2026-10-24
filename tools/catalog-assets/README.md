@@ -758,7 +758,7 @@ and diff checks passed; independent code review found no blocking finding and
 independently ran 43/43 focused tests. These are synthetic local-worker checks;
 real pinned R4 pilot remains unrun and requires separate root authorization.
 
-### A-04 prepared seven-item pilot v2 (not executed)
+### A-04 historical R4 pilot v2 preparation
 
 The same seven root-approved contracts are reused unchanged: six staged with their
 original actions (including fridge-mini preserve_bytes) and one excluded built-in
@@ -847,3 +847,123 @@ optional bijection failures are covered. Logs are in
 No Docker, server writes, contract/bound changes, commit or push. No actual v2
 pilot, placement result, A01/A03 rebuild or import is claimed; those remain for
 root's separately authorized execution.
+
+### A-04 R5: float32 ranges, explicit defaults, kept buffer names, v4 receipts
+
+`a04-editor-origin-v4` applies the binding R5 amendments. Only translate_parent
+may normalize POSITION min/max to Math.fround(source); proof/receipt counts the
+accessors actually affected. Presence/length/finite values and all other raw,
+reference, metadata, typed and canonical checks remain strict. Stale source ranges
+still fail. Retained extension entries match one-to-one; only missing top-level
+KHR_materials_clearcoat clearcoatFactor:0 and clearcoatRoughnessFactor:0 additions
+are permitted and individually recorded. No entry/nested key/source value loss or
+other added field is allowed.
+
+Referenced buffer names are preserved by SDK/accessor edges. Only a non-empty
+buffers[0].name on the non-fallback GLB buffer is allowed; translation requires
+one output buffer and exact raw name equality. Fallback/other buffer names fail;
+no dropped-buffer-name branch exists.
+
+PRESERVE_TOLERANCE=1e-4m in both languages selects preserve_bytes, whose recorded
+preserved_residual must equal proof.original_residual and remain within tolerance.
+Translation records null and requires an original component above tolerance.
+checkBounds stays unchanged; final residual tolerances are 1e-4m for preservation
+and 1e-6m for translation. Micro-translations on scaled/quantized hierarchies remain
+a known fail-closed limit; error evidence records measured bounds differences.
+All new v4 staged receipt fields match their proof and are validated by wrapper.
+
+The six original class-4 failures were checked locally: old measured max bounds
+errors ranged 2.2867677505478134e-6 to 6.434025940869285e-6m. R5 preserved all six
+byte-for-byte with zero measured bounds delta; per-file measurements are in the
+R5 review-fixes append and `/private/tmp/keyif-a04-r5/micro-bounds.json`. This is
+local numeric evidence, not a pinned/full-cohort R5 pilot.
+
+Final checks: **48 normalize / 28 wrapper focused**, **108 Node / 60 Python full**,
+zero failures/skips, detector-data venv used. Syntax/diff checks passed. The one
+independent review's extension/key-type issue was fixed with array negatives.
+
+R5 interim fingerprints are superseded by the R6 fingerprints below.
+
+The v2 command above is historical R4 preparation (root subsequently ran v2).
+Do not reuse its existing directories, old hashes or label for R5. No R5 server
+run command was executed; a fresh label and new tool/wrapper hashes need root's
+separate execution authorization. Approved contracts/bounds remain unchanged.
+
+### A-04 R6: recorded node TRS drops and v5 receipts
+
+SDK_IDENTITY_TOLERANCE=1e-5 only predicts omission. Translated exact-identity
+translation/rotation/scale omissions are accepted using numeric equality (-0=0).
+Near-identity omissions are accepted **only for scale whose Math.fround(value) is
+one of {1-2^-24, 1, 1+2^-23}**, per root decision 2026-10-25 00:35. Other
+node properties/present TRS remain exact; matrix rewrites including identity,
+writer-added keys and all other omissions fail. Before metrics are measured from
+the original source; then only recorded source near-scale entries are set to
+[1,1,1] before unchanged exact Root.equals/canonical checks. Unrecorded differences
+still fail. Bounds/extents gates are unchanged; accepted near-scale drift can
+still quarantine on those gates. The wrapper translation cannot disappear because
+its original residual exceeds 1e-4, while SDK omission tolerance is 1e-5. Wrapper
+rotation/scale defaults were already allowed to be absent.
+
+Proof and receipt carry dropped_identity_trs and dropped_near_identity_trs.
+Both verifiers recompute from source/output raw JSON; verifyStage now requires an
+accessible hash-matching source.path, and copied receipts without original sources
+cannot establish this proof. The wrapper uses its already-verified public source.
+Self-consistent forged records fail; preserve_bytes requires 0/[] and exact bytes.
+
+**Root decision resolved the strict-bound discrepancy:** evaluate in float32
+space, not with the earlier real-number absolute-delta inequality. JS uses
+Math.fround; Python uses IEEE-754 float32 pack/unpack, then exact membership in
+the same three-value set. Decimal-written 1.00000011920929 and 0.999999940395355
+are accepted and their original values stay in the proof. Two float32 steps
+above or below 1 are refused. No generic epsilon was added; translation/rotation,
+SDK prediction, bounds, exact document checks and record recomputation are unchanged.
+All six existing local decimal scale records pass the recomputed policy in both
+languages. No full/pinned cohort outcome is inferred.
+
+Final verification after the root decisions: **55/31 focused**, **115 Node / 63 Python full**, zero failures
+or skips; detector-data venv used. Syntax/diff checks passed. The earlier independent
+review confirmed the discrepancy; root explicitly authorized this exact float32
+policy. No optional additional review pass was performed for this small correction.
+
+| Current file | SHA-256 |
+|---|---|
+| normalize-origin.mjs | `0da96499e5153b5bbd16b2abcf81c8285d3e67c125053c83777d8450fff337c4` |
+| run-a04-pilot.py | `8faeeb79a697f295706ce364c84cb502b33f5fc6eae33e26059b4da5f7470906` |
+
+The R4/v2 command above is historical. After root review, copy the current tool
+and wrapper into new upload-v3 and use this **prepared, unexecuted** command as
+ulas on ai-server. The approved contracts/runtime are reused unchanged. Existing
+v2 directories are never reused; v3 must also be absent or preflight refuses it.
+
+```sh
+A04_UPLOAD=/home/ulas/catalog-assets/a04-pilot-upload-v3
+set -C
+nohup python3 -B -u "$A04_UPLOAD/run-a04-pilot.py" \
+  --run-label v3 \
+  --contracts /home/ulas/catalog-assets/a04-pilot-upload-r3/A-04-pilot-contracts.jsonl \
+  --contracts-sha256 614fa37d634958840dfe3bafa8cd1903d68cae7857845735dd12a69ed7ee8b7d \
+  --tool "$A04_UPLOAD/normalize-origin.mjs" \
+  --tool-sha256 0da96499e5153b5bbd16b2abcf81c8285d3e67c125053c83777d8450fff337c4 \
+  --runtime-receipt /home/ulas/catalog-assets/a03-20261023/tools-reviewed-e2/keyif-a01-runtime.json \
+  --runtime-sha256 5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84 \
+  --wrapper-sha256 8faeeb79a697f295706ce364c84cb502b33f5fc6eae33e26059b4da5f7470906 \
+  > "$A04_UPLOAD/pilot-v3-launch.log" 2>&1 < /dev/null &
+```
+
+No Docker, server writes or commit in this task. The numerical boundary discrepancy is resolved by the root decision;
+the actual pinned re-pilot remains an external gate.
+
+### R6 retained-TRS signed zero (root re-sweep finding 00:50)
+
+Retained translation/rotation/scale arrays are finite, correctly sized numeric
+arrays compared component-wise with ===, so -0 equals 0 even in non-identity
+transforms. All other node keys still use isDeepStrictEqual; matrix omission,
+writer-added TRS and actual numeric differences remain refused. Drop records are
+unchanged and recomputed as before. Python already used numeric equality and is
+covered by the same retained-TRS regression; no wrapper implementation change.
+
+The integration fixture contains literal -0 in retained non-identity translation
+and rotation, stages, and rejects a real 1e-9 change. An extras -0/0 difference is
+still rejected by strict comparison. Final full tests: 115 Node / 63 Python,
+zero failures/skips; detector-data venv used. Current README command carries the
+updated tool SHA; wrapper SHA is unchanged. No server job, write or commit.

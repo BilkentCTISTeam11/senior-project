@@ -235,3 +235,230 @@ public server copies:
 `614fa37d634958840dfe3bafa8cd1903d68cae7857845735dd12a69ed7ee8b7d`.
 The pending repo contract file was not edited or substituted. No Docker, server
 writes or commit. Pilot-v2 preparation follows separately with this tool frozen.
+
+## R5 implementation plan (2026-10-25; architect amendments 1–4 binding)
+
+Only the six allowed tool/test/README/append files change. Existing architect
+review supplies the binding design; perform at most one independent final review.
+Translation-only float32 POSITION range equivalence counts distinct accessors;
+all other raw/type/coverage/typed/canonical gates remain. Match retained extension
+entries one-to-one by location/name and permit only newly emitted top-level
+clearcoatFactor:0 / clearcoatRoughnessFactor:0, recording each addition. Keep raw
+GLB buffer[0] names exactly, reject names on fallback/other buffers, no drop branch.
+Use one 1e-4m preserve-decision constant per language; translated checkBounds and
+1e-6 residual remain unchanged. v4 receipts/proof carry count, additions and
+preserved_residual (null on translation), with strict shape/action/equality checks
+in both tool and wrapper. Diagnose the six original micro-translation failures
+locally from existing public sweep copies if available; retain measured errors.
+No approved bounds/contracts, Docker, server writes or commits.
+
+## R5 — sweep classes and binding amendments (2026-10-25)
+
+Recipe `a04-editor-origin-v4` implements architect amendments 1–4, which override
+the earlier buffer-drop and residual wording. Scope is the six allowed files;
+no contract/approved bound change, Docker, server access/write or commit.
+
+- Translation-only POSITION min/max differences are accepted only with equal
+  presence/length and finite source/output components satisfying Math.fround(s)===o.
+  `position_range_float32_normalized` counts distinct accessors, not components.
+  Exact ranges, all non-POSITION rules and accessor metadata/typed proofs remain;
+  stale finite ranges not equal to data extents fail. Byte preservation stays exact.
+- Retained extension entries match one-to-one by (location, extension name).
+  Whole added/removed entries and nested TextureInfo changes fail. The only
+  permitted added top-level fields are KHR_materials_clearcoat.clearcoatFactor:0
+  and clearcoatRoughnessFactor:0, exactly. Source keys/values stay exact. Each
+  allowance is recorded as location/extension/key in spec_default_fields_added.
+- SDK 4.5.0 keeps names on referenced buffers and accessor equality follows buffer
+  edges even though Root skips the buffer list. Only a non-empty buffers[0].name
+  on the non-fallback GLB buffer is accepted; fallback/other buffer names fail
+  before decoding. Translation requires a single output buffer and exact raw name
+  presence/value. There is no dropped_buffer_names field or loss branch.
+- JS/Python PRESERVE_TOLERANCE constants are both 1e-4m. Residual components within
+  this take preserve_bytes and are recorded as preserved_residual, equal to the
+  proof original residual. Real translations retain the existing checkBounds and
+  1e-6 final residual gate; translated receipts require an original residual above
+  1e-4 and preserved_residual:null. Scaled/quantized micro-translations can still
+  fail closed; measured error is now retained in translated_bounds_error.
+- v4 staged receipt and proof count/addition/residual fields have strict shape,
+  equality and action checks in both languages. Preservation requires count 0 and
+  no added-default records. Old recipe receipts are refused by the wrapper.
+
+Actual verification:
+
+- Normalize focused: **48/48**; wrapper focused: **28/28**.
+- Full Node: **108 passed, 0 failed/skipped**.
+- Full Python via `/Users/ulasctmac/projects/keyif-mobile/ml/detector-data/.venv/bin/python -B -m unittest discover -s tools/catalog-assets -p 'test_*.py'`:
+  **60 passed, 0 failed/skipped**. A05 tests ran, not skipped.
+- Node syntax, Python AST and git diff whitespace checks passed.
+- One independent bounded review (no extra architect/reviewer passes, as requested)
+  found missing string checks on added-default extension/key fields. Corrected and
+  added array-shaped negative probes with identical proof/receipt copies; the
+  final full suites above include the correction. No second review was requested.
+- Only the supplied architect design and existing local public sweep files were
+  used. No full 263-item rerun or pinned R5 pilot is claimed.
+
+Literal SHA-256:
+
+- normalize-origin.mjs: `6b1397fbd7c0f3355682b4a833c8659da1354952aeb461ce2ada5982c5a9b807`
+- run-a04-pilot.py: `631fafa879a75b1b79cd166c20f7d8aab374f7c402d79310d63d6a3cafa451d4`
+
+### Six original class-4 files: measured bounds errors
+
+Reproduced the old forced micro-translation using existing hash-verified public
+local GLB copies and the local worker, keeping temporary GLBs in memory only.
+Named-buffer cases (original class 3) are excluded from this class-4 table. Each
+old check fails TRANSLATED_BOUNDS_MISMATCH; R5 takes preserve_bytes with original
+source hashes unchanged and measured bounds delta 0. Diagnostic rows are transient
+numeric probes, not new production approvals/contracts.
+
+| Source ID | Old translation max absolute bounds error (m) | R5 action | R5 bounds error (m) |
+|---|---:|---|---:|
+| abo-B07GFRKNBK | 5.1811716027805321e-06 | preserve_bytes | 0 |
+| abo-B07J1YW3YT | 2.2867677505478134e-06 | preserve_bytes | 0 |
+| abo-B07QHL4LQQ | 6.4340259408692847e-06 | preserve_bytes | 0 |
+| abo-B07YBHC881 | 4.9168538518995497e-06 | preserve_bytes | 0 |
+| abo-B083YFR99M | 2.6582283183806954e-06 | preserve_bytes | 0 |
+| abo-B0842L95PD | 5.570974218133129e-06 | preserve_bytes | 0 |
+
+Evidence: `/private/tmp/keyif-a04-r5/micro-bounds.json`; full logs `node-suite.log`
+and `python-suite.log` in the same scratch directory. No GLB output files kept.
+A fresh separately approved pinned pilot/full diagnostic sweep remains external;
+no existing run label or old immutable pilot directory is reused here.
+
+## R6 implementation plan (2026-10-25; binding amendments 1–6)
+
+Only six allowed files; preserve uncommitted R5. Existing architect amendments
+supply reviewed design. Export one strict raw-node comparator, reused by proof
+and verifyStage; implement equivalent Python recomputation for the pilot wrapper.
+Only translated missing exact-identity TRS keys (numeric === for -0) or scale
+within 2^-23 of 1 can pass; SDK 1e-5 constant predicts omissions only. Other fields,
+added/changed TRS, matrices and out-of-bound drops remain exact/fail closed.
+After measuring source bounds, normalize only recorded near-scale entries on fresh
+source document a, then retain unchanged Root.equals/canonical checks. Receipt
+verification re-reads/hash-checks source and output and recomputes both records;
+proof equality alone never authorizes changes. Preserve path requires 0/[] and
+identical bytes. v5 and wrapper fields updated; regression tests pin SDK epsilon,
+cover signed-zero identities, bounds hard gate, unrecorded document drift, matrix
+rejection and independently forged-but-proof-equal records. No approved bound or
+contract changes; no Docker/server writes/commit.
+
+## R6 — node TRS drop proof and verification (2026-10-25)
+
+Implemented binding amendments 1–6 over the uncommitted R5 work; recipe is
+`a04-editor-origin-v5`. Only the six permitted files changed; no approved bound,
+contract, Docker, server access/write, deployment or commit change.
+
+- Exported strict raw-node comparison permits translated missing TRS only when
+  predicted by SDK_IDENTITY_TOLERANCE=1e-5 and separately accepted: exact numeric
+  identity for translation/rotation/scale (`-0 === 0`), or scale within 2^-23 of 1.
+  SDK tolerance does not authorize translation/rotation drift or larger scales.
+  All remaining node properties and present TRS stay exact; added TRS and matrix
+  rewrites (including an identity matrix) fail. Byte-preserved nodes stay exact.
+- Proof/result/receipt record dropped_identity_trs (property count) and
+  dropped_near_identity_trs (node/key/original-value entries). After source metrics
+  are computed, only recorded scale entries on fresh source Document a are set to
+  [1,1,1]. No comparison tolerance/skip/mask was added; Root.equals and canonical
+  comparison remain exact. Unrecorded near-scale Document differences still fail
+  FULL_DOCUMENT_MISMATCH. Existing bounds/extents hard gates remain unchanged.
+- verifyStage requires accessible source.path, checks its SHA and the staged SHA,
+  recomputes records from both raw JSONs and compares both receipt and proof with
+  that result. The pilot wrapper independently recomputes from its verified source
+  and staged file; bool/float node indices and non-finite values are refused.
+  Self-consistent fabricated counts/near lists fail. Preservation requires 0/[]
+  and identical bytes; receipt-only agreement cannot authorize a transform drop.
+- Wrapper node translation cannot be omitted: changed implies a residual >1e-4m,
+  greater than SDK omission tolerance. Existing exact wrapper checks remain; its
+  default rotation/scale may already be omitted as before.
+
+Actual verification: **53 normalize / 29 wrapper focused**, **113 Node / 61 Python
+full**, 0 failures/skips. Python used the detector-data venv. Syntax and diff checks
+passed. The one independent review found no new implementation blocker and
+confirmed the strict-bound finding below; no extra review pass was requested.
+Tests cover SDK epsilon pin, each identity key, both signed-zero cases,
+near-scale recording, rejected near translation/rotation/out-of-bound scale,
+writer-added TRS, identity matrix, bounds failure despite an accepted small scale,
+unrecorded Root.equals drift and proof-consistent receipt forgery in both languages.
+Temporary test source files now provide genuine source evidence for verifyStage.
+No full/pinned cohort or server pilot was executed. R5 allowances/tests remain.
+
+Literal SHA-256:
+- normalize-origin.mjs: `305600501059292aad286110ffbdb62c33b142001f829346b9fb864ba25a5804`
+- run-a04-pilot.py: `56ff5a4dcf28f0c1719c13ea3decc49171e97059a9d9fbd548e6d94c7e3ce717`
+
+### Remaining architect-bound discrepancy (not silently widened)
+
+The task says the 2^-23 bound covers all six observed scales. Actual local public
+metadata instead has five entries containing literal **1.00000011920929**, whose
+absolute delta is **1.1920928999487046e-7**. The approved bound is
+**1.1920928955078125e-7**, smaller by **4.440892098500626e-16**. These five entries
+(two on abo-B07B4SC2KW, three on abo-B07B4Z9BS4) are rejected by the literal
+inequality. Only the remaining 0.999999940395355 entry fits. Negative regressions
+pin this exact decimal case in JS/Python. No fround-on-scale or extra epsilon was
+introduced without root confirmation. This is a policy/spec discrepancy, not an
+assertion that all 69 sweep failures are resolved.
+
+Evidence: `/private/tmp/keyif-a04-r6/near-scale-literals.json`. Existing local
+catalogue JSON metadata only was inspected; no pixels or private roots. Any bound
+or representation-normalization change remains a root decision.
+
+Logs: `/private/tmp/keyif-a04-r6/node-suite.log`, `python-suite.log`. Current
+literal-hash preparation command is in the README; it requires new upload-v3 and
+run-label v3 and was not executed. Existing run directories remain immutable.
+
+## R6 root float32-step decision applied (2026-10-25 00:35)
+
+Supersedes the strict-real-bound finding above. Root explicitly defined acceptance
+in float32 space: Math.fround(v) must be exactly one of {1-2^-24,1,1+2^-23}.
+Implemented that membership rule in JS and equivalent IEEE-754 float32 pack/unpack
+in Python. No other epsilon or relaxation was added. Scale only; exact-identity
+translation/rotation requirements, SDK prediction, bounds/Root.equals/canonical
+checks, receipt recomputation and original-value recording remain unchanged.
+Version remains a04-editor-origin-v5 per the root's narrow R6 continuation.
+
+Regression positives use both decimal neighbours 1.00000011920929 and
+0.999999940395355 through normalization, receipt verification and Python raw-node
+recomputation. Negatives reject two adjacent float32 steps above AND below 1;
+near translation/rotation remain rejected. All six existing local scale records
+also passed JS/Python recomputation with their original decimal values retained.
+No full/pinned sweep or server execution was performed.
+
+Actual final tests: **54 normalize + 30 wrapper focused** included in
+**114 Node + 62 Python full**, zero failures/skips. Python uses the requested
+detector-data venv. Syntax/diff checks passed. Current logs are in
+/private/tmp/keyif-a04-r6-f32/{node-suite.log,python-suite.log}.
+
+Literal SHA-256:
+- normalize-origin.mjs: `3f1d9bdc9263b4fca39b124a5599b6f0ce13f340d4da387b9382b8976aa77c8e`
+- run-a04-pilot.py: `8faeeb79a697f295706ce364c84cb502b33f5fc6eae33e26059b4da5f7470906`
+
+README current run command was refreshed with these exact hashes. Only the six
+allowed files changed over existing R5/R6 work; no contracts/approved bounds,
+Docker, server writes or commit. The earlier unresolved representation issue is
+closed by the root decision; real pinned validation remains separately authorized.
+
+## R6 root re-sweep finding: retained TRS -0 (2026-10-25 00:50)
+
+Applied the exact root fix to compareRawNodes: clone both nodes, compare retained
+translation/rotation/scale arrays with finite numeric === components, then retain
+isDeepStrictEqual for every remaining property. This allows signed-zero formatting
+changes inside non-identity TRS only; no epsilon or numeric drift is permitted.
+Matrix rewriting is still rejected and all existing bounds/document gates remain.
+Drop records and their source/output recomputation are unchanged.
+
+Added a literal-JSON -0 integration fixture for non-identity translation and
+rotation and numeric-difference negatives. Direct tests cover retained scale,
+strict extras -0/0 rejection and the existing Python comparator's matching retained
+TRS behavior. No Python wrapper implementation edit was needed.
+
+Actual verification: **55 normalize / 31 wrapper focused**, full **115 Node /
+63 Python**, zero failures/skips; Python used the detector-data venv. Syntax and
+diff checks passed. Logs: /private/tmp/keyif-a04-r6-zero/{node-suite.log,python-suite.log}.
+The earlier 261/263 result belongs to root's re-sweep; no new full/pinned sweep is
+claimed here. No contract/bounds edits, Docker, server access/write or commit.
+
+Literal SHA-256:
+- normalize-origin.mjs: `0da96499e5153b5bbd16b2abcf81c8285d3e67c125053c83777d8450fff337c4`
+- run-a04-pilot.py (unchanged): `8faeeb79a697f295706ce364c84cb502b33f5fc6eae33e26059b4da5f7470906`
+
+Only permitted files were edited; all existing R5/R6 work was retained. README
+current command has the new tool hash and unchanged wrapper hash; not executed.

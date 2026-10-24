@@ -5,7 +5,11 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {createRequire} from 'node:module';
 
-export const VERSION='a04-editor-origin-v3';
+export const VERSION='a04-editor-origin-v5';
+export const SDK_IDENTITY_TOLERANCE=1e-5;
+export const FLOAT32_IDENTITY_SCALES=Object.freeze([1-2**-24,1,1+2**-23]);
+export const PRESERVE_TOLERANCE=1e-4;
+export const SPEC_DEFAULT_FIELDS=Object.freeze({KHR_materials_clearcoat:Object.freeze({clearcoatFactor:0,clearcoatRoughnessFactor:0})});
 export const TRANSPORT='EXT_meshopt_compression';
 export const MAX_BYTES=128*1024**2;
 export const SUPPORTED=new Set([TRANSPORT,'KHR_mesh_quantization','EXT_texture_webp','KHR_texture_transform','KHR_lights_punctual',
@@ -70,6 +74,22 @@ function retainedExtensionPayloads(json){
  }
  visit(projected,'');return evidence.sort((a,b)=>(a.location+'/'+a.name).localeCompare(b.location+'/'+b.name));
 }
+function compareExtensionPayloads(a,b,changed){
+ const entries=value=>{const map=new Map();for(const entry of retainedExtensionPayloads(value)){const key=JSON.stringify([entry.location,entry.name]);if(map.has(key))fail('RAW_RETAINED_EXTENSION_MISMATCH');map.set(key,entry);}return map;};
+ const source=entries(a),output=entries(b),added=[];
+ if(source.size!==output.size)fail('RAW_RETAINED_EXTENSION_MISMATCH');
+ for(const [id,entry] of source){
+  const result=output.get(id);if(!result)fail('RAW_RETAINED_EXTENSION_MISMATCH');
+  const data=structuredClone(result.data);
+  if(data&&entry.data&&typeof data==='object'&&!Array.isArray(data)&&typeof entry.data==='object'&&!Array.isArray(entry.data))for(const key of Object.keys(data))if(!Object.hasOwn(entry.data,key)){
+   const defaults=SPEC_DEFAULT_FIELDS[entry.name];
+   if(!changed||!defaults||!Object.hasOwn(defaults,key)||!isDeepStrictEqual(data[key],defaults[key]))fail('RAW_RETAINED_EXTENSION_MISMATCH');
+   delete data[key];added.push({location:entry.location,extension:entry.name,key});
+  }
+  if(!isDeepStrictEqual(entry.data,data))fail('RAW_RETAINED_EXTENSION_MISMATCH');
+ }
+ return added;
+}
 function extensions(doc){return doc.getRoot().listExtensionsUsed().map(e=>({name:e.extensionName,required:e.isRequired()})).filter(e=>e.name!==TRANSPORT).sort((a,b)=>a.name.localeCompare(b.name));}
 function removeTransport(doc){
  const matches=doc.getRoot().listExtensionsUsed().filter(e=>e.extensionName===TRANSPORT);
@@ -133,7 +153,7 @@ function assertRawSchema(j){
  keys(j.asset,'version generator copyright extras');
  // R3 also tightens preserve_bytes: present provenance strings cannot be empty/non-string.
  for(const key of ['generator','copyright'])if(Object.hasOwn(j.asset,key)&&(typeof j.asset[key]!=='string'||j.asset[key].length===0))fail('UNSUPPORTED_RAW_PROPERTY');
- for(const b of j.buffers??[])keys(b,'byteLength extensions'); // No opaque storage metadata is ignored.
+ for(const [i,b] of (j.buffers??[]).entries()){keys(b,'name byteLength extensions');if(Object.hasOwn(b,'name')&&(i!==0||b.extensions?.EXT_meshopt_compression?.fallback||typeof b.name!=='string'||b.name.length===0))fail('UNSUPPORTED_RAW_PROPERTY');} // Referenced buffer names have SDK owners; fallback names do not.
  for(const b of j.bufferViews??[])keys(b,'buffer byteOffset byteLength byteStride target extensions');
  for(const a of j.accessors??[]){keys(a,'name bufferView byteOffset componentType normalized count type max min extras extensions');}
  for(const a of j.scenes??[])keys(a,'name nodes extras extensions');
@@ -182,19 +202,27 @@ function rawAccessorUses(j){
  }
  return uses;
 }
-function compareAccessorUses(a,b){
- const source=rawAccessorUses(a),output=rawAccessorUses(b),forward=new Map(),reverse=new Map();
+function compareAccessorUses(a,b,changed){
+ const source=rawAccessorUses(a),output=rawAccessorUses(b),forward=new Map(),reverse=new Map(),normalized=new Set();
+ const positions=new Set(source.filter(u=>u.pointer.endsWith('/attributes/POSITION')).map(u=>u.index));
  if(source.length!==output.length)fail('RAW_ACCESSOR_REFERENCE_MISMATCH');
  for(let i=0;i<source.length;i++){
   const x=source[i],y=output[i];
   if(x.pointer!==y.pointer||(forward.has(x.index)&&forward.get(x.index)!==y.index)||(reverse.has(y.index)&&reverse.get(y.index)!==x.index))fail('RAW_ACCESSOR_REFERENCE_MISMATCH');
   forward.set(x.index,y.index);reverse.set(y.index,x.index);
   const aa=a.accessors[x.index],bb=b.accessors[y.index];
-  for(const key of ['min','max'])if(Object.hasOwn(aa,key)!==Object.hasOwn(bb,key)||!isDeepStrictEqual(aa[key],bb[key]))fail('RAW_ACCESSOR_RANGE_MISMATCH');
+  for(const key of ['min','max']){
+   if(Object.hasOwn(aa,key)!==Object.hasOwn(bb,key))fail('RAW_ACCESSOR_RANGE_MISMATCH');
+   if(!isDeepStrictEqual(aa[key],bb[key])){
+    const x=aa[key],y=bb[key];
+    if(!changed||!positions.has(source[i].index)||!Array.isArray(x)||!Array.isArray(y)||x.length!==y.length||!x.every((v,k)=>Number.isFinite(v)&&Number.isFinite(y[k])&&Math.fround(v)===y[k]))fail('RAW_ACCESSOR_RANGE_MISMATCH');
+    normalized.add(source[i].index);
+   }
+  }
   for(const key of ['type','componentType','count','normalized'])if(!isDeepStrictEqual(key==='normalized'?(aa[key]??false):aa[key],key==='normalized'?(bb[key]??false):bb[key]))fail('RAW_ACCESSOR_METADATA_MISMATCH');
  }
  if(forward.size!==a.accessors.length||reverse.size!==b.accessors.length)fail('RAW_ACCESSOR_REFERENCE_MISMATCH');
- return [...forward].map(([source_index,output_index])=>({source_index,output_index}));
+ return {accessor_mapping:[...forward].map(([source_index,output_index])=>({source_index,output_index})),position_range_float32_normalized:normalized.size};
 }
 const pointerToken=key=>key.replaceAll('~','~0').replaceAll('/','~1');
 function textureSource(j,index){
@@ -262,27 +290,50 @@ function verifyRawWrapper(original,output,translation){
   ||(Object.hasOwn(wrapper,'rotation')&&!isDeepStrictEqual(wrapper.rotation,[0,0,0,1]))||(Object.hasOwn(wrapper,'scale')&&!isDeepStrictEqual(wrapper.scale,[1,1,1]))
   ||Object.keys(wrapper).some(k=>!['name','children','translation','rotation','scale'].includes(k)))fail('WRAPPER_CONTENT_MISMATCH');
 }
+export function compareRawNodes(source,output,changed){
+ if(!Array.isArray(source)||!Array.isArray(output)||source.length!==output.length)fail('RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH');
+ const identity={translation:[0,0,0],rotation:[0,0,0,1],scale:[1,1,1]},near=[];let exact=0;
+ for(let node=0;node<source.length;node++){
+  const a=structuredClone(source[node]),b=structuredClone(output[node]);
+  if(changed)for(const [key,unit] of Object.entries(identity))if(Object.hasOwn(a,key)&&!Object.hasOwn(b,key)){
+   const value=a[key];
+   if(!Array.isArray(value)||value.length!==unit.length||!value.every((v,i)=>Number.isFinite(v)&&Math.abs(v-unit[i])<=SDK_IDENTITY_TOLERANCE))fail('RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH');
+   if(value.every((v,i)=>v===unit[i]))exact++;
+   else if(key==='scale'&&value.every(v=>FLOAT32_IDENTITY_SCALES.includes(Math.fround(v))))near.push({node,key,value:[...value]});
+   else fail('RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH');
+   delete a[key];
+  }
+  for(const [key,unit] of Object.entries(identity))if(Object.hasOwn(a,key)&&Object.hasOwn(b,key)){
+   const x=a[key],y=b[key];
+   if(!Array.isArray(x)||!Array.isArray(y)||x.length!==unit.length||y.length!==unit.length||!x.every((v,i)=>Number.isFinite(v)&&Number.isFinite(y[i])&&v===y[i]))fail('RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH');
+   delete a[key];delete b[key]; // Retained numeric TRS considers -0 and 0 equal; all other keys stay strict.
+  }
+  if(!isDeepStrictEqual(a,b))fail('RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH');
+ }
+ return {dropped_identity_trs:exact,dropped_near_identity_trs:near};
+}
 export async function compareRestored(w,sourceBytes,outputBytes,translation,changed){
  const rawA=parseGlb(sourceBytes),rawB=parseGlb(outputBytes);
  const usedA=sourceContract(rawA),usedB=sourceContract(rawB);
- const accessor_mapping=compareAccessorUses(rawA.json,rawB.json),dropped_texture_names=compareTextureUses(rawA.json,rawB.json,changed);
+ const {accessor_mapping,position_range_float32_normalized}=compareAccessorUses(rawA.json,rawB.json,changed),dropped_texture_names=compareTextureUses(rawA.json,rawB.json,changed);
  const a=await w.readGlb(sourceBytes),b=await w.readGlb(outputBytes);
  const before=numericEvidence(a,w),after=numericEvidence(b,w),expected={min:before.bounds.min.map((v,i)=>v+translation[i]),max:before.bounds.max.map((v,i)=>v+translation[i])};
- checkBounds(after.bounds,expected,'TRANSLATED_BOUNDS_MISMATCH');
+ try{checkBounds(after.bounds,expected,'TRANSLATED_BOUNDS_MISMATCH');}catch(error){error.translated_bounds_error={expected,actual:after.bounds,absolute_error:Object.fromEntries(['min','max'].map(side=>[side,after.bounds[side].map((v,i)=>Math.abs(v-expected[side][i]))]))};throw error;}
  const sourceSize=sizeOf(before.bounds),finalSize=sizeOf(after.bounds);
  for(const k of AXES)if(Math.abs(sourceSize[k]-finalSize[k])>Math.max(1e-6,sourceSize[k]*1e-6))fail('EXTENTS_CHANGED');
- if(residual(after.bounds).some(v=>Math.abs(v)>1e-6))fail('BOTTOM_CENTER_RESIDUAL');
+ if(residual(after.bounds).some(v=>Math.abs(v)>(changed?1e-6:PRESERVE_TOLERANCE)))fail('BOTTOM_CENTER_RESIDUAL');
  // The pinned SDK never reads source generator. Permit only its truthful writer
  // identity on translation; raw licence/other metadata remains exact. No SDK masks.
  const sourceGenerator=rawA.json.asset.generator??null,outputGenerator=rawB.json.asset.generator??null;
  if(changed){
+  if(rawB.json.buffers.length!==1||Object.hasOwn(rawA.json.buffers[0],'name')!==Object.hasOwn(rawB.json.buffers[0],'name')||rawA.json.buffers[0].name!==rawB.json.buffers[0].name)fail('RAW_BUFFER_NAME_MISMATCH');
   const assetA={...rawA.json.asset},assetB={...rawB.json.asset};
   if(!Object.hasOwn(assetB,'generator')||assetB.generator!==WRITER_GENERATOR)fail('RAW_ASSET_METADATA_MISMATCH');
   delete assetA.generator;delete assetB.generator;
   if(!isDeepStrictEqual(assetA,assetB))fail('RAW_ASSET_METADATA_MISMATCH');
  }else if(!isDeepStrictEqual(rawA.json.asset,rawB.json.asset))fail('RAW_ASSET_METADATA_MISMATCH');
  if(!isDeepStrictEqual(usedA.filter(e=>e!==TRANSPORT),usedB.filter(e=>e!==TRANSPORT)))fail('RETAINED_EXTENSION_MISMATCH');
- if(!isDeepStrictEqual(rawA.json.nodes,changed?rawB.json.nodes?.slice(0,-1):rawB.json.nodes))fail('RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH');
+ const trs=compareRawNodes(rawA.json.nodes,changed?rawB.json.nodes?.slice(0,-1):rawB.json.nodes,changed);
  const sceneA=structuredClone(rawA.json.scenes),sceneB=structuredClone(rawB.json.scenes);
  sceneB[0].nodes=sceneA[0].nodes;
  if(!isDeepStrictEqual(sceneA,sceneB))fail('RAW_SCENE_METADATA_MISMATCH');
@@ -297,7 +348,9 @@ export async function compareRestored(w,sourceBytes,outputBytes,translation,chan
  }
  const data=dataEvidence(a);
  if(!isDeepStrictEqual(data,dataEvidence(b)))fail('TYPED_DATA_IMAGE_OR_EXTENSION_MISMATCH');
- if(!isDeepStrictEqual(retainedExtensionPayloads(rawA.json),retainedExtensionPayloads(rawB.json)))fail('RAW_RETAINED_EXTENSION_MISMATCH');
+ const spec_default_fields_added=compareExtensionPayloads(rawA.json,rawB.json,changed);
+ // Only recorded scale omissions are normalized, after source metrics were measured.
+ for(const entry of trs.dropped_near_identity_trs)a.getRoot().listNodes()[entry.node].setScale([1,1,1]);
  // Accessor root-list order is storage ordering; each use is still deeply compared through meshes.
  if(accessorCoverage(a.getRoot())!==accessorCoverage(b.getRoot()))fail('DOCUMENT_ACCESSOR_COVERAGE_MISMATCH');
  if(!a.getRoot().equals(b.getRoot(),new Set(['buffers','accessors']))||!b.getRoot().equals(a.getRoot(),new Set(['buffers','accessors'])))fail('FULL_DOCUMENT_MISMATCH');
@@ -305,7 +358,7 @@ export async function compareRestored(w,sourceBytes,outputBytes,translation,chan
  const ca=parseGlb(Buffer.from(await w.writeGlb(a))),cb=parseGlb(Buffer.from(await w.writeGlb(b)));
  if(!isDeepStrictEqual(ca.json,cb.json)||!ca.bin.equals(cb.bin))fail('CANONICAL_DOCUMENT_MISMATCH');
  return {source:before,final:after,source_dimensions:sourceSize,final_dimensions:finalSize,original_residual:residual(before.bounds),final_residual:residual(after.bounds),
-  source_asset_generator:sourceGenerator,output_asset_generator:outputGenerator,accessor_mapping,dropped_texture_names,
+  source_asset_generator:sourceGenerator,output_asset_generator:outputGenerator,...trs,accessor_mapping,dropped_texture_names,position_range_float32_normalized,spec_default_fields_added,preserved_residual:changed?null:residual(before.bounds),
   data,canonical_sha256:hash(Buffer.from(stable({json:ca.json,bin_sha256:hash(ca.bin),data}))),source_extensions:usedA,output_extensions:usedB};
 }
 export async function normalize(w,bytes,row){
@@ -317,7 +370,7 @@ export async function normalize(w,bytes,row){
  if(!isDeepStrictEqual(doc.getRoot().listExtensionsUsed().map(e=>e.extensionName).sort(),used))fail('READER_EXTENSION_LOSS');
  const before=numericEvidence(doc,w);checkBounds(before.bounds,row.expected_bounds,'SOURCE_BOUNDS_MISMATCH');
  for(const k of AXES)if(Math.abs(sizeOf(before.bounds)[k]-row.expected_dimensions[k])>Math.max(1e-6,row.expected_dimensions[k]*1e-6))fail('SOURCE_DIMENSIONS_MISMATCH');
- const r=residual(before.bounds),changed=r.some(v=>Math.abs(v)>1e-6),translation=changed?r.map(v=>v===0?0:-v):[0,0,0];
+ const r=residual(before.bounds),changed=r.some(v=>Math.abs(v)>PRESERVE_TOLERANCE),translation=changed?r.map(v=>v===0?0:-v):[0,0,0];
  let output=bytes,removed=[];
  if(changed){
   const scene=doc.getRoot().getDefaultScene(),children=[...scene.listChildren()];
@@ -327,8 +380,8 @@ export async function normalize(w,bytes,row){
   output=Buffer.from(await w.writeGlb(doc));
  }
  let proof;
- try{proof=await compareRestored(w,bytes,output,translation,changed);}catch(error){error.evidence={source_metrics:before,original_residual:r,attempted_translation:translation,removed_transport_extensions:removed};throw error;}
- return {status:'staged',action:changed?'translate_parent':'preserve_bytes',translation,removed_transport_extensions:removed,source_asset_generator:proof.source_asset_generator,output_asset_generator:proof.output_asset_generator,dropped_texture_names:proof.dropped_texture_names,proof,output};
+ try{proof=await compareRestored(w,bytes,output,translation,changed);}catch(error){error.evidence={source_metrics:before,original_residual:r,attempted_translation:translation,removed_transport_extensions:removed,...(error.translated_bounds_error?{translated_bounds_error:error.translated_bounds_error}:{})};throw error;}
+ return {status:'staged',action:changed?'translate_parent':'preserve_bytes',translation,removed_transport_extensions:removed,source_asset_generator:proof.source_asset_generator,output_asset_generator:proof.output_asset_generator,dropped_texture_names:proof.dropped_texture_names,dropped_identity_trs:proof.dropped_identity_trs,dropped_near_identity_trs:proof.dropped_near_identity_trs,position_range_float32_normalized:proof.position_range_float32_normalized,spec_default_fields_added:proof.spec_default_fields_added,preserved_residual:proof.preserved_residual,proof,output};
 }
 
 async function atomic(file,bytes){
@@ -364,9 +417,22 @@ export async function verifyStage(directory){
   if(!Array.isArray(dropped)||dropped.some(d=>!d||Object.keys(d).sort().join(',')!=='name,slot_refs,source_index'||!Number.isSafeInteger(d.source_index)||d.source_index<0||typeof d.name!=='string'||!d.name.length||!Array.isArray(d.slot_refs)||!d.slot_refs.length||d.slot_refs.some(p=>!pointer(p)))
    ||!isDeepStrictEqual(dropped,receipt.proof?.dropped_texture_names)
    ||(receipt.action==='preserve_bytes'&&dropped.length))fail('INCOMPLETE_RECEIPT');
+  const proof=receipt.proof,count=receipt.position_range_float32_normalized,added=receipt.spec_default_fields_added,preserved=receipt.preserved_residual;
+  if(!Number.isSafeInteger(count)||count<0||count!==proof?.position_range_float32_normalized||!Array.isArray(added)||!isDeepStrictEqual(added,proof?.spec_default_fields_added)
+   ||added.some(e=>!e||Object.keys(e).sort().join(',')!=='extension,key,location'||typeof e.location!=='string'||(e.location!==''&&!/^\/(?:[^~]|~[01])*$/.test(e.location))||typeof e.extension!=='string'||typeof e.key!=='string'||!Object.hasOwn(SPEC_DEFAULT_FIELDS,e.extension)||!Object.hasOwn(SPEC_DEFAULT_FIELDS[e.extension],e.key))
+   ||!Object.hasOwn(receipt,'preserved_residual')||!Object.hasOwn(proof??{},'preserved_residual')||!isDeepStrictEqual(preserved,proof.preserved_residual)||!vector(proof.original_residual)
+   ||(receipt.action==='preserve_bytes'?(count!==0||added.length||!vector(preserved)||!isDeepStrictEqual(preserved,proof.original_residual)||preserved.some(v=>Math.abs(v)>PRESERVE_TOLERANCE)):(preserved!==null||!proof.original_residual.some(v=>Math.abs(v)>PRESERVE_TOLERANCE))))fail('INCOMPLETE_RECEIPT');
   const file=path.join(directory,'staged.glb');
   if((await fs.lstat(file)).isSymbolicLink()||await fs.realpath(receipt.output.path)!==await fs.realpath(file))fail('OUTPUT_PATH_MISMATCH');
   const bytes=await fs.readFile(file);if(bytes.length!==receipt.output.bytes||hash(bytes)!==receipt.output.sha256)fail('OUTPUT_HASH_MISMATCH');
+  if(!receipt.source||!path.isAbsolute(receipt.source.path??'')||!validHash(receipt.source.sha256))fail('INCOMPLETE_RECEIPT');
+  const source=await fs.readFile(receipt.source.path);if(hash(source)!==receipt.source.sha256)fail('SOURCE_HASH_MISMATCH');
+  const original=parseGlb(source).json,final=parseGlb(bytes).json,changed=receipt.action==='translate_parent';
+  const trs=compareRawNodes(original.nodes,changed?final.nodes?.slice(0,-1):final.nodes,changed);
+  if(!Number.isSafeInteger(receipt.dropped_identity_trs)||receipt.dropped_identity_trs<0||!Array.isArray(receipt.dropped_near_identity_trs)
+   ||receipt.dropped_identity_trs!==proof.dropped_identity_trs||!isDeepStrictEqual(receipt.dropped_near_identity_trs,proof.dropped_near_identity_trs)
+   ||receipt.dropped_identity_trs!==trs.dropped_identity_trs||!isDeepStrictEqual(receipt.dropped_near_identity_trs,trs.dropped_near_identity_trs)
+   ||(!changed&&(receipt.dropped_identity_trs!==0||receipt.dropped_near_identity_trs.length||!source.equals(bytes))))fail('INCOMPLETE_RECEIPT');
  }else if(receipt.status!=='quarantined'||receipt.output!==null)fail('INVALID_QUARANTINE');
  return receipt;
 }

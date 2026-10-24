@@ -14,7 +14,11 @@ import subprocess
 import sys
 import uuid
 
-VERSION = 'a04-editor-origin-v3'
+VERSION = 'a04-editor-origin-v5'
+SDK_IDENTITY_TOLERANCE = 1e-5
+FLOAT32_IDENTITY_SCALES = (1-2**-24, 1, 1+2**-23)
+PRESERVE_TOLERANCE = 1e-4
+SPEC_DEFAULT_FIELDS = {'KHR_materials_clearcoat': {'clearcoatFactor': 0, 'clearcoatRoughnessFactor': 0}}
 WRITER_GENERATOR = 'glTF-Transform v4.5.0'
 MAX_BYTES = 128 * 1024**2
 PIN = dict(imageId='sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac',
@@ -115,7 +119,7 @@ def validate_rows(rows, *, require_approval=True):
                              height=bounds['max'][1]-bounds['min'][1],
                              depth=bounds['max'][2]-bounds['min'][2])
         need(dims == expected_dims, 'DIMENSIONS_BOUNDS_MISMATCH')
-        changed = any(abs(v) > 1e-6 for v in residual(bounds))
+        changed = any(abs(v) > PRESERVE_TOLERANCE for v in residual(bounds))
         if status == 'staged':
             need(row.get('binding_class') == 'ordinary_product', 'BINDING_INVALID')
             need(changed == (action == 'translate_parent'), 'ACTION_METRICS_MISMATCH')
@@ -343,6 +347,74 @@ def validate_accessor_mapping(receipt, source, output=None):
     return mappings[0]
 
 
+def validate_r5_fields(receipt):
+    proof = receipt.get('proof')
+    fields = ('position_range_float32_normalized', 'spec_default_fields_added', 'preserved_residual')
+    need(isinstance(proof, dict) and all(k in receipt and k in proof for k in fields), 'RESULT_R5_FIELDS_INVALID')
+    for value in (receipt, proof):
+        count, added, preserved = (value[k] for k in fields)
+        need(type(count) is int and 0 <= count <= 2**53-1 and isinstance(added, list), 'RESULT_R5_FIELDS_INVALID')
+        for entry in added:
+            need(isinstance(entry, dict) and set(entry) == {'location', 'extension', 'key'}
+                 and isinstance(entry['location'], str) and (entry['location'] == '' or re.fullmatch(r'/(?:[^~]|~[01])*', entry['location']))
+                 and isinstance(entry['extension'], str) and entry['extension'] in SPEC_DEFAULT_FIELDS
+                 and isinstance(entry['key'], str) and entry['key'] in SPEC_DEFAULT_FIELDS[entry['extension']], 'RESULT_R5_FIELDS_INVALID')
+        need(preserved is None or (isinstance(preserved, list) and len(preserved) == 3 and all(finite(v) for v in preserved)), 'RESULT_R5_FIELDS_INVALID')
+    need(all(receipt[k] == proof[k] for k in fields), 'RESULT_R5_FIELDS_INVALID')
+    original = proof.get('original_residual')
+    need(isinstance(original, list) and len(original) == 3 and all(finite(v) for v in original), 'RESULT_R5_FIELDS_INVALID')
+    if receipt.get('action') == 'preserve_bytes':
+        need(receipt['position_range_float32_normalized'] == 0 and receipt['spec_default_fields_added'] == []
+             and receipt['preserved_residual'] == original and all(abs(v) <= PRESERVE_TOLERANCE for v in original), 'RESULT_R5_FIELDS_INVALID')
+    else:
+        need(receipt.get('action') == 'translate_parent' and receipt['preserved_residual'] is None
+             and any(abs(v) > PRESERVE_TOLERANCE for v in original), 'RESULT_R5_FIELDS_INVALID')
+
+
+def compare_raw_nodes(source, output, changed):
+    need(isinstance(source, list) and isinstance(output, list) and len(source) == len(output), 'RESULT_RAW_NODE_MISMATCH')
+    exact, near = 0, []
+    identity = dict(translation=[0, 0, 0], rotation=[0, 0, 0, 1], scale=[1, 1, 1])
+    def equal(a, b):
+        if isinstance(a, bool) or isinstance(b, bool):return type(a) is type(b) and a == b
+        if isinstance(a, dict) and isinstance(b, dict):return a.keys() == b.keys() and all(equal(a[k], b[k]) for k in a)
+        if isinstance(a, list) and isinstance(b, list):return len(a) == len(b) and all(equal(x,y) for x,y in zip(a,b))
+        return a == b
+    for node, (original, final) in enumerate(zip(source, output)):
+        need(isinstance(original, dict) and isinstance(final, dict), 'RESULT_RAW_NODE_MISMATCH')
+        a = copy.deepcopy(original)
+        if changed:
+            for key, unit in identity.items():
+                if key not in a or key in final:continue
+                value = a[key]
+                need(isinstance(value, list) and len(value) == len(unit) and all(finite(v) and abs(v-u) <= SDK_IDENTITY_TOLERANCE for v,u in zip(value, unit)), 'RESULT_RAW_NODE_MISMATCH')
+                if all(v == u for v,u in zip(value, unit)):exact += 1
+                else:
+                    need(key == 'scale' and all(struct.unpack('<f', struct.pack('<f', v))[0] in FLOAT32_IDENTITY_SCALES for v in value), 'RESULT_RAW_NODE_MISMATCH')
+                    near.append(dict(node=node, key=key, value=value))
+                del a[key]
+        need(equal(a, final), 'RESULT_RAW_NODE_MISMATCH')
+    return dict(dropped_identity_trs=exact, dropped_near_identity_trs=near)
+
+
+def validate_trs_records(receipt, source, output):
+    changed = receipt['action'] == 'translate_parent'
+    a, b = read_glb_json(source), read_glb_json(output)
+    nodes = b.get('nodes', [])
+    expected = compare_raw_nodes(a.get('nodes', []), nodes[:-1] if changed else nodes, changed)
+    proof = receipt.get('proof', {})
+    for container in (receipt, proof):
+        need(type(container.get('dropped_identity_trs')) is int and container['dropped_identity_trs'] >= 0
+             and isinstance(container.get('dropped_near_identity_trs'), list), 'RESULT_TRS_RECORDS_INVALID')
+        for entry in container['dropped_near_identity_trs']:
+            need(isinstance(entry, dict) and set(entry) == {'node', 'key', 'value'} and type(entry['node']) is int and entry['node'] >= 0
+                 and entry['key'] == 'scale' and isinstance(entry['value'], list) and len(entry['value']) == 3
+                 and all(finite(v) for v in entry['value']), 'RESULT_TRS_RECORDS_INVALID')
+        need(all(container[k] == expected[k] for k in expected), 'RESULT_TRS_RECORDS_INVALID')
+    if not changed:need(expected == dict(dropped_identity_trs=0, dropped_near_identity_trs=[]), 'RESULT_TRS_RECORDS_INVALID')
+    return expected
+
+
 def verify_result(plan, paths, row, tool_hash):
     sid = row['source_id']
     directory = paths['output'] / sid
@@ -363,6 +435,7 @@ def verify_result(plan, paths, row, tool_hash):
     names = validate_dropped_names(receipt)
     staged = None
     if status == 'staged':
+        validate_r5_fields(receipt)
         need(receipt.get('action') == row['pilot_expected_action'], 'UNEXPECTED_PILOT_ACTION')
         need(receipt.get('source_asset_generator') == row['source_asset_generator'], 'RESULT_SOURCE_GENERATOR_MISMATCH')
         generator = WRITER_GENERATOR if receipt['action'] == 'translate_parent' else row['source_asset_generator']
@@ -376,6 +449,7 @@ def verify_result(plan, paths, row, tool_hash):
              and output.get('sha256') == hash_file(staged) and output.get('bytes') == staged.stat().st_size,
              'OUTPUT_HASH_MISMATCH')
         need(read_asset(staged).get('generator') == generator, 'OUTPUT_RAW_GENERATOR_MISMATCH')
+        validate_trs_records(receipt, plan['sources'][sid], staged)
         if receipt['action'] == 'preserve_bytes':
             need(output['sha256'] == row['input_sha256'], 'PRESERVED_BYTES_MISMATCH')
     else:

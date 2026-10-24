@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import * as worker from '../../apps/worker/dist/glb.js';
-import {normalize,compareRestored,parseGlb,residual,hash,run,publishResult,verifyStage,VERSION,PIN,WRITER_GENERATOR,decoderReady} from './normalize-origin.mjs';
+import {normalize,compareRestored,parseGlb,residual,hash,run,publishResult,verifyStage,VERSION,PIN,WRITER_GENERATOR,decoderReady,PRESERVE_TOLERANCE,compareRawNodes,SDK_IDENTITY_TOLERANCE,FLOAT32_IDENTITY_SCALES} from './normalize-origin.mjs';
 const moduleFile=path.resolve('apps/worker/dist/glb.js'),require=createRequire(moduleFile);
 const sharp=require('sharp');
 const {KHRMaterialsClearcoat}=await import(pathToFileURL(require.resolve('@gltf-transform/extensions').replace(/\.cjs$/,'.js')));
@@ -44,12 +44,15 @@ function rehash(row,bytes){
  const copy=structuredClone(row),value=hash(bytes);copy.input_sha256=value;
  copy.placement_evidence.source_sha256=value;copy.front_evidence.source_sha256=value;return copy;
 }
-function repack(raw){
- const text=Buffer.from(JSON.stringify(raw.json)),j=Buffer.alloc(Math.ceil(text.length/4)*4,32);text.copy(j);
+function repack(raw,jsonText=JSON.stringify(raw.json)){
+ const text=Buffer.from(jsonText),j=Buffer.alloc(Math.ceil(text.length/4)*4,32);text.copy(j);
  const b=raw.bin,out=Buffer.alloc(28+j.length+b.length);
  out.writeUInt32LE(0x46546c67,0);out.writeUInt32LE(2,4);out.writeUInt32LE(out.length,8);
  out.writeUInt32LE(j.length,12);out.writeUInt32LE(0x4e4f534a,16);j.copy(out,20);
  out.writeUInt32LE(b.length,20+j.length);out.writeUInt32LE(0x004e4942,24+j.length);b.copy(out,28+j.length);return out;
+}
+async function sourceRef(dir,bytes){
+ const file=dir+'/'+hash(bytes)+'.source.glb';await fs.writeFile(file,bytes);return {path:file,sha256:hash(bytes)};
 }
 test('A04 off-centre ordinary FLOOR/WALL/CEILING/SURFACE normalize only origin',async()=>{
  for(const [anchor,position] of [['FLOOR',[2,0,-3]],['WALL',[0,-1.5,1]],['CEILING',[0,-3,0]],['SURFACE',[3,4,5]]]){
@@ -138,11 +141,11 @@ test('A04 atomic new-output receipts, downstream pending lineage and partial/tam
  try{
   const f=await fixture('SURFACE'),r=await normalize(worker,f.bytes,f.row),{output,...evidence}=r;
   const receipt={schema_version:1,recipe_version:VERSION,metadata:f.row,...evidence,import_ready:false,visual_pass:false,provenance_pass:false};
-  const final=await publishResult(dir+'/run',receipt,output);assert.equal((await verifyStage(dir+'/run')).terminal,true);
+  const final=await publishResult(dir+'/run',{...receipt,source:await sourceRef(dir,f.bytes)},output);assert.equal((await verifyStage(dir+'/run')).terminal,true);
   assert.equal(final.metadata.support_parent_reference,'approved-support');assert.equal(final.metadata.prior_visual_hold,true);
   for(const item of Object.values(final.downstream)){assert.equal(item.source_sha256,hash(output));assert.equal(item.path,null);}
   assert.equal(final.downstream.mobile.reuse_pretranslation,false);assert.equal(final.downstream.height_map.reuse_pretranslation,false);
-  await assert.rejects(publishResult(dir+'/run',receipt,output),/EEXIST/);
+  await assert.rejects(publishResult(dir+'/run',{...receipt,source:await sourceRef(dir,f.bytes)},output),/EEXIST/);
   await fs.mkdir(dir+'/partial');await fs.writeFile(dir+'/partial/staged.glb',output);
   await assert.rejects(verifyStage(dir+'/partial'),/ENOENT/);await assert.rejects(publishResult(dir+'/partial',receipt,output),/EEXIST/);
   await fs.appendFile(dir+'/run/staged.glb','corrupt');await assert.rejects(verifyStage(dir+'/run'),/OUTPUT_HASH_MISMATCH/);
@@ -222,11 +225,11 @@ test('A04 publication interruption or late source-hash failure never publishes t
  try{
   const f=await fixture(),r=await normalize(worker,f.bytes,f.row),{output,...evidence}=r;
   const receipt={schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false};
-  await assert.rejects(publishResult(dir+'/run',receipt,output,async()=>{throw Error('SOURCE_RUNTIME_OR_TOOL_CHANGED');}),/SOURCE_RUNTIME_OR_TOOL_CHANGED/);
+  await assert.rejects(publishResult(dir+'/run',{...receipt,source:await sourceRef(dir,f.bytes)},output,async()=>{throw Error('SOURCE_RUNTIME_OR_TOOL_CHANGED');}),/SOURCE_RUNTIME_OR_TOOL_CHANGED/);
   assert.equal(hash(await fs.readFile(dir+'/run/staged.glb')),hash(output));
   await assert.rejects(fs.stat(dir+'/run/receipt.json'),/ENOENT/);
   await assert.rejects(verifyStage(dir+'/run'),/ENOENT/);
-  await assert.rejects(publishResult(dir+'/run',receipt,output),/EEXIST/);
+  await assert.rejects(publishResult(dir+'/run',{...receipt,source:await sourceRef(dir,f.bytes)},output),/EEXIST/);
  }finally{await fs.rm(dir,{recursive:true});}
 });
 test('A04 raw matrix/range metadata loss cannot be hidden by identical SDK-decoded documents',async()=>{
@@ -346,9 +349,9 @@ test('A04 R3 MI2glTF, Blender and absent generators translate with proof and rec
    assert.deepEqual(parseGlb(result.output).json.nodes.slice(0,-1),raw.json.nodes);
    const {output:staged,...evidence}=result;
    const receipt={schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false};
-   await publishResult(dir+'/'+i,receipt,staged);
+   await publishResult(dir+'/'+i,{...receipt,source:await sourceRef(dir,bytes)},staged);
    const verified=await verifyStage(dir+'/'+i);
-   assert.equal(verified.recipe_version,'a04-editor-origin-v3');
+   assert.equal(verified.recipe_version,'a04-editor-origin-v5');
    assert.equal(verified.source_asset_generator,generator);assert.equal(verified.output_asset_generator,WRITER_GENERATOR);
   }
  }finally{await fs.rm(dir,{recursive:true});}
@@ -413,7 +416,7 @@ test('A04 R3 verifyStage rejects v1 and malformed or action-inconsistent generat
    const f=await fixture('FLOOR',position),raw=parseGlb(f.bytes);delete raw.json.asset.generator;
    const bytes=repack(raw),r=await normalize(worker,bytes,rehash(f.row,bytes)),{output,...evidence}=r;
    const destination=dir+'/'+index;
-   await publishResult(destination,{schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+   await publishResult(destination,{source:await sourceRef(dir,bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
    const good=await verifyStage(destination),file=destination+'/receipt.json';
    for(const mutate of [r=>r.recipe_version='a04-editor-origin-v1',r=>r.recipe_version='a04-editor-origin-v2',r=>delete r.source_asset_generator,
     r=>r.source_asset_generator='',r=>r.source_asset_generator=false,r=>delete r.output_asset_generator,
@@ -465,7 +468,7 @@ function corruptWritten(mutate){return {...worker,writeGlb:async doc=>{const raw
 
 test('A04 R4 Blender four-primitive accessor order stages with reference-ordered typed evidence',async()=>{
  const f=await blenderLikeFixture(),before=parseGlb(f.bytes).json,result=await normalize(worker,f.bytes,f.row),after=parseGlb(result.output).json;
- assert.equal(VERSION,'a04-editor-origin-v3');assert.equal(result.status,'staged');
+ assert.equal(VERSION,'a04-editor-origin-v5');assert.equal(result.status,'staged');
  assert.equal(before.accessors.length,16);assert.equal(result.proof.accessor_mapping.length,16);
  assert.notEqual(before.meshes[0].primitives[1].attributes.POSITION,after.meshes[0].primitives[1].attributes.POSITION);
  assert(result.proof.accessor_mapping.some(p=>p.source_index!==p.output_index));
@@ -561,13 +564,13 @@ test('A04 R4 dropped-name receipts require v3, valid pointers/indices/names and 
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r4-receipt-'));
  try{
   const f=await namedTextureFixture(),r=await normalize(worker,f.bytes,f.row),{output,...evidence}=r;
-  await publishResult(dir+'/translated',{schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+  await publishResult(dir+'/translated',{source:await sourceRef(dir,f.bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
   const good=await verifyStage(dir+'/translated'),file=dir+'/translated/receipt.json';assert.deepEqual(good.dropped_texture_names,r.dropped_texture_names);
   for(const mutate of [r=>delete r.proof.dropped_texture_names,r=>r.proof.dropped_texture_names=[],r=>r.proof.dropped_texture_names[0].name='different proof name',r=>r.dropped_texture_names=[],r=>r.dropped_texture_names[0].name='different receipt name',r=>delete r.dropped_texture_names,r=>r.dropped_texture_names=null,r=>r.dropped_texture_names=[{}],r=>r.dropped_texture_names[0].source_index=-1,r=>r.dropped_texture_names[0].source_index=.5,r=>r.dropped_texture_names[0].slot_refs=[],r=>r.dropped_texture_names[0].slot_refs=['not/a/pointer'],r=>r.dropped_texture_names[0].slot_refs=['/materials/0/bad~2Texture'],r=>r.dropped_texture_names[0].name='',r=>r.dropped_texture_names[0].name=7,r=>r.recipe_version='a04-editor-origin-v2']){
    const bad=structuredClone(good);mutate(bad);await fs.writeFile(file,JSON.stringify(bad));await assert.rejects(verifyStage(dir+'/translated'),/INCOMPLETE_RECEIPT/);
   }
   const preserved=await namedTextureFixture([0,0,0]),pr=await normalize(worker,preserved.bytes,preserved.row),{output:pb,...pe}=pr;
-  await publishResult(dir+'/preserved',{schema_version:1,recipe_version:VERSION,...pe,import_ready:false,visual_pass:false,provenance_pass:false},pb);
+  await publishResult(dir+'/preserved',{source:await sourceRef(dir,preserved.bytes),schema_version:1,recipe_version:VERSION,...pe,import_ready:false,visual_pass:false,provenance_pass:false},pb);
   const pgood=await verifyStage(dir+'/preserved');pgood.dropped_texture_names=good.dropped_texture_names;await fs.writeFile(dir+'/preserved/receipt.json',JSON.stringify(pgood));await assert.rejects(verifyStage(dir+'/preserved'),/INCOMPLETE_RECEIPT/);
  }finally{await fs.rm(dir,{recursive:true});}
 });
@@ -617,4 +620,124 @@ test('A04 R4 review texture order changes with two distinct images and preserves
  assert.equal(material.pbrMetallicRoughness.baseColorTexture.index,1);assert.equal(out.materials[0].pbrMetallicRoughness.baseColorTexture.index,0);
  for(const [sourceInfo,outputInfo] of [[material.pbrMetallicRoughness.baseColorTexture,out.materials[0].pbrMetallicRoughness.baseColorTexture],[material.normalTexture,out.materials[0].normalTexture]])assert.equal(raw.json.textures[sourceInfo.index].source,out.textures[outputInfo.index].source);
  assert.deepEqual(r.dropped_texture_names,[{source_index:0,slot_refs:['/materials/0/normalTexture'],name:'named distinct 0'},{source_index:1,slot_refs:['/materials/0/pbrMetallicRoughness/baseColorTexture'],name:'named distinct 1'}]);
+});
+
+test('A04 R5 translation float32 ranges count accessors; stale finite ranges fail',async()=>{
+ const f=await fixture(),doc=await worker.readGlb(f.bytes),position=doc.getRoot().listMeshes()[0].listPrimitives()[0].getAttribute('POSITION');
+ position.setArray(position.getArray().map(v=>v*.8123248815536499));
+ const raw=parseGlb(Buffer.from(await worker.writeGlb(doc))),p=raw.json.accessors[raw.json.meshes[0].primitives[0].attributes.POSITION];
+ for(const key of ['min','max'])p[key]=p[key].map(v=>Number(v.toPrecision(15)));
+ const bytes=repack(raw),bounds=worker.computeBounds(await worker.readGlb(bytes)),row={...rehash(f.row,bytes),expected_bounds:bounds,expected_dimensions:size(bounds)};
+ const result=await normalize(worker,bytes,row);assert.equal(result.position_range_float32_normalized,1);assert.equal(result.proof.position_range_float32_normalized,1);
+ p.min[0]+=.001;const stale=repack(raw);await assert.rejects(normalize(worker,stale,rehash(row,stale)),/RAW_ACCESSOR_RANGE_MISMATCH/);
+});
+test('A04 R5 only missing top-level clearcoat spec defaults are allowed and recorded',async()=>{
+ const f=await fixture('FLOOR',[2,-3,4],{texture:true}),raw=parseGlb(f.bytes),ext=raw.json.materials[0].extensions.KHR_materials_clearcoat;
+ delete ext.clearcoatFactor;delete ext.clearcoatRoughnessFactor;
+ const bytes=repack(raw),row=rehash(f.row,bytes),result=await normalize(worker,bytes,row);
+ assert.deepEqual(result.spec_default_fields_added.map(x=>x.key).sort(),['clearcoatFactor','clearcoatRoughnessFactor']);assert(result.spec_default_fields_added.every(x=>x.location==='/materials/0'&&x.extension==='KHR_materials_clearcoat'));
+ for(const mutate of [j=>j.materials[0].extensions.KHR_materials_clearcoat.clearcoatFactor=.3,j=>j.materials[0].extensions.KHR_materials_clearcoat.unknown=0,j=>delete j.materials[0].extensions.KHR_materials_clearcoat])await assert.rejects(normalize(corruptWritten(mutate),bytes,row),/RETAINED_EXTENSION_MISMATCH/);
+ const original=await fixture('FLOOR',[2,-3,4],{texture:true});await assert.rejects(normalize(corruptWritten(j=>j.materials[0].extensions.KHR_materials_clearcoat.clearcoatFactor=.5),original.bytes,original.row),/RAW_RETAINED_EXTENSION_MISMATCH/);
+ ext.clearcoatNormalTexture={index:0};const nested=repack(raw);await assert.rejects(normalize(corruptWritten(j=>j.materials[0].extensions.KHR_materials_clearcoat.clearcoatNormalTexture.scale=1),nested,rehash(f.row,nested)),/RAW_RETAINED_EXTENSION_MISMATCH/); // Writer adds nested scale:1, intentionally still refused.
+});
+test('A04 R5 buffer zero names retained raw; fallback/other/invalid names fail before decode',async()=>{
+ for(const compressed of [false,true]){
+  const f=await fixture('FLOOR',[2,-3,4],{compressed}),raw=parseGlb(f.bytes);raw.json.buffers[0].name='buffer';const bytes=repack(raw),row=rehash(f.row,bytes),result=await normalize(worker,bytes,row);
+  assert.equal(parseGlb(result.output).json.buffers.length,1);assert.equal(parseGlb(result.output).json.buffers[0].name,'buffer');assert.equal(Object.hasOwn(result,'dropped_buffer_names'),false);
+  for(const mutate of [j=>delete j.buffers[0].name,j=>j.buffers[0].name='wrong'])await assert.rejects(normalize(corruptWritten(mutate),bytes,row),/RAW_BUFFER_NAME_MISMATCH/);
+  for(const name of ['',null,false,1,[]]){raw.json.buffers[0].name=name;const bad=repack(raw);await assert.rejects(normalize({readGlb:()=>assert.fail('invalid name decoded')},bad,rehash(f.row,bad)),/UNSUPPORTED_RAW_PROPERTY/);}
+  if(compressed){delete raw.json.buffers[0].name;raw.json.buffers[1].name='fallback';const bad=repack(raw);await assert.rejects(normalize({readGlb:()=>assert.fail('fallback name decoded')},bad,rehash(f.row,bad)),/UNSUPPORTED_RAW_PROPERTY/);}
+ }
+});
+test('A04 R5 action-specific tolerance preserves 5um and translates 0.2mm',async()=>{
+ assert.equal(PRESERVE_TOLERANCE,1e-4);
+ for(const [y,action] of [[5e-6,'preserve_bytes'],[1e-4,'preserve_bytes'],[2e-4,'translate_parent']]){
+  const f=await fixture('FLOOR',[0,y,0]),r=await normalize(worker,f.bytes,f.row);assert.equal(r.action,action);
+  if(action==='preserve_bytes'){assert.deepEqual(r.output,f.bytes);assert.deepEqual(r.preserved_residual,r.proof.original_residual);assert.deepEqual(r.spec_default_fields_added,[]);assert.equal(r.position_range_float32_normalized,0);}
+  else{assert.equal(r.preserved_residual,null);assert(r.proof.final_residual.every(v=>Math.abs(v)<=1e-6));}
+ }
+});
+test('A04 R5 v4 receipt fields must match proof and action',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r5-'));
+ try{for(const [i,y] of [5e-6,2e-4].entries()){
+  const f=await fixture('FLOOR',[0,y,0]),r=await normalize(worker,f.bytes,f.row),{output,...evidence}=r,dest=dir+'/'+i;
+  await publishResult(dest,{source:await sourceRef(dir,f.bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);const good=await verifyStage(dest);
+  for(const mutate of [r=>r.recipe_version='a04-editor-origin-v3',r=>delete r.position_range_float32_normalized,r=>r.position_range_float32_normalized=true,r=>r.proof.position_range_float32_normalized=2,r=>r.spec_default_fields_added=[{location:'/materials/0',extension:'unknown',key:'x'}],r=>{r.spec_default_fields_added=[{location:'/materials/0',extension:['KHR_materials_clearcoat'],key:'clearcoatFactor'}];r.proof.spec_default_fields_added=structuredClone(r.spec_default_fields_added);},r=>{r.spec_default_fields_added=[{location:'/materials/0',extension:'KHR_materials_clearcoat',key:['clearcoatFactor']}];r.proof.spec_default_fields_added=structuredClone(r.spec_default_fields_added);},r=>delete r.preserved_residual,r=>r.proof.original_residual=[0,r.action==='translate_parent'?0:.001,0],r=>r.preserved_residual=[0,.001,0]]){
+   const bad=structuredClone(good);mutate(bad);await fs.writeFile(dest+'/receipt.json',JSON.stringify(bad));await assert.rejects(verifyStage(dest),/INCOMPLETE_RECEIPT/);
+  }
+ }}finally{await fs.rm(dir,{recursive:true});}
+});
+
+async function rawNodeFixture(node,extra=false){
+ const f=await fixture(),raw=parseGlb(f.bytes);
+ if(extra){raw.json.nodes.push({name:'audit empty node',...node});raw.json.scenes[0].nodes.push(raw.json.nodes.length-1);}
+ else Object.assign(raw.json.nodes[0],node);
+ const bytes=repack(raw),bounds=worker.computeBounds(await worker.readGlb(bytes));
+ return {...f,bytes,row:{...rehash(f.row,bytes),expected_bounds:bounds,expected_dimensions:size(bounds)}};
+}
+test('A04 R6 SDK epsilon is prediction-only; signed-zero identities count by numeric equality',async()=>{
+ const core=await import(pathToFileURL(require.resolve('@gltf-transform/core').replace(/\.cjs$/,'.js')));
+ assert.equal(SDK_IDENTITY_TOLERANCE,1e-5);assert.match(core.MathUtils.eq.toString(),/tolerance\s*=\s*1e-5/);assert(core.MathUtils.eq([1+1e-6],[1]));
+ assert.deepEqual(FLOAT32_IDENTITY_SCALES,[1-2**-24,1,1+2**-23]);
+ assert.deepEqual(compareRawNodes([{translation:[0,-0,0],rotation:[-0,0,0,1],scale:[1,1,1]}],[{}],true),{dropped_identity_trs:3,dropped_near_identity_trs:[]});
+ for(const [key,value] of Object.entries({translation:[0,0,0],rotation:[0,0,0,1],scale:[1,1,1]})){
+  const f=await rawNodeFixture({[key]:value},true),result=await normalize(worker,f.bytes,f.row);assert.equal(result.dropped_identity_trs,1);assert.deepEqual(result.dropped_near_identity_trs,[]);
+ }
+});
+test('A04 R6 only one-float32-step scale drops pass and are recorded',async()=>{
+ const value=[1,1,1+2**-23],f=await rawNodeFixture({scale:value}),result=await normalize(worker,f.bytes,f.row);
+ assert.deepEqual(result.dropped_near_identity_trs,[{node:0,key:'scale',value}]);assert.equal(result.dropped_identity_trs,0);
+ for(const node of [{scale:[Math.fround(1+2*2**-23),1,1]},{scale:[Math.fround(1-2*2**-24),1,1]},{scale:[1,1,1+1e-6]},{scale:[1,1,1+2e-5]},{translation:[0,1e-6,0]},{rotation:[1e-6,0,0,1]}])assert.throws(()=>compareRawNodes([node],[{}],true),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);
+ const near=await rawNodeFixture({scale:[1,1,1+1e-6]},true);await assert.rejects(normalize(worker,near.bytes,near.row),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);
+ const base=await fixture();await assert.rejects(normalize(corruptWritten(j=>j.nodes[0].rotation=[0,0,0,1]),base.bytes,base.row),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);
+});
+test('A04 R6 identity matrix rewrites reject; bounds still reject accepted near-scale drift',async()=>{
+ const matrix=await rawNodeFixture({matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},true);
+ await assert.rejects(normalize(worker,matrix.bytes,matrix.row),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);
+ const f=await fixture(),doc=await worker.readGlb(f.bytes),positions=doc.getRoot().listMeshes()[0].listPrimitives()[0].getAttribute('POSITION');
+ const values=positions.getArray().slice();for(let i=0;i<values.length;i+=3)values[i]+=100;positions.setArray(values);
+ const raw=parseGlb(Buffer.from(await worker.writeGlb(doc)));raw.json.nodes[0].scale=[1+2**-23,1,1];
+ const bytes=repack(raw),bounds=worker.computeBounds(await worker.readGlb(bytes)),row={...rehash(f.row,bytes),expected_bounds:bounds,expected_dimensions:size(bounds)};
+ await assert.rejects(normalize(worker,bytes,row),/TRANSLATED_BOUNDS_MISMATCH/);
+});
+test('A04 R6 unrecorded near-scale document drift still fails exact Root.equals',async()=>{
+ const f=await rawNodeFixture({},true);let reads=0;
+ const changed={...worker,readGlb:async bytes=>{const doc=await worker.readGlb(bytes);if(++reads===2)doc.getRoot().listNodes().at(-1).setScale([1,1,1+2**-23]);return doc;}};
+ await assert.rejects(normalize(changed,f.bytes,f.row),/FULL_DOCUMENT_MISMATCH/);
+});
+test('A04 R6 verifiers recompute raw drops, rejecting proof-consistent forged counts/records',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r6-'));
+ try{
+  const f=await rawNodeFixture({scale:[1,1,1+2**-23]}),r=await normalize(worker,f.bytes,f.row),{output,...evidence}=r;
+  await publishResult(dir+'/run',{source:await sourceRef(dir,f.bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+  const good=await verifyStage(dir+'/run');
+  for(const mutate of [r=>{r.dropped_identity_trs=1;r.proof.dropped_identity_trs=1;},r=>{r.dropped_near_identity_trs=[];r.proof.dropped_near_identity_trs=[];},r=>{r.dropped_near_identity_trs[0].value=[1,1,1-2**-23];r.proof.dropped_near_identity_trs=structuredClone(r.dropped_near_identity_trs);},r=>delete r.dropped_identity_trs,r=>r.recipe_version='a04-editor-origin-v4']){
+   const bad=structuredClone(good);mutate(bad);await fs.writeFile(dir+'/run/receipt.json',JSON.stringify(bad));await assert.rejects(verifyStage(dir+'/run'),/INCOMPLETE_RECEIPT/);
+  }
+ }finally{await fs.rm(dir,{recursive:true});}
+});
+
+test('A04 R6 root float32 decision accepts decimal neighbours and rejects two-step scales',async()=>{
+ const value=[1.00000011920929,0.999999940395355,1];
+ const f=await rawNodeFixture({scale:value}),r=await normalize(worker,f.bytes,f.row);
+ assert.deepEqual(r.dropped_near_identity_trs,[{node:0,key:'scale',value}]);
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r6-f32-'));
+ try{const {output,...evidence}=r;
+  await publishResult(dir+'/run',{source:await sourceRef(dir,f.bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+  assert.deepEqual((await verifyStage(dir+'/run')).dropped_near_identity_trs,r.dropped_near_identity_trs);
+ }finally{await fs.rm(dir,{recursive:true});}
+ for(const v of [Math.fround(1+2*2**-23),Math.fround(1-2*2**-24)])assert.throws(()=>compareRawNodes([{scale:[1,v,1]}],[{}],true),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);
+});
+
+test('A04 R6 root re-sweep retained nonidentity TRS treats signed zero numerically, other data stays strict',async()=>{
+ const source={translation:[-0,10.001,-0],rotation:[0,.7071,-0,.7071],scale:[1,2,-0]},output={translation:[0,10.001,0],rotation:[0,.7071,0,.7071],scale:[1,2,0]};
+ assert.deepEqual(compareRawNodes([source],[output],true),{dropped_identity_trs:0,dropped_near_identity_trs:[]});
+ for(const key of ['translation','rotation','scale']){const bad=structuredClone(output);bad[key][1]+=1e-9;assert.throws(()=>compareRawNodes([source],[bad],true),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);}
+ assert.throws(()=>compareRawNodes([{extras:{value:-0}}],[{extras:{value:0}}],true),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);
+ const f=await fixture(),raw=parseGlb(f.bytes);raw.json.nodes[0].translation=[0,10.001,0];raw.json.nodes[0].rotation=[0,.7071,0,.7071];
+ const text=JSON.stringify(raw.json).replace('"translation":[0,10.001,0]','"translation":[-0,10.001,-0]').replace('"rotation":[0,0.7071,0,0.7071]','"rotation":[0,0.7071,-0,0.7071]');
+ const bytes=repack(raw,text);assert(Object.is(parseGlb(bytes).json.nodes[0].translation[0],-0));assert(Object.is(parseGlb(bytes).json.nodes[0].rotation[2],-0));
+ const bounds=worker.computeBounds(await worker.readGlb(bytes)),row={...rehash(f.row,bytes),expected_bounds:bounds,expected_dimensions:size(bounds)},result=await normalize(worker,bytes,row);
+ assert.equal(result.status,'staged');assert.deepEqual(parseGlb(result.output).json.nodes[0].translation,[0,10.001,0]);assert.equal(result.dropped_identity_trs,0);
+ await assert.rejects(normalize(corruptWritten(j=>j.nodes[0].translation[1]+=1e-9),bytes,row),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);
 });
