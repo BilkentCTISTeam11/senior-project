@@ -57,9 +57,8 @@ Handoff and environment: `docs/tasks/catalog/CV2-01-handoff.md`.
 
 - Owner instruction 2026-10-24: Claude in `renoda:catalog %29` takes the catalogue orchestration back
   from `catalog-codex %45` (stopped at its Codex usage limit after the 03b3c architect report).
-- Owner allowed closing catalog-codex once idle: %45 and %47 were closed 2026-10-24 (idle). %46
-  finishes CV2-03b3c1 (incl. review fixes); then the window is closed and implementation returns to
-  %30 in `renoda:catalog`. %31 dev node process and M8 services stay untouched.
+- catalog-codex window closed 2026-10-24 after CV2-03b3c1 (75ed387) with all panes idle (owner
+  allowed). Implementation Codex is again %30 in `renoda:catalog`. %31 dev node process and M8 services stay untouched.
 - Same workflow and attribution rule as above: commits orchestrated from here carry the Claude
   trailer; earlier Codex-only work is not re-attributed.
 
