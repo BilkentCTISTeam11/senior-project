@@ -34,6 +34,8 @@ export interface CatalogSnapshot {
   }[];
   plan: {
     id: string;
+    code: string;
+    source: 'default' | 'explicit';
     room_quota: number | null;
     design_quota: number | null;
     ai_allowance: number;
@@ -391,7 +393,8 @@ export function generateSql(bundle: Bundle, snapshot: CatalogSnapshot): string {
     throw new Error('CanonicalBundleRequired');
   const id = literal(bundle.user.id),
     email = literal(bundle.user.email.toLowerCase()),
-    planId = literal(snapshot.plan.id);
+    planId = literal(snapshot.plan.id),
+    planCode = literal(snapshot.plan.code);
   const counts = {
     users: 1,
     user_consents: bundle.consents.length,
@@ -403,8 +406,12 @@ export function generateSql(bundle: Bundle, snapshot: CatalogSnapshot): string {
   let body = `DECLARE v_plan_id text; v_allowance integer;\nBEGIN\n`;
   body += `IF current_database() <> 'keyif_ops_import' THEN RAISE EXCEPTION 'ImportDatabaseForbidden'; END IF;\n`;
   body += `IF EXISTS (SELECT 1 FROM users WHERE lower(email) = ${email}) THEN RAISE EXCEPTION 'ImportEmailExists'; END IF;\n`;
-  body += `IF (SELECT count(*) FROM plan_definitions WHERE audience = 'END_USER' AND is_default) <> 1 THEN RAISE EXCEPTION 'ImportDefaultPlanAmbiguous'; END IF;\n`;
-  body += `SELECT id, ai_allowance INTO STRICT v_plan_id, v_allowance FROM plan_definitions WHERE id = ${planId} AND audience = 'END_USER' AND is_default;\n`;
+  if (snapshot.plan.source === 'explicit') {
+    body += `SELECT id, ai_allowance INTO STRICT v_plan_id, v_allowance FROM plan_definitions WHERE id = ${planId} AND code = ${planCode} AND audience = 'END_USER';\n`;
+  } else {
+    body += `IF (SELECT count(*) FROM plan_definitions WHERE audience = 'END_USER' AND is_default) <> 1 THEN RAISE EXCEPTION 'ImportDefaultPlanAmbiguous'; END IF;\n`;
+    body += `SELECT id, ai_allowance INTO STRICT v_plan_id, v_allowance FROM plan_definitions WHERE id = ${planId} AND audience = 'END_USER' AND is_default;\n`;
+  }
   body +=
     insert('users', [bundle.user]) +
     '\n' +
@@ -432,4 +439,44 @@ export function generateSql(bundle: Bundle, snapshot: CatalogSnapshot): string {
     delimiter = '$ops_import$';
   while (body.includes(delimiter)) delimiter = `$ops_import_${++suffix}$`;
   return `-- OPS-01: apply only with psql -v ON_ERROR_STOP=1 --single-transaction.\nSET LOCAL standard_conforming_strings = on;\nDO ${delimiter}\n${body}\n${delimiter};\n`;
+}
+
+export function parsePlanCode(value?: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^[a-z0-9_]{1,64}$/.test(value)) {
+    throw new Error('ImportPlanCodeInvalid');
+  }
+  return value;
+}
+
+export interface QuotaReport {
+  stage: 'quota';
+  plan_code: string;
+  rooms: number;
+  room_quota: number | null;
+  rooms_over_quota: number;
+  designs: number;
+  design_quota: number | null;
+  designs_over_quota: number;
+}
+
+export function computeQuota(
+  bundle: Pick<Bundle, 'rooms' | 'designs'>,
+  planOrSnapshot: CatalogSnapshot['plan'] | CatalogSnapshot,
+): QuotaReport {
+  const plan = 'plan' in planOrSnapshot ? planOrSnapshot.plan : planOrSnapshot;
+  const rooms = bundle.rooms.length;
+  const designs = bundle.designs.length;
+  return {
+    stage: 'quota',
+    plan_code: plan.code,
+    rooms,
+    room_quota: plan.room_quota,
+    rooms_over_quota:
+      plan.room_quota === null ? 0 : Math.max(0, rooms - plan.room_quota),
+    designs,
+    design_quota: plan.design_quota,
+    designs_over_quota:
+      plan.design_quota === null ? 0 : Math.max(0, designs - plan.design_quota),
+  };
 }

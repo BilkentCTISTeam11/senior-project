@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   COLUMNS,
+  computeQuota,
   generateSql,
   mapCatalog,
+  parsePlanCode,
   transform,
   type Bundle,
   type CatalogSnapshot,
@@ -119,7 +122,7 @@ const catalog = (): CatalogSnapshot => ({
       variants: [{ id: 'new-variant', name: 'Synthetic variant' }],
     },
   ],
-  plan: { id: 'plan-1', room_quota: 1, design_quota: 1, ai_allowance: 0 },
+  plan: { id: 'plan-1', code: 'user_free', source: 'default', room_quota: 1, design_quota: 1, ai_allowance: 0 },
 });
 
 test('transform keeps main parsed values and allowlisted columns', () => {
@@ -353,4 +356,194 @@ test('allowlists exclude sessions and copied subscription rows', () => {
   const consent = fixture();
   consent.consents[0].type = 'OTHER';
   assert.throws(() => transform(consent), /InvalidConsentType/);
+});
+
+
+test('explicit plan SQL contains id+code+audience check and no is_default predicate', () => {
+  const snap = catalog();
+  snap.plan = {
+    id: 'plan-premium',
+    code: 'user_premium_annual',
+    source: 'explicit',
+    room_quota: 10,
+    design_quota: 30,
+    ai_allowance: 100,
+  };
+  const bundle = mapCatalog(transform(fixture()).bundle, snap).bundle;
+  const sql = generateSql(bundle, snap);
+  assert.match(sql, /WHERE id = .+plan-premium.+ AND code = .+user_premium_annual.+ AND audience = 'END_USER'/);
+  assert.equal(sql.includes('is_default'), false);
+  assert.equal(sql.includes('ImportDefaultPlanAmbiguous'), false);
+  assert.match(sql, /INTO STRICT v_plan_id, v_allowance/);
+  assert.equal(sql.includes('ON CONFLICT'), false);
+});
+
+const PRE_R2_DEFAULT_SQL =
+  '-- OPS-01: apply only with psql -v ON_ERROR_STOP=1 --single-transaction.\n' +
+  'SET LOCAL standard_conforming_strings = on;\n' +
+  'DO $ops_import$\n' +
+  'DECLARE v_plan_id text; v_allowance integer;\n' +
+  'BEGIN\n' +
+  "IF current_database() <> 'keyif_ops_import' THEN RAISE EXCEPTION 'ImportDatabaseForbidden'; END IF;\n" +
+  "IF EXISTS (SELECT 1 FROM users WHERE lower(email) = E'synthetic@example.invalid') THEN RAISE EXCEPTION 'ImportEmailExists'; END IF;\n" +
+  "IF (SELECT count(*) FROM plan_definitions WHERE audience = 'END_USER' AND is_default) <> 1 THEN RAISE EXCEPTION 'ImportDefaultPlanAmbiguous'; END IF;\n" +
+  "SELECT id, ai_allowance INTO STRICT v_plan_id, v_allowance FROM plan_definitions WHERE id = E'plan-1' AND audience = 'END_USER' AND is_default;\n" +
+  'INSERT INTO "users" ("id", "email", "password_hash", "role", "name", "email_verified", "onboarding_seen", "onboarding_seen_mobile", "locale", "status", "suspended_until", "status_reason", "status_changed_at", "created_at", "updated_at", "deleted_at") VALUES (E\'user-1\', E\'synthetic@example.invalid\', E\'synthetic-only-hash\', E\'END_USER\', E\'Synthetic\', FALSE, TRUE, FALSE, E\'tr\', E\'ACTIVE\', NULL, NULL, NULL, E\'2026-10-24T00:00:00Z\', E\'2026-10-24T00:00:00Z\', NULL);\n' +
+  'INSERT INTO "user_consents" ("id", "user_id", "type", "granted_at", "withdrawn_at") VALUES (E\'consent-1\', E\'user-1\', E\'PRIVACY\', E\'2026-10-24T00:00:00Z\', NULL);\n' +
+  'INSERT INTO "rooms" ("id", "user_id", "name", "source", "origin_class", "is_template", "template_key", "floor_polygon", "ceiling_height", "document", "schema_version", "created_at", "updated_at", "deleted_at") VALUES (E\'room-1\', E\'user-1\', E\'Synthetic room\', E\'CONFIGURATOR_RECT\', E\'C\', FALSE, NULL, E\'[[0,0],[4,0],[4,4],[0,4]]\'::jsonb, 2.6, E\'{"schemaVersion":1,"source":"CONFIGURATOR_RECT","originClass":"C","floorPolygon":[[0,0],[4,0],[4,4],[0,4]],"ceilingHeight":2.6,"openings":[{"id":"opening-1","wallIndex":0,"type":"DOOR","width":0.8,"height":2,"sillHeight":0,"offset":1,"swing":"NONE"}],"capturedObjects":[],"raisedAreas":[],"ceilingAreas":[]}\'::jsonb, 1, E\'2026-10-24T00:00:00Z\', E\'2026-10-24T00:00:00Z\', NULL);\n' +
+  'INSERT INTO "room_openings" ("id", "room_id", "wall_index", "type", "width", "height", "sill_height", "offset", "swing") VALUES (E\'opening-1\', E\'room-1\', 0, E\'DOOR\', 0.8, 2, 0, 1, E\'NONE\');\n' +
+  'INSERT INTO "designs" ("id", "user_id", "room_id", "name", "scene", "schema_version", "version", "item_count", "thumbnail_url", "created_at", "updated_at", "deleted_at") VALUES (E\'design-1\', E\'user-1\', E\'room-1\', E\'Synthetic design\', E\'{"schemaVersion":1,"roomId":"room-1","items":[{"id":"item-1","productId":"target-product","variantId":"new-variant","assetVersion":9,"position":{"x":2,"y":0,"z":2},"rotationY":0,"anchor":"FLOOR","origin":"MANUAL"}],"floor":{"key":"floor/oak-light"},"defaultWall":{"key":"wall/paint-white"},"walls":[],"openings":[],"lighting":{"preset":"DAYLIGHT","fixtureItemId":null}}\'::jsonb, 1, 4, 1, NULL, E\'2026-10-24T00:00:00Z\', E\'2026-10-24T00:00:00Z\', NULL);\n' +
+  "INSERT INTO user_subscriptions (id, user_id, plan_id, status, started_at, expires_at, ai_allowance_remaining) VALUES (gen_random_uuid(), E'user-1', v_plan_id, 'ACTIVE', CURRENT_TIMESTAMP, NULL, v_allowance);\n" +
+  "IF (SELECT count(*) FROM \"users\" WHERE id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
+  "IF (SELECT count(*) FROM \"user_consents\" WHERE user_id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
+  "IF (SELECT count(*) FROM \"rooms\" WHERE user_id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
+  "IF (SELECT count(*) FROM \"room_openings\" WHERE room_id IN (SELECT id FROM rooms WHERE user_id = E'user-1')) <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
+  "IF (SELECT count(*) FROM \"designs\" WHERE user_id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
+  "IF (SELECT count(*) FROM \"user_subscriptions\" WHERE user_id = E'user-1') <> 1 THEN RAISE EXCEPTION 'ImportCountMismatch'; END IF;\n" +
+  'END;\n' +
+  '$ops_import$;\n';
+
+const PRE_R2_DEFAULT_SQL_SHA256 =
+  '74cc4f7cb837e953f8c2e78446fdd122b552d7aa7d223dd1924722a7ddf7bb71';
+
+test('default plan SQL is byte-identical to pre-R2 golden SQL (git 47fc97e)', () => {
+  const snap = catalog();
+  assert.equal(snap.plan.source, 'default');
+  const bundle = mapCatalog(transform(fixture()).bundle, snap).bundle;
+  const sql = generateSql(bundle, snap);
+  assert.equal(sql, PRE_R2_DEFAULT_SQL);
+  assert.equal(
+    createHash('sha256').update(sql).digest('hex'),
+    PRE_R2_DEFAULT_SQL_SHA256,
+  );
+});
+
+test('parsePlanCode validates plan codes or throws ImportPlanCodeInvalid', () => {
+  // undefined returns undefined
+  assert.equal(parsePlanCode(undefined), undefined);
+
+  // valid values return the string
+  assert.equal(parsePlanCode('user_free'), 'user_free');
+  assert.equal(parsePlanCode('user_premium_annual'), 'user_premium_annual');
+  assert.equal(parsePlanCode('a'), 'a');
+  assert.equal(parsePlanCode('plan_123'), 'plan_123');
+  assert.equal(parsePlanCode('a'.repeat(64)), 'a'.repeat(64));
+
+  // empty
+  assert.throws(() => parsePlanCode(''), /ImportPlanCodeInvalid/);
+
+  // quote
+  assert.throws(() => parsePlanCode("user'; DROP TABLE"), /ImportPlanCodeInvalid/);
+  assert.throws(() => parsePlanCode('user"plan'), /ImportPlanCodeInvalid/);
+
+  // semicolon
+  assert.throws(() => parsePlanCode('user;plan'), /ImportPlanCodeInvalid/);
+
+  // uppercase
+  assert.throws(() => parsePlanCode('UPPER_CASE'), /ImportPlanCodeInvalid/);
+  assert.throws(() => parsePlanCode('User_Free'), /ImportPlanCodeInvalid/);
+
+  // 65-character
+  assert.throws(() => parsePlanCode('a'.repeat(65)), /ImportPlanCodeInvalid/);
+
+  // unicode
+  assert.throws(() => parsePlanCode('plan_ü'), /ImportPlanCodeInvalid/);
+  assert.throws(() => parsePlanCode('plan_ö'), /ImportPlanCodeInvalid/);
+  assert.throws(() => parsePlanCode('plan_🚀'), /ImportPlanCodeInvalid/);
+
+  // non-string
+  assert.throws(() => parsePlanCode(123), /ImportPlanCodeInvalid/);
+  assert.throws(() => parsePlanCode(null), /ImportPlanCodeInvalid/);
+});
+
+test('computeQuota computes correctly for explicit plan', () => {
+  const snap = catalog();
+  snap.plan = {
+    id: 'plan-premium',
+    code: 'user_premium_annual',
+    source: 'explicit',
+    room_quota: 10,
+    design_quota: 30,
+    ai_allowance: 100,
+  };
+  const bundle = mapCatalog(transform(fixture()).bundle, snap).bundle;
+  const report = computeQuota(bundle, snap);
+  assert.deepEqual(report, {
+    stage: 'quota',
+    plan_code: 'user_premium_annual',
+    rooms: 1,
+    room_quota: 10,
+    rooms_over_quota: 0,
+    designs: 1,
+    design_quota: 30,
+    designs_over_quota: 0,
+  });
+});
+
+test('computeQuota computes correctly for default plan', () => {
+  const snap = catalog();
+  const bundle = mapCatalog(transform(fixture()).bundle, snap).bundle;
+  const report = computeQuota(bundle, snap);
+  assert.deepEqual(report, {
+    stage: 'quota',
+    plan_code: 'user_free',
+    rooms: 1,
+    room_quota: 1,
+    rooms_over_quota: 0,
+    designs: 1,
+    design_quota: 1,
+    designs_over_quota: 0,
+  });
+});
+
+test('computeQuota treats null quotas as unlimited (0 over quota)', () => {
+  const plan: CatalogSnapshot['plan'] = {
+    id: 'plan-unlimited',
+    code: 'user_unlimited',
+    source: 'explicit',
+    room_quota: null,
+    design_quota: null,
+    ai_allowance: 1000,
+  };
+  const bundle = {
+    rooms: Array.from({ length: 9 }, (_, i) => ({ id: `r-${i}` })),
+    designs: Array.from({ length: 9 }, (_, i) => ({ id: `d-${i}` })),
+  };
+  const report = computeQuota(bundle, plan);
+  assert.deepEqual(report, {
+    stage: 'quota',
+    plan_code: 'user_unlimited',
+    rooms: 9,
+    room_quota: null,
+    rooms_over_quota: 0,
+    designs: 9,
+    design_quota: null,
+    designs_over_quota: 0,
+  });
+});
+
+test('computeQuota computes over_quota counts when limits are exceeded', () => {
+  const plan: CatalogSnapshot['plan'] = {
+    id: 'plan-free',
+    code: 'user_free',
+    source: 'default',
+    room_quota: 1,
+    design_quota: 1,
+    ai_allowance: 0,
+  };
+  const bundle = {
+    rooms: Array.from({ length: 9 }, (_, i) => ({ id: `r-${i}` })),
+    designs: Array.from({ length: 9 }, (_, i) => ({ id: `d-${i}` })),
+  };
+  const report = computeQuota(bundle, plan);
+  assert.deepEqual(report, {
+    stage: 'quota',
+    plan_code: 'user_free',
+    rooms: 9,
+    room_quota: 1,
+    rooms_over_quota: 8,
+    designs: 9,
+    design_quota: 1,
+    designs_over_quota: 8,
+  });
 });

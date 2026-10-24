@@ -159,3 +159,70 @@ Generated `import.sql` was deleted after successful verification; it was never
 transferred to another machine. Protected JSON artifacts and logs remain under
 `/private/tmp/keyif-ops-import` for owner-controlled review, outside Git.
 Manual editor/browser checks and any live backup/import remain outside this run.
+
+
+## R2 — Explicit plan code for the imported owner account (2026-10-24)
+
+### Decision
+
+The owner has 9 rooms and 9 designs; the default `user_free` plan allows 1 room and
+1 design. The owner authorised assigning `user_premium_annual` (seed: 10 rooms,
+30 designs, capture and AI enabled) to the imported account. The app's existing
+`POST /users/me/plan` → `EntitlementsService.switchUserPlan` cancels active
+subscriptions and creates one on the chosen END_USER plan; the import produces
+exactly the state that switch would produce.
+
+### Implementation notes
+
+- **`snapshot` stage** reads `KEYIF_IMPORT_PLAN_CODE` from the environment. If set,
+  it must match `^[a-z0-9_]{1,64}$`; the plan is selected by `code` and
+  `audience = 'END_USER'` with a parameterised query. If unset, existing default-plan
+  behaviour is preserved (single `is_default` END_USER plan, or `DefaultPlanAmbiguous`).
+  `CatalogSnapshot.plan` now includes `code` and `source: 'default' | 'explicit'`.
+- **SQL generation** branches on `source`. Explicit: `SELECT … INTO STRICT … WHERE
+  id = <id> AND code = <code> AND audience = 'END_USER'` (no `is_default`). Default:
+  unchanged (ambiguity check + `is_default` predicate).
+- **Quota report** now includes the plan code.
+- **`verify`** additionally asserts the subscription's plan code matches the snapshot
+  plan code (`VerifyPlanMismatch`).
+- Subscription insert unchanged: `gen_random_uuid()`, `ACTIVE`, `expires_at NULL`,
+  allowance = plan allowance.
+- No `ON CONFLICT`. The `apply` regenerate-and-compare still detects any change.
+- Four new tests: explicit plan SQL shape, default plan SQL byte-identity, plan code
+  validator rejection, quota computation against explicit plan.
+
+
+### Local dry run with explicit plan (2026-10-24)
+
+Re-ran the full pipeline against `keyif_ops_import` with
+`KEYIF_IMPORT_PLAN_CODE=user_premium_annual`. Source: `keyif_mobile` (read-only).
+
+| Stage / data | Result |
+|---|---:|
+| Plan code | `user_premium_annual` |
+| Plan source | `explicit` |
+| Room quota | 10 |
+| Design quota | 30 |
+| AI allowance | 600 |
+| Rooms imported | 9 |
+| `rooms_over_quota` | 0 |
+| Designs imported | 9 |
+| `designs_over_quota` | 0 |
+| Placed items retained / removed | 3 / 5 |
+| Apply transactions | 1 |
+| Verify: all counts match | ✓ |
+| Verify: allowance match | ✓ |
+| Verify: plan code match | ✓ |
+| Designs evaluated / failed | 9 / 0 |
+| Geometrically blocked / issues | 0 / 5 |
+
+
+### Review fixes (2026-10-24)
+
+Closed the three test-adequacy gaps found during independent review:
+1. `parsePlanCode` extracted to pure `core.mts` and tested directly with valid, empty,
+   quote, semicolon, uppercase, 65-character and unicode inputs. `cli.mts` calls it.
+2. Default SQL verified byte-for-byte against the pre-R2 golden SQL fixture from git
+   `47fc97e` (sha256 `74cc4f7cb837e953f8c2e78446fdd122b552d7aa7d223dd1924722a7ddf7bb71`).
+3. Quota arithmetic extracted to pure `computeQuota` in `core.mts`, invoked by `build()`,
+   and tested for explicit plan, default plan, null (unlimited) quotas and exceeded quotas.

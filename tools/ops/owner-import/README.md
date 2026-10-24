@@ -47,6 +47,27 @@ result. Geometric warnings/blocks are reported separately from execution errors.
 Successful verification deletes `import.sql`; no transfer to another machine occurs.
 Protected export/transformed/mapped JSON and logs remain for owner-controlled review.
 
-Pure `core.mts` exports `transform`, `mapCatalog`, `generateSql`. Tests use synthetic
+Pure `core.mts` exports `transform`, `mapCatalog`, `generateSql`, `parsePlanCode`, `computeQuota`. Tests use synthetic
 fixtures only. The dry run and its numeric results are recorded in
 `docs/tasks/mobile/OPS-01-owner-content-import.md`.
+
+
+## Explicit plan code (R2)
+
+By default the `snapshot` stage selects the single `is_default` END_USER plan, as
+before. Set `KEYIF_IMPORT_PLAN_CODE` to override with a specific plan code:
+
+```sh
+KEYIF_IMPORT_PLAN_CODE=user_premium_annual \
+  node --import "$OPS_MAIN/apps/api/node_modules/tsx/dist/loader.mjs" tools/ops/owner-import/cli.mts snapshot
+```
+
+The value must match `^[a-z0-9_]{1,64}$`. The plan must exist in `plan_definitions`
+with `audience = 'END_USER'` in the target database; otherwise `ImportPlanUnknown` is
+raised. The generated SQL re-checks the plan by both `id` and `code` inside the
+transaction (no `is_default` predicate for explicit plans). The `verify` stage
+additionally asserts that the imported subscription's plan code matches the snapshot.
+
+Owner decision (2026-10-24): the owner's account gets `user_premium_annual` (10 rooms,
+30 designs, capture and AI enabled) because the owner has 9 rooms and 9 designs,
+exceeding the default `user_free` quota (1 room, 1 design).

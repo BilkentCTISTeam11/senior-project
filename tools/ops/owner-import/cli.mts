@@ -21,6 +21,8 @@ import {
   transform,
   mapCatalog,
   generateSql,
+  parsePlanCode,
+  computeQuota,
   type Bundle,
   type CatalogSnapshot,
 } from './core.mts';
@@ -154,25 +156,41 @@ async function exportOwner() {
   });
 }
 async function catalog() {
+  const planCode = parsePlanCode(process.env.KEYIF_IMPORT_PLAN_CODE);
   const snapshot: CatalogSnapshot = await readDb(target, async (db) => {
-    const plans = (
-      await db.query(
-        "SELECT id,room_quota,design_quota,ai_allowance FROM plan_definitions WHERE audience='END_USER' AND is_default",
-      )
-    ).rows;
-    if (plans.length !== 1) throw new Error('DefaultPlanAmbiguous');
+    let plan: CatalogSnapshot['plan'];
+    if (planCode) {
+      const plans = (
+        await db.query(
+          "SELECT id,code,room_quota,design_quota,ai_allowance FROM plan_definitions WHERE code=$1 AND audience='END_USER'",
+          [planCode],
+        )
+      ).rows;
+      if (plans.length !== 1) throw new Error('ImportPlanUnknown');
+      plan = { ...plans[0], source: 'explicit' as const };
+    } else {
+      const plans = (
+        await db.query(
+          "SELECT id,code,room_quota,design_quota,ai_allowance FROM plan_definitions WHERE audience='END_USER' AND is_default",
+        )
+      ).rows;
+      if (plans.length !== 1) throw new Error('DefaultPlanAmbiguous');
+      plan = { ...plans[0], source: 'default' as const };
+    }
     const products = (
       await db.query(
         `SELECT p.id,p.slug,coalesce(a.version,1) AS "assetVersion",coalesce((SELECT json_agg(json_build_object('id',v.id,'name',v.name) ORDER BY v.id) FROM product_variants v WHERE v.product_id=p.id),'[]'::json) AS variants FROM products p LEFT JOIN LATERAL (SELECT version FROM assets_3d WHERE product_id=p.id AND is_current AND status='VALIDATED' ORDER BY version DESC LIMIT 1) a ON true WHERE p.deleted_at IS NULL ORDER BY p.id`,
       )
     ).rows;
-    return { products, plan: plans[0] };
+    return { products, plan };
   });
   save('catalog.json', snapshot);
   emit({
     stage: 'snapshot',
     products: snapshot.products.length,
     variants: snapshot.products.reduce((n, p) => n + p.variants.length, 0),
+    plan_code: snapshot.plan.code,
+    plan_source: snapshot.plan.source,
     room_quota: snapshot.plan.room_quota,
     design_quota: snapshot.plan.design_quota,
     ai_allowance: snapshot.plan.ai_allowance,
@@ -189,21 +207,7 @@ function build() {
   save('import.sql', generateSql(mapped.bundle, snapshot));
   emit({ stage: 'transform', ...transformed.report });
   emit({ stage: 'map', ...mapped.report });
-  emit({
-    stage: 'quota',
-    rooms: mapped.bundle.rooms.length,
-    room_quota: snapshot.plan.room_quota,
-    rooms_over_quota:
-      snapshot.plan.room_quota === null
-        ? 0
-        : Math.max(0, mapped.bundle.rooms.length - snapshot.plan.room_quota),
-    designs: mapped.bundle.designs.length,
-    design_quota: snapshot.plan.design_quota,
-    designs_over_quota:
-      snapshot.plan.design_quota === null
-        ? 0
-        : Math.max(0, mapped.bundle.designs.length - snapshot.plan.design_quota),
-  });
+  emit(computeQuota(mapped.bundle, snapshot));
 }
 function child(command: string, args: string[], env = process.env, input?: string) {
   return spawnSync(command, args, {
@@ -283,6 +287,7 @@ function apply() {
 }
 async function verify() {
   const bundle: Bundle = load('mapped.json');
+  const snapshot: CatalogSnapshot = load('catalog.json');
   const counts = await readDb(target, async (db) => {
     const out: Record<string, number> = {};
     for (const table of [
@@ -320,6 +325,12 @@ async function verify() {
     );
     if (allowance.rows.length !== 1 || !allowance.rows[0].ok)
       throw new Error('VerifyAllowanceMismatch');
+    const planCheck = await db.query(
+      'SELECT p.code FROM user_subscriptions s JOIN plan_definitions p ON p.id=s.plan_id WHERE s.user_id=$1',
+      [bundle.user.id],
+    );
+    if (planCheck.rows.length !== 1 || planCheck.rows[0].code !== snapshot.plan.code)
+      throw new Error('VerifyPlanMismatch');
     return out;
   });
   const { PrismaClient } = requireMain('./src/generated/prisma/client.ts');
