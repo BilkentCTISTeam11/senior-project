@@ -9,6 +9,7 @@ import {
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
+import { type PreviousAnchors } from './anchors';
 import {
   clearanceToWalls,
   convexPolygonsOverlap,
@@ -37,6 +38,7 @@ export interface ProductDims {
   depth: number;
   height: number;
   anchorType: AnchorType;
+  allowedAnchors?: AnchorType[];
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
   heightMap?: HeightMap | null;
@@ -60,9 +62,9 @@ const CURTAIN_CATEGORIES = new Set(['perde']);
 /** Floor items this thin are treated as rugs even without a category. */
 const RUG_MAX_HEIGHT = 0.03;
 
-export function productKind(dims: ProductDims): ProductKind {
+export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorType): ProductKind {
   const slug = dims.categorySlug ?? '';
-  if (RUG_CATEGORIES.has(slug) || (dims.anchorType === 'FLOOR' && dims.height <= RUG_MAX_HEIGHT))
+  if (anchor === 'FLOOR' && (RUG_CATEGORIES.has(slug) || dims.height <= RUG_MAX_HEIGHT))
     return 'rug';
   if (TABLE_CATEGORIES.has(slug)) return 'table';
   if (CHAIR_CATEGORIES.has(slug)) return 'chair';
@@ -76,6 +78,7 @@ export type IssueCode =
   | 'VERTICAL_BOUNDARY'
   | 'STEP_STRADDLE'
   | 'ANCHOR_SURFACE'
+  | 'ANCHOR_NO_LONGER_ALLOWED'
   | 'DOOR_SWING'
   | 'DOOR_CLEARANCE'
   | 'WALKWAY_CLEARANCE'
@@ -113,6 +116,7 @@ export interface ValidationResult {
 }
 
 export interface ValidationOptions {
+  previousAnchors?: PreviousAnchors;
   /** FR-DSN-26 walkway width; SRS placeholder 0.60 m (OI-30). */
   walkwayWidth?: number;
   /** Tolerance for wall-anchored items sinking into the wall (metres). */
@@ -121,7 +125,7 @@ export interface ValidationOptions {
   skipWalkway?: boolean;
 }
 
-const DEFAULTS: Required<ValidationOptions> = {
+const DEFAULTS: Required<Omit<ValidationOptions, 'previousAnchors'>> = {
   walkwayWidth: 0.6,
   wallTolerance: 0.05,
   skipWalkway: false,
@@ -234,16 +238,34 @@ export function validateScene(
     })
     .filter((f): f is OpeningFrame => f !== null);
 
+  const seenItemIds = new Set<string>();
   for (const p of placed) {
-    // Anchor surface (FR-DSN-04): the stored anchor must match the product's anchor type; SURFACE needs a host.
-    if (p.anchor !== p.dims.anchorType) {
+    // Anchor surface (FR-DSN-04, CV2-07a): the stored anchor must be one of the product's effective
+    // anchors; SURFACE also needs a host. An item saved earlier with the same product and anchor
+    // keeps loading and saving when its category rule was narrowed since (C1): a WARNING only.
+    const allowed = p.dims.allowedAnchors ?? [p.dims.anchorType];
+    const previous = opt.previousAnchors?.get(p.id);
+    const admitted = allowed.includes(p.anchor);
+    const firstOccurrence = !seenItemIds.has(p.id);
+    seenItemIds.add(p.id);
+    const unchanged =
+      firstOccurrence && previous?.productId === p.item.productId && previous.anchor === p.anchor;
+    if (!admitted && !unchanged) {
       issues.push({
         code: 'ANCHOR_SURFACE',
         severity: 'BLOCK',
         itemIds: [p.id],
-        message: `This item must be placed on a ${label(p.dims.anchorType)}.`,
+        message: `This item must be placed on a ${allowed.map(label).join(' or a ')}.`,
       });
-    } else if (p.anchor === 'SURFACE') {
+    } else if (!admitted) {
+      issues.push({
+        code: 'ANCHOR_NO_LONGER_ALLOWED',
+        severity: 'WARNING',
+        itemIds: [p.id],
+        message: `This item's ${label(p.anchor)} placement is no longer offered for its category.`,
+      });
+    }
+    if (p.anchor === 'SURFACE' && (admitted || unchanged)) {
       const host = p.item.parentItemId
         ? placed.find((h) => h.id === p.item.parentItemId)
         : undefined;
@@ -408,7 +430,7 @@ export function validateScene(
     // Column / interior wall (BLOCK, task 40): they reach from the floor to the ceiling, so nothing —
     // floor, wall, surface or ceiling item — can share their footprint. A rug is flat like the
     // other overlap rules treat it, and a flush fit (edge contact) is not an overlap.
-    if (productKind(p.dims) !== 'rug') {
+    if (productKind(p.dims, p.anchor) !== 'rug') {
       const hit = structures.find((s) => convexPolygonsOverlap(p.corners, s.corners));
       if (hit) {
         issues.push({
@@ -421,7 +443,7 @@ export function validateScene(
     }
 
     // Door swing (BLOCK) — solid floor items only; a rug under the arc and wall/ceiling items above it are fine.
-    if (p.anchor === 'FLOOR' && productKind(p.dims) !== 'rug') {
+    if (p.anchor === 'FLOOR' && productKind(p.dims, p.anchor) !== 'rug') {
       let inArc = false;
       for (const arc of doorArcs) {
         if (convexPolygonsOverlap(p.corners, arc.poly)) {
@@ -459,8 +481,8 @@ export function validateScene(
     for (let j = i + 1; j < floorItems.length; j++) {
       const a = floorItems[i]!,
         b = floorItems[j]!;
-      const ka = productKind(a.dims);
-      const kb = productKind(b.dims);
+      const ka = productKind(a.dims, a.anchor);
+      const kb = productKind(b.dims, b.anchor);
       // Rugs lie under everything.
       if (ka === 'rug' || kb === 'rug') continue;
       if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
@@ -485,7 +507,7 @@ export function validateScene(
         message: 'Two items overlap.',
       });
     }
-    if (productKind(floorItems[i]!.dims) === 'rug') continue;
+    if (productKind(floorItems[i]!.dims, floorItems[i]!.anchor) === 'rug') continue;
     for (const c of captured) {
       if (convexPolygonsOverlap(floorItems[i]!.corners, c.corners)) {
         issues.push({
@@ -528,7 +550,7 @@ export function validateScene(
   // Walkway (WARNING): a continuous path ≥ walkwayWidth from the entrance door to every other opening.
   if (!opt.skipWalkway) {
     const obstacles = [
-      ...floorItems.filter((p) => productKind(p.dims) !== 'rug').map((p) => p.corners),
+      ...floorItems.filter((p) => productKind(p.dims, p.anchor) !== 'rug').map((p) => p.corners),
       ...captured.map((c) => c.corners),
       ...structures.map((s) => s.corners),
     ];

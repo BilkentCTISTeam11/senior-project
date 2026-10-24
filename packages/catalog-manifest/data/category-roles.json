@@ -529,10 +529,15 @@
   },
   "bitki": {
     "role": "object",
-    "mounts": ["floor"],
+    "mounts": ["floor", "surface"],
     "defaultMount": "floor",
     "originRules": {
       "floor": {
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
+      },
+      "surface": {
         "abo": "bottom-centre",
         "renoda-fixture": "bottom-centre",
         "renoda-sam3d": "bottom-centre"
@@ -565,10 +570,15 @@
   },
   "kutu-sepet": {
     "role": "object",
-    "mounts": ["floor"],
+    "mounts": ["floor", "surface"],
     "defaultMount": "floor",
     "originRules": {
       "floor": {
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
+      },
+      "surface": {
         "abo": "bottom-centre",
         "renoda-fixture": "bottom-centre",
         "renoda-sam3d": "bottom-centre"
@@ -714,7 +724,7 @@
   },
   "televizyon": {
     "role": "object",
-    "mounts": ["floor", "wall"],
+    "mounts": ["floor", "wall", "surface"],
     "defaultMount": "floor",
     "originRules": {
       "floor": {
@@ -726,6 +736,11 @@
         "abo": "back-centre",
         "renoda-fixture": "back-bottom",
         "renoda-sam3d": "back-bottom"
+      },
+      "surface": {
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
       }
     }
   },
@@ -755,10 +770,15 @@
   },
   "ses-sistemi": {
     "role": "object",
-    "mounts": ["floor"],
+    "mounts": ["floor", "surface"],
     "defaultMount": "floor",
     "originRules": {
       "floor": {
+        "abo": "bottom-centre",
+        "renoda-fixture": "bottom-centre",
+        "renoda-sam3d": "bottom-centre"
+      },
+      "surface": {
         "abo": "bottom-centre",
         "renoda-fixture": "bottom-centre",
         "renoda-sam3d": "bottom-centre"

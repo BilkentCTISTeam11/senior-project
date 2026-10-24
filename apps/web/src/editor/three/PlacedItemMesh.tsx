@@ -9,6 +9,7 @@ import {
   ceilingElevationAt,
   floorElevationAt,
   geometricSize,
+  isHeightAdjustable,
   placedItemRotationY,
   SPOT_DEFAULT_ANGLE_DEG,
   wallsOf,
@@ -21,7 +22,6 @@ import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
 import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
-import { isHeightAdjustable } from '../heightRules';
 import { loadProxyTexture } from './proxyTexture';
 
 interface Props {
@@ -93,7 +93,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
         props.editable &&
         room &&
         (props.item.anchor === 'WALL' || props.item.anchor === 'CEILING') &&
-        isHeightAdjustable(props.product) && (
+        isHeightAdjustable({ ...props.product, anchor: props.item.anchor }) && (
           <VerticalHeightHandle item={props.item} product={props.product} />
         )}
     </Draggable>
@@ -235,9 +235,10 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
             <RotationAngleInput item={item} />
           </>
         )}
-        {(item.anchor === 'WALL' || item.anchor === 'CEILING') && isHeightAdjustable(product) && (
-          <HeightInput item={item} product={product} />
-        )}
+        {(item.anchor === 'WALL' || item.anchor === 'CEILING') &&
+          isHeightAdjustable({ ...product, anchor: item.anchor }) && (
+            <HeightInput item={item} product={product} />
+          )}
         {availableVariants(product).length > 0 && (
           <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
             <Palette className="size-4" />

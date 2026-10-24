@@ -3857,6 +3857,8 @@ export interface components {
             password: string;
             token: string;
         };
+        /** @enum {string} */
+        AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
         AnswerDto: {
             body: string;
         };
@@ -4678,8 +4680,8 @@ export interface components {
             limits: components["schemas"]["PlanLimitsDto"];
         };
         ProductBatchResponse: {
-            /** @enum {string} */
-            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            allowedAnchors: components["schemas"]["AnchorType"][];
+            anchorType: components["schemas"]["AnchorType"];
             asset: components["schemas"]["BatchAssetResponse"] | null;
             assetVersions: components["schemas"]["AssetVersionResponse"][];
             available: boolean;
@@ -4690,6 +4692,7 @@ export interface components {
             fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
             height: number;
             id: string;
+            mountable: boolean;
             name: string;
             price: number;
             slug: string;
@@ -4699,8 +4702,8 @@ export interface components {
             width: number;
         };
         ProductCardResponse: {
-            /** @enum {string} */
-            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            allowedAnchors: components["schemas"]["AnchorType"][];
+            anchorType: components["schemas"]["AnchorType"];
             averageScore: number;
             bundleItemCount: number;
             category: components["schemas"]["ProductCategoryResponse"];
@@ -4711,6 +4714,7 @@ export interface components {
             id: string;
             images: components["schemas"]["ProductImageResponse"][];
             isBundle: boolean;
+            mountable: boolean;
             name: string;
             price: number;
             reviewCount: number;
@@ -4758,8 +4762,8 @@ export interface components {
             width: number | null;
         };
         ProductDetailResponse: {
-            /** @enum {string} */
-            anchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+            allowedAnchors: components["schemas"]["AnchorType"][];
+            anchorType: components["schemas"]["AnchorType"];
             asset: components["schemas"]["ProductDetailAssetResponse"] | null;
             averageScore: number;
             category: components["schemas"]["ProductDetailCategoryResponse"];
@@ -4774,6 +4778,7 @@ export interface components {
             id: string;
             images: components["schemas"]["ProductDetailImageResponse"][];
             materials: string[];
+            mountable: boolean;
             name: string;
             otherFromVendor: components["schemas"]["ProductCardResponse"][];
             price: number;
@@ -9035,7 +9040,11 @@ export interface operations {
                 /** @description Only products with a validated 3D asset */
                 has3d?: boolean;
                 /** @description Placement behaviour (editor replace flow) */
-                anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
+                anchorType?: components["schemas"]["AnchorType"];
+                /** @description CV2-07a: true = products the user may put on a wall or on the floor/a surface (bundles never); false = all others */
+                mountable?: boolean;
+                /** @description Products whose effective anchors (category rule + own anchor) include this one */
+                allowsAnchor?: components["schemas"]["AnchorType"];
                 sort?: "relevance" | "price_asc" | "price_desc" | "newest";
                 page?: number;
                 pageSize?: number;

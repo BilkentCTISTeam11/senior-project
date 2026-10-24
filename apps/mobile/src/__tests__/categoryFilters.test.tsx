@@ -5,7 +5,7 @@ import { CategoryFilters } from '../catalog/CategoryFilters';
 import i18n from '../i18n';
 
 const node = (slug: string, productCount: number, children: Category[] = []): Category => ({
-  id: slug, slug, name: slug, nameEn: slug, depth: 0, productCount, children,
+  id: slug, slug, name: slug, nameEn: slug, depth: 0, productCount, children, roomTypes: [],
 });
 const categories = [
   node('seating', 2, [node('sofas', 2), node('empty-chair', 0)]),

@@ -1,4 +1,5 @@
 import { hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
+import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import {
   BadRequestException,
   ConflictException,
@@ -13,10 +14,12 @@ import {
 } from '@keyif/scene-schema';
 import {
   type CostSummary,
+  effectiveAnchors,
+  geometricSize,
+  previousAnchorsOf,
   type PricedProduct,
   type ProductDims,
   summarizeCost,
-  geometricSize,
   validateScene,
   type ValidationResult,
 } from '@keyif/scene-engine';
@@ -64,7 +67,8 @@ export class DesignsService {
   async get(userId: string, id: string): Promise<DesignSaveResult> {
     const design = await this.owned(userId, id);
     const scene = SceneDocumentSchema.parse(design.scene);
-    const { validation, cost } = await this.evaluate(design.roomId, scene);
+    // The stored scene is its own baseline: a rule narrowed since the save only warns (CV2-07a C1).
+    const { validation, cost } = await this.evaluate(design.roomId, scene, scene);
     return { ...this.view(design), validation, cost };
   }
 
@@ -120,7 +124,9 @@ export class DesignsService {
       });
 
     await this.entitlements.assertUser(userId, 'design.place', scene.items.length); // FR-SUB-10 placement quota
-    const { validation, cost, dims } = await this.evaluate(design.roomId, scene);
+    // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
+    const previous = SceneDocumentSchema.parse(design.scene);
+    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, previous);
     if (!validation.ok) {
       throw new BadRequestException({
         code: 'PLACEMENT_BLOCKED',
@@ -130,7 +136,7 @@ export class DesignsService {
     }
 
     // FR-REC-06: log newly placed products (diff against the previous scene).
-    const before = new Set(SceneDocumentSchema.parse(design.scene).items.map((i) => i.id));
+    const before = new Set(previous.items.map((i) => i.id));
     const newlyPlaced = scene.items.filter((i) => !before.has(i.id) && dims.has(i.productId));
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -170,7 +176,8 @@ export class DesignsService {
   ): Promise<{ validation: ValidationResult; cost: CostSummary }> {
     const design = await this.owned(userId, id);
     const parsed = SceneDocumentSchema.parse(scene);
-    const { validation, cost } = await this.evaluate(design.roomId, parsed);
+    const stored = SceneDocumentSchema.parse(design.scene);
+    const { validation, cost } = await this.evaluate(design.roomId, parsed, stored);
     return { validation, cost };
   }
 
@@ -211,7 +218,7 @@ export class DesignsService {
           where: { kind: 'OBJECT', id: { in: ids }, deletedAt: null },
           include: {
             vendor: { select: { id: true, slug: true, companyName: true } },
-            category: { select: { slug: true } },
+            category: { select: PLACEMENT_CATEGORY_SELECT },
             variants: { select: { id: true, name: true, priceDelta: true } },
             assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true }, take: 1 },
           },
@@ -226,6 +233,7 @@ export class DesignsService {
         productId: p.id,
         ...size,
         anchorType: p.anchorType,
+        allowedAnchors: effectiveAnchors(p, p.category.placementRule),
         categorySlug: p.category.slug,
         heightMap: p.assets[0]?.heightMap as ProductDims['heightMap'],
       });
@@ -245,11 +253,14 @@ export class DesignsService {
     return { dims, priced };
   }
 
-  private async evaluate(roomId: string, scene: SceneDocument) {
+  /** `stored` is the design as saved now; its (productId, anchor) per item is the compat baseline. */
+  private async evaluate(roomId: string, scene: SceneDocument, stored: SceneDocument) {
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
     const { dims, priced } = await this.catalogFor(scene);
-    const validation = validateScene(roomDoc, scene, dims);
+    const validation = validateScene(roomDoc, scene, dims, {
+      previousAnchors: previousAnchorsOf(stored),
+    });
     const cost = summarizeCost(scene, priced);
     return { validation, cost, dims };
   }

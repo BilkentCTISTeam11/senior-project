@@ -417,6 +417,51 @@ describe('fixed-height items: spots and curtains stay at the ceiling (task 43)',
   });
 });
 
+describe('validation baseline (CV2-07a)', () => {
+  // The category rule no longer offers WALL, but the saved design already has the item on a wall.
+  const narrowed: EditorProduct = {
+    ...wallProduct,
+    height: 0.6,
+    anchorType: 'FLOOR',
+    allowedAnchors: ['FLOOR'],
+  };
+  const issuesOf = () =>
+    useEditorStore.getState().validation!.issues.map((issue) => [issue.code, issue.severity]);
+  const load = () =>
+    useEditorStore.getState().load({
+      designId: 'd',
+      roomId: 'room',
+      name: 'Saved',
+      version: 1,
+      room,
+      scene,
+      products: [narrowed, floorProduct],
+    });
+
+  it('only warns for an item kept with its stored product and anchor', () => {
+    load();
+    expect(issuesOf()).toEqual([['ANCHOR_NO_LONGER_ALLOWED', 'WARNING']]);
+    expect(useEditorStore.getState().validation!.ok).toBe(true);
+  });
+
+  it('refreshes the baseline from the scene the server stored', () => {
+    load();
+    useEditorStore.getState().markSaved(2, { ...scene, items: [scene.items[1]!] });
+    expect(issuesOf()).toEqual([['ANCHOR_SURFACE', 'BLOCK']]);
+    useEditorStore.getState().markSaved(3, scene);
+    expect(issuesOf()).toEqual([['ANCHOR_NO_LONGER_ALLOWED', 'WARNING']]);
+  });
+
+  it('blocks a different item placed on the no-longer-allowed anchor', () => {
+    load();
+    useEditorStore.getState().commit((s) => ({
+      ...s,
+      items: [...s.items, { ...s.items[0]!, id: 'wall-2', position: { x: 3, y: 1.4, z: 0.1 } }],
+    }));
+    expect(issuesOf()).toContainEqual(['ANCHOR_SURFACE', 'BLOCK']);
+  });
+});
+
 describe('floor drag snapping', () => {
   const reset = (items = scene.items) =>
     useEditorStore.setState({

@@ -18,6 +18,15 @@
         ],
         "type": "object"
       },
+      "AnchorType": {
+        "enum": [
+          "FLOOR",
+          "WALL",
+          "CEILING",
+          "SURFACE"
+        ],
+        "type": "string"
+      },
       "AnswerDto": {
         "properties": {
           "body": {
@@ -2870,14 +2879,18 @@
       },
       "ProductBatchResponse": {
         "properties": {
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
           "anchorType": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
           },
           "asset": {
             "anyOf": [
@@ -2926,6 +2939,9 @@
           "id": {
             "type": "string"
           },
+          "mountable": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -2964,6 +2980,8 @@
           "depth",
           "height",
           "anchorType",
+          "allowedAnchors",
+          "mountable",
           "fixtureType",
           "categorySlug",
           "thumbnailUrl",
@@ -2977,14 +2995,18 @@
       },
       "ProductCardResponse": {
         "properties": {
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
           "anchorType": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
           },
           "averageScore": {
             "type": "number"
@@ -3017,6 +3039,9 @@
             "type": "array"
           },
           "isBundle": {
+            "type": "boolean"
+          },
+          "mountable": {
             "type": "boolean"
           },
           "name": {
@@ -3054,6 +3079,8 @@
           "depth",
           "height",
           "anchorType",
+          "allowedAnchors",
+          "mountable",
           "thumbnailUrl",
           "images",
           "has3d",
@@ -3269,14 +3296,18 @@
       },
       "ProductDetailResponse": {
         "properties": {
+          "allowedAnchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorType"
+            },
+            "type": "array"
+          },
           "anchorType": {
-            "enum": [
-              "FLOOR",
-              "WALL",
-              "CEILING",
-              "SURFACE"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnchorType"
+              }
+            ]
           },
           "asset": {
             "anyOf": [
@@ -3346,6 +3377,9 @@
             },
             "type": "array"
           },
+          "mountable": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -3394,6 +3428,8 @@
           "depth",
           "height",
           "anchorType",
+          "allowedAnchors",
+          "mountable",
           "fixtureType",
           "materials",
           "colours",
@@ -12017,13 +12053,25 @@
             "name": "anchorType",
             "required": false,
             "schema": {
-              "enum": [
-                "FLOOR",
-                "WALL",
-                "CEILING",
-                "SURFACE"
-              ],
-              "type": "string"
+              "$ref": "#/components/schemas/AnchorType"
+            }
+          },
+          {
+            "description": "CV2-07a: true = products the user may put on a wall or on the floor/a surface (bundles never); false = all others",
+            "in": "query",
+            "name": "mountable",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Products whose effective anchors (category rule + own anchor) include this one",
+            "in": "query",
+            "name": "allowsAnchor",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AnchorType"
             }
           },
           {

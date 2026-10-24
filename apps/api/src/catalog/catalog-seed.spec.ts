@@ -6,6 +6,7 @@ import {
   CATEGORY_NAME_EN,
   retireCategories,
   seedCategories,
+  seedPlacementRules,
   validateCatalog,
 } from '../../prisma/seed/catalog';
 
@@ -162,6 +163,7 @@ describe('category seed upsert', () => {
         findUniqueOrThrow: vi.fn(({ where }: { where: { slug: string } }) => ({ id: where.slug })),
         upsert: vi.fn(({ where }: { where: { slug: string } }) => ({ id: `id-${where.slug}` })),
       },
+      categoryPlacementRule: { createMany: vi.fn() },
       $executeRaw: vi.fn(),
     };
     const prisma = { $transaction: vi.fn((run: (client: typeof tx) => Promise<void>) => run(tx)) };
@@ -177,5 +179,57 @@ describe('category seed upsert', () => {
       create: { nameEn: 'Sofas', roomTypes: leaf.roomTypes, depth: 1, parentId: `id-${root.slug}` },
       update: { nameEn: 'Sofas', roomTypes: leaf.roomTypes, depth: 1, parentId: `id-${root.slug}` },
     });
+    expect(tx.categoryPlacementRule.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          categoryId: 'id-kanepe',
+          defaultAnchor: 'FLOOR',
+          defaultFixture: 'NONE',
+          allowedAnchors: ['FLOOR'],
+        },
+      ],
+      skipDuplicates: true,
+    });
+  });
+});
+
+describe('placement rule seed (CV2-07a)', () => {
+  const run = async (roleTable?: unknown) => {
+    const createMany = vi.fn();
+    const categories = fixture().categories;
+    const ids = new Map(categories.map((c) => [c.slug, `id-${c.slug}`]));
+    await seedPlacementRules(
+      { categoryPlacementRule: { createMany } } as never,
+      categories,
+      ids,
+      ...(roleTable === undefined ? [] : [roleTable]),
+    );
+    return createMany;
+  };
+
+  it('creates (never updates) a rule for every non-material leaf of the role table', async () => {
+    const createMany = await run();
+    expect(createMany).toHaveBeenCalledTimes(1);
+    const { data, skipDuplicates } = createMany.mock.calls[0]![0] as {
+      data: { categoryId: string; defaultAnchor: string; allowedAnchors: string[] }[];
+      skipDuplicates: boolean;
+    };
+    expect(skipDuplicates).toBe(true);
+    expect(data).toHaveLength(93);
+    const ids = data.map((row) => row.categoryId);
+    for (const slug of ['boya', 'parke', 'fayans', 'duvar-kagidi', 'oturma-grubu'])
+      expect(ids).not.toContain(`id-${slug}`);
+    expect(data.find((row) => row.categoryId === 'id-televizyon')).toMatchObject({
+      defaultAnchor: 'FLOOR',
+      allowedAnchors: ['FLOOR', 'WALL', 'SURFACE'],
+    });
+    for (const row of data) expect(row.allowedAnchors).toContain(row.defaultAnchor);
+  });
+
+  it('validates the role table through CategoryRolesSchema', async () => {
+    await expect(
+      run({ kanepe: { role: 'object', mounts: ['floor'], defaultMount: 'wall', originRules: {} } }),
+    ).rejects.toThrow();
+    await expect(run({})).rejects.toThrow('Missing category role');
   });
 });

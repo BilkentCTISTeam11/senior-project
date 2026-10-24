@@ -20,7 +20,8 @@ import {
   windowHasSillLedge,
 } from './geometry';
 import { wallsOf } from './polygon';
-import { type ProductDims, validateScene } from './validation';
+import { previousAnchorsOf } from './anchors';
+import { productKind, type ProductDims, validateScene } from './validation';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -919,5 +920,115 @@ describe('cost summary (FR-DSN-16)', () => {
     expect(s.lines[0]!.variantName).toBe('Kırmızı');
     expect(s.unpriced).toEqual(['d']);
     expect(s.itemCount).toBe(3);
+  });
+});
+
+describe('effective anchors (CV2-07a)', () => {
+  const tv: ProductDims = {
+    productId: 'tv',
+    width: 1.2,
+    depth: 0.08,
+    height: 0.7,
+    anchorType: 'FLOOR',
+    allowedAnchors: ['FLOOR', 'WALL', 'SURFACE'],
+    categorySlug: 'televizyon',
+  };
+  const tvProducts = new Map(products).set('tv', tv);
+  const onWall = item('tv1', 'tv', 2.6, 0.04, {
+    anchor: 'WALL',
+    wallIndex: 0,
+    position: { x: 2.6, y: 1, z: 0.04 },
+  });
+  const onCeiling = item('tv1', 'tv', 2, 1.5, {
+    anchor: 'CEILING',
+    position: { x: 2, y: 2, z: 1.5 },
+  });
+  const codes = (r: ReturnType<typeof validateScene>) => r.issues.map((i) => i.code);
+
+  it('admits any anchor of the effective set', () => {
+    expect(validateScene(room, scene([onWall]), tvProducts, { skipWalkway: true }).issues).toEqual(
+      [],
+    );
+    const onFloor = item('tv1', 'tv', 2, 1.5);
+    expect(validateScene(room, scene([onFloor]), tvProducts, { skipWalkway: true }).issues).toEqual(
+      [],
+    );
+  });
+
+  it('blocks an anchor outside the effective set with the existing ANCHOR_SURFACE code', () => {
+    const r = validateScene(room, scene([onCeiling]), tvProducts, { skipWalkway: true });
+    expect(r.ok).toBe(false);
+    expect(r.issues).toContainEqual(
+      expect.objectContaining({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: ['tv1'] }),
+    );
+  });
+
+  it('keeps old callers on the product anchor when allowedAnchors is missing', () => {
+    const legacy = new Map(products).set('tv', { ...tv, allowedAnchors: undefined });
+    const r = validateScene(room, scene([onWall]), legacy, { skipWalkway: true });
+    expect(codes(r)).toContain('ANCHOR_SURFACE');
+  });
+
+  it('only warns for an unchanged (itemId, productId, anchor) after the rule was narrowed', () => {
+    const narrowed = new Map(products).set('tv', { ...tv, allowedAnchors: ['FLOOR'] });
+    const previousAnchors = previousAnchorsOf(scene([onWall]));
+    const r = validateScene(room, scene([onWall]), narrowed, { skipWalkway: true, previousAnchors });
+    expect(r.ok).toBe(true);
+    expect(r.issues).toEqual([
+      expect.objectContaining({
+        code: 'ANCHOR_NO_LONGER_ALLOWED',
+        severity: 'WARNING',
+        itemIds: ['tv1'],
+      }),
+    ]);
+  });
+
+  it('only grandfathers the first occurrence of a duplicated saved item id', () => {
+    const narrowed = new Map(products).set('tv', { ...tv, allowedAnchors: ['FLOOR'] });
+    const r = validateScene(room, scene([onWall, { ...onWall }]), narrowed, {
+      skipWalkway: true,
+      previousAnchors: previousAnchorsOf(scene([onWall])),
+    });
+    expect(r.ok).toBe(false);
+    expect(r.issues.filter((issue) => issue.code === 'ANCHOR_NO_LONGER_ALLOWED')).toEqual([
+      expect.objectContaining({ severity: 'WARNING', itemIds: ['tv1'] }),
+    ]);
+    expect(r.issues.filter((issue) => issue.code === 'ANCHOR_SURFACE')).toEqual([
+      expect.objectContaining({ severity: 'BLOCK', itemIds: ['tv1'] }),
+    ]);
+  });
+
+  it('blocks when the anchor, product or item differs from the stored one', () => {
+    const narrowed = new Map(products)
+      .set('tv', { ...tv, allowedAnchors: ['FLOOR'] })
+      .set('tv2', { ...tv, productId: 'tv2', allowedAnchors: ['FLOOR'] });
+    const stored = scene([{ ...onWall, anchor: 'FLOOR' }]);
+    const blocked = (s: SceneDocument) =>
+      validateScene(room, s, narrowed, {
+        skipWalkway: true,
+        previousAnchors: previousAnchorsOf(stored),
+      });
+    // Re-anchored from the stored FLOOR to WALL.
+    expect(blocked(scene([onWall])).ok).toBe(false);
+    // Same anchor, other product (replaced).
+    const replacedFrom = scene([onWall]);
+    const replaced = validateScene(room, scene([{ ...onWall, productId: 'tv2' }]), narrowed, {
+      skipWalkway: true,
+      previousAnchors: previousAnchorsOf(replacedFrom),
+    });
+    expect(codes(replaced)).toContain('ANCHOR_SURFACE');
+    // A new item.
+    const added = validateScene(room, scene([{ ...onWall, id: 'tv-new' }]), narrowed, {
+      skipWalkway: true,
+      previousAnchors: previousAnchorsOf(replacedFrom),
+    });
+    expect(added.ok).toBe(false);
+  });
+
+  it('treats a FLOOR rug as a rug only on the floor (rug rule follows the item anchor)', () => {
+    const rugDims = products.get('rug')!;
+    expect(productKind(rugDims)).toBe('rug');
+    expect(productKind(rugDims, 'FLOOR')).toBe('rug');
+    expect(productKind(rugDims, 'WALL')).not.toBe('rug');
   });
 });

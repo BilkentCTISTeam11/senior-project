@@ -7,6 +7,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getBounds, NodeIO } from '@gltf-transform/core';
+import { CategoryRolesSchema } from '@keyif/catalog-manifest';
 import { RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
 import { hashPassword } from '../../src/auth/password';
 import { RETIRED_CATEGORY_SUCCESSORS } from './retired-categories';
@@ -125,6 +126,7 @@ interface ModelMetrics {
 }
 
 const repoRoot = path.resolve(__dirname, '../../../..');
+const categoryRolesPath = path.join(repoRoot, 'packages/catalog-manifest/data/category-roles.json');
 const seedRoot = path.join(repoRoot, 'seed');
 
 async function readJson<T>(filePath: string): Promise<T> {
@@ -446,10 +448,43 @@ export async function seedCategories(
         depths.set(category.slug, depth);
       }
       await retireCategories(tx, retiredSlugs);
+      await seedPlacementRules(tx, categories, ids);
     },
     { timeout: 60_000 },
   );
   console.log(`categories: ${categories.length} upserted`);
+}
+
+/**
+ * CV2-07a: a placement rule for every non-material leaf from the catalog-manifest role table (C7).
+ * Create-only like migration 20261024100000_catalog_placement_rules, which runs first, so on a
+ * migrated database this is mostly a no-op; rules an admin wrote are never touched.
+ */
+export async function seedPlacementRules(
+  prisma: Pick<Prisma.TransactionClient, 'categoryPlacementRule'>,
+  categories: CategorySeed[],
+  ids: ReadonlyMap<string, string>,
+  roleTable: unknown = JSON.parse(readFileSync(categoryRolesPath, 'utf8')),
+): Promise<void> {
+  const roles = CategoryRolesSchema.parse(roleTable);
+  const parents = new Set(categories.map((c) => c.parentSlug));
+  const anchor = (mount: string) => mount.toUpperCase() as AnchorType;
+  const data = categories
+    .filter((c) => !parents.has(c.slug) && ids.has(c.slug))
+    .flatMap((c) => {
+      const role = roles[c.slug];
+      if (!role) throw new Error(`Missing category role: ${c.slug}`);
+      if (role.role === 'material') return [];
+      return [
+        {
+          categoryId: ids.get(c.slug)!,
+          defaultAnchor: anchor(role.defaultMount),
+          defaultFixture: 'NONE' as FixtureType,
+          allowedAnchors: role.mounts.map(anchor),
+        },
+      ];
+    });
+  if (data.length) await prisma.categoryPlacementRule.createMany({ data, skipDuplicates: true });
 }
 
 async function seedVendors(prisma: PrismaClient, vendors: VendorSeed[]): Promise<void> {

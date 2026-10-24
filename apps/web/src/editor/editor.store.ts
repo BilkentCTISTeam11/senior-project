@@ -15,21 +15,26 @@ import {
   BASEBOARD_THICKNESS_MIN,
   ceilingElevationAt,
   clampFootprintToPolygon,
+  DEFAULT_BASEBOARD_THICKNESS,
   findFreeOffsetOnWall,
   floorElevationAt,
   geometricSize,
-  DEFAULT_BASEBOARD_THICKNESS,
+  isHeightAdjustable,
+  pinFixedItems,
+  pinnedHeight,
   placedItemRotationY,
+  type PreviousAnchors,
+  previousAnchorsOf,
+  type ProductDims,
   resolveExterior,
   snapFootprintToWalls,
   structureFaces,
-  wallsOf,
-  type ProductDims,
-  type ValidationResult,
   validateScene,
+  type ValidationOptions,
+  type ValidationResult,
+  wallsOf,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { isHeightAdjustable, pinFixedItems, pinnedHeight } from './heightRules';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
 import {
   type MeasurementKind,
@@ -71,6 +76,8 @@ interface EditorState {
   room: RoomDocument | null;
   scene: SceneDocument | null;
   products: Record<string, EditorProduct>;
+  /** Stored (productId, anchor) per item of the design as loaded or last saved (CV2-07a C1). */
+  validationBaseline: PreviousAnchors;
   selectedId: string | null;
   /** Product the pointer is currently over (editable 3D modes only); drives the hover outline and
    * spacing badge, and the "move" cursor. */
@@ -215,7 +222,8 @@ interface EditorState {
   ) => void;
   undo: () => void;
   redo: () => void;
-  markSaved: (version: number) => void;
+  /** `savedScene` is the scene the server stored; it becomes the validation baseline. */
+  markSaved: (version: number, savedScene?: SceneDocument) => void;
   setName: (name: string) => void;
   /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
   setRoom: (room: RoomDocument) => void;
@@ -285,10 +293,26 @@ function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDim
       productId: p.id,
       ...geometricSize(p),
       anchorType: p.anchorType,
+      allowedAnchors: p.allowedAnchors,
       categorySlug: p.categorySlug,
       heightMap: p.asset?.heightMap,
     });
   return m;
+}
+
+/**
+ * The one editor entry to the shared validator. The baseline is the scene as loaded or last saved
+ * (C1): an item kept with the same product and anchor after its category rule was narrowed is then
+ * only a WARNING, exactly as on the server.
+ */
+function validateEditorScene(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: Record<string, EditorProduct>,
+  baseline: PreviousAnchors,
+  options: ValidationOptions = {},
+): ValidationResult {
+  return validateScene(room, scene, dimsOf(products), { ...options, previousAnchors: baseline });
 }
 
 function newId(): string {
@@ -305,6 +329,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   room: null,
   scene: null,
   products: {},
+  validationBaseline: new Map(),
   selectedId: null,
   hoveredItemId: null,
   hoveredHandle: null,
@@ -340,6 +365,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
     // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
     const scene = pinFixedItems(room, saved, map);
+    const validationBaseline = previousAnchorsOf(saved);
     set({
       designId,
       roomId,
@@ -363,7 +389,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       dirty: false,
       past: [],
       future: [],
-      validation: validateScene(room, scene, dimsOf(map)),
+      validationBaseline,
+      validation: validateEditorScene(room, scene, map, validationBaseline),
       lastSavedAt: Date.now(),
       lastChangeAt: null,
       draftOpeningId: null,
@@ -452,7 +479,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       dragStartScene: null,
       ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
       // Full validation (including walkway) runs on the settled scene.
-      validation: room && scene ? validateScene(room, scene, dimsOf(products)) : get().validation,
+      validation:
+        room && scene
+          ? validateEditorScene(room, scene, products, get().validationBaseline)
+          : get().validation,
     });
   },
 
@@ -476,7 +506,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       // Touch drag updates only need the new position. Validate once on release in setDragging(false).
       validation: deferTouchValidation
         ? get().validation
-        : validateScene(room, next, dimsOf(products), { skipWalkway: dragging || transient }),
+        : validateEditorScene(room, next, products, get().validationBaseline, {
+            skipWalkway: dragging || transient,
+          }),
     });
   },
 
@@ -518,7 +550,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       anchor === 'CEILING'
         ? maxY
         : anchor === 'WALL'
-          ? (isHeightAdjustable(product) ? Math.min(1.4, maxY) : maxY)
+          ? isHeightAdjustable({ ...product, anchor })
+            ? Math.min(1.4, maxY)
+            : maxY
           : floorElevationAt(room, cx, cz);
     const item: PlacedItem = {
       id,
@@ -581,7 +615,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         anchor === 'CEILING'
           ? maxY
           : anchor === 'WALL'
-            ? (isHeightAdjustable(product) ? Math.min(1.4, maxY) : maxY)
+            ? isHeightAdjustable({ ...product, anchor })
+              ? Math.min(1.4, maxY)
+              : maxY
             : floorElevationAt(room, mx, mz);
       return {
         id: newId(),
@@ -616,7 +652,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       item.anchor === 'CEILING'
         ? maxY
         : item.anchor === 'WALL'
-          ? (isHeightAdjustable(product) ? Math.min(item.position.y, maxY) : maxY)
+          ? isHeightAdjustable({ ...product, anchor: item.anchor })
+            ? Math.min(item.position.y, maxY)
+            : maxY
           : floorElevationAt(room, item.position.x, item.position.z);
     const isFixture = product.fixtureType !== 'NONE';
     get().commit((s) => ({
@@ -669,7 +707,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           position = { ...position, y: floorElevationAt(room, position.x, position.z) };
         }
         // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
-        const pinned = item && room && product ? pinnedHeight(room, { position }, product) : null;
+        const pinned =
+          item && room && product
+            ? pinnedHeight(room, { position, anchor: item.anchor }, product)
+            : null;
         if (pinned !== null) position = { ...position, y: pinned };
         // Never let a floor/surface/ceiling item leave the room — wall items are already
         // confined to their wall's own length in Draggable, and to a wall's plane by construction.
@@ -710,7 +751,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const product = item && products[item.productId];
     if (!room || !item || !product || (item.anchor !== 'WALL' && item.anchor !== 'CEILING')) return;
     // A spot or curtain has no height of its own; it stays at the ceiling (task 43).
-    if (!isHeightAdjustable(product)) return;
+    if (!isHeightAdjustable({ ...product, anchor: item.anchor })) return;
     const size = geometricSize(product);
     const maxY = Math.max(
       0,
@@ -1014,7 +1055,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
       dirty: true,
-      validation: validateScene(room, prev, dimsOf(products)),
+      validation: validateEditorScene(room, prev, products, get().validationBaseline),
     });
   },
   redo: () => {
@@ -1026,10 +1067,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
       dirty: true,
-      validation: validateScene(room, next, dimsOf(products)),
+      validation: validateEditorScene(room, next, products, get().validationBaseline),
     });
   },
-  markSaved: (version) => set({ version, dirty: false, lastSavedAt: Date.now() }),
+  markSaved: (version, savedScene) =>
+    set((s) => {
+      // The server compares the next save with what it stored now, so the editor does too.
+      const validationBaseline = previousAnchorsOf(savedScene ?? s.scene ?? { items: [] });
+      return {
+        version,
+        dirty: false,
+        lastSavedAt: Date.now(),
+        validationBaseline,
+        validation:
+          s.room && s.scene
+            ? validateEditorScene(s.room, s.scene, s.products, validationBaseline)
+            : s.validation,
+      };
+    }),
   setName: (name) => set({ name, dirty: true }),
   setRoom: (room) =>
     set((s) => {
@@ -1061,7 +1116,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         future: s.future.map(relevel),
         dirty: true,
         lastChangeAt: Date.now(),
-        validation: scene ? validateScene(room, scene, dimsOf(s.products)) : s.validation,
+        validation: scene
+          ? validateEditorScene(room, scene, s.products, s.validationBaseline)
+          : s.validation,
       };
     }),
   addOpeningDraft: (wallIndex, type) => {
@@ -1126,7 +1183,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         past: s.past.map((entry) => moveOpeningFinishId(entry, draftId, null)),
         future: s.future.map((entry) => moveOpeningFinishId(entry, draftId, null)),
         ...(scene !== s.scene ? { dirty: true, lastChangeAt: Date.now() } : {}),
-        validation: scene ? validateScene(withoutDraft, scene, dimsOf(s.products)) : s.validation,
+        validation: scene
+          ? validateEditorScene(withoutDraft, scene, s.products, s.validationBaseline)
+          : s.validation,
       };
     });
   },
@@ -1150,7 +1209,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         past: s.past.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
         future: s.future.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
         draftOpeningId: null,
-        validation: scene ? validateScene(confirmedRoom, scene, dimsOf(s.products)) : s.validation,
+        validation: scene
+          ? validateEditorScene(confirmedRoom, scene, s.products, s.validationBaseline)
+          : s.validation,
       };
     });
   },

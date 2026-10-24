@@ -34,7 +34,9 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
-  @ApiProperty({ enum: AnchorType }) anchorType!: string;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: string;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
+  @ApiProperty({ type: Boolean }) mountable!: boolean;
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
   @ApiProperty({ type: ProductImageResponse, isArray: true }) images!: ProductImageResponse[];
   @ApiProperty({ type: Boolean }) has3d!: boolean;
@@ -97,7 +99,9 @@ export class ProductBatchResponse {
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
-  @ApiProperty({ enum: AnchorType }) anchorType!: AnchorType;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: AnchorType;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
+  @ApiProperty({ type: Boolean }) mountable!: boolean;
   @ApiProperty({ enum: FixtureType }) fixtureType!: FixtureType;
   @ApiProperty({ type: String }) categorySlug!: string;
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
@@ -166,7 +170,9 @@ export class ProductDetailResponse {
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
-  @ApiProperty({ enum: AnchorType }) anchorType!: AnchorType;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: AnchorType;
+  @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
+  @ApiProperty({ type: Boolean }) mountable!: boolean;
   @ApiProperty({ enum: FixtureType }) fixtureType!: FixtureType;
   @ApiProperty({ type: String, isArray: true }) materials!: string[];
   @ApiProperty({ type: String, isArray: true }) colours!: string[];

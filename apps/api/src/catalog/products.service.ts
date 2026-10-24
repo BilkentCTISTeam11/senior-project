@@ -1,8 +1,10 @@
+import { productPlacement } from '@keyif/scene-engine';
 import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from './object-product';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, Prisma } from '../generated/prisma/client';
+import { InteractionType, Prisma, type AnchorType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
+import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './placement';
 
 export interface ProductCard {
   id: string;
@@ -14,6 +16,8 @@ export interface ProductCard {
   depth: number;
   height: number;
   anchorType: string;
+  allowedAnchors: AnchorType[];
+  mountable: boolean;
   thumbnailUrl: string | null;
   images: { url: string; width: number | null; height: number | null }[];
   has3d: boolean;
@@ -90,6 +94,10 @@ export class ProductsService {
         Prisma.sql`(p.is_bundle OR EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED'))`,
       );
     }
+    // CV2-07a: wall-or-floor/surface products, and the effective-set filter for 07b's replace sheet.
+    if (q.mountable !== undefined)
+      conditions.push(q.mountable ? mountableSql() : Prisma.sql`NOT ${mountableSql()}`);
+    if (q.allowsAnchor) conditions.push(allowsAnchorSql(q.allowsAnchor));
     if (q.anchorType) conditions.push(Prisma.sql`p.anchor_type = ${q.anchorType}::"AnchorType"`);
 
     const where = Prisma.join(conditions, ' AND ');
@@ -141,7 +149,7 @@ export class ProductsService {
       where: { kind: 'OBJECT', id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
       include: {
         vendor: { select: { id: true, slug: true, companyName: true } },
-        category: { select: { id: true, slug: true, name: true } },
+        category: { select: { ...PLACEMENT_CATEGORY_SELECT, id: true, name: true } },
         images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
         assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true }, take: 1 },
         _count: { select: { bundleMembers: true } },
@@ -161,6 +169,7 @@ export class ProductsService {
         depth: p.depth,
         height: p.height,
         anchorType: p.anchorType,
+        ...productPlacement(p, p.category.placementRule),
         thumbnailUrl: p.images[0]?.url ?? null,
         images: p.images,
         has3d: p.assets.length > 0 || p.isBundle,
@@ -169,7 +178,7 @@ export class ProductsService {
         averageScore: Number(p.averageScore),
         reviewCount: p.reviewCount,
         vendor: p.vendor,
-        category: p.category,
+        category: { id: p.category.id, slug: p.category.slug, name: p.category.name },
       }));
   }
 
@@ -185,13 +194,13 @@ export class ProductsService {
     width: number | null;
     depth: number | null;
     height: number | null;
-    anchorType: string | null;
+    anchorType: AnchorType | null;
     fixtureType: string;
     status: string;
     deletedAt: Date | null;
     takenDownAt: Date | null;
     isBundle: boolean;
-    category: { slug: string };
+    category: { slug: string; placementRule: { allowedAnchors: AnchorType[] } | null };
     images: { url: string }[];
     vendor: { id: string; slug: string; companyName: string; status: string };
     variants: {
@@ -227,6 +236,7 @@ export class ProductsService {
       depth: p.depth,
       height: p.height,
       anchorType: p.anchorType,
+      ...productPlacement(p, p.category.placementRule),
       fixtureType: p.fixtureType,
       categorySlug: p.category.slug,
       thumbnailUrl: p.images[0]?.url ?? null,
@@ -269,7 +279,7 @@ export class ProductsService {
     if (ids.length === 0) return [];
     const memberInclude = {
       vendor: { select: { id: true, slug: true, companyName: true, status: true } },
-      category: { select: { slug: true } },
+      category: { select: PLACEMENT_CATEGORY_SELECT },
       images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
       variants: { orderBy: { sortOrder: 'asc' as const } },
       assets: { where: { status: 'VALIDATED' as const }, orderBy: { version: 'desc' as const } },
@@ -332,7 +342,7 @@ export class ProductsService {
         category: {
           select: {
             id: true,
-            slug: true,
+            ...PLACEMENT_CATEGORY_SELECT,
             name: true,
             parent: { select: { slug: true, name: true } },
           },
@@ -393,6 +403,7 @@ export class ProductsService {
       depth: p.depth,
       height: p.height,
       anchorType: p.anchorType,
+      ...productPlacement(p, p.category.placementRule),
       fixtureType: p.fixtureType,
       materials: p.materials,
       colours: p.colours,
@@ -419,7 +430,12 @@ export class ProductsService {
           }
         : null,
       vendor: { ...p.vendor, averageRating: Number(p.vendor.averageRating) },
-      category: p.category,
+      category: {
+        id: p.category.id,
+        slug: p.category.slug,
+        name: p.category.name,
+        parent: p.category.parent,
+      },
       otherFromVendor: otherCards,
       isBundle: p.isBundle,
       bundleMembers: p.isBundle

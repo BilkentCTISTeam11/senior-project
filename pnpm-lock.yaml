@@ -145,6 +145,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: 3.1129.0
         version: 3.1129.0
+      '@keyif/catalog-manifest':
+        specifier: workspace:*
+        version: link:../../packages/catalog-manifest
       '@keyif/jobs':
         specifier: workspace:*
         version: link:../../packages/jobs
