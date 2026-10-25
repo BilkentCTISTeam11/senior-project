@@ -68,6 +68,21 @@ Handoff and environment: `docs/tasks/catalog/CV2-01-handoff.md`.
 - Same workflow and attribution rule as above: commits orchestrated from here carry the Claude
   trailer; earlier Codex-only work is not re-attributed.
 
+## Codex orchestration resumed again (2026-10-25)
+
+- Latest owner instruction: Codex takes orchestration back after Claude's weekly limit. Historical
+  pane assignments above are retained as history; verify live state before every operation.
+- Observed `renoda:catalog-codex`: %80 orchestrator, %81 implementation Codex, %82 shell.
+  `renoda:catalog` %29 Claude and %30 prior implementation are quota-stopped; retain their histories.
+  New work goes through the current verified pane or independent agents, not the stopped sessions.
+- Current inherited WIP is CV2-07b on HEAD b1a876e. Review fixes are applied; fresh independent
+  fix acceptance and isolated worker/API/web E2E remain open. Do not infer those passes from units.
+- %31 remains the owner's SSH connection; catalogue web dev is %71. Preserve both and M8 services.
+  The completed pre-A-04 inspection is rehearsal evidence; authoritative assets await A's final set.
+- Durable second-takeover context: docs/tasks/catalog/CATALOG-CODEX-HANDOFF-2026-10-25.md.
+  Keep actual authorship: inherited 07b includes Claude implementation/orchestration; later Codex-only
+  work is not falsely credited to Claude. No push/PR/deploy/R2/live DB permission is added.
+
 ## Workspace and isolation
 
 - Worktree `/Users/ulasctmac/projects/keyif-catalog-v2`, branch `feature/catalog-v2` (from

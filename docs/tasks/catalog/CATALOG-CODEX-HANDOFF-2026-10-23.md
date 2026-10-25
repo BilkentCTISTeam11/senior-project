@@ -440,3 +440,10 @@ belong in the relevant spec/validation document and an appended continuation rec
   ed0bb2b7…): descriptors OK, fixtures 36/72 images, SAM 30 measured (3 over read cap), ABO in progress.
   A-track note acknowledged: A-04 normalised 253 assets to `editor_bbox_bottom_center`; decision recorded
   in CV2-05a4 — the current run is a pre-A-04 rehearsal; authoritative scan waits for A's final manifest.
+
+## Second Codex takeover — 2026-10-25
+
+Latest owner retook orchestration from Claude%29 to Codex. Current entry/visible transcript audit,
+new owner decisions, pending07b independent closure and inheritedWIP snapshot are recorded in
+[CATALOG-CODEX-HANDOFF-2026-10-25.md](CATALOG-CODEX-HANDOFF-2026-10-25.md). This supersedes the
+stale ABO-in-progress and earlier pane ownership statements; historical records remain unchanged.
