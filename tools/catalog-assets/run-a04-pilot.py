@@ -1,4 +1,4 @@
-"""Prepared, root-approved-only A04 pilot. Importing this module never executes jobs."""
+"""Prepared, root-approved-only A04 pilot or cohort (--cohort). Importing this module never executes jobs."""
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -21,6 +21,10 @@ PRESERVE_TOLERANCE = 1e-4
 SPEC_DEFAULT_FIELDS = {'KHR_materials_clearcoat': {'clearcoatFactor': 0, 'clearcoatRoughnessFactor': 0}}
 WRITER_GENERATOR = 'glTF-Transform v4.5.0'
 MAX_BYTES = 128 * 1024**2
+# Cohort mode only: root-approved derivative trees (A-05 brand-mark, A-05b remnant) next to A-01/A-03.
+EXTRA_TREES = ('a05-20261024', 'a05b-20261024')
+COHORT_MAX = 300
+ANCHORS = ('FLOOR', 'WALL', 'CEILING')
 PIN = dict(imageId='sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac',
            workerModule='/app/worker/dist/glb.js',
            workerSha256='0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9',
@@ -90,19 +94,34 @@ def residual(bounds):
             (bounds['min'][2] + bounds['max'][2]) / 2]
 
 
-def validate_rows(rows, *, require_approval=True):
+def expectation(row, cohort):
+    """Pilot rows must match EXPECTED; cohort rows carry their own root-approved expectation."""
+    if not cohort:
+        return EXPECTED[row['source_id']]
+    anchor, status, action = row.get('anchor'), row.get('pilot_expected_status'), row.get('pilot_expected_action')
+    need(anchor in ANCHORS and ((status == 'staged' and action in ('translate_parent', 'preserve_bytes'))
+         or (status == 'quarantined' and action is None)), 'COHORT_EXPECTATION_INVALID')
+    return anchor, status, action
+
+
+def validate_rows(rows, *, require_approval=True, cohort=False):
     """Shape checks are pure; pending contracts can be inspected but cannot be executed."""
-    need(isinstance(rows, list) and len(rows) == 7, 'PILOT_REQUIRES_SEVEN')
-    need(all(isinstance(row, dict) for row in rows), 'ROW_INVALID')
+    need(isinstance(rows, list) and all(isinstance(row, dict) for row in rows), 'ROW_INVALID')
     ids = [row.get('source_id') for row in rows]
-    need(all(isinstance(sid, str) for sid in ids) and len(set(ids)) == 7
-         and set(ids) == set(EXPECTED), 'PILOT_IDS_MISMATCH')
+    if cohort:
+        need(1 <= len(rows) <= COHORT_MAX, 'COHORT_SIZE_INVALID')
+        need(all(isinstance(sid, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', sid) for sid in ids)
+             and len(set(ids)) == len(ids), 'COHORT_IDS_INVALID')
+    else:
+        need(len(rows) == 7, 'PILOT_REQUIRES_SEVEN')
+        need(all(isinstance(sid, str) for sid in ids) and len(set(ids)) == 7
+             and set(ids) == set(EXPECTED), 'PILOT_IDS_MISMATCH')
     if require_approval:
         need(all(row.get('root_approval') == 'approved' for row in rows), 'ROOT_APPROVAL_REQUIRED')
     else:
         need(all(row.get('root_approval') in ('pending', 'approved') for row in rows), 'ROOT_APPROVAL_INVALID')
     for row in rows:
-        anchor, status, action = EXPECTED[row['source_id']]
+        anchor, status, action = expectation(row, cohort)
         need(type(row.get('schema_version')) is int and row['schema_version'] == 1, 'SCHEMA_INVALID')
         need(row.get('anchor') == anchor and row.get('pilot_expected_status') == status
              and row.get('pilot_expected_action') == action, 'PILOT_EXPECTATION_MISMATCH')
@@ -156,7 +175,8 @@ def contained_file(value, root):
     path = Path(value)
     need(path.is_absolute(), 'PATH_NOT_ABSOLUTE')
     resolved = path.resolve(strict=True)
-    need(resolved.is_relative_to(root) and resolved.is_file(), 'PUBLIC_PATH_REQUIRED')
+    roots = root if isinstance(root, tuple) else (root,)
+    need(any(resolved.is_relative_to(r) for r in roots) and resolved.is_file(), 'PUBLIC_PATH_REQUIRED')
     return resolved
 
 
@@ -228,11 +248,14 @@ def preflight(args, *, catalog_root=None):
     label = validate_run_label(getattr(args, 'run_label', None))
     root = Path(catalog_root or Path.home() / 'catalog-assets').absolute()
     need(root.resolve(strict=True) == root, 'PUBLIC_ROOT_SYMLINK')
+    cohort = getattr(args, 'cohort', False) is True
     a01, a03 = root / 'a01-20261023', root / 'a03-20261023'
-    need(a01.resolve(strict=True) == a01 and a03.resolve(strict=True) == a03, 'PUBLIC_ROOT_SYMLINK')
+    extras = tuple(root / name for name in EXTRA_TREES) if cohort else ()
+    need(all(p.resolve(strict=True) == p for p in (a01, a03) + extras), 'PUBLIC_ROOT_SYMLINK')
+    source_trees, evidence_trees = (a01,) + extras, (a03,) + extras
     contracts = checked_file(args.contracts, args.contracts_sha256, root)
     rows = [strict_json(line) for line in contracts.read_bytes().splitlines() if line.strip()]
-    validate_rows(rows)
+    validate_rows(rows, cohort=cohort)
     tool = checked_file(args.tool, args.tool_sha256, root)
     runtime = checked_file(args.runtime_receipt, args.runtime_sha256, a03)
     wrapper = checked_file(Path(__file__).absolute(), args.wrapper_sha256, root) if catalog_root is None else Path(__file__).resolve()
@@ -241,14 +264,14 @@ def preflight(args, *, catalog_root=None):
     pin = strict_json(runtime.read_bytes())
     need(all(pin.get(k) == PIN[k] for k in ('imageId', 'workerModule', 'workerSha256'))
          and isinstance(pin.get('exports'), list) and sorted(pin['exports']) == sorted(PIN['exports']), 'RUNTIME_PIN_MISMATCH')
-    sources = {row['source_id']: verify_evidence(row, a01, a03) for row in rows}
+    sources = {row['source_id']: verify_evidence(row, source_trees, evidence_trees) for row in rows}
     base = root / 'a04-20261024'
     need(not base.is_symlink() and (not base.exists() or base.is_dir()), 'PILOT_BASE_INVALID')
     targets = run_paths(base, label)
     need(all(not p.exists() and not p.is_symlink() for p in targets.values()), 'PILOT_DIRECTORY_EXISTS')
     # Existing labels are immutable; incoming files cannot overlap this new label's trees.
     need(all(not p.is_relative_to(target) for p in (contracts, tool, runtime, wrapper) for target in targets.values()), 'INPUT_OUTPUT_OVERLAP')
-    return dict(root=root, a01=a01, a03=a03, base=base, run_label=label, contracts=contracts, tool=tool,
+    return dict(root=root, a01=a01, a03=a03, source_trees=source_trees, cohort=cohort, base=base, run_label=label, contracts=contracts, tool=tool,
                 runtime=runtime, wrapper=wrapper, rows=rows, sources=sources, pin=pin)
 
 
@@ -292,7 +315,7 @@ def container_command(plan, paths, row, name):
     args = ['docker', 'run', '--rm', '--pull=never', '--name', name, '--user', f'{os.getuid()}:{os.getgid()}',
             '--network=none', '--read-only', '--cpus=2', '--memory=2g', '--pids-limit=128',
             '--tmpfs', '/tmp:rw,size=256m', '--entrypoint', 'node']
-    for path, readonly in [(plan['a01'], True), (paths['tools'], True),
+    for path, readonly in [(tree, True) for tree in plan.get('source_trees', (plan['a01'],))] + [(paths['tools'], True),
                            (paths['inputs'], True), (paths['output'], False)]:
         args += ['--mount', f'type=bind,src={path},dst={path}' + (',readonly' if readonly else '')]
     return args + [PIN['imageId'], '--max-old-space-size=768', str(paths['tools'] / 'normalize-origin.mjs'),
@@ -657,8 +680,9 @@ def execute(plan, args):
                  and same_hash(paths['tools'] / 'run-a04-pilot.py', args.wrapper_sha256)
                  and same_hash(paths['tools'] / 'approved-contracts.jsonl', args.contracts_sha256))
     statuses = dict(Counter(result['status'] for result in results))
-    passed = statuses == {'staged': 6, 'quarantined': 1} and originals_ok and copies_ok
-    summary = dict(explicit_candidates=7, run_label=plan['run_label'], statuses=statuses, import_ready=0,
+    expected = dict(Counter(row['pilot_expected_status'] for row in plan['rows'])) if plan.get('cohort') else {'staged': 6, 'quarantined': 1}
+    passed = statuses == expected and len(results) == len(plan['rows']) and originals_ok and copies_ok
+    summary = dict(explicit_candidates=len(plan['rows']), cohort=plan.get('cohort', False), run_label=plan['run_label'], statuses=statuses, import_ready=0,
                    all_originals_unchanged=originals_ok, reviewed_tools_unchanged=copies_ok,
                    expected_results_match=passed, max_concurrency=2)
     temporary = paths['output'] / ('.SUMMARY-' + uuid.uuid4().hex + '.tmp')
@@ -673,6 +697,7 @@ def execute(plan, args):
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument('--run-label', required=True, type=validate_run_label)
+    result.add_argument('--cohort', action='store_true', help='root-approved cohort contracts with per-row expectations')
     for name in ('contracts', 'tool', 'runtime-receipt'):
         result.add_argument('--' + name, required=True, type=Path)
     for name in ('contracts-sha256', 'tool-sha256', 'runtime-sha256', 'wrapper-sha256'):

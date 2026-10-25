@@ -18,6 +18,10 @@ p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
 
 
+def strict_load(path):
+    return json.loads(Path(path).read_text())
+
+
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     data = value if isinstance(value, bytes) else json.dumps(value).encode()
@@ -135,6 +139,79 @@ class WrapperTests(unittest.TestCase):
         add_r5_fields(receipt, row)
         write(directory/'receipt.json', receipt)
         return plan, paths, row, receipt, staged
+
+    def cohort_tree_row(self):
+        """Move one staged row's evidence into an EXTRA_TREES derivative tree (synthetic, cohort only)."""
+        for name in p.EXTRA_TREES:
+            (self.root/name).mkdir(exist_ok=True)
+        row = copy.deepcopy(self.rows[0])
+        tree = self.root/p.EXTRA_TREES[0]
+        source = tree/'edit-v1'/row['source_id']/'primary.glb'
+        source_hash = write(source, Path(row['source_path']).read_bytes())
+        a01 = strict_load(Path(row['a01_receipt']['path']))
+        a01['primary']['path'] = str(source)
+        a01_path = tree/'inspection-v1'/row['source_id']/'receipt.json'
+        row['a01_receipt'] = dict(path=str(a01_path), sha256=write(a01_path, a01))
+        a03 = strict_load(Path(row['placement_evidence']['view_receipt_path']))
+        a03['source']['path'] = str(source)
+        a03_path = tree/'render-v1'/row['source_id']/'receipt.json'
+        a03_hash = write(a03_path, a03)
+        row['source_path'] = str(source)
+        for key in ('placement_evidence', 'front_evidence'):
+            row[key].update(view_receipt_path=str(a03_path), view_receipt_sha256=a03_hash)
+        self.assertEqual(source_hash, row['input_sha256'])
+        return row
+
+    def test_cohort_rows_carry_their_own_expectations_and_pilot_mode_is_unchanged(self):
+        extra = copy.deepcopy(self.rows[0])
+        extra['source_id'] = 'abo-COHORT1'
+        rows = copy.deepcopy(self.rows) + [extra]
+        p.validate_rows(rows, cohort=True)
+        with self.assertRaises(p.PilotError):
+            p.validate_rows(rows)
+        p.validate_rows(copy.deepcopy(self.rows))
+        bad = [lambda r: r[0].update(anchor='SURFACE'),
+               lambda r: r[0].update(pilot_expected_status='staged', pilot_expected_action=None),
+               lambda r: r[0].update(pilot_expected_status='quarantined', pilot_expected_action='translate_parent'),
+               lambda r: r.append(copy.deepcopy(r[0])),
+               lambda r: r[0].update(source_id='../escape'),
+               lambda r: r[0].update(pilot_expected_action='preserve_bytes'),
+               lambda r: r[0]['placement_evidence'].update(anchor='WALL')]
+        for mutate in bad:
+            mutated = copy.deepcopy(rows)
+            mutate(mutated)
+            with self.assertRaises(p.PilotError):
+                p.validate_rows(mutated, cohort=True)
+        with self.assertRaises(p.PilotError):
+            p.validate_rows([copy.deepcopy(self.rows[0]) | dict(source_id=f'id-{i}') for i in range(p.COHORT_MAX + 1)], cohort=True)
+
+    def test_cohort_accepts_root_approved_derivative_trees_only_in_cohort_mode(self):
+        row = self.cohort_tree_row()
+        self.rows[0] = row
+        self.refresh()
+        with self.assertRaises(p.PilotError):
+            self.preflight()
+        self.args.cohort = True
+        plan = self.preflight()
+        self.assertEqual(plan['sources'][row['source_id']], Path(row['source_path']).resolve())
+        self.assertEqual(plan['source_trees'], (self.root/'a01-20261023',) + tuple(self.root/n for n in p.EXTRA_TREES))
+        outside = self.root/'not-approved-tree'/'x.glb'
+        write(outside, b'x')
+        with self.assertRaises(p.PilotError):
+            p.contained_file(str(outside), plan['source_trees'])
+
+    def test_cohort_container_mounts_every_source_tree_read_only(self):
+        for name in p.EXTRA_TREES:
+            (self.root/name).mkdir(exist_ok=True)
+        self.args.cohort = True
+        plan = self.preflight()
+        paths = dict(tools=plan['base']/'tools-reviewed-v2', inputs=plan['base']/'pilot-inputs-v2', output=plan['base']/'pilot-v2')
+        command = p.container_command(plan, paths, self.rows[0], 'synthetic-container-name')
+        mounts = [command[i+1] for i, value in enumerate(command) if value == '--mount']
+        self.assertEqual(len(mounts), 4 + len(p.EXTRA_TREES))
+        self.assertEqual(sum('readonly' not in value for value in mounts), 1)
+        for tree in plan['source_trees']:
+            self.assertIn(f'type=bind,src={tree},dst={tree},readonly', mounts)
 
     def test_read_only_preflight_accepts_complete_reviewed_set_before_any_directory_or_job(self):
         before = set(self.root.rglob('*'))
