@@ -10,7 +10,7 @@ Existing subscriptions only; extra model budget0. No paid fallback or account ma
 |---|---|---|---|
 | renoda:etiketleme %0 | predecessor Claude orchestrator | keyif-mobile | weekly quota stopped; original context preserved |
 | renoda:etiketleme-codex %75 | root Codex orchestrator | keyif-mobile-m8 | owns A → C → D, no B code writes |
-| renoda:etiketleme-codex %78 | right-upper Codex implementer | keyif-mobile-m8 | A08a read then quota stop; root finished it. Now idle and awaiting next reviewed task |
+| renoda:etiketleme-codex %78 | right-upper Codex implementer | keyif-mobile-m8 | A08a root-finished; architect-approved A08b implementation dispatched |
 | renoda:etiketleme-codex %79 | lower-right shell | keyif-mobile-m8 | preserved |
 | renoda:catalog-codex %80/%81/%82 | independent B orchestrator/worker/shell | keyif-catalog-v2 | not managed here |
 | renoda:node existing panes | development services | M8/catalogue | not managed; never restarted here |
@@ -32,7 +32,8 @@ No panel was opened, closed or reset by this takeover.
 
 ## Ownership
 
-A08a root-authored diagnostic artifacts independently reviewed GO (not admission). A08b omitted-pilot
-completion spec awaits architect closure before implementation dispatch to pane78. Worker never
+A08a root-authored diagnostic artifacts independently reviewed GO (not admission), commit5018e2a.
+A08b omitted-pilot completion spec received architect GO; exact source/receipt pins and exact-ID
+preflight/postflight requirements added, then dispatched to pane78. Worker never
 commits/pushes or runs remote writes; root reviews and verifies first. No pending A08a output write
 belongs to pane78. Recheck prompt/path/pane identity before every literal-text then Enter dispatch.
