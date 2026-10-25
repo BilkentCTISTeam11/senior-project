@@ -60,3 +60,12 @@ de-branded; the gate forbids brand names):
 
 Options: paint out the logo region in the baseColor texture (a new derived asset with its own receipt), or drop the item.
 The outdoor canopy abo-B07YM1FJ1M is curated under `bahce-mobilyasi`, so it is in scope.
+
+## Owner decision on prior SAM holds (2026-10-25)
+
+The owner approved dropping the three remaining SAM 3D holds from the catalogue seed:
+`toaster-2-slot`, `fan-pedestal` and `sink-kitchen-steel`. The final manifest must list them as
+**rejected** with reason `owner_drop_visual_hold`. Do not regenerate them and make no paid calls. The other
+holds are resolved:
+- fridge-combi: fixed by A-05b;
+- AC and fan brand marks: fixed by A-05.
