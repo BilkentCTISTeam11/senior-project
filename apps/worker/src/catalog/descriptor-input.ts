@@ -71,7 +71,7 @@ export function aboStatus(status: string, error?: string): 'ok' | 'budget_failed
   if (status === 'ok') return 'ok';
   return status === 'error' &&
     error !== undefined &&
-    (/^Could not simplify asset to (25000|50000) triangles$/.test(error) ||
+    (/^Could not simplify asset to (25000|50000) triangles without losing topology$/.test(error) ||
       /^primary \d+ bytes > budget$/.test(error))
     ? 'budget_failed'
     : 'unknown';
