@@ -81,6 +81,31 @@ error. Declared dimensions come from `dims_m` [w, d, h]; the scale basis is `gen
 `params` (lengths in mm where present; kinds without size params, e.g. combi boiler, use the generator's
 fixed nominal size recorded with provenance "gen_fixture.py defaults").
 
+Implementation notes (orchestrator decisions, 2026-10-25, after the first implementation pass):
+
+- Size-less axes: an axis without a size parameter takes the declared `dims_m` value, recorded per
+  record as `defaults: [{provenance: "gen_fixture.py defaults", axes}]` (gen_fixture.py itself is not
+  read; reviewers should treat these axes as declared, not independently derived).
+- Radiators: for `panel_radiator` and `towel_radiator`, `length_mm`/`width_mm` describe the panel body,
+  not the outer bounds (valves/brackets extend them). The width basis is the declared `dims_m` width
+  with provenance "gen_fixture.py outer size (body param excludes fittings)"; height and other params
+  stay params. No allowance is invented.
+- Provenance: `descriptors --handoff <CV2-03-assets-handoff.md>` hashes the handoff and emits, for every
+  record, model provenance/licence (ABO CC BY 4.0 "Amazon.com — Amazon Berkeley Objects, CC BY 4.0,
+  düzenlendi", changes "optimised; mobile derivative"; fixtures the manifest `licence`, generator
+  gen_fixture.py / renoda/blender:4.2.3; SAM the input photo licence/author/URL from
+  `sam3d-sources.json`, generator fal-ai/sam-3/3d-objects), front +Z and an appearance/mount-origin
+  attestation quoting the handoff "Conventions verified" bullets, all referencing the handoff sha256.
+  Image licences: ABO photos CC BY 4.0 Amazon.com; fixture/SAM renders CC0 Renoda.
+
+- Island hood: `range-hood-island-steel-900` is excluded from the selection by explicit name (reason
+  "ceiling origin convention not attested in A's handoff; revisit when confirmed"). Its island →
+  ceiling mount is kept so the record is reported (quarantine), not selected. Fixture selection is
+  therefore **26** (36 − 8 openings − `builtin-oven-60` − island hood) and the seed selection 267
+  (212 ABO + 29 SAM + 26 fixtures). A missing name, a different kind for a named row, or the named hood
+  not resolving to ceiling fails with `fixture_selection_mismatch`.
+- Provenance URL/terms constants in `descriptor-provenance.ts` accepted by the orchestrator.
+
 ## 6. Mobile derivatives (owner decision, 2026-10-25)
 
 Fixtures and SAM have no mobile GLB: the **worker builds them** during seed rollout (05d) with its
@@ -89,3 +114,6 @@ records `mobile: { derivation: 'worker' }` instead of a missing path; the gate a
 for `renoda-fixture` and `renoda-sam3d` (never ABO, whose mobile files exist) and still enforces every
 primary check. 05d must run the derivation, measure the result against the mobile limits and block the
 seed write if any derivation fails. A mobile file that exists is still measured and gated normally.
+
+Implementation note: the marker is emitted only for fixtures/SAM; the descriptor schema and the gate
+both reject it for ABO, whose mobile role keeps its own front +Z attestation and is measured normally.

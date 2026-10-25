@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FIXTURE_EXCLUSIONS } from './fixture-policy';
 
 export const SourceSchema = z.enum(['abo', 'renoda-fixture', 'renoda-sam3d']);
 export type Source = z.infer<typeof SourceSchema>;
@@ -104,6 +105,7 @@ export const AssetFactsSchema = z.strictObject({
   front: AttestationSchema.optional(),
 });
 export type AssetFacts = z.infer<typeof AssetFactsSchema>;
+export const WorkerMobileSchema = z.strictObject({ derivation: z.literal('worker') });
 export const ImageFactsSchema = z.strictObject({
   path: TextSchema,
   sha256: HashSchema,
@@ -149,12 +151,34 @@ export const RecordSchema = z.strictObject({
   dimensions: DimensionsSchema.optional(),
   axisMapping: z.literal('glTF:x=width,y=height,z=depth').optional(),
   scaleBasis: ScaleBasisSchema.optional(),
+  /** Source-declared processing metadata, never an approved physical scale basis. */
+  sourceMetadata: z
+    .strictObject({
+      targetM: z
+        .union([
+          z.number().positive().finite(),
+          z.tuple([z.number().positive(), z.number().positive(), z.number().positive()]),
+          DimensionsSchema,
+        ])
+        .optional(),
+      mount: z.enum(['floor', 'wall', 'ceiling', 'surface', 'opening']).optional(),
+      fixtureKind: IdSchema.optional(),
+      fixtureExclusion: z.enum(FIXTURE_EXCLUSIONS).optional(),
+      /** Axes whose scale basis is A's declared size only (generator defaults / outer size). */
+      scaleDeclaredAxes: z
+        .array(z.enum(['width', 'depth', 'height']))
+        .min(1)
+        .max(3)
+        .refine((axes) => new Set(axes).size === axes.length, 'Duplicate axis')
+        .optional(),
+    })
+    .optional(),
   errors: z
     .array(z.strictObject({ path: TextSchema, error: z.string().regex(/^[a-z][a-z0-9_]*$/) }))
     .optional(),
   facts: z.enum(['missing', 'inspected']),
   primary: AssetFactsSchema.optional(),
-  mobile: AssetFactsSchema.optional(),
+  mobile: z.union([AssetFactsSchema, WorkerMobileSchema]).optional(),
   images: z.array(ImageFactsSchema).max(100),
   modelProvenance: ModelProvenanceSchema.optional(),
 });
@@ -194,7 +218,13 @@ export const SelectionSchema = z
       .strictObject({
         revision: z.literal(2),
         reason: TextSchema,
-        excluded: z.array(z.strictObject({ source: SourceSchema, modelId: IdSchema })),
+        excluded: z.array(
+          z.strictObject({
+            source: SourceSchema,
+            modelId: IdSchema,
+            reason: TextSchema.optional(),
+          }),
+        ),
       })
       .optional(),
   })
@@ -217,19 +247,69 @@ export const SelectionSchema = z
     'Duplicate excluded identity',
   );
 export type Selection = z.infer<typeof SelectionSchema>;
+export const GENERATOR_DEFAULTS_PROVENANCE = 'gen_fixture.py defaults';
+/** Radiator body parameters exclude valves/brackets; the outer size comes from declared dims. */
+export const GENERATOR_OUTER_SIZE_PROVENANCE =
+  'gen_fixture.py outer size (body param excludes fittings)';
 export const ScaleEvidenceInputSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
     kind: z.enum(['approved_nominal', 'generator_params']),
     provenance: TextSchema.optional(),
     records: z.array(
-      z.strictObject({ source: SourceSchema, modelId: IdSchema, values: DimensionsSchema }),
+      z.strictObject({
+        source: SourceSchema,
+        modelId: IdSchema,
+        values: DimensionsSchema,
+        params: z.record(z.string(), z.json()).optional(),
+        declaredDimensions: DimensionsSchema.optional(),
+        /** Axes whose basis is the generator's declared size (`dims_m`), with the reason. */
+        defaults: z
+          .array(
+            z.strictObject({
+              provenance: z.enum([GENERATOR_DEFAULTS_PROVENANCE, GENERATOR_OUTER_SIZE_PROVENANCE]),
+              axes: z
+                .array(z.enum(['width', 'depth', 'height']))
+                .min(1)
+                .max(3),
+            }),
+          )
+          .min(1)
+          .max(2)
+          .optional(),
+      }),
     ),
   })
   .refine(
     (input) =>
       new Set(input.records.map((r) => `${r.source}:${r.modelId}`)).size === input.records.length,
     'Duplicate evidence identity',
+  )
+  .refine(
+    (input) =>
+      input.kind === 'generator_params' ||
+      input.records.every(
+        (row) =>
+          row.params === undefined &&
+          row.declaredDimensions === undefined &&
+          row.defaults === undefined,
+      ),
+    'Generator metadata requires generator_params evidence',
+  )
+  .refine(
+    (input) =>
+      input.records.every(
+        (row) =>
+          !row.defaults ||
+          (row.declaredDimensions !== undefined &&
+            new Set(row.defaults.map((group) => group.provenance)).size === row.defaults.length &&
+            new Set(row.defaults.flatMap((group) => group.axes)).size ===
+              row.defaults.flatMap((group) => group.axes).length &&
+            row.defaults
+              .flatMap((group) => group.axes)
+              .every((axis) => row.values[axis] === row.declaredDimensions![axis])),
+      ),
+    'Generator defaults must equal the declared dimensions on the defaulted axes',
   );
 export const ProcessedFactsSchema = z.strictObject({
   modelId: IdSchema,
@@ -240,6 +320,8 @@ export const ProcessedFactsSchema = z.strictObject({
     dimensions: true,
     axisMapping: true,
     scaleBasis: true,
+    sourceMetadata: true,
+    sourcePhotos: true,
     primary: true,
     mobile: true,
     images: true,

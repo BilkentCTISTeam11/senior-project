@@ -4,31 +4,66 @@ Orchestrator: Claude. Owner execution only, through Ulaş's own SSH pane. Codex 
 it never connects to the server. This is inspection and a local admission report, not import/apply.
 No source assets are modified. No checkout of this branch is needed on the server.
 
-**Committed build provenance is recorded at the end of this runbook.** The descriptor-converter
-stop gate remains open: do not scan until the server schema sample and reviewed converter/descriptors
-are available. A's untracked inputs are preserved; a clean tree means no tracked changes.
+**The historical committed build provenance at the end predates descriptors.** Orchestrator Claude
+must review/commit this converter and build a new tracked-clean bundle before owner execution.
+A's untracked inputs remain untouched; no server action is part of Codex implementation.
 
-## 1. Required inputs and stop gate
+## 1. Required inputs and descriptor stop gate
 
-The CLI accepts **normalized inspection descriptor JSONL**, not the server's raw manifest.jsonl.
-Its server schema has not been inspected in this task. Do not rename the raw manifest and pass it to
-inspect, infer success from A's source lists, or invent a converter for unknown fields.
+The inspector accepts normalized descriptor JSONL. CV2-05a3 records the raw manifest layout observed
+on 2026-10-25; run the reviewed `descriptors` subcommand before `inspect`. Never rename a raw manifest
+and pass it to inspection. Review the generated exact fixture exclusions and counts before scanning.
 
-Before the bulk scan, the owner/orchestrator must prepare/review these files under
-`~/catalog-inspect/inputs/`, based on the actual processed manifests and their verified fields:
+Stage these unchanged control inputs under `~/catalog-inspect/inputs/`:
 
-- `abo-descriptors.jsonl`, `fixtures-descriptors.jsonl`, `sam3d-descriptors.jsonl`.
-- `fixture-sources.json`, `fixture-fixes.json`: normalized fixture source/fix arrays accepted by the
-  adapters (`name`, `category`, optional `mount`, plus actual metadata). Apply the manifest-fix override
-  by name once, matching the same normalized fixture identity used in the descriptors. No invented IDs.
-- `approved-nominal.json`, `generator-params.json`: dedicated evidence inputs (below), with values
-  approved by the owner/from the actual generator parameters. Keep the exact evidence bytes used when
-  assigning their SHA-256 references in descriptor metadata.
+- A's `abo-mapped.json`, `abo-families.json`, `seed-curated-abo.json` and `sam3d-sources.json`.
+- The reviewed `category-roles.json` and `CV2-03-assets-handoff.md`.
+- `approved-nominal.json`: exact bytes of
+  `packages/catalog-manifest/data/sam3d-nominal-dimensions.json`, not A's processing targets.
+- `inputs.sha256`: the locally computed digests of all of the above (section 3). The server verifies
+  it against the locally printed digest and runs `sha256sum -c` before `descriptors`.
 
-**Stop before scanning if these descriptors are unavailable or their raw-field mappings are unknown.**
-This runbook provides the executable scan/transfer/report commands, not an unverified server-manifest
-adapter. Owner decisions in CV2-05a2 are a separate implementation; do not assume a planned selection,
-taxonomy, or nominal-dimension change is already shipped. Use the reviewed checkout and input revision.
+Section 4 reads only the six listed raw manifests through individual read-only mounts under
+`/data/control/manifests`. It creates `abo-descriptors.jsonl`, `fixtures-descriptors.jsonl`,
+`sam3d-descriptors.jsonl`, `fixture-sources.json`, `fixture-fixes.json`, `generator-params.json` in a
+fresh private `descriptors-$INSPECT_RUN` directory. All six outputs are 0600 and refuse overwrite.
+That directory becomes a read-only input to the separate inspection containers; only their distinct
+`out-$INSPECT_RUN` directory is writable. No source asset or manifest is copied or modified.
+
+Fixture fix2 wins over fix over base, by exact name. Fix2 files use `fixtures/out-fix2/`; other fixture
+files use `fixtures/out/`. SAM fixes use `sam3d/out/`. Conflicting duplicates abort conversion.
+The converter prints counts by source/status, `generatorDefaultRecords`, `generatorOuterSizeRecords`
+and `handoffSha256`, never source names. The same handoff bytes must later be passed to `dry-run
+--handoff`; every attestation references that hash.
+Unknown fixture kinds/styles, unmapped size-like generator parameters, unsafe paths, missing manifests
+or unexpected fixture-selection counts are stop conditions. The converter always requires the observed
+full fixture set: 36 effective rows, eight door/window opening exclusions and the two named
+exclusions `builtin-oven-60` and `range-hood-island-steel-900` (ceiling origin not attested), leaving
+26 selected (any other composition fails with `fixture_selection_mismatch`). The generated artifacts
+list the exact excluded names with their CV2-04/CV2-09c/ceiling-origin reasons and bind them to the
+processed facts. Those generated names still require owner/orchestrator review against the manifests;
+no absent names are invented.
+
+Fixture kind mapping (CV2-05a3 §5): panel_radiator `petek` wall, towel_radiator `havlupan` wall,
+combi_boiler `kombi` wall, water_heater `termosifon` wall, shower `dusakabin` floor, range_hood
+`davlumbaz` wall (`style: island` → ceiling; the island hood is reported but not selected), hob
+`ocak` (manifest `floor` → role default `surface`, reported as `mount_overridden`), kitchen_unit
+`mutfak-dolabi` (`base`/`tall` → floor, `wall` → wall), door/window `kapi`/`pencere` opening role,
+oven `firin` floor (excluded, CV2-09c).
+
+Generator evidence (`generator-params.json`, kind `generator_params`): each axis comes from the numeric
+size parameters (metres `width`/`depth`/`height`, or explicit `width_mm`/`length_mm`/`w_mm`,
+`depth_mm`/`d_mm`, `height_mm`/`h_mm`); conflicting or implausible values stop conversion. An axis
+without a size parameter (for example the radiator depth, or every axis of a size-less kind such as the
+combi boiler) uses gen_fixture.py's fixed nominal size as declared in the manifest `dims_m`, and the
+record carries `defaults: [{"provenance":"gen_fixture.py defaults","axes":[...]}]`. For
+`panel_radiator`/`towel_radiator` the width parameter (`length_mm`/`width_mm`) is the panel body, so
+the width basis is the declared outer `dims_m` width with provenance
+`gen_fixture.py outer size (body param excludes fittings)` (no allowance is added). Raw parameters and
+declared `dims_m` are retained in the evidence and in the fixture source/fix files. Measured model
+bounds are never used as a basis; the gate still compares the inspected bounds against both the
+declared dimensions and this basis. A's SAM `target_m` is source metadata only; the approved nominal
+basis references the exact dedicated evidence file bytes.
 
 Each descriptor line has this contract (angle-bracket values are placeholders, not commands):
 
@@ -48,8 +83,22 @@ Paths must be normalized POSIX paths relative to `/data`: `abo/...`, `fixtures/.
 Do not put `~/...`, URLs, host absolute paths, traversal, backslashes or symlinks in descriptors.
 Verify each image filename rather than assuming all four photos exist. Missing files are recorded as
 blocking errors. Do not reuse a primary as a fictional mobile derivative or duplicate a photo to meet
-image counts. If no mobile role exists, retain an explicitly missing role path (for example
-`sam3d/missing-mobile/<exact-id>.glb`) so the record blocks; do not claim that file exists.
+image counts. ABO still requires its own measured mobile file; an absent ABO mobile role uses an explicit
+`abo/missing-mobile/<id>.glb` path and blocks. Owner decision CV2-05a3 §6: fixtures/SAM instead use
+`mobile: {"derivation":"worker"}`. The inspector preserves that plan without opening a mobile file;
+the gate permits it only for those two sources, while every primary/image/provenance/scale check
+remains enforced. During 05d the worker must build, measure and validate the derivative and block any
+seed write on failure. No derivative is built by this inspection run.
+
+Provenance (CV2-05a3 orchestrator decision 2): the converter writes `modelProvenance` for every
+record and `front: {"value":"+Z","artifactSha256":"<handoff sha256>"}` on every model role it emits.
+ABO: CC BY 4.0, attribution "Amazon.com — Amazon Berkeley Objects, CC BY 4.0, düzenlendi", changes
+"optimised; mobile derivative"; fixtures: the manifest `licence` string (only the observed CC0 value is
+accepted), generator `gen_fixture.py (renoda/blender:4.2.3)`; SAM: input photo licence/author/URL from
+`sam3d-sources.json`, generator `fal-ai/sam-3/3d-objects` (SAM rows without a source row get none and
+block). The appearance attestation quotes the handoff's "Conventions verified" bullet (front +Z and
+mount origin) for the record's source. Image licences: ABO photos CC BY 4.0 Amazon.com; fixture/SAM
+renders CC0 Renoda. A handoff without both convention bullets stops conversion.
 
 `metadata` may include mount, dimensions, axisMapping, scaleBasis, modelProvenance, nameTr,
 descriptionTr, indicativePrice. Each model role may include
@@ -92,9 +141,14 @@ test "$(id -u)" -ne 0 || { echo 'STOP: do not run as root'; exit 1; }
 mkdir -p "$HOME/catalog-inspect/inputs"
 docker images | grep -i renoda
 df -h "$HOME/catalog-inspect"
-for inspect_dir in "$HOME/seed-abo/out" "$HOME/seed-fixtures/out" "$HOME/seed-sam3d/out"; do
+for inspect_dir in "$HOME/seed-abo/out" "$HOME/seed-fixtures/out" "$HOME/seed-fixtures/out-fix2" "$HOME/seed-sam3d/out"; do
   test -d "$inspect_dir" || { echo 'STOP: asset directory missing'; exit 1; }
-  test -r "$inspect_dir/manifest.jsonl" || { echo 'STOP: processed manifest missing'; exit 1; }
+done
+for inspect_manifest in "$HOME/seed-abo/out/manifest.jsonl" \
+  "$HOME/seed-fixtures/manifest.jsonl" "$HOME/seed-fixtures/manifest-fix.jsonl" \
+  "$HOME/seed-fixtures/manifest-fix2.jsonl" \
+  "$HOME/seed-sam3d/manifest.jsonl" "$HOME/seed-sam3d/manifest-fix.jsonl"; do
+  test -f "$inspect_manifest" && test -r "$inspect_manifest" || { echo 'STOP: processed manifest missing'; exit 1; }
 done
 command -v timeout >/dev/null || { echo 'STOP: GNU timeout unavailable'; exit 1; }
 ```
@@ -170,7 +224,29 @@ printf 'Trusted local commit: %s\nTrusted local SHA-256: %s\n' "$INSPECT_COMMIT"
 INSPECT_HOST='REPLACE_WITH_OWNERS_EXISTING_SSH_HOST_ALIAS'
 test "$INSPECT_HOST" != 'REPLACE_WITH_OWNERS_EXISTING_SSH_HOST_ALIAS' || { echo 'STOP: choose owner host'; exit 1; }
 scp "$INSPECT_BUNDLE" "$INSPECT_BUNDLE.sha256" "$INSPECT_HOST:catalog-inspect/" || exit 1
+INSPECT_INPUTS="$INSPECT_SCRATCH/inputs"
+mkdir -m 700 "$INSPECT_INPUTS" || exit 1
+cp docs/tasks/catalog/assets/abo-mapped.json docs/tasks/catalog/assets/abo-families.json \
+  docs/tasks/catalog/assets/seed-curated-abo.json docs/tasks/catalog/assets/sam3d-sources.json \
+  docs/tasks/catalog/CV2-03-assets-handoff.md packages/catalog-manifest/data/category-roles.json \
+  "$INSPECT_INPUTS/" || exit 1
+cp packages/catalog-manifest/data/sam3d-nominal-dimensions.json "$INSPECT_INPUTS/approved-nominal.json" || exit 1
+(cd "$INSPECT_INPUTS" && shasum -a 256 abo-mapped.json abo-families.json seed-curated-abo.json \
+  sam3d-sources.json CV2-03-assets-handoff.md category-roles.json approved-nominal.json > inputs.sha256) || exit 1
+cat "$INSPECT_INPUTS/inputs.sha256"
+INSPECT_INPUTS_LIST_SHA256=$(shasum -a 256 "$INSPECT_INPUTS/inputs.sha256" | cut -d ' ' -f 1)
+INSPECT_HANDOFF_SHA256=$(shasum -a 256 "$INSPECT_INPUTS/CV2-03-assets-handoff.md" | cut -d ' ' -f 1)
+printf 'Trusted inputs list SHA-256: %s\nTrusted handoff SHA-256: %s\n' "$INSPECT_INPUTS_LIST_SHA256" "$INSPECT_HANDOFF_SHA256"
+scp "$INSPECT_INPUTS"/abo-mapped.json "$INSPECT_INPUTS"/abo-families.json \
+  "$INSPECT_INPUTS"/seed-curated-abo.json "$INSPECT_INPUTS"/sam3d-sources.json \
+  "$INSPECT_INPUTS"/CV2-03-assets-handoff.md "$INSPECT_INPUTS"/category-roles.json \
+  "$INSPECT_INPUTS"/approved-nominal.json "$INSPECT_INPUTS"/inputs.sha256 \
+  "$INSPECT_HOST:catalog-inspect/inputs/" || exit 1
 ```
+
+The local terminal prints every input digest, the digest of `inputs.sha256` itself and the handoff
+digest. Copy those two trusted values into the server block below by hand; the transferred
+`inputs.sha256` is only trusted after its own digest matches the locally printed value.
 
 Only the owner runs that transfer. Copy the trusted commit and digest from the local terminal into
 the server check below independently of the transferred bundle/checksum files. If the
@@ -195,20 +271,20 @@ printf '%s' "$INSPECT_EXPECTED_SHA256" | grep -Eq '^[0-9a-f]{64}$' || { echo 'ST
 INSPECT_ACTUAL_SHA256=$(sha256sum "$INSPECT_BUNDLE_NAME" | cut -d ' ' -f 1)
 test "$INSPECT_ACTUAL_SHA256" = "$INSPECT_EXPECTED_SHA256" || { echo 'STOP: bundle differs from trusted local digest'; exit 1; }
 sha256sum -c "$INSPECT_BUNDLE_NAME.sha256" || exit 1
-for inspect_source in abo fixtures sam3d; do
-  test -r "inputs/$inspect_source-descriptors.jsonl" || { echo 'STOP: descriptors missing'; exit 1; }
-  test "$(stat -c %s "inputs/$inspect_source-descriptors.jsonl")" -le 33554432 || { echo 'STOP: descriptor exceeds 32MiB input cap'; exit 1; }
-done
-for inspect_input in fixture-sources.json fixture-fixes.json approved-nominal.json generator-params.json; do
-  test -r "inputs/$inspect_input" || { echo 'STOP: normalized source/evidence input missing'; exit 1; }
-done
+INSPECT_INPUTS_LIST_SHA256='REPLACE_WITH_LOCALLY_PRINTED_INPUTS_LIST_SHA256'
+INSPECT_HANDOFF_SHA256='REPLACE_WITH_LOCALLY_PRINTED_HANDOFF_SHA256'
+printf '%s' "$INSPECT_INPUTS_LIST_SHA256" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: copy trusted inputs list digest'; exit 1; }
+printf '%s' "$INSPECT_HANDOFF_SHA256" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: copy trusted handoff digest'; exit 1; }
+test "$(sha256sum inputs/inputs.sha256 | cut -d ' ' -f 1)" = "$INSPECT_INPUTS_LIST_SHA256" || { echo 'STOP: inputs list differs from trusted local digest'; exit 1; }
+(cd inputs && sha256sum -c inputs.sha256) || { echo 'STOP: control input differs from trusted local digest'; exit 1; }
+grep -q "^$INSPECT_HANDOFF_SHA256  CV2-03-assets-handoff.md\$" inputs/inputs.sha256 || { echo 'STOP: handoff digest not in inputs list'; exit 1; }
 ```
 
-Only the inputs directory is exposed under `/data/control/inputs:ro`; only the verified bundle file
-is mounted at `/opt/catalog-inspector.cjs:ro`. A fresh private `out-$INSPECT_RUN` directory is mounted
-at `/work` as the **only writable mount**. Never mount all of `~/catalog-inspect` read-write: container
-code must not be able to change the bundle, descriptors or unrelated host-side files.
-No Docker socket, env file, port publishing, training path or repository is mounted.
+The bundle and control inputs are read-only mounts. Assets are read-only; raw manifests are mounted
+individually, never their parent home directories. The descriptors step uses `--mount type=bind,…,readonly`
+(a missing source fails instead of being created) and mounts only the manifests, the control inputs and
+`/data/abo`; the inspection step below mounts the asset trees it measures. No Docker socket, env file, port publishing,
+training path or checkout is mounted. Use only a newly rebuilt reviewed bundle containing descriptors.
 
 Run the long scan inside the owner's tmux session (start `tmux new-session -s catalog-inspect` in that
 owner SSH pane if needed, then restore the reviewed variables/pre-checks in that session). Do not
@@ -217,7 +293,73 @@ restart an existing shared session/service. The command block below refuses exec
 ```sh
 test -n "${TMUX:-}" || { echo 'STOP: run inside owner tmux'; exit 1; }
 test "$(id -u)" -ne 0 || { echo 'STOP: do not run as root'; exit 1; }
+test -n "${INSPECT_IMAGE:-}" && test -n "${INSPECT_BUNDLE_NAME:-}" || { echo 'STOP: reviewed image/bundle variables missing'; exit 1; }
+printf '%s' "${INSPECT_EXPECTED_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: trusted digest missing'; exit 1; }
+test "$(sha256sum "$HOME/catalog-inspect/$INSPECT_BUNDLE_NAME" | cut -d ' ' -f 1)" = "$INSPECT_EXPECTED_SHA256" || { echo 'STOP: bundle differs from trusted local digest'; exit 1; }
+printf '%s' "${INSPECT_HANDOFF_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: trusted handoff digest missing'; exit 1; }
+for inspect_manifest in "$HOME/seed-abo/out/manifest.jsonl" \
+  "$HOME/seed-fixtures/manifest.jsonl" "$HOME/seed-fixtures/manifest-fix.jsonl" \
+  "$HOME/seed-fixtures/manifest-fix2.jsonl" \
+  "$HOME/seed-sam3d/manifest.jsonl" "$HOME/seed-sam3d/manifest-fix.jsonl"; do
+  test -f "$inspect_manifest" || { echo 'STOP: processed manifest missing'; exit 1; }
+done
 INSPECT_RUN=$(date -u +%Y%m%dT%H%M%SZ)
+INSPECT_DESCRIPTORS="$HOME/catalog-inspect/descriptors-$INSPECT_RUN"
+mkdir -m 700 "$INSPECT_DESCRIPTORS" || exit 1
+DESCRIPTOR_CONTAINER="catalog-descriptors-$INSPECT_RUN"
+# --mount type=bind fails on a missing source instead of creating a root-owned host path.
+# Only what the converter reads is mounted: the six manifests, the control inputs and /data/abo
+# (lstat of abo/mobile files only). Fixture and SAM asset trees are not needed in this step.
+if timeout --signal=TERM --kill-after=30s 10m \
+  docker run --rm --pull never --name "$DESCRIPTOR_CONTAINER" --network none --read-only --init \
+    --cap-drop ALL --security-opt no-new-privileges \
+    --memory 1g --memory-swap 1g --cpus 2 --pids-limit 64 --stop-timeout 10 \
+    -u "$(id -u):$(id -g)" --workdir /app/worker \
+    --env NODE_PATH=/app/worker/node_modules:/app/node_modules \
+    --env VIPS_CONCURRENCY=1 --env UV_THREADPOOL_SIZE=2 \
+    --mount "type=bind,src=$HOME/seed-abo/out,dst=/data/abo,readonly" \
+    --mount "type=bind,src=$HOME/seed-abo/out/manifest.jsonl,dst=/data/control/manifests/abo/manifest.jsonl,readonly" \
+    --mount "type=bind,src=$HOME/seed-fixtures/manifest.jsonl,dst=/data/control/manifests/fixtures/manifest.jsonl,readonly" \
+    --mount "type=bind,src=$HOME/seed-fixtures/manifest-fix.jsonl,dst=/data/control/manifests/fixtures/manifest-fix.jsonl,readonly" \
+    --mount "type=bind,src=$HOME/seed-fixtures/manifest-fix2.jsonl,dst=/data/control/manifests/fixtures/manifest-fix2.jsonl,readonly" \
+    --mount "type=bind,src=$HOME/seed-sam3d/manifest.jsonl,dst=/data/control/manifests/sam3d/manifest.jsonl,readonly" \
+    --mount "type=bind,src=$HOME/seed-sam3d/manifest-fix.jsonl,dst=/data/control/manifests/sam3d/manifest-fix.jsonl,readonly" \
+    --mount "type=bind,src=$HOME/catalog-inspect/inputs,dst=/data/control/inputs,readonly" \
+    --mount "type=bind,src=$HOME/catalog-inspect/$INSPECT_BUNDLE_NAME,dst=/opt/catalog-inspector.cjs,readonly" \
+    --mount "type=bind,src=$INSPECT_DESCRIPTORS,dst=/work" \
+    --entrypoint node "$INSPECT_IMAGE" /opt/catalog-inspector.cjs descriptors \
+      --root /data --manifests control/manifests \
+      --mapped control/inputs/abo-mapped.json --sam control/inputs/sam3d-sources.json \
+      --roles control/inputs/category-roles.json --nominal-evidence control/inputs/approved-nominal.json \
+      --handoff control/inputs/CV2-03-assets-handoff.md --out-dir /work \
+    > "$INSPECT_DESCRIPTORS/descriptors-$INSPECT_RUN.log" 2>&1; then
+  printf 'descriptors: exit 0; review counts and exact exclusion names before inspection\n'
+else
+  descriptor_rc=$?
+  docker stop "$DESCRIPTOR_CONTAINER" >/dev/null 2>&1 || true
+  printf 'STOP: descriptors exit %s\n' "$descriptor_rc"
+  exit 1
+fi
+for inspect_output in abo-descriptors.jsonl fixtures-descriptors.jsonl sam3d-descriptors.jsonl \
+  fixture-sources.json fixture-fixes.json generator-params.json; do
+  test -f "$INSPECT_DESCRIPTORS/$inspect_output" && test -s "$INSPECT_DESCRIPTORS/$inspect_output" || { echo 'STOP: descriptor output missing or empty'; exit 1; }
+  test "$(stat -c %a "$INSPECT_DESCRIPTORS/$inspect_output")" = 600 || { echo 'STOP: descriptor output not 0600'; exit 1; }
+  test "$(stat -c %s "$INSPECT_DESCRIPTORS/$inspect_output")" -le 33554432 || { echo 'STOP: descriptor output exceeds 32MiB input cap'; exit 1; }
+done
+INSPECT_LOGGED_HANDOFF=$(grep -Eo '"handoffSha256": ?"[0-9a-f]{64}"' "$INSPECT_DESCRIPTORS/descriptors-$INSPECT_RUN.log" | grep -Eo '[0-9a-f]{64}')
+test "$INSPECT_LOGGED_HANDOFF" = "$INSPECT_HANDOFF_SHA256" || { echo 'STOP: converter handoff digest differs from trusted handoff'; exit 1; }
+cat "$INSPECT_DESCRIPTORS/descriptors-$INSPECT_RUN.log"
+printf 'Run timestamp: %s\n' "$INSPECT_RUN"
+```
+
+Stop here for owner/orchestrator review of converter counts and the exact generated fixture exclusion
+names/reasons. `generatorDefaultRecords` / `generatorOuterSizeRecords` count fixtures whose basis uses
+the declared `dims_m` on at least one axis; review them against the manifests. The block above already
+compared the logged `handoffSha256` with the trusted handoff digest. Exit 0 means metadata conversion completed; it never means seed admission. In the same owner
+tmux shell, with the reviewed variables retained, continue only after that review:
+
+```sh
+test -n "${TMUX:-}" && test -n "$INSPECT_RUN" || exit 1
 mkdir -m 700 "$HOME/catalog-inspect/out-$INSPECT_RUN" || exit 1
 run_catalog_inspect() {
   inspect_source=$1
@@ -231,13 +373,15 @@ run_catalog_inspect() {
       --env NODE_PATH=/app/worker/node_modules:/app/node_modules \
       --env VIPS_CONCURRENCY=1 --env UV_THREADPOOL_SIZE=2 \
       -v "$HOME/seed-abo/out:/data/abo:ro" \
-      -v "$HOME/seed-fixtures/out:/data/fixtures:ro" \
-      -v "$HOME/seed-sam3d/out:/data/sam3d:ro" \
+      -v "$HOME/seed-fixtures/out:/data/fixtures/out:ro" \
+      -v "$HOME/seed-fixtures/out-fix2:/data/fixtures/out-fix2:ro" \
+      -v "$HOME/seed-sam3d/out:/data/sam3d/out:ro" \
       -v "$HOME/catalog-inspect/inputs:/data/control/inputs:ro" \
+      -v "$HOME/catalog-inspect/descriptors-$INSPECT_RUN:/data/control/generated:ro" \
       -v "$HOME/catalog-inspect/$INSPECT_BUNDLE_NAME:/opt/catalog-inspector.cjs:ro" \
       -v "$HOME/catalog-inspect/out-$INSPECT_RUN:/work" \
       --entrypoint node "$INSPECT_IMAGE" /opt/catalog-inspector.cjs inspect \
-        --root /data --input "control/inputs/$inspect_source-descriptors.jsonl" \
+        --root /data --input "control/generated/$inspect_source-descriptors.jsonl" \
         --out "/work/facts-$inspect_source-$INSPECT_RUN.json" \
       > "$HOME/catalog-inspect/out-$INSPECT_RUN/inspect-$inspect_source-$INSPECT_RUN.log" 2>&1; then
     inspect_rc=0
@@ -324,9 +468,10 @@ for inspect_source in abo fixtures sam3d; do
   scp "$INSPECT_HOST:catalog-inspect/out-$INSPECT_RUN/facts-$inspect_source-$INSPECT_RUN.json" "$INSPECT_LOCAL/"
 done
 scp "$INSPECT_HOST:catalog-inspect/out-$INSPECT_RUN/facts-$INSPECT_RUN.sha256" "$INSPECT_LOCAL/"
-for inspect_input in fixture-sources.json fixture-fixes.json approved-nominal.json generator-params.json; do
-  scp "$INSPECT_HOST:catalog-inspect/inputs/$inspect_input" "$INSPECT_LOCAL/"
+for inspect_input in fixture-sources.json fixture-fixes.json generator-params.json; do
+  scp "$INSPECT_HOST:catalog-inspect/descriptors-$INSPECT_RUN/$inspect_input" "$INSPECT_LOCAL/"
 done
+scp "$INSPECT_HOST:catalog-inspect/inputs/approved-nominal.json" "$INSPECT_LOCAL/"
 (cd "$INSPECT_LOCAL" && shasum -a 256 -c "facts-$INSPECT_RUN.sha256") || exit 1
 cp docs/tasks/catalog/assets/abo-mapped.json "$INSPECT_LOCAL/"
 cp docs/tasks/catalog/assets/abo-families.json "$INSPECT_LOCAL/"
@@ -437,7 +582,7 @@ The orchestrator committed the builder/test change before the final rebuild belo
 `68bc4c3` / fixed `/tmp/cv2-05a-bundle` artifact is not the provenance for these revised instructions.
 The final artifact was freshly built from the committed HEAD using section 3's tracked-clean checks
 and a new private scratch directory. No server/network operation was performed. The descriptor-converter
-stop gate remains open until a server schema sample is available and the converter is reviewed.
+stop gate was open at that historical build. Raw fields are now recorded; converter review and a new committed-tree rebuild remain required.
 
 Pre-commit checks (2026-10-24, development tests only, not final artifact provenance): worker build
 and typecheck PASS; scoped builder/test ESLint PASS; worker unit tests **80 passed / 8 files**,
@@ -449,8 +594,7 @@ both isolated Python heredocs parse. These owner commands were not executed. Log
 No source asset, server, network, DB or commit operation; A's input hashes remain unchanged.
 Those development checks preceded the orchestrator commit and are separate from the final build provenance.
 
-
-### Final committed build provenance (2026-10-24)
+### Historical committed build provenance (2026-10-24, predates descriptors)
 
 - Commit: `11a793a1d7f7ee78dba592dcb11e343b0c85241b`.
 - SHA-256: `0fee20b459348fc056baf92a60770e3b589f9709b8466c99e151d1b152aac905`.
@@ -466,3 +610,10 @@ The digest matches the previous payload because the committed change adds a buil
 option without changing bundled inspector source; the artifact above was nevertheless freshly rebuilt.
 No tests beyond the recorded development checks were rerun in this final provenance step. No server,
 network, DB, transfer or commit operation was performed; only this runbook was updated after the build.
+
+### CV2-05a3 development status
+
+The descriptor-converter update requires a new reviewed committed-tree bundle. The historical
+2026-10-24 digest above does **not** contain the descriptors subcommand and must not be reused for
+that step. Orchestrator Claude will rebuild and record new provenance after review/commit. Codex
+performs only local synthetic development checks; no owner server commands are run here.

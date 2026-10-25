@@ -12,10 +12,8 @@ import {
   createSelection,
   DEFAULT_LIMITS,
   evaluateGate,
-  HashSchema,
   ManifestSchema,
   ProcessedFactsSchema,
-  RecordSchema,
   ScaleEvidenceInputSchema,
   SelectionSchema,
   sha256,
@@ -32,40 +30,8 @@ import {
 } from './inspect.js';
 import { inspectionCode, inspectionError, parseJson } from './errors.js';
 import { IS_INSPECTOR_BUNDLE } from './runtime.js';
-const Descriptor = z.strictObject({
-  source: SourceSchema,
-  modelId: ProcessedFactsSchema.shape.modelId,
-  status: z.string(),
-  metadata: RecordSchema.pick({
-    mount: true,
-    dimensions: true,
-    axisMapping: true,
-    scaleBasis: true,
-    modelProvenance: true,
-    nameTr: true,
-    descriptionTr: true,
-    indicativePrice: true,
-  }).partial(),
-  primary: z.strictObject({
-    path: z.string(),
-    front: z
-      .strictObject({ value: z.string().min(1).max(4096), artifactSha256: HashSchema })
-      .optional(),
-  }),
-  mobile: z.strictObject({
-    path: z.string(),
-    front: z
-      .strictObject({ value: z.string().min(1).max(4096), artifactSha256: HashSchema })
-      .optional(),
-  }),
-  images: z.array(
-    z.strictObject({
-      path: z.string(),
-      role: z.enum(['source_photo', 'catalogue_photo', 'studio_render', 'room_render']),
-      licence: RecordSchema.shape.images.element.shape.licence,
-    }),
-  ),
-});
+import { Descriptor } from './descriptor.js';
+import { writeDescriptors } from './descriptor-io.js';
 async function execute(argv: string[]): Promise<number> {
   const mode = argv[0];
   const flags = new Map<string, string>();
@@ -91,6 +57,21 @@ async function execute(argv: string[]): Promise<number> {
     const bytes = await readUnderRoot(root, path, { hardReadCap: 32 * 1024 * 1024 });
     return { bytes, artifact: ArtifactSchema.parse({ path, sha256: sha256(bytes), kind }) };
   };
+  if (mode === 'descriptors') {
+    const options = {
+      root,
+      manifests: take('--manifests'),
+      mapped: take('--mapped'),
+      sam: take('--sam'),
+      roles: take('--roles'),
+      nominalEvidence: take('--nominal-evidence'),
+      handoff: take('--handoff'),
+      outDir: take('--out-dir'),
+    };
+    if (flags.size) throw new Error('unknown_cli_flags');
+    console.info(stableJson(await writeDescriptors(options)).trim());
+    return 0;
+  }
   if (mode === 'inspect') {
     const input = take('--input');
     const out = take('--out');
@@ -141,10 +122,14 @@ async function execute(argv: string[]): Promise<number> {
         ...(await inspectModel(root, path, options)),
         ...(row.primary.front ? { front: row.primary.front } : {}),
       }));
-      const mobile = await attempt(row.mobile.path, async (path) => ({
-        ...(await inspectModel(root, path, options)),
-        ...(row.mobile.front ? { front: row.mobile.front } : {}),
-      }));
+      const mobileRole = row.mobile;
+      const mobile =
+        'derivation' in mobileRole
+          ? mobileRole
+          : await attempt(mobileRole.path, async (path) => ({
+              ...(await inspectModel(root, path, options)),
+              ...(mobileRole.front ? { front: mobileRole.front } : {}),
+            }));
       const images = [];
       for (const image of row.images) {
         const result = await attempt(image.path, async (path) => ({

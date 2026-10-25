@@ -67,6 +67,11 @@ export function boundsSize(asset: AssetFacts): Dimensions {
 const dimsMatch = (a: Dimensions, b: Dimensions, limits: Limits) =>
   (['width', 'depth', 'height'] as const).every((axis) => withinScale(a[axis], b[axis], limits));
 
+/** Informational, non-blocking report entries. */
+export type ReportInformation =
+  | NonNullable<CatalogRecord['information']>[number]
+  | { code: 'scale_basis_declared_only'; axes: ('width' | 'depth' | 'height')[] };
+
 export function evaluateGate(
   input: CatalogManifest[],
   inputSelection: Selection,
@@ -108,7 +113,7 @@ export function evaluateGate(
     reasons: string[];
     scaleEvidence: string;
     publicName: string;
-    information: NonNullable<CatalogRecord['information']>;
+    information: ReportInformation[];
     identity: ReturnType<typeof planIdentity> | null;
   }[] = [];
   const bytes = { primary: 0, mobile: 0, images: 0, aggregateUnique: 0 };
@@ -124,6 +129,7 @@ export function evaluateGate(
       fileHashes.add(hash);
     }
   };
+  let mobileDerivationPending = 0;
   for (const manifest of manifests)
     for (const record of manifest.records) {
       const id = `${record.source}:${record.modelId}`;
@@ -259,11 +265,17 @@ export function evaluateGate(
         }
       };
       inspectAsset(record.primary, 'primary');
-      inspectAsset(record.mobile, 'mobile');
+      const mobile = record.mobile;
+      if (mobile && 'derivation' in mobile) {
+        mobileDerivationPending++;
+        if (record.source !== 'renoda-fixture' && record.source !== 'renoda-sam3d')
+          fail('mobile_derivation_not_allowed');
+      } else inspectAsset(mobile, 'mobile');
       if (
         record.primary &&
-        record.mobile &&
-        !dimsMatch(boundsSize(record.mobile), boundsSize(record.primary), limits)
+        mobile &&
+        !('derivation' in mobile) &&
+        !dimsMatch(boundsSize(mobile), boundsSize(record.primary), limits)
       )
         fail('mobile_bounds_mismatch');
       if (
@@ -303,7 +315,19 @@ export function evaluateGate(
         selected: selected.has(id),
         admitted: reasons.size === 0,
         publicName,
-        information: record.information ?? [],
+        information: [
+          ...(record.information ?? []),
+          // The scale basis on these axes is A's declared size, so only the measured-vs-declared
+          // comparison is independent there.
+          ...(record.sourceMetadata?.scaleDeclaredAxes
+            ? [
+                {
+                  code: 'scale_basis_declared_only' as const,
+                  axes: record.sourceMetadata.scaleDeclaredAxes,
+                },
+              ]
+            : []),
+        ],
         reasons: [...reasons].sort(byteCompare),
         scaleEvidence:
           record.scaleBasis?.kind === 'source_model_extent'
@@ -332,6 +356,11 @@ export function evaluateGate(
       !results.some((r) => (r.selected && !r.admitted) || r.reasons.includes('selection_mismatch')),
     counts,
     totalRecords: results.length,
+    /** Records whose mobile derivative 05d must still build, measure and gate (CV2-05a3 §6). */
+    mobileDerivationPending,
+    scaleBasisDeclaredOnly: results.filter((r) =>
+      r.information.some((info) => info.code === 'scale_basis_declared_only'),
+    ).length,
     admitted: results.filter((r) => r.admitted).length,
     blocked: results.filter((r) => !r.admitted).length,
     selectedCount: selected.size,

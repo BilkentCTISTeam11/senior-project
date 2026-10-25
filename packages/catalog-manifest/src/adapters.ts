@@ -1,5 +1,12 @@
 import { derivePublicName } from './names';
 import {
+  FIXTURE_EXCLUSION_REASONS,
+  FIXTURE_EXCLUSIONS,
+  FIXTURE_KIND_CATEGORY,
+  fixtureExclusion,
+  validateFixtureSelection,
+} from './fixture-policy';
+import {
   applySelectionPolicy,
   SEED_SELECTION_POLICY,
   validateSelectionPolicyCandidates,
@@ -41,6 +48,12 @@ function finalizeRecord(record: CatalogRecord, ctx: AdapterContext): CatalogReco
   const mapping = Object.hasOwn(ctx.categoryRoles, record.categorySlug)
     ? ctx.categoryRoles[record.categorySlug]
     : undefined;
+  // A converter may already have applied the role default or a reviewed kind rule (island hood ->
+  // ceiling). Whenever the raw source mount differs from the converted one (openings excepted), the
+  // change is audited as mount_overridden; the raw mount is never re-applied over the reviewed choice.
+  const rawMount = record.sourceMetadata?.mount;
+  const auditedRaw =
+    rawMount && rawMount !== 'opening' && rawMount !== record.mount ? rawMount : undefined;
   const result =
     mapping &&
     !mapping.mounts.includes(record.mount) &&
@@ -52,7 +65,14 @@ function finalizeRecord(record: CatalogRecord, ctx: AdapterContext): CatalogReco
             { code: 'mount_overridden' as const, from: record.mount, to: mapping.defaultMount },
           ],
         }
-      : record;
+      : auditedRaw
+        ? {
+            ...record,
+            information: [
+              { code: 'mount_overridden' as const, from: auditedRaw, to: record.mount },
+            ],
+          }
+        : record;
   return applySelectionPolicy({ ...result, publicName: derivePublicName(result) });
 }
 const AboRows = z.array(
@@ -80,7 +100,13 @@ const SamRows = z.array(
 );
 const FixtureRows = z.array(
   z
-    .object({ name: z.string().min(1), category: z.string(), mount: MountSchema.optional() })
+    .object({
+      name: z.string().min(1),
+      category: z.string(),
+      mount: MountSchema.optional(),
+      kind: z.string().optional(),
+      exclusion: z.enum(FIXTURE_EXCLUSIONS).optional(),
+    })
     .passthrough(),
 );
 export interface AdapterContext {
@@ -271,18 +297,48 @@ export function adaptFixtures(
     rows.set(key, row);
   }
   const facts = factsIndex(ctx, new Set(rows.keys()));
+  const kindRows = [...rows.values()].filter((row) => row.kind !== undefined);
+  if (kindRows.length) {
+    if (kindRows.length !== rows.size) throw new Error('fixture_selection_mismatch');
+    validateFixtureSelection(kindRows.map((row) => ({ name: row.name, kind: row.kind! })));
+    for (const row of kindRows) {
+      if (
+        !Object.hasOwn(FIXTURE_KIND_CATEGORY, row.kind!) ||
+        FIXTURE_KIND_CATEGORY[row.kind!] !== row.category ||
+        row.exclusion !== fixtureExclusion(row.kind!, row.name)
+      )
+        throw new Error('fixture_selection_mismatch');
+      const supplied = facts.get(row.name);
+      if (
+        supplied &&
+        (supplied.facts.sourceMetadata?.fixtureKind !== row.kind ||
+          supplied.facts.sourceMetadata?.fixtureExclusion !== row.exclusion)
+      )
+        throw new Error('fixture_selection_mismatch');
+    }
+  }
   return manifest(
     'renoda-fixture',
-    [...rows.values()].map((row) =>
-      enrich(
+    [...rows.values()].map((row) => {
+      const record = enrich(
         {
           ...base('renoda-fixture', row.name, row.category, row.name, ctx),
           ...(row.mount ? { mount: row.mount } : {}),
           selectedSeed: true,
         },
         facts,
-      ),
-    ),
+      );
+      return row.exclusion
+        ? {
+            ...record,
+            selectedSeed: false,
+            selectionExclusion: {
+              revision: 2 as const,
+              reason: FIXTURE_EXCLUSION_REASONS[row.exclusion],
+            },
+          }
+        : record;
+    }),
     ctx,
   );
 }
@@ -301,7 +357,11 @@ export function createSelection(
         .flatMap((m) =>
           m.records
             .filter((r) => r.selectionExclusion)
-            .map((r) => ({ source: r.source, modelId: r.modelId })),
+            .map((r) => ({
+              source: r.source,
+              modelId: r.modelId,
+              ...(r.source === 'renoda-fixture' ? { reason: r.selectionExclusion!.reason } : {}),
+            })),
         )
         .sort((a, b) => byteCompare(`${a.source}:${a.modelId}`, `${b.source}:${b.modelId}`)),
     },

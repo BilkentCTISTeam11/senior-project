@@ -1229,3 +1229,150 @@ describe('CV2-05a2 review fixes F1-F6', () => {
     ).toThrow('selection_exclusion_mismatch');
   });
 });
+
+describe('worker-planned mobile derivation (CV2-05a3 §6)', () => {
+  function planned(source: 'renoda-fixture' | 'renoda-sam3d') {
+    const row = validRecord();
+    row.source = source;
+    row.familyKey = `${source}:family:${'a'.repeat(32)}`;
+    row.mobile = { derivation: 'worker' };
+    row.scaleBasis!.kind = source === 'renoda-fixture' ? 'generator_params' : 'approved_nominal';
+    row.modelProvenance!.generator = {
+      name: source === 'renoda-fixture' ? 'gen_fixture.py' : 'SAM3D',
+      termsUrl: 'https://example.test/terms',
+      ...(source === 'renoda-sam3d' ? { endpoint: 'fal-ai/sam-3/3d-objects' } : {}),
+    };
+    if (source === 'renoda-fixture') {
+      row.modelProvenance!.licence.id = 'CC0-1.0';
+      for (const image of row.images) image.licence!.id = 'CC0-1.0';
+    }
+    return row;
+  }
+  const check = (row: CatalogRecord) => {
+    const m: CatalogManifest = {
+      ...manifest([row]),
+      sourceSet: row.source,
+      sourceArtifacts: [
+        artifact,
+        {
+          path: 'scale.json',
+          sha256: hash,
+          kind:
+            row.scaleBasis!.kind === 'generator_params' ? 'generator_params' : 'approved_nominal',
+        },
+      ],
+    };
+    return evaluateGate(
+      [m],
+      createSelection([m], 'r1', m.sourceArtifacts),
+      DEFAULT_LIMITS,
+      roles,
+      ['chair'],
+      hash,
+    );
+  };
+  it.each(['renoda-fixture', 'renoda-sam3d'] as const)(
+    'accepts a planned worker mobile role for %s',
+    (source) => {
+      expect(check(planned(source)).seedAdmissible).toBe(true);
+      expect(check(planned(source)).byteTotals.mobile).toBe(0);
+    },
+  );
+  it('counts pending worker derivations and reports declared-only scale axes (C1, C8)', () => {
+    const row = planned('renoda-fixture');
+    row.sourceMetadata = { scaleDeclaredAxes: ['width', 'depth'] };
+    const report = check(row);
+    expect(report.mobileDerivationPending).toBe(1);
+    expect(report.scaleBasisDeclaredOnly).toBe(1);
+    expect(report.seedAdmissible).toBe(true);
+    expect(report.records[0]!.information).toEqual([
+      { code: 'scale_basis_declared_only', axes: ['width', 'depth'] },
+    ]);
+    const plain = check(planned('renoda-sam3d'));
+    expect(plain.scaleBasisDeclaredOnly).toBe(0);
+    expect(plain.records[0]!.information).toEqual([]);
+    expect(gate(validRecord()).mobileDerivationPending).toBe(0);
+    expect(
+      RecordSchema.safeParse({ ...row, sourceMetadata: { scaleDeclaredAxes: ['width', 'width'] } })
+        .success,
+    ).toBe(false);
+  });
+  it('never accepts a worker marker for ABO', () => {
+    const row = validRecord();
+    row.mobile = { derivation: 'worker' };
+    expect(gate(row).records[0]!.reasons).toContain('mobile_derivation_not_allowed');
+  });
+  it.each([
+    [
+      'primary_missing',
+      (row: CatalogRecord) => {
+        row.primary = undefined;
+      },
+    ],
+    [
+      'primary_triangles',
+      (row: CatalogRecord) => {
+        row.primary!.triangles = 50001;
+      },
+    ],
+    [
+      'primary_bytes',
+      (row: CatalogRecord) => {
+        row.primary!.bytes = DEFAULT_LIMITS.maxFileBytes + 1;
+      },
+    ],
+    [
+      'primary_texture',
+      (row: CatalogRecord) => {
+        row.primary!.maxTexturePx = 2049;
+      },
+    ],
+    [
+      'primary_pbr_missing',
+      (row: CatalogRecord) => {
+        row.primary!.pbr.materialCount = 0;
+      },
+    ],
+    [
+      'primary_origin',
+      (row: CatalogRecord) => {
+        row.primary!.bounds.min[1] = 0.1;
+      },
+    ],
+    [
+      'primary_scale_mismatch',
+      (row: CatalogRecord) => {
+        row.primary!.bounds.max[0] += 0.5;
+      },
+    ],
+    [
+      'images_not_distinct',
+      (row: CatalogRecord) => {
+        row.images = [];
+      },
+    ],
+    [
+      'status_review',
+      (row: CatalogRecord) => {
+        row.status = 'review';
+      },
+    ],
+  ] as const)('still enforces %s while a worker mobile is planned', (code, mutate) => {
+    for (const source of ['renoda-fixture', 'renoda-sam3d'] as const) {
+      const row = planned(source);
+      mutate(row);
+      const result = check(row);
+      expect(result.seedAdmissible).toBe(false);
+      expect(result.records[0]!.reasons).toContain(code);
+    }
+  });
+  it('measures/gates a supplied mobile normally and rejects mixed marker/file objects', () => {
+    const row = planned('renoda-fixture');
+    row.mobile = { ...structuredClone(row.primary!), path: 'mobile.glb', triangles: 25001 };
+    expect(check(row).records[0]!.reasons).toContain('mobile_triangles');
+    expect(
+      RecordSchema.safeParse({ ...row, mobile: { derivation: 'worker', path: 'fake.glb' } })
+        .success,
+    ).toBe(false);
+  });
+});
