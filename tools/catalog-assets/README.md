@@ -927,8 +927,8 @@ policy. No optional additional review pass was performed for this small correcti
 
 | Current file | SHA-256 |
 |---|---|
-| normalize-origin.mjs | `0da96499e5153b5bbd16b2abcf81c8285d3e67c125053c83777d8450fff337c4` |
-| run-a04-pilot.py | `8faeeb79a697f295706ce364c84cb502b33f5fc6eae33e26059b4da5f7470906` |
+| normalize-origin.mjs | `bbb1d7fbdacf88a1b522a8462f69fe35972503124436e471aeb7318313fb7cc3` |
+| run-a04-pilot.py | `319e987f5f92c9b7a6171a1fbab6d40583843b3c22039e059d72f5aa6ce7e2a3` |
 
 The R4/v2 command above is historical. After root review, copy the current tool
 and wrapper into new upload-v3 and use this **prepared, unexecuted** command as
@@ -943,10 +943,10 @@ nohup python3 -B -u "$A04_UPLOAD/run-a04-pilot.py" \
   --contracts /home/ulas/catalog-assets/a04-pilot-upload-r3/A-04-pilot-contracts.jsonl \
   --contracts-sha256 614fa37d634958840dfe3bafa8cd1903d68cae7857845735dd12a69ed7ee8b7d \
   --tool "$A04_UPLOAD/normalize-origin.mjs" \
-  --tool-sha256 0da96499e5153b5bbd16b2abcf81c8285d3e67c125053c83777d8450fff337c4 \
+  --tool-sha256 bbb1d7fbdacf88a1b522a8462f69fe35972503124436e471aeb7318313fb7cc3 \
   --runtime-receipt /home/ulas/catalog-assets/a03-20261023/tools-reviewed-e2/keyif-a01-runtime.json \
   --runtime-sha256 5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84 \
-  --wrapper-sha256 8faeeb79a697f295706ce364c84cb502b33f5fc6eae33e26059b4da5f7470906 \
+  --wrapper-sha256 319e987f5f92c9b7a6171a1fbab6d40583843b3c22039e059d72f5aa6ce7e2a3 \
   > "$A04_UPLOAD/pilot-v3-launch.log" 2>&1 < /dev/null &
 ```
 
@@ -967,3 +967,33 @@ and rotation, stages, and rejects a real 1e-9 change. An extras -0/0 difference 
 still rejected by strict comparison. Final full tests: 115 Node / 63 Python,
 zero failures/skips; detector-data venv used. Current README command carries the
 updated tool SHA; wrapper SHA is unchanged. No server job, write or commit.
+
+
+### A-04 R7: verification hardening (v5 unchanged)
+
+The local placement checker imports PRESERVE_TOLERANCE from normalize-origin:
+preserve_bytes origin and FLOOR contact use 1e-4; translate_parent keeps 1e-6.
+Proof bounds, extents, WALL and CEILING checks retain their existing tolerances.
+Stage verification binds source.sha256 to metadata.input_sha256 before reading
+the source path, then hashes the source and recomputes the R5 float32 range count
+and allowed default-addition records with the existing raw comparators. Python
+recomputes the same evidence from source/staged JSON without host Node or Docker;
+material slots bind texture payloads to images, and extras never create slots.
+Self-consistent but emptied receipt/proof evidence fails. A zero-buffer source
+fails MISSING_GLB_BUFFER before decoder access. Python default/float32 constants
+are pinned against the JS source text. Raw JSON preserves literal -0 and accepts
+integral numeric references such as 0.0, matching JS while rejecting booleans.
+Accepted transforms, bounds, contracts
+and recipe VERSION remain unchanged.
+
+Both full suites passed: 118 Node, 66 Python, zero failures/skips. Python used
+`/Users/ulasctmac/projects/keyif-mobile/ml/detector-data/.venv/bin/python -B`.
+The prepared v3 command above now carries the current tool/wrapper SHA values;
+it was not executed. No server access, Docker, asset edits or commit. The pinned
+server cohort run and its numerical/visual gates remain outstanding.
+
+Current SHA-256:
+
+- `normalize-origin.mjs`: `bbb1d7fbdacf88a1b522a8462f69fe35972503124436e471aeb7318313fb7cc3`
+- `run-a04-pilot.py`: `319e987f5f92c9b7a6171a1fbab6d40583843b3c22039e059d72f5aa6ce7e2a3`
+- `check-a04-pilot-placement.mjs`: `da5d6293ce664c67a84641cad806937aa6c65472358b60dea565261f272a3693`

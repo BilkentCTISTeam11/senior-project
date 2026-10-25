@@ -4,14 +4,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import * as worker from '../../apps/worker/dist/glb.js';
-import {normalize,hash,VERSION,PIN} from './normalize-origin.mjs';
+import {normalize,hash,VERSION,PIN,PRESERVE_TOLERANCE} from './normalize-origin.mjs';
 import {checkPilotPlacement} from './check-a04-pilot-placement.mjs';
-async function fixture(){
+async function fixture(preservedOffset=0){
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'a04-copy-test-')),contracts=[];
  const tool=hash(await fs.readFile('tools/catalog-assets/normalize-origin.mjs'));
  for(const [i,anchor]of ['CEILING','WALL','FLOOR','FLOOR','WALL','FLOOR'].entries()){
   const doc=await worker.readGlb(await worker.buildParametricBox({width:1,depth:1,height:1}));
-  doc.getRoot().listNodes()[0].setTranslation(i===3?[0,0,0]:[2,-1,3]);
+  doc.getRoot().listNodes()[0].setTranslation(i===3?[0,preservedOffset,0]:[2,-1,3]);
   const bytes=Buffer.from(await worker.writeGlb(doc)),bounds=worker.computeBounds(await worker.readGlb(bytes));
   const row={schema_version:1,source_id:'synthetic-'+i,input_sha256:hash(bytes),source_asset_generator:'glTF-Transform v4.5.0',anchor,binding_class:'ordinary_product',origin_policy:'editor_bbox_bottom_center',root_approval:'approved',pilot_expected_status:'staged',pilot_expected_action:i===3?'preserve_bytes':'translate_parent',expected_bounds:bounds,expected_dimensions:{width:1,depth:1,height:1}};
   const e={approved:true,source_sha256:row.input_sha256,reviewer:'synthetic',view_receipt_sha256:'a'.repeat(64),rationale:'synthetic only'};
@@ -40,5 +40,20 @@ test('A04 pilot local checker refuses copied GLB or receipt tampering and incomp
   const receiptFile=path.join(f.directory,'synthetic-0/receipt.json'),receipt=JSON.parse(await fs.readFile(receiptFile));
   receipt.metadata.root_approval='pending';await fs.writeFile(receiptFile,JSON.stringify(receipt));
   await assert.rejects(checkPilotPlacement(f.directory,f.contracts),/LOCAL_RECEIPT_MISMATCH/);
+ }finally{await fs.rm(f.directory,{recursive:true});}
+});
+
+test('A04 R7 preserved placement shares tool tolerance; translation keeps 1um',async()=>{
+ assert.equal(PRESERVE_TOLERANCE,1e-4);
+ const f=await fixture(PRESERVE_TOLERANCE/2);try{
+  assert.equal((await checkPilotPlacement(f.directory,f.contracts)).summary.placement_passed,6);
+  const local=path.join(f.directory,'synthetic-0'),file=path.join(local,'staged.glb'),receiptFile=path.join(local,'receipt.json');
+  const doc=await worker.readGlb(await fs.readFile(file)),node=doc.getRoot().getDefaultScene().listChildren()[0];
+  // Corrupt a translated result while keeping its copied hash/proof self-consistent.
+  assert(node);const translation=node.getTranslation();node.setTranslation([translation[0],translation[1]+5e-6,translation[2]]);
+  const bytes=Buffer.from(await worker.writeGlb(doc)),receipt=JSON.parse(await fs.readFile(receiptFile));
+  receipt.output.sha256=hash(bytes);receipt.output.bytes=bytes.length;receipt.proof.final.bounds=worker.computeBounds(await worker.readGlb(bytes));
+  await fs.writeFile(file,bytes);await fs.writeFile(receiptFile,JSON.stringify(receipt));
+  await assert.rejects(checkPilotPlacement(f.directory,f.contracts),/LOCAL_ORIGIN_MISMATCH/);
  }finally{await fs.rm(f.directory,{recursive:true});}
 });

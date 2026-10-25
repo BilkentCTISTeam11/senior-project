@@ -26,7 +26,20 @@ def write(path, value):
 
 
 def glb(generator, accessor_count=2):
-    data = json.dumps(dict(asset=dict(version='2.0', generator=generator), accessors=[dict(type='SCALAR', componentType=5126, count=1) for _ in range(accessor_count)])).encode()
+    accessors = [dict(type='SCALAR', componentType=5126, count=1) for _ in range(accessor_count)]
+    attributes = {}
+    if accessor_count:
+        accessors[0].update(type='VEC3', min=[-1,-1,-1], max=[1,1,1])
+        attributes['POSITION'] = 0
+    attributes.update({'_EXTRA_'+str(i):i for i in range(2,accessor_count)})
+    primitive = dict(attributes=attributes)
+    if accessor_count > 1:primitive['indices'] = 1
+    return raw_glb(dict(asset=dict(version='2.0', generator=generator), accessors=accessors,
+                        meshes=[dict(primitives=[primitive])] if accessor_count else []))
+
+
+def raw_glb(value):
+    data = json.dumps(value).encode()
     data += b' ' * (-len(data) % 4)
     return struct.pack('<IIIII', 0x46546C67, 2, 28+len(data)+4, len(data), 0x4E4F534A) + data + struct.pack('<II', 4, 0x004E4942) + b'\0'*4
 
@@ -612,6 +625,74 @@ class WrapperTests(unittest.TestCase):
             bad[key][1]+=1e-9
             with self.assertRaisesRegex(p.PilotError,'RESULT_RAW_NODE_MISMATCH'):
                 p.compare_raw_nodes([source],[bad],True)
+
+
+    def test_r7_python_constants_are_pinned_to_js_source(self):
+        tool = Path(p.__file__).with_name('normalize-origin.mjs').read_text()
+        body = re.search(r'export const SPEC_DEFAULT_FIELDS=Object.freeze\(\{(\w+):Object.freeze\(\{([^}]+)\}\)\}\);', tool)
+        self.assertIsNotNone(body)
+        fields = {k:int(v) for k,v in (pair.split(':') for pair in body[2].split(','))}
+        self.assertEqual(p.SPEC_DEFAULT_FIELDS, {body[1]:fields})
+        expression = re.search(r'export const FLOAT32_IDENTITY_SCALES=Object.freeze\(\[([^]]+)\]\);', tool)[1]
+        # Restricted numeric expression grammar; never evaluate source code.
+        def number(token):
+            match = re.fullmatch(r'1(?:([+-])2\*\*(-\d+))?', token.strip())
+            self.assertIsNotNone(match)
+            return 1 if match[1] is None else 1+(1 if match[1]=='+' else -1)*2**int(match[2])
+        self.assertEqual(p.FLOAT32_IDENTITY_SCALES, tuple(number(t) for t in expression.split(',')))
+
+    def test_r7_recomputes_both_r5_fields_from_raw_bytes(self):
+        plan, paths, row, receipt, staged = self.result_fixture()
+        source = Path(row['source_path'])
+        a, b = p.read_glb_json(source), p.read_glb_json(staged)
+        a['accessors'][0]['min'][0] = -.81232488155365
+        b['accessors'][0]['min'][0] = struct.unpack('<f', struct.pack('<f', a['accessors'][0]['min'][0]))[0]
+        for j in (a,b):j['materials'] = [dict(extensions=dict(KHR_materials_clearcoat=dict(clearcoatTexture=dict(index=0))))]
+        for j in (a,b):j.update(textures=[dict(source=0)], images=[{}])
+        b['materials'][0]['extensions']['KHR_materials_clearcoat'].update(clearcoatFactor=0,clearcoatRoughnessFactor=0)
+        source.write_bytes(raw_glb(a));staged.write_bytes(raw_glb(b))
+        # Only synthetic contracts/receipts change; bind the updated test source.
+        row['input_sha256'] = p.hash_file(source)
+        receipt['metadata'] = paths['activated'][row['source_id']] = p.activate_contract(row)
+        receipt['source']['sha256'] = row['input_sha256']
+        receipt['output'].update(sha256=p.hash_file(staged),bytes=staged.stat().st_size)
+        receipt.update(position_range_float32_normalized=1,spec_default_fields_added=[dict(location='/materials/0',extension='KHR_materials_clearcoat',key=k) for k in ('clearcoatFactor','clearcoatRoughnessFactor')])
+        for key in ('position_range_float32_normalized','spec_default_fields_added'):receipt['proof'][key] = copy.deepcopy(receipt[key])
+        rp = staged.parent/'receipt.json'
+        write(rp,receipt);p.verify_result(plan,paths,row,self.args.tool_sha256)
+        for key,value in (('position_range_float32_normalized',0),('spec_default_fields_added',[])):
+            bad = copy.deepcopy(receipt)
+            bad[key] = bad['proof'][key] = value
+            write(rp,bad)
+            with self.assertRaisesRegex(p.PilotError,'RESULT_R5_EVIDENCE_MISMATCH'):
+                p.verify_result(plan,paths,row,self.args.tool_sha256)
+        # Equal-but-unapproved payload changes still fail; count permission is not a wildcard.
+        b['materials'][0]['extensions']['KHR_materials_clearcoat']['clearcoatFactor'] = .3
+        staged.write_bytes(raw_glb(b))
+        with self.assertRaisesRegex(p.PilotError,'RESULT_RAW_RETAINED_EXTENSION_MISMATCH'):
+            p.validate_r5_recomputed(receipt,source,staged)
+
+
+    def test_r7_raw_json_number_parity_for_references_and_negative_zero(self):
+        a = p.strict_json('{"accessors":[{"type":"VEC3","componentType":5126,"count":1,"min":[-0,0,0],"max":[1,1,1]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0e0}}]}]}')
+        b = copy.deepcopy(a)
+        b['accessors'][0]['min'][0] = 0
+        self.assertEqual(p.compare_accessor_uses(a,b,True),1)
+        self.assertEqual(p.compare_accessor_uses(a,a,False),0)
+        for bad in (False,.5,-1):
+            invalid = copy.deepcopy(a)
+            invalid['meshes'][0]['primitives'][0]['attributes']['POSITION'] = bad
+            with self.assertRaises(p.PilotError):p.compare_accessor_uses(invalid,b,True)
+        for webp in (False,True):
+            texture = dict(extensions=dict(EXT_texture_webp=dict(source=0.0))) if webp else dict(source=0.0)
+            j = dict(materials=[dict(normalTexture=dict(index=0.0))],textures=[texture],images=[{}])
+            k = copy.deepcopy(j)
+            if webp:k['textures'][0]['extensions']['EXT_texture_webp']['source'] = 0
+            else:k['textures'][0]['source'] = 0
+            k['materials'][0]['normalTexture']['index'] = 0
+            self.assertEqual(p.compare_extension_payloads(j,k,True),[])
+            j['textures'][0]['source'] = False
+            with self.assertRaises(p.PilotError):p.retained_extension_payloads(j)
 
 
 if __name__ == '__main__':

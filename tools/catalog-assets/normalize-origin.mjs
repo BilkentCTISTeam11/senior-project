@@ -37,6 +37,7 @@ export function parseGlb(bytes){
 }
 export function sourceContract(raw){
  const j=raw.json;
+ if(!Array.isArray(j.buffers)||!j.buffers.length)fail('MISSING_GLB_BUFFER');
  assertRawSchema(j);
  if(!Array.isArray(j.buffers)||!j.buffers.length||j.buffers.some(b=>b.uri)||j.images?.some(i=>i.uri))fail('EXTERNAL_RESOURCE');
  const extensions=new Set([...(j.extensionsUsed??[]),...(j.extensionsRequired??[])]);
@@ -426,8 +427,12 @@ export async function verifyStage(directory){
   if((await fs.lstat(file)).isSymbolicLink()||await fs.realpath(receipt.output.path)!==await fs.realpath(file))fail('OUTPUT_PATH_MISMATCH');
   const bytes=await fs.readFile(file);if(bytes.length!==receipt.output.bytes||hash(bytes)!==receipt.output.sha256)fail('OUTPUT_HASH_MISMATCH');
   if(!receipt.source||!path.isAbsolute(receipt.source.path??'')||!validHash(receipt.source.sha256))fail('INCOMPLETE_RECEIPT');
+  if(receipt.source.sha256!==receipt.metadata?.input_sha256)fail('SOURCE_CONTRACT_MISMATCH');
   const source=await fs.readFile(receipt.source.path);if(hash(source)!==receipt.source.sha256)fail('SOURCE_HASH_MISMATCH');
   const original=parseGlb(source).json,final=parseGlb(bytes).json,changed=receipt.action==='translate_parent';
+  const actualCount=compareAccessorUses(original,final,changed).position_range_float32_normalized;
+  const actualAdded=compareExtensionPayloads(original,final,changed);
+  if(count!==actualCount||!isDeepStrictEqual(added,actualAdded))fail('R5_EVIDENCE_MISMATCH');
   const trs=compareRawNodes(original.nodes,changed?final.nodes?.slice(0,-1):final.nodes,changed);
   if(!Number.isSafeInteger(receipt.dropped_identity_trs)||receipt.dropped_identity_trs<0||!Array.isArray(receipt.dropped_near_identity_trs)
    ||receipt.dropped_identity_trs!==proof.dropped_identity_trs||!isDeepStrictEqual(receipt.dropped_near_identity_trs,proof.dropped_near_identity_trs)

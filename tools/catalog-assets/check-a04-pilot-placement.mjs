@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import * as worker from '../../apps/worker/dist/glb.js';
-import {VERSION,PIN,WRITER_GENERATOR,hash,MAX_BYTES,parseGlb} from './normalize-origin.mjs';
+import {VERSION,PIN,WRITER_GENERATOR,hash,MAX_BYTES,parseGlb,PRESERVE_TOLERANCE} from './normalize-origin.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const require=createRequire(path.join(root,'package.json'));
 const fail=code=>{throw Error(code);};
@@ -61,8 +61,9 @@ export async function checkPilotPlacement(directory,contracts){
   const bounds=worker.computeBounds(await worker.readGlb(bytes));
   if(!bounds)fail('LOCAL_BOUNDS_MISSING');
   for(let i=0;i<3;i++)for(const side of ['min','max'])close(bounds[side][i],receipt.proof?.final?.bounds?.[side]?.[i],'LOCAL_PROOF_BOUNDS_MISMATCH');
-  close((bounds.min[0]+bounds.max[0])/2,0,'LOCAL_ORIGIN_MISMATCH');
-  close(bounds.min[1],0,'LOCAL_ORIGIN_MISMATCH');close((bounds.min[2]+bounds.max[2])/2,0,'LOCAL_ORIGIN_MISMATCH');
+  const originTolerance=receipt.action==='preserve_bytes'?PRESERVE_TOLERANCE:1e-6;
+  close((bounds.min[0]+bounds.max[0])/2,0,'LOCAL_ORIGIN_MISMATCH',originTolerance);
+  close(bounds.min[1],0,'LOCAL_ORIGIN_MISMATCH',originTolerance);close((bounds.min[2]+bounds.max[2])/2,0,'LOCAL_ORIGIN_MISMATCH',originTolerance);
   const dims={width:bounds.max[0]-bounds.min[0],depth:bounds.max[2]-bounds.min[2],height:bounds.max[1]-bounds.min[1]};
   if(!Object.values(dims).every(v=>Number.isFinite(v)&&v>0))fail('LOCAL_DIMENSIONS_INVALID');
   for(const key of ['width','depth','height'])close(dims[key],row.expected_dimensions[key],'LOCAL_EXTENTS_CHANGED',Math.max(1e-6,row.expected_dimensions[key]*1e-6));
@@ -72,7 +73,7 @@ export async function checkPilotPlacement(directory,contracts){
   const product={id:row.source_id,...dims,anchorType:row.anchor,fixtureType:'NONE',asset:{version:1}};
   const item=buildPlacedItem(room,scene,product,{position:{x:width/2,y:0.5,z:row.anchor==='WALL'?.01:depth/2},rotationY:0});
   let contact;
-  if(row.anchor==='FLOOR'){contact=item.position.y+bounds.min[1];close(contact,0,'FLOOR_CONTACT_MISMATCH');}
+  if(row.anchor==='FLOOR'){contact=item.position.y+bounds.min[1];close(contact,0,'FLOOR_CONTACT_MISMATCH',originTolerance);}
   else if(row.anchor==='CEILING'){contact=item.position.y+bounds.max[1]-ceilingHeight;close(contact,0,'CEILING_REACH_MISMATCH');}
   else{close(item.rotationY,0,'WALL_ROTATION_MISMATCH');if(item.wallIndex!==0)fail('WALL_INDEX_MISMATCH');contact=item.position.z+bounds.min[2];close(contact,0,'WALL_BACK_PLANE_MISMATCH');}
   const validation=validateScene(room,{...scene,items:[item]},new Map([[row.source_id,{productId:row.source_id,...dims,anchorType:row.anchor}]]),{skipWalkway:true});

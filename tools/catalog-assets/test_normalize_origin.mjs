@@ -349,7 +349,7 @@ test('A04 R3 MI2glTF, Blender and absent generators translate with proof and rec
    assert.deepEqual(parseGlb(result.output).json.nodes.slice(0,-1),raw.json.nodes);
    const {output:staged,...evidence}=result;
    const receipt={schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false};
-   await publishResult(dir+'/'+i,{...receipt,source:await sourceRef(dir,bytes)},staged);
+   await publishResult(dir+'/'+i,{...receipt,source:await sourceRef(dir,bytes),metadata:{input_sha256:hash(bytes)}},staged);
    const verified=await verifyStage(dir+'/'+i);
    assert.equal(verified.recipe_version,'a04-editor-origin-v5');
    assert.equal(verified.source_asset_generator,generator);assert.equal(verified.output_asset_generator,WRITER_GENERATOR);
@@ -416,7 +416,7 @@ test('A04 R3 verifyStage rejects v1 and malformed or action-inconsistent generat
    const f=await fixture('FLOOR',position),raw=parseGlb(f.bytes);delete raw.json.asset.generator;
    const bytes=repack(raw),r=await normalize(worker,bytes,rehash(f.row,bytes)),{output,...evidence}=r;
    const destination=dir+'/'+index;
-   await publishResult(destination,{source:await sourceRef(dir,bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+   await publishResult(destination,{source:await sourceRef(dir,bytes),metadata:{input_sha256:hash(bytes)},schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
    const good=await verifyStage(destination),file=destination+'/receipt.json';
    for(const mutate of [r=>r.recipe_version='a04-editor-origin-v1',r=>r.recipe_version='a04-editor-origin-v2',r=>delete r.source_asset_generator,
     r=>r.source_asset_generator='',r=>r.source_asset_generator=false,r=>delete r.output_asset_generator,
@@ -564,13 +564,13 @@ test('A04 R4 dropped-name receipts require v3, valid pointers/indices/names and 
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r4-receipt-'));
  try{
   const f=await namedTextureFixture(),r=await normalize(worker,f.bytes,f.row),{output,...evidence}=r;
-  await publishResult(dir+'/translated',{source:await sourceRef(dir,f.bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+  await publishResult(dir+'/translated',{source:await sourceRef(dir,f.bytes),metadata:{input_sha256:hash(f.bytes)},schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
   const good=await verifyStage(dir+'/translated'),file=dir+'/translated/receipt.json';assert.deepEqual(good.dropped_texture_names,r.dropped_texture_names);
   for(const mutate of [r=>delete r.proof.dropped_texture_names,r=>r.proof.dropped_texture_names=[],r=>r.proof.dropped_texture_names[0].name='different proof name',r=>r.dropped_texture_names=[],r=>r.dropped_texture_names[0].name='different receipt name',r=>delete r.dropped_texture_names,r=>r.dropped_texture_names=null,r=>r.dropped_texture_names=[{}],r=>r.dropped_texture_names[0].source_index=-1,r=>r.dropped_texture_names[0].source_index=.5,r=>r.dropped_texture_names[0].slot_refs=[],r=>r.dropped_texture_names[0].slot_refs=['not/a/pointer'],r=>r.dropped_texture_names[0].slot_refs=['/materials/0/bad~2Texture'],r=>r.dropped_texture_names[0].name='',r=>r.dropped_texture_names[0].name=7,r=>r.recipe_version='a04-editor-origin-v2']){
    const bad=structuredClone(good);mutate(bad);await fs.writeFile(file,JSON.stringify(bad));await assert.rejects(verifyStage(dir+'/translated'),/INCOMPLETE_RECEIPT/);
   }
   const preserved=await namedTextureFixture([0,0,0]),pr=await normalize(worker,preserved.bytes,preserved.row),{output:pb,...pe}=pr;
-  await publishResult(dir+'/preserved',{source:await sourceRef(dir,preserved.bytes),schema_version:1,recipe_version:VERSION,...pe,import_ready:false,visual_pass:false,provenance_pass:false},pb);
+  await publishResult(dir+'/preserved',{source:await sourceRef(dir,preserved.bytes),metadata:{input_sha256:hash(preserved.bytes)},schema_version:1,recipe_version:VERSION,...pe,import_ready:false,visual_pass:false,provenance_pass:false},pb);
   const pgood=await verifyStage(dir+'/preserved');pgood.dropped_texture_names=good.dropped_texture_names;await fs.writeFile(dir+'/preserved/receipt.json',JSON.stringify(pgood));await assert.rejects(verifyStage(dir+'/preserved'),/INCOMPLETE_RECEIPT/);
  }finally{await fs.rm(dir,{recursive:true});}
 });
@@ -661,7 +661,7 @@ test('A04 R5 v4 receipt fields must match proof and action',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r5-'));
  try{for(const [i,y] of [5e-6,2e-4].entries()){
   const f=await fixture('FLOOR',[0,y,0]),r=await normalize(worker,f.bytes,f.row),{output,...evidence}=r,dest=dir+'/'+i;
-  await publishResult(dest,{source:await sourceRef(dir,f.bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);const good=await verifyStage(dest);
+  await publishResult(dest,{source:await sourceRef(dir,f.bytes),metadata:{input_sha256:hash(f.bytes)},schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);const good=await verifyStage(dest);
   for(const mutate of [r=>r.recipe_version='a04-editor-origin-v3',r=>delete r.position_range_float32_normalized,r=>r.position_range_float32_normalized=true,r=>r.proof.position_range_float32_normalized=2,r=>r.spec_default_fields_added=[{location:'/materials/0',extension:'unknown',key:'x'}],r=>{r.spec_default_fields_added=[{location:'/materials/0',extension:['KHR_materials_clearcoat'],key:'clearcoatFactor'}];r.proof.spec_default_fields_added=structuredClone(r.spec_default_fields_added);},r=>{r.spec_default_fields_added=[{location:'/materials/0',extension:'KHR_materials_clearcoat',key:['clearcoatFactor']}];r.proof.spec_default_fields_added=structuredClone(r.spec_default_fields_added);},r=>delete r.preserved_residual,r=>r.proof.original_residual=[0,r.action==='translate_parent'?0:.001,0],r=>r.preserved_residual=[0,.001,0]]){
    const bad=structuredClone(good);mutate(bad);await fs.writeFile(dest+'/receipt.json',JSON.stringify(bad));await assert.rejects(verifyStage(dest),/INCOMPLETE_RECEIPT/);
   }
@@ -709,7 +709,7 @@ test('A04 R6 verifiers recompute raw drops, rejecting proof-consistent forged co
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r6-'));
  try{
   const f=await rawNodeFixture({scale:[1,1,1+2**-23]}),r=await normalize(worker,f.bytes,f.row),{output,...evidence}=r;
-  await publishResult(dir+'/run',{source:await sourceRef(dir,f.bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+  await publishResult(dir+'/run',{source:await sourceRef(dir,f.bytes),metadata:{input_sha256:hash(f.bytes)},schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
   const good=await verifyStage(dir+'/run');
   for(const mutate of [r=>{r.dropped_identity_trs=1;r.proof.dropped_identity_trs=1;},r=>{r.dropped_near_identity_trs=[];r.proof.dropped_near_identity_trs=[];},r=>{r.dropped_near_identity_trs[0].value=[1,1,1-2**-23];r.proof.dropped_near_identity_trs=structuredClone(r.dropped_near_identity_trs);},r=>delete r.dropped_identity_trs,r=>r.recipe_version='a04-editor-origin-v4']){
    const bad=structuredClone(good);mutate(bad);await fs.writeFile(dir+'/run/receipt.json',JSON.stringify(bad));await assert.rejects(verifyStage(dir+'/run'),/INCOMPLETE_RECEIPT/);
@@ -723,7 +723,7 @@ test('A04 R6 root float32 decision accepts decimal neighbours and rejects two-st
  assert.deepEqual(r.dropped_near_identity_trs,[{node:0,key:'scale',value}]);
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r6-f32-'));
  try{const {output,...evidence}=r;
-  await publishResult(dir+'/run',{source:await sourceRef(dir,f.bytes),schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+  await publishResult(dir+'/run',{source:await sourceRef(dir,f.bytes),metadata:{input_sha256:hash(f.bytes)},schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
   assert.deepEqual((await verifyStage(dir+'/run')).dropped_near_identity_trs,r.dropped_near_identity_trs);
  }finally{await fs.rm(dir,{recursive:true});}
  for(const v of [Math.fround(1+2*2**-23),Math.fround(1-2*2**-24)])assert.throws(()=>compareRawNodes([{scale:[1,v,1]}],[{}],true),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);
@@ -740,4 +740,34 @@ test('A04 R6 root re-sweep retained nonidentity TRS treats signed zero numerical
  const bounds=worker.computeBounds(await worker.readGlb(bytes)),row={...rehash(f.row,bytes),expected_bounds:bounds,expected_dimensions:size(bounds)},result=await normalize(worker,bytes,row);
  assert.equal(result.status,'staged');assert.deepEqual(parseGlb(result.output).json.nodes[0].translation,[0,10.001,0]);assert.equal(result.dropped_identity_trs,0);
  await assert.rejects(normalize(corruptWritten(j=>j.nodes[0].translation[1]+=1e-9),bytes,row),/RAW_NODE_TRANSFORM_OR_PROPERTY_MISMATCH/);
+});
+
+test('A04 R7 zero buffers fail explicitly before schema/decoder access',async()=>{
+ const f=await fixture(),raw=parseGlb(f.bytes);raw.json.buffers=[];
+ const bytes=repack(raw);let reads=0;
+ await assert.rejects(normalize({readGlb:()=>{reads++;assert.fail('zero buffers reached decoder');}},bytes,rehash(f.row,bytes)),/^Error: MISSING_GLB_BUFFER$/);
+ assert.equal(reads,0);
+});
+test('A04 R7 stage verification recomputes R5 fields even when both copies are forged',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'a04-r7-'));
+ try{
+  const f=await fixture('FLOOR',[2,-3,4],{texture:true}),doc=await worker.readGlb(f.bytes),position=doc.getRoot().listMeshes()[0].listPrimitives()[0].getAttribute('POSITION');
+  position.setArray(position.getArray().map(v=>v*.8123248815536499));
+  const raw=parseGlb(Buffer.from(await worker.writeGlb(doc))),p=raw.json.accessors[raw.json.meshes[0].primitives[0].attributes.POSITION];
+  for(const key of ['min','max'])p[key]=p[key].map(v=>Number(v.toPrecision(15)));
+  const ext=raw.json.materials[0].extensions.KHR_materials_clearcoat;delete ext.clearcoatFactor;delete ext.clearcoatRoughnessFactor;
+  const bytes=repack(raw),bounds=worker.computeBounds(await worker.readGlb(bytes)),row={...rehash(f.row,bytes),expected_bounds:bounds,expected_dimensions:size(bounds)};
+  const {output,...evidence}=await normalize(worker,bytes,row);
+  assert.equal(evidence.position_range_float32_normalized,1);assert.equal(evidence.spec_default_fields_added.length,2);
+  const dest=dir+'/run';await publishResult(dest,{source:await sourceRef(dir,bytes),metadata:row,schema_version:1,recipe_version:VERSION,...evidence,import_ready:false,visual_pass:false,provenance_pass:false},output);
+  const good=await verifyStage(dest),file=dest+'/receipt.json';
+  for(const [key,value]of [['position_range_float32_normalized',0],['spec_default_fields_added',[]]]){
+   const bad=structuredClone(good);bad[key]=value;bad.proof[key]=structuredClone(value);await fs.writeFile(file,JSON.stringify(bad));
+   await assert.rejects(verifyStage(dest),/R5_EVIDENCE_MISMATCH/);
+  }
+  for(const input of ['f'.repeat(64),undefined]){
+   const bad=structuredClone(good);bad.metadata.input_sha256=input;bad.source.path=dir+'/does-not-exist.glb';await fs.writeFile(file,JSON.stringify(bad));
+   await assert.rejects(verifyStage(dest),/SOURCE_CONTRACT_MISMATCH/);
+  }
+ }finally{await fs.rm(dir,{recursive:true});}
 });

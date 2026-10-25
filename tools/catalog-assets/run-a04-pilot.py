@@ -69,7 +69,8 @@ def strict_json(raw):
         number = float(value)
         need(math.isfinite(number), 'NONFINITE_JSON')
         return number
-    return json.loads(raw, parse_constant=reject, parse_float=floating)
+    return json.loads(raw, parse_constant=reject, parse_float=floating,
+                      parse_int=lambda value: -0.0 if value == '-0' else int(value))
 
 
 def is_hash(value):
@@ -371,6 +372,145 @@ def validate_r5_fields(receipt):
              and any(abs(v) > PRESERVE_TOLERANCE for v in original), 'RESULT_R5_FIELDS_INVALID')
 
 
+def raw_equal(a, b):
+    """JSON deep equality with JS numeric semantics, without bool/number coercion."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if finite(a) and finite(b):
+        return a == b and (a != 0 or math.copysign(1, a) == math.copysign(1, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(raw_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(raw_equal(x, y) for x, y in zip(a, b))
+    return type(a) is type(b) and a == b
+
+
+def pointer_token(key):
+    return key.replace('~', '~0').replace('/', '~1')
+
+
+def raw_accessor_uses(j):
+    uses, positions, referenced = [], set(), set()
+    accessors = j.get('accessors', [])
+    for mi, mesh in enumerate(j.get('meshes', [])):
+        for pi, primitive in enumerate(mesh.get('primitives', [])):
+            prefix = f'/meshes/{mi}/primitives/{pi}'
+            attributes = primitive.get('attributes', {})
+            sites = [(prefix+'/attributes/'+pointer_token(k), attributes[k], k == 'POSITION') for k in sorted(attributes)]
+            if 'indices' in primitive:sites.append((prefix+'/indices', primitive['indices'], False))
+            for pointer, index, position in sites:
+                need(finite(index) and index == int(index) and 0 <= index < len(accessors), 'RESULT_RAW_ACCESSOR_REFERENCE_MISMATCH')
+                index = int(index)
+                uses.append((pointer, index));referenced.add(index)
+                if position:positions.add(index)
+    need(len(referenced) == len(accessors), 'RESULT_UNREFERENCED_RAW_ACCESSOR')
+    for index, accessor in enumerate(accessors):
+        need(('min' in accessor and 'max' in accessor) if index in positions else ('min' not in accessor and 'max' not in accessor), 'RESULT_RAW_ACCESSOR_RANGE_MISMATCH')
+    return uses, positions
+
+
+def compare_accessor_uses(a, b, changed):
+    """Mirror normalize-origin's reference mapping and float32 range exception."""
+    source, positions = raw_accessor_uses(a)
+    output, _ = raw_accessor_uses(b)
+    need(len(source) == len(output), 'RESULT_RAW_ACCESSOR_REFERENCE_MISMATCH')
+    forward, reverse, normalized = {}, {}, set()
+    missing = object()
+    for (pointer, index), (other, target) in zip(source, output):
+        need(pointer == other and forward.get(index, target) == target and reverse.get(target, index) == index, 'RESULT_RAW_ACCESSOR_REFERENCE_MISMATCH')
+        forward[index], reverse[target] = target, index
+        aa, bb = a['accessors'][index], b['accessors'][target]
+        for key in ('min', 'max'):
+            need((key in aa) == (key in bb), 'RESULT_RAW_ACCESSOR_RANGE_MISMATCH')
+            x, y = aa.get(key), bb.get(key)
+            if raw_equal(x, y):continue
+            need(changed and index in positions and isinstance(x, list) and isinstance(y, list) and len(x) == len(y), 'RESULT_RAW_ACCESSOR_RANGE_MISMATCH')
+            for value, result in zip(x, y):
+                need(finite(value) and finite(result), 'RESULT_RAW_ACCESSOR_RANGE_MISMATCH')
+                try:rounded = struct.unpack('<f', struct.pack('<f', value))[0]
+                except (OverflowError, struct.error):raise PilotError('RESULT_RAW_ACCESSOR_RANGE_MISMATCH')
+                need(rounded == result, 'RESULT_RAW_ACCESSOR_RANGE_MISMATCH')
+            normalized.add(index)
+        for key in ('type', 'componentType', 'count', 'normalized'):
+            # JS ?? false treats explicit null as the same effective default.
+            x, y = aa.get(key, missing), bb.get(key, missing)
+            if key == 'normalized':x, y = False if x is None or x is missing else x, False if y is None or y is missing else y
+            need(raw_equal(x, y), 'RESULT_RAW_ACCESSOR_METADATA_MISMATCH')
+    return len(normalized)
+
+
+def retained_extension_payloads(j):
+    """Mirror raw material-slot projection; extras never supply texture references."""
+    projected, entries, slots, referenced = copy.deepcopy(j), {}, [], set()
+    textures, images = projected.get('textures', []), projected.get('images', [])
+    def source(index):
+        need(finite(index) and index == int(index) and 0 <= index < len(textures), 'RESULT_RAW_TEXTURE_REFERENCE_MISMATCH')
+        texture = textures[int(index)]
+        value = texture.get('source')
+        if value is None:value = texture.get('extensions', {}).get('EXT_texture_webp', {}).get('source')
+        need(finite(value) and value == int(value) and 0 <= value < len(images), 'RESULT_RAW_TEXTURE_SOURCE_MISMATCH')
+        return int(value)
+    def texture_slots(value, pointer):
+        if isinstance(value, list):items = enumerate(value)
+        elif isinstance(value, dict):items = value.items()
+        else:return
+        for key, child in items:
+            key = str(key)
+            if key == 'extras':continue
+            location = pointer+'/'+pointer_token(key)
+            if key.endswith('Texture') and isinstance(child, dict) and finite(child.get('index')) and child['index'] == int(child['index']):
+                index = int(child['index'])
+                source(index);referenced.add(index);slots.append((location, index, child))
+            texture_slots(child, location)
+    for i, material in enumerate(projected.get('materials', [])):texture_slots(material, f'/materials/{i}')
+    need(len(referenced) == len(textures), 'RESULT_UNREFERENCED_RAW_TEXTURE')
+    def add(location, name, data):
+        if name == 'EXT_meshopt_compression':return
+        need((location, name) not in entries, 'RESULT_RAW_RETAINED_EXTENSION_MISMATCH')
+        entries[location, name] = data
+    for location, index, info in slots:
+        info['index'] = source(index)
+        for name, data in textures[index].get('extensions', {}).items():add(location+'/texture', name, data)
+    projected.pop('textures', None)
+    def visit(value, location):
+        if isinstance(value, list):
+            for i, item in enumerate(value):visit(item, location+'/'+str(i))
+        elif isinstance(value, dict):
+            for name, data in value.get('extensions', {}).items():add(location, name, data)
+            for key, item in value.items():
+                if key != 'extensions':visit(item, location+'/'+key)
+    visit(projected, '')
+    return entries
+
+
+def compare_extension_payloads(a, b, changed):
+    source, output, added = retained_extension_payloads(a), retained_extension_payloads(b), []
+    need(source.keys() == output.keys(), 'RESULT_RAW_RETAINED_EXTENSION_MISMATCH')
+    for (location, name), original in source.items():
+        data = copy.deepcopy(output[location, name])
+        if isinstance(original, dict) and isinstance(data, dict):
+            for key in list(data):
+                if key in original:continue
+                defaults = SPEC_DEFAULT_FIELDS.get(name, {})
+                need(changed and key in defaults and raw_equal(data[key], defaults[key]), 'RESULT_RAW_RETAINED_EXTENSION_MISMATCH')
+                del data[key]
+                added.append(dict(location=location, extension=name, key=key))
+        need(raw_equal(original, data), 'RESULT_RAW_RETAINED_EXTENSION_MISMATCH')
+    return added
+
+
+def validate_r5_recomputed(receipt, source, output):
+    a, b = read_glb_json(source), read_glb_json(output)
+    changed = receipt['action'] == 'translate_parent'
+    count = compare_accessor_uses(a, b, changed)
+    added = compare_extension_payloads(a, b, changed)
+    # Compare records as a multiset: JS localeCompare ordering is host-specific.
+    # Shape and exact receipt==proof equality are already enforced above.
+    records = lambda values:Counter((v['location'], v['extension'], v['key']) for v in values)
+    need(receipt['position_range_float32_normalized'] == count
+         and records(receipt['spec_default_fields_added']) == records(added), 'RESULT_R5_EVIDENCE_MISMATCH')
+
+
 def compare_raw_nodes(source, output, changed):
     need(isinstance(source, list) and isinstance(output, list) and len(source) == len(output), 'RESULT_RAW_NODE_MISMATCH')
     exact, near = 0, []
@@ -456,6 +596,7 @@ def verify_result(plan, paths, row, tool_hash):
         need(receipt.get('reason') == 'UNRESOLVED_OR_EXCLUDED_BINDING' and receipt.get('output') is None
              and not (directory / 'staged.glb').exists(), 'EXPECTED_CONTRACT_QUARANTINE_REQUIRED')
     mapping = validate_accessor_mapping(receipt, plan['sources'][sid], staged)
+    if staged is not None:validate_r5_recomputed(receipt, plan['sources'][sid], staged)
     return dict(source_id=sid, status=status, action=receipt.get('action'), reason=receipt.get('reason'),
                 dropped_texture_names=names, accessor_mapping=mapping,
                 source_asset_generator=receipt.get('source_asset_generator', row['source_asset_generator']),

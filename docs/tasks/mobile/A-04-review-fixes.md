@@ -462,3 +462,68 @@ Literal SHA-256:
 
 Only permitted files were edited; all existing R5/R6 work was retained. README
 current command has the new tool hash and unchanged wrapper hash; not executed.
+
+## R7 hardening plan (2026-10-25)
+
+Only eight listed files; v5 stays because accepted transformations do not change.
+Placement origin/floor contact uses imported PRESERVE_TOLERANCE for preserve_bytes,
+1e-6 for translation; other placement/bounds checks stay exact. JS verification
+reuses existing raw accessor/extension comparators after source-contract hash
+binding and source/output hashing. Python mirrors the same reference traversal,
+float32 count and retained-extension slot projection/default comparison without
+adding host Node/Docker dependencies. Test metadata supplies real contract source
+hashes. Reject zero buffers before schema/decoder processing. Pin Python defaults
+and three float32 values to actual JS constants. Add forged-but-proof-equal
+empty-field negatives, per-action placement tests and pre-read source binding.
+No contracts/bounds/server writes/Docker/commit. Run both full suites and one
+bounded independent final review.
+
+
+## R7 implementation and verification (2026-10-25)
+
+Implemented only the eight permitted files. VERSION remains a04-editor-origin-v5;
+no accepted transform/bound/contract changes. Placement origin/FLOOR contacts use
+the shared 1e-4 only for preserve_bytes, and 1e-6 for translation. verifyStage
+rejects mismatched/missing contract input hash before source-path reads, hashes
+the source, and reuses compareAccessorUses/compareExtensionPayloads to recompute
+R5 records. Python mirrors reference traversal, POSITION float32 normalization,
+material slot/image projection (including WebP), and allowed top-level default
+additions. Receipt/proof shape and exact equality checks remain. Python compares
+recomputed addition records as a multiset (duplicates counted), independent of
+JS localeCompare ordering. Zero-buffer sources fail MISSING_GLB_BUFFER before
+schema/decoder access. Both Python constant tables are pinned to JS source text.
+
+One independent read-only code review found two P2 parity issues: Python rejected
+integral 0.0/0e0 references and lost the sign of literal JSON -0. Both were fixed:
+finite integral raw references are converted before indexing (bool still fails),
+and strict JSON preserves -0. Regression tests cover accessor/material/texture
+and WebP source indices, signed-zero range counts, and invalid numeric references.
+No unresolved review findings; no second independent review was requested.
+
+Actual final checks (exit 0):
+- node --test tools/catalog-assets/test_*.mjs: 118 passed, 0 failed/skipped.
+- /Users/ulasctmac/projects/keyif-mobile/ml/detector-data/.venv/bin/python -B -m unittest discover -s tools/catalog-assets -p 'test_*.py': 66 passed, no failures/skips (A05 included).
+- Node syntax checks for the four edited mjs files; Python AST checks for the
+  edited wrapper/test; git diff --check.
+Logs: /private/tmp/keyif-a04-r7/node-full.log and python-full.log.
+
+Evidence includes positive 50um preserved FLOOR placement, a translated 5um
+residual rejection with self-consistent copied output hash/proof, separately
+forged-but-proof-equal emptied default records and zeroed range counts in both
+verifiers, pre-read contract hash failure with a nonexistent source path, and
+zero buffers with decoder read count zero. The initial new placement test used
+an incorrect wrapper name; fixed to the actual scene root before final suite.
+
+Final SHA-256:
+- normalize-origin.mjs: bbb1d7fbdacf88a1b522a8462f69fe35972503124436e471aeb7318313fb7cc3
+- run-a04-pilot.py: 319e987f5f92c9b7a6171a1fbab6d40583843b3c22039e059d72f5aa6ce7e2a3
+- check-a04-pilot-placement.mjs: da5d6293ce664c67a84641cad806937aa6c65472358b60dea565261f272a3693
+- pending contracts (unchanged): 134cc2df153787cb5ba27d8298d172bf7783577ace98671f0492d12cda1af66a
+- approved contracts (unchanged): 614fa37d634958840dfe3bafa8cd1903d68cae7857845735dd12a69ed7ee8b7d
+
+README prepared v3 command updated with current hashes; never executed. No server
+access/write, Docker, asset change, commit or push. Existing unrelated untracked
+work was retained. The actual pinned server cohort run and numerical/visual QA
+remain external gates. An automatic approval check rejected an ambiguous multi-
+source copy command before execution; source/target regular-file checks and two
+explicit same-name copies resolved it without changing scope or losing files.
