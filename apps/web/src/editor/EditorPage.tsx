@@ -324,7 +324,7 @@ export function EditorPage() {
           title={store.catalogBranch === 'dekorasyon' ? t('editor.decor') : undefined}
           mode={store.replaceItemId ? 'replace' : 'add'}
           replaceItemId={store.replaceItemId ?? undefined}
-          anchorType={
+          allowsAnchor={
             store.replaceItemId
               ? store.scene?.items.find((i) => i.id === store.replaceItemId)?.anchor
               : undefined

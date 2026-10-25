@@ -27,7 +27,7 @@ Source `/Users/ulasctmac/.claude/projects/-Users-ulasctmac-projects-keyif-catalo
    - `mutfak/mutfak-dolabi` and `banyo/lavabo-dolabi` are wall, but base cabinets and vanities usually stand on the floor.
    - `elektronik/televizyon` is wall, but ABO TVs mostly have stands.
    - `bahce-balkon/semsiye-tente`: an awning is wall-mounted.
-   
+
    Fix: have the owner review these rows, or split the leaves.
 
 4. **Low – the scale evidence can be faked.** `gate.ts:155` only checks that `evidenceSha256` matches some input file. A SAM `approved_nominal` basis could point at `sam3d-sources.json` and turn `dims_m` back into an approved basis. Fix: approved-nominal and fixture basis must reference a dedicated input that is not a source list.

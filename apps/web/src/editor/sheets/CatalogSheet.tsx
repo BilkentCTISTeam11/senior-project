@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft } from 'lucide-react';
+import { BrickWall, ChevronLeft } from 'lucide-react';
 import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -18,8 +18,9 @@ interface Props {
   /** 'replace' swaps `replaceItemId`'s product in place instead of adding a new item. */
   mode?: 'add' | 'replace';
   replaceItemId?: string;
-  /** Replace mode only: restrict results to this anchorType so the swap stays placeable. */
-  anchorType?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  /** Replace mode only: restrict results to products that allow this anchor (the item's current
+   * one), so the swap stays placeable where the item is (CV2-07b D8). */
+  allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 }
 
 /** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown
@@ -30,14 +31,19 @@ export function CatalogSheet({
   branch,
   mode = 'add',
   replaceItemId,
-  anchorType,
+  allowsAnchor,
 }: Props) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
-  // Keep only navigation identity; tree refreshes/localisation supply current display nodes.
-  const [navigation, setNavigation] = useState({ branch, slug: branch });
-  if (navigation.branch !== branch) setNavigation({ branch, slug: branch });
-  const category = navigation.branch === branch ? navigation.slug : branch;
+  // Keep only navigation identity; tree refreshes/localisation supply current display nodes. The
+  // "Montelenebilir" filter (CV2-07b D11) is part of it, so a new rail branch starts without it.
+  const [navigation, setNavigation] = useState({ branch, slug: branch, mountableOnly: false });
+  if (navigation.branch !== branch) setNavigation({ branch, slug: branch, mountableOnly: false });
+  const current = navigation.branch === branch;
+  const category = current ? navigation.slug : branch;
+  // Adding only; a replacement is already filtered by its anchor.
+  const mountableOnly = current && navigation.mountableOnly;
+  const mountable = mode === 'add' && mountableOnly;
   const categories = useCategoryTree();
   const findPath = (nodes: CategoryNode[]): CategoryNode[] | undefined => {
     for (const node of nodes) {
@@ -50,12 +56,13 @@ export function CatalogSheet({
   // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
   const chipNodes = (path.at(-1)?.children ?? categories.data ?? [])
     .filter((node) => node.productCount !== 0 || node.slug === branch);
-  const navigate = (slug?: string) => setNavigation({ branch, slug });
+  const navigate = (slug?: string) => setNavigation({ branch, slug, mountableOnly });
   const products = useInfiniteProducts({
     q: q || undefined,
     category,
     has3d: true, // only products with a 3D model can be placed in the editor
-    anchorType: mode === 'replace' ? anchorType : undefined,
+    allowsAnchor: mode === 'replace' ? allowsAnchor : undefined,
+    mountable: mountable || undefined,
     pageSize: 40,
   });
   const addItem = useEditorStore((s) => s.addItem);
@@ -134,6 +141,17 @@ export function CatalogSheet({
           </Chip>
         ))}
       </ChipRow>
+      {mode === 'add' && (
+        <div className="mb-3 flex">
+          <Chip
+            active={mountableOnly}
+            onClick={() => setNavigation({ branch, slug: category, mountableOnly: !mountableOnly })}
+          >
+            <BrickWall className="-ml-1 mr-1.5 size-4" aria-hidden />
+            {t('catalog.mountable')}
+          </Chip>
+        </div>
+      )}
       <p className="mb-3 text-xs text-ink-500">
         {limit === null
           ? t('editor.placements', { count: itemCount })
@@ -164,11 +182,19 @@ export function CatalogSheet({
                   loading="lazy"
                 />
               )}
-              {p.has3d && (
-                <span className="absolute right-1.5 top-1.5 rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
-                  3D
-                </span>
-              )}
+              <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
+                {p.has3d && (
+                  <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
+                    3D
+                  </span>
+                )}
+                {p.mountable && (
+                  <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                    <BrickWall className="size-3" aria-hidden />
+                    {t('catalog.mountableBadge')}
+                  </span>
+                )}
+              </div>
               {p.bundleItemCount > 0 && (
                 <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                   {t('catalog.bundleBadge', { count: p.bundleItemCount })}
@@ -188,7 +214,9 @@ export function CatalogSheet({
         ))}
       </div>
       {products.data && !products.isPlaceholderData && items.length === 0 && (
-        <p className="text-ink-500">{t('catalog.emptyNo3d')}</p>
+        <p className="text-ink-500">
+          {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
+        </p>
       )}
       {products.hasNextPage && !products.isPlaceholderData && (
         <button

@@ -2303,6 +2303,9 @@
     "has3d": "3D model available",
     "bundleBadge": "{{count}} pieces",
     "bundleContents": "This set includes {{count}} pieces",
+    "mountable": "Wall-mountable",
+    "mountableBadge": "Wall-mount",
+    "emptyMountable": "No wall-mountable products for this selection.",
     "modelViewerHint": "Drag to rotate · scroll to zoom",
     "anchor": "Anchor",
     "anchors": {
@@ -2602,6 +2605,15 @@
     "dragToolbar": "Drag toolbar",
     "replace": "Replace",
     "replaceProduct": "Replace product",
+    "mount": {
+      "label": "Placement",
+      "floor": "On the floor",
+      "wall": "Mount on wall",
+      "floorShort": "Floor",
+      "wallShort": "Wall",
+      "noWall": "No wall in this room is long enough for this item.",
+      "carriesItems": "Its placement can't change while other items stand on it."
+    },
     "delete": "Remove",
     "resetView": "Reset view",
     "undo": "Undo",

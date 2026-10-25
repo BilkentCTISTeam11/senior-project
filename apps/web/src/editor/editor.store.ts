@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  type AnchorType,
   type ExteriorLight,
   type FixtureLight,
   type OpeningFinish,
@@ -11,15 +12,20 @@ import {
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
+  alongWall,
+  backFaceMidpoint,
   BASEBOARD_THICKNESS_MAX,
   BASEBOARD_THICKNESS_MIN,
   ceilingElevationAt,
   clampFootprintToPolygon,
   DEFAULT_BASEBOARD_THICKNESS,
+  defaultWallMountHeight,
   findFreeOffsetOnWall,
   floorElevationAt,
+  footprintCorners,
   geometricSize,
   isHeightAdjustable,
+  nearestMountWall,
   pinFixedItems,
   pinnedHeight,
   placedItemRotationY,
@@ -32,6 +38,7 @@ import {
   validateScene,
   type ValidationOptions,
   type ValidationResult,
+  wallMountPoint,
   wallsOf,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
@@ -176,8 +183,16 @@ interface EditorState {
    *  items' ids in the bundle's own member order. */
   addBundle: (bundleProduct: EditorProduct, position?: { x: number; z: number }) => string[];
   /** Swaps a placed item's product in place: same id (light/parent links intact), position
-   * re-levelled for the new dimensions. Only same-anchorType products are meant to be passed in. */
+   * re-levelled for the new dimensions. A product that does not allow the item's current anchor is
+   * ignored (CV2-07b D8). */
   replaceItem: (itemId: string, product: EditorProduct) => void;
+  /**
+   * CV2-07b: moves a mountable item between the floor and a wall in one undo step — onto the nearest
+   * wall long enough for it, or off its wall onto the floor in front of it. Returns false (and
+   * changes nothing) when the switch is not possible: same anchor, an anchor the product does not
+   * allow, an item carrying other items, no wall long enough, or a drag in progress.
+   */
+  setItemAnchor: (itemId: string, anchor: Extract<AnchorType, 'FLOOR' | 'WALL'>) => boolean;
   moveItem: (
     id: string,
     position: { x: number; y: number; z: number },
@@ -314,6 +329,119 @@ function validateEditorScene(
 ): ValidationResult {
   return validateScene(room, scene, dimsOf(products), { ...options, previousAnchors: baseline });
 }
+
+/**
+ * The lowest local ceiling over an item's footprint — its centre and four corners, as the
+ * validator's VERTICAL_BOUNDARY check samples it (CV2-07b D4/C7) — so a default or clamped height
+ * never pokes through a dropped-ceiling edge the centre alone would miss.
+ */
+function lowestCeilingOver(
+  room: RoomDocument,
+  x: number,
+  z: number,
+  size: { width: number; depth: number },
+  rotationY: number,
+): number {
+  return Math.min(
+    ceilingElevationAt(room, x, z),
+    ...footprintCorners({ cx: x, cz: z, width: size.width, depth: size.depth, rotationY }).map(
+      ([px, pz]) => ceilingElevationAt(room, px, pz),
+    ),
+  );
+}
+
+/** Metres: how far an item taken off its wall is first stepped into the room (D6). */
+const WALL_RELEASE_STEP = 0.02;
+
+/**
+ * Where a floor or surface item comes to rest at `position` (CV2-07b D6, shared with `moveItem`):
+ * snapped to a nearby wall when asked (floor items only), kept inside the room, then set on the
+ * local floor — raised areas included, so never a plain `y = 0`.
+ */
+function settleOnFloor(
+  room: RoomDocument,
+  item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex'>,
+  product: EditorProduct,
+  position: { x: number; y: number; z: number },
+  snap: boolean,
+): { x: number; y: number; z: number } {
+  const size = geometricSize(product);
+  const rotationY = placedItemRotationY(item, room.floorPolygon);
+  let { x, z } = position;
+  if (snap && item.anchor === 'FLOOR') {
+    const snapped = snapFootprintToWalls(
+      { cx: x, cz: z, width: size.width, depth: size.depth, rotationY },
+      room.floorPolygon,
+      undefined,
+      { openings: room.openings, y: position.y, height: size.height, heightMap: product.asset?.heightMap },
+      // Columns and interior walls attract furniture like the room's own walls (task 40).
+      structureFaces(room.structures ?? []),
+    );
+    x = snapped.cx;
+    z = snapped.cz;
+  }
+  // Never let a floor/surface item leave the room.
+  const clamped = clampFootprintToPolygon(
+    { cx: x, cz: z, width: size.width, depth: size.depth, rotationY },
+    room.floorPolygon,
+  );
+  return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
+}
+
+/**
+ * A floor item put on the wall nearest its back (D3): centred on its foot point on that wall, kept
+ * inside the wall's ends, back face flush, facing the room (D5), at its category's mounting height
+ * under the lowest ceiling over its footprint (D4). Null when no wall is long enough for it.
+ */
+function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduct): PlacedItem | null {
+  const size = geometricSize(product);
+  const { x: cx, z: cz } = item.position;
+  const wall = nearestMountWall(
+    wallsOf(room.floorPolygon),
+    [cx, cz],
+    backFaceMidpoint(cx, cz, item.rotationY, size.depth),
+    size.width,
+  );
+  if (!wall) return null;
+  const { x, z } = wallMountPoint(wall, alongWall(wall, cx, cz), size);
+  const rotationY = normalizeAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]));
+  const y =
+    pinnedHeight(room, { position: { x, y: 0, z }, anchor: 'WALL' }, product) ??
+    defaultWallMountHeight(
+      product.categorySlug,
+      size.height,
+      lowestCeilingOver(room, x, z, size, rotationY),
+    );
+  return { ...item, anchor: 'WALL', wallIndex: wall.index, rotationY, position: { x, y, z } };
+}
+
+/**
+ * A wall item taken down onto the floor in front of its wall: still facing the way it faced on the
+ * wall (D5), stepped clear of it, then settled like a dropped floor item (D6). An item whose wall
+ * no longer exists keeps its stored angle and position.
+ */
+function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProduct): PlacedItem {
+  const wall = item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+  const { wallIndex: _wallIndex, ...rest } = item;
+  const rotationY = wall
+    ? normalizeAngle(placedItemRotationY(item, room.floorPolygon))
+    : item.rotationY;
+  const x = item.position.x + (wall ? wall.inwardNormal[0] * WALL_RELEASE_STEP : 0);
+  const z = item.position.z + (wall ? wall.inwardNormal[1] * WALL_RELEASE_STEP : 0);
+  const floorItem: PlacedItem = { ...rest, anchor: 'FLOOR', rotationY };
+  const position = settleOnFloor(
+    room,
+    floorItem,
+    product,
+    { x, y: floorElevationAt(room, x, z), z },
+    true,
+  );
+  return { ...floorItem, position };
+}
+
+/** The anchors a product may be placed on (CV2-07a); older payloads only carry its default. */
+export const allowedAnchorsOf = (product: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'>) =>
+  product.allowedAnchors ?? [product.anchorType];
 
 function newId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -545,13 +673,26 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     // the item's real position — right on its wall for a WALL item, now that cx/cz sit there instead
     // of the room's centre — so a curtain or sconce under a lowered border hangs from that lower
     // ceiling by default instead of assuming the room's full height.
-    const maxY = Math.max(0, ceilingElevationAt(room, cx, cz) - size.height);
+    const ceiling = ceilingElevationAt(room, cx, cz);
+    const maxY = Math.max(0, ceiling - size.height);
     const y =
       anchor === 'CEILING'
         ? maxY
         : anchor === 'WALL'
           ? isHeightAdjustable({ ...product, anchor })
-            ? Math.min(1.4, maxY)
+            ? // The category's mounting height (CV2-07b D9): a TV at eye level, a mirror higher —
+              // under the lowest ceiling over its footprint on that wall (C7).
+              defaultWallMountHeight(
+                product.categorySlug,
+                size.height,
+                lowestCeilingOver(
+                  room,
+                  cx,
+                  cz,
+                  size,
+                  placedItemRotationY({ anchor, rotationY: 0, wallIndex }, room.floorPolygon),
+                ),
+              )
             : maxY
           : floorElevationAt(room, cx, cz);
     const item: PlacedItem = {
@@ -611,6 +752,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         mz = baseZ + member.offsetZ;
       }
       const maxY = Math.max(0, ceilingElevationAt(room, mx, mz) - size.height);
+      // A WALL member keeps the fixed 1.4 m base: the vendor authored its offsetY against it (D9).
       const naturalY =
         anchor === 'CEILING'
           ? maxY
@@ -642,20 +784,33 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     if (!room || !scene) return;
     const item = scene.items.find((i) => i.id === itemId);
     if (!item) return;
+    // The swap keeps the item where it is, so the new product must allow that placement (D8).
+    if (!allowedAnchorsOf(product).includes(item.anchor)) return;
     if (!products[product.id]) get().addProducts([product]);
     const size = geometricSize(product);
+    // A wall item stays on its wall: back face flush for the new depth, inside the wall's ends for
+    // the new width.
+    let { x, z } = item.position;
+    const wall =
+      item.anchor === 'WALL' && item.wallIndex !== undefined
+        ? wallsOf(room.floorPolygon)[item.wallIndex]
+        : undefined;
+    if (wall) ({ x, z } = wallMountPoint(wall, alongWall(wall, x, z), size));
+    // Fixed-height items (spots, curtains) keep the ceiling line `pinFixedItems` holds them to;
+    // anything else stays under the lowest ceiling over its new footprint (C7).
+    const pinned = pinnedHeight(room, { position: { x, y: 0, z }, anchor: item.anchor }, product);
     const maxY = Math.max(
       0,
-      ceilingElevationAt(room, item.position.x, item.position.z) - size.height,
+      lowestCeilingOver(room, x, z, size, placedItemRotationY(item, room.floorPolygon)) -
+        size.height,
     );
     const y =
-      item.anchor === 'CEILING'
+      pinned ??
+      (item.anchor === 'CEILING'
         ? maxY
         : item.anchor === 'WALL'
-          ? isHeightAdjustable({ ...product, anchor: item.anchor })
-            ? Math.min(item.position.y, maxY)
-            : maxY
-          : floorElevationAt(room, item.position.x, item.position.z);
+          ? Math.min(item.position.y, maxY)
+          : floorElevationAt(room, x, z));
     const isFixture = product.fixtureType !== 'NONE';
     get().commit((s) => ({
       ...s,
@@ -666,7 +821,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
               productId: product.id,
               assetVersion: product.asset?.version ?? 1,
               variantId: null,
-              position: { ...i.position, y },
+              position: { x, y, z },
             }
           : i,
       ),
@@ -685,26 +840,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         const item = s.items.find((i) => i.id === id);
         const room = get().room;
         const product = item && get().products[item.productId];
-        if (item && room && product && item.anchor === 'FLOOR' && options?.snap) {
-          const size = geometricSize(product);
-          const snapped = snapFootprintToWalls(
-            {
-              cx: position.x,
-              cz: position.z,
-              width: size.width,
-              depth: size.depth,
-              rotationY: placedItemRotationY(item, room.floorPolygon),
-            },
-            room.floorPolygon,
-            undefined,
-            { openings: room.openings, y: position.y, height: size.height, heightMap: product.asset?.heightMap },
-            // Columns and interior walls attract furniture like the room's own walls (task 40).
-            structureFaces(room.structures ?? []),
-          );
-          position = { ...position, x: snapped.cx, z: snapped.cz };
-        }
         if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
-          position = { ...position, y: floorElevationAt(room, position.x, position.z) };
+          position = product
+            ? settleOnFloor(room, item, product, position, options?.snap ?? false)
+            : { ...position, y: floorElevationAt(room, position.x, position.z) };
         }
         // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
         const pinned =
@@ -712,9 +851,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
             ? pinnedHeight(room, { position, anchor: item.anchor }, product)
             : null;
         if (pinned !== null) position = { ...position, y: pinned };
-        // Never let a floor/surface/ceiling item leave the room — wall items are already
-        // confined to their wall's own length in Draggable, and to a wall's plane by construction.
-        if (item && room && product && item.anchor !== 'WALL') {
+        // Never let a ceiling item leave the room either (floor/surface items were kept inside by
+        // settleOnFloor) — wall items are already confined to their wall's own length in
+        // Draggable, and to a wall's plane by construction.
+        if (item && room && product && item.anchor === 'CEILING') {
           const size = geometricSize(product);
           const clamped = clampFootprintToPolygon(
             {
@@ -745,6 +885,21 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       },
       { transient: get().dragging },
     ),
+  setItemAnchor: (itemId, anchor) => {
+    const { room, scene, products, dragging } = get();
+    if (!room || !scene || dragging) return false;
+    const item = scene.items.find((i) => i.id === itemId);
+    const product = item && products[item.productId];
+    if (!item || !product || item.anchor === anchor) return false;
+    if (item.anchor !== 'FLOOR' && item.anchor !== 'WALL') return false;
+    if (!allowedAnchorsOf(product).includes(anchor)) return false;
+    // Items standing on this one would be left behind (CV2-08 moves them along).
+    if (scene.items.some((i) => i.parentItemId === itemId)) return false;
+    const next = anchor === 'WALL' ? mountOnWall(room, item, product) : standOnFloor(room, item, product);
+    if (!next) return false;
+    get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId ? next : i)) }));
+    return true;
+  },
   setItemHeight: (id, y) => {
     const { room, products } = get();
     const item = get().scene?.items.find((i) => i.id === id);

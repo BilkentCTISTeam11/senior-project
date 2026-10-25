@@ -165,3 +165,37 @@ it('hides real React Query placeholder cards while a category or search response
   expect(mocks.products.mock.lastCall?.[0].q).toBe('new query');
   expect(host.textContent).not.toContain('Cached product');
 });
+
+it('the Montelenebilir chip sends mountable=true with the other filters, in add mode only', async () => {
+  mocks.realProducts = true;
+  mocks.tree = [node('decor')];
+  render();
+  expect(mocks.products.mock.lastCall?.[0].mountable).toBeUndefined();
+  click('catalog.mountable');
+  expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ mountable: true, has3d: true });
+  await act(async () => { await new Promise(done => setTimeout(done, 10)); });
+  const url = String(vi.mocked(api).mock.lastCall?.[0]);
+  expect(url).toContain('mountable=true');
+  expect(url).toContain('has3d=true');
+  expect(host.textContent).toContain('catalog.emptyMountable');
+  click('decor');
+  expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ mountable: true, category: 'decor' });
+  click('catalog.mountable');
+  expect(mocks.products.mock.lastCall?.[0].mountable).toBeUndefined();
+
+  // Replacing filters by the item's current anchor instead, and offers no chip (CV2-07b D8/D11).
+  act(() => root.render(<QueryClientProvider client={client}><CatalogSheet mode="replace" replaceItemId="item" allowsAnchor="WALL" onClose={() => {}} /></QueryClientProvider>));
+  expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ allowsAnchor: 'WALL', mountable: undefined });
+  expect([...host.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'catalog.mountable')).toBe(false);
+});
+
+it('a new rail branch resets the Montelenebilir chip along with the navigation (U4)', () => {
+  mocks.tree = [node('decor', 1, [node('vase')]), node('lighting')];
+  render('decor');
+  click('catalog.mountable');
+  click('vase');
+  expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ mountable: true, category: 'vase' });
+  render('lighting');
+  expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ mountable: undefined, category: 'lighting' });
+  expect([...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'catalog.mountable')?.getAttribute('aria-pressed')).toBe('false');
+});

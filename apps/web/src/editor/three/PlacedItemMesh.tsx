@@ -6,12 +6,17 @@ import { GripVertical, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, Rot
 import { Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
+  alongWall,
+  backFaceMidpoint,
   ceilingElevationAt,
+  clampPointToPolygon,
   floorElevationAt,
   geometricSize,
   isHeightAdjustable,
+  nearestMountWall,
   placedItemRotationY,
   SPOT_DEFAULT_ANGLE_DEG,
+  wallMountPoint,
   wallsOf,
 } from '@keyif/scene-engine';
 import { availableVariants } from '../variants';
@@ -23,6 +28,7 @@ import { requestLampShadowRefresh } from './lampShadows';
 import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
+import { MountSwitch } from './MountSwitch';
 
 interface Props {
   item: PlacedItem;
@@ -254,6 +260,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           </ToolbarButton>
         )}
         {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
+        {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
+        <MountSwitch item={item} product={product} />
         <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
           <Repeat2 className="size-4" />
         </ToolbarButton>
@@ -998,30 +1006,24 @@ function Draggable({
     const hit = new Vector3();
     if (item.anchor === 'WALL') {
       // 1:1 with the cursor: follow the pointer on the wall face under it. Over the floor (or straight
-      // down in a top view) no wall face is under the pointer and the floor-plane fallback below runs.
+      // down in a top view) no wall face is under the pointer and the floor-plane fallback below runs;
+      // so does a wall face too short for the item, which the fallback never picks (CV2-07b C1).
       const onWall = wallUnderRay(
         raycaster.ray,
         wallsOf(room.floorPolygon),
         room.ceilingHeight,
         size.depth,
       );
-      if (onWall) {
+      if (onWall && onWall.wall.length >= size.width - 1e-6) {
         const wall = onWall.wall;
         if (wall.index !== d.wallIndex) {
           d.wallIndex = wall.index;
           d.alongOffset = 0; // a new wall: the item centres on the cursor
         }
-        const t = Math.max(
-          size.width / 2,
-          Math.min(wall.length - size.width / 2, onWall.along + d.alongOffset),
-        );
+        const point = wallMountPoint(wall, onWall.along + d.alongOffset, size);
         moveItem(
           item.id,
-          {
-            x: round(wall.start[0] + wall.dir[0] * t + wall.inwardNormal[0] * (size.depth / 2)),
-            y: item.position.y,
-            z: round(wall.start[1] + wall.dir[1] * t + wall.inwardNormal[1] * (size.depth / 2)),
-          },
+          { x: round(point.x), y: item.position.y, z: round(point.z) },
           wall.index,
           { snap: false },
         );
@@ -1046,32 +1048,21 @@ function Draggable({
     let z = hit.z + d.offset.z;
     let wallIndex = item.wallIndex;
     if (item.anchor === 'WALL') {
-      // Snap to the nearest wall: project onto it, keep depth/2 inside (FR-DSN-04).
+      // Snap to the nearest wall long enough for the item — the same rule the floor → wall switch
+      // uses (CV2-07b D3): walls facing the pointer point (pulled back into the room, so a pointer
+      // just past a wall still counts as facing it), ranked from the item's back face there — then
+      // project onto it, keeping depth/2 inside (FR-DSN-04). Its current wall stays when none
+      // qualifies.
       const walls = wallsOf(room.floorPolygon);
-      let best = walls[0]!;
-      let bestD = Infinity;
-      for (const w of walls) {
-        const t = Math.max(
-          0,
-          Math.min(w.length, (x - w.start[0]) * w.dir[0] + (z - w.start[1]) * w.dir[1]),
-        );
-        const px = w.start[0] + w.dir[0] * t;
-        const pz = w.start[1] + w.dir[1] * t;
-        const dd = Math.hypot(px - x, pz - z);
-        if (dd < bestD) {
-          bestD = dd;
-          best = w;
-        }
-      }
-      const t = Math.max(
-        size.width / 2,
-        Math.min(
-          best.length - size.width / 2,
-          (x - best.start[0]) * best.dir[0] + (z - best.start[1]) * best.dir[1],
-        ),
-      );
-      x = best.start[0] + best.dir[0] * t + best.inwardNormal[0] * (size.depth / 2);
-      z = best.start[1] + best.dir[1] * t + best.inwardNormal[1] * (size.depth / 2);
+      const best =
+        nearestMountWall(
+          walls,
+          clampPointToPolygon([x, z], room.floorPolygon),
+          backFaceMidpoint(x, z, placedItemRotationY(item, room.floorPolygon), size.depth),
+          size.width,
+        ) ?? (item.wallIndex === undefined ? undefined : walls[item.wallIndex]);
+      if (!best) return;
+      ({ x, z } = wallMountPoint(best, alongWall(best, x, z), size));
       wallIndex = best.index;
     }
     moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex, {

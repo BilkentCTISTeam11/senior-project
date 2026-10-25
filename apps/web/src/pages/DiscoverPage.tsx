@@ -1,4 +1,4 @@
-import { MapPin } from 'lucide-react';
+import { BrickWall, MapPin } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -21,9 +21,13 @@ export function DiscoverPage() {
   const { t } = useTranslation();
   const authed = useIsAuthenticated();
   const [category, setCategory] = useState<string | undefined>();
+  // "Montelenebilir" (CV2-07b D11): local like the category, combined with it in one query.
+  const [mountable, setMountable] = useState(false);
   const categories = useCategoryTree();
-  const products = useProducts({ category, pageSize: 24 });
+  const products = useProducts({ category, mountable: mountable || undefined, pageSize: 24 });
   const home = useHome();
+  const mountableLoading = mountable && products.isPlaceholderData;
+  const visibleProducts = mountableLoading ? undefined : products.data;
 
   return (
     <section className="space-y-5">
@@ -46,17 +50,27 @@ export function DiscoverPage() {
         </div>
       )}
 
-      {!category && home.data && home.data.length > 0 && <HomeModules modules={home.data} />}
+      {!category && !mountable && home.data && home.data.length > 0 && (
+        <HomeModules modules={home.data} />
+      )}
 
       <ChipRow>
         <Chip active={!category} onClick={() => setCategory(undefined)}>
           {t('catalog.all')}
         </Chip>
-        {categories.data?.filter((c) => c.productCount > 0).map((c) => (
-          <Chip key={c.id} active={category === c.slug} onClick={() => setCategory(c.slug)}>
-            {c.name}
-          </Chip>
-        ))}
+        <Chip active={mountable} onClick={() => setMountable((on) => !on)}>
+          <BrickWall className="-ml-1 mr-1.5 size-4" aria-hidden />
+          {t('catalog.mountable')}
+        </Chip>
+        {/* The filter above, the category branches below. */}
+        <span aria-hidden className="my-1.5 w-px shrink-0 bg-ink-200" />
+        {categories.data
+          ?.filter((c) => c.productCount > 0)
+          .map((c) => (
+            <Chip key={c.id} active={category === c.slug} onClick={() => setCategory(c.slug)}>
+              {c.name}
+            </Chip>
+          ))}
         <Link
           to="/map"
           className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-ink-200 bg-ink-50 px-4 text-[13px] font-medium text-ink-700 hover:bg-ink-100"
@@ -65,12 +79,16 @@ export function DiscoverPage() {
         </Link>
       </ChipRow>
 
-      {products.isPending && <p className="text-ink-500">{t('common.loading')}</p>}
-      {products.isError && <p className="text-danger-600">{t('common.error')}</p>}
-      {products.data && products.data.items.length === 0 && (
-        <p className="text-ink-500">{t('catalog.empty')}</p>
+      {(products.isPending || mountableLoading) && (
+        <p className="text-ink-500">{t('common.loading')}</p>
       )}
-      {products.data && <ProductGrid products={products.data.items} />}
+      {products.isError && <p className="text-danger-600">{t('common.error')}</p>}
+      {visibleProducts && visibleProducts.items.length === 0 && (
+        <p className="text-ink-500">
+          {mountable ? t('catalog.emptyMountable') : t('catalog.empty')}
+        </p>
+      )}
+      {visibleProducts && <ProductGrid products={visibleProducts.items} />}
 
       <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
     </section>

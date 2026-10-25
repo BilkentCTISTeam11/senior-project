@@ -2303,6 +2303,9 @@
     "has3d": "3D model var",
     "bundleBadge": "{{count}} parça",
     "bundleContents": "Bu takımda {{count}} parça var",
+    "mountable": "Montelenebilir",
+    "mountableBadge": "Duvara monte",
+    "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "anchor": "Yerleşim",
     "anchors": {
@@ -2602,6 +2605,15 @@
     "dragToolbar": "Araç çubuğunu sürükle",
     "replace": "Değiştir",
     "replaceProduct": "Ürünü değiştir",
+    "mount": {
+      "label": "Yerleşim",
+      "floor": "Zemine koy",
+      "wall": "Duvara monte et",
+      "floorShort": "Zemin",
+      "wallShort": "Duvar",
+      "noWall": "Odada bu ürün için yeterince uzun bir duvar yok.",
+      "carriesItems": "Üzerinde başka eşya varken yerleşimi değiştirilemez."
+    },
     "delete": "Kaldır",
     "resetView": "Görünümü sıfırla",
     "undo": "Geri al",
