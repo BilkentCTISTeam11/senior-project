@@ -75,8 +75,9 @@ Handoff and environment: `docs/tasks/catalog/CV2-01-handoff.md`.
 - Observed `renoda:catalog-codex`: %80 orchestrator, %81 implementation Codex, %82 shell.
   `renoda:catalog` %29 Claude and %30 prior implementation are quota-stopped; retain their histories.
   New work goes through the current verified pane or independent agents, not the stopped sessions.
-- Current inherited WIP is CV2-07b on HEAD b1a876e. Review fixes are applied; fresh independent
-  fix acceptance and isolated worker/API/web E2E remain open. Do not infer those passes from units.
+- Inherited CV2-07b closed in 99e0291 after independent code/web acceptance and actual isolated
+  worker/API/web E2E (2/2 mobile+desktop); evidence: CV2-07b-validation.md. No application WIP remains.
+  Next: CV2-08a1 support-capability metadata; 08a2 engine and 08b editor follow separately.
 - %31 remains the owner's SSH connection; catalogue web dev is %71. Preserve both and M8 services.
   The completed pre-A-04 inspection is rehearsal evidence; authoritative assets await A's final set.
 - Durable second-takeover context: docs/tasks/catalog/CATALOG-CODEX-HANDOFF-2026-10-25.md.

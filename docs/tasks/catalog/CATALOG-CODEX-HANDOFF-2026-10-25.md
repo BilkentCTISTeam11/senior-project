@@ -87,8 +87,17 @@ no clipping/blocker, no AT/English/native claim. Post-shutdownpreflight has noRe
 runnablejob; devAPI3100/web5273HTTP200, M8listeners unchanged. Existingfixtures/account/room/
 job/storage residuals are normal e2e data, not a wholeDBrollback. Main inputshashes unchanged.
 
-07b is finalreview-approved for local commit with inheritedClaude attribution. Current source
+07b is locally committed as 99e0291 with inheritedClaude attribution. Current source
 records: CV2-07b-validation, review-fixes, takeover-code/web-review and stack-review. No push/PR/
 deploy/R2/livewrite/paid/SSH action. Authoritative05a5 adapter/scan still depends on A's final
 normalized manifest/newmobiles;08/09 are plans, not shipped. Do not silently admit selectedseed
 subsets or claim267/253 reconciled. No authority to send the unanswered rehearsal report to A.
+
+## Next delivery after 07b
+
+Live worktree check after 99e0291: only the five main-owned asset input files remain untracked;
+no application WIP. A-to-B-origin-convention-note.md still explicitly awaits A-06 derivatives,
+A-03 final-hash evidence and a gated final manifest. Do not treat the 253 cohort note as that handoff.
+Continue CV2-08 independently: 08a1 carriesItems data/API/admin metadata; 08a2 support geometry and
+engine validation; 08b host/guest editor interactions. Concrete 08a1 spec and a fresh independent
+architect review precede implementation. New work is Codex-authored; no invented Claude trailer.
