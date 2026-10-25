@@ -200,6 +200,34 @@ class WrapperTests(unittest.TestCase):
         with self.assertRaises(p.PilotError):
             p.contained_file(str(outside), plan['source_trees'])
 
+    def test_cohort_render_may_cite_byte_identical_copy_in_trusted_tree_only(self):
+        row = self.cohort_tree_row()
+        tree = self.root/p.EXTRA_TREES[0]
+        copy_path = tree/'edit-v1-copy'/row['source_id']/'primary.glb'
+        write(copy_path, Path(row['source_path']).read_bytes())
+        a03 = strict_load(Path(row['placement_evidence']['view_receipt_path']))
+        a03['source']['path'] = str(copy_path)
+        a03_hash = write(Path(row['placement_evidence']['view_receipt_path']), a03)
+        for key in ('placement_evidence', 'front_evidence'):
+            row[key]['view_receipt_sha256'] = a03_hash
+        self.rows[0] = row
+        self.refresh()
+        self.args.cohort = True
+        self.preflight()
+        write(copy_path, b'different bytes')
+        with self.assertRaises(p.PilotError):
+            self.preflight()
+        outside = self.root/'untrusted'/'primary.glb'
+        write(outside, Path(row['source_path']).read_bytes())
+        a03['source']['path'] = str(outside)
+        a03_hash = write(Path(row['placement_evidence']['view_receipt_path']), a03)
+        for key in ('placement_evidence', 'front_evidence'):
+            row[key]['view_receipt_sha256'] = a03_hash
+        self.rows[0] = row
+        self.refresh()
+        with self.assertRaises(p.PilotError):
+            self.preflight()
+
     def test_cohort_container_mounts_every_source_tree_read_only(self):
         for name in p.EXTRA_TREES:
             (self.root/name).mkdir(exist_ok=True)

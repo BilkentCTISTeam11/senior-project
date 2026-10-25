@@ -213,6 +213,12 @@ def run_paths(base, label):
     return dict(tools=base/('tools-reviewed-'+label), inputs=base/('pilot-inputs-'+label), output=base/('pilot-'+label))
 
 
+def same_source(value, roots, source, expected):
+    """A render may read a byte-identical copy (A-05/A-05b edit-v1 vs A-01 inspection copy) inside a trusted tree."""
+    rendered = contained_file(value, roots)
+    return rendered == source or (hash_file(rendered) == expected and hash_file(source) == expected)
+
+
 def verify_evidence(row, a01_root, a03_root):
     source = checked_file(row['source_path'], row['input_sha256'], a01_root)
     need(source.stat().st_size <= MAX_BYTES, 'SOURCE_TOO_LARGE')
@@ -233,7 +239,7 @@ def verify_evidence(row, a01_root, a03_root):
         need(receipt.get('kind') == 'final_glb_visual_evidence' and receipt.get('terminal') is True
              and receipt.get('status') == 'evidence_only' and receipt.get('source_id') == row['source_id']
              and receipt.get('source', {}).get('sha256') == row['input_sha256']
-             and contained_file(receipt.get('source', {}).get('path', ''), a01_root) == source
+             and same_source(receipt.get('source', {}).get('path', ''), a01_root, source, row['input_sha256'])
              and receipt.get('source_hash_unchanged') is True and receipt.get('import_ready') is False
              and receipt.get('visual_pass') is False and len(receipt.get('views', [])) == 3,
              'A03_RECEIPT_MISMATCH')
