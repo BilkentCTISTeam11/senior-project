@@ -80,3 +80,12 @@ selected, recorded in the selection with these reasons (explicit names; mismatch
 error. Declared dimensions come from `dims_m` [w, d, h]; the scale basis is `generator_params` from
 `params` (lengths in mm where present; kinds without size params, e.g. combi boiler, use the generator's
 fixed nominal size recorded with provenance "gen_fixture.py defaults").
+
+## 6. Mobile derivatives (owner decision, 2026-10-25)
+
+Fixtures and SAM have no mobile GLB: the **worker builds them** during seed rollout (05d) with its
+existing `buildMobileDerivative` (same code that produced ABO's mobile files). The converter marks such
+records `mobile: { derivation: 'worker' }` instead of a missing path; the gate accepts that marker only
+for `renoda-fixture` and `renoda-sam3d` (never ABO, whose mobile files exist) and still enforces every
+primary check. 05d must run the derivation, measure the result against the mobile limits and block the
+seed write if any derivation fails. A mobile file that exists is still measured and gated normally.
