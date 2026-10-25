@@ -55,3 +55,28 @@ Unit tests with synthetic manifest rows copied from the observed shapes (precede
 paths, missing roles, scale bases); bundle rebuild + smoke; runbook §1/§4 updated with the exact
 `descriptors` command and mounts (read-only manifests), then the existing `inspect` steps. No server
 action by Codex.
+
+## 5. Fixture kind → category mapping and selection (orchestrator decision, 2026-10-25)
+
+Observed 36 base fixtures (+ fix/fix2 overrides). Mapping by `kind` (and `params.style` where noted):
+
+| kind | category | mount used |
+| --- | --- | --- |
+| panel_radiator | petek | wall |
+| towel_radiator | havlupan | wall |
+| combi_boiler | kombi | wall |
+| water_heater | termosifon | wall |
+| shower | dusakabin | floor |
+| range_hood | davlumbaz | wall; `style: island` → ceiling |
+| hob | ocak | manifest `floor` → role default `surface` (05a2 A2, `mount_overridden`) |
+| kitchen_unit | mutfak-dolabi | `style: base`/`tall` → floor, `style: wall` → wall |
+| door | kapi | opening (CV2-04) |
+| window | pencere | opening (CV2-04) |
+| oven (builtin-oven-60) | firin | front built-in (CV2-09c) |
+
+Fixture selection = all effective fixtures **except** the 8 door/window fixtures (opening role, CV2-04,
+consistent with the owner's perde decision) and `builtin-oven-60` (front built-in, CV2-09c): 27
+selected, recorded in the selection with these reasons (explicit names; mismatch fails). Unknown kind →
+error. Declared dimensions come from `dims_m` [w, d, h]; the scale basis is `generator_params` from
+`params` (lengths in mm where present; kinds without size params, e.g. combi boiler, use the generator's
+fixed nominal size recorded with provenance "gen_fixture.py defaults").
