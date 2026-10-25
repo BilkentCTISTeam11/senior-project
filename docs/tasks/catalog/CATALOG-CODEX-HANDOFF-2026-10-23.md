@@ -434,3 +434,9 @@ belong in the relevant spec/validation document and an appended continuation rec
   surface placement, CV2-09 recessed/built-in items (owner: not excluded). Inspector bundle `d2801e5`/
   `11a793a` + hardened owner runbook `1501784` (sha256 0fee20b4…). Waiting for the owner's ai-server
   manifest schema sample to write the descriptor converter before the scan.
+- 2026-10-25 (Claude %29): Codex weekly quota exhausted (resets 10-30); implementation continues with
+  Claude agents. CV2-07a `6b15b65` (mountable/effective anchors; e2e 4/4; migrated on local DBs).
+  CV2-05a3 converter `90198d1` + `fd7fcc0`. Owner-approved ai-server run `RUN=20261025T052407Z` (bundle
+  ed0bb2b7…): descriptors OK, fixtures 36/72 images, SAM 30 measured (3 over read cap), ABO in progress.
+  A-track note acknowledged: A-04 normalised 253 assets to `editor_bbox_bottom_center`; decision recorded
+  in CV2-05a4 — the current run is a pre-A-04 rehearsal; authoritative scan waits for A's final manifest.
