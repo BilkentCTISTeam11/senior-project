@@ -32,13 +32,20 @@ async function placementMath(){
   return {buildPlacedItem,validateScene};
  }finally{await fs.rm(temporary,{recursive:true});}
 }
-export async function checkPilotPlacement(directory,contracts){
+export async function checkPilotPlacement(directory,contracts,{cohort=false}={}){
  const base=await fs.realpath(directory),rows=contracts.filter(r=>r.pilot_expected_status==='staged');
- if(contracts.length!==7||rows.length!==6||new Set(contracts.map(r=>r.source_id)).size!==7)fail('PILOT_SET_MISMATCH');
+ if(cohort){if(contracts.length<1||contracts.length>300||!rows.length||new Set(contracts.map(r=>r.source_id)).size!==contracts.length)fail('COHORT_SET_MISMATCH');}
+ else if(contracts.length!==7||rows.length!==6||new Set(contracts.map(r=>r.source_id)).size!==7)fail('PILOT_SET_MISMATCH');
  const {buildPlacedItem,validateScene}=await placementMath();
  const toolSha=hash(await fs.readFile(path.join(root,'tools/catalog-assets/normalize-origin.mjs')));
  const results=[];
  for(const row of rows){
+  // Cohort mode records each row's failure instead of stopping; pilot mode stays fail-fast.
+  try{results.push(await checkRow(row));}catch(error){if(!cohort)throw error;results.push({source_id:row.source_id,anchor:row.anchor,placement_ok:false,reason:error.message,math_only:true,import_ready:false});}
+ }
+ const passed=results.filter(r=>r.placement_ok).length;
+ return {results,summary:{mode:cohort?'cohort':'pilot',staged_checked:results.length,placement_passed:passed,placement_failed:results.length-passed,import_ready:0,math_only:true}};
+ async function checkRow(row){
   if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(row.source_id)||!['FLOOR','WALL','CEILING'].includes(row.anchor))fail('UNSUPPORTED_PILOT_CONTRACT');
   const candidate=path.join(base,row.source_id),info=await fs.lstat(candidate),local=await fs.realpath(candidate);
   if(info.isSymbolicLink()||!info.isDirectory()||!local.startsWith(base+path.sep))fail('UNSAFE_LOCAL_COPY');
@@ -79,17 +86,17 @@ export async function checkPilotPlacement(directory,contracts){
   const validation=validateScene(room,{...scene,items:[item]},new Map([[row.source_id,{productId:row.source_id,...dims,anchorType:row.anchor}]]),{skipWalkway:true});
   if(!validation.ok)fail('PLACEMENT_VALIDATION_BLOCKED');
   if(hash(await fs.readFile(path.join(local,'receipt.json')))!==hash(receiptBytes)||hash(await fs.readFile(path.join(local,'staged.glb')))!==hash(bytes))fail('LOCAL_COPY_CHANGED');
-  results.push({source_id:row.source_id,anchor:row.anchor,action:receipt.action,contact_residual_metres:contact,placement_ok:true,math_only:true,import_ready:false});
+  return {source_id:row.source_id,anchor:row.anchor,action:receipt.action,contact_residual_metres:contact,placement_ok:true,math_only:true,import_ready:false};
  }
- return {results,summary:{staged_checked:results.length,placement_passed:results.length,import_ready:0,math_only:true}};
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  try{
   const args=process.argv.slice(2),options={};
-  for(let i=0;i<args.length;i+=2){if(!['--directory','--contracts'].includes(args[i])||!args[i+1]||options[args[i]])fail('CLI_ARGUMENTS');options[args[i]]=args[i+1];}
-  if(Object.keys(options).length!==2)fail('CLI_ARGUMENTS');
+  for(let i=0;i<args.length;i+=2){if(!['--directory','--contracts','--mode'].includes(args[i])||!args[i+1]||options[args[i]])fail('CLI_ARGUMENTS');options[args[i]]=args[i+1];}
+  if(!options['--directory']||!options['--contracts']||!['pilot','cohort',undefined].includes(options['--mode']))fail('CLI_ARGUMENTS');
   const contracts=(await fs.readFile(options['--contracts'],'utf8')).split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line));
-  const checked=await checkPilotPlacement(options['--directory'],contracts);
+  const checked=await checkPilotPlacement(options['--directory'],contracts,{cohort:options['--mode']==='cohort'});
   for(const row of checked.results)console.log(JSON.stringify(row));console.log(JSON.stringify(checked.summary));
+  if(checked.summary.placement_failed)process.exitCode=1;
  }catch(error){console.error(JSON.stringify({status:'failed',reason:error.message}));process.exitCode=1;}
 }

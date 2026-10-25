@@ -57,3 +57,18 @@ test('A04 R7 preserved placement shares tool tolerance; translation keeps 1um',a
   await assert.rejects(checkPilotPlacement(f.directory,f.contracts),/LOCAL_ORIGIN_MISMATCH/);
  }finally{await fs.rm(f.directory,{recursive:true});}
 });
+
+test('A04 cohort mode checks any staged subset, records per-row failures and keeps pilot fail-fast',async()=>{
+ const f=await fixture();try{
+  const subset=f.contracts.slice(1);
+  await assert.rejects(checkPilotPlacement(f.directory,subset),/PILOT_SET_MISMATCH/);
+  const ok=await checkPilotPlacement(f.directory,subset,{cohort:true});
+  assert.equal(ok.summary.placement_passed,5);assert.equal(ok.summary.placement_failed,0);
+  await assert.rejects(checkPilotPlacement(f.directory,[...subset,subset[0]],{cohort:true}),/COHORT_SET_MISMATCH/);
+  const file=path.join(f.directory,'synthetic-1/staged.glb');await fs.appendFile(file,'tampered');
+  const bad=await checkPilotPlacement(f.directory,subset,{cohort:true});
+  assert.equal(bad.summary.placement_failed,1);assert.equal(bad.summary.placement_passed,4);
+  assert.equal(bad.results.find(r=>r.source_id==='synthetic-1').reason,'LOCAL_OUTPUT_HASH_MISMATCH');
+  await assert.rejects(checkPilotPlacement(f.directory,f.contracts),/LOCAL_OUTPUT_HASH_MISMATCH/);
+ }finally{await fs.rm(f.directory,{recursive:true});}
+});
