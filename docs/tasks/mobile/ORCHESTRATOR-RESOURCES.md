@@ -1,0 +1,38 @@
+# A-track orchestrator resources — 2026-10-25
+
+Single writer: root Codex in etiketleme-codex. Adopts the owner's workflow v1.3 and latest instruction:
+finish the current A08a analysis here; use the right-upper pane for subsequent implementation.
+Existing subscriptions only; extra model budget0. No paid fallback or account manipulation.
+
+## Current panes
+
+| Pane | Role | Worktree | Observed state |
+|---|---|---|---|
+| renoda:etiketleme %0 | predecessor Claude orchestrator | keyif-mobile | weekly quota stopped; original context preserved |
+| renoda:etiketleme-codex %75 | root Codex orchestrator | keyif-mobile-m8 | owns A → C → D, no B code writes |
+| renoda:etiketleme-codex %78 | right-upper Codex implementer | keyif-mobile-m8 | A08a read then quota stop; root finished it. Now idle and awaiting next reviewed task |
+| renoda:etiketleme-codex %79 | lower-right shell | keyif-mobile-m8 | preserved |
+| renoda:catalog-codex %80/%81/%82 | independent B orchestrator/worker/shell | keyif-catalog-v2 | not managed here |
+| renoda:node existing panes | development services | M8/catalogue | not managed; never restarted here |
+
+Pane78 geometry verified: top0,left107,height32; root75 left0,height65; shell79 top33.
+No panel was opened, closed or reset by this takeover.
+
+## Access observations
+
+- Claude %0: weekly exhausted, displayed reset31Oct02:00 Istanbul; no new Claude work dispatched.
+- Codex %78 initially hit usage limit after reading A08a. Owner then stated quota was available;
+  fresh visible `/status` verified Sol6.1 medium, subscription Plus, 5h91% left (26Oct02:51 reset),
+  weekly83% left (1Nov16:50 reset). Account identifier intentionally omitted. No login change made
+  by this orchestrator. This is a snapshot, not a promise about future availability.
+- Root uses existing Codex access; precise shared/independent pool relationship unverified.
+- Reused independent Software Architect and Code Reviewer subagents for bounded reviews.
+- AGY/Grok/DeepSeek/Kimi current availability not re-probed; prior M7 resource record retained.
+- Qwen disabled by owner. No model/API purchase or paid inference.
+
+## Ownership
+
+A08a root-authored diagnostic artifacts independently reviewed GO (not admission). A08b omitted-pilot
+completion spec awaits architect closure before implementation dispatch to pane78. Worker never
+commits/pushes or runs remote writes; root reviews and verifies first. No pending A08a output write
+belongs to pane78. Recheck prompt/path/pane identity before every literal-text then Enter dispatch.
