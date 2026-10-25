@@ -29,3 +29,16 @@ Source: A-track note `keyif-mobile-m8/docs/tasks/mobile/A-to-B-origin-convention
   toaster-2-slot, fan-pedestal, sink-kitchen-steel; quarantines fixture hobs with openings/oven). The
   worker-derived mobile marker (§6 of CV2-05a3) becomes unnecessary for records A-06 covers.
 - Next B part (05a5) specs this once A's final manifest format is available.
+
+## Rehearsal result (owner-approved run `20261025T052407Z`, pre-A-04 primaries, not authoritative)
+
+Server summary: ABO 7,515 records — 7,462 primary + 7,462 mobile measured, 29,540 images, 106
+`file_missing` (= the 53 failed records × primary/mobile); fixtures 36/72 images; SAM 30 primaries
+(3 over the 6 MiB read cap). Local dry-run (bundle `ed0bb2b7…`, selection 267, selection sha256
+`03648475…`): 7,584 records, 4,436 admitted, 3,148 blocked, seed not admissible — 144 selected blockers
+(ABO 93, fixtures 22, SAM 29). Reasons on selected records: `primary_origin` 92, `mobile_origin` 72
+(pre-A-04 conventions — expected to clear with A-04 + `editor_bbox_bottom_center`), `images_not_distinct`
+43 (duplicate photos inside ABO image sets — report to A), `primary_scale_mismatch` 36 /
+`scale_basis_mismatch` 30 (SAM vs market-average nominal sizes — A to rescale/regenerate),
+`source_photo_uninspected` 29 (SAM second photo), `origin_rule_missing` 12, others 18. Also
+`mobileDerivationPending` 69, `scaleBasisDeclaredOnly` 36. Byte totals ≈ 22.5 GB aggregate.
