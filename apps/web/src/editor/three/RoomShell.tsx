@@ -317,7 +317,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   // below), and over each corner block, inside that corner's group — a roof piece over a wall that
   // has faded away would otherwise hang in the air with a hole under its corner.
   const roofBandGeos = useMemo(
-    () => geometry.roofBands.map((b) => ({ wallIndex: b.wallIndex, geo: toGeometry(b.mesh) })),
+    () =>
+      geometry.roofBands.map((b) => ({
+        wallIndex: b.wallIndex,
+        geo: toGeometry(b.mesh),
+        side: toGeometry(b.side),
+      })),
     [geometry],
   );
   // Task 45: the floor slab under each wall body, in that wall's own fade group like its roof band.
@@ -387,6 +392,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         prev: toGeometry(c.prev),
         next: toGeometry(c.next),
         roof: toGeometry(c.roof),
+        roofPrevSide: toGeometry(c.roofPrevSide),
+        roofNextSide: toGeometry(c.roofNextSide),
         floor: toGeometry(c.floor),
         floorPrevSide: toGeometry(c.floorPrevSide),
         floorNextSide: toGeometry(c.floorNextSide),
@@ -438,6 +445,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           prev: null,
           next: null,
           roof: null,
+          roofPrevSide: null,
+          roofNextSide: null,
           floor: null,
           floorPrevSide: null,
           floorNextSide: null,
@@ -451,7 +460,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorBottomGeo.dispose();
       floorEdgeGeo.dispose();
       ceilingTopGeo.dispose();
-      roofBandGeos.forEach(({ geo }) => geo.dispose());
+      roofBandGeos.forEach(({ geo, side }) => {
+        geo.dispose();
+        side.dispose();
+      });
       floorBandGeos.forEach(({ geo, side }) => {
         geo.dispose();
         side.dispose();
@@ -474,7 +486,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         endCap.dispose();
         reveals.dispose();
       });
-      cornerGeos.forEach(({ prev, next, roof, floor, floorPrevSide, floorNextSide }) => {
+      cornerGeos.forEach(({ prev, next, roof, roofPrevSide, roofNextSide, floor, floorPrevSide, floorNextSide }) => {
+        roofPrevSide.dispose();
+        roofNextSide.dispose();
         floorPrevSide.dispose();
         floorNextSide.dispose();
         prev.dispose();
@@ -913,7 +927,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         )}
       </mesh>
       {/* Roof tops stay camera-invisible; their shadow stand-ins below remain active. */}
-      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, floor, floorPrevSide, floorNextSide, baseboard }, k) => (
+      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, roofPrevSide, roofNextSide, floor, floorPrevSide, floorNextSide, baseboard }, k) => (
         <group
           key={`corner-${vertexIndex}`}
           ref={(el) => {
@@ -949,6 +963,22 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               />
             </mesh>
           )}
+          {cameraMode !== 'DOLLHOUSE' &&
+            (
+              [
+                [roofPrevSide, prevWall],
+                [roofNextSide, nextWall],
+              ] as const
+            ).map(([geo, wallIndex]) => geo && (
+              <mesh key={`roof-side-${wallIndex}`} name="shell-roof-corner" geometry={geo} receiveShadow raycast={() => null}>
+                <meshStandardMaterial
+                  color={wallBodyColor(wallIndex)}
+                  roughness={0.9}
+                  transparent
+                  userData={{ base: roofSectionBase }}
+                />
+              </mesh>
+            ))}
           {floor && (
             <mesh geometry={floor} receiveShadow raycast={() => null}>
               <meshStandardMaterial
@@ -1049,14 +1079,25 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               .filter(() => cameraMode !== 'DOLLHOUSE')
               .filter((c) => c.wallIndex === index)
               .map((c) => (
-                <mesh name="shell-roof-band" key={`roof-band-${index}`} geometry={c.geo} receiveShadow raycast={() => null}>
-                  <meshStandardMaterial
-                    color={materialByKey(ceilingKey).color}
-                    roughness={0.9}
-                    transparent
-                    userData={{ base: roofSectionBase }}
-                  />
-                </mesh>
+                <group key={`roof-band-${index}`}>
+                  <mesh name="shell-roof-band" geometry={c.geo} receiveShadow raycast={() => null}>
+                    <meshStandardMaterial
+                      color={materialByKey(ceilingKey).color}
+                      roughness={0.9}
+                      transparent
+                      userData={{ base: roofSectionBase }}
+                    />
+                  </mesh>
+                  {/* 54-A: the slab's outer edge is this wall's outer face carried up. */}
+                  <mesh name="shell-roof-band" geometry={c.side} receiveShadow raycast={() => null}>
+                    <meshStandardMaterial
+                      color={bodyColor}
+                      roughness={0.9}
+                      transparent
+                      userData={{ base: roofSectionBase }}
+                    />
+                  </mesh>
+                </group>
               ))}
             {floorBandGeos
               .filter((c) => c.wallIndex === index)
@@ -1225,10 +1266,17 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         <ShadowCaster geometry={floorGeo} position={[0, room.ceilingHeight, 0]} />
         <ShadowCaster geometry={ceilingTopGeo} />
         {roofBandGeos.map((c, i) => (
-          <ShadowCaster key={`shadow-roof-band-${i}`} geometry={c.geo} />
+          <group key={`shadow-roof-band-${i}`}>
+            <ShadowCaster geometry={c.geo} />
+            <ShadowCaster geometry={c.side} />
+          </group>
         ))}
         {cornerGeos.map((c, i) => (
-          <ShadowCaster key={`shadow-roof-corner-${i}`} geometry={c.roof} />
+          <group key={`shadow-roof-corner-${i}`}>
+            <ShadowCaster geometry={c.roof} />
+            <ShadowCaster geometry={c.roofPrevSide} />
+            <ShadowCaster geometry={c.roofNextSide} />
+          </group>
         ))}
         {raisedTopGeos.map((geo, i) => (
           <ShadowCaster key={`shadow-raised-top-${i}`} geometry={geo} />

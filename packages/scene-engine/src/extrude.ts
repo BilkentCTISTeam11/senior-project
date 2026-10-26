@@ -27,10 +27,11 @@ import { clipConvex } from './structureOpenings';
 export const WALL_THICKNESS = 0.1;
 
 /**
- * Roof slab thickness in metres (task 14) — thinner than `WALL_THICKNESS` because at full wall
- * thickness the roof read as an oversized cap rather than a slab edge.
+ * Roof slab thickness in metres. Task 14 made it thinner than the walls, and that thin cap read
+ * as a step that made the ceiling look lower. 54-A: it is a box as thick as the floor slab,
+ * with its outer sides in the wall's colour. Recessed spots (54-B) sink into this depth.
  */
-export const CEILING_EDGE_THICKNESS = 0.04;
+export const CEILING_EDGE_THICKNESS = WALL_THICKNESS;
 
 /**
  * How far the ceiling frame's outer "lip" riser sits inset from the room's own wall line (task 15
@@ -76,6 +77,15 @@ export interface RoofBand {
 }
 
 /**
+ * 54-A: a wall's piece of the roof slab. `mesh` is its top and its inner cut edge, in the
+ * ceiling's colour. `side` is the outer edge and both end faces, which continue the wall's outer
+ * face up and take the wall's colour, like the floor slab (51-A).
+ */
+export interface RoofSlabBand extends RoofBand {
+  side: MeshData;
+}
+
+/**
  * One wall's piece of the floor slab (task 45). `mesh` is its top and bottom, in the floor's colour.
  * `side` is the outer edge and both end faces, which continue the wall's own outer face below
  * it and take the wall's colour (51-A).
@@ -100,10 +110,14 @@ export interface CornerMesh {
   /** Half that continues the next wall. */
   next: MeshData;
   /**
-   * The roof slab over this block (task 44): its top and its two outer edges, so the roof's corner
-   * goes with the block instead of hanging in the air once a neighbouring wall has faded.
+   * The roof slab's top over this block (task 44), so the roof's corner goes with the block
+   * instead of hanging in the air once a neighbouring wall has faded. Its outer edges are
+   * `roofPrevSide`/`roofNextSide` (54-A).
    */
   roof: MeshData;
+  /** 54-A: the roof slab's two outer edges over this block, in each wall's colour (as below). */
+  roofPrevSide: MeshData;
+  roofNextSide: MeshData;
   /** The floor slab under this block (task 45): its top and bottom. */
   floor: MeshData;
   /**
@@ -149,7 +163,7 @@ export interface RoomGeometry {
    * Together the tops cover the outer polygon exactly. Visible only in dollhouse view.
    */
   ceilingTop: MeshData;
-  roofBands: RoofBand[];
+  roofBands: RoofSlabBand[];
   walls: WallMesh[];
   /** One block per convex corner; concave corners stay mitred inside the two walls. */
   corners: CornerMesh[];
@@ -479,7 +493,7 @@ export function extrudeRoom(
   });
   // Task 44: the roof over each wall body, fading with that wall. Its end faces close the slab where
   // a neighbouring wall (and the corner block between them) has faded away.
-  const roofBands: RoofBand[] = wallList.map((w) => {
+  const roofBands: RoofSlabBand[] = wallList.map((w) => {
     const out = outwardOf(w);
     const outerStart = outerEndAt(w.index, w.start, out);
     const outerEnd = outerEndAt((w.index + 1) % count, w.end, out);
@@ -487,10 +501,12 @@ export function extrudeRoom(
       wallIndex: w.index,
       mesh: mergeMeshData([
         roofQuad(w.start, w.end, outerEnd, outerStart, roofY),
+        sideStrip(w.start, w.end, h, roofY, w.inwardNormal),
+      ]),
+      side: mergeMeshData([
         sideStrip(outerStart, outerEnd, h, roofY, out),
         crossSection(w.start, outerStart, roofY, [-w.dir[0], -w.dir[1]], h),
         crossSection(w.end, outerEnd, roofY, w.dir, h),
-        sideStrip(w.start, w.end, h, roofY, w.inwardNormal),
       ]),
     };
   });
@@ -535,11 +551,9 @@ export function extrudeRoom(
       nextWall: next.index,
       prev: wedge(corner, prevEdge, tip, h, prevOut),
       next: wedge(corner, tip, nextEdge, h, nextOut),
-      roof: mergeMeshData([
-        roofQuad(corner, prevEdge, tip, nextEdge, roofY),
-        sideStrip(prevEdge, tip, h, roofY, prevOut),
-        sideStrip(tip, nextEdge, h, roofY, nextOut),
-      ]),
+      roof: roofQuad(corner, prevEdge, tip, nextEdge, roofY),
+      roofPrevSide: sideStrip(prevEdge, tip, h, roofY, prevOut),
+      roofNextSide: sideStrip(tip, nextEdge, h, roofY, nextOut),
       floor: mergeMeshData([
         roofQuad(corner, prevEdge, tip, nextEdge, 0),
         floorQuad(corner, prevEdge, tip, nextEdge, -wallThickness),
