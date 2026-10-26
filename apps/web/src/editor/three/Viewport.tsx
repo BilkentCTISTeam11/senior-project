@@ -6,7 +6,7 @@ import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
 import { cursorFor, ORBIT_CURSOR } from './cursors';
-import { RoomMeasurements } from './MeasurementOverlay';
+import { RoomMeasurements, SpacingLines } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
@@ -91,6 +91,7 @@ function SceneContents() {
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
         )}
+      {mode !== 'WALKTHROUGH' && <SpacingLines />}
       {showRoomMeasurements && mode !== 'WALKTHROUGH' && (
         <RoomMeasurements room={room} mode={mode} />
       )}

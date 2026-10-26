@@ -132,3 +132,35 @@ test('a ceiling spot fades with the ceiling; floor furniture stays (54-E)', asyn
   await store(page, 's.getState().enterWalkthrough()');
   await expect.poll(fadeOf, { timeout: 10_000 }).toEqual([1, 1]);
 });
+
+test('selected items show dimension lines; hovered ones their spacing, hidden while dragging (54-D)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const sofas = ((await (await page.request.get('/api/v1/products?has3d=true&pageSize=40')).json()) as {
+    items: { id: string; anchorType: string }[];
+  }).items.filter((p) => p.anchorType === 'FLOOR').slice(0, 2);
+  await setup(page, {});
+  await expect.poll(() => r3f(page)).toBe(true);
+  const ids = (await store(
+    page,
+    `return fetch('/api/v1/products/batch?ids=' + arg.join(',')).then((r) => r.json()).then((list) => {
+       s.getState().addProducts(list);
+       const placed = arg.map((id) => s.getState().addItem(list.find((p) => p.id === id)));
+       s.getState().moveItem(placed[0], { x: 1, y: 0, z: 1 });
+       s.getState().moveItem(placed[1], { x: 3.2, y: 0, z: 2.6 });
+       s.getState().select(placed[0]);
+       return placed;
+     });`,
+    sofas.map((p) => p.id),
+  )) as string[];
+  await store(page, 's.setState({ measurements: { ...s.getState().measurements, dimensions: true, spacing: true } })');
+  await expect(page.getByTestId('item-measurement')).toHaveCount(1);
+  await expect(page.getByTestId('item-measurement-depth')).toHaveCount(1);
+  await expect(page.getByTestId('item-measurement-height')).toHaveCount(1);
+  await expect(page.getByTestId('item-spacing')).toHaveCount(0);
+  await store(page, 's.getState().setHoveredItem(arg)', ids[1]);
+  // The nearest wall and the other sofa.
+  await expect(page.getByTestId('item-spacing')).toHaveCount(2);
+  await expect(page.getByTestId('item-spacing').first()).toContainText('cm');
+  await store(page, 's.getState().setDragging(true)');
+  await expect(page.getByTestId('item-spacing')).toHaveCount(0);
+});
