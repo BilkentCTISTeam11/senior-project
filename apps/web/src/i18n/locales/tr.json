@@ -2923,6 +2923,12 @@
       "remove": "Kornişi kaldır",
       "length": "Korniş uzunluğu (cm)",
       "has": "Bu pencerenin kornişi var."
+    },
+    "doorSwing": {
+      "title": "Açılış yönü",
+      "none": "Yok",
+      "open": "Kapıyı aç",
+      "close": "Kapıyı kapat"
     }
   },
   "messages": {

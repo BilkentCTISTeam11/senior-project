@@ -23,10 +23,13 @@ export function DraggableOpening({
   opening,
   wall,
   finish,
+  leaf = {},
 }: {
   opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>;
   wall: WallSegment;
   finish: ResolvedOpeningFinish;
+  /** 55-B: the draft door's swing and open state, as for a placed one. */
+  leaf?: { swing?: string; open?: boolean };
 }) {
   const { camera, gl } = useThree();
   const raycaster = useMemo(() => new Raycaster(), []);
@@ -96,7 +99,7 @@ export function DraggableOpening({
         // pass) paints right over it regardless of depthTest/renderOrder.
         transparent
       />
-      <OpeningMesh opening={opening} finish={finish} />
+      <OpeningMesh opening={opening} finish={finish} {...leaf} />
     </mesh>
   );
 }

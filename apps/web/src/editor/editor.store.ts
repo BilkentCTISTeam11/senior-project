@@ -296,6 +296,11 @@ interface EditorState {
   moveOpeningDraft: (offset: number) => void;
   /** Changes a draft's dimensions locally; the room PATCH happens only on confirmation. */
   resizeOpeningDraft: (size: Pick<RoomOpening, 'width' | 'height' | 'sillHeight'>) => void;
+  /** 55-A: sets the draft door's swing locally (saved with the draft on confirmation). */
+  setOpeningDraftSwing: (swing: RoomOpening['swing']) => void;
+  /** 55-B: which doors are shown open in 3D — view state only, never saved or undone. */
+  openDoors: Record<string, true>;
+  toggleDoorOpen: (openingId: string) => void;
   /** Discards the draft opening (removes it from `room.openings` again). */
   cancelOpeningDraft: () => void;
   /** Replaces the draft with the server room and re-keys its scene finish to the server id. */
@@ -346,7 +351,7 @@ function hangCurtains(
 function patchOpening(
   room: RoomDocument,
   id: string,
-  patch: Partial<Pick<RoomOpening, 'offset' | 'width' | 'height' | 'sillHeight'>>,
+  patch: Partial<Pick<RoomOpening, 'offset' | 'width' | 'height' | 'sillHeight' | 'swing'>>,
 ): RoomDocument {
   return {
     ...room,
@@ -1351,7 +1356,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       height: size.height,
       sillHeight: size.sillHeight,
       offset,
-      swing: 'NONE',
+      // 55-A: a new door opens inward from its left jamb, like the room configurator's, so its
+      // swing is drawn and checked from the start.
+      swing: type === 'DOOR' ? 'INWARD_LEFT' : 'NONE',
     };
     set({ room: { ...room, openings: [...room.openings, opening] }, draftOpeningId: opening.id });
     return opening.id;
@@ -1379,7 +1386,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       height: size.height,
       sillHeight: size.sillHeight,
       offset,
-      swing: 'NONE',
+      // 55-A: a new door opens inward from its left jamb, like the room configurator's, so its
+      // swing is drawn and checked from the start.
+      swing: type === 'DOOR' ? 'INWARD_LEFT' : 'NONE',
     };
     set({
       room: { ...room, structureOpenings: [...(room.structureOpenings ?? []), opening] },
@@ -1393,6 +1402,20 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     if (!room || !draftId) return;
     set({ room: patchOpening(room, draftId, { offset }) });
   },
+  setOpeningDraftSwing: (swing) => {
+    const room = get().room;
+    const draftId = get().draftOpeningId;
+    if (!room || !draftId) return;
+    set({ room: patchOpening(room, draftId, { swing }) });
+  },
+  openDoors: {},
+  toggleDoorOpen: (openingId) =>
+    set((s) => {
+      const next = { ...s.openDoors };
+      if (next[openingId]) delete next[openingId];
+      else next[openingId] = true;
+      return { openDoors: next };
+    }),
   resizeOpeningDraft: (size) => {
     const room = get().room;
     const draftId = get().draftOpeningId;

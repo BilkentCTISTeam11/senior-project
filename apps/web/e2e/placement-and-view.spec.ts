@@ -231,3 +231,43 @@ test('the Dekorasyon section lists decoration plus curtains, spots and LED strip
   await expect(panel.locator('button').filter({ hasText: 'Blackout Perde' })).toHaveCount(0);
   await expect(panel.locator('button').filter({ hasText: 'Gömme LED Spot' }).first()).toBeVisible();
 });
+
+test('a door is given a swing, shown open, and a chair in its swing is blocked (55)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const chairs = ((await (await page.request.get('/api/v1/products?q=İnce Ahşap Sandalye&has3d=true&pageSize=5')).json()) as {
+    items: { id: string; name: string }[];
+  }).items;
+  const chair = chairs.find((p) => p.name === 'İnce Ahşap Sandalye')!;
+  // A door on wall 0 (z = 0) from x = 1.0 to 1.9, saved without a swing (as editor doors were).
+  const { roomId, headers } = await setup(page, {
+    openings: [{ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.0, swing: 'NONE' }],
+  });
+  await expect.poll(() => r3f(page)).toBe(true);
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
+  const panel = page.getByRole('dialog', { name: 'Kapı & pencere' });
+  await expect(panel.getByRole('button', { name: 'Kapıyı aç' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'İçe, sola', exact: true }).click();
+  await expect
+    .poll(async () => {
+      const body = (await (await page.request.get(`/api/v1/rooms/${roomId}`, { headers })).json()) as {
+        document: { openings: { swing: string }[] };
+      };
+      return body.document.openings[0]!.swing;
+    })
+    .toBe('INWARD_LEFT');
+  await panel.getByRole('button', { name: 'Kapıyı aç' }).click();
+  await expect(panel.getByRole('button', { name: 'Kapıyı kapat' })).toHaveAttribute('aria-pressed', 'true');
+  // A chair just inside the door, where the leaf sweeps.
+  const codes = (await store(
+    page,
+    `return fetch('/api/v1/products/batch?ids=' + arg).then((r) => r.json()).then(([p]) => {
+       s.getState().addProducts([p]);
+       const id = s.getState().addItem(p);
+       s.getState().moveItem(id, { x: 1.35, y: 0, z: 0.45 });
+       return s.getState().validation.issues.filter((i) => i.itemIds.includes(id)).map((i) => i.code);
+     });`,
+    chair.id,
+  )) as string[];
+  expect(codes).toContain('DOOR_SWING');
+});

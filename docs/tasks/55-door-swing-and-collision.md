@@ -1,6 +1,6 @@
 # 55 — Doors open and close; items in a door's swing are caught
 
-Status: in-progress
+Status: done
 Branch: `feature/editor-fixes` (PR #24)
 ClickUp: z8tj1h95w5 (N2H, from Arda; no description: "kapı açılır kapanır halde olması ve oraya ürün konulduğunda collision olacak mı kontrolü")
 

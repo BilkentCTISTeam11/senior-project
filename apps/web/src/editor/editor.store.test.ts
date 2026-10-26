@@ -1705,3 +1705,25 @@ describe('curtain rails (54-C)', () => {
     expect(issues).toContain('CURTAIN_NOT_ON_RAIL');
   });
 });
+
+describe('door swing and open view (55)', () => {
+  it('a new door opens inward from its left jamb; a window has no swing', () => {
+    useEditorStore.setState({ scene: { ...scene }, room: { ...room, openings: [] }, draftOpeningId: null });
+    const doorId = useEditorStore.getState().addOpeningDraft(0, 'DOOR')!;
+    expect(useEditorStore.getState().room!.openings.find((o) => o.id === doorId)!.swing).toBe('INWARD_LEFT');
+    useEditorStore.getState().setOpeningDraftSwing('OUTWARD_RIGHT');
+    expect(useEditorStore.getState().room!.openings.find((o) => o.id === doorId)!.swing).toBe('OUTWARD_RIGHT');
+    useEditorStore.getState().cancelOpeningDraft();
+    const windowId = useEditorStore.getState().addOpeningDraft(0, 'WINDOW')!;
+    expect(useEditorStore.getState().room!.openings.find((o) => o.id === windowId)!.swing).toBe('NONE');
+  });
+
+  it('shows a door open or shut without touching the design or its history', () => {
+    useEditorStore.setState({ scene: { ...scene }, past: [], openDoors: {} });
+    useEditorStore.getState().toggleDoorOpen('d');
+    expect(useEditorStore.getState().openDoors).toEqual({ d: true });
+    useEditorStore.getState().toggleDoorOpen('d');
+    expect(useEditorStore.getState().openDoors).toEqual({});
+    expect(useEditorStore.getState().past).toHaveLength(0);
+  });
+});

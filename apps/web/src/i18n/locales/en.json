@@ -2923,6 +2923,12 @@
       "remove": "Remove curtain rail",
       "length": "Rail length (cm)",
       "has": "This window has a curtain rail."
+    },
+    "doorSwing": {
+      "title": "Opens",
+      "none": "None",
+      "open": "Show open",
+      "close": "Show closed"
     }
   },
   "messages": {

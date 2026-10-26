@@ -19,6 +19,7 @@ import {
   extrudeRoom,
   interiorWallAxis,
   interiorWallFaces,
+  swingArc,
   structureBaseboards,
   CURTAIN_RAIL_STANDOFF,
   validateStructures,
@@ -173,26 +174,40 @@ function OpeningProduct({
   url,
   depth,
   wallThickness = WALL_THICKNESS,
+  leaf = {},
 }: {
   opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>;
   finish: ResolvedOpeningFinish;
   url: string;
   depth: number;
   wallThickness?: number;
+  leaf?: LeafState;
 }) {
-  const fallback = <OpeningMesh opening={opening} finish={finish} />;
+  const fallback = <OpeningMesh opening={opening} finish={finish} {...leaf} />;
+  // 55-B: an open door product turns as one leaf about its hinge jamb (see OpeningMesh).
+  const swing = leaf.swing ?? 'NONE';
+  const hingeX = swing.endsWith('RIGHT') ? opening.width / 2 : -opening.width / 2;
+  const angle =
+    leaf.open && swing !== 'NONE'
+      ? (hingeX < 0 ? -1 : 1) * (swing.startsWith('OUTWARD') ? -1 : 1) * (Math.PI / 2)
+      : 0;
   return (
     <ModelErrorBoundary fallback={fallback}>
       <Suspense fallback={fallback}>
-        <group position={[0, -opening.height / 2, -(wallThickness + depth) / 2]}>
-          <Model url={url} variantValue={null} touch={false} />
+        <group position={[hingeX, 0, 0]} rotation={[0, angle, 0]}>
+          <group position={[-hingeX, -opening.height / 2, -(wallThickness + depth) / 2]}>
+            <Model url={url} variantValue={null} touch={false} />
+          </group>
         </group>
       </Suspense>
     </ModelErrorBoundary>
   );
 }
 
-function OpeningTransition({ opening, finish }: { opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>; finish: ResolvedOpeningFinish }) {
+/** 55-B: how a door's leaf is drawn on this face (see OpeningMesh's `swing`/`open`/`leaf`). */
+type LeafState = { swing?: string; open?: boolean; leaf?: boolean };
+
+function OpeningTransition({ opening, finish, leaf = {} }: { opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>; finish: ResolvedOpeningFinish; leaf?: LeafState }) {
   const previousFinish = useRef(finish);
   const [leaving, setLeaving] = useState<ResolvedOpeningFinish | null>(null);
   const reducedMotion =
@@ -204,13 +219,13 @@ function OpeningTransition({ opening, finish }: { opening: Pick<RoomOpening, 'ty
   }, [finish, reducedMotion]);
   return (
     <>
-      <OpeningMesh opening={opening} finish={finish} />
-      {leaving && <FadingOpening key={`${leaving.style}-${leaving.colorKey}`} finish={leaving} opening={opening} onFinished={() => setLeaving(null)} />}
+      <OpeningMesh opening={opening} finish={finish} {...leaf} />
+      {leaving && <FadingOpening key={`${leaving.style}-${leaving.colorKey}`} finish={leaving} opening={opening} leaf={leaf} onFinished={() => setLeaving(null)} />}
     </>
   );
 }
 
-function FadingOpening({ opening, finish, onFinished }: { opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>; finish: ResolvedOpeningFinish; onFinished: () => void }) {
+function FadingOpening({ opening, finish, leaf = {}, onFinished }: { opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>; finish: ResolvedOpeningFinish; leaf?: LeafState; onFinished: () => void }) {
   const group = useRef<Group>(null);
   const startedAt = useRef<number | null>(null);
   const done = useRef(false);
@@ -238,7 +253,7 @@ function FadingOpening({ opening, finish, onFinished }: { opening: Pick<RoomOpen
   });
   return (
     <group ref={group} renderOrder={1}>
-      <OpeningMesh opening={opening} finish={finish} />
+      <OpeningMesh opening={opening} finish={finish} {...leaf} />
     </group>
   );
 }
@@ -306,6 +321,7 @@ function applyAlpha(group: Group, alpha: number): void {
 export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const products = useEditorStore((s) => s.products);
   const fittedOf = (o: RoomOpening | StructureOpening) => resolveOpeningProduct(scene, o, products);
+  const openDoors = useEditorStore((s) => s.openDoors);
   const floorSurface = resolveSurface(scene.floor, products, 'FLOOR');
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
   const geometry = useMemo(() => extrudeRoom(room), [room]);
@@ -372,6 +388,17 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ),
     [room],
   );
+  // 55-C: an interior-wall door's arc on the face it opens toward.
+  const structureDoorArcs = useMemo(() => {
+    const walls = new Map((room.structures ?? []).filter((x) => x.kind === 'WALL').map((x) => [x.id, x] as const));
+    return (room.structureOpenings ?? []).flatMap((o) => {
+      const host = walls.get(o.structureId);
+      if (o.type !== 'DOOR' || o.swing === 'NONE' || !host) return [];
+      const faces = interiorWallFaces(host);
+      const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
+      return [{ id: o.id, points: swingArc(face, o, face.inwardNormal) as [number, number][] }];
+    });
+  }, [room]);
   const wallGeos = useMemo(
     () =>
       geometry.walls.map((w) => ({
@@ -1183,6 +1210,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                             opening={o}
                             wall={wall}
                             finish={resolveOpeningFinish(scene, o)}
+                            leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }}
                           />
                         ) : fittedOf(o)?.glbUrl ? (
                           <OpeningProduct
@@ -1190,9 +1218,14 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                             finish={resolveOpeningFinish(scene, o)}
                             url={fittedOf(o)!.glbUrl!}
                             depth={fittedOf(o)!.product.depth}
+                            leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }}
                           />
                         ) : (
-                          <OpeningTransition opening={o} finish={resolveOpeningFinish(scene, o)} />
+                          <OpeningTransition
+                            opening={o}
+                            finish={resolveOpeningFinish(scene, o)}
+                            leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }}
+                          />
                         )}
                       </group>
                       {arc && <ArcOverlay points={arc} />}
@@ -1255,6 +1288,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             <meshStandardMaterial color={materialByKey(scene.baseboard!.key).color} roughness={0.7} />
           </mesh>
         ))}
+      {structureDoorArcs.map((arc) => (
+        <ArcOverlay key={`arc-${arc.id}`} points={arc.points} />
+      ))}
       {/* Task 50-E: doors/windows in interior walls, a frame on each face (or one fitted product
           centred in the wall's thickness). Local frame as for outer walls: x along the wall, z out
           of the face. */}
@@ -1274,15 +1310,21 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           if (fitted?.glbUrl && o.id !== draftOpeningId)
             return side === 0 ? (
               <group key={`${o.id}-product`} position={position} rotation={rotation}>
-                <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} />
+                <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} />
               </group>
             ) : null;
           return (
             <group key={`${o.id}-${side}`} position={position} rotation={rotation}>
+              {/* 55-B: the first face's leaf turns (INWARD toward it, OUTWARD through the wall to the
+                  other side); the other face shows its leaf only while the door is shut. */}
               {o.id === draftOpeningId && side === 0 ? (
-                <DraggableOpening opening={o} wall={face} finish={finish} />
+                <DraggableOpening opening={o} wall={face} finish={finish} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} />
               ) : (
-                <OpeningTransition opening={o} finish={finish} />
+                <OpeningTransition
+                  opening={o}
+                  finish={finish}
+                  leaf={side === 0 ? { swing: o.swing, open: Boolean(openDoors[o.id]) } : { leaf: !openDoors[o.id] }}
+                />
               )}
             </group>
           );

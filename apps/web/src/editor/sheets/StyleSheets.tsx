@@ -426,6 +426,51 @@ function toOpeningInput(o: RoomOpening): OpeningInput {
   };
 }
 
+const SWINGS = ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const;
+
+/**
+ * 55-A/B: which way a door opens (saved with the room, like its size; a draft keeps it until
+ * confirmed), and a view-only toggle that shows it open in 3D so what blocks it is plain to see.
+ */
+function DoorSwingControls({
+  door,
+  isDraft,
+  busy,
+  onSave,
+}: {
+  door: AnyOpening;
+  isDraft: boolean;
+  busy: boolean;
+  onSave: (swing: AnyOpening['swing']) => void;
+}) {
+  const { t } = useTranslation();
+  const setOpeningDraftSwing = useEditorStore((s) => s.setOpeningDraftSwing);
+  const open = useEditorStore((s) => Boolean(s.openDoors[door.id]));
+  const toggleDoorOpen = useEditorStore((s) => s.toggleDoorOpen);
+  return (
+    <>
+      <p className="mt-2 text-xs text-ink-500">{t('editor.doorSwing.title')}</p>
+      <ChipRow className="mt-1">
+        {SWINGS.map((swing) => (
+          <Chip
+            key={swing}
+            active={door.swing === swing}
+            disabled={busy}
+            onClick={() => (isDraft ? setOpeningDraftSwing(swing) : onSave(swing))}
+          >
+            {swing === 'NONE' ? t('editor.doorSwing.none') : t(`rooms.openings.swings.${swing}`)}
+          </Chip>
+        ))}
+      </ChipRow>
+      {door.swing !== 'NONE' && (
+        <Button size="sm" variant="secondary" className="mt-2" aria-pressed={open} onClick={() => toggleDoorOpen(door.id)}>
+          {t(open ? 'editor.doorSwing.close' : 'editor.doorSwing.open')}
+        </Button>
+      )}
+    </>
+  );
+}
+
 /**
  * 54-C: a window's curtain rail (korniş). Curtains hang only from a rail, so the window card offers
  * one, a bit wider than the window and above its head; its length can be changed or it removed.
@@ -835,6 +880,14 @@ function OpeningsTab() {
                     {t(isDraft ? 'editor.applyOpeningSize' : 'editor.saveOpeningSize')}
                   </Button>
                 </form>
+                {o.type === 'DOOR' && (
+                  <DoorSwingControls
+                    door={o}
+                    isDraft={isDraft}
+                    busy={update.isPending}
+                    onSave={(swing) => void persist(allOpenings.map((x) => (x.id === o.id ? { ...o, swing } : x)))}
+                  />
+                )}
                 {o.type !== 'OPENING' && !fitted && (
                   <>
                     <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
