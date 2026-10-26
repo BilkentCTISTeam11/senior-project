@@ -97,3 +97,18 @@ C10 **Tests added**: SUMMARY/COMPLETED consistency, per-record receipt tampering
 
 Workflow: architect closure → implementation (%30) → independent code + security review → fixes → orchestrator
 runs the authoritative scan on the ai-server (owner pane %31) and the dry-run → report to the owner.
+
+## 4. Owner decisions (2026-10-26)
+
+- **C1 gross reference deviation:** never blocks by itself. A SAM/fixture record deviating > 25 % from its
+  reference is dropped from the selection only when it has an equivalent (another accepted, selected record in
+  the same canonical leaf that is not itself gross-deviant); otherwise it stays with the information flag
+  `reference_deviation_gross`. Applied when the committed revision-3 selection is built, never at seed time.
+- **Authoritative selection differences (ai-server, final-v1):** 23 = 5 added (abo-B073P1RDKL, abo-B075HXBCKQ,
+  abo-B075YLTF7Q as `tablo`; abo-B0754K96NT `kitaplik`; fixture-range-hood-island-steel-900) + 18 dropped
+  (abo-B0754KHKCX replaced, abo-B07B4Z9BS4 owner drop, abo-B07WBYQQ8F legacy failure; fixture-hob-ceramic-60,
+  fixture-hob-gas-60 excluded binding; 13 SAM with failed A-02 fit: basin-countertop-rect, basin-pedestal,
+  bin-steel-50l, coffee-machine-espresso, coffee-maker-drip, fan-tower, faucet-basin, hob-ceramic-77,
+  hob-induction-portable, split-ac-indoor, toaster-oven, tv-40-stand, water-heater-instant-3l).
+- **abo-B0857JPHNF** (`tabure`, mobile BOUNDS_DRIFT): pending owner answer; 3 other accepted, selected `tabure`
+  records exist.
