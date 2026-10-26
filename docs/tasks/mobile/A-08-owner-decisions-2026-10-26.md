@@ -8,3 +8,15 @@
    `owner_drop_visual_hold`.
 3. **abo-B076VG6LF3** (clock): approved removing the SOLIMO wordmark with the A-05 method. The rectangle
    [886,318,1092,385) is in baseColor image 1; the root confirms it before editing.
+
+## Correction and new decision (2026-10-26 15:25)
+
+The root's earlier statement that "all 14 pass" was wrong. A-02 targets come from a uniform-scale fit,
+and the final models do not meet them on every axis: 10 of the 15 SAM finals and 9 fixtures miss B's
+5% / 5 mm rule. In the fixtures, the generator params exclude brackets, valves and frames.
+
+**Owner decision.** For SAM items and fixtures, the catalogue **dimensions are the final model's measured
+bounds, rounded to the millimetre** (x→width, z→depth, y→height). `scaleBasis` is
+`approved_nominal`, with these values and evidence equal to the final primary's A-01 receipt. A-02
+`target_dimensions` (SAM) and the generator `params` (fixtures) are kept as reference fields, not as the
+basis. This replaces item 1 above.
