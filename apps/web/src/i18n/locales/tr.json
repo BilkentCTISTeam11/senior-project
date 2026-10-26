@@ -872,13 +872,18 @@
         "all": "Tümü",
         "product": "Ürün yorumları",
         "store": "Mağaza yorumları",
+        "customer": "Müşteri şikayetleri",
         "ai": "AI çıktıları",
         "high": "Yüksek öncelik ({{hours}} sa+)"
       },
       "listTitle": "İnceleme Bekleyenler",
       "oldestFirst": "En eski raporlar önce",
       "empty": "Açık rapor yok",
-      "emptyHint": "Vendorların raporladığı yorumlar burada görünür.",
+      "emptyHint": "Mağazaların ve müşterilerin raporladığı yorumlar burada görünür.",
+      "reporter": {
+        "VENDOR": "Mağaza",
+        "USER": "Müşteri"
+      },
       "aiEmpty": "AI çıktısı moderasyonu yok",
       "aiEmptyHint": "AI asistanı (V10/V11) henüz devrede olmadığı için raporlanacak AI çıktısı oluşmuyor.",
       "hideModal": {
@@ -890,6 +895,7 @@
         "inquired": "Mağazaya soru sordu"
       },
       "hidden": "Gizli",
+      "removed": "Kaldırıldı",
       "replyStatus": {
         "PENDING": "onay bekliyor",
         "PUBLISHED": "yayında",
@@ -909,6 +915,8 @@
         "reportCount_other": "{{count}} rapor",
         "reply": "{{vendor}} cevabı",
         "reasons": "Rapor nedenleri",
+        "reportedByUser": "Raporlayan müşteri: {{name}}",
+        "reportedByStore": "Raporlayan mağaza: {{vendor}}",
         "decision": "İnceleme kararı",
         "logged": "Her işlem admin kimliği, tarih ve gerekçeyle kaydedilir.",
         "decided": "Bu rapor karara bağlandı: {{status}}.",
@@ -918,7 +926,8 @@
           "uphold": "Raporu kabul et ve gizle",
           "dismiss": "Raporu reddet, yorum kalsın",
           "hide": "Yorumu gizle",
-          "restore": "Yorumu geri aç"
+          "restore": "Yorumu geri aç",
+          "remove": "Yorumu kalıcı olarak kaldır"
         },
         "rulePlaceholder": "Topluluk kuralı seçin",
         "notePlaceholder": "İç not ekleyin",
@@ -927,7 +936,8 @@
           "uphold": "Yorum gizlenir, puana dahil edilmez; gizleme geri alınabilir.",
           "dismiss": "Yorum yayında kalır.",
           "hide": "Yorum gizlenir, puana dahil edilmez; geri alınabilir.",
-          "restore": "Yorum yeniden yayına alınır ve puana dahil edilir."
+          "restore": "Yorum yeniden yayına alınır ve puana dahil edilir.",
+          "remove": "Yorum kalıcı olarak kaldırılır: kimse göremez, puana dahil edilmez ve geri alınamaz. Açık raporlar kabul edilmiş sayılır."
         }
       }
     },
@@ -4122,5 +4132,59 @@
     "loading": "3D model yükleniyor…",
     "error": "3D önizleme yüklenemedi.",
     "dimensions": "Genişlik × derinlik × yükseklik, santimetre"
+  },
+  "reviews": {
+    "title": {
+      "product": "Yorumlar",
+      "store": "Mağaza değerlendirmeleri"
+    },
+    "count_one": "{{count}} yorum",
+    "count_other": "{{count}} yorum",
+    "stars_one": "{{count}} yıldız",
+    "stars_other": "{{count}} yıldız",
+    "empty": {
+      "product": "Bu ürün için henüz yorum yok.",
+      "store": "Bu mağaza için henüz değerlendirme yok."
+    },
+    "signIn": "Yorum yazmak için giriş yap",
+    "edited": "düzenlendi",
+    "reply": "Mağazanın cevabı",
+    "form": {
+      "write": {
+        "product": "Yorum yaz",
+        "store": "Mağazayı değerlendir"
+      },
+      "rating": "Puanın",
+      "body": {
+        "product": "Ürün hakkındaki yorumun",
+        "store": "Mağaza hakkındaki yorumun"
+      },
+      "save": "Kaydet",
+      "created": "Yorumun yayınlandı.",
+      "updated": "Yorumun güncellendi."
+    },
+    "mine": {
+      "title": "Senin yorumun",
+      "edit": "Düzenle",
+      "delete": "Sil",
+      "confirmDelete": "Yorumun kalıcı olarak silinsin mi?",
+      "deleted": "Yorumun silindi.",
+      "hidden": "Bu yorum bir moderatör tarafından gizlendi; başkaları göremiyor ve düzenlenemiyor. İstersen silebilirsin.",
+      "removed": "Bu yorum topluluk kurallarına aykırı bulunduğu için kaldırıldı."
+    },
+    "report": {
+      "open": "Şikayet et",
+      "reason": "Şikayet nedeni",
+      "hint": "Moderatörler yorumu inceleyip karar verir. En az 5 karakter.",
+      "send": "Şikayeti gönder",
+      "sent": "Şikayetin moderatörlere iletildi."
+    },
+    "errors": {
+      "REVIEW_NOT_ELIGIBLE": "Yorum yazabilmek için ürünü bir tasarıma yerleştirmiş ya da mağazaya soru sormuş olmalısın.",
+      "REVIEW_EXISTS": "Bunu zaten değerlendirdin; mevcut yorumunu düzenleyebilirsin.",
+      "REVIEW_MODERATED": "Bu yorum moderatör kararıyla gizlendi ya da kaldırıldı, düzenlenemez.",
+      "REPORT_EXISTS": "Bu yorumu zaten şikayet ettin; karar bekleniyor.",
+      "REPORT_OWN_REVIEW": "Kendi yorumunu şikayet edemezsin."
+    }
   }
 }

@@ -7,6 +7,7 @@ import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ModelViewer } from '../components/catalog/ModelViewer';
 import { ProductGrid } from '../components/catalog/ProductCard';
+import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { cn } from '../lib/cn';
@@ -244,6 +245,8 @@ export function ProductPage() {
           <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
         </div>
       </div>
+
+      <ReviewsSection kind="product" refId={p.id} average={p.averageScore} count={p.reviewCount} />
 
       {p.otherFromVendor.length > 0 && (
         <section className="mt-10">

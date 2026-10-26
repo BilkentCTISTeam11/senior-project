@@ -59,7 +59,14 @@ function ReviewCard({ report }: { report: ReportDetail }) {
         <p className="text-sm text-ink-500">{t('admin.moderation.detail.reviewGone')}</p>
       ) : (
         <div className="space-y-4">
-          <StatusChip tone="warning">{t('admin.moderation.detail.reportCount', { count: report.reports.length })}</StatusChip>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusChip tone="warning">{t('admin.moderation.detail.reportCount', { count: report.reports.length })}</StatusChip>
+            <span className="text-[13px] text-ink-700" data-testid="report-reporter">
+              {report.reporter
+                ? t('admin.moderation.detail.reportedByUser', { name: report.reporter.name })
+                : t('admin.moderation.detail.reportedByStore', { vendor: report.vendor?.companyName ?? '' })}
+            </span>
+          </div>
           <ReviewBody review={review} />
           {review.reply && (
             <div className="rounded-[10px] bg-ink-50 p-3 text-sm">
@@ -75,6 +82,7 @@ function ReviewCard({ report }: { report: ReportDetail }) {
               {report.reports.map((x) => (
                 <li key={x.id} className={cn('flex flex-wrap items-center gap-3 py-3', x.id === report.id && 'font-semibold')}>
                   <span className="min-w-0 flex-1 text-ink-950">{x.reason}</span>
+                  <span className="text-ink-500">{t(`admin.moderation.reporter.${x.source}`)}</span>
                   <StatusChip tone={STATUS_TONE[x.status] ?? 'neutral'}>{t(`admin.moderation.reportStatus.${x.status}`)}</StatusChip>
                   <span className="text-ink-500">{formatDate(x.createdAt)}</span>
                 </li>
@@ -87,7 +95,7 @@ function ReviewCard({ report }: { report: ReportDetail }) {
   );
 }
 
-type Action = 'uphold' | 'dismiss' | 'hide' | 'restore';
+type Action = 'uphold' | 'dismiss' | 'hide' | 'restore' | 'remove';
 
 function DecisionCard({ report }: { report: ReportDetail }) {
   const { t } = useTranslation();
@@ -95,7 +103,15 @@ function DecisionCard({ report }: { report: ReportDetail }) {
   const visibility = useReviewVisibility();
   const review = report.review;
   const open = report.status === 'OPEN';
-  const actions: Action[] = open ? ['uphold', 'dismiss'] : review?.status === 'HIDDEN' ? ['restore'] : review ? ['hide'] : [];
+  // Removing is final, so it is always the last choice and never offered for a removed review.
+  const actions: Action[] =
+    !review || review.status === 'REMOVED'
+      ? open ? ['dismiss'] : []
+      : open
+        ? ['uphold', 'dismiss', 'remove']
+        : review.status === 'HIDDEN'
+          ? ['restore', 'remove']
+          : ['hide', 'remove'];
   const [chosen, setAction] = useState<Action | ''>(actions[0] ?? '');
   // After a decision the record changes and so do the available actions.
   const action: Action | '' = chosen && actions.includes(chosen) ? chosen : (actions[0] ?? '');
@@ -108,7 +124,7 @@ function DecisionCard({ report }: { report: ReportDetail }) {
     // The next action starts from an empty note and reason, not the previous decision's.
     const done = { onSuccess: () => { setConfirming(false); setNote(''); setReasonCode(''); } };
     if (action === 'uphold' || action === 'dismiss') decide.mutate({ id: report.id, action, reasonCode: d.reasonCode, note: d.note }, done);
-    else if (review && (action === 'hide' || action === 'restore')) visibility.mutate({ kind: review.kind, id: review.id, action, reasonCode: d.reasonCode, note: d.note }, done);
+    else if (review && (action === 'hide' || action === 'restore' || action === 'remove')) visibility.mutate({ kind: review.kind, id: review.id, action, reasonCode: d.reasonCode, note: d.note }, done);
   };
 
   return (
