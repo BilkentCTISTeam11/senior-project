@@ -1,0 +1,89 @@
+# Fresh end-user account is created by the caller. MESSAGE_BODY must be unique.
+# maestro test -e EMAIL=... -e PASSWORD=password123 -e MESSAGE_BODY=... apps/mobile/e2e/maestro/messages.yaml
+appId: com.keyif.app
+---
+- launchApp:
+    stopApp: true
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn: "Enter URL manually"
+      - tapOn: "http://"
+      - inputText: "http://localhost:8081"
+      - tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Continue|.*(Profile|Profil).*"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - tapOn: "Close"
+- openLink: "keyif://auth/login?returnTo=%2Fproduct%2Fince-ahsap-sandalye"
+- extendedWaitUntil:
+    visible:
+      id: "login-email"
+    timeout: 60000
+- tapOn:
+    id: "login-email"
+- inputText: ${EMAIL}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "ask-vendor"
+    timeout: 20000
+- tapOn:
+    id: "ask-vendor"
+- extendedWaitUntil:
+    visible:
+      id: "message-body"
+    timeout: 15000
+- longPressOn:
+    id: "message-body"
+- tapOn: "Select All|Tümünü Seç"
+- inputText: ${MESSAGE_BODY}
+- scrollUntilVisible:
+    element:
+      id: "message-send"
+    direction: DOWN
+- tapOn:
+    id: "message-send"
+- extendedWaitUntil:
+    visible:
+      id: "thread-subject"
+    timeout: 15000
+- assertVisible: ".*${MESSAGE_BODY}.*"
+- runScript:
+    file: messages-reply.js
+    env:
+      MESSAGE_BODY: ${MESSAGE_BODY}
+- extendedWaitUntil:
+    visible: ".*Maestro vendor reply.*"
+    timeout: 12000
+- assertVisible:
+    id: "message-body"
+- tapOn:
+    id: "message-body"
+- inputText: "Thank you from Maestro"
+- tapOn:
+    id: "message-send"
+- extendedWaitUntil:
+    visible: ".*Thank you from Maestro.*"
+    timeout: 10000
+- openLink: "keyif://messages"
+- extendedWaitUntil:
+    visible: ".*(You|Sen): Thank you from Maestro.*"
+    timeout: 15000
+- openLink: "keyif://messages/${output.threadId}"
+- extendedWaitUntil:
+    visible: ".*Maestro vendor reply.*"
+    timeout: 15000

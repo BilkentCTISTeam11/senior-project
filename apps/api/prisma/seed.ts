@@ -5,7 +5,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { hashPassword } from '../src/auth/password';
 import { config as loadEnv } from 'dotenv';
-import { PlanAudience, PlanPeriod, PrismaClient, Role } from '../src/generated/prisma/client';
+import { AdminRole, PlanAudience, PlanPeriod, PrismaClient, Role } from '../src/generated/prisma/client';
 import { seedCatalog } from './seed/catalog';
 
 loadEnv({ path: ['.env', '../../.env'], quiet: true });
@@ -73,6 +73,10 @@ async function seedPlans(): Promise<void> {
       period: PlanPeriod.NONE,
       price: 0,
       listingQuota: num('PLAN_FREE_VENDOR_LISTINGS', 10),
+      modelQuota: 1,
+      aiEnabled: true,
+      aiAllowance: 10,
+      visualSearchQuota: 100,
       isDefault: true,
       sortOrder: 0,
     },
@@ -83,6 +87,10 @@ async function seedPlans(): Promise<void> {
       period: PlanPeriod.MONTHLY,
       price: 999,
       listingQuota: 200,
+      modelQuota: 5,
+      aiEnabled: true,
+      aiAllowance: 30,
+      visualSearchQuota: 500,
       isDefault: false,
       sortOrder: 1,
     },
@@ -93,6 +101,10 @@ async function seedPlans(): Promise<void> {
       period: PlanPeriod.ANNUAL,
       price: 9990,
       listingQuota: 200,
+      modelQuota: 5,
+      aiEnabled: true,
+      aiAllowance: 30,
+      visualSearchQuota: 500,
       isDefault: false,
       sortOrder: 2,
     },
@@ -112,10 +124,16 @@ async function seedAdmin(): Promise<void> {
   const email = process.env.ADMIN_EMAIL ?? 'admin@keyif.local';
   const password = process.env.ADMIN_PASSWORD ?? 'admin12345';
   const passwordHash = await hashPassword(password);
-  await prisma.user.upsert({
+  const admin = await prisma.user.upsert({
     where: { email },
     create: { email, passwordHash, role: Role.ADMIN, name: 'Platform Admin', emailVerified: true },
     update: { role: Role.ADMIN, emailVerified: true },
+  });
+  // A14: every admin account has a membership; the seed admin is the first super admin.
+  await prisma.adminMember.upsert({
+    where: { userId: admin.id },
+    create: { userId: admin.id, role: AdminRole.SUPER_ADMIN },
+    update: {},
   });
   console.log(`admin: ${email}`);
 }

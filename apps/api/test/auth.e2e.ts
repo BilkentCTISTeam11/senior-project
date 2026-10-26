@@ -1,5 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bearer, createTestApp, registerUser, registerVendor, type TestApp } from './helpers/app';
+
+// This file registers more accounts than /auth/register allows per minute (10); no test here is about rate limits.
+// The switch is read when AppModule loads, so it is set before the imports run.
+vi.hoisted(() => {
+  process.env.RATE_LIMIT_ENABLED = 'false';
+});
 
 describe('auth (FR-ACC-01/03/04/07/08/10)', () => {
   let t: TestApp;
@@ -89,6 +95,21 @@ describe('auth (FR-ACC-01/03/04/07/08/10)', () => {
     await t.http().patch('/api/v1/users/me/onboarding').set(bearer(u.accessToken)).send({ seen: true }).expect(204);
     const me = await t.http().get('/api/v1/users/me').set(bearer(u.accessToken)).expect(200);
     expect(me.body.onboardingSeen).toBe(true);
+    expect(me.body.onboardingSeenMobile).toBe(false);
+  });
+
+  it('keeps mobile and web onboarding flags independent in both directions', async () => {
+    const u = await registerUser(t);
+    const url = '/api/v1/users/me/onboarding';
+    const me = async () => (await t.http().get('/api/v1/users/me').set(bearer(u.accessToken)).expect(200)).body;
+    await t.http().patch(url).set(bearer(u.accessToken)).send({ seen: true, client: 'mobile' }).expect(204);
+    expect(await me()).toMatchObject({ onboardingSeen: false, onboardingSeenMobile: true });
+    await t.http().patch(url).set(bearer(u.accessToken)).send({ seen: true }).expect(204);
+    expect(await me()).toMatchObject({ onboardingSeen: true, onboardingSeenMobile: true });
+    await t.http().patch(url).set(bearer(u.accessToken)).send({ seen: false, client: 'web' }).expect(204);
+    expect(await me()).toMatchObject({ onboardingSeen: false, onboardingSeenMobile: true });
+    await t.http().patch(url).set(bearer(u.accessToken)).send({ seen: false, client: 'mobile' }).expect(204);
+    expect(await me()).toMatchObject({ onboardingSeen: false, onboardingSeenMobile: false });
   });
 
   it('verifies the e-mail with the single-use token from the mail', async () => {

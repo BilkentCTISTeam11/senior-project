@@ -17,6 +17,13 @@ export interface ApiErrorBody {
   details?: unknown;
 }
 
+const SESSION_ENDED = new Set(['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_MEMBERSHIP_ENDED']);
+
+/** A24/A14/V19: the account was suspended, the admin disabled or the team member removed mid-session. */
+const endSessionIfRevoked = (code: string | undefined) => {
+  if (SESSION_ENDED.has(code ?? '')) useAuthStore.getState().clear();
+};
+
 export class ApiError extends Error {
   readonly statusCode: number;
   readonly code: string;
@@ -102,6 +109,8 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   const data: unknown = text ? JSON.parse(text) : undefined;
   if (!res.ok) {
     const b = (data ?? {}) as Partial<ApiErrorBody>;
+    // A24/A14/V19: the account was suspended, the admin disabled or the team member removed mid-session; the session is over.
+    if (!anonymous) endSessionIfRevoked(b.code);
     throw new ApiError({
       statusCode: b.statusCode ?? res.status,
       code: b.code ?? 'ERROR',
@@ -134,6 +143,7 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
   const data: unknown = text ? JSON.parse(text) : undefined;
   if (!res.ok) {
     const b = (data ?? {}) as Partial<ApiErrorBody>;
+    endSessionIfRevoked(b.code);
     throw new ApiError({
       statusCode: b.statusCode ?? res.status,
       code: b.code ?? 'ERROR',
@@ -142,6 +152,38 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
     });
   }
   return data as T;
+}
+
+/**
+ * Authenticated file download (admin CSV exports): the request needs the bearer header, so a plain link cannot
+ * be used. The browser saves the response under the server's file name.
+ */
+export async function apiDownload(path: string, fallbackName: string): Promise<void> {
+  const run = (): Promise<Response> => {
+    const token = useAuthStore.getState().accessToken;
+    return fetch(`${API_BASE}${path}`, {
+      credentials: 'include',
+      headers: token ? { authorization: `Bearer ${token}` } : undefined,
+    });
+  };
+  let res = await run();
+  if (res.status === 401 && (await tryRefresh())) res = await run();
+  if (!res.ok) {
+    const b = ((await res.json().catch(() => ({}))) ?? {}) as Partial<ApiErrorBody>;
+    endSessionIfRevoked(b.code);
+    throw new ApiError({
+      statusCode: b.statusCode ?? res.status,
+      code: b.code ?? 'ERROR',
+      message: b.message ?? res.statusText,
+    });
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;

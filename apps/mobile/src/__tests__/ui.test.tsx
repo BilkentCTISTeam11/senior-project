@@ -1,6 +1,6 @@
 import '../i18n';
 import { fireEvent, render } from '@testing-library/react-native';
-import { Button, Field, useToastStore } from '../ui';
+import { Button, Checkbox, Field, useToastStore } from '../ui';
 
 it('renders button variants and handles presses', async () => {
   const onPress = jest.fn();
@@ -42,4 +42,25 @@ it('shows and dismisses a toast', () => {
   jest.runAllTimers();
   expect(useToastStore.getState().items).toEqual([]);
   jest.useRealTimers();
+});
+
+it('merges expanded accessibility state with the button disabled and busy states', async () => {
+  const screen = await render(<Button loading accessibilityState={{ expanded: true }}>Expand</Button>);
+  expect(screen.getByRole('button').props.accessibilityState).toEqual({ expanded: true, disabled: true, busy: true });
+});
+
+
+it('makes the entire checkbox row one target and visibly dims disabled labels and borders', async () => {
+  const onChange = jest.fn();
+  const screen = await render(<Checkbox label="Store A" checked={false} onChange={onChange} />);
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+  expect(screen.getByText('Store A').props.accessible).toBe(false);
+  expect(screen.getByText('Store A').props.onPress).toBeUndefined();
+  await fireEvent.press(screen.getByText('Store A'));
+  expect(onChange).toHaveBeenCalledWith(true);
+  await screen.rerender(<Checkbox label="Store A" disabled checked={false} onChange={onChange} />);
+  expect(screen.getByRole('checkbox').props.accessibilityState).toEqual({ checked: false, disabled: true });
+  expect(screen.getByText('Store A').props.style.color).toBe('#7d746a');
+  await fireEvent.press(screen.getByText('Store A'));
+  expect(onChange).toHaveBeenCalledTimes(1);
 });

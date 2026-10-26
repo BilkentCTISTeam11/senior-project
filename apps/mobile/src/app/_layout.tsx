@@ -5,35 +5,81 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useEffect } from 'react';
-import { ToastViewport, toast } from '../ui';
+import '../ui/fontScale';
+import { Screen, Spinner, ToastViewport, toast } from '../ui';
 import { restoreLanguage } from '../i18n';
 import i18n from '../i18n';
 import { colors } from '../theme';
+import '../capabilities';
 import { queryClient } from '../api/queryClient';
 import { onSessionExpired, useSession } from '../auth/session';
+import { isCustomer } from '../auth/roles';
 
 void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   useEffect(() => { void restoreLanguage(); }, []);
   const status = useSession((state) => state.status);
+  const role = useSession((state) => state.principal?.role);
+  const customer = isCustomer(role);
   useEffect(() => {
     void useSession.getState().bootstrap().catch(() => {});
-    return onSessionExpired(() => toast.show(i18n.t('login.sessionExpired')));
+    return onSessionExpired((reason) => toast.show(i18n.t(reason === 'suspended' ? 'roleShell.accountSuspended' : 'login.sessionExpired')));
   }, []);
   useEffect(() => { if (status !== 'booting') void SplashScreen.hideAsync(); }, [status]);
   return (
     <QueryClientProvider client={queryClient}>
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ink[50] } }}>
-          <Stack.Screen name="(tabs)" />
+        {status === 'booting' ? <Screen><Spinner /></Screen> : <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ink[50] } }}>
+          <Stack.Protected guard={customer}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="auth/gate" />
+            <Stack.Screen name="plans" />
+            <Stack.Screen name="rooms/onboarding" />
+            <Stack.Screen name="rooms/new" />
+            <Stack.Screen name="rooms/templates" />
+            <Stack.Screen name="rooms/configurator" />
+            <Stack.Screen name="notifications" />
+            <Stack.Screen name="messages/new" />
+            <Stack.Screen name="search/index" />
+            <Stack.Screen name="search/results" />
+            <Stack.Screen name="search/filters" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="search/sort" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="product/[slug]" />
+            <Stack.Screen name="product/[slug]/place" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="product/[slug]/media" options={{ presentation: 'fullScreenModal' }} />
+            <Stack.Screen name="vendor/[slug]" />
+            <Stack.Screen name="map" />
+            <Stack.Screen name="favorites" />
+            <Stack.Screen name="editor/[designId]" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
+          </Stack.Protected>
+          <Stack.Protected guard={role === 'VENDOR_USER'}>
+            <Stack.Screen name="(vendor)" />
+            <Stack.Screen name="vendor-panel" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
+          </Stack.Protected>
+          <Stack.Protected guard={role === 'ADMIN'}>
+            <Stack.Screen name="(admin)" />
+            <Stack.Screen name="admin-panel" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
+          </Stack.Protected>
           <Stack.Screen name="auth/login" />
-          <Stack.Screen name="editor/[designId]" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
-          <Stack.Protected guard={__DEV__}>
+          <Stack.Screen name="auth/register/index" />
+          <Stack.Screen name="auth/register/user" />
+          <Stack.Screen name="auth/register/vendor" />
+          <Stack.Screen name="auth/vendor-submitted" />
+          <Stack.Screen name="auth/forgot-password/index" />
+          <Stack.Screen name="auth/forgot-password/sent" />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/account" />
+          <Stack.Screen name="settings/password" />
+          <Stack.Screen name="settings/language" />
+          <Stack.Protected guard={role !== 'ADMIN'}>
+            <Stack.Screen name="messages/[id]" />
+          </Stack.Protected>
+          <Stack.Protected guard={__DEV__ && customer}>
             <Stack.Screen name="dev/ui" options={{ presentation: 'card' }} />
           </Stack.Protected>
-        </Stack>
+        </Stack>}
         <ToastViewport />
         <StatusBar style="dark" />
       </SafeAreaProvider>

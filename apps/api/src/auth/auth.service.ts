@@ -8,16 +8,22 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { hashPassword, verifyPassword } from './password';
 import { createHash, randomBytes } from 'node:crypto';
+import { AuditService } from '../audit/audit.service';
 import { AppConfigService } from '../config/app-config.service';
 import {
+  type AdminRole,
   ConsentType,
   PlanAudience,
   Prisma,
   Role,
   UserTokenType,
+  VendorInviteStatus,
+  VendorMemberRole,
   VendorStatus,
 } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
+import { assertMaySignIn } from './account-status';
+import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   type AccessTokenPayload,
@@ -28,6 +34,8 @@ import {
 import { type LoginDto, type RegisterUserDto, type RegisterVendorDto } from './dto/auth.dto';
 
 const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+const INVALID_LINK = { code: 'TOKEN_INVALID', message: 'This link is invalid or has expired.' };
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -63,6 +71,8 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: AppConfigService,
     private readonly mail: MailService,
+    private readonly settings: SettingsService,
+    private readonly audit: AuditService,
   ) {}
 
   // ───────────────────────── registration ─────────────────────────
@@ -80,6 +90,7 @@ export class AuthService {
         passwordHash,
         name: dto.name.trim(),
         role: Role.END_USER,
+        locale: await this.settings.get('locale.default'),
         subscriptions: { create: { planId: plan.id, aiAllowanceRemaining: plan.aiAllowance } },
         consents: {
           create: [
@@ -108,6 +119,7 @@ export class AuthService {
         passwordHash,
         name: dto.name.trim(),
         role: Role.VENDOR_USER,
+        locale: await this.settings.get('locale.default'),
         consents: { create: [{ type: ConsentType.PRIVACY }] },
         vendorProfile: {
           create: {
@@ -133,12 +145,162 @@ export class AuthService {
           },
         },
       },
+      include: { vendorProfile: { select: { id: true } } },
     });
 
+    await this.prisma.vendorMember.create({
+      data: { vendorId: user.vendorProfile!.id, userId: user.id, role: VendorMemberRole.OWNER },
+    });
     await this.issueEmailVerification(user.id, user.email, user.name);
     void this.mail.sendVendorApplicationReceived(email, dto.companyName);
-    void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
+    if ((await this.settings.get('notify.newVendorApplication')) === 'email') {
+      void this.mail.sendVendorApplicationToAdmin(dto.companyName, email);
+    }
     return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  // ───────────────────────── vendor team invites (V19) ─────────────────────────
+
+  /** What the invite page shows before the colleague sets a password; never reveals more than the invite itself. */
+  async vendorInviteInfo(
+    rawToken: string,
+  ): Promise<{ email: string; name: string; companyName: string; jobTitle: string | null; existingAccount: boolean }> {
+    const invite = await this.findOpenInvite(rawToken);
+    const existing = await this.prisma.user.findUnique({ where: { email: invite.email }, select: { id: true } });
+    return {
+      email: invite.email,
+      name: invite.name,
+      companyName: invite.vendor.companyName,
+      jobTitle: invite.jobTitle,
+      // A colleague who was removed from a team keeps their account; they join again with their current password.
+      existingAccount: existing !== null,
+    };
+  }
+
+  /**
+   * Accepting creates the colleague's account (e-mail is verified by the invite itself) and joins the vendor team.
+   * When the address already belongs to a vendor account that has no team any more (the person was removed), that
+   * account joins instead: the password has to be the account's own, so an invitation cannot take over an account.
+   */
+  async acceptVendorInvite(rawToken: string, password: string, userAgent?: string): Promise<TokenPair> {
+    const invite = await this.findOpenInvite(rawToken);
+    const existing = await this.prisma.user.findUnique({
+      where: { email: invite.email },
+      include: { vendorMembership: { select: { id: true } } },
+    });
+    if (existing) return this.rejoinVendorTeam(invite, existing, password, userAgent);
+    const passwordHash = await hashPassword(password);
+    const user = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.vendorInvite.updateMany({
+        where: { id: invite.id, status: VendorInviteStatus.PENDING },
+        data: { status: VendorInviteStatus.ACCEPTED, acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new BadRequestException(INVALID_LINK);
+      const created = await tx.user.create({
+        data: {
+          email: invite.email,
+          passwordHash,
+          name: invite.name,
+          role: Role.VENDOR_USER,
+          emailVerified: true,
+          consents: { create: [{ type: ConsentType.PRIVACY }] },
+        },
+      });
+      await tx.vendorMember.create({
+        data: { vendorId: invite.vendorId, userId: created.id, role: VendorMemberRole.MEMBER, jobTitle: invite.jobTitle },
+      });
+      return created;
+    });
+    return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  private async rejoinVendorTeam(
+    invite: { id: string; vendorId: string; jobTitle: string | null },
+    user: { id: string; role: Role; passwordHash: string; deletedAt: Date | null; vendorMembership: { id: string } | null },
+    password: string,
+    userAgent?: string,
+  ): Promise<TokenPair> {
+    if (user.role !== Role.VENDOR_USER || user.deletedAt || user.vendorMembership) {
+      throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
+    }
+    if (!(await verifyPassword(user.passwordHash, password))) {
+      throw new UnauthorizedException({ code: 'INVITE_PASSWORD_WRONG', message: 'That is not the password of this account.' });
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.vendorInvite.updateMany({
+        where: { id: invite.id, status: VendorInviteStatus.PENDING },
+        data: { status: VendorInviteStatus.ACCEPTED, acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new BadRequestException(INVALID_LINK);
+      await tx.vendorMember.create({
+        data: { vendorId: invite.vendorId, userId: user.id, role: VendorMemberRole.MEMBER, jobTitle: invite.jobTitle },
+      });
+    });
+    return this.issueTokens(await this.principal(user.id), userAgent);
+  }
+
+  private async findOpenInvite(rawToken: string) {
+    const invite = await this.prisma.vendorInvite.findUnique({
+      where: { tokenHash: sha256(rawToken) },
+      include: { vendor: { select: { companyName: true } } },
+    });
+    if (!invite || invite.status !== VendorInviteStatus.PENDING || invite.expiresAt < new Date()) {
+      throw new BadRequestException(INVALID_LINK);
+    }
+    return invite;
+  }
+
+  // ───────────────────────── admin team invites (A14) ─────────────────────────
+
+  async adminInviteInfo(rawToken: string): Promise<{ email: string; name: string; role: AdminRole }> {
+    const invite = await this.findOpenAdminInvite(rawToken);
+    return { email: invite.email, name: invite.name, role: invite.role };
+  }
+
+  /**
+   * Accepting creates a new admin account with the invited role. An address that already has an account is
+   * refused: an invitation never turns an existing customer or vendor account into an admin.
+   */
+  async acceptAdminInvite(rawToken: string, password: string, userAgent?: string): Promise<TokenPair> {
+    const invite = await this.findOpenAdminInvite(rawToken);
+    const taken = { code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' };
+    if (await this.prisma.user.findUnique({ where: { email: invite.email }, select: { id: true } })) throw new ConflictException(taken);
+    const passwordHash = await hashPassword(password);
+    try {
+      const user = await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.adminInvite.updateMany({
+          where: { id: invite.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+          data: { acceptedAt: new Date() },
+        });
+        if (claimed.count !== 1) throw new BadRequestException(INVALID_LINK);
+        const created = await tx.user.create({
+          data: {
+            email: invite.email,
+            passwordHash,
+            name: invite.name,
+            role: Role.ADMIN,
+            emailVerified: true,
+            consents: { create: [{ type: ConsentType.PRIVACY }] },
+          },
+        });
+        await tx.adminMember.create({ data: { userId: created.id, role: invite.role, invitedById: invite.invitedById } });
+        await this.audit.record(
+          { actorId: created.id, action: 'admin.join', targetType: 'admin', targetId: created.id, targetLabel: created.name, metadata: { role: invite.role, inviteId: invite.id } },
+          tx,
+        );
+        return created;
+      });
+      return this.issueTokens(await this.principal(user.id), userAgent);
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException(taken);
+      throw err;
+    }
+  }
+
+  private async findOpenAdminInvite(rawToken: string) {
+    const invite = await this.prisma.adminInvite.findUnique({ where: { tokenHash: sha256(rawToken) } });
+    if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt < new Date()) throw new BadRequestException(INVALID_LINK);
+    return invite;
   }
 
   // ───────────────────────── login / refresh / logout ─────────────────────────
@@ -146,7 +308,7 @@ export class AuthService {
   /** FR-ACC-03: never reveals whether the e-mail or the password was wrong. */
   async login(dto: LoginDto, userAgent?: string): Promise<TokenPair> {
     const email = dto.email.toLowerCase().trim();
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await this.prisma.user.findUnique({ where: { email }, include: { adminMember: { select: { status: true } } } });
     const invalid = new UnauthorizedException({
       code: 'INVALID_CREDENTIALS',
       message: 'E-mail or password is incorrect.',
@@ -161,6 +323,8 @@ export class AuthService {
     }
     const ok = await verifyPassword(user.passwordHash, dto.password);
     if (!ok) throw invalid;
+    // Only after the password: a suspension is not revealed to someone who does not know it.
+    assertMaySignIn(user);
     return this.issueTokens(await this.principal(user.id), userAgent);
   }
 
@@ -190,6 +354,9 @@ export class AuthService {
     }
 
     await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
+    const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
+    if (!account || account.deletedAt) throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    assertMaySignIn(account);
     return this.issueTokens(await this.principal(row.userId), userAgent);
   }
 
@@ -207,6 +374,97 @@ export class AuthService {
     } catch {
       /* already invalid */
     }
+  }
+
+  /** The work is detached so known and unknown addresses get the same immediate response. */
+  forgotPassword(email: string): void {
+    void Promise.resolve()
+      .then(async () => {
+        const user = await this.prisma.user.findUnique({
+          where: { email: email.toLowerCase().trim() },
+        });
+        if (!user || user.deletedAt) return;
+        const now = new Date();
+        const raw = randomBytes(32).toString('base64url');
+        await this.prisma.$transaction([
+          this.prisma.userToken.updateMany({
+            where: { userId: user.id, type: UserTokenType.PASSWORD_RESET, usedAt: null },
+            data: { usedAt: now },
+          }),
+          this.prisma.userToken.create({
+            data: {
+              userId: user.id,
+              type: UserTokenType.PASSWORD_RESET,
+              tokenHash: sha256(raw),
+              expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
+            },
+          }),
+        ]);
+        await this.mail.sendPasswordReset(user.email, user.name, raw);
+      })
+      .catch((err: unknown) => this.log.error({ err }, 'password reset request failed'));
+  }
+
+  async resetPassword(rawToken: string, password: string): Promise<void> {
+    const hash = sha256(rawToken);
+    const passwordHash = await hashPassword(password);
+    await this.prisma.$transaction(async (tx) => {
+      const row = await tx.userToken.findUnique({
+        where: { tokenHash: hash },
+        include: { user: true },
+      });
+      const now = new Date();
+      if (
+        !row ||
+        row.type !== UserTokenType.PASSWORD_RESET ||
+        row.usedAt ||
+        row.expiresAt <= now ||
+        row.user.deletedAt
+      ) {
+        throw new BadRequestException(INVALID_LINK);
+      }
+      const claimed = await tx.userToken.updateMany({
+        where: { id: row.id, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (claimed.count !== 1) throw new BadRequestException(INVALID_LINK);
+      await tx.user.update({
+        where: { id: row.userId },
+        data: { passwordHash, emailVerified: true },
+      });
+      await tx.refreshToken.deleteMany({ where: { userId: row.userId } });
+      await tx.userToken.updateMany({
+        where: { userId: row.userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
+        data: { usedAt: now },
+      });
+    });
+  }
+
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+    userAgent?: string,
+  ): Promise<TokenPair> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!(await verifyPassword(user.passwordHash, currentPassword))) {
+      throw new BadRequestException({
+        code: 'PASSWORD_INCORRECT',
+        message: 'Current password is incorrect.',
+      });
+    }
+    if (currentPassword === newPassword) {
+      throw new BadRequestException({
+        code: 'PASSWORD_UNCHANGED',
+        message: 'Choose a different password.',
+      });
+    }
+    const passwordHash = await hashPassword(newPassword);
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
+      this.prisma.refreshToken.deleteMany({ where: { userId } }),
+    ]);
+    return this.issueTokens(await this.principal(userId), userAgent);
   }
 
   // ───────────────────────── e-mail verification ─────────────────────────
@@ -234,14 +492,16 @@ export class AuthService {
   async principal(userId: string): Promise<AuthUser> {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      include: { vendorProfile: { select: { id: true, status: true } } },
+      include: { vendorMembership: { select: { role: true, vendor: { select: { id: true, status: true } } } } },
     });
+    const membership = user.vendorMembership;
     return {
       id: user.id,
       email: user.email,
       role: user.role,
-      vendorId: user.vendorProfile?.id,
-      vendorStatus: user.vendorProfile?.status,
+      vendorId: membership?.vendor.id,
+      vendorStatus: membership?.vendor.status,
+      vendorRole: membership?.role,
     };
   }
 
@@ -253,6 +513,7 @@ export class AuthService {
       role: user.role,
       vendorId: user.vendorId,
       vendorStatus: user.vendorStatus,
+      vendorRole: user.vendorRole,
       typ: 'access',
     };
     const accessToken = await this.jwt.signAsync(accessPayload, {

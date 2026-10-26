@@ -8,9 +8,9 @@ import {
   Settings,
   Shield,
   Sofa,
-  Store,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { planName } from '../lib/localNames';
 import { Link, useNavigate } from 'react-router';
 import { useLogout, useMe } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
@@ -64,7 +64,6 @@ export function ProfilePage() {
 
   const data = me.data;
   const ent = data?.entitlements;
-  const isVendor = principal.role === 'VENDOR_USER';
 
   return (
     <div className="mx-auto max-w-[400px] space-y-4 md:pt-10">
@@ -84,7 +83,7 @@ export function ProfilePage() {
         <ListRow
           icon={<CreditCard className="size-4" />}
           title={t('profile.planShort')}
-          meta={ent?.plan.name}
+          meta={ent ? planName(t, ent.plan) : undefined}
           to="/plans"
         />
         <ListRow
@@ -125,17 +124,6 @@ export function ProfilePage() {
           }}
         />
       </ListGroup>
-
-      {isVendor && (
-        <ListGroup>
-          <ListRow
-            icon={<Store className="size-4" />}
-            title={t('nav.vendorPortal')}
-            meta={data?.vendor ? t(`vendor.status.${data.vendor.status}`) : undefined}
-            to="/vendor"
-          />
-        </ListGroup>
-      )}
 
       <ListGroup>
         <ListRow icon={<LifeBuoy className="size-4" />} title={t('profile.help')} to="/support" />

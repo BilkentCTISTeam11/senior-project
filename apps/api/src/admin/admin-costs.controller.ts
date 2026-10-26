@@ -1,0 +1,165 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import { Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, ServiceUnavailableException } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob, type AssetSourceFormat } from '@keyif/jobs';
+import { type Queue } from 'bullmq';
+import { IsOptional, Matches } from 'class-validator';
+import { AuditService } from '../audit/audit.service';
+import { type AuthUser } from '../auth/auth.types';
+import { claimLost } from '../common/claim';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { AssetSourceFormat as SourceFormat, AssetStatus, InteractionType, Role } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
+import { AdminAreas } from './admin-access';
+
+class CostsQuery {
+  @ApiPropertyOptional({ example: '2026-10', description: 'Month (UTC); default the current one' })
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+  month?: string;
+}
+
+interface MonthUsage {
+  month: string;
+  visualSearches: number;
+  vendorAi: number;
+  userAi: number;
+  modelJobs: number;
+}
+
+const monthOf = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+const monthRange = (month: string) => {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return { start: new Date(Date.UTC(y, m - 1, 1)), end: new Date(Date.UTC(y, m, 1)) };
+};
+const TREND_MONTHS = 6;
+const QUEUED: AssetStatus[] = [AssetStatus.PENDING, AssetStatus.CONVERTING, AssetStatus.VALIDATING];
+
+/**
+ * A26 Maliyet ve Altyapı [FR-ADM-05, CON-10]: real usage counts (visual searches, AI uses, 3D processing jobs), the
+ * 3D queue and its failed jobs with "Yeniden dene", and a cost estimate only where the team entered unit prices
+ * on A18 (cost.*). AI usage is the real count, 0 while no AI flow exists. P95 latency, API SLO and uptime are
+ * not measured by the platform, so they are not shown (K7); the live service checks are on A18.
+ */
+@ApiTags('admin')
+@ApiBearerAuth()
+@Roles(Role.ADMIN)
+@AdminAreas('settings', 'catalog')
+@Controller('admin/costs')
+export class AdminCostsController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+    private readonly audit: AuditService,
+    @InjectQueue(ASSET_QUEUE) private readonly queue: Queue<AssetJob>,
+  ) {}
+
+  private async usage(month: string): Promise<MonthUsage> {
+    const { start, end } = monthRange(month);
+    const window = { gte: start, lt: end };
+    const [visualSearches, vendorAi, userAi, modelJobs] = await Promise.all([
+      this.prisma.interactionEvent.count({ where: { type: InteractionType.VISUAL_SEARCH, createdAt: window } }),
+      this.prisma.vendorAiUsage.count({ where: { createdAt: window } }),
+      this.prisma.interactionEvent.count({ where: { type: InteractionType.AI_ACCEPT, createdAt: window } }),
+      // A processing job is every 3D version the worker had to handle (uploads, placeholders, Tier 1 deliveries).
+      this.prisma.asset3D.count({ where: { createdAt: window } }),
+    ]);
+    return { month, visualSearches, vendorAi, userAi, modelJobs };
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'Usage of one month with the previous months, estimates from the A18 unit prices, the 3D queue' })
+  async overview(@Query() query: CostsQuery) {
+    const now = new Date();
+    const month = query.month ?? monthOf(now);
+    const values = await this.settings.all();
+    const units = {
+      visualSearchPer1000: values['cost.visualSearchPer1000'],
+      aiPer1000: values['cost.aiPer1000'],
+      modelJob: values['cost.modelJob'],
+      aiBudget: values['budget.aiMonthly'],
+    };
+    const estimate = (u: MonthUsage) => ({
+      visualSearch: units.visualSearchPer1000 > 0 ? Math.round((u.visualSearches / 1000) * units.visualSearchPer1000 * 100) / 100 : null,
+      ai: units.aiPer1000 > 0 ? Math.round(((u.vendorAi + u.userAi) / 1000) * units.aiPer1000 * 100) / 100 : null,
+      models: units.modelJob > 0 ? u.modelJobs * units.modelJob : null,
+    });
+    const { start } = monthRange(month);
+    const months = Array.from({ length: TREND_MONTHS }, (_, i) => monthOf(new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() - (TREND_MONTHS - 1 - i), 1))));
+    const [trend, statusCounts, failedThisMonth, avgProcessing, failed] = await Promise.all([
+      Promise.all(months.map((m) => this.usage(m))),
+      this.prisma.asset3D.groupBy({ by: ['status'], where: { status: { in: [...QUEUED, AssetStatus.ADMIN_REVIEW] } }, _count: { _all: true } }),
+      this.prisma.asset3D.count({ where: { status: AssetStatus.FAILED, updatedAt: { gte: start, lt: monthRange(month).end } } }),
+      this.prisma.asset3D.aggregate({ where: { createdAt: { gte: start, lt: monthRange(month).end }, processingMs: { not: null } }, _avg: { processingMs: true } }),
+      this.prisma.asset3D.findMany({
+        where: { status: AssetStatus.FAILED },
+        orderBy: { updatedAt: 'desc' },
+        take: 20,
+        select: {
+          id: true,
+          version: true,
+          tier: true,
+          sourceFormat: true,
+          rejectionReason: true,
+          rawObjectKey: true,
+          updatedAt: true,
+          product: { select: { id: true, name: true, vendor: { select: { companyName: true } } } },
+        },
+      }),
+    ]);
+    const current = trend[trend.length - 1]!;
+    const count = (s: AssetStatus) => statusCounts.find((c) => c.status === s)?._count._all ?? 0;
+    return {
+      month,
+      units,
+      usage: current,
+      estimate: estimate(current),
+      aiBudgetUsedPercent: units.aiBudget > 0 && estimate(current).ai !== null ? Math.round((estimate(current).ai! / units.aiBudget) * 1000) / 10 : null,
+      trend: trend.map((u) => ({ ...u, estimate: estimate(u) })),
+      queue: {
+        waiting: QUEUED.reduce((n, s) => n + count(s), 0),
+        byStatus: Object.fromEntries([...QUEUED, AssetStatus.ADMIN_REVIEW].map((s) => [s, count(s)])),
+        failedThisMonth,
+        avgProcessingMs: avgProcessing._avg.processingMs === null ? null : Math.round(avgProcessing._avg.processingMs),
+      },
+      failed: failed.map(({ rawObjectKey, ...a }) => ({ ...a, retryable: a.sourceFormat === SourceFormat.GENERATED || rawObjectKey !== null })),
+    };
+  }
+
+  @Post('assets/:id/retry')
+  @HttpCode(200)
+  @ApiOperation({ summary: '"Yeniden dene": a failed 3D job goes back to the queue (same version, same source file)' })
+  async retry(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser) {
+    const asset = await this.prisma.asset3D.findUnique({
+      where: { id },
+      include: { product: { select: { id: true, name: true, width: true, depth: true, height: true, anchorType: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } } } } },
+    });
+    if (!asset) throw new NotFoundException({ code: 'NOT_FOUND', message: '3D job not found.' });
+    const generated = asset.sourceFormat === SourceFormat.GENERATED;
+    if (!generated && !asset.rawObjectKey) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'The source file of this job is gone; ask for a new upload.' });
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.asset3D.updateMany({ where: { id, status: AssetStatus.FAILED }, data: { status: AssetStatus.PENDING, rejectionReason: null } });
+      if (claimed.count === 0) throw claimLost(true, { code: 'ASSET_NOT_FAILED', message: 'This job is no longer failed.' });
+      await this.audit.record({ actorId: admin.id, action: 'asset.retry', targetType: 'asset', targetId: id, targetLabel: asset.product.name, metadata: { version: asset.version, tier: asset.tier } }, tx);
+    });
+    const declared = { width: asset.product.width, depth: asset.product.depth, height: asset.product.height };
+    const job: AssetJob = generated
+      ? { type: 'generate-parametric', assetId: id, productId: asset.product.id, declared, anchorType: asset.product.anchorType, photoUrl: asset.product.images[0]?.url }
+      : { type: 'process-asset', assetId: id, productId: asset.product.id, rawObjectKey: asset.rawObjectKey!, sourceFormat: asset.sourceFormat as Exclude<AssetSourceFormat, 'GENERATED'>, declared };
+    try {
+      // A new job id: the failed job may still be kept by the queue for a week.
+      await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId: `asset-${id}-retry-${Date.now()}` });
+    } catch {
+      // The claim committed but no job exists: put the asset back to FAILED (with its old reason) so it stays visible
+      // in the failed list and can be retried again, and record that this retry did not reach the queue.
+      await this.prisma.$transaction(async (tx) => {
+        await tx.asset3D.updateMany({ where: { id, status: AssetStatus.PENDING }, data: { status: AssetStatus.FAILED, rejectionReason: asset.rejectionReason } });
+        await this.audit.record({ actorId: admin.id, action: 'asset.retry_failed', targetType: 'asset', targetId: id, targetLabel: asset.product.name, metadata: { version: asset.version } }, tx);
+      });
+      throw new ServiceUnavailableException({ code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; the job is still failed. Try again later.' });
+    }
+    return { id, status: AssetStatus.PENDING };
+  }
+}

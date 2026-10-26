@@ -4,11 +4,15 @@ import { JwtService } from '@nestjs/jwt';
 import { type Request } from 'express';
 import { IS_PUBLIC_KEY } from '../../common/decorators/public.decorator';
 import { AppConfigService } from '../../config/app-config.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { suspendedError, suspendedUntil } from '../account-status';
 import { type AccessTokenPayload, type AuthUser } from '../auth.types';
 
 /**
  * Global bearer-token guard (FR-ACC-03). Public routes still get `req.user`
  * populated when a valid token is present, so guests and members share handlers.
+ * The account is read on every authenticated request (A24, ?F): a suspension or deletion applies at once,
+ * not when the access token expires.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -16,6 +20,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly jwt: JwtService,
     private readonly config: AppConfigService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -31,23 +36,40 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException({ code: 'AUTH_REQUIRED', message: 'Sign in required.' });
     }
 
+    let payload: AccessTokenPayload;
     try {
-      const payload = await this.jwt.verifyAsync<AccessTokenPayload>(token, {
+      payload = await this.jwt.verifyAsync<AccessTokenPayload>(token, {
         secret: this.config.jwt.accessSecret,
       });
       if (payload.typ !== 'access') throw new Error('wrong token type');
-      req.user = {
-        id: payload.sub,
-        email: payload.email,
-        role: payload.role,
-        vendorId: payload.vendorId,
-        vendorStatus: payload.vendorStatus,
-      };
-      return true;
     } catch {
       if (isPublic) return true;
       throw new UnauthorizedException({ code: 'TOKEN_INVALID', message: 'Session expired. Sign in again.' });
     }
+
+    const account = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { deletedAt: true, status: true, suspendedUntil: true },
+    });
+    if (!account || account.deletedAt) {
+      if (isPublic) return true;
+      throw new UnauthorizedException({ code: 'TOKEN_INVALID', message: 'Session expired. Sign in again.' });
+    }
+    const until = suspendedUntil(account);
+    if (until !== undefined) {
+      // Browsing stays open to a suspended person as a guest; anything that needs the account is refused.
+      if (isPublic) return true;
+      throw suspendedError(until);
+    }
+    req.user = {
+      id: payload.sub,
+      email: payload.email,
+      role: payload.role,
+      vendorId: payload.vendorId,
+      vendorStatus: payload.vendorStatus,
+      vendorRole: payload.vendorRole,
+    };
+    return true;
   }
 }
 

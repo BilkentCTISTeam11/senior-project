@@ -1,0 +1,23 @@
+# Image builds (infra/docker/*.Dockerfile) use the repository root as context. Keep host installs
+# and build output out: a macOS node_modules copied over the Linux one breaks native modules.
+**/node_modules
+**/dist
+**/build
+**/.turbo
+**/*.tsbuildinfo
+**/coverage
+apps/api/src/generated
+apps/worker/tmp
+apps/mobile/ios
+apps/mobile/android
+apps/mobile/.expo
+infra/data
+playwright-report
+test-results
+.git
+.claude
+**/.env
+**/.env.*
+!**/.env.example
+**/*.log
+**/.DS_Store

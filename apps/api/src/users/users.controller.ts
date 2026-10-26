@@ -1,8 +1,12 @@
-import { Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsString, Length } from 'class-validator';
+import { IsIn, IsOptional, ValidateIf } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { UserEntitlementsResponse } from '../entitlements/dto/entitlements.response';
 import { EntitlementsService, type UserEntitlements } from '../entitlements/entitlements.service';
@@ -13,6 +17,8 @@ class OnboardingDto {
   @ApiProperty()
   @IsBoolean()
   seen!: boolean;
+  @ApiPropertyOptional({ enum: ['web', 'mobile'], default: 'web' })
+  @IsOptional() @IsIn(['web', 'mobile']) client?: 'web' | 'mobile';
 }
 
 class SwitchPlanDto {
@@ -22,6 +28,20 @@ class SwitchPlanDto {
   planCode!: string;
 }
 
+class UpdateMeDto {
+  @ApiPropertyOptional({ minLength: 2, maxLength: 80 })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Length(2, 80)
+  name?: string;
+
+  @ApiPropertyOptional({ enum: ['tr', 'en'] })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(['tr', 'en'])
+  locale?: 'tr' | 'en';
+}
+
 export interface MeResponse {
   id: string;
   email: string;
@@ -29,6 +49,7 @@ export interface MeResponse {
   role: AuthUser['role'];
   emailVerified: boolean;
   onboardingSeen: boolean;
+  onboardingSeenMobile: boolean;
   locale: string;
   createdAt: string;
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
@@ -51,15 +72,38 @@ export class UsersController {
   @ApiOperation({ summary: 'Current account with plan, quota and consent status' })
   @ApiOkResponse({ type: MeResponseDto })
   async me(@CurrentUser() user: AuthUser): Promise<MeResponse> {
+    return this.getMe(user.id);
+  }
+
+  @Patch('me')
+  @ApiOperation({ summary: 'Update current profile name or locale (FR-ACC-06)' })
+  @ApiOkResponse({ type: MeResponseDto })
+  async updateMe(@CurrentUser() user: AuthUser, @Body() dto: UpdateMeDto): Promise<MeResponse> {
+    if (dto.name === undefined && dto.locale === undefined) {
+      throw new BadRequestException({
+        code: 'VALIDATION_FAILED',
+        message: 'Provide a name or locale.',
+      });
+    }
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { name: dto.name, locale: dto.locale },
+    });
+    return this.getMe(user.id);
+  }
+
+  private async getMe(userId: string): Promise<MeResponse> {
     const [row, entitlements] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({
-        where: { id: user.id },
+        where: { id: userId },
         include: {
-          vendorProfile: { select: { id: true, status: true, companyName: true, slug: true } },
+          vendorMembership: {
+            select: { vendor: { select: { id: true, status: true, companyName: true, slug: true } } },
+          },
           consents: { orderBy: { grantedAt: 'desc' } },
         },
       }),
-      this.entitlements.forUser(user.id),
+      this.entitlements.forUser(userId),
     ]);
     return {
       id: row.id,
@@ -68,9 +112,10 @@ export class UsersController {
       role: row.role,
       emailVerified: row.emailVerified,
       onboardingSeen: row.onboardingSeen,
+      onboardingSeenMobile: row.onboardingSeenMobile,
       locale: row.locale,
       createdAt: row.createdAt.toISOString(),
-      vendor: row.vendorProfile,
+      vendor: row.vendorMembership?.vendor ?? null,
       entitlements,
       consents: row.consents.map((c) => ({
         type: c.type,
@@ -81,14 +126,16 @@ export class UsersController {
   }
 
   @Patch('me/onboarding')
+  @CustomerOnly()
   @HttpCode(204)
   @ApiOperation({ summary: 'Persist the first-run onboarding flag (FR-ACC-10)' })
   @ApiNoContentResponse()
   async onboarding(@CurrentUser() user: AuthUser, @Body() dto: OnboardingDto): Promise<void> {
-    await this.prisma.user.update({ where: { id: user.id }, data: { onboardingSeen: dto.seen } });
+    await this.prisma.user.update({ where: { id: user.id }, data: dto.client === 'mobile' ? { onboardingSeenMobile: dto.seen } : { onboardingSeen: dto.seen } });
   }
 
   @Post('me/plan')
+  @CustomerOnly()
   @ApiOperation({ summary: 'Switch end-user plan — changes entitlements directly, no payment (FR-SUB-13, CON-02)' })
   @ApiCreatedResponse({ type: UserEntitlementsResponse })
   switchPlan(@CurrentUser() user: AuthUser, @Body() dto: SwitchPlanDto): Promise<UserEntitlements> {

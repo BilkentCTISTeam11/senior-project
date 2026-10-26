@@ -128,7 +128,7 @@ export class RoomsService {
       userId,
       dto.name ?? template.name,
       RoomSource.TEMPLATE,
-      CapabilityClass.C,
+      dto.originClass ?? CapabilityClass.C,
       doc.floorPolygon,
       doc.ceilingHeight,
       doc.openings.map(({ id: _id, ...o }) => o),

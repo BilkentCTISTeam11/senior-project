@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 
 export type Role = 'END_USER' | 'VENDOR_USER' | 'ADMIN';
 export type VendorStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+export type VendorMemberRole = 'OWNER' | 'MEMBER';
 
 export interface Principal {
   id: string;
@@ -10,6 +11,7 @@ export interface Principal {
   role: Role;
   vendorId?: string;
   vendorStatus?: VendorStatus;
+  vendorRole?: VendorMemberRole;
 }
 
 interface AuthState {
@@ -29,10 +31,18 @@ function decode(token: string): Principal | null {
       role: Role;
       vendorId?: string;
       vendorStatus?: VendorStatus;
+      vendorRole?: VendorMemberRole;
       exp: number;
     };
     if (json.exp * 1000 < Date.now()) return null;
-    return { id: json.sub, email: json.email, role: json.role, vendorId: json.vendorId, vendorStatus: json.vendorStatus };
+    return {
+      id: json.sub,
+      email: json.email,
+      role: json.role,
+      vendorId: json.vendorId,
+      vendorStatus: json.vendorStatus,
+      vendorRole: json.vendorRole,
+    };
   } catch {
     return null;
   }

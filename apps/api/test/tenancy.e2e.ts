@@ -28,9 +28,10 @@ describe('tenant isolation and admin approval (FR-ACC-13, FR-ADM-01)', () => {
     admin = await adminToken(t);
     a = await registerVendor(t, 'Vendor A');
     b = await registerVendor(t, 'Vendor B');
-    const pending = await t.http().get('/api/v1/admin/vendors?status=PENDING').set(bearer(admin)).expect(200);
-    const aRow = pending.body.find((v: { user: { email: string } }) => v.user.email === a.email);
-    const bRow = pending.body.find((v: { user: { email: string } }) => v.user.email === b.email);
+    const rowOf = async (email: string) =>
+      (await t.http().get('/api/v1/admin/vendors').query({ status: 'PENDING', q: email }).set(bearer(admin)).expect(200)).body.items[0];
+    const aRow = await rowOf(a.email);
+    const bRow = await rowOf(b.email);
     await t.http().post(`/api/v1/admin/vendors/${aRow.id}/approve`).set(bearer(admin)).send({}).expect(201);
     await t
       .http()
@@ -60,8 +61,8 @@ describe('tenant isolation and admin approval (FR-ACC-13, FR-ADM-01)', () => {
 
   it('reject requires a reason', async () => {
     const v = await registerVendor(t, 'Vendor C');
-    const pending = await t.http().get('/api/v1/admin/vendors?status=PENDING').set(bearer(admin)).expect(200);
-    const row = pending.body.find((x: { user: { email: string } }) => x.user.email === v.email);
+    const pending = await t.http().get('/api/v1/admin/vendors').query({ status: 'PENDING', q: v.email }).set(bearer(admin)).expect(200);
+    const row = pending.body.items.find((x: { user: { email: string } }) => x.user.email === v.email);
     await t.http().post(`/api/v1/admin/vendors/${row.id}/reject`).set(bearer(admin)).send({}).expect(400);
   });
 
@@ -109,8 +110,9 @@ describe('tenant isolation and admin approval (FR-ACC-13, FR-ADM-01)', () => {
   });
 
   it('admin, and only admin, sees every tenant', async () => {
+    // Newest first, so the two vendors this suite registered are on the first page.
     const all = await t.http().get('/api/v1/admin/vendors').set(bearer(admin)).expect(200);
-    const emails = all.body.map((v: { user: { email: string } }) => v.user.email);
+    const emails = all.body.items.map((v: { user: { email: string } }) => v.user.email);
     expect(emails).toEqual(expect.arrayContaining([a.email, b.email]));
     await t.http().get('/api/v1/admin/vendors').set(bearer(aToken)).expect(403);
   });

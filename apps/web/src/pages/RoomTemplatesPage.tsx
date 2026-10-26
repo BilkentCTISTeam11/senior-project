@@ -1,7 +1,9 @@
 import { DoorOpen, LayoutTemplate, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { roomTemplateName } from '../lib/localNames';
+import { useNavigate, useSearchParams } from 'react-router';
+import { placementSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -9,6 +11,7 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { PageHeader } from '../components/ui/PageHeader';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
+import { toErrorText } from '../lib/errorText';
 import {
   type RoomView,
   useCreateDesign,
@@ -20,6 +23,7 @@ import {
 export function RoomTemplatesPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const [search] = useSearchParams();
   const templates = useTemplates();
   const createRoom = useCreateFromTemplate();
   const createDesign = useCreateDesign();
@@ -29,7 +33,7 @@ export function RoomTemplatesPage() {
 
   const choose = (template: RoomView) => {
     setSelected(template);
-    setName(template.name);
+    setName(roomTemplateName(t, template));
     setError(undefined);
   };
 
@@ -42,7 +46,7 @@ export function RoomTemplatesPage() {
         name: name.trim(),
       });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
-      navigate(`/editor/${design.id}`);
+      navigate(`/editor/${design.id}${placementSearch(search.get('place'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });
@@ -77,7 +81,7 @@ export function RoomTemplatesPage() {
               <div className="flex aspect-[8/5] items-center justify-center rounded-xl bg-ink-100 p-3 ring-2 ring-transparent transition group-hover:ring-emerald-500">
                 <FloorPlanSvg document={template.document} width={260} height={150} />
               </div>
-              <h2 className="mt-2.5 text-[15px] font-semibold">{template.name}</h2>
+              <h2 className="mt-2.5 text-[15px] font-semibold">{roomTemplateName(t, template)}</h2>
               <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-500">
                 {t('rooms.templates.area', {
                   area: new Intl.NumberFormat(i18n.resolvedLanguage ?? 'tr', {
@@ -128,7 +132,7 @@ export function RoomTemplatesPage() {
             />
             {Boolean(error) && (
               <Alert tone="danger" className="mt-3">
-                {isApiError(error) ? error.message : t('common.error')}
+                {toErrorText(t, error)}
               </Alert>
             )}
             <Button

@@ -22,8 +22,8 @@ describe('mapWebPathToRoute', () => {
     expect(mapWebPathToRoute('/login?returnTo=/editor/x')).toEqual({ kind: 'close' });
     expect(mapWebPathToRoute('/p/')).toEqual({ kind: 'close' });
     expect(mapWebPathToRoute('/p/a/b')).toEqual({ kind: 'close' });
-    expect(mapWebPathToRoute('/messages/new')).toEqual({ kind: 'close' });
-    expect(mapWebPathToRoute('/messages/new?design=%3Cscript%3E')).toEqual({ kind: 'close' });
+    expect(mapWebPathToRoute('/messages/new')).toEqual({ kind: 'route', href: '/messages/new?design=', action: 'messageVendor' });
+    expect(mapWebPathToRoute('/messages/new?design=%3Cscript%3E')).toEqual({ kind: 'route', href: '/messages/new?design=', action: 'messageVendor' });
   });
 
   it('maps the editor exits to app routes', () => {
@@ -34,13 +34,13 @@ describe('mapWebPathToRoute', () => {
     expect(mapWebPathToRoute('/v/demir-mobilya')).toEqual({
       kind: 'route', href: '/vendor/demir-mobilya', action: 'vendor', param: 'demir-mobilya',
     });
-    expect(mapWebPathToRoute('/messages/new?design=0192a-bc')).toEqual({
-      kind: 'route', href: '/messages/new?design=0192a-bc', action: 'messageVendor', param: '0192a-bc',
-    });
+    expect(mapWebPathToRoute('/messages/new?design=0192a-bc')).toEqual({ kind: 'route', href: '/messages/new?design=', action: 'messageVendor' });
   });
 
-  it('has no built destinations yet (temporary: close + toast)', () => {
-    expect(BUILT_ACTIONS.size).toBe(0);
+  it('opens the implemented plans screen and preserves quota reasons', () => {
+    expect(BUILT_ACTIONS.has('plans')).toBe(true);
+    expect(mapWebPathToRoute('/plans', { reason: 'quota' })).toEqual({ kind: 'route', href: '/plans?reason=quota', action: 'plans' });
+    expect(mapWebPathToRoute('/plans?reason=quota')).toEqual({ kind: 'route', href: '/plans?reason=quota', action: 'plans' });
   });
 });
 
@@ -76,10 +76,11 @@ describe('helpers', () => {
     expect(editorUrl('http://h:5173', 'abc', { perf: false, appWeb: true })).toBe('http://h:5173/editor/abc?perf=0&host=app-web');
     expect(isValidDesignId('0192f0a1-7c3e-7000-8000-000000000000')).toBe(true);
     expect(isValidDesignId('../x')).toBe(false);
-    expect(injectedBootstrap({ accessToken: 't"k', locale: 'en' }))
-      .toBe('window.__KEYIF_HOST__ = {"accessToken":"t\\"k","locale":"en"}; true;');
-    expect(hostMessageScript({ type: 'host/back' }))
-      .toBe('window.__keyifHostReceive && window.__keyifHostReceive({"type":"host/back"}); true;');
+    const bootstrap = injectedBootstrap({ accessToken: 't"k', locale: 'en' }, 'https://web.example');
+    expect(bootstrap).toContain('if (location.origin === "https://web.example")');
+    expect(bootstrap).toContain(JSON.stringify({ accessToken: 't"k', locale: 'en' }));
+    expect(hostMessageScript({ type: 'host/back' }, 'https://web.example'))
+      .toBe('if (location.origin === "https://web.example") { window.__keyifHostReceive && window.__keyifHostReceive({"type":"host/back"}); } true;');
   });
 
   it('keeps the native bridge on the editor origin', () => {
@@ -113,4 +114,19 @@ describe('helpers', () => {
     trust.loaded('blob:https://editor.example/id');
     expect(trust.canSend()).toBe(false);
   });
+});
+
+it('forwards only UUID placement parameters into the embedded editor', () => {
+  const place = '0192f0a1-7c3e-7000-8000-000000000000';
+  expect(editorUrl('http://h:5173', 'abc', { perf: false, place })).toBe(`http://h:5173/editor/abc?perf=0&place=${place}`);
+  for (const invalid of ['abc', '../x', 'a&place=b', '', undefined]) {
+    expect(editorUrl('http://h:5173', 'abc', { perf: false, place: invalid })).toBe('http://h:5173/editor/abc?perf=0');
+  }
+  expect(isValidDesignId('abc')).toBe(false);
+});
+
+it('routes the editor cost-sheet exit to a design inquiry with its id', () => {
+  const id = '0192f0a1-7c3e-7000-8000-000000000000';
+  expect(BUILT_ACTIONS.has('messageVendor')).toBe(true);
+  expect(mapWebPathToRoute(`/messages/new?design=${id}`)).toEqual({ kind: 'route', href: `/messages/new?design=${id}`, action: 'messageVendor', param: id });
 });

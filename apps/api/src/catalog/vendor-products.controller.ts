@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -25,16 +26,18 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { ProductStatus, Role } from '../generated/prisma/client';
+import { AssetStatus, Prisma, ProductStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
+import { isSkuConflict } from '../vendor/sku';
 import {
   type BundleMemberInputDto,
   CreateProductDto,
   ReorderImagesDto,
   UpdateProductDto,
+  type VariantInputDto,
   VendorProductQueryDto,
 } from './dto/vendor-product.dto';
 
@@ -47,6 +50,12 @@ type SerializableProduct = {
   bundleMembers?: unknown;
   [k: string]: unknown;
 };
+
+/** True when a write lost the race for a slug another write took after `uniqueSlug` found it free. */
+function isSlugConflict(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
+  return `${JSON.stringify(error.meta ?? {})} ${error.message}`.toLowerCase().includes('slug');
+}
 
 function slugify(input: string): string {
   return input
@@ -69,7 +78,7 @@ function slugify(input: string): string {
 @ApiTags('vendor')
 @ApiBearerAuth()
 @Roles(Role.VENDOR_USER)
-@VendorScoped({ approvedOnly: true })
+@VendorScoped({ access: 'draft' })
 @Controller('vendor/products')
 export class VendorProductsController {
   constructor(
@@ -85,7 +94,7 @@ export class VendorProductsController {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 30;
     const where = { vendorId, deletedAt: null, ...(q.status ? { status: q.status as ProductStatus } : {}) };
-    const [items, total, entitlements] = await Promise.all([
+    const [items, total, byStatus, entitlements] = await Promise.all([
       this.prisma.product.findMany({
         where,
         orderBy: { updatedAt: 'desc' },
@@ -94,11 +103,13 @@ export class VendorProductsController {
         include: {
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
-          assets: { where: { isCurrent: true }, take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
-          _count: { select: { variants: true, inquiries: true } },
+          // The version in use; without one, the newest upload, so a model in review or turned down shows as such.
+          assets: { orderBy: [{ isCurrent: 'desc' }, { version: 'desc' }], take: 1, select: { id: true, status: true, tier: true, rejectionReason: true } },
+          _count: { select: { variants: true, inquiries: true, images: true } },
         },
       }),
       this.prisma.product.count({ where }),
+      this.prisma.product.groupBy({ by: ['status'], where: { vendorId, deletedAt: null }, _count: { _all: true } }),
       this.entitlements.forVendor(vendorId),
     ]);
     return {
@@ -113,35 +124,53 @@ export class VendorProductsController {
         thumbnailUrl: p.images[0]?.url ?? null,
         asset: p.assets[0] ?? null,
         isBundle: p.isBundle,
+        sku: p.sku,
+        brand: p.brand,
+        imageCount: p._count.images,
         variantCount: p._count.variants,
         inquiryCount: p._count.inquiries,
         viewCount: p.viewCount,
         placeCount: p.placeCount,
         updatedAt: p.updatedAt,
+        // A11: shown as "Admin tarafından yayından kaldırıldı" with the reason; hidden from customers until restored.
+        takenDownAt: p.takenDownAt,
+        takedownReason: p.takedownReason,
       })),
       page,
       pageSize,
       total,
+      counts: {
+        all: byStatus.reduce((n, g) => n + g._count._all, 0),
+        DRAFT: byStatus.find((g) => g.status === 'DRAFT')?._count._all ?? 0,
+        ACTIVE: byStatus.find((g) => g.status === 'ACTIVE')?._count._all ?? 0,
+        INACTIVE: byStatus.find((g) => g.status === 'INACTIVE')?._count._all ?? 0,
+      },
       entitlements,
     };
   }
 
+  // New listings wait for the approval (PENDING applicants keep editing the drafts they already have).
+  @VendorScoped({ access: 'approved' })
   @Post()
   @ApiOperation({ summary: 'Create a listing (stays DRAFT until activated; FR-VND-01)' })
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
     await this.assertLeafCategory(dto.categoryId);
+    await this.assertSkuFree(vendorId, dto.sku);
     const { variants, bundleMembers, isBundle, ...fields } = dto;
     if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
-    const product = await this.prisma.product.create({
+    const product = await this.withFreshSlug(dto.name, (slug) =>
+      this.prisma.product.create({
       data: {
         vendorId,
         ...fields,
         isBundle: isBundle ?? false,
+        sku: fields.sku?.trim() || null,
+        brand: fields.brand?.trim() || null,
         description: fields.description ?? '',
-        slug: await this.uniqueSlug(dto.name),
+        slug,
         status: ProductStatus.DRAFT,
         variants: variants?.length
-          ? { create: variants.map((v, i) => ({ name: v.name, type: v.type, value: v.value, priceDelta: v.priceDelta ?? 0, available: v.available ?? true, sortOrder: i })) }
+          ? { create: variants.map((v, i) => this.variantData(v, i)) }
           : undefined,
         bundleMembers:
           isBundle && bundleMembers?.length
@@ -149,7 +178,8 @@ export class VendorProductsController {
             : undefined,
       },
       include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
-    });
+    }),
+    ).catch(this.skuRace);
     return this.serialize(this.shapeBundleMembers(product));
   }
 
@@ -171,6 +201,7 @@ export class VendorProductsController {
   ) {
     const product = await this.owned(id, vendorId, user, req);
     if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
+    if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
     const { variants, bundleMembers, isBundle, ...fields } = dto;
     const nextIsBundle = isBundle ?? product.isBundle;
     const turningOn = isBundle === true && !product.isBundle;
@@ -185,12 +216,13 @@ export class VendorProductsController {
     if (turningOn || hasMembersToSync) await this.assertBundleMembers(vendorId, product.id, bundleMembers ?? []);
     const syncBundle = hasMembersToSync || turningOff;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
       if (variants) {
         const keep = variants.filter((v) => v.id).map((v) => v.id!);
         await tx.productVariant.deleteMany({ where: { productId: product.id, id: { notIn: keep } } });
         for (const [i, v] of variants.entries()) {
-          const data = { name: v.name, type: v.type, value: v.value, priceDelta: v.priceDelta ?? 0, available: v.available ?? true, sortOrder: i };
+          const data = this.variantData(v, i);
           if (v.id) await tx.productVariant.updateMany({ where: { id: v.id, productId: product.id }, data });
           else await tx.productVariant.create({ data: { ...data, productId: product.id } });
         }
@@ -206,19 +238,27 @@ export class VendorProductsController {
           });
         }
       }
+      const data = {
+        ...fields,
+        ...(isBundle !== undefined ? { isBundle } : {}),
+        ...(fields.sku !== undefined ? { sku: fields.sku.trim() || null } : {}),
+        ...(fields.brand !== undefined ? { brand: fields.brand.trim() || null } : {}),
+      };
       return tx.product.update({
         where: { id: product.id },
-        data: { ...fields, ...(isBundle !== undefined ? { isBundle } : {}) },
+        data,
         include: {
           variants: { orderBy: { sortOrder: 'asc' } },
           images: { orderBy: { sortOrder: 'asc' } },
           bundleMembers: this.bundleMembersInclude,
         },
       });
-    });
+    })
+      .catch(this.skuRace);
     return this.serialize(this.shapeBundleMembers(updated));
   }
 
+  @VendorScoped({ access: 'approved' })
   @Post(':id/activate')
   @ApiOperation({ summary: 'Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image' })
   async activate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
@@ -227,6 +267,11 @@ export class VendorProductsController {
     const imageCount = await this.prisma.productImage.count({ where: { productId: product.id } });
     if (imageCount === 0) {
       throw new BadRequestException({ code: 'IMAGE_REQUIRED', message: 'Add at least one photograph before publishing.' });
+    }
+    // V26 publish lock: a scan waiting for admin approval keeps the listing a draft until it is decided.
+    const inReview = await this.prisma.asset3D.count({ where: { productId: product.id, status: AssetStatus.ADMIN_REVIEW } });
+    if (inReview > 0) {
+      throw new ConflictException({ code: 'ASSET_IN_REVIEW', message: 'The 3D model is waiting for admin approval; the listing stays a draft until then.' });
     }
     await this.entitlements.assertVendor(vendorId, 'listing.activate');
     const updated = await this.prisma.product.update({
@@ -442,6 +487,53 @@ export class VendorProductsController {
     if (cat._count.children > 0) throw new BadRequestException({ code: 'CATEGORY_NOT_LEAF', message: 'Pick the most specific category.' });
   }
 
+  /** Variant columns from the input; reaching stock 0 switches the combination off (V14 auto-pause). */
+  private variantData(v: VariantInputDto, sortOrder: number) {
+    return {
+      name: v.name,
+      type: v.type,
+      value: v.value,
+      priceDelta: v.priceDelta ?? 0,
+      available: v.stock === 0 ? false : (v.available ?? true),
+      sortOrder,
+      sku: v.sku?.trim() || null,
+      stock: v.stock ?? null,
+      minStock: v.minStock ?? null,
+      leadTimeDays: v.leadTimeDays ?? null,
+    };
+  }
+
+  /** Two writes can pass the check above together; the unique index stops the second, which is reported the same way. */
+  private skuRace = (error: unknown): never => {
+    if (isSkuConflict(error)) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
+    throw error;
+  };
+
+  /** SKUs are unique per vendor among live products (case-insensitive). */
+  private async assertSkuFree(vendorId: string, sku: string | undefined, exceptId?: string): Promise<void> {
+    const value = sku?.trim();
+    if (!value) return;
+    const clash = await this.prisma.product.findFirst({
+      where: { vendorId, deletedAt: null, sku: { equals: value, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { id: true },
+    });
+    if (clash) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
+  }
+
+  /**
+   * Creates with a free slug. Two listings with the same name can both find the same slug free; the database takes the
+   * first, and the other picks the next free one (a few tries), so it then fails only for a real reason such as its SKU.
+   */
+  private async withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await create(await this.uniqueSlug(name));
+      } catch (error) {
+        if (attempt >= 3 || !isSlugConflict(error)) throw error;
+      }
+    }
+  }
+
   private async uniqueSlug(name: string): Promise<string> {
     const base = slugify(name) || 'urun';
     for (let i = 0; i < 50; i++) {
@@ -453,8 +545,10 @@ export class VendorProductsController {
   }
 
   private serialize(p: SerializableProduct) {
+    // Moderation bookkeeping stays with the team; the vendor sees only whether and why a product was taken down.
+    const { moderatedAt: _m, moderatedById: _mb, moderatedVersion: _mv, contentVersion: _cv, takenDownById: _tb, ...rest } = p;
     return {
-      ...p,
+      ...rest,
       price: Number(p.price),
       averageScore: Number(p.averageScore),
       variants: p.variants?.map((v) => ({ ...v, priceDelta: Number(v.priceDelta) })),

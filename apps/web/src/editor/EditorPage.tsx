@@ -8,6 +8,8 @@ import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.
 import { useEditorStore } from './editor.store';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
+import { usePlaceProduct } from './usePlaceProduct';
+import { toErrorText } from '../lib/errorText';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
 
@@ -27,6 +29,7 @@ export function EditorPage() {
   const store = useEditorStore();
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && !s.readOnly);
   const [shareOpen, setShareOpen] = useState(false);
+  const { notice: placeNotice } = usePlaceProduct(designId, loaded);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -48,8 +51,12 @@ export function EditorPage() {
           products,
         });
       })
-      .catch((e) => { if (active) setLoadError(isApiError(e) ? e.message : t('common.error')); });
-    return () => { active = false; };
+      .catch((e) => {
+        if (active) setLoadError(toErrorText(t, e));
+      });
+    return () => {
+      active = false;
+    };
   }, [design.data, room.data, loaded, t]);
 
   const doSave = async (autosave = false) => {
@@ -67,10 +74,10 @@ export function EditorPage() {
     } catch (e) {
       if (isApiError(e) && e.code === 'VERSION_CONFLICT') setSaveError(t('editor.conflict'));
       else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
-        setSaveError(t('editor.blockedSave', { reason: e.message }));
+        setSaveError(t('editor.blockedSave', { reason: t('apiErrors.PLACEMENT_BLOCKED') }));
       else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED')
         navigate('/plans', { state: { reason: 'quota' } });
-      else setSaveError(isApiError(e) ? e.message : t('common.error'));
+      else setSaveError(toErrorText(t, e));
     }
   };
 
@@ -89,7 +96,8 @@ export function EditorPage() {
   }, [dirty, lastChangeAt]);
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
-      if (!useEditorStore.getState().readOnly && useEditorStore.getState().dirty) e.preventDefault();
+      if (!useEditorStore.getState().readOnly && useEditorStore.getState().dirty)
+        e.preventDefault();
     };
     window.addEventListener('beforeunload', onUnload);
     return () => window.removeEventListener('beforeunload', onUnload);
@@ -156,10 +164,34 @@ export function EditorPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (design.isError || room.isError || loadError) return <div className="p-6"><Alert tone="danger">{loadError ?? t('common.error')}</Alert></div>;
+  if (design.isError || room.isError || loadError)
+    return (
+      <div className="p-6">
+        <Alert tone="danger">{loadError ?? t('common.error')}</Alert>
+      </div>
+    );
   if (!loaded) return <div className="p-6 text-ink-500">{t('common.loading')}</div>;
-  return <><EditorShell saving={save.isPending} onSave={doSave} saveError={saveError} onShare={() => setShareOpen(true)} />
-    {shareOpen && <ShareDialog designId={designId!} name={store.name} dirty={dirty} saving={save.isPending} onSave={doSave} onClose={() => setShareOpen(false)} image />}
-    <ToastViewport />
-  </>;
+  return (
+    <>
+      <EditorShell
+        saving={save.isPending}
+        onSave={doSave}
+        saveError={saveError}
+        placeNotice={placeNotice}
+        onShare={() => setShareOpen(true)}
+      />
+      {shareOpen && (
+        <ShareDialog
+          designId={designId!}
+          name={store.name}
+          dirty={dirty}
+          saving={save.isPending}
+          onSave={doSave}
+          onClose={() => setShareOpen(false)}
+          image
+        />
+      )}
+      <ToastViewport />
+    </>
+  );
 }

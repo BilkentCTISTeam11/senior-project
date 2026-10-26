@@ -24,12 +24,14 @@ export function EditorShell({
   saving = false,
   onSave = async () => {},
   saveError = null,
+  placeNotice = null,
   onShare,
   topBar,
 }: {
   saving?: boolean;
   onSave?: () => Promise<void>;
   saveError?: string | null;
+  placeNotice?: ReactNode;
   onShare?: () => void;
   topBar?: ReactNode;
 }) {
@@ -137,6 +139,11 @@ export function EditorShell({
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
+        {placeNotice && (
+          <Alert tone="warning" className="pointer-events-auto w-full">
+            {placeNotice}
+          </Alert>
+        )}
         {saveError && (
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">

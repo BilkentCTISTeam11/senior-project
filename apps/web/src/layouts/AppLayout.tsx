@@ -1,10 +1,19 @@
-import { Compass, Heart, Mail, MessageSquare, Search, Shield, Sofa, User } from 'lucide-react';
+import {
+  Compass,
+  Heart,
+  Mail,
+  MessageSquare,
+  Search,
+  Sofa,
+  User,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet } from 'react-router';
-import { useIsAuthenticated, usePrincipal } from '../auth/auth.store';
+import { useIsAuthenticated } from '../auth/auth.store';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { LocationPicker } from '../components/LocationPicker';
 import { ToastViewport } from '../components/ui/Toast';
+import { UnreadDot } from '../components/ui/UnreadDot';
 import { cn } from '../lib/cn';
 import { useUnreadCount } from '../messaging/messaging.api';
 
@@ -23,7 +32,6 @@ const tabs = [
 export function AppLayout() {
   const { t } = useTranslation();
   const isAuthenticated = useIsAuthenticated();
-  const isAdmin = usePrincipal()?.role === 'ADMIN';
   const unread = useUnreadCount().data?.unread ?? 0;
   const pill =
     'flex h-10 shrink-0 items-center rounded-full border border-ink-200 bg-ink-50 px-3.5 text-sm font-semibold text-ink-950 transition-colors hover:bg-ink-100';
@@ -32,15 +40,12 @@ export function AppLayout() {
       <header className="sticky top-0 z-20 hidden border-b border-ink-200 bg-ink-50/95 backdrop-blur md:block">
         <div className="mx-auto flex h-[72px] w-full max-w-[1920px] items-center gap-8 px-8">
           <div className="flex flex-1 items-center gap-3">
-            <NavLink
-              to="/"
-              className="shrink-0 text-3xl font-bold tracking-tight text-emerald-500"
-            >
+            <NavLink to="/" className="shrink-0 text-3xl font-bold tracking-tight text-emerald-500">
               {t('app.name')}
             </NavLink>
             <LocationPicker />
           </div>
-          <SearchBar className="w-full max-w-xl shrink-0" size="sm" />
+          <SearchBar className="w-full min-w-0 max-w-lg shrink" size="sm" />
           <div className="flex flex-1 shrink-0 items-center justify-end gap-4">
             {!isAuthenticated && (
               <NavLink
@@ -53,12 +58,6 @@ export function AppLayout() {
             <NavLink to="/rooms" className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}>
               {t('nav.rooms')}
             </NavLink>
-            {isAdmin && (
-              <NavLink to="/admin" className={({ isActive }) => cn(pill, isActive && 'bg-ink-100')}>
-                <Shield className="mr-1.5 size-4" aria-hidden />
-                {t('nav.admin')}
-              </NavLink>
-            )}
             <NavLink
               to="/favorites"
               aria-label={t('nav.favorites')}
@@ -73,9 +72,10 @@ export function AppLayout() {
               to="/messages"
               aria-label={unread > 0 ? `${t('nav.messages')} (${unread})` : t('nav.messages')}
               title={t('nav.messages')}
-              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-copper-600 text-copper-100 transition-colors hover:bg-copper-500"
+              className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-copper-600 text-copper-100 transition-colors hover:bg-copper-500"
             >
               <Mail className="size-[18px]" aria-hidden />
+              <UnreadDot count={unread} className="right-0 top-0" />
             </NavLink>
             {isAuthenticated && (
               <NavLink
@@ -108,16 +108,6 @@ export function AppLayout() {
             >
               <Heart className="size-[18px]" aria-hidden />
             </NavLink>
-            {isAdmin && (
-              <NavLink
-                to="/admin"
-                aria-label={t('nav.admin')}
-                title={t('nav.admin')}
-                className="flex size-9 items-center justify-center rounded-full border border-ink-200 bg-ink-50 text-ink-950"
-              >
-                <Shield className="size-[18px]" aria-hidden />
-              </NavLink>
-            )}
           </div>
         </div>
       </header>
@@ -145,14 +135,7 @@ export function AppLayout() {
               >
                 <span className="relative">
                   <Icon className="size-5" aria-hidden />
-                  {to === '/messages' && unread > 0 && (
-                    <span
-                      className="absolute -right-2 -top-1 rounded-full bg-copper-600 px-1.5 text-[10px] font-semibold text-white"
-                      aria-label={`${unread}`}
-                    >
-                      {unread}
-                    </span>
-                  )}
+                  {to === '/messages' && <UnreadDot count={unread} className="-right-1 -top-0.5" />}
                 </span>
                 {t(key)}
               </NavLink>

@@ -8,7 +8,7 @@ export function configureRouting(app: INestApplication): void {
 
 export function buildOpenApiDocument(app: INestApplication) {
   const config = new DocumentBuilder()
-    .setTitle('Keyif API')
+    .setTitle('Renoda API')
     .setDescription(
       'Multi-Vendor 3D Room Design and Furniture Commerce Platform — shared, versioned API contract (NFR-MNT-07).',
     )

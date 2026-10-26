@@ -7,6 +7,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Field, TextArea } from '../../components/ui/Field';
+import { toErrorText } from '../../lib/errorText';
 
 function Section({ title }: { title: string }) {
   return <h2 className="pt-1 text-sm font-semibold text-emerald-600">{title}</h2>;
@@ -71,7 +72,7 @@ export function RegisterVendorPage() {
       </div>
       {register.isError && (
         <Alert tone="danger">
-          {isApiError(register.error) ? register.error.message : t('common.error')}
+          {toErrorText(t, register.error)}
           {isApiError(register.error) && Array.isArray(register.error.details) && (
             <ul className="mt-1 list-disc pl-5">
               {(register.error.details as string[]).map((d) => (

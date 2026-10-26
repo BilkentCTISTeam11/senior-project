@@ -1,9 +1,10 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { PlanAudience, type Prisma, SubscriptionStatus } from '../generated/prisma/client';
+import { PlanAudience, type Prisma, Role, SubscriptionStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
-export type UserAction = 'room.create' | 'design.create' | 'design.place' | 'capture' | 'ai.propose';
+export type UserAction =
+  'room.create' | 'design.create' | 'design.place' | 'capture' | 'ai.propose';
 export type VendorAction = 'listing.activate';
 
 export interface QuotaLine {
@@ -55,7 +56,10 @@ export class EntitlementsService {
 
   // ───────────────────────── end users ─────────────────────────
 
-  async forUser(userId: string, db: Prisma.TransactionClient = this.prisma): Promise<UserEntitlements> {
+  async forUser(
+    userId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<UserEntitlements> {
     const sub = await this.activeSubscription(userId, db);
     const [rooms, designs] = await Promise.all([
       db.room.count({ where: { userId, deletedAt: null } }),
@@ -78,7 +82,12 @@ export class EntitlementsService {
    * Throws 403 with a machine-readable code when the action is not allowed.
    * `count` is the number that would exist after the action (e.g. items in the design being saved).
    */
-  async assertUser(userId: string, action: UserAction, count?: number, db: Prisma.TransactionClient = this.prisma): Promise<void> {
+  async assertUser(
+    userId: string,
+    action: UserAction,
+    count?: number,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<void> {
     const ent = await this.forUser(userId, db);
     switch (action) {
       case 'room.create':
@@ -131,7 +140,12 @@ export class EntitlementsService {
       where: { vendorId, status: 'ACTIVE', deletedAt: null },
     });
     return {
-      plan: { id: vendor.plan.id, code: vendor.plan.code, name: vendor.plan.name, period: vendor.plan.period },
+      plan: {
+        id: vendor.plan.id,
+        code: vendor.plan.code,
+        name: vendor.plan.name,
+        period: vendor.plan.period,
+      },
       activeListings: { used: active, limit: vendor.plan.listingQuota },
     };
   }
@@ -140,7 +154,10 @@ export class EntitlementsService {
   async assertVendor(vendorId: string, action: VendorAction, additional = 1): Promise<void> {
     const ent = await this.forVendor(vendorId);
     if (action === 'listing.activate') {
-      this.check(action, { used: ent.activeListings.used + additional, limit: ent.activeListings.limit });
+      this.check(action, {
+        used: ent.activeListings.used + additional,
+        limit: ent.activeListings.limit,
+      });
     }
   }
 
@@ -156,7 +173,8 @@ export class EntitlementsService {
   // ───────────────────────── internals ─────────────────────────
 
   private check(action: string, line: QuotaLine): void {
-    if (line.limit !== null && line.used > line.limit) throw new QuotaExceededException(action, line);
+    if (line.limit !== null && line.used > line.limit)
+      throw new QuotaExceededException(action, line);
   }
 
   private async activeSubscription(userId: string, db: Prisma.TransactionClient) {
@@ -166,10 +184,14 @@ export class EntitlementsService {
       include: { plan: true },
     });
     if (sub) return sub;
-    // Legacy/vendor accounts without a subscription fall back to the default end-user plan.
+    // Legacy accounts without a subscription fall back to the default end-user plan.
     const plan = await db.planDefinition.findFirstOrThrow({
       where: { audience: PlanAudience.END_USER, isDefault: true },
     });
+    // Vendor and admin accounts have no customer side: report the default limits (GET /users/me keeps its shape) but
+    // never subscribe them to an end-user plan. Their customer routes answer 403 before any quota is checked.
+    const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } });
+    if (user.role !== Role.END_USER) return { plan, aiAllowanceRemaining: 0 };
     return db.userSubscription.create({
       data: { userId, planId: plan.id, aiAllowanceRemaining: plan.aiAllowance },
       include: { plan: true },

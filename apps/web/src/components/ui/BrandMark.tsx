@@ -1,6 +1,6 @@
 import { cn } from '../../lib/cn';
 
-/** Figma "AuthCard" logo tile: 40 px emerald square with a white "K". */
+/** Figma "AuthCard" logo tile: 40 px emerald square with a white "R". */
 export function BrandMark({ className }: { className?: string }) {
   return (
     <div
@@ -10,7 +10,7 @@ export function BrandMark({ className }: { className?: string }) {
         className,
       )}
     >
-      K
+      R
     </div>
   );
 }

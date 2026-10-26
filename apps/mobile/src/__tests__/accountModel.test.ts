@@ -1,0 +1,49 @@
+import type { Me, Plan } from '@keyif/api-client';
+import { notificationsFor, planFeatureLines, profileRows, validateRegistration } from '../account/model';
+import i18n from '../i18n';
+
+it('requires a valid name, e-mail, long password and privacy consent', () => {
+  expect(validateRegistration('A', 'bad', 'short', false)).toEqual({ name: false, email: false, password: false, consent: false });
+  expect(Object.values(validateRegistration('Ada', 'ada@test.local', 'password123', true)).every(Boolean)).toBe(true);
+});
+
+it('shows exactly the plan capabilities and disabled features', () => {
+  const plan = { roomQuota: 1, designQuota: null, placementQuota: 3, captureEnabled: false, aiEnabled: true } as Plan;
+  const lines = planFeatureLines(plan, (key, values) => `${key}:${JSON.stringify(values ?? {})}`);
+  expect(lines).toHaveLength(5);
+  expect(lines.map((line) => line.ok)).toEqual([true, true, false, true, true]);
+  expect(lines[0]?.text).toContain('"count":1');
+  expect(lines[0]?.text).toContain('plans.unlimited');
+});
+
+it.each([
+  [1, '1 room · 1 design', '1 placement per design', '1 oda · 1 tasarım', 'Tasarım başına 1 ürün'],
+  [2, '2 rooms · 2 designs', '2 placements per design', '2 oda · 2 tasarım', 'Tasarım başına 2 ürün'],
+  [0, '0 rooms · 0 designs', '0 placements per design', '0 oda · 0 tasarım', 'Tasarım başına 0 ürün'],
+  [null, 'Unlimited rooms · Unlimited designs', 'Unlimited placements per design', 'Sınırsız oda · Sınırsız tasarım', 'Tasarım başına Sınırsız ürün'],
+] as const)('formats plan quotas of %s in English and Turkish', (quota, english, placements, turkish, products) => {
+  const plan = { roomQuota: quota, designQuota: quota, placementQuota: quota, captureEnabled: false, aiEnabled: true } as Plan;
+  const en = planFeatureLines(plan, i18n.getFixedT('en'));
+  const tr = planFeatureLines(plan, i18n.getFixedT('tr'));
+  expect(en[0]?.text).toBe(english);
+  expect(en[4]?.text).toBe(placements);
+  expect(tr[0]?.text).toBe(turkish);
+  expect(tr[4]?.text).toBe(products);
+});
+
+it('derives only actionable notifications from account state', () => {
+  const me = { emailVerified: false, role: 'END_USER', entitlements: { rooms: { used: 1, limit: 1 } } } as Me;
+  expect(notificationsFor(me)).toEqual([
+    { key: 'verify', destination: '/profile' },
+    { key: 'quota', destination: '/plans', used: 1, limit: 1 },
+  ]);
+  expect(notificationsFor({ ...me, emailVerified: true, entitlements: { ...me.entitlements, rooms: { used: 0, limit: 1 } } })).toEqual([]);
+});
+
+it('provides only working profile rows for each role', () => {
+  expect(profileRows('GUEST')).toEqual([]);
+  expect(profileRows('END_USER')).toEqual(['settings', 'plans', 'favorites']);
+  expect(profileRows('VENDOR_USER')).toEqual(['settings', 'favorites', 'vendorStatus']);
+  expect(profileRows('VENDOR_USER')).not.toContain('plans');
+  expect(profileRows('ADMIN')).toEqual(['settings', 'favorites']);
+});

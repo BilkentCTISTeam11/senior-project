@@ -10,6 +10,8 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.production.example
+!.env.backup.example
 
 # prisma generated client
 apps/api/src/generated/
@@ -30,3 +32,6 @@ test-results/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Claude Code local files
+.claude/

@@ -8,6 +8,8 @@ import { PrismaService } from '../prisma/prisma.service';
 export interface CategoryNode {
   id: string;
   name: string;
+  /** English name; null when the team has not given one (show `name`). */
+  nameEn: string | null;
   slug: string;
   depth: number;
   productCount: number;
@@ -26,18 +28,22 @@ export class CategoriesController {
   @ApiOperation({ summary: 'Category tree with active product counts' })
   @ApiOkResponse({ type: CategoryResponse, isArray: true })
   async tree(): Promise<CategoryNode[]> {
-    const [rows, counts] = await Promise.all([
+    const [allRows, counts] = await Promise.all([
       this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),
       this.prisma.product.groupBy({
         by: ['categoryId'],
-        where: { status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+        where: { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
         _count: { _all: true },
       }),
     ]);
     const countBy = new Map(counts.map((c) => [c.categoryId, c._count._all]));
     const nodes = new Map<string, CategoryNode>();
+    // A12: a hidden category takes its whole subtree out of the public tree (rows come parents first).
+    const hidden = new Set<string>();
+    for (const r of allRows) if (r.status === 'HIDDEN' || (r.parentId && hidden.has(r.parentId))) hidden.add(r.id);
+    const rows = allRows.filter((r) => !hidden.has(r.id));
     for (const r of rows) {
-      nodes.set(r.id, { id: r.id, name: r.name, slug: r.slug, depth: r.depth, productCount: countBy.get(r.id) ?? 0, children: [] });
+      nodes.set(r.id, { id: r.id, name: r.name, nameEn: r.nameEn, slug: r.slug, depth: r.depth, productCount: countBy.get(r.id) ?? 0, children: [] });
     }
     const roots: CategoryNode[] = [];
     for (const r of rows) {

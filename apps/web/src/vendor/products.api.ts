@@ -2,7 +2,17 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, apiUpload } from '../api/client';
 
 export type ProductStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE';
-export type AssetStatus = 'PENDING' | 'VALIDATED' | 'REJECTED';
+export type AssetStatus =
+  | 'PENDING'
+  | 'CONVERTING'
+  | 'VALIDATING'
+  | 'ADMIN_REVIEW'
+  | 'VALIDATED'
+  | 'REJECTED'
+  | 'FAILED';
+
+/** Statuses the worker is still moving through; the UI polls while any asset is in one. */
+export const ASSET_IN_PROGRESS: AssetStatus[] = ['PENDING', 'CONVERTING', 'VALIDATING'];
 export type AnchorType = 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 export type FixtureType =
   'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
@@ -15,6 +25,10 @@ export interface ProductVariantInput {
   value: string;
   priceDelta?: number;
   available?: boolean;
+  sku?: string | null;
+  stock?: number | null;
+  minStock?: number | null;
+  leadTimeDays?: number | null;
 }
 
 export interface ProductVariant extends ProductVariantInput {
@@ -50,6 +64,8 @@ export interface ProductInput {
   colours?: string[];
   styleTags?: string[];
   externalUrl?: string;
+  brand?: string | null;
+  sku?: string | null;
   variants?: ProductVariantInput[];
   isBundle?: boolean;
   bundleMembers?: BundleMemberInput[];
@@ -74,6 +90,8 @@ export interface VendorProduct extends Omit<ProductInput, 'bundleMembers'> {
   bundleMembers: BundleMember[];
   createdAt: string;
   updatedAt: string;
+  takenDownAt: string | null;
+  takedownReason: string | null;
 }
 
 export interface VendorProductListItem {
@@ -87,11 +105,17 @@ export interface VendorProductListItem {
   thumbnailUrl: string | null;
   asset: { id: string; status: AssetStatus; tier: string; rejectionReason: string | null } | null;
   isBundle: boolean;
+  sku: string | null;
+  brand: string | null;
+  imageCount: number;
   variantCount: number;
   inquiryCount: number;
   viewCount: number;
   placeCount: number;
   updatedAt: string;
+  /** A11: taken down by the Keyif team; hidden from customers until the team restores it. */
+  takenDownAt: string | null;
+  takedownReason: string | null;
 }
 
 export type AssetTier = 'TIER1_MISSING' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';
@@ -103,9 +127,14 @@ export interface VendorAsset {
   tier: AssetTier;
   sourceFormat: AssetSourceFormat;
   glbUrl: string | null;
+  usdzUrl: string | null;
   thumbnailUrl: string | null;
   triangleCount: number | null;
   fileSize: number | null;
+  boundsWidth: number | null;
+  boundsDepth: number | null;
+  boundsHeight: number | null;
+  reviewedAt: string | null;
   version: number;
   status: AssetStatus;
   rejectionReason: string | null;
@@ -134,6 +163,7 @@ export interface VendorProductsPage {
   page: number;
   pageSize: number;
   total: number;
+  counts: { all: number; DRAFT: number; ACTIVE: number; INACTIVE: number };
   entitlements: VendorEntitlements;
 }
 
@@ -242,7 +272,7 @@ export function useVendorAssets(productId: string | undefined) {
     queryFn: () => api<VendorAssetsResponse>(`/vendor/products/${productId}/assets`),
     enabled: Boolean(productId),
     refetchInterval: (query) =>
-      query.state.data?.assets.some((asset) => asset.status === 'PENDING') ? 2500 : false,
+      query.state.data?.assets.some((asset) => ASSET_IN_PROGRESS.includes(asset.status)) ? 2500 : false,
   });
 }
 

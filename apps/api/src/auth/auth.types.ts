@@ -1,4 +1,4 @@
-import { type Role, type VendorStatus } from '../generated/prisma/client';
+import { type AdminRole, type Role, type VendorMemberRole, type VendorStatus } from '../generated/prisma/client';
 
 /** Principal attached to `req.user` after bearer verification. Kept small; hydrate on demand. */
 export interface AuthUser {
@@ -8,6 +8,10 @@ export interface AuthUser {
   /** Present only for VENDOR_USER. */
   vendorId?: string;
   vendorStatus?: VendorStatus;
+  /** OWNER (applicant) or MEMBER (invited staff); present with `vendorId`. */
+  vendorRole?: VendorMemberRole;
+  /** A14: set by RolesGuard on admin routes from the live membership (never from the token). */
+  adminRole?: AdminRole;
 }
 
 export interface AccessTokenPayload {
@@ -16,6 +20,7 @@ export interface AccessTokenPayload {
   role: Role;
   vendorId?: string;
   vendorStatus?: VendorStatus;
+  vendorRole?: VendorMemberRole;
   /** Token type discriminator so a refresh token can never be used as an access token. */
   typ: 'access';
 }
