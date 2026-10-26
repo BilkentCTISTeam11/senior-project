@@ -64,9 +64,11 @@ This branch adds what was missing.
 - Playwright `reviews.spec.ts` (mobile + desktop): write, edit, report, duplicate report, delete, then the admin removes the review through the UI.
 - `pnpm lint && pnpm typecheck` are clean, and the web unit tests pass (214).
 - Full API e2e: 182 passed. The 5 that fail are the 3D-worker tests, which need the worker running.
-- `catalog.spec:52` and `messaging.spec` fail on main already, so not here:
-  - `catalog.spec:52` looks for "Keyif ürün satmaz", but the app now says "Renoda".
-  - `messaging.spec` treats the paged `admin/vendors` response as an array.
+- `catalog.spec:52` and `messaging.spec` were broken on main and are fixed here:
+  - `catalog.spec:52` looked for "Keyif ürün satmaz"; the app says "Renoda" now.
+  - `messaging.spec` read the paged `admin/vendors` response as an array. It now gets the vendor id from `/vendor/me`.
+  - `messaging.spec` also looked for the unread badge by an old class. It now finds the dot by its screen-reader label.
+  - Both specs pass on mobile and desktop (12 tests).
 
 ## For the mobile team
 
