@@ -113,3 +113,11 @@ runs the authoritative scan on the ai-server (owner pane %31) and the dry-run â†
 - **abo-B0857JPHNF** (`tabure`, mobile BOUNDS_DRIFT): owner accepted (2026-10-26) dropping it from revision 3
   because 3 other accepted, selected `tabure` records exist (equivalence rule). The worker-mobile marker therefore
   stays fixtures + SAM only (05a3 unchanged); no ABO extension.
+- **13 SAM items quarantined for `a02_fit_failed` (owner, 2026-10-26):** never stretch and never reject by a
+  percentage. For each item B finds a real equivalent product whose proportions match the model, scales the model
+  uniformly toward it and records the equivalent as `referenceDimensions` (`kind: equivalent_product`); catalogue
+  dims are the measured result. Research in CV2-05a6 (`CV2-05a6-sam-equivalents.md/.json`); applying the scale,
+  A-01 inspection, renders and mobile derivatives on the ai-server follow as a separate step.
+- **2 fixture hobs (`excluded_binding`):** models passed visual review; A excluded them only because no host
+  existed. With CV2-08b they can sit on a carrying worktop/base cabinet as SURFACE items; recessed mounting stays
+  CV2-09. Pending owner go.
