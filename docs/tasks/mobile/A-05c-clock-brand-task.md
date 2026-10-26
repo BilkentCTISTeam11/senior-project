@@ -60,3 +60,18 @@ reports.
   never touched.
 - Add tests for both branches.
 - Report the new wrapper sha256. No server run, no commit.
+
+## Root run v2 result and visual decision (2026-10-26 15:12)
+
+- **Run.** `~/catalog-assets/a05c-20261026/*-v2`, wrapper 7c764eff…, interpreter
+  `a05c-venv-20261026` (OpenCV 5.0.0 / numpy 2.5.4 / Pillow 12.3.0).
+- **Result.** `success: true`, mask of 4717 px, `outside_mask_changed_pixels: 0`,
+  `outside_rectangle_changed_pixels: 0`, `numeric_pass: 1`, `mobile_built: 1`, 3 views rendered,
+  source hash unchanged.
+- **New final primary.** sha256 `81b1649bd7770bce9ea1bc1f492a6b00d4e1b91b170dade4e71ffdef8c10bbd7`.
+- **Root visual review** (`qa-v2/qa-sheet-v2.png`): the SOLIMO icon and wordmark are removed. A very
+  faint lighter ghost of the glyph shapes is visible only in the ×4 crop, because Telea diffused the
+  light anti-alias halo. In the product views it reads as a slight smudge, not as text.
+  **Visual pass** at catalogue scale. If a cleaner result is ever wanted, use a 3–4 px dilation inside
+  the same rectangle.
+- `import_ready` stays false until the final manifest.
