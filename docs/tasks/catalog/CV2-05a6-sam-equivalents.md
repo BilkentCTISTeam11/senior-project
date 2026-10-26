@@ -3,7 +3,20 @@
 Date: 2026-10-26. Status: research and data only, no code, DB or storage changes.
 Machine-readable result: `CV2-05a6-sam-equivalents.json` (same folder).
 
-## Owner decision (2026-10-26)
+## Owner decision 2026-10-26
+
+The owner accepted the table below with these three choices, approved:
+
+1. **split-ac-indoor:** the 0.9 m option, Arçelik Mirror Prosmart 12550 indoor unit
+   (837 W × 189 D × 302 H mm) → s 1.0658, final 0.895×0.176×0.298 m. Arçelik 12670 stays recorded
+   as the alternative.
+2. **water-heater-instant-3l:** stays the tankless Stiebel Eltron DHC-E 8/10 reference
+   (0.183×0.111×0.338 m).
+3. **tv-40-stand:** stays the Sony KDL-40HX850 with stand (0.906×0.298×0.554 m).
+
+All other rows are accepted as listed.
+
+## Original rule (owner, 2026-10-26)
 
 Do not stretch the SAM 3D models and do not reject them by a percentage threshold. For each
 model, find a real product of the same type, with published dimensions, and give our SAM object
@@ -52,7 +65,7 @@ earlier uniform scale). Apply `s` once to the current GLB (or set the bounding b
 | faucet-basin | Pfister Venturi LF048 4" centerset | 161.1×102.4×135.7 | 0.7061 | 0.155×0.100×0.141 | −4.0/−2.1/+4.0 % | 4.0 % |
 | hob-ceramic-77 | htech HTK65760 77 cm ceramic hob | 770×520×41 | 0.9896 | 0.762×0.563×0.038 | −1.0/+8.3/−8.3 % | 8.3 % |
 | hob-induction-portable | AmazonBasics C18-RK18W01B (photo product, ABO) | 290.1×329.9×65.0 | 0.9919 | 0.278×0.303×0.070 | −4.2/−8.3/+8.3 % | 8.3 % |
-| split-ac-indoor | Arçelik 12670 12000 BTU indoor unit | 998×212×345 | 1.2346 | 1.037×0.204×0.346 | +3.9/−3.9/+0.2 % | 3.9 % |
+| split-ac-indoor | Arçelik Mirror Prosmart 12550 indoor unit (owner choice) | 837×189×302 | 1.0658 | 0.895×0.176×0.298 | +7.0/−7.0/−1.2 % | 7.0 % |
 | toaster-oven | Arçelik MF 30 QBB AF 30 L mini oven | 505×402×322 | 1.1599 | 0.539×0.375×0.336 | +6.8/−6.8/+4.5 % | 6.8 % |
 | tv-40-stand | Sony KDL-40HX850 with stand | 944×268×623 | 0.9891 | 0.906×0.298×0.554 | −4.0/+11.1/−11.1 % | 11.1 % |
 | water-heater-instant-3l | Stiebel Eltron DHC-E 8/10 (tankless) | 181.0×104.8×360.4 | 0.8899 | 0.183×0.111×0.338 | +1.3/+6.2/−6.2 % | 6.2 % |
@@ -177,15 +190,21 @@ Unit conversions: 1 in = 25.4 mm (exact). All values in the JSON are metres.
 - **Photo product (ABO):** AmazonBasics 1.5 ton 5-star inverter split AC, PBAC18K3INV101, item
   B07L44RRJY (amazon.in). Listing: L 988, W 315, H 235 mm, read as W 988 × H 315 × D 235 mm.
   Fit: max 11.7 %.
-- **Chosen:** Arçelik 12670 inverter split 12000 BTU, indoor unit. MediaMarkt TR (fetched):
-  "İç Ünite (GxYxD) mm 998 x 345 x 212", that is W 998 × H 345 × D 212.
+- **Chosen (owner decision 2026-10-26, the 0.9 m option):** Arçelik Mirror Prosmart 12550 wall
+  split 12000 BTU, indoor unit. Source: Epey, a Turkish product and price comparison site, fetched
+  2026-10-26: https://www.epey.com/klima/arcelik-mirror-prosmart-12550.html. Its İç Ünite fields
+  are labelled explicitly: Genişlik 837 mm, Yükseklik 302 mm, Derinlik 189 mm. So the order is
+  W 837 × H 302 × D 189, recorded as W 837 / D 189 / H 302. I did not find an official
+  arcelik.com.tr spec page. Sibling models on the same chassis (12555, 09550) list the same dims
+  on Epey.
+- s = 1.0658 → **0.895×0.176×0.298 m**, residual +7.0/−7.0/−1.2 %.
+- **Alternative kept:** Arçelik 12670 inverter split 12000 BTU, indoor unit. MediaMarkt TR
+  (fetched) gives "İç Ünite (GxYxD) mm 998 x 345 x 212", that is W 998 × H 345 × D 212.
   https://www.mediamarkt.com.tr/tr/product/_arcelik-12670-12000-btu-inverter-split-a-enerji-sinifi-klima-beyaz-174346023.html
-- Others: Arçelik Mirror Prosmart 12550 837×189×302 (7.0 %); Arçelik 12470 HP 837×192×308 (7.7 %);
-  Bosch multi-split wall unit 805×194×285 (10.2 %); TCL 9k 778×192×272 (11.4 %); Fujitsu ASYG09KGTE
-  834×215×270 (14.9 %).
-- s = 1.2346 → **1.037×0.204×0.346 m**, residual +3.9/−3.9/+0.2 %. This is a large indoor unit,
-  but a believable one: the reference itself is 998 mm wide. If a 0.9 m unit is preferred,
-  Arçelik 12550 gives 0.895×0.176×0.298 at 7.0 %.
+  → s 1.2346, final 1.037×0.204×0.346 m, residual +3.9/−3.9/+0.2 %. This is the closest
+  proportion, but the owner preferred the 0.9 m size.
+- Others: Arçelik 12470 HP 837×192×308 (7.7 %); Bosch multi-split wall unit 805×194×285 (10.2 %);
+  TCL 9k 778×192×272 (11.4 %); Fujitsu ASYG09KGTE 834×215×270 (14.9 %).
 
 ### 11. toaster-oven (küçük ev aleti, counter)
 - Model 0.465×0.323×0.290 (D/W 0.69).
@@ -245,7 +264,7 @@ Unit conversions: 1 in = 25.4 mm (exact). All values in the JSON are metres.
   for each, so the owner can pick it instead. That would follow the "same product" principle at a
   larger residual.
 - Size changes relative to the old fixed targets: basin-pedestal is now 0.630 wide (was 0.55);
-  split-ac-indoor is 1.037 wide (was 0.80); water-heater is 0.183×0.111×0.338 (was
+  split-ac-indoor is 0.895 wide (was 0.80); water-heater is 0.183×0.111×0.338 (was
   0.25×0.20×0.38); faucet is 0.155×0.100×0.141 (was 0.16×0.15×0.20).
 - Sources were only read. No paid endpoint, model API, DB, Redis, MinIO or ai-server was used.
   The ABO metadata lives only in the session scratchpad.

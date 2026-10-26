@@ -270,11 +270,11 @@
     {
       "id": "split-ac-indoor",
       "equivalent": {
-        "name": "Arcelik 12670 inverter split 12000 BTU, indoor unit",
-        "url": "https://www.mediamarkt.com.tr/tr/product/_arcelik-12670-12000-btu-inverter-split-a-enerji-sinifi-klima-beyaz-174346023.html",
-        "width": 0.998,
-        "depth": 0.212,
-        "height": 0.345,
+        "name": "Arcelik Mirror Prosmart 12550 wall split 12000 BTU, indoor unit",
+        "url": "https://www.epey.com/klima/arcelik-mirror-prosmart-12550.html",
+        "width": 0.837,
+        "depth": 0.189,
+        "height": 0.302,
         "sourceKind": "retailer"
       },
       "modelDims": {
@@ -282,19 +282,19 @@
         "depth": 0.165,
         "height": 0.28
       },
-      "scale": 1.2346,
+      "scale": 1.0658,
       "finalDims": {
-        "width": 1.037,
-        "depth": 0.204,
-        "height": 0.346
+        "width": 0.895,
+        "depth": 0.176,
+        "height": 0.298
       },
       "residual": {
-        "width": 0.0391,
-        "depth": -0.0391,
-        "height": 0.002
+        "width": 0.0696,
+        "depth": -0.0696,
+        "height": -0.0119
       },
-      "maxAbsResidual": 0.0391,
-      "notes": "Wall item. MediaMarkt TR: 'Ic Unite (GxYxD) mm 998 x 345 x 212' (W x H x D). The photo product (ABO AmazonBasics PBAC18K3INV101, 988 x 315 x 235 mm) fits worse (max 11.7 %). The result is a large (about 1.04 m) indoor unit, which is believable for a 12000-18000 BTU unit."
+      "maxAbsResidual": 0.0696,
+      "notes": "Wall item. OWNER DECISION 2026-10-26: the 0.9 m option is approved. Epey (Turkish product/price comparison site; fetched 2026-10-26) lists the indoor unit with explicit labels: Genislik 837 mm, Yukseklik 302 mm, Derinlik 189 mm (W x H x D = 837 x 302 x 189; recorded here as W 837 / D 189 / H 302). The official arcelik.com.tr page was not found; sibling chassis (12555, 09550) list the same dims on Epey. Alternative kept: Arcelik 12670 indoor unit 998 x 345 x 212 mm (MediaMarkt TR 'Ic Unite (GxYxD) mm 998 x 345 x 212', https://www.mediamarkt.com.tr/tr/product/_arcelik-12670-12000-btu-inverter-split-a-enerji-sinifi-klima-beyaz-174346023.html): s 1.2346, final 1.037 x 0.204 x 0.346, residual +3.9/-3.9/+0.2 %. The photo product (ABO AmazonBasics PBAC18K3INV101, 988 x 315 x 235 mm) fits worse (max 11.7 %)."
     },
     {
       "id": "toaster-oven",
@@ -352,7 +352,7 @@
         "height": -0.1109
       },
       "maxAbsResidual": 0.1109,
-      "notes": "Placed on floor/furniture. Sony Japan spec: with stand 94.4 x 62.3 x 26.8 cm (W x H x D). The SAM depth (0.30 at 0.92 m width) is deeper than any current 40 in stand; this model (2012) has one of the deepest stands found. The photo product (ABO Eono 40E20, 88.9 x 55.4 x 20.8 cm) fits much worse (max 17.7 %) and would shrink the TV to 0.745 m wide, which fails the 40 in sanity check."
+      "notes": "Placed on floor/furniture. OWNER DECISION 2026-10-26: approved. Sony Japan spec: with stand 94.4 x 62.3 x 26.8 cm (W x H x D). The SAM depth (0.30 at 0.92 m width) is deeper than any current 40 in stand; this model (2012) has one of the deepest stands found. The photo product (ABO Eono 40E20, 88.9 x 55.4 x 20.8 cm) fits much worse (max 17.7 %) and would shrink the TV to 0.745 m wide, which fails the 40 in sanity check."
     },
     {
       "id": "water-heater-instant-3l",
@@ -381,7 +381,7 @@
         "height": -0.0616
       },
       "maxAbsResidual": 0.0616,
-      "notes": "Wall item. H x W x D 14-3/16 x 7-1/8 x 4-1/8 in (discontinued model; reference only). SUBTYPE CAVEAT: this is a tankless instant heater, not a 3 L mini-tank. Every 3 L tank instant geyser found is about as deep as it is wide (Bajaj Shield Aerono 3L 150905: max 17-28 % depending on the source; the photo product ABO Solimo SOLWHI2019001 230 x 230 x 420 mm: max 24.9 %), so the flat SAM model only matches the tankless form."
+      "notes": "Wall item. OWNER DECISION 2026-10-26: tankless reference approved. H x W x D 14-3/16 x 7-1/8 x 4-1/8 in (discontinued model; reference only). SUBTYPE CAVEAT: this is a tankless instant heater, not a 3 L mini-tank. Every 3 L tank instant geyser found is about as deep as it is wide (Bajaj Shield Aerono 3L 150905: max 17-28 % depending on the source; the photo product ABO Solimo SOLWHI2019001 230 x 230 x 420 mm: max 24.9 %), so the flat SAM model only matches the tankless form."
     }
   ]
 }
