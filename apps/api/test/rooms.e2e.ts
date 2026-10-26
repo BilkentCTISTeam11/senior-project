@@ -15,7 +15,9 @@ describe('rooms and designs', () => {
     // Excludes bundles (task 19): a bundle's own Product row carries the whole group's bounding
     // footprint (e.g. a rug+sofa+table+chair layout), never placed as a single item itself.
     const s = await t.prisma.product.findFirstOrThrow({
-      where: { status: 'ACTIVE', anchorType: 'FLOOR', isBundle: false, vendor: { status: 'APPROVED' } },
+      // A sofa-like listing: the widest floor item that is still a single piece (a shared dev database can hold sets
+      // several metres deep, which can never fit where the test places the sofa).
+      where: { status: 'ACTIVE', anchorType: 'FLOOR', isBundle: false, vendor: { status: 'APPROVED' }, depth: { lte: 1.2 } },
       orderBy: { width: 'desc' },
     });
     sofa = { id: s.id, width: s.width, depth: s.depth };
@@ -33,6 +35,16 @@ describe('rooms and designs', () => {
       res.body.filter((r: { templateKey: string }) => r.templateKey.startsWith('bedroom')).length,
     ).toBeGreaterThanOrEqual(2);
     expect(res.body[0].document.schemaVersion).toBe(1);
+  });
+
+  it('stores mobile capability classes on template copies and defaults web copies to C', async () => {
+    for (const originClass of ['A', 'B', undefined]) {
+      const user = await registerUser(t);
+      const room = await t.http().post('/api/v1/rooms/from-template').set(bearer(user.accessToken))
+        .send({ templateKey: 'bedroom-small', ...(originClass ? { originClass } : {}) }).expect(201);
+      expect(room.body.originClass).toBe(originClass ?? 'C');
+      expect(room.body.document.originClass).toBe(originClass ?? 'C');
+    }
   });
 
   it('rejects an open/self-intersecting polygon and an opening wider than its wall (FR-ROOM-02)', async () => {

@@ -21,8 +21,8 @@ test('vendor creates and publishes a surface material with a texture', async ({ 
   });
   expect(login.ok()).toBeTruthy();
   const headers = { authorization: `Bearer ${(await login.json()).accessToken}` };
-  const pending = await page.request.get('/api/v1/admin/vendors?status=PENDING', { headers });
-  const vendor = (await pending.json()).find(
+  const pending = await page.request.get(`/api/v1/admin/vendors?status=PENDING&q=${encodeURIComponent(email)}`, { headers });
+  const vendor = (await pending.json()).items.find(
     (v: { user: { email: string } }) => v.user.email === email,
   );
   expect(vendor).toBeTruthy();
@@ -49,7 +49,7 @@ test('vendor creates and publishes a surface material with a texture', async ({ 
   await page.getByLabel('Genişlik (cm)').fill('100');
   await page.getByLabel('Derinlik (cm)').fill('100');
   await page.getByLabel('Yükseklik (cm)').fill('1');
-  await page.getByRole('button', { name: 'Taslak olarak kaydet' }).click();
+  await page.getByRole('button', { name: 'Taslak kaydet', exact: true }).click();
   await expect(page).toHaveURL(/\/vendor\/products\/[0-9a-f-]+$/);
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -58,6 +58,7 @@ test('vendor creates and publishes a surface material with a texture', async ({ 
   const file = { name: 'surface.png', mimeType: 'image/png', buffer: png };
   await page.getByLabel('Renk haritası', { exact: true }).setInputFiles(file);
   await expect(page.getByAltText('Renk haritası', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Medya & 3D', exact: true }).click();
   await page.locator('#product-photo-upload').setInputFiles(file);
   await expect(page.getByAltText('Ürün fotoğrafı 1')).toBeVisible();
   await page.getByRole('button', { name: 'Yayınla', exact: true }).click();

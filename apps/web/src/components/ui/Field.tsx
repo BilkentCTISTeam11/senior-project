@@ -2,6 +2,7 @@ import {
   forwardRef,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type InputHTMLAttributes,
   type KeyboardEvent,
@@ -101,8 +102,9 @@ export function SteppedNumberField({
   const holdTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdInterval = useRef<ReturnType<typeof setInterval> | null>(null);
   const keyHoldStart = useRef<number | null>(null);
+  // The press-and-hold timers read the newest value; it is copied after each render, not during it.
   const latestValue = useRef(value);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestValue.current = value;
   }, [value]);
 

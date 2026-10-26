@@ -49,6 +49,33 @@ export class VariantInputDto {
   @IsOptional()
   @IsBoolean()
   available?: boolean;
+
+  @ApiPropertyOptional({ description: 'Vendor stock code for this combination' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  sku?: string;
+
+  @ApiPropertyOptional({ description: 'Units on hand; omit to leave untracked' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  stock?: number;
+
+  @ApiPropertyOptional({ description: 'Low-stock threshold' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  minStock?: number;
+
+  @ApiPropertyOptional({ description: 'Made-to-order preparation time in days' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  leadTimeDays?: number;
 }
 
 /** One member's fixed placement inside a bundle (task 19) — offsets in metres, rotation in radians. */
@@ -166,6 +193,18 @@ export class CreateProductDto {
   @IsUrl({ require_tld: false })
   @MaxLength(500)
   externalUrl?: string;
+
+  @ApiPropertyOptional({ description: 'Brand or collection line', maxLength: 120 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  brand?: string;
+
+  @ApiPropertyOptional({ description: 'Vendor stock code, unique among your products', maxLength: 64 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  sku?: string;
 
   @ApiPropertyOptional({ type: [VariantInputDto] })
   @IsOptional()

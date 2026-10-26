@@ -29,12 +29,11 @@ void i18n.use(initReactI18next).init({
 // A stored choice takes priority after the synchronous device-locale first render.
 export async function restoreLanguage() {
   const stored = supported((await AsyncStorage.getItem(storageKey)) ?? undefined);
-  if (stored) await i18n.changeLanguage(stored);
+  await i18n.changeLanguage(stored ?? deviceLanguage);
 }
 
 export async function setLanguage(lng: Language) {
-  await AsyncStorage.setItem(storageKey, lng);
-  await i18n.changeLanguage(lng);
+  await Promise.all([i18n.changeLanguage(lng), AsyncStorage.setItem(storageKey, lng)]);
 }
 
 export default i18n;

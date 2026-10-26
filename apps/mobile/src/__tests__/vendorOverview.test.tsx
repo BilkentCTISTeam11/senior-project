@@ -1,0 +1,95 @@
+import { fireEvent, render } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import type { VendorMe } from '@keyif/api-client';
+import { VendorOverview } from '../vendor/VendorOverview';
+import i18n from '../i18n';
+
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
+const mockRefetch = jest.fn();
+const mockUnreadRefetch = jest.fn();
+let mockVendor: VendorMe | undefined;
+let mockUnread: { unread: number } | undefined;
+let mockError = false;
+let mockPending = false;
+jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: mockVendor, isError: mockError, isPending: mockPending, refetch: mockRefetch }) }));
+jest.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: mockUnread, refetch: mockUnreadRefetch }) }));
+const wrap = () => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}><VendorOverview /></SafeAreaProvider>;
+beforeEach(async () => {
+  jest.clearAllMocks();
+  await i18n.changeLanguage('en');
+  mockPending = false; mockError = false; mockUnread = { unread: 2 };
+  mockVendor = { id: 'vendor', companyName: 'Test Store', slug: 'test-store', status: 'APPROVED', memberRole: 'OWNER', decisionReason: null, decidedAt: null, locations: [], _count: { products: 4, inquiries: 9 }, entitlements: { plan: { name: 'Vendor Free', code: 'vendor_free' }, activeListings: { used: 4, limit: 10 } } };
+});
+it.each(['APPROVED', 'PENDING', 'REJECTED', 'SUSPENDED'] as const)('renders the %s banner for both membership roles', async (status) => {
+  for (const memberRole of ['OWNER', 'MEMBER'] as const) {
+    mockVendor = { ...mockVendor!, status, memberRole, decisionReason: 'Decision details', decidedAt: '2026-10-08T12:00:00Z' };
+    const screen = await render(wrap());
+    expect(screen.getByTestId('vendor-status-banner').props.children).toBe(i18n.t(`vendorOverview.banner.${status}`));
+    expect(screen.getByText('Decision reason: Decision details')).toBeTruthy();
+    expect(screen.getByText(/^Decision date:/)).toBeTruthy();
+    expect(!!screen.queryByTestId('vendor-documents')).toBe(memberRole === 'OWNER' && status === 'PENDING');
+    expect(!!screen.queryByTestId('vendor-appeal')).toBe(memberRole === 'OWNER' && ['REJECTED', 'SUSPENDED'].includes(status));
+    if (screen.queryByTestId('vendor-documents')) {
+      await fireEvent.press(screen.getByTestId('vendor-documents'));
+      expect(router.push).toHaveBeenLastCalledWith({ pathname: '/vendor-panel', params: { path: '/vendor' } });
+    }
+    if (screen.queryByTestId('vendor-appeal')) {
+      await fireEvent.press(screen.getByTestId('vendor-appeal'));
+      expect(router.push).toHaveBeenLastCalledWith({ pathname: '/vendor-panel', params: { path: '/vendor/appeal' } });
+    }
+    await screen.unmount();
+  }
+});
+it.each([0, 2, undefined])('uses unread count %s or falls back to inquiries and opens the Inbox tab', async (unread) => {
+  mockUnread = unread === undefined ? undefined : { unread };
+  const screen = await render(wrap());
+  expect(screen.getByText('Test Store')).toBeTruthy();
+  expect(screen.getByText('/test-store')).toBeTruthy();
+  expect(screen.getByText('4 / 10')).toBeTruthy();
+  expect(screen.getByText('Vendor Starter')).toBeTruthy();
+  expect(screen.getByText(`New inquiries: ${unread ?? 9}`)).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('vendor-new-inquiries'));
+  expect(router.navigate).toHaveBeenCalledWith('/(vendor)/inbox');
+});
+it('shows unlimited quota and preserves web tools', async () => {
+  mockVendor!.entitlements.activeListings.limit = null;
+  const screen = await render(wrap());
+  expect(screen.getByText('4 / ∞')).toBeTruthy();
+  expect(screen.getByText('Web tools')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Open the full web panel'));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/vendor-panel', params: { path: '/vendor' } });
+});
+it('retries both overview requests after an error and shows loading', async () => {
+  mockVendor = undefined; mockPending = true;
+  const screen = await render(wrap());
+  expect(screen.queryByTestId('vendor-status-banner')).toBeNull();
+  mockPending = false; mockError = true;
+  await screen.rerender(wrap());
+  await fireEvent.press(screen.getByText('Retry'));
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+  expect(mockUnreadRefetch).toHaveBeenCalledTimes(1);
+});
+it('uses Turkish banners and next steps', async () => {
+  await i18n.changeLanguage('tr'); mockVendor!.status = 'PENDING';
+  const screen = await render(wrap());
+  expect(screen.getByText(i18n.t('vendorOverview.banner.PENDING'))).toBeTruthy();
+  expect(screen.getByText(i18n.t('vendorOverview.nextSteps.PENDING'))).toBeTruthy();
+});
+
+it('falls back to the API name for a custom vendor plan', async () => {
+  mockVendor!.entitlements.plan = { code: 'custom_vendor_plan', name: 'Custom Plan' };
+  const screen = await render(wrap());
+  expect(screen.getByText('Custom Plan')).toBeTruthy();
+});
+
+it('keeps stale overview data with a small refresh retry instead of the full error block', async () => {
+  mockError = true;
+  const screen = await render(wrap());
+  expect(screen.getByText('Test Store')).toBeTruthy();
+  expect(screen.queryByText(i18n.t('common.error'))).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  await fireEvent.press(screen.getByTestId('vendor-refresh-error'));
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+  expect(mockUnreadRefetch).toHaveBeenCalledTimes(1);
+});

@@ -1,12 +1,12 @@
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { isApiError } from '../../api/client';
 import { useRegisterUser } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Field } from '../../components/ui/Field';
+import { toErrorText } from '../../lib/errorText';
 
 /** Screen 31 — Register · End user [FR-ACC-01]. Account is active immediately; e-mail verification is sent. */
 export function RegisterUserPage() {
@@ -50,7 +50,7 @@ export function RegisterUserPage() {
       <h1 className="text-xl font-semibold tracking-tight">{t('auth.register')}</h1>
       {register.isError && (
         <Alert tone="danger">
-          {isApiError(register.error) ? register.error.message : t('common.error')}
+          {toErrorText(t, register.error)}
         </Alert>
       )}
       <Field

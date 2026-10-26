@@ -1,7 +1,7 @@
 import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import { type MouseEvent, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
   ensureCounterClockwise,
   polygonArea,
@@ -16,6 +16,7 @@ import {
   type SwingDirection,
   type Vec2,
 } from '@keyif/scene-schema';
+import { placementSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -25,6 +26,7 @@ import { Field, Select } from '../components/ui/Field';
 import { PageHeader } from '../components/ui/PageHeader';
 import { cn } from '../lib/cn';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
+import { toErrorText } from '../lib/errorText';
 import {
   type OpeningInput,
   useCreateDesign,
@@ -64,6 +66,7 @@ function openingInput(opening: RoomOpening): OpeningInput {
 export function RoomConfiguratorPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const [search] = useSearchParams();
   const createRect = useCreateRectRoom();
   const createPolygon = useCreatePolygonRoom();
   const createDesign = useCreateDesign();
@@ -285,7 +288,7 @@ export function RoomConfiguratorPage() {
               openings: freeformOpenings.map(openingInput),
             });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
-      navigate(`/editor/${design.id}`);
+      navigate(`/editor/${design.id}${placementSearch(search.get('place'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });
@@ -324,7 +327,7 @@ export function RoomConfiguratorPage() {
 
       {(Boolean(error) || fieldError) && (
         <Alert tone="danger" className="mb-4">
-          {fieldError || (isApiError(error) ? error.message : t('common.error'))}
+          {fieldError || (toErrorText(t, error))}
         </Alert>
       )}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">

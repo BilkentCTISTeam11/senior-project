@@ -4,6 +4,8 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AdminModule } from './admin/admin.module';
 import { AssetsModule } from './assets/assets.module';
+import { AuditModule } from './audit/audit.module';
+import { SettingsModule } from './settings/settings.module';
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { StorageModule } from './storage/storage.module';
@@ -14,6 +16,7 @@ import { GeoModule } from './geo/geo.module';
 import { HealthModule } from './health/health.module';
 import { MailModule } from './mail/mail.module';
 import { MessagingModule } from './messaging/messaging.module';
+import { ReviewsModule } from './reviews/reviews.module';
 import { PlansModule } from './plans/plans.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
@@ -39,6 +42,8 @@ import { VendorModule } from './vendor/vendor.module';
       }),
     }),
     PrismaModule,
+    AuditModule,
+    SettingsModule,
     RateLimitModule,
     MailModule,
     GeoModule,
@@ -56,6 +61,7 @@ import { VendorModule } from './vendor/vendor.module';
     AssetsModule,
     RoomsModule,
     MessagingModule,
+    ReviewsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

@@ -26,16 +26,17 @@ function closeEditor() {
 }
 
 export default function EditorScreen() {
-  const { designId } = useLocalSearchParams<{ designId: string }>();
+  const { designId, place: rawPlace } = useLocalSearchParams<{ designId: string; place?: string }>();
+  const place = isValidDesignId(rawPlace) ? rawPlace : undefined;
   const status = useSession((state) => state.status);
   if (status === 'guest') {
-    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}` } }} />;
+    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}${place ? `?place=${place}` : ''}` } }} />;
   }
   if (!isValidDesignId(designId)) return <Redirect href="/rooms" />;
-  return <EditorWebView designId={designId} booting={status === 'booting'} />;
+  return <EditorWebView place={place} designId={designId} booting={status === 'booting'} />;
 }
 
-function EditorWebView({ designId, booting }: { designId: string; booting: boolean }) {
+function EditorWebView({ designId, booting, place }: { designId: string; booting: boolean; place?: string }) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView>(null);
@@ -47,7 +48,7 @@ function EditorWebView({ designId, booting }: { designId: string; booting: boole
 
   const send = useCallback((message: HostToWeb) => {
     if (!trust.current.canSend()) return;
-    webRef.current?.injectJavaScript(hostMessageScript(message));
+    webRef.current?.injectJavaScript(hostMessageScript(message, webOrigin));
   }, []);
   const bridge = useEditorBridge(send, { sendTokenOnReady: false });
   const { ready, resetReady, onMessage: handleMessage, perf } = bridge;
@@ -106,8 +107,8 @@ function EditorWebView({ designId, booting }: { designId: string; booting: boole
     {token && !error && <WebView
       key={mount}
       ref={webRef}
-      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__ }) }}
-      injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr' })}
+      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place }) }}
+      injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr' }, webOrigin)}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly
       onMessage={onMessage}
       originWhitelist={[webOrigin]}
@@ -123,6 +124,7 @@ function EditorWebView({ designId, booting }: { designId: string; booting: boole
       contentInsetAdjustmentBehavior="never"
       setBuiltInZoomControls={false}
       webviewDebuggingEnabled={__DEV__}
+      onLoadStart={() => { trust.current.reset(); resetReady(); setLoadedAt(null); }}
       onLoadEnd={(event) => {
         trust.current.loaded(event.nativeEvent.url);
         setLoadedAt(Date.now());

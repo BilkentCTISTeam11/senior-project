@@ -34,11 +34,14 @@ packages/
 infra/
   docker-compose.yml        Local Postgres (PostGIS + pgvector), Valkey, Mailpit, S3 (RustFS)
   docker-compose.prod.yml   Single-VPS production stack incl. Caddy TLS and nightly backups
+  docker-compose.tunnel.yml Demo on the ai-server behind a Cloudflare Tunnel (with Caddyfile.tunnel)
+  deploy.sh                 Builds and restarts the demo stack for a tag or commit
   docker/                   postgres / api+worker / web / blender images
   k6/                       Load test for NFR-PERF-01
 docs/
-  ops/deploy.md   VPS setup, secrets, release, restore
-  tasks/          Specs for work delegated to a second agent (Codex)
+  ops/deploy-ai-server.md   The running demo (renoda.app): Cloudflare, server setup, deploy, seed
+  ops/deploy.md             Planned VPS setup, secrets, backups and restore
+  tasks/                    Specs for work delegated to a second agent (Codex)
 seed/           Demo catalog (3 vendors, 29 products, CC0 models), room templates
 ```
 
@@ -74,7 +77,7 @@ Accounts after `pnpm seed`: admin `admin@keyif.local` / `admin12345`; vendors `<
 | `pnpm --filter @keyif/web test:e2e` | Playwright, phone + desktop: guest launch, registration, admin approval, discovery, vendor portal, rooms, editor (§10.1 flow), messaging |
 | `k6 run infra/k6/catalog-search.js` | NFR-PERF-01: 20 VUs, p95 < 1 s |
 
-CI runs the first two groups on every push (`.github/workflows/ci.yml`); `Deploy` builds images and updates the VPS on `v*` tags (`docs/ops/deploy.md`).
+CI (`.github/workflows/ci.yml`) runs the first two groups, the generated API client check and an iOS/Android/web bundle of the mobile app on every pull request and on every push to `main`; the browser suites, Maestro and the k6 test are run by hand. Nothing deploys automatically: the demo is updated with `infra/deploy.sh <tag>` on the ai-server (`docs/ops/deploy-ai-server.md`).
 
 ## Conventions
 

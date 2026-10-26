@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiDefaultResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type Request, type Response } from 'express';
@@ -9,6 +9,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { AuthService } from './auth.service';
 import { type AuthUser, type TokenPair } from './auth.types';
 import { LoginDto, RefreshDto, RegisterUserDto, RegisterVendorDto, VerifyEmailDto } from './dto/auth.dto';
+import { AcceptVendorInviteDto, ChangePasswordDto, ForgotPasswordDto, ResetPasswordDto } from './dto/auth.dto';
 import { SessionResponse, TokenPairResponse } from './dto/auth.response';
 
 const REFRESH_COOKIE = 'keyif_rt';
@@ -50,6 +51,52 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<TokenPair> {
     const tokens = await this.auth.registerVendor(dto, req.headers['user-agent']);
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get('vendor-invites/:token')
+  @ApiOperation({ summary: 'Who a vendor team invitation is for (V19)' })
+  vendorInvite(@Param('token') token: string) {
+    return this.auth.vendorInviteInfo(token);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('vendor-invites/accept')
+  @ApiOperation({ summary: 'Accept a vendor team invitation: creates the account and signs it in (V19)' })
+  @ApiCreatedResponse({ type: TokenPairResponse })
+  async acceptVendorInvite(
+    @Body() dto: AcceptVendorInviteDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const tokens = await this.auth.acceptVendorInvite(dto.token, dto.password, req.headers['user-agent']);
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get('admin-invites/:token')
+  @ApiOperation({ summary: 'Who an admin team invitation is for (A14)' })
+  adminInvite(@Param('token') token: string) {
+    return this.auth.adminInviteInfo(token);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('admin-invites/accept')
+  @ApiOperation({ summary: 'Accept an admin team invitation: creates the admin account and signs it in (A14)' })
+  @ApiCreatedResponse({ type: TokenPairResponse })
+  async acceptAdminInvite(
+    @Body() dto: AcceptVendorInviteDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const tokens = await this.auth.acceptAdminInvite(dto.token, dto.password, req.headers['user-agent']);
     this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
@@ -99,6 +146,48 @@ export class AuthController {
   ): Promise<void> {
     await this.auth.logout(dto.refreshToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined));
     res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('forgot-password')
+  @ApiOperation({ summary: 'Send a single-use password reset link if the account exists' })
+  @ApiNoContentResponse()
+  forgotPassword(@Body() dto: ForgotPasswordDto): void {
+    this.auth.forgotPassword(dto.email);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('reset-password')
+  @ApiOperation({ summary: 'Reset password using an e-mailed link and revoke all sessions' })
+  @ApiNoContentResponse()
+  resetPassword(@Body() dto: ResetPasswordDto): Promise<void> {
+    return this.auth.resetPassword(dto.token, dto.password);
+  }
+
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('change-password')
+  @ApiOperation({ summary: 'Change password, revoke all sessions and issue a new pair' })
+  @ApiOkResponse({ type: TokenPairResponse })
+  async changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ChangePasswordDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TokenPair> {
+    const tokens = await this.auth.changePassword(
+      user.id,
+      dto.currentPassword,
+      dto.newPassword,
+      req.headers['user-agent'],
+    );
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return tokens;
   }
 
   @Public()

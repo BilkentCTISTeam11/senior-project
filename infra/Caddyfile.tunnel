@@ -1,0 +1,59 @@
+# Caddy behind the Cloudflare Tunnel (infra/docker-compose.tunnel.yml mounts this over the
+# image's Caddyfile). Cloudflare terminates TLS, so Caddy serves plain HTTP inside the Docker
+# network and never asks for a certificate. Two public hostnames reach the same site:
+#   PUBLIC_HOST  browsers, protected by Cloudflare Access (invited e-mail addresses only)
+#   MOBILE_HOST  the mobile app (API + editor WebView); Access cannot sit in front of a native
+#                client, so the API's own login protects it and sign-up is closed here.
+
+{
+	servers {
+		# Only cloudflared (a private Docker address) can reach Caddy; take the visitor's address
+		# from the header Cloudflare sets, so the API's rate limits are per visitor.
+		trusted_proxies static private_ranges
+		client_ip_headers Cf-Connecting-Ip
+	}
+}
+
+:80 {
+	encode zstd gzip
+
+	# Closed demo: nobody signs up from the mobile hostname, and the API reference stays private
+	# there. Accounts are created on PUBLIC_HOST (behind Access) or by the admin.
+	handle /api/* {
+		@signUp {
+			host {$MOBILE_HOST}
+			# Prefix match: also covers register-vendor and the trailing-slash form Express accepts.
+			path /api/v1/auth/register*
+		}
+		respond @signUp 404
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto https
+		}
+	}
+	handle /docs* {
+		@mobile host {$MOBILE_HOST}
+		respond @mobile 404
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	# Everything else is the SPA; unknown paths fall back to index.html for the client router.
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+		header Cache-Control "public, max-age=0, must-revalidate"
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options SAMEORIGIN
+		X-Robots-Tag "noindex, nofollow"
+	}
+}

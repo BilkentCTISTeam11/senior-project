@@ -21,17 +21,18 @@ function closeEditor() {
 }
 
 export default function EditorScreen() {
-  const { designId } = useLocalSearchParams<{ designId: string }>();
+  const { designId, place: rawPlace } = useLocalSearchParams<{ designId: string; place?: string }>();
+  const place = isValidDesignId(rawPlace) ? rawPlace : undefined;
   const status = useSession((state) => state.status);
   if (status === 'guest') {
-    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}` } }} />;
+    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}${place ? `?place=${place}` : ''}` } }} />;
   }
   if (!isValidDesignId(designId)) return <Redirect href="/rooms" />;
   if (status === 'booting') return <EditorStatus error={null} onRetry={() => {}} onClose={closeEditor} />;
-  return <EditorFrame designId={designId} />;
+  return <EditorFrame place={place} designId={designId} />;
 }
 
-function EditorFrame({ designId }: { designId: string }) {
+function EditorFrame({ designId, place }: { designId: string; place?: string }) {
   const { t } = useTranslation();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const send = useCallback((message: HostToWeb) => {
@@ -54,7 +55,7 @@ function EditorFrame({ designId }: { designId: string }) {
       ref={frameRef}
       title={t('editor.frameTitle')}
       data-testid="editor-frame"
-      src={editorUrl(WEB_URL, designId, { perf: __DEV__, appWeb: true })}
+      src={editorUrl(WEB_URL, designId, { perf: __DEV__, appWeb: true, place })}
       style={{ flex: 1, width: '100%', height: '100%', border: 0 }}
       allow="fullscreen"
     />

@@ -1,7 +1,9 @@
 /**
  * Asset pipeline (FigJam "Asset Upload and Validation Pipeline v2"):
  *   consume job → fetch raw → convert to GLB → normalise → inspect → validate (CON-06 + scale)
- *   → store GLB → set version/current → status VALIDATED, or REJECTED with a human-readable reason.
+ *   → store GLB → status ADMIN_REVIEW (vendor scans wait for an admin decision, V26) or VALIDATED for the
+ *   platform-generated placeholder, or REJECTED with a human-readable reason. The current version only changes
+ *   once an asset is VALIDATED (admin approval promotes it).
  */
 import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
@@ -10,6 +12,7 @@ import { ConversionError, fbxToGlb, gltfJsonToGlb, objToGlb } from './convert.js
 import { promoteAsset, updateAsset } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
 import { getObject, putObject } from './storage.js';
+import { issueReason } from './reason.js';
 
 const budget = {
   maxTriangles: config.ASSET_MAX_TRIANGLES,
@@ -31,12 +34,18 @@ function heightMapOrNull(doc: Parameters<typeof computeHeightMap>[0], assetId: s
   }
 }
 
-/** Called only after VALIDATED has been persisted; derivative errors never reject the source. */
-export async function tryBuildMobileDerivative(assetId: string, productId: string, glb: Buffer, log: pino.Logger): Promise<void> {
+/** Called only after the asset's status has been persisted; derivative errors never reject the source. */
+export async function tryBuildMobileDerivative(
+  assetId: string,
+  productId: string,
+  glb: Buffer,
+  log: pino.Logger,
+  status: 'VALIDATED' | 'ADMIN_REVIEW' = 'VALIDATED',
+): Promise<void> {
   try {
     const { buffer, report } = await buildMobileDerivative(await readGlb(glb), mobileBudget, glb.length);
     const url = await putObject(`products/${productId}/assets/${assetId}.mobile.glb`, buffer, 'model/gltf-binary');
-    await updateAsset(assetId, { status: 'VALIDATED', mobileGlbUrl: url });
+    await updateAsset(assetId, { status, mobileGlbUrl: url });
     log.info({ assetId, ...report }, 'mobile derivative ready');
   } catch (err) {
     log.warn({ assetId, err }, 'mobile derivative failed; full asset remains validated');
@@ -85,7 +94,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     try {
       doc = await readGlb(glb);
     } catch (err) {
-      throw new ConversionError(`The file is not a valid glTF binary: ${(err as Error).message.split('\n')[0]}`);
+      throw new ConversionError(`The file is not a valid glTF binary: ${(err as Error).message.split('\n')[0]}`, 'GLB_INVALID');
     }
     doc = await normalizeGlb(doc);
     const out = await writeGlb(doc);
@@ -93,7 +102,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     const issues = validateGlb(report, out.length, budget, job.declared);
 
     if (issues.length > 0) {
-      const reason = issues.map((i) => i.message).join(' ');
+      const reason = issueReason(issues);
       await updateAsset(job.assetId, {
         status: 'REJECTED',
         rejectionReason: reason,
@@ -109,7 +118,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     const key = `products/${job.productId}/assets/${job.assetId}.glb`;
     const url = await putObject(key, out, 'model/gltf-binary');
     await updateAsset(job.assetId, {
-      status: 'VALIDATED',
+      status: 'ADMIN_REVIEW',
       rejectionReason: null,
       glbObjectKey: key,
       glbUrl: url,
@@ -120,19 +129,18 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       heightMap: heightMapOrNull(doc, job.assetId, log),
       processingMs: Date.now() - started,
     });
-    await promoteAsset(job.assetId, job.productId);
-    await tryBuildMobileDerivative(job.assetId, job.productId, out, log);
-    log.info({ assetId: job.assetId, triangles: report.triangleCount, bytes: out.length, ms: Date.now() - started }, 'asset validated');
-    return done({ status: 'VALIDATED', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
+    await tryBuildMobileDerivative(job.assetId, job.productId, out, log, 'ADMIN_REVIEW');
+    log.info({ assetId: job.assetId, triangles: report.triangleCount, bytes: out.length, ms: Date.now() - started }, 'asset passed validation, waiting for admin review');
+    return done({ status: 'ADMIN_REVIEW', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
   } catch (err) {
     if (err instanceof ConversionError) {
-      await updateAsset(job.assetId, { status: 'REJECTED', rejectionReason: err.message, processingMs: Date.now() - started });
+      await updateAsset(job.assetId, { status: 'REJECTED', rejectionReason: issueReason([{ code: err.code, message: err.message }]), processingMs: Date.now() - started });
       log.info({ assetId: job.assetId, reason: err.message }, 'asset rejected (conversion)');
       return done({ status: 'REJECTED', reason: err.message });
     }
     await updateAsset(job.assetId, {
       status: 'FAILED',
-      rejectionReason: 'Processing failed on our side. Please try again or contact support.',
+      rejectionReason: issueReason([{ code: 'PROCESSING_FAILED', message: 'Processing failed on our side. Please try again or contact support.' }]),
       processingMs: Date.now() - started,
     });
     log.error({ assetId: job.assetId, err }, 'asset processing failed');
@@ -175,7 +183,7 @@ async function generateParametric(job: GenerateParametricJob, log: pino.Logger):
     log.info({ assetId: job.assetId, ms: Date.now() - started }, 'parametric placeholder generated');
     return { assetId: job.assetId, status: 'VALIDATED', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: glb.length, bounds: report.size, processingMs: Date.now() - started };
   } catch (err) {
-    await updateAsset(job.assetId, { status: 'FAILED', rejectionReason: 'Placeholder generation failed. Please try again.', processingMs: Date.now() - started });
+    await updateAsset(job.assetId, { status: 'FAILED', rejectionReason: issueReason([{ code: 'PLACEHOLDER_FAILED', message: 'Placeholder generation failed. Please try again.' }]), processingMs: Date.now() - started });
     log.error({ assetId: job.assetId, err }, 'parametric generation failed');
     throw err;
   }

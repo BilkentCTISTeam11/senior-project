@@ -1,7 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 
 const config: ExpoConfig = {
-  name: 'Keyif',
+  name: 'Renoda',
   slug: 'keyif',
   scheme: 'keyif',
   version: '0.1.0',
@@ -14,12 +14,15 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
+    'expo-image',
     'expo-localization',
     'expo-secure-store',
+    'expo-web-browser',
+    '@maplibre/maplibre-react-native',
     [
       'expo-build-properties',
       {
-        ios: { deploymentTarget: '17.0' },
+        ios: { deploymentTarget: '17.0', enableSceneSupport: true },
       },
     ],
   ],

@@ -5,6 +5,8 @@ import { Link } from 'react-router';
 import { useIsAuthenticated } from '../auth/auth.store';
 import { useProducts } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
+import { useHome } from '../catalog/home.api';
+import { HomeModules } from '../components/catalog/HomeModules';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { Chip, ChipRow } from '../components/ui/Chip';
@@ -12,7 +14,8 @@ import { Chip, ChipRow } from '../components/ui/Chip';
 /**
  * Screen 03 — Discover. First launch lands here as a guest with no login screen (FR-ACC-07);
  * the emerald sign-in banner disappears once authenticated. Sponsored campaign strip (FR-REC-05)
- * is Second Increment and therefore absent, not disabled (NFR-USE-07).
+ * is Second Increment and therefore absent, not disabled (NFR-USE-07). The curated sections from the admin
+ * console (A13) show above the catalogue when any are live; with none, the page is unchanged.
  */
 export function DiscoverPage() {
   const { t } = useTranslation();
@@ -20,6 +23,7 @@ export function DiscoverPage() {
   const [category, setCategory] = useState<string | undefined>();
   const categories = useCategoryTree();
   const products = useProducts({ category, pageSize: 24 });
+  const home = useHome();
 
   return (
     <section className="space-y-5">
@@ -41,6 +45,8 @@ export function DiscoverPage() {
           </Link>
         </div>
       )}
+
+      {!category && home.data && home.data.length > 0 && <HomeModules modules={home.data} />}
 
       <ChipRow>
         <Chip active={!category} onClick={() => setCategory(undefined)}>

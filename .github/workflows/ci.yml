@@ -1,0 +1,220 @@
+name: CI
+
+on:
+  # Pull requests get the checks before review. Pushes to main re-run them on the merge result.
+  # (Running on every branch push as well would start each PR's checks twice.)
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  # Same non-secret local defaults as infra/docker-compose.yml / README "Getting started".
+  # Real deployments use production secrets injected separately; nothing here is sensitive.
+  CI_ENV: |
+    NODE_ENV=test
+    LOG_LEVEL=warn
+    API_PORT=3000
+    API_PUBLIC_URL=http://localhost:3000
+    WEB_PUBLIC_URL=http://localhost:5173
+    CORS_ORIGINS=http://localhost:5173
+    RATE_LIMIT_ENABLED=false
+    DATABASE_URL=postgresql://keyif:keyif@localhost:5432/keyif?schema=public
+    REDIS_URL=redis://localhost:6379
+    JWT_ACCESS_SECRET=ci-only-access-secret-not-a-real-secret
+    JWT_REFRESH_SECRET=ci-only-refresh-secret-not-a-real-secret
+    JWT_ACCESS_TTL=15m
+    JWT_REFRESH_TTL=30d
+    S3_ENDPOINT=http://localhost:9000
+    S3_REGION=auto
+    S3_BUCKET=keyif
+    S3_ACCESS_KEY_ID=keyifadmin
+    S3_SECRET_ACCESS_KEY=keyifsecret
+    S3_FORCE_PATH_STYLE=true
+    ASSET_PUBLIC_URL=http://localhost:9000/keyif
+    MAIL_PROVIDER=noop
+    MAIL_FROM=Keyif <no-reply@keyif.local>
+    MAPTILER_API_KEY=
+    PLAN_FREE_USER_ROOMS=1
+    PLAN_FREE_USER_DESIGNS=1
+    PLAN_FREE_USER_PLACEMENTS=15
+    PLAN_FREE_VENDOR_LISTINGS=10
+    ASSET_MAX_TRIANGLES=50000
+    ASSET_MAX_FILE_BYTES=5242880
+    ASSET_MAX_TEXTURE_PX=2048
+    ADMIN_EMAIL=admin@keyif.local
+    ADMIN_PASSWORD=admin12345
+    BLENDER_MODE=off
+    WORKER_CONCURRENCY=1
+    WORKER_TMP_DIR=./tmp
+
+jobs:
+  # README "Verification" row 1: whole-repo lint, typecheck and unit tests. No live
+  # services needed — nothing under src/**/*.spec.ts talks to Postgres/Redis/S3.
+  verify:
+    name: Lint, typecheck, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Write CI env
+        # apps/api and apps/worker both load repo-root .env; Prisma generate also
+        # needs DATABASE_URL to be a resolvable string even without a live database.
+        run: printf '%s\n' "$CI_ENV" > .env
+
+      - name: Check .env.example covers the CI env
+        # A new variable added to CI_ENV must also be documented in .env.example.
+        run: |
+          missing=0
+          for key in $(printf '%s\n' "$CI_ENV" | sed -n 's/^\([A-Z0-9_]*\)=.*/\1/p'); do
+            grep -q "^$key=" .env.example || { echo "::error::$key is in CI_ENV but missing from .env.example"; missing=1; }
+          done
+          exit $missing
+
+      - name: Build shared packages
+        # apps depend on @keyif/scene-schema, @keyif/scene-engine, @keyif/jobs via
+        # their built dist/ output (package.json "main"/"types"), so this must run
+        # before typecheck or test.
+        run: pnpm --filter './packages/*' build
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+  # README "Verification" row 2: API integration suites against the live stack
+  # (auth, tenant isolation, catalog, assets — needs the worker running, rooms/designs,
+  # messaging). Web Playwright e2e and the k6 load test are intentionally not run here;
+  # README lists them as separate, non-per-push checks.
+  api-e2e:
+    name: API integration tests (live stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Write CI env
+        run: printf '%s\n' "$CI_ENV" > .env
+
+      - name: Build shared packages
+        run: pnpm --filter './packages/*' build
+
+      - name: Start Postgres (PostGIS + pgvector), Valkey and object storage
+        run: docker compose -f infra/docker-compose.yml up -d --wait postgres valkey s3
+
+      - name: Wait for object storage to accept requests
+        run: |
+          for i in $(seq 1 30); do
+            # Any HTTP response means the server is up; the root path answers 403 without credentials.
+            curl -s -o /dev/null http://localhost:9000 && exit 0
+            sleep 1
+          done
+          echo "S3-compatible storage did not become reachable" >&2
+          exit 1
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Apply migrations (Turkish FTS + PostGIS triggers)
+        run: pnpm db:deploy
+
+      - name: Generated API client is up to date
+        # Exports the OpenAPI document, regenerates packages/api-client and fails when the committed files differ.
+        run: pnpm --filter @keyif/api-client check
+
+      - name: Seed (plans + admin + demo catalog)
+        run: pnpm seed
+
+      - name: Start worker
+        # Runs in the background for the rest of the job; conversion/validation
+        # happen out of process (see apps/api/test/assets.e2e.ts).
+        run: |
+          pnpm --filter @keyif/worker dev > worker.log 2>&1 &
+          sleep 5
+
+      - name: API integration tests
+        run: pnpm --filter @keyif/api test:e2e
+
+      - name: Worker log
+        if: failure()
+        run: cat worker.log || true
+
+      - name: Infra logs
+        if: failure()
+        run: docker compose -f infra/docker-compose.yml logs
+
+  # The mobile app must still bundle for every platform. Native builds, Playwright and Maestro are separate,
+  # heavier checks and are not run per push.
+  mobile-export:
+    name: Mobile bundle (iOS, Android, web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared packages
+        run: pnpm --filter './packages/*' build
+
+      - name: Export for iOS, Android and web
+        # apps/mobile/.env.example holds the public EXPO_PUBLIC_* values the bundler inlines.
+        run: |
+          set -a
+          . apps/mobile/.env.example
+          set +a
+          pnpm --filter @keyif/mobile exec expo export --platform all --output-dir "$RUNNER_TEMP/mobile-export"

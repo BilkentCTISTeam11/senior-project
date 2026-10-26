@@ -1,15 +1,29 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { SceneDocumentSchema, RoomDocumentSchema } from '@keyif/scene-schema';
-import { summarizeCost } from '@keyif/scene-engine';
+import { summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
 import { type AuthUser } from '../auth/auth.types';
-import { InquiryStatus, InteractionType, type Prisma, Role } from '../generated/prisma/client';
+import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, ReportSide, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
 
+export interface DesignSnapshot {
+  designName: string;
+  roomName: string;
+  version: number;
+  capturedAt: string;
+  currency: string;
+  total: number;
+  vendors: VendorSubtotal[];
+  lines: Omit<CostLine, 'itemId'>[];
+  surfaceLines?: ReturnType<typeof summarizeCost>['surfaceLines'];
+  otherVendorCount: number;
+}
+
 export interface ThreadSummary {
   id: string;
   status: InquiryStatus;
+  designName: string | null;
   product: { id: string; slug: string; name: string; thumbnailUrl: string | null } | null;
   vendor: { id: string; slug: string; companyName: string };
   user: { id: string; name: string };
@@ -17,6 +31,9 @@ export interface ThreadSummary {
   unreadCount: number;
   lastMessageAt: string;
   createdAt: string;
+  /** A28: the team restricted the conversation; it stays readable, nobody can write. */
+  restricted: boolean;
+  vendorAvailable: boolean;
 }
 
 export interface MessageView {
@@ -45,31 +62,69 @@ export class MessagingService {
 
   // ───────────────────────── end user ─────────────────────────
 
-  async openThread(user: AuthUser, input: { productId?: string; vendorId?: string; body: string; designId?: string }) {
+  async openThread(
+    user: AuthUser,
+    input: { productId?: string; vendorId?: string; body: string; designId?: string },
+  ) {
     let vendorId = input.vendorId;
     let productId: string | null = null;
     if (input.productId) {
-      const product = await this.prisma.product.findFirst({ where: { id: input.productId, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } } });
+      const product = await this.prisma.product.findFirst({ where: { id: input.productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } });
       if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
       vendorId = product.vendorId;
       productId = product.id;
     }
-    if (!vendorId) throw new BadRequestException({ code: 'VENDOR_REQUIRED', message: 'Choose a product or a vendor to ask.' });
-    const vendor = await this.prisma.vendorProfile.findFirst({ where: { id: vendorId, status: 'APPROVED' }, include: { user: { select: { email: true } } } });
+    if (!vendorId)
+      throw new BadRequestException({
+        code: 'VENDOR_REQUIRED',
+        message: 'Choose a product or a vendor to ask.',
+      });
+    const vendor = await this.prisma.vendorProfile.findFirst({
+      where: { id: vendorId, status: 'APPROVED' },
+      include: { user: { select: { email: true } } },
+    });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
 
-    const attachment = input.designId ? await this.designAttachment(user.id, input.designId, vendorId) : null;
+    const attachment = input.designId
+      ? await this.designAttachment(user.id, input.designId, vendorId)
+      : null;
 
     const thread = await this.prisma.$transaction(async (tx) => {
-      const t = await tx.inquiryThread.create({ data: { userId: user.id, vendorId, productId, lastMessageAt: new Date() } });
+      const t = await tx.inquiryThread.create({
+        data: { userId: user.id, vendorId, productId, lastMessageAt: new Date() },
+      });
       await tx.message.create({
-        data: { threadId: t.id, senderId: user.id, body: input.body, attachedDesignId: attachment?.designId ?? null, attachedSummary: attachment?.summary ?? undefined },
+        data: {
+          threadId: t.id,
+          senderId: user.id,
+          body: input.body,
+          attachedDesignId: attachment?.designId ?? null,
+          attachedSummary: attachment?.summary ?? undefined,
+        },
       });
       // FR-REC-06 / CON-14: an inquiry is a review-eligibility basis.
-      await tx.interactionEvent.create({ data: { userId: user.id, productId, type: InteractionType.INQUIRY, metadata: { threadId: t.id, vendorId } } });
+      await tx.interactionEvent.create({
+        data: {
+          userId: user.id,
+          productId,
+          type: InteractionType.INQUIRY,
+          metadata: { threadId: t.id, vendorId },
+        },
+      });
       return t;
     });
-    void this.mail.sendInquiryNotification(vendor.user.email, vendor.companyName, input.body, thread.id, 'vendor');
+    // The vendor is the recipient; the mail names the customer who wrote.
+    const sender = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { name: true },
+    });
+    void this.mail.sendInquiryNotification(
+      vendor.user.email,
+      sender?.name ?? user.email,
+      input.body,
+      thread.id,
+      'vendor',
+    );
     return this.threadDetail(user, thread.id);
   }
 
@@ -79,7 +134,10 @@ export class MessagingService {
       orderBy: { lastMessageAt: 'desc' },
       include: this.summaryInclude(),
     });
-    return Promise.all(threads.map((t) => this.summarize(t, userId)));
+    const designNames = await this.listDesignNames(threads);
+    return Promise.all(
+      threads.map((t) => this.summarize(t, userId, designNames.get(t.id) ?? null)),
+    );
   }
 
   // ───────────────────────── vendor ─────────────────────────
@@ -90,22 +148,43 @@ export class MessagingService {
       orderBy: { lastMessageAt: 'desc' },
       include: this.summaryInclude(),
     });
-    return Promise.all(threads.map((t) => this.summarize(t, userId)));
+    const designNames = await this.listDesignNames(threads);
+    return Promise.all(
+      threads.map((t) => this.summarize(t, userId, designNames.get(t.id) ?? null)),
+    );
   }
 
   // ───────────────────────── shared ─────────────────────────
 
   /** Access rule: the end user who opened it, or a vendor user of the vendor it addresses. */
-  async threadDetail(user: AuthUser, threadId: string): Promise<{ thread: ThreadSummary; messages: MessageView[] }> {
-    const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId }, include: this.summaryInclude() });
-    if (!thread || !this.canAccess(user, thread)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+  async threadDetail(
+    user: AuthUser,
+    threadId: string,
+  ): Promise<{ thread: ThreadSummary; messages: MessageView[] }> {
+    const thread = await this.prisma.inquiryThread.findUnique({
+      where: { id: threadId },
+      include: this.summaryInclude(),
+    });
+    if (!thread || !(await this.canAccess(user, thread)))
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
     const messages = await this.prisma.message.findMany({
       where: { threadId },
-      orderBy: { sentAt: 'asc' },
-      include: { sender: { select: { id: true, name: true } }, attachedDesign: { select: { id: true, name: true } } },
+      orderBy: [{ sentAt: 'asc' }, { id: 'asc' }],
+      include: {
+        sender: { select: { id: true, name: true } },
+        attachedDesign: { select: { id: true, name: true } },
+      },
     });
+    const firstSnapshot = messages.find((m) => m.attachedSummary !== null)?.attachedSummary;
+    const designName =
+      firstSnapshot &&
+      typeof firstSnapshot === 'object' &&
+      !Array.isArray(firstSnapshot) &&
+      typeof firstSnapshot.designName === 'string'
+        ? firstSnapshot.designName
+        : null;
     return {
-      thread: await this.summarize(thread, user.id),
+      thread: await this.summarize(thread, user.id, designName),
       messages: messages.map((m) => ({
         id: m.id,
         body: m.body,
@@ -114,28 +193,55 @@ export class MessagingService {
         mine: m.senderId === user.id,
         sentAt: m.sentAt.toISOString(),
         readAt: m.readAt?.toISOString() ?? null,
-        attachedDesign: m.attachedDesign ? { id: m.attachedDesign.id, name: m.attachedDesign.name, summary: m.attachedSummary } : null,
+        attachedDesign: m.attachedDesign
+          ? { id: m.attachedDesign.id, name: m.attachedDesign.name, summary: m.attachedSummary }
+          : null,
       })),
     };
   }
 
   async reply(user: AuthUser, threadId: string, input: { body: string; designId?: string }): Promise<MessageView> {
     const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId }, include: { vendor: { include: { user: { select: { email: true } } } }, user: { select: { email: true, name: true } } } });
-    if (!thread || !this.canAccess(user, thread)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
-    if (thread.status === InquiryStatus.CLOSED) throw new ForbiddenException({ code: 'THREAD_CLOSED', message: 'This conversation is closed.' });
+    if (!thread || !(await this.canAccess(user, thread))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
     const isVendorSide = user.role === Role.VENDOR_USER;
-    const attachment = !isVendorSide && input.designId ? await this.designAttachment(user.id, input.designId, thread.vendorId) : null;
+    const status = isVendorSide ? (await this.actingVendor(user))?.status : thread.vendor.status;
+    if (status !== VendorStatus.APPROVED) {
+      throw new ForbiddenException(isVendorSide
+        ? { code: 'VENDOR_READ_ONLY', message: 'Your account is read-only; you can read conversations but not reply.' }
+        : { code: 'VENDOR_UNAVAILABLE', message: 'This store is not taking messages right now' });
+    }
+    if (thread.status === InquiryStatus.CLOSED) throw new ForbiddenException({ code: 'THREAD_CLOSED', message: 'This conversation is closed.' });
+    if (thread.restrictedAt) throw new ForbiddenException({ code: 'THREAD_RESTRICTED', message: 'This conversation was restricted by the Renoda team.' });
+    const attachment =
+      !isVendorSide && input.designId
+        ? await this.designAttachment(user.id, input.designId, thread.vendorId)
+        : null;
 
     const message = await this.prisma.$transaction(async (tx) => {
       const m = await tx.message.create({
-        data: { threadId, senderId: user.id, body: input.body, attachedDesignId: attachment?.designId ?? null, attachedSummary: attachment?.summary ?? undefined },
-        include: { sender: { select: { id: true, name: true } }, attachedDesign: { select: { id: true, name: true } } },
+        data: {
+          threadId,
+          senderId: user.id,
+          body: input.body,
+          attachedDesignId: attachment?.designId ?? null,
+          attachedSummary: attachment?.summary ?? undefined,
+        },
+        include: {
+          sender: { select: { id: true, name: true } },
+          attachedDesign: { select: { id: true, name: true } },
+        },
       });
       await tx.inquiryThread.update({ where: { id: threadId }, data: { lastMessageAt: m.sentAt } });
       return m;
     });
     const to = isVendorSide ? thread.user.email : thread.vendor.user.email;
-    void this.mail.sendInquiryNotification(to, isVendorSide ? thread.vendor.companyName : thread.user.name, input.body, threadId, isVendorSide ? 'user' : 'vendor');
+    void this.mail.sendInquiryNotification(
+      to,
+      isVendorSide ? thread.vendor.companyName : thread.user.name,
+      input.body,
+      threadId,
+      isVendorSide ? 'user' : 'vendor',
+    );
     return {
       id: message.id,
       body: message.body,
@@ -144,52 +250,130 @@ export class MessagingService {
       mine: true,
       sentAt: message.sentAt.toISOString(),
       readAt: null,
-      attachedDesign: message.attachedDesign ? { id: message.attachedDesign.id, name: message.attachedDesign.name, summary: message.attachedSummary } : null,
+      attachedDesign: message.attachedDesign
+        ? {
+            id: message.attachedDesign.id,
+            name: message.attachedDesign.name,
+            summary: message.attachedSummary,
+          }
+        : null,
     };
+  }
+
+  /**
+   * A28 / FR-MSG-06 (?G): either party reports the conversation, optionally pointing at one message of the other
+   * side. One open report per person and conversation (partial unique index → 409).
+   */
+  async report(user: AuthUser, threadId: string, input: { reason: MessageReportReason; note?: string; messageId?: string }) {
+    const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId } });
+    if (!thread || !(await this.canAccess(user, thread))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    if (input.messageId) {
+      const message = await this.prisma.message.findFirst({ where: { id: input.messageId, threadId }, select: { senderId: true } });
+      if (!message) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Message not found.' });
+      if (message.senderId === user.id) throw new BadRequestException({ code: 'REPORT_OWN_MESSAGE', message: 'You cannot report your own message.' });
+    }
+    try {
+      const report = await this.prisma.messageReport.create({
+        data: {
+          threadId,
+          messageId: input.messageId ?? null,
+          reporterId: user.id,
+          reporterSide: user.role === Role.VENDOR_USER ? ReportSide.VENDOR : ReportSide.USER,
+          reason: input.reason,
+          note: input.note?.trim() ?? '',
+        },
+      });
+      return { id: report.id, number: report.number, status: report.status, createdAt: report.createdAt.toISOString() };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException({ code: 'REPORT_OPEN', message: 'You already reported this conversation; the team is looking at it.' });
+      }
+      throw err;
+    }
   }
 
   /** Marks every message from the other party as read (FR-MSG-05 unread indicators). */
   async markRead(user: AuthUser, threadId: string): Promise<void> {
     const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId } });
-    if (!thread || !this.canAccess(user, thread)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
-    await this.prisma.message.updateMany({ where: { threadId, senderId: { not: user.id }, readAt: null }, data: { readAt: new Date() } });
+    if (!thread || !(await this.canAccess(user, thread)))
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    await this.prisma.message.updateMany({
+      where: { threadId, senderId: user.role === Role.VENDOR_USER ? thread.userId : { not: user.id }, readAt: null },
+      data: { readAt: new Date() },
+    });
   }
 
   async unreadCount(user: AuthUser): Promise<number> {
+    const vendor = user.role === Role.VENDOR_USER ? await this.actingVendor(user) : null;
+    if (user.role === Role.VENDOR_USER) {
+      if (!vendor) return 0;
+      // Match each message to its thread's customer; teammate messages never create vendor unread badges.
+      const [row] = await this.prisma.$queryRaw<{ unread: number }[]>`
+        SELECT count(*)::int AS unread FROM messages m
+        JOIN inquiry_threads th ON th.id = m.thread_id
+        WHERE th.vendor_id = ${vendor.vendorId} AND m.read_at IS NULL AND m.sender_id = th.user_id
+      `;
+      return row?.unread ?? 0;
+    }
     return this.prisma.message.count({
-      where: {
-        readAt: null,
-        senderId: { not: user.id },
-        thread: user.role === Role.VENDOR_USER && user.vendorId ? { vendorId: user.vendorId } : { userId: user.id },
-      },
+      where: { readAt: null, senderId: { not: user.id }, thread: { userId: user.id } },
     });
   }
 
   // ───────────────────────── internals ─────────────────────────
 
-  private canAccess(user: AuthUser, thread: { userId: string; vendorId: string }): boolean {
-    if (user.role === Role.ADMIN) return true;
-    if (user.role === Role.VENDOR_USER) return user.vendorId === thread.vendorId;
+  /** The vendor a vendor-side caller acts for, read live so removed members and status decisions apply at once. */
+  private async actingVendor(
+    user: AuthUser,
+  ): Promise<{ vendorId: string; status: VendorStatus } | null> {
+    const m = await this.prisma.vendorMember.findUnique({
+      where: { userId: user.id },
+      select: { vendorId: true, vendor: { select: { status: true } } },
+    });
+    return m ? { vendorId: m.vendorId, status: m.vendor.status } : null;
+  }
+
+  /**
+   * The two parties only. Admins read conversations through a report (A28), where every access is audited;
+   * there is no unaudited way in through the customer routes.
+   */
+  private async canAccess(user: AuthUser, thread: { userId: string; vendorId: string }): Promise<boolean> {
+    if (user.role === Role.VENDOR_USER) {
+      const vendor = await this.actingVendor(user);
+      return !!vendor && vendor.vendorId === thread.vendorId;
+    }
     return thread.userId === user.id;
   }
 
   /** FR-MSG-04: snapshot of the design's product list and prices, restricted to the design owner. */
-  private async designAttachment(userId: string, designId: string, _vendorId: string) {
-    const design = await this.prisma.design.findFirst({ where: { id: designId, userId, deletedAt: null }, include: { room: { select: { name: true, document: true } } } });
+  private async designAttachment(userId: string, designId: string, recipientVendorId: string) {
+    const design = await this.prisma.design.findFirst({
+      where: { id: designId, userId, deletedAt: null },
+      include: { room: { select: { name: true, document: true } } },
+    });
     if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
     const scene = SceneDocumentSchema.parse(design.scene);
     const { priced } = await this.designs.catalogFor(scene);
     const cost = summarizeCost(scene, priced, RoomDocumentSchema.parse(design.room.document));
-    const snapshot = {
+    const vendors = cost.vendors.filter((v) => v.vendorId === recipientVendorId);
+    const lines = cost.lines.filter((l) => l.vendorId === recipientVendorId);
+    const snapshot: DesignSnapshot = {
       designName: design.name,
       roomName: design.room.name,
       version: design.version,
       capturedAt: new Date().toISOString(),
-      surfaceLines: cost.surfaceLines,
-      currency: cost.currency,
-      total: cost.total,
-      vendors: cost.vendors,
-      lines: cost.lines.map((l) => ({ productId: l.productId, name: l.name, variantName: l.variantName, unitPrice: l.unitPrice, vendorId: l.vendorId })),
+      surfaceLines: cost.surfaceLines.filter((line) => line.vendorId === recipientVendorId),
+      currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,
+      total: vendors[0]?.subtotal ?? 0,
+      otherVendorCount: cost.vendors.length - vendors.length,
+      vendors,
+      lines: lines.map((l) => ({
+        productId: l.productId,
+        name: l.name,
+        variantName: l.variantName,
+        unitPrice: l.unitPrice,
+        vendorId: l.vendorId,
+      })),
     };
     // Plain JSON for the Json column (Prisma's InputJsonValue rejects typed arrays of interfaces).
     const summary = JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonObject;
@@ -198,38 +382,80 @@ export class MessagingService {
 
   private summaryInclude() {
     return {
-      product: { select: { id: true, slug: true, name: true, images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } } } },
-      vendor: { select: { id: true, slug: true, companyName: true } },
+      product: {
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
+        },
+      },
+      vendor: { select: { id: true, slug: true, companyName: true, status: true } },
       user: { select: { id: true, name: true } },
-      messages: { orderBy: { sentAt: 'desc' as const }, take: 1, select: { body: true, sentAt: true, senderId: true } },
+      messages: {
+        orderBy: { sentAt: 'desc' as const },
+        take: 1,
+        select: { body: true, sentAt: true, senderId: true },
+      },
     };
+  }
+
+  private async listDesignNames(
+    threads: { id: string; product: unknown }[],
+  ): Promise<Map<string, string | null>> {
+    const ids = threads.filter((t) => !t.product).map((t) => t.id);
+    if (!ids.length) return new Map();
+    // IDs are text in schema.prisma. Select only the earliest attachment's name per thread.
+    const rows = await this.prisma.$queryRaw<{ thread_id: string; designName: string | null }[]>`
+      SELECT DISTINCT ON (thread_id) thread_id, attached_summary->>'designName' AS "designName"
+      FROM messages
+      WHERE thread_id = ANY(${ids}::text[]) AND attached_summary IS NOT NULL
+      ORDER BY thread_id, sent_at, id
+    `;
+    return new Map(rows.map((row) => [row.thread_id, row.designName]));
   }
 
   private async summarize(
     t: {
       id: string;
       status: InquiryStatus;
+      restrictedAt: Date | null;
       lastMessageAt: Date;
       createdAt: Date;
       product: { id: string; slug: string; name: string; images: { url: string }[] } | null;
-      vendor: { id: string; slug: string; companyName: string };
+      vendor: { id: string; slug: string; companyName: string; status: VendorStatus };
       user: { id: string; name: string };
       messages: { body: string; sentAt: Date; senderId: string }[];
     },
     viewerId: string,
+    designName: string | null = null,
   ): Promise<ThreadSummary> {
-    const unreadCount = await this.prisma.message.count({ where: { threadId: t.id, readAt: null, senderId: { not: viewerId } } });
+    const unreadCount = await this.prisma.message.count({
+      where: { threadId: t.id, readAt: null, senderId: viewerId === t.user.id ? { not: viewerId } : t.user.id },
+    });
     const last = t.messages[0];
     return {
       id: t.id,
       status: t.status,
-      product: t.product ? { id: t.product.id, slug: t.product.slug, name: t.product.name, thumbnailUrl: t.product.images[0]?.url ?? null } : null,
-      vendor: t.vendor,
+      designName: t.product ? null : designName,
+      product: t.product
+        ? {
+            id: t.product.id,
+            slug: t.product.slug,
+            name: t.product.name,
+            thumbnailUrl: t.product.images[0]?.url ?? null,
+          }
+        : null,
+      vendor: { id: t.vendor.id, slug: t.vendor.slug, companyName: t.vendor.companyName },
       user: t.user,
-      lastMessage: last ? { body: last.body, sentAt: last.sentAt.toISOString(), mine: last.senderId === viewerId } : null,
+      lastMessage: last
+        ? { body: last.body, sentAt: last.sentAt.toISOString(), mine: last.senderId === viewerId }
+        : null,
       unreadCount,
       lastMessageAt: t.lastMessageAt.toISOString(),
       createdAt: t.createdAt.toISOString(),
+      restricted: t.restrictedAt !== null,
+      vendorAvailable: t.vendor.status === VendorStatus.APPROVED,
     };
   }
 }

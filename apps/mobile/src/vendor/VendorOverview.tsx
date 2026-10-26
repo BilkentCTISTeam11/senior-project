@@ -1,0 +1,45 @@
+import { router } from 'expo-router';
+import { RefreshControl, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { useUnreadCount } from '../messaging/messaging.api';
+import { vendorTools } from '../panel/tools';
+import { colors, spacing, typography } from '../theme';
+import { AppBar, Button, Card, ListGroup, ListRow, Screen, Spinner } from '../ui';
+import { useVendorMe } from './vendor.api';
+
+export function VendorOverview() {
+  const { t, i18n } = useTranslation();
+  const query = useVendorMe();
+  const unread = useUnreadCount();
+  const v = query.data;
+  const panel = (path: string) => router.push({ pathname: '/vendor-panel', params: { path } });
+  const refresh = () => { void query.refetch(); void unread.refetch(); };
+  return <Screen scroll padded={false} refreshControl={<RefreshControl refreshing={query.isRefetching || unread.isRefetching} onRefresh={refresh} />}>
+    <AppBar title={t('roleShell.overview')} safeArea={false} />
+    <View style={{ paddingHorizontal: spacing.gutter, gap: spacing[4] }}>
+      {query.isPending && <Spinner />}
+      {query.isError && !v && <View style={{ gap: spacing[2] }}><Text accessibilityRole="alert">{t('common.error')}</Text><Button onPress={refresh}>{t('common.retry')}</Button></View>}
+      {query.isError && !!v && <Button testID="vendor-refresh-error" size="sm" variant="ghost" onPress={refresh}>{t('vendorOverview.refreshError')}</Button>}
+      {!!v && <>
+        <View style={{ gap: spacing[1] }}><Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={{ color: colors.ink[950], fontSize: typography.sizes[24], fontWeight: typography.weights.bold }}>{v.companyName}</Text><Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>/{v.slug}</Text></View>
+        <Card style={{ gap: spacing[3], borderWidth: 1, borderColor: v.status === 'APPROVED' ? colors.success : v.status === 'PENDING' ? colors.warning : colors.danger }}>
+          <Text testID="vendor-status-banner" accessibilityRole="alert" maxFontSizeMultiplier={1.6} style={{ color: colors.ink[950] }}>{t(`vendorOverview.banner.${v.status}`)}</Text>
+          {!!v.decisionReason && <Text maxFontSizeMultiplier={1.6}>{t('vendorOverview.reason')}: {v.decisionReason}</Text>}
+          {!!v.decidedAt && <Text maxFontSizeMultiplier={1.6}>{t('vendorOverview.decidedAt')}: {new Date(v.decidedAt).toLocaleDateString(i18n.language)}</Text>}
+          {v.status !== 'APPROVED' && <><Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={{ fontWeight: typography.weights.semibold }}>{t('vendorOverview.nextSteps.title')}</Text><Text maxFontSizeMultiplier={1.6}>{t(`vendorOverview.nextSteps.${v.status}`)}</Text></>}
+          {v.memberRole === 'OWNER' && v.status === 'PENDING' && <Button testID="vendor-documents" variant="secondary" onPress={() => panel('/vendor')}>{t('vendorOverview.documents')}</Button>}
+          {v.memberRole === 'OWNER' && (v.status === 'REJECTED' || v.status === 'SUSPENDED') && <Button testID="vendor-appeal" variant="secondary" onPress={() => panel('/vendor/appeal')}>{t('vendorOverview.banner.appeal')}</Button>}
+        </Card>
+        <Card style={{ gap: spacing[3] }}>
+          <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('vendorOverview.home.activeListings')}</Text>
+          <Text testID="vendor-active-listings" maxFontSizeMultiplier={1.6} style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold }}>{v.entitlements.activeListings.used} / {v.entitlements.activeListings.limit ?? '∞'}</Text>
+          <Button testID="vendor-new-inquiries" variant="secondary" onPress={() => router.navigate('/(vendor)/inbox')}>{`${t('vendorOverview.home.newInquiries')}: ${unread.data?.unread ?? v._count.inquiries}`}</Button>
+          <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('vendorOverview.home.plan')}</Text><Text testID="vendor-plan" maxFontSizeMultiplier={1.6} style={{ fontWeight: typography.weights.semibold }}>{t(`vendorOverview.planNames.${v.entitlements.plan.code}`, { defaultValue: v.entitlements.plan.name })}</Text>
+        </Card>
+      </>}
+      <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={{ color: colors.ink[950], fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{t('panel.webTools')}</Text>
+      <ListGroup>{vendorTools.map((tool) => <ListRow key={tool.key} title={t(`panel.tools.${tool.key}`)} onPress={() => router.push({ pathname: '/vendor-panel', params: { path: tool.path, title: tool.key } })} />)}</ListGroup>
+      <Button block onPress={() => panel('/vendor')}>{t('panel.openFull')}</Button>
+    </View>
+  </Screen>;
+}

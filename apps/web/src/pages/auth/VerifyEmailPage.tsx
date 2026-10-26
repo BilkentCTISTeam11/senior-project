@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router';
 import { isApiError } from '../../api/client';
 import { useVerifyEmail } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
+import { toErrorText } from '../../lib/errorText';
 
 /** Screen 34 — landing page for the verification link in the registration e-mail (FR-ACC-01). */
 export function VerifyEmailPage() {
@@ -34,7 +35,7 @@ export function VerifyEmailPage() {
       )}
       {(verify.isError || !token) && (
         <Alert tone="danger">
-          {isApiError(verify.error) ? verify.error.message : t('verify.invalid')}
+          {isApiError(verify.error) ? toErrorText(t, verify.error) : t('verify.invalid')}
         </Alert>
       )}
       <p>

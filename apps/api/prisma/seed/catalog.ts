@@ -21,8 +21,8 @@ import {
   type PrismaClient,
   Role,
   RoomSource,
-  type AnchorType,
-  type FixtureType,
+  AnchorType,
+  FixtureType,
   type ProductStatus,
   type VariantType,
   type VendorStatus,
@@ -143,6 +143,12 @@ function isNotFound(error: unknown): boolean {
   );
 }
 
+function isNotImplemented(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return candidate.$metadata?.httpStatusCode === 501 || candidate.name === 'NotImplemented';
+}
+
 function createStorage(): {
   client: S3Client;
   bucket: string;
@@ -171,6 +177,17 @@ async function ensureBucket(client: S3Client, bucket: string): Promise<void> {
     await client.send(new CreateBucketCommand({ Bucket: bucket }));
   }
 
+  // R2 has no bucket policies; public reads come from the bucket's custom domain instead
+  // (docs/ops/deploy-ai-server.md).
+  try {
+    await putSeedReadPolicy(client, bucket);
+  } catch (error) {
+    if (!isNotImplemented(error)) throw error;
+    console.log(`storage: bucket policies unsupported, ${bucket} must be made public by the provider`);
+  }
+}
+
+async function putSeedReadPolicy(client: S3Client, bucket: string): Promise<void> {
   await client.send(
     new PutBucketPolicyCommand({
       Bucket: bucket,
@@ -302,6 +319,20 @@ function validateCatalog(catalog: CatalogSeed): void {
   }
 }
 
+/** English names of the seeded categories (the same list as migration 20261006190000_category_name_en). */
+const CATEGORY_NAME_EN: Record<string, string> = {
+  'zemin-ve-duvar': 'Floor & Wall', parke: 'Parquet', laminat: 'Laminate', fayans: 'Tiles',
+  seramik: 'Ceramic', boya: 'Paint', 'hali-kaplama': 'Carpet Flooring', tas: 'Stone',
+  'duvar-paneli': 'Wall Panels',
+  mobilya: 'Furniture', aydinlatma: 'Lighting', dekorasyon: 'Decoration', 'yapi-elemanlari': 'Building Elements',
+  'avize-sarkit': 'Chandeliers & Pendants', hali: 'Rugs', kapi: 'Doors', ayna: 'Mirrors', lambader: 'Floor Lamps',
+  'oturma-grubu': 'Seating', pencere: 'Windows', 'duvar-kagidi': 'Wallpaper', 'masa-lambasi': 'Table Lamps', tablo: 'Wall Art',
+  'yatak-odasi': 'Bedroom', 'duvar-aplik': 'Wall Lights', 'masa-sandalye': 'Tables & Chairs', perde: 'Curtains',
+  depolama: 'Storage', spot: 'Spotlights', 'led-serit': 'LED Strips', set: 'Sets', kanepe: 'Sofas', kitaplik: 'Bookcases',
+  yatak: 'Beds', 'yemek-masasi': 'Dining Tables', koltuk: 'Armchairs', komodin: 'Nightstands', sandalye: 'Chairs',
+  berjer: 'Lounge Chairs', gardirop: 'Wardrobes', sehpa: 'Coffee Tables',
+};
+
 async function seedCategories(prisma: PrismaClient, categories: CategorySeed[]): Promise<void> {
   const depths = new Map<string, number>();
   for (const category of categories) {
@@ -311,10 +342,11 @@ async function seedCategories(prisma: PrismaClient, categories: CategorySeed[]):
     const parent = category.parentSlug
       ? await prisma.category.findUniqueOrThrow({ where: { slug: category.parentSlug } })
       : null;
-    await prisma.category.upsert({
+    const saved = await prisma.category.upsert({
       where: { slug: category.slug },
       create: {
         name: category.name,
+        nameEn: CATEGORY_NAME_EN[category.slug] ?? null,
         slug: category.slug,
         parentId: parent?.id ?? null,
         depth,
@@ -322,11 +354,28 @@ async function seedCategories(prisma: PrismaClient, categories: CategorySeed[]):
       },
       update: {
         name: category.name,
+        nameEn: CATEGORY_NAME_EN[category.slug] ?? null,
         parentId: parent?.id ?? null,
         depth,
         sortOrder: category.sortOrder,
       },
     });
+    const anchors: Partial<Record<string, AnchorType[]>> = {
+      parke: [AnchorType.FLOOR], laminat: [AnchorType.FLOOR],
+      'hali-kaplama': [AnchorType.FLOOR],
+      fayans: [AnchorType.FLOOR, AnchorType.WALL],
+      seramik: [AnchorType.FLOOR, AnchorType.WALL],
+      tas: [AnchorType.FLOOR, AnchorType.WALL],
+      'duvar-kagidi': [AnchorType.WALL], boya: [AnchorType.WALL, AnchorType.CEILING],
+      kapi: [AnchorType.WALL], pencere: [AnchorType.WALL], 'duvar-paneli': [AnchorType.WALL],
+    };
+    const allowedAnchors = anchors[category.slug];
+    if (allowedAnchors) {
+      const rule = { defaultAnchor: allowedAnchors[0]!, defaultFixture: FixtureType.NONE, allowedAnchors };
+      await prisma.categoryPlacementRule.upsert({
+        where: { categoryId: saved.id }, create: { categoryId: saved.id, ...rule }, update: rule,
+      });
+    }
     depths.set(category.slug, depth);
   }
   console.log(`categories: ${categories.length} upserted`);

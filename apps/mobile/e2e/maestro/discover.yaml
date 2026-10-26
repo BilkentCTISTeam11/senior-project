@@ -1,0 +1,23 @@
+# Run against a dev client with Metro and the seeded API available.
+appId: com.keyif.app
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Keyif"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: ".*İnce Ahşap Sandalye.*"
+    timeout: 15000
+- swipe:
+    from:
+      id: "product-photos-ince-ahsap-sandalye"
+    direction: LEFT
+- assertVisible: ".*İnce Ahşap Sandalye.*"
+- tapOn:
+    id: "product-card-ince-ahsap-sandalye"
+- extendedWaitUntil:
+    visible:
+      id: "product-detail"
+    timeout: 15000
+- back

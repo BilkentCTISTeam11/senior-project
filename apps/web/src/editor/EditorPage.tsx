@@ -16,12 +16,14 @@ import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { editorProductIds } from './surfaceProducts';
+import { usePlaceProduct } from './usePlaceProduct';
 import { issueText } from './issues';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
+import { toErrorText } from '../lib/errorText';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
 const DECOR_CATEGORY = 'dekorasyon';
@@ -41,6 +43,7 @@ export function EditorPage() {
   const save = useSaveDesign(designId);
   const store = useEditorStore();
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null);
+  const { notice: placeNotice } = usePlaceProduct(designId, loaded);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -60,7 +63,7 @@ export function EditorPage() {
           products,
         });
       })
-      .catch((e) => setLoadError(isApiError(e) ? e.message : t('common.error')));
+      .catch((e) => setLoadError(toErrorText(t, e)));
   }, [design.data, room.data, loaded, t]);
 
   const doSave = async (autosave = false) => {
@@ -78,10 +81,10 @@ export function EditorPage() {
     } catch (e) {
       if (isApiError(e) && e.code === 'VERSION_CONFLICT') setSaveError(t('editor.conflict'));
       else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
-        setSaveError(t('editor.blockedSave', { reason: e.message }));
+        setSaveError(t('editor.blockedSave', { reason: t('apiErrors.PLACEMENT_BLOCKED') }));
       else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED')
         navigate('/plans', { state: { reason: 'quota' } });
-      else setSaveError(isApiError(e) ? e.message : t('common.error'));
+      else setSaveError(toErrorText(t, e));
     }
   };
 
@@ -258,6 +261,7 @@ export function EditorPage() {
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
+        {placeNotice && <Alert tone="warning" className="pointer-events-auto w-full">{placeNotice}</Alert>}
         {saveError && (
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">

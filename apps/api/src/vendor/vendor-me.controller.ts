@@ -1,12 +1,15 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { IsString, Length } from 'class-validator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
+import { VendorRole } from '../common/decorators/vendor-role.decorator';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { Role } from '../generated/prisma/client';
+import { Role, type VendorMemberRole } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
+
+import { VendorMeResponse } from './vendor-me.response';
 
 class SwitchVendorPlanDto {
   @ApiProperty({ example: 'vendor_pro_monthly' })
@@ -19,7 +22,7 @@ class SwitchVendorPlanDto {
 @ApiTags('vendor')
 @ApiBearerAuth()
 @Roles(Role.VENDOR_USER)
-@VendorScoped({ approvedOnly: false })
+@VendorScoped({ access: 'any' })
 @Controller('vendor/me')
 export class VendorMeController {
   constructor(
@@ -28,8 +31,9 @@ export class VendorMeController {
   ) {}
 
   @Get()
+  @ApiOkResponse({ type: VendorMeResponse })
   @ApiOperation({ summary: 'Own vendor profile with status, plan and listing quota' })
-  async me(@VendorId() vendorId: string) {
+  async me(@VendorId() vendorId: string, @VendorRole() memberRole: VendorMemberRole) {
     const [vendor, entitlements] = await Promise.all([
       this.prisma.vendorProfile.findUniqueOrThrow({
         where: { id: vendorId },
@@ -37,9 +41,26 @@ export class VendorMeController {
       }),
       this.entitlements.forVendor(vendorId),
     ]);
-    return { ...vendor, averageRating: Number(vendor.averageRating), entitlements };
+    return {
+      id: vendor.id,
+      companyName: vendor.companyName,
+      slug: vendor.slug,
+      status: vendor.status,
+      decisionReason: vendor.decisionReason,
+      decidedAt: vendor.decidedAt?.toISOString() ?? null,
+      memberRole,
+      locations: vendor.locations.map(({ id, name, address, city, district, latitude }) => ({
+        id, name, address, city, district, latitude,
+      })),
+      _count: { products: vendor._count.products, inquiries: vendor._count.inquiries },
+      entitlements: {
+        plan: { name: entitlements.plan.name, code: entitlements.plan.code },
+        activeListings: { used: entitlements.activeListings.used, limit: entitlements.activeListings.limit },
+      },
+    };
   }
 
+  @VendorScoped({ access: 'draft', ownerOnly: true })
   @Post('plan')
   @ApiOperation({ summary: 'Switch vendor plan — entitlements change directly, no payment (FR-SUB-02, CON-02)' })
   switchPlan(@VendorId() vendorId: string, @Body() dto: SwitchVendorPlanDto) {

@@ -1,0 +1,59 @@
+import { router } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
+import { useSession } from '../auth/session';
+import i18n from '../i18n';
+import { toast } from '../ui';
+import { parseWebToHost, type HostToWeb, type WebToHost } from '../editor/protocol';
+import { useHostBridge } from '../embed/useHostBridge';
+import { createPanelActions, type PanelPrefix } from './model';
+
+export function usePanelBridge(prefix: PanelPrefix, send: (message: HostToWeb) => void, options: {
+  reload: () => void; close: () => void; fail: () => void;
+}) {
+  const callbacks = useRef({ send, options });
+  useEffect(() => { callbacks.current = { send, options }; }, [send, options]);
+  const backTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelBack = useCallback(() => {
+    if (backTimer.current) clearTimeout(backTimer.current);
+    backTimer.current = null;
+  }, []);
+  useEffect(() => cancelBack, [cancelBack]);
+  const actions = useRef<ReturnType<typeof createPanelActions> | null>(null);
+  useEffect(() => {
+    const instance = createPanelActions({
+      prefix,
+      send: (message) => callbacks.current.send(message),
+      refresh: () => useSession.getState().refresh(),
+      signOut: async () => {
+        // refresh() already emits expiry for terminal API failures. A transient failure here must also
+        // end the session after the one permitted recovery, as required by the panel contract.
+        if (useSession.getState().status !== 'authenticated') return;
+        await useSession.getState().logout().catch(() => {});
+        toast.show(i18n.t('login.sessionExpired'));
+      },
+      reload: () => callbacks.current.options.reload(),
+      close: () => callbacks.current.options.close(),
+      openPassword: () => { callbacks.current.options.close(); router.push('/settings/password'); },
+    });
+    actions.current = instance;
+    return () => { instance.dispose(); actions.current = null; };
+  }, [prefix]);
+  const onPageMessage = useCallback((message: WebToHost) => {
+    if (message.type === 'nav') { cancelBack(); void actions.current?.nav(message.path); }
+    else if (message.type === 'error') callbacks.current.options.fail();
+  }, [cancelBack]);
+  const onAuthError = useCallback(() => callbacks.current.options.fail(), []);
+  const bridge = useHostBridge(send, { sendTokenOnReady: true, onMessage: onPageMessage, onAuthError });
+  const back = useCallback(() => {
+    cancelBack();
+    backTimer.current = setTimeout(() => { backTimer.current = null; callbacks.current.options.close(); }, 1_500);
+    actions.current?.back();
+  }, [cancelBack]);
+  const { onMessage: receive } = bridge;
+  // Cancel synchronously when nav arrives, before asynchronous host processing.
+  const onMessage = useCallback((raw: unknown) => {
+    if (parseWebToHost(raw)?.type === 'nav') cancelBack();
+    receive(raw);
+  }, [receive, cancelBack]);
+  return { ...bridge, onMessage, back, onLoadStart: cancelBack };
+}

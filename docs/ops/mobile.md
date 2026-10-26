@@ -32,6 +32,40 @@ The iframe URL comes from `EXPO_PUBLIC_WEB_URL` (`WEB_URL` in `src/config.ts`). 
 
 Production web builds accept iframe parents only from the comma-separated `VITE_EMBED_PARENT_ORIGINS` build variable. The local Expo origins on port 8081 are added only in Vite development mode.
 
+## Against the demo server
+
+To run the app against the demo instead of a local stack, point both URLs at the mobile hostname in
+`apps/mobile/.env.local` and restart Metro with `--clear`:
+
+```
+EXPO_PUBLIC_API_URL=https://m.renoda.app/api/v1
+EXPO_PUBLIC_WEB_URL=https://m.renoda.app
+```
+
+Not `renoda.app`: that hostname is behind Cloudflare Access, which the app cannot sign in to. The
+editor WebView loads from `m.renoda.app` as a top-level page, so `VITE_EMBED_PARENT_ORIGINS` is
+not needed. Sign-up is closed on that hostname; create accounts on `renoda.app`
+(docs/ops/deploy-ai-server.md).
+
+## iOS device builds (Xcode 27)
+
+Apps built with the iOS 27 SDK must adopt the UIKit scene lifecycle, otherwise they stop at launch with
+`_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption` (older simulators such as iOS 18 do not show it).
+`app.config.ts` sets `expo-build-properties` → `ios.enableSceneSupport: true`, which makes the AppDelegate an
+`ExpoReactNativeFactoryProvider` and registers `ExpoAppSceneDelegate` in Info.plist. Remove the flag when moving to
+SDK 58 (the template adopts scenes itself). After changing it, run `npx expo prebuild --platform ios --clean`.
+
+Free provisioning (no paid team) expires after 7 days; rebuild and install with:
+
+```bash
+cd apps/mobile/ios && xcodebuild -workspace Keyif.xcworkspace -configuration Debug -scheme Keyif \
+  -destination id=<iphone-udid> -derivedDataPath build-device DEVELOPMENT_TEAM=<team-id> \
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+xcrun devicectl device install app --device <iphone-udid> build-device/Build/Products/Debug-iphoneos/Keyif.app
+```
+
+The first launch needs Settings → General → VPN & Device Management → Trust.
+
 ## Android device builds
 
 - React Native 0.86 needs **JDK 17**: `JAVA_HOME` must point at a 17 JDK (JDK 25 fails in the CMake step of
@@ -50,4 +84,30 @@ then drive the gestures and read the `[perf]` lines in the Metro terminal:
 ```bash
 adb shell input swipe 800 700 250 760 2500   # orbit on empty space (repeat for ~15 s)
 adb shell input swipe 410 1520 700 1750 10000 # 10 s drag starting on an item (coordinates for 1080x2340)
+```
+
+## API e2e without touching the dev stack
+
+Run the API e2e suite on its own database **and** its own Valkey index with a temporary worker. The asset tests
+enqueue jobs on `asset-pipeline`; with the default `REDIS_URL` the dev worker in `keyif:servers` takes them,
+processes them against `keyif_mobile` and the tests time out.
+
+```bash
+export DATABASE_URL=postgresql://keyif:<password>@localhost:5432/keyif_mobile_e2e REDIS_URL=redis://localhost:6379/5
+docker exec keyif-postgres-1 psql -U keyif -d postgres -c "DROP DATABASE IF EXISTS keyif_mobile_e2e" -c "CREATE DATABASE keyif_mobile_e2e"
+pnpm --filter @keyif/api exec prisma migrate deploy && pnpm --filter @keyif/api seed
+(cd apps/worker && npx tsx src/main.ts > /tmp/e2e-worker.log 2>&1 &)   # stop it when the run is over
+pnpm --filter @keyif/api test:e2e
+```
+
+## Resetting the mobile dev database
+
+If `pnpm --filter @keyif/api test:e2e` ever runs against `keyif_mobile`, it leaves test vendors and categories
+behind (e.g. "Asset Vendor ast-…", "Mobilya cat-…") that then show up on Discover and the map. Reset the worktree's
+database afterwards:
+
+```bash
+docker exec keyif-postgres-1 psql -U keyif -d postgres -c "DROP DATABASE keyif_mobile WITH (FORCE)" -c "CREATE DATABASE keyif_mobile"
+pnpm db:deploy && pnpm seed && pnpm --filter @keyif/worker mobile:backfill
+# optional spike designs (see apps/api/prisma/dev/spike-scenes.ts)
 ```

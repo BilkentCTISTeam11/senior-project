@@ -1,6 +1,7 @@
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
   PutBucketCorsCommand,
@@ -90,6 +91,16 @@ export class StorageService implements OnModuleInit {
     return this.publicUrlFor(key);
   }
 
+  /** A18 "Sistem durumu": whether the bucket answers. */
+  async ping(): Promise<boolean> {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async delete(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key })).catch((err) => {
       this.log.warn({ err, key }, 'delete failed');
@@ -103,6 +114,13 @@ export class StorageService implements OnModuleInit {
     } catch {
       return false;
     }
+  }
+
+  /** Short-lived link to a private object (e.g. an appeal document); the bucket itself stays closed. */
+  async presignGet(key: string, expiresInSeconds = 300): Promise<string> {
+    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), {
+      expiresIn: expiresInSeconds,
+    });
   }
 
   /** Presigned PUT for large uploads (3D assets) so bytes never transit the API process. */

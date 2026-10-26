@@ -1,21 +1,27 @@
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { isApiError } from '../../api/client';
+import { useForgotPassword, useResetPassword } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 import { BrandMark } from '../../components/ui/BrandMark';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { toErrorText } from '../../lib/errorText';
 
-/**
- * Screens 27–29 — Forgot password [FR-ACC-05]. The API has no reset endpoint yet, so these are the
- * designed screens wired as a UI-only flow: request → "check your e-mail" → new password.
- */
+/** Screens 27–29 — Forgot password [FR-ACC-05]. */
 export function ForgotPasswordPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
-  const onSubmit = (e: FormEvent) => {
+  const forgot = useForgotPassword();
+  const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const sent = await forgot.mutateAsync(email).then(
+      () => true,
+      () => false,
+    );
+    if (!sent) return;
     navigate('/forgot-password/sent', { state: { email } });
   };
   return (
@@ -25,6 +31,11 @@ export function ForgotPasswordPage() {
         <h1 className="text-xl font-semibold tracking-tight">{t('forgot.title')}</h1>
         <p className="mt-1 text-sm text-ink-500">{t('forgot.body')}</p>
       </div>
+      {forgot.isError && (
+        <Alert tone="danger">
+          {toErrorText(t, forgot.error)}
+        </Alert>
+      )}
       <Field
         label={t('fields.email')}
         type="email"
@@ -33,7 +44,7 @@ export function ForgotPasswordPage() {
         value={email}
         onChange={(e) => setEmail(e.target.value)}
       />
-      <Button type="submit" block>
+      <Button type="submit" block loading={forgot.isPending}>
         {t('forgot.send')}
       </Button>
       <p>
@@ -48,49 +59,111 @@ export function ForgotPasswordPage() {
 export function ForgotPasswordSentPage() {
   const { t } = useTranslation();
   const location = useLocation();
-  const email = (location.state as { email?: string } | null)?.email ?? 'ornek@eposta.com';
-  const [resent, setResent] = useState(false);
+  const email = (location.state as { email?: string } | null)?.email;
+  const forgot = useForgotPassword();
   return (
     <div className="space-y-4">
       <BrandMark className="mb-6" />
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t('forgot.sentTitle')}</h1>
-        <p className="mt-1 text-sm text-ink-500">{t('forgot.sentBody', { email })}</p>
+        <p className="mt-1 text-sm text-ink-500">
+          {email ? t('forgot.sentBody', { email }) : t('forgot.sentBodyGeneric')}
+        </p>
       </div>
-      {resent && <Alert tone="info">{t('forgot.notAvailable')}</Alert>}
+      {forgot.isSuccess && <Alert tone="success">{t('forgot.resent')}</Alert>}
+      {forgot.isError && (
+        <Alert tone="danger">
+          {toErrorText(t, forgot.error)}
+        </Alert>
+      )}
       <a
         href="mailto:"
         className="flex h-12 w-full items-center justify-center rounded-xl bg-emerald-500 text-[15px] font-semibold text-white hover:bg-emerald-600"
       >
         {t('forgot.openMail')}
       </a>
-      <button
-        type="button"
-        onClick={() => setResent(true)}
-        className="text-sm text-ink-700 underline-offset-2 hover:underline"
-      >
-        {t('forgot.resend')}
-      </button>
+      {email ? (
+        <button
+          type="button"
+          onClick={() => forgot.mutate(email)}
+          disabled={forgot.isPending}
+          className="text-sm text-ink-700 underline-offset-2 hover:underline"
+        >
+          {t('forgot.resend')}
+        </button>
+      ) : (
+        <Link
+          to="/forgot-password"
+          className="text-sm text-ink-700 underline-offset-2 hover:underline"
+        >
+          {t('forgot.requestNew')}
+        </Link>
+      )}
     </div>
   );
 }
 
 export function ResetPasswordPage() {
   const { t } = useTranslation();
+  const [params] = useSearchParams();
+  const token = params.get('token');
+  const reset = useResetPassword();
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
-  const [submitted, setSubmitted] = useState(false);
   const mismatch = repeat.length > 0 && password !== repeat;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (mismatch) return;
-    setSubmitted(true);
+    if (!token || password !== repeat) return;
+    reset.mutate({ token, password });
   };
+  if (!token)
+    return (
+      <div className="space-y-4">
+        <BrandMark className="mb-6" />
+        <Alert tone="danger">{t('reset.missingToken')}</Alert>
+        <Link
+          to="/forgot-password"
+          className="text-sm text-ink-700 underline-offset-2 hover:underline"
+        >
+          {t('forgot.requestNew')}
+        </Link>
+      </div>
+    );
+  if (reset.isSuccess)
+    return (
+      <div className="space-y-4">
+        <BrandMark className="mb-6" />
+        <Alert tone="success">{t('reset.success')}</Alert>
+        <Link
+          to="/login"
+          className="flex h-12 w-full items-center justify-center rounded-xl bg-emerald-500 text-white"
+        >
+          {t('auth.signIn')}
+        </Link>
+      </div>
+    );
+  if (reset.isError && isApiError(reset.error) && reset.error.code === 'TOKEN_INVALID')
+    return (
+      <div className="space-y-4">
+        <BrandMark className="mb-6" />
+        <Alert tone="danger">{t('reset.expired')}</Alert>
+        <Link
+          to="/forgot-password"
+          className="text-sm text-ink-700 underline-offset-2 hover:underline"
+        >
+          {t('forgot.requestNew')}
+        </Link>
+      </div>
+    );
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <BrandMark className="mb-6" />
       <h1 className="text-xl font-semibold tracking-tight">{t('reset.title')}</h1>
-      {submitted && <Alert tone="info">{t('forgot.notAvailable')}</Alert>}
+      {reset.isError && (
+        <Alert tone="danger">
+          {toErrorText(t, reset.error)}
+        </Alert>
+      )}
       <Field
         label={t('reset.password')}
         type="password"
@@ -111,7 +184,7 @@ export function ResetPasswordPage() {
         value={repeat}
         onChange={(e) => setRepeat(e.target.value)}
       />
-      <Button type="submit" block disabled={mismatch}>
+      <Button type="submit" block disabled={mismatch} loading={reset.isPending}>
         {t('reset.save')}
       </Button>
       <p>
