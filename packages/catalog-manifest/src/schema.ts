@@ -18,6 +18,10 @@ export const ArtifactSchema = z.strictObject({
       'processed_facts',
       'taxonomy',
       'selection',
+      /** CV2-05a5: files bound by A's COMPLETED.json marker. */
+      'a09_final',
+      /** CV2-05a5: an A-09 receipt/evidence file re-hashed by the a09 CLI before use. */
+      'a09_evidence',
     ])
     .optional(),
 });
@@ -66,20 +70,27 @@ export const CategoryRolesSchema = z.record(
     ),
 );
 export type CategoryRoles = z.infer<typeof CategoryRolesSchema>;
+/** S3: recorded web references are http(s) only. */
+export const WebUrlSchema = z.url({ protocol: /^https?$/ });
 export const LicenceSchema = z.strictObject({
   id: TextSchema,
-  termsUrl: z.url(),
+  termsUrl: WebUrlSchema,
   attribution: TextSchema,
   changes: TextSchema,
   author: TextSchema,
-  sourceUrl: z.url(),
+  sourceUrl: WebUrlSchema,
 });
-export const AttestationSchema = z.strictObject({ value: TextSchema, artifactSha256: HashSchema });
+export const AttestationSchema = z.strictObject({
+  value: TextSchema,
+  artifactSha256: HashSchema,
+  /** CV2-05a5 C3: the A-04 receipt the attestation is bound to (front only). */
+  lineageSha256: HashSchema.optional(),
+});
 export const ModelProvenanceSchema = z.strictObject({
   licence: LicenceSchema,
   appearance: AttestationSchema.optional(),
   generator: z
-    .strictObject({ name: TextSchema, endpoint: TextSchema.optional(), termsUrl: z.url() })
+    .strictObject({ name: TextSchema, endpoint: TextSchema.optional(), termsUrl: WebUrlSchema })
     .optional(),
 });
 export const ScaleBasisSchema = z.strictObject({
@@ -87,6 +98,10 @@ export const ScaleBasisSchema = z.strictObject({
   values: DimensionsSchema,
   axisOrder: z.literal('glTF:x=width,y=height,z=depth'),
   evidenceSha256: HashSchema,
+  /** CV2-05a5 §1.2: owner-approved measured basis (A's verbatim note); not independent evidence. */
+  basisNote: z
+    .literal('owner-approved 2026-10-26: product dimensions = final model measured size')
+    .optional(),
 });
 export const AssetFactsSchema = z.strictObject({
   path: TextSchema,
@@ -106,7 +121,12 @@ export const AssetFactsSchema = z.strictObject({
   front: AttestationSchema.optional(),
 });
 export type AssetFacts = z.infer<typeof AssetFactsSchema>;
-export const WorkerMobileSchema = z.strictObject({ derivation: z.literal('worker') });
+/** CV2-05a5 C4: the only missing-mobile reasons that may defer the mobile role to the worker. */
+export const WORKER_MOBILE_REASONS = ['BOUNDS_DRIFT', 'MOBILE_DERIVATIVE_FAILED'] as const;
+export const WorkerMobileSchema = z.strictObject({
+  derivation: z.literal('worker'),
+  reason: z.enum(WORKER_MOBILE_REASONS).optional(),
+});
 export const ImageFactsSchema = z.strictObject({
   path: TextSchema,
   sha256: HashSchema,
@@ -117,6 +137,89 @@ export const ImageFactsSchema = z.strictObject({
   licence: LicenceSchema.optional(),
 });
 export type ImageFacts = z.infer<typeof ImageFactsSchema>;
+const CodeSchema = z.string().regex(/^[a-z][a-z0-9_]{0,79}$/);
+const PartialDimensionsSchema = DimensionsSchema.partial().refine(
+  (d) => Object.keys(d).length > 0,
+  'Empty dimensions',
+);
+/** CV2-05a5 C1: reference sizes (never the scale basis); deviation is reported, never blocking. */
+export const ReferenceKindSchema = z.enum([
+  'a02_target',
+  'generator_params',
+  /** Owner 2026-10-26: a real product chosen for SAM proportions; never gross, never dropped. */
+  'equivalent_product',
+  'retired_market_average',
+]);
+/** Non-blocking record facts; blocking decisions are reasons, never information. */
+export const RecordInformationSchema = z.discriminatedUnion('code', [
+  z.strictObject({ code: z.literal('mount_overridden'), from: MountSchema, to: MountSchema }),
+  /** CV2-05a5 C3: an A-09 flag whose disposition is information. */
+  z.strictObject({ code: z.literal('source_flag'), flag: CodeSchema }),
+  /** CV2-05a5 §1.5: A's reviewed slug and B's mapping differ; `used` names the winner. */
+  z.strictObject({
+    code: z.literal('category_precedence'),
+    a: IdSchema.nullable(),
+    b: IdSchema.nullable(),
+    used: z.enum(['a', 'b', 'none']),
+  }),
+  /** CV2-05a5: A's selection proposal differs from the frozen selection in use. */
+  z.strictObject({
+    code: z.literal('selection_difference'),
+    aSelected: z.boolean(),
+    bSelected: z.boolean(),
+  }),
+  /** CV2-05a5 C4: the mobile role is deferred to the worker for A's declared reason. */
+  z.strictObject({
+    code: z.literal('mobile_worker_derivation'),
+    reason: z.enum(WORKER_MOBILE_REASONS),
+  }),
+  /** CV2-05a5 C1 (owner 2026-10-26): deviation from a reference size; information only. */
+  z.strictObject({
+    code: z.literal('reference_deviation'),
+    kind: ReferenceKindSchema,
+    maxRatio: z.number().nonnegative().finite(),
+  }),
+  /** As above, above the configured gross ratio; drives only the revision-3 equivalence rule. */
+  z.strictObject({
+    code: z.literal('reference_deviation_gross'),
+    kind: ReferenceKindSchema,
+    maxRatio: z.number().nonnegative().finite(),
+  }),
+  /** CV2-05a5: A's expectation and B's measurement differ on a non-hash fact. */
+  z.strictObject({
+    code: z.literal('source_fact_difference'),
+    role: z.enum(['primary', 'mobile']),
+    fields: z.array(z.enum(['triangles', 'maxTexturePx', 'bounds'])).min(1),
+  }),
+]);
+export type RecordInformation = z.infer<typeof RecordInformationSchema>;
+/** An A-09 file reference as `<root>:<relative path>` with its re-hashed digest. */
+export const SourceRefSchema = z.strictObject({ path: TextSchema, sha256: HashSchema });
+export const ReferenceDimensionsSchema = z.strictObject({
+  a02Target: z.json().optional(),
+  generatorParams: z.record(z.string(), z.json()).optional(),
+  /** K8: from B's hash-pinned equivalents input (CV2-05a6), never from A's record. */
+  equivalentProduct: z
+    .strictObject({
+      name: TextSchema,
+      url: WebUrlSchema,
+      sourceKind: TextSchema,
+      dimensions: DimensionsSchema,
+      evidenceSha256: HashSchema,
+    })
+    .optional(),
+  references: z
+    .array(
+      z.strictObject({
+        kind: ReferenceKindSchema,
+        values: PartialDimensionsSchema,
+        name: TextSchema.optional(),
+        url: WebUrlSchema.optional(),
+        sourceKind: TextSchema.optional(),
+      }),
+    )
+    .max(4),
+});
 export const RecordSchema = z.strictObject({
   source: SourceSchema,
   familyKey: z.string().regex(/^(abo|renoda-fixture|renoda-sam3d):family:[a-f0-9]{32}$/),
@@ -129,12 +232,7 @@ export const RecordSchema = z.strictObject({
   mount: MountSchema,
   privateSourceName: TextSchema,
   publicName: z.string().max(4096).optional(),
-  information: z
-    .array(
-      z.strictObject({ code: z.literal('mount_overridden'), from: MountSchema, to: MountSchema }),
-    )
-    .max(1)
-    .optional(),
+  information: z.array(RecordInformationSchema).max(64).optional(),
   selectionExclusion: z.strictObject({ revision: z.literal(2), reason: TextSchema }).optional(),
   sourcePhotos: z
     .array(
@@ -182,6 +280,48 @@ export const RecordSchema = z.strictObject({
   mobile: z.union([AssetFactsSchema, WorkerMobileSchema]).optional(),
   images: z.array(ImageFactsSchema).max(100),
   modelProvenance: ModelProvenanceSchema.optional(),
+  /** CV2-05a5 C7: declared origin policy, bound to its A-04 receipt. */
+  originPolicy: z
+    .strictObject({ policy: z.literal('editor_bbox_bottom_center'), a04ReceiptSha256: HashSchema })
+    .optional(),
+  /** CV2-05a5 C3: A-09 provenance, preserved verbatim with re-hashed digests. */
+  referenceDimensions: ReferenceDimensionsSchema.optional(),
+  modifications: z
+    .array(z.strictObject({ kind: CodeSchema, receipt: SourceRefSchema, note: TextSchema }))
+    .max(32)
+    .optional(),
+  receipts: z
+    .strictObject({
+      a01: SourceRefSchema.optional(),
+      a03: z.array(SourceRefSchema).max(32),
+      a04: SourceRefSchema.optional(),
+      a06: SourceRefSchema.optional(),
+      visualLedger: SourceRefSchema.optional(),
+      /** S2: the record's own re-hashed render receipt that carries the front evidence. */
+      frontView: SourceRefSchema.optional(),
+    })
+    .optional(),
+  sourceArtifacts: z
+    .array(z.strictObject({ path: TextSchema, sha256: HashSchema, kind: CodeSchema }))
+    .max(1024)
+    .optional(),
+  /** SAM input photo: public credit only, never published or fetched (CV2-05a5 §1.4, C5). */
+  photoProvenance: z
+    .strictObject({
+      sourceUrl: z.url({ protocol: /^https$/ }),
+      licenceId: TextSchema,
+      author: TextSchema,
+      changes: TextSchema,
+      paintedInputRetained: z.literal(false),
+    })
+    .optional(),
+  mobileMissingReason: z
+    .enum(['BOUNDS_DRIFT', 'MOBILE_DERIVATIVE_FAILED', 'NOT_PRODUCED'])
+    .optional(),
+  /** A's original status reason codes (CV2-05a5 C9), preserved for the report. */
+  sourceReasons: z.array(CodeSchema).max(64).optional(),
+  /** Record-level adapter findings that block admission; the gate reports each one as a reason. */
+  blockers: z.array(CodeSchema).max(64).optional(),
 });
 export type CatalogRecord = z.infer<typeof RecordSchema>;
 export const ManifestSchema = z
@@ -209,6 +349,11 @@ export const ManifestSchema = z
     }
   });
 export type CatalogManifest = z.infer<typeof ManifestSchema>;
+const SelectionExclusionSchema = z.strictObject({
+  source: SourceSchema,
+  modelId: IdSchema,
+  reason: TextSchema.optional(),
+});
 export const SelectionSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
@@ -216,17 +361,35 @@ export const SelectionSchema = z
     sourceArtifacts: z.array(ArtifactSchema).min(1),
     records: z.array(z.strictObject({ source: SourceSchema, modelId: IdSchema })),
     policy: z
-      .strictObject({
-        revision: z.literal(2),
-        reason: TextSchema,
-        excluded: z.array(
-          z.strictObject({
-            source: SourceSchema,
-            modelId: IdSchema,
-            reason: TextSchema.optional(),
+      .discriminatedUnion('revision', [
+        z.strictObject({
+          revision: z.literal(2),
+          reason: TextSchema,
+          excluded: z.array(SelectionExclusionSchema),
+        }),
+        /** CV2-05a5 C2: committed explicit revision over a hash-pinned base selection. */
+        z.strictObject({
+          revision: z.literal(3),
+          reason: TextSchema,
+          base: z.strictObject({ revision: TextSchema, sha256: HashSchema }),
+          expectedCounts: z.strictObject({
+            abo: z.number().int().nonnegative(),
+            'renoda-fixture': z.number().int().nonnegative(),
+            'renoda-sam3d': z.number().int().nonnegative(),
           }),
-        ),
-      })
+          changes: z
+            .array(
+              z.strictObject({
+                source: SourceSchema,
+                modelId: IdSchema,
+                change: z.enum(['add', 'drop']),
+                reason: TextSchema,
+              }),
+            )
+            .min(1),
+          excluded: z.array(SelectionExclusionSchema),
+        }),
+      ])
       .optional(),
   })
   .refine(

@@ -1,3 +1,5 @@
+/** Generator image named in the CV2-03 handoff (shared by the 05a3 converter and the A-09 adapter). */
+export const FIXTURE_GENERATOR = 'gen_fixture.py (renoda/blender:4.2.3)';
 /** CV2-05a3 §5: reviewed kind taxonomy; exact names remain bound to source artifacts. */
 export const FIXTURE_KIND_CATEGORY: Readonly<Record<string, string>> = Object.freeze({
   panel_radiator: 'petek',

@@ -11,6 +11,7 @@ import {
   type CategoryRoles,
   type Dimensions,
   type Selection,
+  type Source,
 } from './schema';
 import { byteCompare, planIdentity, sha256, stableJson } from './identity';
 
@@ -71,6 +72,19 @@ const dimsMatch = (a: Dimensions, b: Dimensions, limits: Limits) =>
 export type ReportInformation =
   | NonNullable<CatalogRecord['information']>[number]
   | { code: 'scale_basis_declared_only'; axes: ('width' | 'depth' | 'height')[] };
+/**
+ * CV2-05a3 §6 / CV2-05a5 C4 (owner 2026-10-26): the only sources whose missing mobile the worker may
+ * derive. ABO is excluded (its mobile files exist; abo-B0857JPHNF was dropped instead).
+ */
+export const WORKER_MOBILE_SOURCES: readonly Source[] = Object.freeze([
+  'renoda-fixture',
+  'renoda-sam3d',
+] as const);
+/** Input photo licences accepted for SAM models (observed sources use only these two). */
+export const SAM_PHOTO_LICENCES: readonly string[] = Object.freeze(['CC-BY-4.0', 'CC-BY-2.0']);
+/** CV2-05a5 C5: SAM 3D Objects model terms, separate from photo rights and render CC0. */
+export const SAM_MODEL_LICENCE_ID = 'LicenseRef-Meta-SAM';
+export const SAM_ENDPOINT = 'fal-ai/sam-3/3d-objects';
 
 export function evaluateGate(
   input: CatalogManifest[],
@@ -145,6 +159,17 @@ export function evaluateGate(
       const fail = (code: string) => {
         reasons.add(code);
       };
+      // CV2-05a5: records adapted from A's final manifest carry their own re-hashed receipts; their
+      // attestations bind to those receipts instead of the CV2-03 handoff.
+      const a09 = record.receipts !== undefined;
+      // S2: a binding must name one of this record's own re-hashed references (its
+      // `sourceArtifacts` hold only what B verified), not any digest elsewhere in the run.
+      const bound = (ref: { path: string; sha256: string } | undefined, hash: string | undefined) =>
+        !!ref &&
+        ref.sha256 === hash &&
+        artifactHashes.has(ref.sha256) &&
+        !!record.sourceArtifacts?.some((a) => a.path === ref.path && a.sha256 === ref.sha256);
+      for (const code of record.blockers ?? []) fail(code);
       if (record.selectedSeed !== selected.has(id)) fail('selection_mismatch');
       if (record.facts !== 'inspected') fail('facts_missing');
       for (const error of record.errors ?? []) fail(`inspection_${error.error}`);
@@ -180,7 +205,12 @@ export function evaluateGate(
           fail('scale_evidence_missing');
         if (record.source === 'abo' && record.scaleBasis.kind !== 'source_model_extent')
           fail('scale_basis_invalid');
-        if (record.source === 'renoda-fixture' && record.scaleBasis.kind !== 'generator_params')
+        // CV2-05a5 C1: fixtures may use A's owner-approved measured basis (never another nominal).
+        if (
+          record.source === 'renoda-fixture' &&
+          record.scaleBasis.kind !== 'generator_params' &&
+          !(record.scaleBasis.kind === 'approved_nominal' && record.scaleBasis.basisNote)
+        )
           fail('scale_basis_invalid');
         if (record.source === 'renoda-sam3d' && record.scaleBasis.kind !== 'approved_nominal')
           fail('scale_basis_invalid');
@@ -189,7 +219,12 @@ export function evaluateGate(
       }
       const provenance = record.modelProvenance;
       if (!provenance) fail('model_provenance_missing');
-      if (!provenance?.appearance || !handoffHashes.has(provenance.appearance.artifactSha256))
+      if (
+        !provenance?.appearance ||
+        (a09
+          ? !bound(record.receipts?.visualLedger, provenance.appearance.artifactSha256)
+          : !handoffHashes.has(provenance.appearance.artifactSha256))
+      )
         fail('appearance_attestation_missing');
       if (
         provenance &&
@@ -207,11 +242,38 @@ export function evaluateGate(
       if (
         provenance &&
         record.source === 'renoda-sam3d' &&
-        provenance.generator?.endpoint !== 'fal-ai/sam-3/3d-objects'
+        provenance.generator?.endpoint !== SAM_ENDPOINT
       )
         fail('model_generator_missing');
-      const originRule = mapping?.originRules[record.mount]?.[record.source];
-      if (!originRule) fail('origin_rule_missing');
+      // CV2-05a5 C5: A-09 SAM models carry the Meta SAM terms; the input photo is credit only.
+      if (a09 && record.source === 'renoda-sam3d') {
+        // K2: exactly one studio and one room render; a source photo is never published.
+        const roles = record.images.map((i) => i.role);
+        if (roles.includes('source_photo')) fail('source_photo_published');
+        if (
+          roles.length !== 2 ||
+          roles.filter((r) => r === 'studio_render').length !== 1 ||
+          roles.filter((r) => r === 'room_render').length !== 1
+        )
+          fail('sam_image_set_invalid');
+        if (provenance && provenance.licence.id !== SAM_MODEL_LICENCE_ID)
+          fail('model_licence_invalid');
+        if (
+          !record.photoProvenance ||
+          !SAM_PHOTO_LICENCES.includes(record.photoProvenance.licenceId)
+        )
+          fail('photo_provenance_invalid');
+      }
+      // CV2-05a5 C7: a declared, receipt-bound policy selects bottom-centre for every mount.
+      const policyBound =
+        !!record.originPolicy && bound(record.receipts?.a04, record.originPolicy.a04ReceiptSha256);
+      if (record.originPolicy && !policyBound) fail('origin_policy_unbound');
+      const originRule = record.originPolicy
+        ? policyBound
+          ? ('bottom-centre' as const)
+          : undefined
+        : mapping?.originRules[record.mount]?.[record.source];
+      if (!originRule && !record.originPolicy) fail('origin_rule_missing');
       const inspectAsset = (asset: AssetFacts | undefined, role: 'primary' | 'mobile') => {
         if (!asset) {
           fail(`${role}_missing`);
@@ -241,7 +303,10 @@ export function evaluateGate(
         if (
           !asset.front ||
           asset.front.value !== '+Z' ||
-          !handoffHashes.has(asset.front.artifactSha256)
+          (a09
+            ? !bound(record.receipts?.frontView, asset.front.artifactSha256) ||
+              !bound(record.receipts?.a04, asset.front.lineageSha256)
+            : !handoffHashes.has(asset.front.artifactSha256))
         )
           fail('front_attestation_missing');
         const size = boundsSize(asset);
@@ -268,8 +333,9 @@ export function evaluateGate(
       const mobile = record.mobile;
       if (mobile && 'derivation' in mobile) {
         mobileDerivationPending++;
-        if (record.source !== 'renoda-fixture' && record.source !== 'renoda-sam3d')
-          fail('mobile_derivation_not_allowed');
+        if (!WORKER_MOBILE_SOURCES.includes(record.source)) fail('mobile_derivation_not_allowed');
+        // CV2-05a5 C4: A-09 records defer the mobile only for A's declared derivable reason.
+        if (a09 && !mobile.reason) fail('mobile_derivation_reason_missing');
       } else inspectAsset(mobile, 'mobile');
       if (
         record.primary &&
@@ -309,6 +375,13 @@ export function evaluateGate(
           fail('image_licence_invalid');
         if (image.licence && record.source === 'renoda-fixture' && image.licence.id !== 'CC0-1.0')
           fail('image_licence_invalid');
+        // Generated renders are Renoda CC0 for every source (CV2-05a5 C5).
+        if (
+          image.licence &&
+          (image.role === 'studio_render' || image.role === 'room_render') &&
+          image.licence.id !== 'CC0-1.0'
+        )
+          fail('image_licence_invalid');
       }
       results.push({
         id,
@@ -332,7 +405,9 @@ export function evaluateGate(
         scaleEvidence:
           record.scaleBasis?.kind === 'source_model_extent'
             ? 'dataset-attested-not-real-world-size'
-            : (record.scaleBasis?.kind ?? 'missing'),
+            : record.scaleBasis?.basisNote
+              ? 'owner-approved-measured-not-independent'
+              : (record.scaleBasis?.kind ?? 'missing'),
         identity: planIdentity(record),
       });
     }

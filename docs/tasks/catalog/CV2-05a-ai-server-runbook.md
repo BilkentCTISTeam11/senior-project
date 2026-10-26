@@ -617,3 +617,95 @@ The descriptor-converter update requires a new reviewed committed-tree bundle. T
 2026-10-24 digest above does **not** contain the descriptors subcommand and must not be reused for
 that step. Orchestrator Claude will rebuild and record new provenance after review/commit. Codex
 performs only local synthetic development checks; no owner server commands are run here.
+
+## 6. A-09 final manifest (CV2-05a5): verify, descriptors, inspect, dry-run
+
+Added by the CV2-05a5 review fixes (K11). Not yet executed. It needs a newly rebuilt, reviewed, committed bundle
+that contains the `a09-descriptors` / `a09-dry-run` modes (earlier digests do not). The same rules apply as
+§2–§4: owner tmux pane only, never root, `--network none`, read-only mounts, a new run directory per run, no
+DB/storage/network, no resume or overwrite.
+
+**Pins (reviewed literals, never computed at run time).** `A09_MANIFEST_SHA256` is the digest of
+`final-manifest-v1.jsonl` from A's `HASHES.txt`. `A09_COMPLETED_SHA256` is the digest of `COMPLETED.json`
+that the orchestrator reviewed. The CLI refuses a mismatch of either (`a09_manifest_pin_mismatch`,
+`a09_completed_pin_mismatch`), any file in `final-v1/` that COMPLETED does not bind (`a09_unbound_file`), and
+any record reference that resolves into `final-v1/` (`a09_ref_in_final_dir`).
+
+**Roots.** The four A roots are mounted read-only at fixed aliases under `/data/a09`. The aliases are a fixed
+allowlist. They must not overlap each other or B's reserved prefixes (`abo`, `fixtures`, `sam3d`, `control`,
+`a09-missing`), and they must not lie inside the final directory:
+
+| A root | Host path | Container path | `--alias-*` |
+|---|---|---|---|
+| catalog | `$HOME/catalog-assets` | `/data/a09/catalog` | `a09/catalog` |
+| abo | `$HOME/seed-abo` | `/data/a09/abo` | `a09/abo` |
+| fixtures | `$HOME/seed-fixtures` | `/data/a09/fixtures` | `a09/fixtures` |
+| sam | `$HOME/seed-sam3d` | `/data/a09/sam` | `a09/sam` |
+
+**Pre-check (S9).** Run this before the authoritative run; the output must be empty. The inspector also
+refuses hardlinks and symlinks on every read.
+
+```sh
+find "$HOME/catalog-assets/a09-20261026" "$HOME/seed-abo/out" "$HOME/seed-fixtures" "$HOME/seed-sam3d" \
+  -xdev \( -type l -o \( -type f -links +1 \) \) -print | head -20
+```
+
+**Step 1: verify + descriptors** (exit 0 = every reference re-hashed equal; exit 2 = some references failed,
+listed in `a09-verification.json`; any other exit is a stop).
+
+```sh
+test -n "${TMUX:-}" && test "$(id -u)" -ne 0 || exit 1
+printf '%s' "$A09_MANIFEST_SHA256$A09_COMPLETED_SHA256" | grep -Eq '^[0-9a-f]{128}$' || { echo 'STOP: pins'; exit 1; }
+A09_RUN=$(date -u +%Y%m%dT%H%M%SZ)
+A09_OUT="$HOME/catalog-inspect/a09-$A09_RUN"; mkdir -m 700 "$A09_OUT" "$A09_OUT/descriptors" || exit 1
+A09_MOUNTS=(--mount "type=bind,src=$HOME/catalog-assets,dst=/data/a09/catalog,readonly"
+  --mount "type=bind,src=$HOME/seed-abo,dst=/data/a09/abo,readonly"
+  --mount "type=bind,src=$HOME/seed-fixtures,dst=/data/a09/fixtures,readonly"
+  --mount "type=bind,src=$HOME/seed-sam3d,dst=/data/a09/sam,readonly"
+  --mount "type=bind,src=$HOME/catalog-inspect/$INSPECT_BUNDLE_NAME,dst=/opt/catalog-inspector.cjs,readonly")
+A09_ALIASES=(--alias-catalog a09/catalog --alias-abo a09/abo --alias-fixtures a09/fixtures --alias-sam a09/sam)
+A09_PINS=(--final a09/catalog/a09-20261026/final-v1 --manifest-sha256 "$A09_MANIFEST_SHA256" --completed-sha256 "$A09_COMPLETED_SHA256")
+timeout --signal=TERM --kill-after=30s 2h docker run --rm --pull never --name "catalog-a09-desc-$A09_RUN" \
+  --network none --read-only --init --cap-drop ALL --security-opt no-new-privileges \
+  --memory 1g --memory-swap 1g --cpus 2 --pids-limit 64 --stop-timeout 10 \
+  -u "$(id -u):$(id -g)" --workdir /app/worker --env NODE_PATH=/app/worker/node_modules:/app/node_modules \
+  "${A09_MOUNTS[@]}" --mount "type=bind,src=$A09_OUT/descriptors,dst=/work" \
+  --entrypoint node "$INSPECT_IMAGE" /opt/catalog-inspector.cjs a09-descriptors \
+    --root /data "${A09_PINS[@]}" "${A09_ALIASES[@]}" --out-dir /work \
+  > "$A09_OUT/a09-descriptors.log" 2>&1; echo "a09-descriptors exit $?"
+```
+
+**Step 2: inspect** each `a09-{fixtures,sam3d,abo}-descriptors.jsonl` with the §4 `run_catalog_inspect`
+container flags. Mount the same four aliases instead of the §4 asset trees, mount `$A09_OUT/descriptors` at
+`/data/control/generated:ro`, and write `facts-a09-<source>.json` to a new `/work`. Exit 0 or 2 continue,
+as in §4.
+
+**Step 3: dry-run.** This runs in a container as well: it re-verifies every reference, so it needs the four
+aliases. Additional read-only mounts:
+- B's control inputs at `/data/control/inputs`: `abo-mapped.json`, `abo-families.json`, `sam3d-sources.json`,
+  `category-roles.json`, `catalog.json`, the pinned selection (plus the revision-2 base when revision 3 is
+  used), and optionally the pinned `category-overrides-r3.json` and `CV2-05a6-sam-equivalents.json`.
+- The facts files at `/data/control/facts`.
+- Every file the selection cites in its `sourceArtifacts`, at exactly the recorded relative path (K4).
+
+```sh
+... a09-dry-run --root /data "${A09_PINS[@]}" "${A09_ALIASES[@]}" \
+  --mapped control/inputs/abo-mapped.json --families control/inputs/abo-families.json \
+  --sam control/inputs/sam3d-sources.json --roles control/inputs/category-roles.json \
+  --categories control/inputs/catalog.json \
+  --selection control/inputs/selection.json --selection-sha256 "$SELECTION_SHA256" \
+  [--base-selection control/inputs/selection-r2.json] \
+  [--category-overrides control/inputs/category-overrides-r3.json --category-overrides-sha256 "$OVERRIDES_SHA256"] \
+  [--equivalents control/inputs/CV2-05a6-sam-equivalents.json --equivalents-sha256 "$EQUIVALENTS_SHA256"] \
+  --facts-abo control/facts/facts-a09-abo.json --facts-fixtures control/facts/facts-a09-fixtures.json \
+  --facts-sam control/facts/facts-a09-sam3d.json --revision "a09-$A09_RUN" \
+  --manifest-out /work/manifests.json --report-out /work/report.json --registry-out /work/registry.json
+```
+
+The dry-run stops with an error in these cases:
+- B's `abo-mapped`, `abo-families` or `sam3d-sources` differ from A's pinned copies (`a09_input_pin_mismatch`).
+- A facts file was not produced from the descriptors B regenerates (`facts_descriptor_mismatch`).
+- An unpinned selection (`selection_pin_mismatch`), override list or equivalents file is given.
+
+Exit 0 means the selected bundle is admissible. Exit 2 means it is not admissible; the report gives each
+reason per record. Only counts and codes are sent back, as in §4.

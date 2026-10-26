@@ -6,6 +6,7 @@ import {
   DimensionsSchema,
   FIXTURE_KIND_CATEGORY,
   fixtureExclusion,
+  generatorParamAxes,
   GENERATOR_DEFAULTS_PROVENANCE,
   GENERATOR_OUTER_SIZE_PROVENANCE,
   validateFixtureSelection,
@@ -241,17 +242,6 @@ export const FixtureManifestRow = z
     licence: z.string(),
   })
   .passthrough();
-const SIZE_PARAMS = {
-  width: { metres: 'width', millimetres: ['width_mm', 'length_mm', 'w_mm'] },
-  depth: { metres: 'depth', millimetres: ['depth_mm', 'd_mm'] },
-  height: { metres: 'height', millimetres: ['height_mm', 'h_mm'] },
-} as const;
-const KNOWN_SIZE_PARAMS = new Set<string>(
-  Object.values(SIZE_PARAMS).flatMap((axis) => [axis.metres, ...axis.millimetres]),
-);
-/** Keys that look like a size but are not in the reviewed mapping stop conversion. */
-const SIZE_LIKE_PARAM =
-  /(?:^|_)(?:w|d|h|width|depth|height|length|size)(?:_(?:mm|cm|m))?$|_(?:mm|cm|m)$/;
 /** Reviewed range hood styles; any other style stops conversion. */
 const RANGE_HOOD_STYLE_MOUNT: Readonly<Record<string, 'wall' | 'ceiling'>> = Object.freeze({
   island: 'ceiling',
@@ -262,7 +252,8 @@ const RANGE_HOOD_STYLE_MOUNT: Readonly<Record<string, 'wall' | 'ceiling'>> = Obj
 /** Kinds whose width parameter is the panel body; the outer width (with fittings) is `dims_m`. */
 const BODY_WIDTH_KINDS = new Set(['panel_radiator', 'towel_radiator']);
 /**
- * CV2-05a3 §5: each axis comes from the generator parameters (metres, or explicit mm fields).
+ * CV2-05a3 §5: each axis comes from the generator parameters (metres, or explicit mm fields, parsed
+ * by the package's `generatorParamAxes`).
  * An axis without a size parameter uses gen_fixture.py's fixed nominal size as declared in the
  * processed manifest (`dims_m`) and is recorded with the "gen_fixture.py defaults" provenance.
  * Measured model bounds are never used here.
@@ -276,40 +267,21 @@ export function generatorDimensions(
   defaultedAxes: (keyof Dimensions)[];
   outerSizeAxes: (keyof Dimensions)[];
 } {
-  for (const key of Object.keys(params))
-    if (!KNOWN_SIZE_PARAMS.has(key) && SIZE_LIKE_PARAM.test(key))
-      throw new Error('unknown_generator_size_param');
+  const explicit = generatorParamAxes(params);
   const values = { ...declared };
   const defaultedAxes: (keyof Dimensions)[] = [];
   const outerSizeAxes: (keyof Dimensions)[] = [];
   for (const axis of ['width', 'depth', 'height'] as const) {
-    const { metres, millimetres } = SIZE_PARAMS[axis];
-    const supplied = [params[metres], ...millimetres.map((key) => params[key])]
-      .map((value, index) => {
-        if (value === undefined) return undefined;
-        // Numbers or plain decimal strings only; booleans, signs, exponents and units are rejected.
-        if (
-          !(typeof value === 'number' && Number.isFinite(value)) &&
-          !(typeof value === 'string' && /^\d+(\.\d+)?$/.test(value))
-        )
-          throw new Error('invalid_generator_dimensions');
-        return Number(value) / (index === 0 ? 1 : 1000);
-      })
-      .filter((value): value is number => value !== undefined);
-    if (
-      supplied.some((value) => !Number.isFinite(value) || value <= 0 || value > 10) ||
-      new Set(supplied).size > 1
-    )
-      throw new Error('invalid_generator_dimensions');
-    if (!supplied.length) defaultedAxes.push(axis);
+    const supplied = explicit[axis];
+    if (supplied === undefined) defaultedAxes.push(axis);
     // Orchestrator decision 2026-10-25: radiator length/width params describe the panel body. The
     // body stays a constraint: it may not exceed the declared outer width beyond the scale tolerance.
     else if (axis === 'width' && kind !== undefined && BODY_WIDTH_KINDS.has(kind)) {
       const outer = declared.width;
-      if (supplied[0]! > outer + Math.max(SCALE_TOLERANCE * outer, SCALE_ABS_FLOOR_M) + 1e-12)
+      if (supplied > outer + Math.max(SCALE_TOLERANCE * outer, SCALE_ABS_FLOOR_M) + 1e-12)
         throw new Error('radiator_body_exceeds_outer');
       outerSizeAxes.push(axis);
-    } else values[axis] = supplied[0]!;
+    } else values[axis] = supplied;
   }
   return { values, defaultedAxes, outerSizeAxes };
 }

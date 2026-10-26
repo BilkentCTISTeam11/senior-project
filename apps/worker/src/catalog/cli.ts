@@ -13,6 +13,7 @@ import {
   DEFAULT_LIMITS,
   evaluateGate,
   ManifestSchema,
+  parseStrictJson,
   ProcessedFactsSchema,
   ScaleEvidenceInputSchema,
   SelectionSchema,
@@ -32,6 +33,7 @@ import { inspectionCode, inspectionError, parseJson } from './errors.js';
 import { IS_INSPECTOR_BUNDLE } from './runtime.js';
 import { Descriptor } from './descriptor.js';
 import { writeDescriptors } from './descriptor-io.js';
+import { canonicalLeaves, runA09Mode } from './a09-cli.js';
 async function execute(argv: string[]): Promise<number> {
   const mode = argv[0];
   const flags = new Map<string, string>();
@@ -166,6 +168,15 @@ async function execute(argv: string[]): Promise<number> {
     ]);
     return descriptorErrors.length || records.some((r) => r.facts.errors?.length) ? 2 : 0;
   }
+  if (mode === 'a09-descriptors' || mode === 'a09-dry-run')
+    return runA09Mode(mode, {
+      root,
+      take,
+      finishFlags: () => {
+        if (flags.size) throw new Error('unknown_cli_flags');
+      },
+      load,
+    });
   if (mode !== 'dry-run' && mode !== 'emit-selection') throw new Error('invalid_cli_mode');
   const mappedPath = take('--mapped');
   const familiesPath = take('--families');
@@ -206,18 +217,7 @@ async function execute(argv: string[]): Promise<number> {
   const json = (path: string): unknown => parseJson(at(path).bytes.toString('utf8'));
   const sourceArtifacts = loaded.map((r) => r.artifact);
   const roles = CategoryRolesSchema.parse(json(rolesPath));
-  const categories = z
-    .object({
-      categories: z.array(z.object({ slug: z.string(), parentSlug: z.string().nullable() })),
-    })
-    .parse(json(categoriesPath)).categories;
-  const parents = new Set(categories.flatMap((c) => (c.parentSlug ? [c.parentSlug] : [])));
-  const leaves = categories.filter((c) => !parents.has(c.slug)).map((c) => c.slug);
-  if (
-    leaves.some((slug) => !Object.hasOwn(roles, slug)) ||
-    Object.keys(roles).some((slug) => !leaves.includes(slug))
-  )
-    throw new Error('category_role_keys_mismatch');
+  const leaves = canonicalLeaves(json(categoriesPath), roles);
   const evidence = [nominalPath, generatorPath].filter(Boolean).map((path) => {
     const parsed = ScaleEvidenceInputSchema.parse(json(path));
     if (parsed.kind !== at(path).artifact.kind) throw new Error('scale_evidence_kind_mismatch');
@@ -296,7 +296,10 @@ async function execute(argv: string[]): Promise<number> {
     );
     return 0;
   }
-  const selection = SelectionSchema.parse(json(selectionPath));
+  // CV2-05a5 S5: selection files refuse duplicate keys.
+  const selection = SelectionSchema.parse(
+    parseStrictJson(at(selectionPath).bytes.toString('utf8')),
+  );
   const report = {
     ...evaluateGate(
       manifests,
