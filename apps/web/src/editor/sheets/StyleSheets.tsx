@@ -12,6 +12,7 @@ import {
   NIGHT_PRESET,
   resolveExterior,
   resolveFixtureLights,
+  railAt,
   validateOpeningResize,
   type FixtureType,
   wallsOf,
@@ -426,6 +427,53 @@ function toOpeningInput(o: RoomOpening): OpeningInput {
 }
 
 /**
+ * 54-C: a window's curtain rail (korniş). Curtains hang only from a rail, so the window card offers
+ * one, a bit wider than the window and above its head; its length can be changed or it removed.
+ */
+function CurtainRailControls({ window: o }: { window: RoomOpening }) {
+  const { t } = useTranslation();
+  const rails = useEditorStore((s) => s.scene?.curtainRails);
+  const addCurtainRail = useEditorStore((s) => s.addCurtainRail);
+  const setCurtainRailLength = useEditorStore((s) => s.setCurtainRailLength);
+  const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
+  const rail = railAt(rails, o.wallIndex, o.offset + o.width / 2);
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!rail)
+    return (
+      <Button size="sm" variant="secondary" block className="mt-3" onClick={() => addCurtainRail(o.id)}>
+        {t('editor.curtainRail.add')}
+      </Button>
+    );
+  const commit = () => {
+    if (draft !== null && Number.isFinite(Number(draft))) setCurtainRailLength(rail.id, Number(draft) / 100);
+    setDraft(null);
+  };
+  return (
+    <div className="mt-3 flex items-end gap-2 border-t border-ink-200 pt-3">
+      <Field
+        className="min-w-0 flex-1"
+        label={t('editor.curtainRail.length')}
+        type="number"
+        inputMode="decimal"
+        min="30"
+        value={draft ?? cm(rail.length)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          }
+        }}
+      />
+      <Button size="sm" variant="ghost" onClick={() => removeCurtainRail(rail.id)}>
+        {t('editor.curtainRail.remove')}
+      </Button>
+    </div>
+  );
+}
+
+/**
  * Door / window shape + colour per opening (a curated set, like materials), plus adding and
  * removing openings themselves — a room-level change, PATCHed through `PATCH /rooms/:id`
  * immediately (not part of the scene's own dirty/undo/"Kaydet" cycle). A newly added opening is
@@ -824,6 +872,9 @@ function OpeningsTab() {
                   ))}
                 </div>
                 </>
+                )}
+                {!isDraft && o.type === 'WINDOW' && !inInteriorWall(o) && (
+                  <CurtainRailControls window={o} />
                 )}
                 {!isDraft && o.type !== 'OPENING' && (
                   <OpeningProductPicker

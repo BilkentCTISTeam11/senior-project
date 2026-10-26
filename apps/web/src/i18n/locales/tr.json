@@ -2891,7 +2891,8 @@
       "OPENING_FRAME_COLLISION": "Bu eşya bir kapı veya pencere çerçevesiyle çakışıyor.",
       "STRUCTURE_COLLISION": "Bu eşya bir kolonun veya iç duvarın içine giriyor.",
       "CURTAIN_NOT_ON_WINDOW": "Bu perde, penceresi olan bir duvarda değil.",
-      "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil."
+      "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil.",
+      "CURTAIN_NOT_ON_RAIL": "Perde yalnızca kornişe takılabilir. Önce pencerenin kartından korniş ekleyin."
     },
     "surfaceProducts": {
       "source": "Malzeme kaynağı",
@@ -2916,7 +2917,13 @@
     },
     "pickWallNotColumn": "Kolona kapı veya pencere eklenemez. Bir duvara ya da iç duvara tıklayın.",
     "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin.",
-    "spotRecess": "Tavana gömme (cm)"
+    "spotRecess": "Tavana gömme (cm)",
+    "curtainRail": {
+      "add": "Korniş ekle",
+      "remove": "Kornişi kaldır",
+      "length": "Korniş uzunluğu (cm)",
+      "has": "Bu pencerenin kornişi var."
+    }
   },
   "messages": {
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",

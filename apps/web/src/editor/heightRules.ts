@@ -1,5 +1,5 @@
-import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { CEILING_EDGE_THICKNESS, ceilingElevationAt, geometricSize } from '@keyif/scene-engine';
+import { type CurtainRail, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { CEILING_EDGE_THICKNESS, ceilingElevationAt, geometricSize, railAt, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 
 type HeightProduct = Pick<EditorProduct, 'anchorType' | 'fixtureType' | 'categorySlug'>;
@@ -21,6 +21,11 @@ export function isHeightAdjustable(product: HeightProduct): boolean {
   if (product.anchorType === 'WALL')
     return !CEILING_HUNG_CATEGORIES.has(product.categorySlug ?? '');
   return false;
+}
+
+/** A curtain (54-C): hangs from a curtain rail, its top at the rod. */
+export function isCurtain(product: Pick<EditorProduct, 'anchorType' | 'categorySlug'>): boolean {
+  return product.anchorType === 'WALL' && CEILING_HUNG_CATEGORIES.has(product.categorySlug ?? '');
 }
 
 /**
@@ -49,12 +54,21 @@ export function recessOf(
  */
 export function pinnedHeight(
   room: RoomDocument,
-  item: Pick<PlacedItem, 'position'>,
+  item: Pick<PlacedItem, 'position'> & Partial<Pick<PlacedItem, 'wallIndex'>>,
   product: HeightProduct & Parameters<typeof geometricSize>[0],
   recess = 0,
+  rails?: readonly CurtainRail[],
 ): number | null {
   if (product.anchorType !== 'WALL' && product.anchorType !== 'CEILING') return null;
   if (isHeightAdjustable(product)) return null;
+  // 54-C: a curtain on a rail hangs from the rod, not from the ceiling.
+  const wall = item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+  if (rails && wall && isCurtain(product)) {
+    const along =
+      (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+    const rail = railAt(rails, item.wallIndex, along);
+    if (rail) return Math.max(0, rail.height - geometricSize(product).height);
+  }
   return Math.max(
     0,
     ceilingElevationAt(room, item.position.x, item.position.z) -
@@ -76,7 +90,9 @@ export function pinFixedItems(
   let changed = false;
   const items = scene.items.map((item) => {
     const product = products[item.productId];
-    const y = product ? pinnedHeight(room, item, product, recessOf(scene, item.id, product)) : null;
+    const y = product
+      ? pinnedHeight(room, item, product, recessOf(scene, item.id, product), scene.curtainRails)
+      : null;
     if (y === null || Math.abs(item.position.y - y) < 1e-6) return item;
     changed = true;
     return { ...item, position: { ...item.position, y } };

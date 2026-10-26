@@ -612,6 +612,13 @@ describe('placement validation (FR-DSN-26)', () => {
     ).not.toContain('OPENING_FRAME_COLLISION');
   });
 
+  // 54-C: curtains hang only from a rail; these task-18 cases are about windows and frames, so
+  // they get a rail along the whole of walls 0 and 2.
+  const railed = (sceneDoc: SceneDocument): SceneDocument => ({
+    ...sceneDoc,
+    curtainRails: [0, 2].map((wallIndex) => ({ id: `rail-${wallIndex}`, wallIndex, offset: 0, length: 4, height: 2.5 })),
+  });
+
   it('warns (never blocks) a curtain that is not on a window wall (task 18)', () => {
     // Window on wall 2 spans x 2.6..3.8 (offset 0.2, width 1.2). A 1.6 m wide curtain centred on
     // it (x=3.2) overlaps the window's own span, so no warning.
@@ -619,7 +626,7 @@ describe('placement validation (FR-DSN-26)', () => {
       wallIndex: 2,
       position: { x: 3.2, y: 0, z: 2.94 },
     });
-    const onWindowResult = validateScene(room, scene([onWindow]), products, { skipWalkway: true });
+    const onWindowResult = validateScene(room, railed(scene([onWindow])), products, { skipWalkway: true });
     expect(onWindowResult.issues.map((i) => i.code)).not.toContain('CURTAIN_NOT_ON_WINDOW');
     expect(onWindowResult.ok).toBe(true);
 
@@ -629,7 +636,7 @@ describe('placement validation (FR-DSN-26)', () => {
       wallIndex: 0,
       position: { x: 3, y: 0, z: 0.06 },
     });
-    const elsewhereResult = validateScene(room, scene([elsewhere]), products, {
+    const elsewhereResult = validateScene(room, railed(scene([elsewhere])), products, {
       skipWalkway: true,
     });
     expect(elsewhereResult.issues).toContainEqual(
@@ -673,7 +680,7 @@ describe('placement validation (FR-DSN-26)', () => {
       wallIndex: 2,
       position: { x: 2.1, y: 0, z: 2.94 },
     });
-    const onSecondResult = validateScene(twoWindowRoom, scene([onSecond]), narrowProducts, {
+    const onSecondResult = validateScene(twoWindowRoom, railed(scene([onSecond])), narrowProducts, {
       skipWalkway: true,
     });
     expect(onSecondResult.issues.map((i) => i.code)).not.toContain('OPENING_FRAME_COLLISION');
@@ -685,7 +692,7 @@ describe('placement validation (FR-DSN-26)', () => {
       wallIndex: 2,
       position: { x: 2.1, y: 1.2, z: 2.95 },
     });
-    const sconceResult = validateScene(twoWindowRoom, scene([sconceOnSecond]), products, {
+    const sconceResult = validateScene(twoWindowRoom, railed(scene([sconceOnSecond])), products, {
       skipWalkway: true,
     });
     expect(sconceResult.issues).toContainEqual(
@@ -710,7 +717,7 @@ describe('placement validation (FR-DSN-26)', () => {
       anchorType: 'FLOOR',
     });
     const validate = (placed: SceneDocument['items'][number]) =>
-      validateScene(room, scene([placed]), collisionProducts, { skipWalkway: true });
+      validateScene(room, railed(scene([placed])), collisionProducts, { skipWalkway: true });
 
     it('blocks a tall floor item pushed in front of the window', () => {
       const r = validate(item('shelf', 'shelf', 3.2, 2.8));

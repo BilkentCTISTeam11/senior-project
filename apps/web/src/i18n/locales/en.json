@@ -2891,7 +2891,8 @@
       "OPENING_FRAME_COLLISION": "This item collides with a door or window frame.",
       "STRUCTURE_COLLISION": "This item goes into a column or interior wall.",
       "CURTAIN_NOT_ON_WINDOW": "This curtain is not on a wall with a window.",
-      "UNKNOWN_PRODUCT": "This product is no longer available."
+      "UNKNOWN_PRODUCT": "This product is no longer available.",
+      "CURTAIN_NOT_ON_RAIL": "A curtain can only hang from a curtain rail. Add one from the window's card first."
     },
     "surfaceProducts": {
       "source": "Material source",
@@ -2916,7 +2917,13 @@
     },
     "pickWallNotColumn": "A column can't take a door or window. Click a wall or an interior wall.",
     "structureOpeningInvalid": "The door or window doesn't fit in this interior wall here, or it meets another wall or a column. Move or resize it.",
-    "spotRecess": "Recess into ceiling (cm)"
+    "spotRecess": "Recess into ceiling (cm)",
+    "curtainRail": {
+      "add": "Add curtain rail",
+      "remove": "Remove curtain rail",
+      "length": "Rail length (cm)",
+      "has": "This window has a curtain rail."
+    }
   },
   "messages": {
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",

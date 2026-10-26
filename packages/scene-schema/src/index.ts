@@ -250,6 +250,20 @@ export const StructureFinishSchema = z.object({
 export type StructureFinish = z.infer<typeof StructureFinishSchema>;
 
 /**
+ * 54-C: a curtain rail (korniş) along a room wall, from `offset` metres after the wall's start for
+ * `length` metres, its rod `height` metres above the floor. A design-level fitting like a wall
+ * finish, so each design of a room has its own. Curtains hang only from a rail.
+ */
+export const CurtainRailSchema = z.object({
+  id: z.string().min(1),
+  wallIndex: z.number().int().nonnegative(),
+  offset: z.number().finite(),
+  length: z.number().positive().max(20),
+  height: z.number().positive().max(10),
+});
+export type CurtainRail = z.infer<typeof CurtainRailSchema>;
+
+/**
  * A thin strip along the base of every wall (task 13), cut at floor-level openings (doors) and
  * left solid under windows. Absent means off — existing designs render unchanged. Height is
  * user-adjustable within a realistic skirting-board range; colour reuses the plain-paint wall
@@ -347,6 +361,8 @@ export const SceneDocumentSchema = z.object({
   openings: z.array(OpeningFinishSchema).default([]),
   /** Optional (51-B): column / interior wall materials; absent means `defaultWall` for all. */
   structureFinishes: z.array(StructureFinishSchema).optional(),
+  /** Optional (54-C): curtain rails on room walls; curtains hang only from these. */
+  curtainRails: z.array(CurtainRailSchema).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),

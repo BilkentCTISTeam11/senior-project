@@ -31,6 +31,7 @@ import { structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
 import { CEILING_EDGE_THICKNESS } from './extrude';
+import { railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 
 /** What the engine needs to know about a product; comes from the catalog, never from the client scene. */
@@ -88,6 +89,7 @@ export type IssueCode =
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
   | 'CURTAIN_NOT_ON_WINDOW'
+  | 'CURTAIN_NOT_ON_RAIL'
   | 'UNKNOWN_PRODUCT';
 
 export interface PlacementIssue {
@@ -382,6 +384,15 @@ export function validateScene(
               severity: 'WARNING',
               itemIds: [p.id],
               message: 'This curtain is not on a wall with a window.',
+            });
+          }
+          // 54-C: a curtain hangs only from a curtain rail (korniş) on its wall.
+          if (!railAt(scene.curtainRails, p.item.wallIndex, along)) {
+            issues.push({
+              code: 'CURTAIN_NOT_ON_RAIL',
+              severity: 'BLOCK',
+              itemIds: [p.id],
+              message: 'A curtain can only hang from a curtain rail. Add one over the window first.',
             });
           }
         }

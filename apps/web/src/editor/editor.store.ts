@@ -23,6 +23,9 @@ import {
   DEFAULT_BASEBOARD_THICKNESS,
   interiorWallJunctions,
   offsetAtPoint,
+  curtainOnRail,
+  nearestRail,
+  railForWindow,
   structureOpeningsOf,
   placedItemRotationY,
   resolveExterior,
@@ -34,7 +37,7 @@ import {
   validateScene,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { isHeightAdjustable, maxRecess, pinFixedItems, pinnedHeight, recessOf } from './heightRules';
+import { isCurtain, isHeightAdjustable, maxRecess, pinFixedItems, pinnedHeight, recessOf } from './heightRules';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
 import {
   type MeasurementKind,
@@ -221,6 +224,13 @@ interface EditorState {
    * returns it to the room's default wall material. One undo step.
    */
   setStructureMaterial: (structureId: string, material: string | MaterialRef | null) => void;
+  /**
+   * 54-C: curtain rails. Adding one over a window (by its opening id), changing its length or
+   * removing it is one undo step; curtains under a new or longer rail are hung on it.
+   */
+  addCurtainRail: (openingId: string) => void;
+  setCurtainRailLength: (railId: string, length: number) => void;
+  removeCurtainRail: (railId: string) => void;
   setCeiling: (material: string | MaterialRef) => void;
   /** `null` turns the baseboard off; a key turns it on (or changes its colour), keeping its
    * existing dimensions if it was already on, else using the defaults. */
@@ -299,6 +309,39 @@ interface EditorState {
 }
 
 /** Move (or discard) a draft finish in both the current scene and its undo history. */
+/**
+ * 54-C: hangs every curtain that sits along a rail's span on that rail: in front of the window,
+ * its top at the rod. A curtain off every rail is left where it is (validation blocks it).
+ */
+function hangCurtains(
+  scene: SceneDocument,
+  room: RoomDocument,
+  products: Record<string, EditorProduct>,
+): SceneDocument {
+  const walls = wallsOf(room.floorPolygon);
+  let changed = false;
+  const items = scene.items.map((item) => {
+    const product = products[item.productId];
+    const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
+    if (!product || !wall || !isCurtain(product)) return item;
+    const along = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+    const rail = (scene.curtainRails ?? []).find(
+      (r) => r.wallIndex === item.wallIndex && along >= r.offset - 0.3 && along <= r.offset + r.length + 0.3,
+    );
+    if (!rail) return item;
+    const hung = curtainOnRail(rail, wall, along, geometricSize(product).height);
+    if (
+      Math.abs(hung.x - item.position.x) < 1e-6 &&
+      Math.abs(hung.y - item.position.y) < 1e-6 &&
+      Math.abs(hung.z - item.position.z) < 1e-6
+    )
+      return item;
+    changed = true;
+    return { ...item, position: { x: hung.x, y: hung.y, z: hung.z } };
+  });
+  return changed ? { ...scene, items } : scene;
+}
+
 /** The room with one opening, outer wall or interior wall (50-E), changed. */
 function patchOpening(
   room: RoomDocument,
@@ -802,9 +845,29 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           position = { ...position, y: floorElevationAt(room, position.x, position.z) };
         }
         // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
+        // 54-C: a curtain dragged along a wall snaps onto that wall's nearest curtain rail, in front
+        // of the window frame and sill, its top at the rod (`curtainOnRail`).
+        const onWall = wallIndex ?? item?.wallIndex;
+        const curtainWall = room && onWall !== undefined ? wallsOf(room.floorPolygon)[onWall] : undefined;
+        if (item && product && curtainWall && isCurtain(product)) {
+          const along =
+            (position.x - curtainWall.start[0]) * curtainWall.dir[0] +
+            (position.z - curtainWall.start[1]) * curtainWall.dir[1];
+          const rail = nearestRail(s.curtainRails, onWall, along);
+          if (rail) {
+            const hung = curtainOnRail(rail, curtainWall, along, geometricSize(product).height);
+            position = { x: hung.x, y: hung.y, z: hung.z };
+          }
+        }
         const pinned =
           item && room && product
-            ? pinnedHeight(room, { position }, product, recessOf(s, item.id, product))
+            ? pinnedHeight(
+                room,
+                { position, wallIndex: onWall },
+                product,
+                recessOf(s, item.id, product),
+                s.curtainRails,
+              )
             : null;
         if (pinned !== null) position = { ...position, y: pinned };
         if (
@@ -907,6 +970,42 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       // Dropped when empty, so a scene that never painted a structure stays byte for byte the same.
       if (next.length > 0) return { ...s, structureFinishes: next };
       const { structureFinishes: _removed, ...rest } = s;
+      return rest;
+    }),
+  addCurtainRail: (openingId) => {
+    const { room, products } = get();
+    const opening = room?.openings.find((o) => o.id === openingId && o.type === 'WINDOW');
+    const wall = room && opening ? wallsOf(room.floorPolygon)[opening.wallIndex] : undefined;
+    if (!room || !opening || !wall) return;
+    const rail = railForWindow(opening, wall, room.ceilingHeight, newId());
+    get().commit((s) => hangCurtains({ ...s, curtainRails: [...(s.curtainRails ?? []), rail] }, room, products));
+  },
+  setCurtainRailLength: (railId, length) => {
+    const { room, products } = get();
+    if (!room || !Number.isFinite(length)) return;
+    get().commit((s) => {
+      const rails = s.curtainRails ?? [];
+      const rail = rails.find((r) => r.id === railId);
+      const wall = rail ? wallsOf(room.floorPolygon)[rail.wallIndex] : undefined;
+      if (!rail || !wall) return s;
+      // Kept on its wall: it grows or shrinks about its centre, within the wall's ends.
+      const centre = rail.offset + rail.length / 2;
+      const mm = (m: number) => Math.round(m * 1000) / 1000;
+      const next = mm(Math.max(0.3, Math.min(wall.length, length)));
+      const offset = mm(Math.max(0, Math.min(wall.length - next, centre - next / 2)));
+      if (Math.abs(next - rail.length) < 1e-6 && Math.abs(offset - rail.offset) < 1e-6) return s;
+      return hangCurtains(
+        { ...s, curtainRails: rails.map((r) => (r.id === railId ? { ...r, offset, length: next } : r)) },
+        room,
+        products,
+      );
+    });
+  },
+  removeCurtainRail: (railId) =>
+    get().commit((s) => {
+      const rails = (s.curtainRails ?? []).filter((r) => r.id !== railId);
+      if (rails.length > 0) return { ...s, curtainRails: rails };
+      const { curtainRails: _removed, ...rest } = s;
       return rest;
     }),
   setCeiling: (material) => get().commit((s) => ({ ...s, ceiling: typeof material === 'string' ? { key: material } : { ...material } })),

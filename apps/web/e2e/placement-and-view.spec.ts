@@ -164,3 +164,53 @@ test('selected items show dimension lines; hovered ones their spacing, hidden wh
   await store(page, 's.getState().setDragging(true)');
   await expect(page.getByTestId('item-spacing')).toHaveCount(0);
 });
+
+test('a curtain rail is added over a window and a curtain hangs on it in front of the glass (54-C)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const curtain = (await (await page.request.get('/api/v1/products/blackout-perde')).json()) as { id: string };
+  // Window on wall 2 (z = 3.6, running toward −x from x = 4.2), 1.2 m wide at 1.0 m along it.
+  const { designId, headers } = await setup(page, {
+    openings: [{ wallIndex: 2, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.0, swing: 'NONE' }],
+  });
+  await expect.poll(() => r3f(page)).toBe(true);
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
+  const panel = page.getByRole('dialog', { name: 'Kapı & pencere' });
+  await panel.getByRole('button', { name: 'Korniş ekle' }).click();
+  await expect(panel.getByLabel('Korniş uzunluğu (cm)')).toHaveValue('150');
+  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  // Drop the curtain anywhere on wall 2: it snaps onto the rail.
+  await store(
+    page,
+    `return fetch('/api/v1/products/batch?ids=' + arg).then((r) => r.json()).then(([p]) => {
+       s.getState().addProducts([p]);
+       const id = s.getState().addItem(p);
+       s.getState().moveItem(id, { x: 0.5, y: 1, z: 3.55 }, 2);
+     });`,
+    curtain.id,
+  );
+  await page.getByRole('button', { name: 'Kaydet' }).click();
+  await expect
+    .poll(async () => {
+      const body = (await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json()) as {
+        scene: { curtainRails?: { id: string }[]; items: { position: { x: number; z: number } }[] };
+      };
+      return { rails: body.scene.curtainRails?.length ?? 0, items: body.scene.items.length };
+    })
+    .toEqual({ rails: 1, items: 1 });
+  const saved = (await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json()) as {
+    scene: { curtainRails: { id: string }[]; items: { position: { x: number; z: number } }[] };
+  };
+  // On the rail (x 3.35..1.85 along wall 2), in front of the frame and sill.
+  expect(saved.scene.items[0]!.position.x).toBeGreaterThan(1.8);
+  expect(saved.scene.items[0]!.position.x).toBeLessThan(3.4);
+  expect(3.6 - saved.scene.items[0]!.position.z).toBeGreaterThan(0.17);
+  await page.reload();
+  await expect.poll(() => r3f(page)).toBe(true);
+  const hasRail = await page.evaluate(async (id) => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    return !!_roots.get(document.querySelector('canvas')).store.getState().scene.getObjectByName(`curtain-rail-${id}`);
+  }, saved.scene.curtainRails[0]!.id);
+  expect(hasRail).toBe(true);
+});

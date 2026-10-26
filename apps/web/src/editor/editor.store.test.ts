@@ -1649,3 +1649,59 @@ describe('wall sheet targets columns and interior walls (53-C)', () => {
     expect(structureTargetId('all')).toBeNull();
   });
 });
+
+describe('curtain rails (54-C)', () => {
+  const curtain: EditorProduct = {
+    ...wallProduct,
+    id: 'curtain',
+    anchorType: 'WALL',
+    categorySlug: 'perde',
+    width: 1.4,
+    depth: 0.1,
+    height: 2.1,
+  };
+  const window = { id: 'w', wallIndex: 0, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.4, swing: 'NONE' as const };
+  const reset = () =>
+    useEditorStore.setState({
+      scene: { ...scene, items: [] },
+      room: { ...room, openings: [window] },
+      products: { curtain },
+      past: [],
+      future: [],
+      dirty: false,
+    });
+  const curtainItem = () => useEditorStore.getState().scene!.items.find((i) => i.productId === 'curtain')!;
+
+  it('adds a rail over a window and hangs a curtain under it on the rod, in front of the sill', () => {
+    reset();
+    const id = useEditorStore.getState().addItem(curtain);
+    useEditorStore.getState().addCurtainRail('w');
+    const rail = useEditorStore.getState().scene!.curtainRails![0]!;
+    expect(rail).toMatchObject({ wallIndex: 0, offset: 1.25, height: 2.25 });
+    // Dragged anywhere on wall 0, it snaps onto the rail.
+    useEditorStore.getState().moveItem(id, { x: 3.9, y: 1, z: 0.05 }, 0);
+    const item = curtainItem();
+    expect(item.position.x).toBeCloseTo(2.75);
+    expect(item.position.y).toBeCloseTo(0.15);
+    expect(item.position.z).toBeGreaterThan(0.12 + 0.05);
+  });
+
+  it('grows a rail about its centre, removes it in one undo step each', () => {
+    reset();
+    useEditorStore.getState().addCurtainRail('w');
+    const railId = useEditorStore.getState().scene!.curtainRails![0]!.id;
+    useEditorStore.getState().setCurtainRailLength(railId, 2.5);
+    expect(useEditorStore.getState().scene!.curtainRails![0]).toMatchObject({ length: 2.5, offset: 0.75 });
+    useEditorStore.getState().removeCurtainRail(railId);
+    expect(useEditorStore.getState().scene).not.toHaveProperty('curtainRails');
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene!.curtainRails).toHaveLength(1);
+  });
+
+  it('flags a curtain without a rail as blocking', () => {
+    reset();
+    useEditorStore.getState().addItem(curtain);
+    const issues = useEditorStore.getState().validation?.issues.map((i) => i.code) ?? [];
+    expect(issues).toContain('CURTAIN_NOT_ON_RAIL');
+  });
+});

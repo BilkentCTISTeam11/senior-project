@@ -20,6 +20,7 @@ import {
   interiorWallAxis,
   interiorWallFaces,
   structureBaseboards,
+  CURTAIN_RAIL_STANDOFF,
   validateStructures,
   type MeshData,
   nextWallVisibility,
@@ -1134,6 +1135,33 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                     />
                   </mesh>
                 ))}
+            {/* 54-C: curtain rails on this wall, a rod with round ends, fading with the wall. */}
+            {wall &&
+              (scene.curtainRails ?? [])
+                .filter((r) => r.wallIndex === index)
+                .map((r) => {
+                  const along = r.offset + r.length / 2;
+                  const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
+                  const at = (a: number): [number, number, number] => [
+                    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * CURTAIN_RAIL_STANDOFF,
+                    r.height,
+                    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
+                  ];
+                  return (
+                    <group key={`rail-${r.id}`} name={`curtain-rail-${r.id}`}>
+                      <mesh position={at(along)} rotation={[0, angle, Math.PI / 2]} castShadow raycast={() => null}>
+                        <cylinderGeometry args={[0.012, 0.012, r.length, 12]} />
+                        <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
+                      </mesh>
+                      {[r.offset, r.offset + r.length].map((a) => (
+                        <mesh key={a} position={at(a)} raycast={() => null}>
+                          <sphereGeometry args={[0.022, 12, 8]} />
+                          <meshStandardMaterial color="#3a3a3c" metalness={0.6} roughness={0.35} transparent userData={{ base: 1 }} />
+                        </mesh>
+                      ))}
+                    </group>
+                  );
+                })}
             {/* Openings drawn as overlays on their wall: door leaf + swing arc on the floor, window as a lighter panel. */}
             {wall &&
               room.openings
