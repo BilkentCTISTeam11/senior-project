@@ -88,6 +88,16 @@ Handoff and environment: `docs/tasks/catalog/CV2-01-handoff.md`.
   Keep actual authorship: inherited 07b includes Claude implementation/orchestration; later Codex-only
   work is not falsely credited to Claude. No push/PR/deploy/R2/live DB permission is added.
 
+## Claude orchestration resumed (2026-10-26)
+
+- Owner (2026-10-26): Claude in `renoda:catalog %29` takes orchestration back from `catalog-codex %80`
+  (Codex had taken over while Claude's quota was exhausted). Continue from Codex's verified state.
+- `catalog-codex %80` (former orchestrator) stays idle: no new dispatch. `%81` remains the
+  implementation Codex (holds the 08a2 context). `%82` is the running catalogue dev API watch (3100) —
+  never send shell work there. `%71` web dev, `%31` owner SSH, `%30` old implementation history.
+- Authorship stays truthful: Codex-only work keeps its own record; Claude-orchestrated commits carry the
+  Claude trailer.
+
 ## Workspace and isolation
 
 - Worktree `/Users/ulasctmac/projects/keyif-catalog-v2`, branch `feature/catalog-v2` (from
