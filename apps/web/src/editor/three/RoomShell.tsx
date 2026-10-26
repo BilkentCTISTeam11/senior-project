@@ -34,6 +34,7 @@ import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
 import { Model, ModelErrorBoundary } from './PlacedItemMesh';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { shellFade } from './shellFade';
 import { resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -780,6 +781,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       g.visible = a > 0.02;
       applyAlpha(g, a);
     }
+    // 54-E: share the fade with items fixed to a wall or the ceiling (see shellFade.ts).
+    shellFade.ceiling = ceilingAlpha.current;
+    for (const w of walls) shellFade.walls[w.index] = (alphas.current[w.index] ?? base) / base;
     cornerRenderGeos.forEach((corner, k) => {
       const group = cornerGroups.current[k];
       if (!group) return;

@@ -23,6 +23,7 @@ import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
 import { isHeightAdjustable, maxRecess, recessOf } from '../heightRules';
 import { loadProxyTexture } from './proxyTexture';
+import { applyItemFade, itemFadeAlpha } from './shellFade';
 
 interface Props {
   item: PlacedItem;
@@ -994,11 +995,24 @@ function Draggable({
   item,
   product,
   editable,
+  selected,
   touch,
   children,
 }: Props & { touch: boolean; children: React.ReactNode }) {
   const group = useRef<Group>(null);
   const { camera, gl } = useThree();
+  // 54-E: an item fixed to a wall or the ceiling fades with that surface (floor furniture never
+  // does). Re-applied every frame while faded, since a re-render resets declarative opacities.
+  // The selected one stays at least half visible, so what is being edited is clear.
+  const faded = useRef(1);
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    const alpha = selected ? Math.max(0.5, itemFadeAlpha(item)) : itemFadeAlpha(item);
+    if (alpha === 1 && faded.current === 1) return;
+    faded.current = alpha;
+    applyItemFade(g, alpha);
+  });
   const select = useEditorStore((s) => s.select);
   const moveItem = useEditorStore((s) => s.moveItem);
   const setDragging = useEditorStore((s) => s.setDragging);

@@ -84,3 +84,51 @@ test('a spot is recessed into the ceiling from its toolbar, saved and reloaded (
   await expect.poll(() => r3f(page)).toBe(true);
   expect(await store(page, 'return s.getState().scene.items[0].position.y')).toBeCloseTo(2.68, 3);
 });
+
+test('a ceiling spot fades with the ceiling; floor furniture stays (54-E)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const list = async (q: string) =>
+    ((await (await page.request.get(`/api/v1/products?${q}&has3d=true&pageSize=40`)).json()) as {
+      items: { id: string; name: string; anchorType: string }[];
+    }).items;
+  const spot = (await list('category=spot')).find((p) => p.name === 'Gömme LED Spot')!;
+  const chair = (await list('')).find((p) => p.anchorType === 'FLOOR')!;
+  await setup(page, {});
+  await expect.poll(() => r3f(page)).toBe(true);
+  const ids = (await store(
+    page,
+    `return fetch('/api/v1/products/batch?ids=' + arg.join(',')).then((r) => r.json()).then((list) => {
+       s.getState().addProducts(list);
+       // In the order asked for (the batch answer has its own order).
+       return arg.map((id) => s.getState().addItem(list.find((p) => p.id === id)));
+     });`,
+    [spot.id, chair.id],
+  )) as string[];
+  // How faded each item is: its meshes' opacity over their own (1 when never faded).
+  const fadeOf = () =>
+    page.evaluate(async (ids) => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+      const root = _roots.get(document.querySelector('canvas')).store.getState();
+      return ids.map((id) => {
+        let alpha = 1;
+        type Mat = { opacity: number; userData: { itemOpacity?: number } };
+        root.scene.getObjectByName(`placed-item-${id}`)?.traverse((o: { isMesh?: boolean; material?: Mat | Mat[] }) => {
+          if (!o.isMesh || !o.material) return;
+          for (const m of Array.isArray(o.material) ? o.material : [o.material])
+            if (m?.userData.itemOpacity) alpha = Math.min(alpha, m.opacity / m.userData.itemOpacity);
+        });
+        return Math.round(alpha * 10) / 10;
+      });
+    }, ids);
+  // The default 3D view looks in from above the ceiling: the ceiling is faded, and the spot fades
+  // with it to a grabbable ghost; the sofa stays. Selected, the spot shows at least half.
+  await store(page, 's.getState().select(null)');
+  await expect.poll(fadeOf, { timeout: 10_000 }).toEqual([0.3, 1]);
+  await store(page, 's.getState().select(arg)', ids[0]);
+  await expect.poll(fadeOf, { timeout: 10_000 }).toEqual([0.5, 1]);
+  await store(page, 's.getState().select(null)');
+  // From inside the room, under the ceiling, both show fully.
+  await store(page, 's.getState().enterWalkthrough()');
+  await expect.poll(fadeOf, { timeout: 10_000 }).toEqual([1, 1]);
+});
