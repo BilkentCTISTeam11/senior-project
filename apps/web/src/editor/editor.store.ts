@@ -760,12 +760,6 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           );
           position = { ...position, x: snapped.cx, z: snapped.cz };
         }
-        if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
-          position = { ...position, y: floorElevationAt(room, position.x, position.z) };
-        }
-        // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
-        const pinned = item && room && product ? pinnedHeight(room, { position }, product) : null;
-        if (pinned !== null) position = { ...position, y: pinned };
         // Never let a floor/surface/ceiling item leave the room — wall items are already
         // confined to their wall's own length in Draggable, and to a wall's plane by construction.
         if (item && room && product && item.anchor !== 'WALL') {
@@ -782,6 +776,12 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           );
           position = { ...position, x: clamped.cx, z: clamped.cz };
         }
+        if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
+          position = { ...position, y: floorElevationAt(room, position.x, position.z) };
+        }
+        // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
+        const pinned = item && room && product ? pinnedHeight(room, { position }, product) : null;
+        if (pinned !== null) position = { ...position, y: pinned };
         if (
           !item ||
           (item.position.x === position.x &&

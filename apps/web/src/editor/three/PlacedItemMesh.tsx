@@ -3,7 +3,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GripVertical, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Color, type Group, MeshStandardMaterial, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
   ceilingElevationAt,
@@ -681,9 +681,26 @@ function Proxy({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id, product.thumbnailUrl, tone]);
 
-  if (!texture)
+  // Box face order: +x, -x, +y (top), -y, +z (front), -z. Built as one array and passed whole:
+  // six `attach="material-N"` children can leave holes in the mesh's material array, and a hole
+  // makes three's Mesh.raycast throw ("reading 'side'"), which kills every pointer event, so the
+  // item could not even be selected or dragged (task 52-A).
+  const faces = useMemo(() => {
+    if (!texture) return null;
+    const photo = () => new MeshStandardMaterial({ map: texture, roughness: 0.85 });
+    return [
+      photo(),
+      photo(),
+      new MeshStandardMaterial({ color: '#d9d2c8', roughness: 0.9 }),
+      new MeshStandardMaterial({ color: '#b8afa4', roughness: 0.9 }),
+      photo(),
+      photo(),
+    ];
+  }, [texture]);
+  useEffect(() => () => faces?.forEach((m) => m.dispose()), [faces]);
+  if (!faces)
     return (
-      <mesh position={[0, size.height / 2, 0]} castShadow={!emitsLight}>
+      <mesh key="plain-proxy" position={[0, size.height / 2, 0]} castShadow={!emitsLight}>
         <boxGeometry args={[size.width, size.height, size.depth]} />
         <meshStandardMaterial
           color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
@@ -693,16 +710,9 @@ function Proxy({
         />
       </mesh>
     );
-  // Box face order: +x, -x, +y (top), -y, +z (front), -z.
   return (
-    <mesh position={[0, size.height / 2, 0]} castShadow={!emitsLight}>
+    <mesh key="textured-proxy" position={[0, size.height / 2, 0]} castShadow={!emitsLight} material={faces}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
-      <meshStandardMaterial attach="material-0" map={texture} roughness={0.85} />
-      <meshStandardMaterial attach="material-1" map={texture} roughness={0.85} />
-      <meshStandardMaterial attach="material-2" color="#d9d2c8" roughness={0.9} />
-      <meshStandardMaterial attach="material-3" color="#b8afa4" roughness={0.9} />
-      <meshStandardMaterial attach="material-4" map={texture} roughness={0.85} />
-      <meshStandardMaterial attach="material-5" map={texture} roughness={0.85} />
     </mesh>
   );
 }
@@ -935,6 +945,7 @@ function Draggable({
   const dragState = useRef<{
     plane: Plane;
     offset: Vector3;
+    grabHeight: number;
     /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
     wallIndex?: number;
     alongOffset: number;
@@ -946,10 +957,10 @@ function Draggable({
     if (!editable) return; // read-only modes (walkthrough) never change the selection
     select(item.id);
     if (e.button !== 0) return;
-    const y = item.position.y;
+    const y = item.anchor === 'WALL' ? item.position.y : e.point.y;
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
-    e.ray.intersectPlane(plane, hit);
+    if (!e.ray.intersectPlane(plane, hit)) return;
     // A wall item is followed on its wall's plane (see wallUnderRay); remember where along the wall it
     // was grabbed, so the grabbed point stays under the cursor.
     let alongOffset = 0;
@@ -966,11 +977,8 @@ function Draggable({
     }
     dragState.current = {
       plane,
-      // A ceiling item has no grab offset: it goes straight above the floor point under the cursor.
-      offset:
-        item.anchor === 'CEILING'
-          ? new Vector3()
-          : new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
+      grabHeight: y - item.position.y,
+      offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
       wallIndex: item.wallIndex,
       alongOffset,
     };
@@ -1028,18 +1036,16 @@ function Draggable({
       }
     }
     if (item.anchor === 'FLOOR' || item.anchor === 'SURFACE') {
-      // Test the raised plane first: if its projected centre lies on the platform, it is
-      // the surface under the pointer. Otherwise use the base plane. Both use the same drag offset.
+      // Retain the grabbed height above the support surface, including raised platforms.
       const elevation = room.raisedAreas[0]?.elevation ?? 0;
       const raisedHit = new Vector3();
-      const onRaised =
-        elevation > 0 &&
-        raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -elevation), raisedHit) &&
-        floorElevationAt(room, raisedHit.x + d.offset.x, raisedHit.z + d.offset.z) === elevation;
-      const level = onRaised ? elevation : 0;
+      const onRaised = elevation > 0 && raycaster.ray.intersectPlane(
+        new Plane(new Vector3(0, 1, 0), -(elevation + d.grabHeight)), raisedHit,
+      ) && floorElevationAt(room, raisedHit.x + d.offset.x, raisedHit.z + d.offset.z) === elevation;
+      const level = (onRaised ? elevation : 0) + d.grabHeight;
       if (!raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -level), hit)) return;
     } else if (item.anchor === 'CEILING') {
-      if (!ceilingDragTarget(raycaster.ray, 0, item.position.y, hit)) return;
+      if (!ceilingDragTarget(raycaster.ray, -d.plane.constant, hit)) return;
     } else if (!raycaster.ray.intersectPlane(d.plane, hit)) return;
     let x = hit.x + d.offset.x;
     let z = hit.z + d.offset.z;
@@ -1074,7 +1080,7 @@ function Draggable({
       wallIndex = best.index;
     }
     moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex, {
-      snap: item.anchor === 'FLOOR' && !e.altKey,
+      snap: false,
     });
   };
 
@@ -1083,6 +1089,11 @@ function Draggable({
     e.stopPropagation();
     dragState.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
+    // Keep wall attraction on drop, without pulling the grabbed point off the cursor mid-drag.
+    if (item.anchor === 'FLOOR' && !e.altKey) {
+      const current = useEditorStore.getState().scene?.items.find((i) => i.id === item.id);
+      if (current) moveItem(item.id, current.position, current.wallIndex, { snap: true });
+    }
     setDragging(false);
   };
 
@@ -1095,6 +1106,7 @@ function Draggable({
   return (
     <group
       ref={group}
+      name={`placed-item-${item.id}`}
       position={[item.position.x, item.position.y, item.position.z]}
       rotation={rotation}
       onPointerDown={onPointerDown}

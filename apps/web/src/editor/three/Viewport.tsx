@@ -12,6 +12,7 @@ import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
 import { Lights } from './Lights';
 import { SunHandle } from './SunHandle';
+import { SHADOW_ONLY_LAYER } from './shadowLayers';
 
 /**
  * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
@@ -185,6 +186,8 @@ export function Viewport() {
         // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
         data-walk-lock=""
         onCreated={({ camera }) => {
+          // WebGLShadowMap filters casters against the view camera's layers.
+          camera.layers.enable(SHADOW_ONLY_LAYER);
           if (ortho) camera.up.set(0, 0, -1);
           camera.rotation.order = 'YXZ';
           camera.rotation.x = -MathUtils.degToRad(30);

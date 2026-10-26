@@ -240,8 +240,8 @@ function FadingOpening({ opening, finish, onFinished }: { opening: Pick<RoomOpen
  * Task 17: an always-visible shadow-only stand-in for a shell surface, so the exterior sun keeps
  * being blocked no matter what the interactive wall/ceiling fade currently shows to the camera (the
  * visible surfaces above stay `castShadow`-less and fade/hide normally). Invisible to any camera
- * (`colorWrite`/`depthWrite` off, and exclusively on `SHADOW_ONLY_LAYER` so the default-layer main
- * camera skips it entirely) and non-interactive. Reuses the same geometry as the visible surface —
+ * (`colorWrite`/`depthWrite` off) and non-interactive. The view camera includes their layer
+ * because three.js filters shadow casters against it; per-shadow-pass writes are limited to the sun. Reuses the same geometry as the visible surface —
  * no extra geometry is built for this.
  */
 function ShadowCaster({
@@ -251,15 +251,27 @@ function ShadowCaster({
   geometry: BufferGeometry;
   position?: [number, number, number];
 }) {
+  const writes = useRef({ color: true, depth: true });
   return (
     <mesh
+      name="shell-shadow-caster"
       geometry={geometry}
       position={position}
       castShadow
       raycast={() => null}
       ref={(mesh) => mesh?.layers.set(SHADOW_ONLY_LAYER)}
+      onBeforeShadow={(_renderer, _object, _camera, shadowCamera, _geometry, material) => {
+        writes.current = { color: material.colorWrite, depth: material.depthWrite };
+        const exterior = shadowCamera.layers.isEnabled(SHADOW_ONLY_LAYER);
+        material.colorWrite = exterior;
+        material.depthWrite = exterior;
+      }}
+      onAfterShadow={(_renderer, _object, _camera, _shadowCamera, _geometry, material) => {
+        material.colorWrite = writes.current.color;
+        material.depthWrite = writes.current.depth;
+      }}
     >
-      <meshBasicMaterial colorWrite={false} depthWrite={false} />
+      <meshBasicMaterial colorWrite={false} depthWrite={false} shadowSide={DoubleSide} />
     </mesh>
   );
 }
@@ -476,9 +488,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   );
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room]);
   const cameraMode = useEditorStore((s) => s.cameraMode);
-  // Task 45: the roof slab's cut over the walls shows in every mode the camera can rise above the
-  // ceiling in — only the first-person walkthrough stays inside, under the ceiling.
-  const roofSectionBase = cameraMode === 'WALKTHROUGH' ? 0 : 1;
+  // Dollhouse is an open cutaway; walkthrough remains inside, below the slab.
+  const roofSectionBase = cameraMode === 'WALKTHROUGH' || cameraMode === 'DOLLHOUSE' ? 0 : 1;
   const wallKeyOf = (index: number): string =>
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const wallBodyColor = (index: number): string => wallBodyColorOf(scene, products, index);
@@ -597,11 +608,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorVisibility = useRef(true);
   const ceilingVisibility = useRef(true);
   const ceilingAlpha = useRef(1);
-  // Task 14: the slab's outward-facing parts (underside/topside/edge) — dollhouse view only, never
-  // during ordinary interior use, so this never touches the wall-fade or click behaviour above.
-  const ceilingTopMesh = useRef<Mesh | null>(null);
-  const ceilingTopMaterial = useRef<(Material & { opacity: number }) | null>(null);
-  const roofAlpha = useRef(0);
 
   useFrame((_, delta) => {
     const base = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
@@ -685,19 +691,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       const a = alphas.current[w.index]!;
       g.visible = a > 0.02;
       applyAlpha(g, a);
-    }
-    // Task 14: the roof over the room (ceilingTop) is dollhouse-only and fades in/out with the mode
-    // like the ceiling below it, at the same resting alpha as the walls. Task 44: the roof over each
-    // wall body and corner block is rendered inside that wall's or corner's own group above and fades
-    // with it, so no roof piece floats over a wall that has faded away to reveal the interior.
-    const roofTarget = cameraMode === 'DOLLHOUSE' ? base : 0;
-    const roofNext = MathUtils.damp(roofAlpha.current, roofTarget, FADE_SPEED, delta);
-    roofAlpha.current = Math.abs(roofNext - roofTarget) < 0.005 ? roofTarget : roofNext;
-    if (ceilingTopMesh.current) ceilingTopMesh.current.visible = roofAlpha.current > 0.02;
-    if (ceilingTopMaterial.current) {
-      ceilingTopMaterial.current.transparent = true;
-      ceilingTopMaterial.current.opacity = roofAlpha.current;
-      ceilingTopMaterial.current.depthWrite = roofAlpha.current > 0.5;
     }
     cornerRenderGeos.forEach((corner, k) => {
       const group = cornerGroups.current[k];
@@ -845,17 +838,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
         )}
       </mesh>
-      {/* Task 14: the ceiling slab's flat topside — same flat-colour convention as the floor slab's
-          underside/edge above. Its perimeter edge is rendered per wall, further down, inside each
-          wall's own fade group. */}
-      <mesh ref={ceilingTopMesh} geometry={ceilingTopGeo} receiveShadow raycast={() => null}>
-        <meshStandardMaterial
-          ref={ceilingTopMaterial}
-          color={materialByKey(ceilingKey).color}
-          roughness={0.9}
-          transparent
-        />
-      </mesh>
+      {/* Roof tops stay camera-invisible; their shadow stand-ins below remain active. */}
       {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, floor, floorPrevSide, floorNextSide, baseboard }, k) => (
         <group
           key={`corner-${vertexIndex}`}
@@ -882,8 +865,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             </mesh>
           ))}
           {/* Task 44: the roof over this corner block, and (task 45) the floor slab under it. */}
-          {roof && (
-            <mesh geometry={roof} receiveShadow raycast={() => null}>
+          {roof && cameraMode !== 'DOLLHOUSE' && (
+            <mesh name="shell-roof-corner" geometry={roof} receiveShadow raycast={() => null}>
               <meshStandardMaterial
                 color={materialByKey(ceilingKey).color}
                 roughness={0.9}
@@ -989,9 +972,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 ceiling (`roofSectionBase`), so the slab's cut tops the walls like their own caps.
                 The floor slab under the wall comes right after it. */}
             {roofBandGeos
+              .filter(() => cameraMode !== 'DOLLHOUSE')
               .filter((c) => c.wallIndex === index)
               .map((c) => (
-                <mesh key={`roof-band-${index}`} geometry={c.geo} receiveShadow raycast={() => null}>
+                <mesh name="shell-roof-band" key={`roof-band-${index}`} geometry={c.geo} receiveShadow raycast={() => null}>
                   <meshStandardMaterial
                     color={materialByKey(ceilingKey).color}
                     roughness={0.9}

@@ -270,59 +270,61 @@ export function openingCollisionVolumes(
   return [frame, sill];
 }
 
-/**
- * Push a footprint's centre inward just enough that every corner stays inside (or on) the room
- * polygon — the live-drag counterpart to `footprintInsidePolygon`'s boolean check. Rotation and
- * size are preserved; only `cx`/`cz` move. For each wall, if any corner has crossed to its
- * outside, the whole footprint is pushed back along that wall's inward normal by the crossing
- * distance. Two passes so a footprint pushed clear of one wall by the first pass still settles
- * against a second wall it was also crossing (e.g. a corner). Exact for axis-aligned rectangular
- * rooms; a reasonable approximation for other convex polygons, since a wall's inward normal is not
- * always independent of its neighbours' there. For a concave (reflex-cornered) room this
- * approximation can still leave a corner outside near the reflex vertex, so a last fallback bisects
- * the remaining path toward the room's centroid — always interior for a simple room polygon — until
- * every corner is back inside.
+/** Nearest feasible centre, including concave rooms. The feasible boundary consists of
+ * vertex/edge contacts: room edges translated by footprint corners, and room vertices
+ * translated along footprint edges. Check projections and their intersections rather than
+ * treating a concave room as the intersection of all its wall half-planes.
  */
 export function clampFootprintToPolygon(
   footprint: Footprint,
   polygon: readonly Vec2[],
 ): { cx: number; cz: number } {
-  let cx = footprint.cx;
-  let cz = footprint.cz;
-  const walls = wallsOf(polygon);
-  for (let pass = 0; pass < 2; pass++) {
-    const corners = footprintCorners({ ...footprint, cx, cz });
-    for (const w of walls) {
-      let minDist = Infinity;
-      for (const c of corners) {
-        const d = (c[0] - w.start[0]) * w.inwardNormal[0] + (c[1] - w.start[1]) * w.inwardNormal[1];
-        if (d < minDist) minDist = d;
-      }
-      if (minDist < 0) {
-        cx -= w.inwardNormal[0] * minDist;
-        cz -= w.inwardNormal[1] * minDist;
-      }
+  const valid = (cx: number, cz: number) =>
+    footprintInsidePolygon(footprintCorners({ ...footprint, cx, cz }), polygon);
+  if (valid(footprint.cx, footprint.cz)) return { cx: footprint.cx, cz: footprint.cz };
+  const corners = footprintCorners({ ...footprint, cx: 0, cz: 0 });
+  const segments: [Vec2, Vec2][] = [];
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    for (let j = 0; j < corners.length; j++) {
+      const c = corners[j]!;
+      const d = corners[(j + 1) % corners.length]!;
+      segments.push([[a[0] - c[0], a[1] - c[1]], [b[0] - c[0], b[1] - c[1]]]);
+      segments.push([[a[0] - c[0], a[1] - c[1]], [a[0] - d[0], a[1] - d[1]]]);
     }
   }
-  if (footprintInsidePolygon(footprintCorners({ ...footprint, cx, cz }), polygon))
-    return { cx, cz };
-  let [tx, tz] = [0, 0];
-  for (const [px, pz] of polygon) {
-    tx += px;
-    tz += pz;
+  let best = { cx: footprint.cx, cz: footprint.cz };
+  let distance = Infinity;
+  const consider = (cx: number, cz: number) => {
+    const dd = (cx - footprint.cx) ** 2 + (cz - footprint.cz) ** 2;
+    if (dd < distance && valid(cx, cz)) {
+      best = { cx, cz };
+      distance = dd;
+    }
+  };
+  for (let i = 0; i < segments.length; i++) {
+    const [a, b] = segments[i]!;
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const length2 = dx * dx + dz * dz;
+    const t = length2 ? Math.max(0, Math.min(1,
+      ((footprint.cx - a[0]) * dx + (footprint.cz - a[1]) * dz) / length2)) : 0;
+    consider(a[0] + t * dx, a[1] + t * dz);
+    consider(a[0], a[1]);
+    consider(b[0], b[1]);
+    for (let j = 0; j < i; j++) {
+      const [c, d] = segments[j]!;
+      const ex = d[0] - c[0], ez = d[1] - c[1];
+      const cross = dx * ez - dz * ex;
+      if (Math.abs(cross) < 1e-12) continue;
+      const qx = c[0] - a[0], qz = c[1] - a[1];
+      const u = (qx * ez - qz * ex) / cross;
+      const v = (qx * dz - qz * dx) / cross;
+      if (u >= 0 && u <= 1 && v >= 0 && v <= 1) consider(a[0] + u * dx, a[1] + u * dz);
+    }
   }
-  tx /= polygon.length;
-  tz /= polygon.length;
-  let hi = 1; // 1 = the centroid itself, the guaranteed-inside end of the search.
-  for (let lo = 0, i = 0; i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    const mx = cx + (tx - cx) * mid;
-    const mz = cz + (tz - cz) * mid;
-    if (footprintInsidePolygon(footprintCorners({ ...footprint, cx: mx, cz: mz }), polygon))
-      hi = mid;
-    else lo = mid;
-  }
-  return { cx: cx + (tx - cx) * hi, cz: cz + (tz - cz) * hi };
+  // An oversized item may have no feasible placement; preserve it for validation to report.
+  return best;
 }
 
 /** Convenience: does any polygon edge intersect the segment? */

@@ -279,6 +279,19 @@ describe('geometry', () => {
     ).toEqual({ cx: 2, cz: 1.5 });
   });
 
+  it('preserves both arms and slides along the L boundary without centroid jumps', () => {
+    const polygon: Vec2[] = [[0, 0], [10, 0], [10, 3], [3, 3], [3, 8], [0, 8]];
+    for (const [cx, cz] of [[8, 1.5], [1.5, 6], [2.5, 6], [8, 2.5]]) {
+      expect(clampFootprintToPolygon({ cx: cx!, cz: cz!, width: 1, depth: 1, rotationY: 0 }, polygon))
+        .toEqual({ cx, cz });
+    }
+    for (let x = 4; x <= 9; x += 0.1) {
+      const result = clampFootprintToPolygon({ cx: x, cz: 3.1, width: 1, depth: 1, rotationY: 0 }, polygon);
+      expect(result.cx).toBeCloseTo(x);
+      expect(result.cz).toBeCloseTo(2.5);
+    }
+  });
+
   it('builds an inward door arc anchored at the hinge', () => {
     const arc = doorSwingPolygon(room.floorPolygon, room.openings[0]!)!;
     expect(arc[0]).toEqual([0.5, 0]);
