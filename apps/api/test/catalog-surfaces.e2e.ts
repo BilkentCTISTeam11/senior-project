@@ -37,15 +37,11 @@ describe('surface catalog and design costs', () => {
     t = await createTestApp();
     const a = await registerVendor(t, `Surface ${stamp}`);
     const admin = await adminToken(t);
-    const pending = await t
-      .http()
-      .get('/api/v1/admin/vendors?status=PENDING')
-      .set(bearer(admin))
-      .expect(200);
-    const row = pending.body.find((v: { user: { email: string } }) => v.user.email === a.email);
+    // The admin vendor list is paged since main's admin panel; read the vendor's own id instead.
+    const me = await t.http().get('/api/v1/vendor/me').set(bearer(a.accessToken)).expect(200);
     await t
       .http()
-      .post(`/api/v1/admin/vendors/${row.id}/approve`)
+      .post(`/api/v1/admin/vendors/${me.body.id}/approve`)
       .set(bearer(admin))
       .send({})
       .expect(201);

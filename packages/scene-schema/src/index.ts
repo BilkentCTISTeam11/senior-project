@@ -238,6 +238,18 @@ export const WallFinishSchema = z.object({
 export type WallFinish = z.infer<typeof WallFinishSchema>;
 
 /**
+ * 51-B: the paint or surface product on a column or interior wall (`RoomDocument.structures`, by
+ * id): every face of a column, both faces of an interior wall. It lives in the scene like `walls`,
+ * so each design of a room can have its own. Absent means the room's default wall material, as
+ * before.
+ */
+export const StructureFinishSchema = z.object({
+  structureId: z.string().min(1),
+  material: MaterialRefSchema,
+});
+export type StructureFinish = z.infer<typeof StructureFinishSchema>;
+
+/**
  * A thin strip along the base of every wall (task 13), cut at floor-level openings (doors) and
  * left solid under windows. Absent means off — existing designs render unchanged. Height is
  * user-adjustable within a realistic skirting-board range; colour reuses the plain-paint wall
@@ -328,6 +340,8 @@ export const SceneDocumentSchema = z.object({
   baseboard: BaseboardSchema.optional(),
   /** Door / window shape + colour overrides; missing entries use the editor defaults. */
   openings: z.array(OpeningFinishSchema).default([]),
+  /** Optional (51-B): column / interior wall materials; absent means `defaultWall` for all. */
+  structureFinishes: z.array(StructureFinishSchema).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),

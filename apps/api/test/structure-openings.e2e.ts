@@ -59,6 +59,46 @@ describe('interior wall openings', () => {
     }
   });
 
+  it('prices a vendor paint on an interior wall and rejects a floor-only product there (51-B)', async () => {
+    await patch({ structures: [wall, column], structureOpenings: [door] }).expect(200);
+    const paint = await t.prisma.product.findFirstOrThrow({
+      where: { status: 'ACTIVE', deletedAt: null, kind: 'SURFACE', surface: { targets: { has: 'WALL' } } },
+      include: { surface: true },
+    });
+    const floorOnly = await t.prisma.product.findFirstOrThrow({
+      where: { status: 'ACTIVE', deletedAt: null, kind: 'SURFACE', surface: { NOT: { targets: { has: 'WALL' } } } },
+    });
+    const design = await t
+      .http()
+      .post('/api/v1/designs')
+      .set(bearer(user))
+      .send({ roomId, name: 'Painted interior wall' })
+      .expect(201);
+    const saved = await t
+      .http()
+      .put(`/api/v1/designs/${design.body.id}`)
+      .set(bearer(user))
+      .send({
+        baseVersion: 1,
+        scene: { ...design.body.scene, structureFinishes: [{ structureId: 'iw', material: { key: 'wall/paint-white', productId: paint.id } }] },
+      })
+      .expect(200);
+    const line = saved.body.cost.surfaceLines.find((l: { structureIds?: string[] }) => l.structureIds?.includes('iw'));
+    // Both faces of the 3 m wall, 2.6 m high, less the 0.8 x 2 m door on each.
+    expect(line).toMatchObject({ target: 'WALL', productId: paint.id });
+    expect(line.area).toBeCloseTo(2 * (3 * 2.6 - 0.8 * 2), 5);
+    const wrong = await t
+      .http()
+      .put(`/api/v1/designs/${design.body.id}`)
+      .set(bearer(user))
+      .send({
+        baseVersion: 2,
+        scene: { ...saved.body.scene, structureFinishes: [{ structureId: 'iw', material: { key: 'floor/oak-light', productId: floorOnly.id } }] },
+      })
+      .expect(422);
+    expect(wrong.body.code).toBe('SURFACE_PRODUCT_INVALID');
+  });
+
   it('drops the openings of an interior wall that is removed', async () => {
     await patch({ structureOpenings: [door] }).expect(200);
     const removed = await patch({ structures: [column] }).expect(200);

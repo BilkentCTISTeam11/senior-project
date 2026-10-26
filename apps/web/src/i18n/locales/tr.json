@@ -2872,7 +2872,9 @@
         "STRUCTURE_BLOCKS_OPENING": "Bir kapıyı veya pencereyi kapatıyor.",
         "STRUCTURE_DOOR_SWING": "Bir kapının açılma alanında kalıyor.",
         "STRUCTURE_SCHEMA": "Ölçüler geçersiz."
-      }
+      },
+      "material": "Renk / malzeme",
+      "materialReset": "Varsayılana dön"
     },
     "issues": {
       "ROOM_BOUNDARY": "Bu eşyanın bir kısmı odanın dışında.",
@@ -2900,7 +2902,9 @@
       "search": "Yüzey malzemesi ara",
       "variants": "Ürün seçenekleri",
       "empty": "Bu yüzey için ürün bulunamadı.",
-      "costGroup": "Zemin, duvar ve tavan"
+      "costGroup": "Zemin, duvar ve tavan",
+      "structureCount_one": "{{count}} kolon/iç duvar",
+      "structureCount_other": "{{count}} kolon/iç duvar"
     },
     "openingProducts": {
       "replace": "Ürünle değiştir",

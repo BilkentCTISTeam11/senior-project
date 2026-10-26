@@ -2872,7 +2872,9 @@
         "STRUCTURE_BLOCKS_OPENING": "It covers a door or window.",
         "STRUCTURE_DOOR_SWING": "It is in the way of a door opening.",
         "STRUCTURE_SCHEMA": "The sizes are not valid."
-      }
+      },
+      "material": "Colour / material",
+      "materialReset": "Back to default"
     },
     "issues": {
       "ROOM_BOUNDARY": "Part of this item is outside the room.",
@@ -2900,7 +2902,9 @@
       "search": "Search surface materials",
       "variants": "Product variants",
       "empty": "No products found for this surface.",
-      "costGroup": "Floor, walls and ceiling"
+      "costGroup": "Floor, walls and ceiling",
+      "structureCount_one": "{{count}} column/interior wall",
+      "structureCount_other": "{{count}} columns/interior walls"
     },
     "openingProducts": {
       "replace": "Replace with product",

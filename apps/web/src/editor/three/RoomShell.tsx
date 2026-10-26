@@ -30,7 +30,7 @@ import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
 import { Model, ModelErrorBoundary } from './PlacedItemMesh';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
-import { resolveSurface, surfaceRef } from '../surfaceProducts';
+import { resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
@@ -305,7 +305,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   );
   // Task 45: the floor slab under each wall body, in that wall's own fade group like its roof band.
   const floorBandGeos = useMemo(
-    () => geometry.floorBands.map((b) => ({ wallIndex: b.wallIndex, geo: toGeometry(b.mesh) })),
+    () =>
+      geometry.floorBands.map((b) => ({
+        wallIndex: b.wallIndex,
+        geo: toGeometry(b.mesh),
+        side: toGeometry(b.side),
+      })),
     [geometry],
   );
   const raisedTopGeos = useMemo(() => geometry.raisedTops.map(toGeometry), [geometry]);
@@ -366,6 +371,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         next: toGeometry(c.next),
         roof: toGeometry(c.roof),
         floor: toGeometry(c.floor),
+        floorPrevSide: toGeometry(c.floorPrevSide),
+        floorNextSide: toGeometry(c.floorNextSide),
       })),
     [geometry],
   );
@@ -396,7 +403,16 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     return [
       ...cornerGeos.map((c) => ({ ...c, baseboard: null })),
       ...baseboardGeos.corners
-        .map((c) => ({ ...c, prev: null, next: null, roof: null, floor: null, baseboard: c.geo })),
+        .map((c) => ({
+          ...c,
+          prev: null,
+          next: null,
+          roof: null,
+          floor: null,
+          floorPrevSide: null,
+          floorNextSide: null,
+          baseboard: c.geo,
+        })),
     ];
   }, [cornerGeos, baseboardGeos]);
   useEffect(
@@ -406,7 +422,10 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       floorEdgeGeo.dispose();
       ceilingTopGeo.dispose();
       roofBandGeos.forEach(({ geo }) => geo.dispose());
-      floorBandGeos.forEach(({ geo }) => geo.dispose());
+      floorBandGeos.forEach(({ geo, side }) => {
+        geo.dispose();
+        side.dispose();
+      });
       raisedTopGeos.forEach((geo) => geo.dispose());
       raisedRiserGeos.forEach((geo) => geo.dispose());
       droppedCeilingTopGeos.forEach((geo) => geo.dispose());
@@ -425,7 +444,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         endCap.dispose();
         reveals.dispose();
       });
-      cornerGeos.forEach(({ prev, next, roof, floor }) => {
+      cornerGeos.forEach(({ prev, next, roof, floor, floorPrevSide, floorNextSide }) => {
+        floorPrevSide.dispose();
+        floorNextSide.dispose();
         prev.dispose();
         next.dispose();
         roof.dispose();
@@ -460,6 +481,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const roofSectionBase = cameraMode === 'WALKTHROUGH' ? 0 : 1;
   const wallKeyOf = (index: number): string =>
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
+  const wallBodyColor = (index: number): string => wallBodyColorOf(scene, products, index);
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
   const select = useEditorStore((s) => s.select);
   const sheet = useEditorStore((s) => s.sheet);
@@ -834,7 +856,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           transparent
         />
       </mesh>
-      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, floor, baseboard }, k) => (
+      {cornerRenderGeos.map(({ vertexIndex, prevWall, nextWall, prev, next, roof, floor, floorPrevSide, floorNextSide, baseboard }, k) => (
         <group
           key={`corner-${vertexIndex}`}
           ref={(el) => {
@@ -844,13 +866,15 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         >
           {(
             [
-              [prev, prevWall],
-              [next, nextWall],
+              [prev, prevWall, 'body'],
+              [next, nextWall, 'body'],
+              [floorPrevSide, prevWall, 'slab'],
+              [floorNextSide, nextWall, 'slab'],
             ] as const
-          ).map(([geo, wallIndex]) => geo && (
-            <mesh key={wallIndex} geometry={geo} receiveShadow>
+          ).map(([geo, wallIndex, part]) => geo && (
+            <mesh key={`${part}-${wallIndex}`} geometry={geo} receiveShadow raycast={part === 'slab' ? () => null : undefined}>
               <meshStandardMaterial
-                color={materialByKey(wallKeyOf(wallIndex)).color}
+                color={wallBodyColor(wallIndex)}
                 roughness={0.9}
                 transparent
                 userData={{ base: 1 }}
@@ -897,7 +921,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         const wall = walls[index];
         // The rest of the wall body — outer face, top, both ends, opening reveals — is one solid
         // colour: the wall's own.
-        const bodyColor = materialByKey(key).color;
+        const bodyColor = wallBodyColor(index);
         return (
           <group
             key={index}
@@ -979,14 +1003,20 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             {floorBandGeos
               .filter((c) => c.wallIndex === index)
               .map((c) => (
-                <mesh key={`floor-band-${index}`} geometry={c.geo} receiveShadow raycast={() => null}>
-                  <meshStandardMaterial
-                    color={materialByKey(scene.floor.key).color}
-                    roughness={0.9}
-                    transparent
-                    userData={{ base: 1 }}
-                  />
-                </mesh>
+                <group key={`floor-band-${index}`}>
+                  <mesh geometry={c.geo} receiveShadow raycast={() => null}>
+                    <meshStandardMaterial
+                      color={materialByKey(scene.floor.key).color}
+                      roughness={0.9}
+                      transparent
+                      userData={{ base: 1 }}
+                    />
+                  </mesh>
+                  {/* 51-A: the slab's outer edge is this wall's outer face carried down. */}
+                  <mesh geometry={c.side} receiveShadow raycast={() => null}>
+                    <meshStandardMaterial color={bodyColor} roughness={0.9} transparent userData={{ base: 1 }} />
+                  </mesh>
+                </group>
               ))}
             {scene.baseboard &&
               baseboardGeos.strips
@@ -1046,7 +1076,15 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         own walls they never fade — they stand inside the room, so there is no "outside" to look in
         from. The top face sits at ceiling height and only shows once the ceiling is hidden.
       */}
-      {structureGeos.map(({ id, sides, top }) => (
+      {structureGeos.map(({ id, sides, top }) => {
+        // 51-B: its own paint or surface product, else the room's default wall material.
+        const ref = structureSurfaceRef(scene, id);
+        const surface = resolveSurface(ref, products, 'WALL');
+        const topColor =
+          surface.product?.surface?.priceUnit === 'LITRE' && surface.product.surface.paintHex
+            ? surface.product.surface.paintHex
+            : materialByKey(ref.key).color;
+        return (
         <group key={`structure-${id}`}>
           <mesh
             geometry={sides}
@@ -1059,21 +1097,22 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             onPointerOut={pickingForOpening ? () => setHoveredStructure((h) => (h === id ? null : h)) : undefined}
           >
             <SurfaceMaterial
-              materialKey={scene.defaultWall.key}
-              product={resolveSurface(scene.defaultWall, products, 'WALL').product}
-              variantId={scene.defaultWall.variantId}
+              materialKey={ref.key}
+              product={surface.product}
+              variantId={ref.variantId}
               highlighted={
                 (sheet === 'structures' && activeStructureId === id) ||
                 (pickingForOpening && hoveredStructure === id)
               }
             />
           </mesh>
-          <SurfaceTransitionOverlay geometry={sides} materialKey={scene.defaultWall.key} />
+          <SurfaceTransitionOverlay geometry={sides} materialKey={ref.key} />
           <mesh geometry={top} receiveShadow raycast={() => null}>
-            <meshStandardMaterial color={materialByKey(scene.defaultWall.key).color} roughness={0.9} />
+            <meshStandardMaterial color={topColor} roughness={0.9} />
           </mesh>
         </group>
-      ))}
+        );
+      })}
       {/* Task 50-E: doors/windows in interior walls, a frame on each face (or one fitted product
           centred in the wall's thickness). Local frame as for outer walls: x along the wall, z out
           of the face. */}

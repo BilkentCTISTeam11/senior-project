@@ -202,6 +202,11 @@ interface EditorState {
   setVariant: (id: string, variantId: string | null) => void;
   setFloor: (material: string | MaterialRef) => void;
   setWall: (material: string | MaterialRef, wallIndex?: number) => void;
+  /**
+   * 51-B: paints a column or interior wall (a library key or a surface product), or with null
+   * returns it to the room's default wall material. One undo step.
+   */
+  setStructureMaterial: (structureId: string, material: string | MaterialRef | null) => void;
   setCeiling: (material: string | MaterialRef) => void;
   /** `null` turns the baseboard off; a key turns it on (or changes its colour), keeping its
    * existing dimensions if it was already on, else using the defaults. */
@@ -868,6 +873,17 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
             ],
           },
     ),
+  setStructureMaterial: (structureId, material) =>
+    get().commit((s) => {
+      const others = (s.structureFinishes ?? []).filter((f) => f.structureId !== structureId);
+      const next = material === null
+        ? others
+        : [...others, { structureId, material: typeof material === 'string' ? { key: material } : { ...material } }];
+      // Dropped when empty, so a scene that never painted a structure stays byte for byte the same.
+      if (next.length > 0) return { ...s, structureFinishes: next };
+      const { structureFinishes: _removed, ...rest } = s;
+      return rest;
+    }),
   setCeiling: (material) => get().commit((s) => ({ ...s, ceiling: typeof material === 'string' ? { key: material } : { ...material } })),
   setBaseboardMaterial: (key) =>
     get().commit((s) => {

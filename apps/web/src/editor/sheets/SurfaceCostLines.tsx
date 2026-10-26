@@ -21,10 +21,16 @@ export function SurfaceCostLines({
       </h4>
       <ul className="space-y-3">
         {lines.map((line) => {
-          const target =
-            line.target === 'WALL' && line.wallIndexes.length
-              ? t('editor.wallN', { n: line.wallIndexes.map((index) => index + 1).join(', ') })
-              : t(`editor.${line.target.toLowerCase()}`);
+          // 51-B: a wall line can also cover columns and interior walls painted the same.
+          const parts = [
+            ...(line.target === 'WALL' && line.wallIndexes.length
+              ? [t('editor.wallN', { n: line.wallIndexes.map((index) => index + 1).join(', ') })]
+              : []),
+            ...(line.structureIds?.length
+              ? [t('editor.surfaceProducts.structureCount', { count: line.structureIds.length })]
+              : []),
+          ];
+          const target = parts.length ? parts.join(' · ') : t(`editor.${line.target.toLowerCase()}`);
           const quantity = new Intl.NumberFormat('tr-TR', {
             minimumFractionDigits: line.unit === 'M2' ? 2 : 1,
             maximumFractionDigits: line.unit === 'M2' ? 2 : 1,
@@ -32,7 +38,7 @@ export function SurfaceCostLines({
           const unit = line.unit === 'M2' ? 'm²' : 'L';
           return (
             <li
-              key={`${line.productId}:${line.variantName ?? ''}:${line.target}:${line.wallIndexes.join(',')}`}
+              key={`${line.productId}:${line.variantName ?? ''}:${line.target}:${line.wallIndexes.join(',')}:${line.structureIds?.join(',') ?? ''}`}
               className="text-[13px]"
             >
               <p className="font-medium">{target}</p>

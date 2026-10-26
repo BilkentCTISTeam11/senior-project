@@ -1594,3 +1594,24 @@ describe('doors/windows in interior walls (task 50-E)', () => {
     expect(state.scene!.openings).toEqual([{ openingId: 'server-id', style: 'FLAT' }]);
   });
 });
+
+describe('column and interior wall material (51-B)', () => {
+  const reset = () =>
+    useEditorStore.setState({ scene: { ...scene }, room: { ...room }, past: [], future: [], dirty: false });
+
+  it('paints one structure with a key or a product, undoes, and resets to the default', () => {
+    reset();
+    useEditorStore.getState().setStructureMaterial('iw', 'wall/paint-sage');
+    useEditorStore.getState().setStructureMaterial('c', { key: 'wall/paint-white', productId: 'p' });
+    expect(useEditorStore.getState().scene?.structureFinishes).toEqual([
+      { structureId: 'iw', material: { key: 'wall/paint-sage' } },
+      { structureId: 'c', material: { key: 'wall/paint-white', productId: 'p' } },
+    ]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene?.structureFinishes).toEqual([
+      { structureId: 'iw', material: { key: 'wall/paint-sage' } },
+    ]);
+    useEditorStore.getState().setStructureMaterial('iw', null);
+    expect(useEditorStore.getState().scene).not.toHaveProperty('structureFinishes');
+  });
+});

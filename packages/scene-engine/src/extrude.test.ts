@@ -796,18 +796,28 @@ describe('extrudeRoom floor/ceiling slab (§14)', () => {
     const geometry = extrudeRoom(room(rectangle));
     for (const band of geometry.floorBands) {
       const wall = wallsOf(rectangle)[band.wallIndex]!;
-      const sides = meshArea(band.mesh) - topArea(band.mesh, 0) - topArea(band.mesh, FLOOR_Y);
-      expect(sides).toBeCloseTo((wall.length + 2 * WALL_THICKNESS) * WALL_THICKNESS, 5);
+      // 51-A: the sides are their own mesh (wall colour); `mesh` keeps only top and bottom.
+      expect(meshArea(band.mesh)).toBeCloseTo(topArea(band.mesh, 0) + topArea(band.mesh, FLOOR_Y), 6);
+      expect(meshArea(band.side)).toBeCloseTo((wall.length + 2 * WALL_THICKNESS) * WALL_THICKNESS, 5);
     }
     for (const corner of geometry.corners) {
-      const sides = meshArea(corner.floor) - topArea(corner.floor, 0) - topArea(corner.floor, FLOOR_Y);
-      expect(sides).toBeCloseTo(2 * WALL_THICKNESS * WALL_THICKNESS, 6);
+      expect(meshArea(corner.floor)).toBeCloseTo(topArea(corner.floor, 0) + topArea(corner.floor, FLOOR_Y), 6);
+      // Each half continues one wall's outer plane: one wall thickness wide, one slab thick.
+      expect(meshArea(corner.floorPrevSide)).toBeCloseTo(WALL_THICKNESS * WALL_THICKNESS, 6);
+      expect(meshArea(corner.floorNextSide)).toBeCloseTo(WALL_THICKNESS * WALL_THICKNESS, 6);
     }
   });
 
   it.each([[rectangle], [lShape]])('winds every floor slab piece toward its declared normals for %#', (poly) => {
     const geometry = extrudeRoom(room(poly));
-    geometry.floorBands.forEach((b) => expectWindingMatchesNormals(b.mesh));
-    geometry.corners.forEach((c) => expectWindingMatchesNormals(c.floor));
+    geometry.floorBands.forEach((b) => {
+      expectWindingMatchesNormals(b.mesh);
+      expectWindingMatchesNormals(b.side);
+    });
+    geometry.corners.forEach((c) => {
+      expectWindingMatchesNormals(c.floor);
+      expectWindingMatchesNormals(c.floorPrevSide);
+      expectWindingMatchesNormals(c.floorNextSide);
+    });
   });
 });

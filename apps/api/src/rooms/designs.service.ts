@@ -128,7 +128,9 @@ export class DesignsService {
     const roomDoc = RoomDocumentSchema.parse(room.document);
     const previous = surfaceReferences(SceneDocumentSchema.parse(design.scene), roomDoc);
     const refs = surfaceReferences(scene, roomDoc).filter((ref) => {
-      const old = previous.find((r) => r.target === ref.target && r.wallIndex === ref.wallIndex);
+      const old = previous.find(
+        (r) => r.target === ref.target && r.wallIndex === ref.wallIndex && r.structureId === ref.structureId,
+      );
       return JSON.stringify(old?.material) !== JSON.stringify(ref.material);
     });
     const surfaceRows = await this.prisma.product.findMany({

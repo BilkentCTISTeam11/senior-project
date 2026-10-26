@@ -1276,7 +1276,15 @@ export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void 
         {tab === 'wall' && <WallTab />}
         {tab === 'ceiling' && <CeilingTab />}
         {tab === 'openings' && <OpeningsTab />}
-        {tab === 'structures' && <StructuresTab />}
+        {tab === 'structures' && (
+          <StructuresTab
+            materialPicker={(current, onPick) => (
+              <SurfacePicker target="WALL" current={current} onPick={onPick}>
+                <WallMaterialPicker current={current.productId ? '' : current.key} onPick={onPick} />
+              </SurfacePicker>
+            )}
+          />
+        )}
         {tab === 'lighting' && <LightingTab />}
       </div>
     </Sheet>

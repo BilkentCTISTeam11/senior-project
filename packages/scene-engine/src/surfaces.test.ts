@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
-import { ceilingArea, floorArea, wallArea, wallsArea } from './surfaces';
+import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea, wallsArea } from './surfaces';
 import { summarizeCost, type PricedProduct } from './cost';
 const room = RoomDocumentSchema.parse({
   schemaVersion: 1,
@@ -162,5 +162,43 @@ it('groups unknown variants with base-price wall references', () => {
     variantName: null,
     unitPrice: 10,
     total: 350,
+  });
+});
+
+describe('column and interior wall surfaces (51-B)', () => {
+  const wall = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 1.5, width: 3, depth: 0.1, rotationY: 0 };
+  const column = { id: 'c', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 0.5, z: 0.5, width: 0.4, depth: 0.3, rotationY: 0 };
+  const round = { ...column, id: 'r', shape: 'ROUND' as const, width: 0.4, depth: 0.4 };
+  const withStructures = {
+    ...room,
+    structures: [wall, column, round],
+    structureOpenings: [
+      { id: 'd', structureId: 'iw', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.5, swing: 'NONE' as const },
+    ],
+  };
+
+  it('counts both faces of an interior wall less its doors, and every face of a column', () => {
+    expect(structureArea(withStructures, 'iw')).toBeCloseTo(2 * (3 * 2.5 - 0.8 * 2));
+    expect(structureArea(withStructures, 'c')).toBeCloseTo(2 * (0.4 + 0.3) * 2.5);
+    expect(structureArea(withStructures, 'r')).toBeCloseTo(Math.PI * 0.4 * 2.5);
+    expect(structureArea(withStructures, 'gone')).toBe(0);
+  });
+
+  it('prices a painted interior wall in the same line as walls painted alike', () => {
+    const scene = {
+      ...emptyScene('room'),
+      walls: [{ wallIndex: 0, material: { key: 'wall/paint-white', productId: id } }],
+      structureFinishes: [
+        { structureId: 'iw', material: { key: 'wall/paint-white', productId: id } },
+        { structureId: 'removed', material: { key: 'wall/paint-white', productId: id } },
+      ],
+    };
+    const wallProduct = { ...p, surface: { priceUnit: 'M2' as const } };
+    const cost = summarizeCost(scene, new Map([[id, wallProduct]]), withStructures);
+    expect(cost.surfaceLines).toHaveLength(1);
+    expect(cost.surfaceLines[0]).toMatchObject({ target: 'WALL', wallIndexes: [0], structureIds: ['iw'] });
+    expect(cost.surfaceLines[0]!.area).toBeCloseTo(wallArea(withStructures, 0) + 2 * (3 * 2.5 - 0.8 * 2));
+    // The finish of a structure the room no longer has is ignored.
+    expect(surfaceReferences(scene, withStructures).filter((r) => r.structureId)).toHaveLength(1);
   });
 });

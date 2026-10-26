@@ -1,7 +1,7 @@
 import { type MaterialRef, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductIds, surfaceReferences } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { resolveCeilingKey } from './materials';
+import { materialByKey, resolveCeilingKey } from './materials';
 
 export type SurfaceTarget = 'FLOOR' | 'WALL' | 'CEILING';
 export interface SurfaceSpec {
@@ -32,6 +32,11 @@ export function surfaceRef(
   if (target === 'FLOOR') return scene.floor;
   if (target === 'CEILING') return { ...scene.ceiling, key: resolveCeilingKey(scene.ceiling?.key) };
   return scene.walls.find((w) => w.wallIndex === wallIndex)?.material ?? scene.defaultWall;
+}
+
+/** 51-B: a column's or interior wall's material, else the room's default wall material. */
+export function structureSurfaceRef(scene: SceneDocument, structureId: string): MaterialRef {
+  return scene.structureFinishes?.find((f) => f.structureId === structureId)?.material ?? scene.defaultWall;
 }
 
 /** The effective wall override is shared by the picker and renderer. Missing products keep their library key. */
@@ -73,4 +78,20 @@ export function productSurfaceRef(
   variantId?: string,
 ): MaterialRef {
   return { key: fallback.key, productId, ...(variantId ? { variantId } : {}) };
+}
+
+/**
+ * The solid colour of a wall's body: outer face, top, ends, reveals, its corner half and (51-A) the
+ * floor slab's side under it, which reads as the same face continuing down. A vendor paint gives
+ * its own colour. A textured product keeps its fallback library colour outside, as before.
+ */
+export function wallBodyColorOf(
+  scene: SceneDocument,
+  products: Record<string, EditorProduct>,
+  wallIndex: number,
+): string {
+  const ref = surfaceRef(scene, 'WALL', wallIndex);
+  const product = resolveSurface(ref, products, 'WALL').product;
+  const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface.paintHex : null;
+  return paint ?? materialByKey(ref.key).color;
 }

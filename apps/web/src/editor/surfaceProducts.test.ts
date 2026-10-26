@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import { fetchProductsBatch } from './editor.api';
 import { useEditorStore } from './editor.store';
-import { editorProductIds, productSurfaceRef, resolveSurface, surfaceRef } from './surfaceProducts';
+import { editorProductIds, productSurfaceRef, resolveSurface, surfaceRef, wallBodyColorOf } from './surfaceProducts';
+import { materialByKey } from './materials';
 import { oak, paint, surfaceRoom, surfaceScene } from './surfaceProducts.fixtures';
 
 vi.mock('../api/client', () => ({ api: vi.fn() }));
@@ -141,5 +142,29 @@ describe('surface resolution and batch loading', () => {
       });
     }
     expect(resolveSurface({ key: 'floor/oak-dark' }, {}, 'FLOOR').unavailable).toBe(false);
+  });
+});
+
+describe('wall body colour (51-A slab edge)', () => {
+  const sage = { ...paint, surface: { ...paint.surface!, paintHex: '#8a9a7b' } };
+  const products = { [paint.id]: sage, [oak.id]: oak };
+
+  it('is the library colour of the wall key without a product', () => {
+    const scene = { ...surfaceScene(), defaultWall: { key: 'wall/paint-sage' } };
+    expect(wallBodyColorOf(scene, products, 1)).toBe(materialByKey('wall/paint-sage').color);
+  });
+
+  it("follows a vendor paint on that wall, and only that wall", () => {
+    const scene = {
+      ...surfaceScene(),
+      walls: [{ wallIndex: 2, material: productSurfaceRef({ key: 'wall/paint-white' }, paint.id) }],
+    };
+    expect(wallBodyColorOf(scene, products, 2)).toBe('#8a9a7b');
+    expect(wallBodyColorOf(scene, products, 0)).toBe(materialByKey(scene.defaultWall.key).color);
+  });
+
+  it('keeps the fallback library colour for a textured or unusable product', () => {
+    const scene = { ...surfaceScene(), defaultWall: productSurfaceRef({ key: 'wall/paint-white' }, oak.id) };
+    expect(wallBodyColorOf(scene, products, 0)).toBe(materialByKey('wall/paint-white').color);
   });
 });

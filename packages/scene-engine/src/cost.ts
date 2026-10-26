@@ -5,7 +5,7 @@
  */
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
-import { ceilingArea, floorArea, surfaceReferences, wallArea } from './surfaces';
+import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
 
 export interface PricedProduct {
   surface?: { priceUnit: 'M2' | 'LITRE'; coverageM2PerLitre?: number | null; coats?: number };
@@ -40,6 +40,8 @@ export interface VendorSubtotal {
 export interface SurfaceCostLine {
   target: 'FLOOR' | 'WALL' | 'CEILING';
   wallIndexes: number[];
+  /** 51-B: columns and interior walls in this line (target WALL); absent when there are none. */
+  structureIds?: string[];
   productId: string;
   name: string;
   variantName: string | null;
@@ -118,7 +120,7 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
       const p = products.get(ref.material.productId);
       if (!p?.surface) {
         unpriced.push(
-          `surface:${ref.target}${ref.wallIndex === undefined ? '' : `:${ref.wallIndex}`}`,
+          `surface:${ref.target}${ref.wallIndex === undefined ? '' : `:${ref.wallIndex}`}${ref.structureId === undefined ? '' : `:${ref.structureId}`}`,
         );
         continue;
       }
@@ -139,12 +141,15 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
         vendorId: p.vendor.id,
       };
       line.area +=
-        ref.target === 'FLOOR'
-          ? floorArea(room)
-          : ref.target === 'CEILING'
-            ? ceilingArea(room)
-            : wallArea(room, ref.wallIndex!);
+        ref.structureId !== undefined
+          ? structureArea(room, ref.structureId)
+          : ref.target === 'FLOOR'
+            ? floorArea(room)
+            : ref.target === 'CEILING'
+              ? ceilingArea(room)
+              : wallArea(room, ref.wallIndex!);
       if (ref.wallIndex !== undefined) line.wallIndexes.push(ref.wallIndex);
+      if (ref.structureId !== undefined) (line.structureIds ??= []).push(ref.structureId);
       grouped.set(key, line);
     }
   const surfaceLines = [...grouped.values()];

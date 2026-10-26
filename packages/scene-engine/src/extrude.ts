@@ -75,6 +75,15 @@ export interface RoofBand {
 }
 
 /**
+ * One wall's piece of the floor slab (task 45). `mesh` is its top and bottom, in the floor's colour.
+ * `side` is the outer edge and both end faces, which continue the wall's own outer face below
+ * it and take the wall's colour (51-A).
+ */
+export interface FloorBand extends RoofBand {
+  side: MeshData;
+}
+
+/**
  * The block of wall body at a convex corner of the room, outside the two inner faces. It is kept apart
  * from the walls so it can go with whichever neighbour fades: if it stayed attached to one wall, that
  * wall would keep a diagonal stub sticking out past the fading wall's inner plane. Split along the
@@ -94,8 +103,14 @@ export interface CornerMesh {
    * goes with the block instead of hanging in the air once a neighbouring wall has faded.
    */
   roof: MeshData;
-  /** The floor slab under this block (task 45): its bottom, top and two outer edges. */
+  /** The floor slab under this block (task 45): its top and bottom. */
   floor: MeshData;
+  /**
+   * 51-A: the slab's two outer edges under this block. Like `prev`/`next`, each continues its
+   * own wall's outer plane and takes that wall's colour.
+   */
+  floorPrevSide: MeshData;
+  floorNextSide: MeshData;
 }
 
 export interface StructureMesh {
@@ -118,7 +133,7 @@ export interface RoomGeometry {
    * slab reaches the wall's outer face like the roof does instead of stopping 10 cm short under it.
    * `CornerMesh.floor` fills each convex corner. Fades with its wall, like `roofBands`.
    */
-  floorBands: RoofBand[];
+  floorBands: FloorBand[];
   ceiling: MeshData;
   /**
    * The roof slab (task 14) is `CEILING_EDGE_THICKNESS` thick and reaches the wall body's outer line,
@@ -480,7 +495,7 @@ export function extrudeRoom(
   });
   // Task 45: the floor slab under each wall body — the floor's counterpart of the roof bands.
   const floorY = -wallThickness;
-  const floorBands: RoofBand[] = wallList.map((w) => {
+  const floorBands: FloorBand[] = wallList.map((w) => {
     const out = outwardOf(w);
     const outerStart = outerEndAt(w.index, w.start, out);
     const outerEnd = outerEndAt((w.index + 1) % count, w.end, out);
@@ -489,6 +504,8 @@ export function extrudeRoom(
       mesh: mergeMeshData([
         roofQuad(w.start, w.end, outerEnd, outerStart, 0),
         floorQuad(w.start, w.end, outerEnd, outerStart, floorY),
+      ]),
+      side: mergeMeshData([
         sideStrip(outerStart, outerEnd, floorY, 0, out),
         crossSection(w.start, outerStart, 0, [-w.dir[0], -w.dir[1]], floorY),
         crossSection(w.end, outerEnd, 0, w.dir, floorY),
@@ -525,9 +542,9 @@ export function extrudeRoom(
       floor: mergeMeshData([
         roofQuad(corner, prevEdge, tip, nextEdge, 0),
         floorQuad(corner, prevEdge, tip, nextEdge, -wallThickness),
-        sideStrip(prevEdge, tip, -wallThickness, 0, prevOut),
-        sideStrip(tip, nextEdge, -wallThickness, 0, nextOut),
       ]),
+      floorPrevSide: sideStrip(prevEdge, tip, -wallThickness, 0, prevOut),
+      floorNextSide: sideStrip(tip, nextEdge, -wallThickness, 0, nextOut),
     });
   });
   const area =
