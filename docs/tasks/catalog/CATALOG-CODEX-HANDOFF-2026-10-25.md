@@ -195,3 +195,16 @@ implementation WIP present with code review (no blocker), API-security (H1 close
 approve) and web review; open: T1–T3 test-meaningfulness fixes, final acceptance, reviewed private API
 runner (`/private/tmp/catalog-cv2-08a2`, unexecuted), local commit. %80/%81 were at their Codex usage
 limit (resets 14:18). Continue 08a2 with %81 as implementer.
+
+## Claude status before usage limit (2026-10-26 15:00)
+
+- CV2-08a2 closed `d54fd25` (T1–T3 by Codex %81, final independent ACCEPT, reviewed runner 1/1 on
+  keyif_catalog_e2e, fixtures 0→0). Implementation flow now returns to `%30` (owner).
+- CV2-08b spec `b2aa1cf` (architect E1–E14; orchestrator decisions: rotation into unsupported pose refused,
+  load re-snap not dirty, bundle with unplaceable SURFACE member refused). Codex %30 implemented it
+  (uncommitted WIP): web 305, engine 330, build/typecheck/lint pass per Codex; e2e spec
+  `apps/web/e2e/surface-placement.spec.ts` + runner draft `/private/tmp/catalog-cv2-08b/` NOT run.
+- Next: orchestrator re-runs checks; independent code + web/editor review; review the runner, run the
+  isolated e2e (mobile + desktop); fixes; local commit. Then CV2-09 (recessed) specs.
+- Open owner items: forwarding the rehearsal findings (duplicate ABO photos, SAM scale, SAM second photo)
+  to A; A's final gated manifest + A-06 mobiles gate CV2-05a5 and the authoritative scan.
