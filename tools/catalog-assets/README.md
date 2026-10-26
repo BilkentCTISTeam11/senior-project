@@ -1092,3 +1092,48 @@ This checker consumes A04 `staged.glb` and A04 receipts; it cannot consume final
 A01 `primary.glb` receipts directly. Final A01 enforces exact primary byte
 identity, retaining the checked placement. Actual pilot math remains a root
 execution gate until those supplemental bytes exist locally.
+
+### A-08d: two pinned glass-alpha experiments
+
+`experiment-glass-alpha.py` is a stdlib-only, experiment-only byte patcher.
+It authenticates the fixed snapshot and selects exactly B07B4SC2KW/B07B4Z9BS4
+using each row's `primary.path` beneath the explicit input root. It never opens
+`local_path`, source photos or the excluded clock. Literal source hashes/sizes,
+material0/texture0/image2-or-3, MASK/cutoff0.5/alpha1, and JSON padding are enforced.
+
+The sole lexical `"alphaMode":"MASK"` token becomes `"alphaMode":"BLEND"`,
+consuming one final JSON padding space. File/chunk lengths, headers, BIN offset,
+all BIN bytes including padding, image payloads, geometry and other JSON literals
+stay unchanged. No SDK export, image decoding, subprocess or import-time job runs.
+
+The whole batch is validated and serialized before exclusive output creation.
+After written GLB verification and original-pin rechecks, terminal experimental
+receipts and SUMMARY.json are written. Written GLBs/receipts/summary and the
+prepared marker are read back; both sources, the snapshot and tool are rechecked
+against retained expected hashes immediately before exclusive atomic hard-link
+publication of `COMPLETED.json`. Only a valid marker binding both GLBs, both
+receipts and the summary identifies a completed experiment. Partial directories
+cannot resume; receipts alone are insufficient. All admission flags remain false.
+
+Root-only example after independent package review and staging (not executed):
+
+```sh
+python3 -B /home/ulas/catalog-assets/a08d-20261026/tools-reviewed-v1/experiment-glass-alpha.py \
+  --snapshot /home/ulas/catalog-assets/a08d-20261026/inputs.json \
+  --snapshot-sha256 6366d6280ee7bc64a96ff26ea8bf9c5e535efdc33f83c2b1a8706d3b8ffe9b6b \
+  --input-root /home/ulas/catalog-assets/a06-20261025/results-v1/run-01 \
+  --output-root /home/ulas/catalog-assets/a08d-20261026/experiment-v1
+```
+
+Root must preserve the snapshot bytes when staging it and independently verify
+the tool hash in `A-08d-implementation-verification.md`. Output's parent must
+already exist; the output root must be fresh and separate from the input root.
+BLEND appearance is unproven: numeric/mobile, new-hash renders, photo comparison,
+placement, licence-change evidence and both visual holds remain pending. Do not
+reuse old render approvals or change alpha values after a poor visual result.
+
+Local synthetic checks only:
+
+```sh
+python3 -B -m unittest discover -s tools/catalog-assets -p test_glass_alpha.py -v
+```
