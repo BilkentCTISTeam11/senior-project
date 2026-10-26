@@ -100,5 +100,17 @@ Next task `A-08c-visual-hold-diagnosis.md` dispatched to right-upper pane78: rea
 of the two glass-light holds and clock wordmark, no asset/image edits. Root verified the three
 final public GLBs in `/private/tmp/keyif-a08c-visual-holds/inputs/`; worker owns only its two reports.
 No other root task is assigned to pane78. Root remains orchestration/review/actual-run owner.
+
+A08c now delivered: glass shells exist; MASK cutoff0.5 discards alpha25/255 and2/255 surfaces.
+Root independently verified raw modes/factors, alpha histograms and all source hashes. Clock mark
+is only baseColor image1; root viewed full texture and confirmed future combined rectangle
+[886,318,1092,385), without editing pixels or clearing the hold. A08c reports retain all limitations.
+`A-08d-glass-alpha-experiment.md` is in independent architect review: two-ID raw JSON token-only
+MASK→BLEND experiment, no geometry/BIN/image/shader/opacity edits. Not yet executed or assigned.
+
+Owner question pending:9SAM shapes cannot satisfy B nominal targets by uniform scaling. Asked
+whether to review product-variant/basis evidence or keep B targets and exclude incompatible models.
+No basis, selection or dimension changed while awaiting the answer. Independent glass work continues.
+Pane78 last displayed9%remaining5h (reset12:59); do not assume quota availability or buy a fallback.
 task if needed → verify bundle → independent review → hand real accepted/rejected/curated data to B.
 No accepted final bundle or B import is claimed by this handoff.
