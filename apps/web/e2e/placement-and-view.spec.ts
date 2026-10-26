@@ -214,3 +214,20 @@ test('a curtain rail is added over a window and a curtain hangs on it in front o
   }, saved.scene.curtainRails[0]!.id);
   expect(hasRail).toBe(true);
 });
+
+test('the Dekorasyon section lists decoration plus curtains, spots and LED strips (decision z8tj1hgkuz)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await setup(page, {});
+  await expect.poll(() => r3f(page)).toBe(true);
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Dekorasyon', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Dekorasyon' });
+  for (const chip of ['Perde', 'Spot', 'LED Şerit'])
+    await expect(panel.getByRole('button', { name: new RegExp(`^${chip}$`, 'i') })).toBeVisible();
+  await expect(panel.locator('button').filter({ hasText: 'Blackout Perde' }).first()).toBeVisible();
+  await expect(panel.locator('button').filter({ hasText: 'Gömme LED Spot' }).first()).toBeVisible();
+  // Narrowed to one of them by its chip.
+  await panel.getByRole('button', { name: /^Spot$/i }).click();
+  await expect(panel.locator('button').filter({ hasText: 'Blackout Perde' })).toHaveCount(0);
+  await expect(panel.locator('button').filter({ hasText: 'Gömme LED Spot' }).first()).toBeVisible();
+});
