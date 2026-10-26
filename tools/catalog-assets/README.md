@@ -1137,3 +1137,13 @@ Local synthetic checks only:
 ```sh
 python3 -B -m unittest discover -s tools/catalog-assets -p test_glass_alpha.py -v
 ```
+
+### Server Python environment for texture tools (2026-10-26)
+
+The ai-server's system `python3` (3.14) has no OpenCV, NumPy or Pillow. The texture tools
+(`remove-brand-textures.py`, `inpaint-fridge-magnet.py`, `clock-brand-texture.py` and their wrappers)
+run with the dedicated venv `~/renoda-tools/catalog-assets-py`. That venv is built from
+`requirements-server.txt`, a pinned list: OpenCV 5.0.0.93, NumPy 2.5.4, Pillow 12.3.0, the same versions
+as the local detector venv. Launch wrappers with `~/renoda-tools/catalog-assets-py/bin/python -B -u …`.
+The temporary `~/catalog-assets/a05c-venv-20261026` used for A-05c v2 was removed on 2026-10-26; the
+recorded receipts are unaffected.
