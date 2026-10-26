@@ -3,6 +3,7 @@ import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@
 import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
+import { resolveOpeningProduct } from './openings';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -642,6 +643,67 @@ describe('opening drafts', () => {
     expect(id).toBeNull();
     expect(useEditorStore.getState().draftOpeningId).toBeNull();
     expect(useEditorStore.getState().room?.openings).toHaveLength(2);
+  });
+
+  it('starts the new opening where the wall was clicked (task 50-B)', () => {
+    reset();
+    const id = useEditorStore.getState().addOpeningDraft(0, 'DOOR', 3)!;
+    // Centred on 3 m: 3 - 0.9 / 2.
+    expect(useEditorStore.getState().room?.openings.find((o) => o.id === id)?.offset).toBeCloseTo(2.55);
+  });
+
+  it('falls back to a free spot when the clicked point is taken', () => {
+    reset([
+      { id: 'w', wallIndex: 0, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 2.4, swing: 'NONE' },
+    ]);
+    const id = useEditorStore.getState().addOpeningDraft(0, 'DOOR', 3)!;
+    const added = useEditorStore.getState().room!.openings.find((o) => o.id === id)!;
+    expect(added.offset + added.width).toBeLessThanOrEqual(2.4 + 1e-9);
+  });
+});
+
+describe('wall pick purpose (task 50-B)', () => {
+  const reset = () =>
+    useEditorStore.setState({
+      scene: { ...scene },
+      room: { ...room, openings: [] },
+      sheet: 'wall',
+      wallTarget: 'all',
+      wallPick: false,
+      wallPickPurpose: { kind: 'material' },
+      openingPickFailed: false,
+      draftOpeningId: null,
+    });
+
+  it('a material pick sets the wall target and returns to the wall sheet', () => {
+    reset();
+    useEditorStore.getState().startWallPick();
+    expect(useEditorStore.getState()).toMatchObject({ wallPick: true, sheet: null });
+    useEditorStore.getState().finishWallPick(2, 1);
+    expect(useEditorStore.getState()).toMatchObject({ wallPick: false, sheet: 'wall', wallTarget: 2 });
+    expect(useEditorStore.getState().room?.openings).toHaveLength(0);
+  });
+
+  it('an opening pick adds the draft on the clicked wall and reopens the openings sheet', () => {
+    reset();
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'WINDOW' });
+    useEditorStore.getState().finishWallPick(1, 1.5);
+    const state = useEditorStore.getState();
+    expect(state).toMatchObject({ wallPick: false, sheet: 'openings', wallTarget: 'all', openingPickFailed: false });
+    const draft = state.room?.openings.find((o) => o.id === state.draftOpeningId);
+    expect(draft).toMatchObject({ wallIndex: 1, type: 'WINDOW' });
+    expect(draft!.offset + draft!.width / 2).toBeCloseTo(1.5);
+  });
+
+  it('flags an opening pick on a wall with no room, and cancel returns to the openings sheet', () => {
+    reset();
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'DOOR' });
+    useEditorStore.getState().finishWallPick(99, 0);
+    expect(useEditorStore.getState()).toMatchObject({ sheet: 'openings', openingPickFailed: 'noRoom', draftOpeningId: null });
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'DOOR' });
+    expect(useEditorStore.getState().openingPickFailed).toBe(false);
+    useEditorStore.getState().cancelWallPick();
+    expect(useEditorStore.getState()).toMatchObject({ wallPick: false, sheet: 'openings' });
   });
 });
 
@@ -1413,5 +1475,122 @@ describe('hover state', () => {
     useEditorStore.getState().setOrbiting(true);
     expect(useEditorStore.getState().orbiting).toBe(true);
     expect(useEditorStore.getState().hoveredHandle).toBe('height'); // unrelated to orbiting
+  });
+});
+
+describe('opening products (task 50-A)', () => {
+  const doorProduct: EditorProduct = {
+    ...wallProduct,
+    id: 'door-product',
+    name: 'Panel Kapı',
+    width: 0.9,
+    height: 2.05,
+    depth: 0.045,
+    opening: { productId: 'door-product', openingType: 'DOOR', operation: 'SINGLE_LEAF' },
+  };
+  const door = { id: 'd', wallIndex: 0, type: 'DOOR' as const, width: 0.9, height: 2.05, sillHeight: 0, offset: 1, swing: 'NONE' as const };
+  const reset = (openings: SceneDocument['openings'] = []) =>
+    useEditorStore.setState({
+      scene: { ...scene, openings },
+      room: { ...room, openings: [door] },
+      products: { 'door-product': doorProduct },
+      past: [],
+      future: [],
+      dirty: false,
+    });
+
+  it('fits a product into an opening, keeps its style, and undoes in one step', () => {
+    reset([{ openingId: 'd', style: 'FLAT' }]);
+    useEditorStore.getState().setOpeningProduct('d', { productId: 'door-product' });
+    expect(useEditorStore.getState().scene?.openings).toEqual([
+      { openingId: 'd', style: 'FLAT', productId: 'door-product' },
+    ]);
+    const s = useEditorStore.getState();
+    expect(resolveOpeningProduct(s.scene!, door, s.products)?.product.id).toBe('door-product');
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene?.openings).toEqual([{ openingId: 'd', style: 'FLAT' }]);
+  });
+
+  it('taking the product out drops a finish that had nothing else', () => {
+    reset([{ openingId: 'd', productId: 'door-product', variantId: 'v' }]);
+    useEditorStore.getState().setOpeningProduct('d', null);
+    expect(useEditorStore.getState().scene?.openings).toEqual([]);
+  });
+
+  it('does not resolve a product of the wrong type or one no longer available', () => {
+    const s = { openings: [{ openingId: 'd', productId: 'door-product' }] };
+    expect(resolveOpeningProduct(s, { ...door, type: 'WINDOW' }, { 'door-product': doorProduct })).toBeNull();
+    expect(
+      resolveOpeningProduct(s, door, { 'door-product': { ...doorProduct, available: false } }),
+    ).toBeNull();
+    expect(resolveOpeningProduct(s, door, {})).toBeNull();
+  });
+});
+
+describe('doors/windows in interior walls (task 50-E)', () => {
+  // Room 4 x 3; a 3 m interior wall along x from (0.5, 1.5) to (3.5, 1.5), crossed at x = 2.5.
+  const wall = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 1.5, width: 3, depth: 0.1, rotationY: 0 };
+  const crossing = { ...wall, id: 'x', x: 2.5, width: 1, rotationY: Math.PI / 2 };
+  const column = { id: 'c', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 0.5, z: 0.5, width: 0.3, depth: 0.3, rotationY: 0 };
+  const reset = (structures = [wall, column]) =>
+    useEditorStore.setState({
+      scene: { ...scene },
+      room: { ...room, openings: [], structures, structureOpenings: [] },
+      sheet: null,
+      wallPick: false,
+      wallPickPurpose: { kind: 'material' },
+      openingPickFailed: false,
+      draftOpeningId: null,
+    });
+
+  it('adds a draft door where the interior wall was clicked', () => {
+    reset();
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'DOOR' });
+    useEditorStore.getState().finishStructurePick('iw', 1);
+    const state = useEditorStore.getState();
+    expect(state).toMatchObject({ wallPick: false, sheet: 'openings', openingPickFailed: false });
+    const draft = state.room?.structureOpenings?.find((o) => o.id === state.draftOpeningId);
+    expect(draft).toMatchObject({ structureId: 'iw', type: 'DOOR', width: 0.9 });
+    expect(draft!.offset).toBeCloseTo(0.55);
+    expect(state.room?.openings).toEqual([]);
+  });
+
+  it('keeps a new door out of a junction with a crossing wall', () => {
+    reset([wall, crossing]);
+    // Clicked right on the junction (2 m along the wall): moved clear of it.
+    const id = useEditorStore.getState().addStructureOpeningDraft('iw', 'DOOR', 2)!;
+    const draft = useEditorStore.getState().room!.structureOpenings!.find((o) => o.id === id)!;
+    expect(draft.offset + draft.width <= 1.95 + 1e-9 || draft.offset >= 2.05 - 1e-9).toBe(true);
+  });
+
+  it('refuses a column, staying in pick mode with a notice', () => {
+    reset();
+    useEditorStore.getState().startWallPick({ kind: 'opening', type: 'WINDOW' });
+    useEditorStore.getState().finishStructurePick('c', 0.1);
+    expect(useEditorStore.getState()).toMatchObject({ wallPick: true, openingPickFailed: 'column', draftOpeningId: null });
+  });
+
+  it('drags, resizes and cancels the interior-wall draft like an outer-wall one', () => {
+    reset();
+    const id = useEditorStore.getState().addStructureOpeningDraft('iw', 'WINDOW')!;
+    useEditorStore.getState().moveOpeningDraft(0.3);
+    useEditorStore.getState().resizeOpeningDraft({ width: 1, height: 1.1, sillHeight: 0.8 });
+    expect(useEditorStore.getState().room!.structureOpenings![0]).toMatchObject({ id, offset: 0.3, width: 1, sillHeight: 0.8 });
+    useEditorStore.getState().cancelOpeningDraft();
+    expect(useEditorStore.getState().room!.structureOpenings).toEqual([]);
+    expect(useEditorStore.getState().draftOpeningId).toBeNull();
+  });
+
+  it('re-keys the draft to the id the server gives it on confirm', () => {
+    reset();
+    const id = useEditorStore.getState().addStructureOpeningDraft('iw', 'DOOR')!;
+    useEditorStore.getState().setOpeningFinish(id, { style: 'FLAT' });
+    const draft = useEditorStore.getState().room!.structureOpenings![0]!;
+    const confirmed = { ...useEditorStore.getState().room!, structureOpenings: [{ ...draft, id: 'server-id' }] };
+    useEditorStore.getState().confirmOpeningDraft(confirmed);
+    const state = useEditorStore.getState();
+    expect(state.draftOpeningId).toBeNull();
+    expect(state.room!.structureOpenings![0]!.id).toBe('server-id');
+    expect(state.scene!.openings).toEqual([{ openingId: 'server-id', style: 'FLAT' }]);
   });
 });

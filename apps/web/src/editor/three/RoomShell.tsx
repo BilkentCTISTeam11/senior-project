@@ -1,5 +1,5 @@
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -9,22 +9,26 @@ import {
   type Material,
   Mesh,
 } from 'three';
-import { type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
+import { type RoomDocument, type RoomOpening, type SceneDocument, type StructureOpening } from '@keyif/scene-schema';
 import {
   baseboardGeometry,
   DEFAULT_BASEBOARD_THICKNESS,
   doorSwingPolygon,
   extrudeRoom,
+  interiorWallAxis,
+  interiorWallFaces,
   type MeshData,
   nextWallVisibility,
   surfaceVisible,
+  WALL_THICKNESS,
   wallsOf,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
-import { resolveOpeningFinish, type ResolvedOpeningFinish } from '../openings';
+import { resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
 import { clickClearsSelection } from './deselect';
 import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
+import { Model, ModelErrorBoundary } from './PlacedItemMesh';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { resolveSurface, surfaceRef } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
@@ -150,7 +154,38 @@ function FadingSurfaceMesh({ geometry, materialKey, wall, onFinished }: { geomet
   );
 }
 
-function OpeningTransition({ opening, finish }: { opening: RoomOpening; finish: ResolvedOpeningFinish }) {
+/**
+ * Task 50-A: a door/window product fitted into an opening, drawn in place of the procedural frame.
+ * Its model's origin is the bottom centre with the front facing +z (the WALL-anchor convention),
+ * so it is set down on the opening's sill and centred in the wall's thickness. Until the model
+ * has loaded, or if it fails, the procedural frame stands in.
+ */
+function OpeningProduct({
+  opening,
+  finish,
+  url,
+  depth,
+  wallThickness = WALL_THICKNESS,
+}: {
+  opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>;
+  finish: ResolvedOpeningFinish;
+  url: string;
+  depth: number;
+  wallThickness?: number;
+}) {
+  const fallback = <OpeningMesh opening={opening} finish={finish} />;
+  return (
+    <ModelErrorBoundary fallback={fallback}>
+      <Suspense fallback={fallback}>
+        <group position={[0, -opening.height / 2, -(wallThickness + depth) / 2]}>
+          <Model url={url} variantValue={null} touch={false} />
+        </group>
+      </Suspense>
+    </ModelErrorBoundary>
+  );
+}
+
+function OpeningTransition({ opening, finish }: { opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>; finish: ResolvedOpeningFinish }) {
   const previousFinish = useRef(finish);
   const [leaving, setLeaving] = useState<ResolvedOpeningFinish | null>(null);
   const reducedMotion =
@@ -168,7 +203,7 @@ function OpeningTransition({ opening, finish }: { opening: RoomOpening; finish: 
   );
 }
 
-function FadingOpening({ opening, finish, onFinished }: { opening: RoomOpening; finish: ResolvedOpeningFinish; onFinished: () => void }) {
+function FadingOpening({ opening, finish, onFinished }: { opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>; finish: ResolvedOpeningFinish; onFinished: () => void }) {
   const group = useRef<Group>(null);
   const startedAt = useRef<number | null>(null);
   const done = useRef(false);
@@ -251,6 +286,7 @@ function applyAlpha(group: Group, alpha: number): void {
  */
 export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDocument }) {
   const products = useEditorStore((s) => s.products);
+  const fittedOf = (o: RoomOpening | StructureOpening) => resolveOpeningProduct(scene, o, products);
   const floorSurface = resolveSurface(scene.floor, products, 'FLOOR');
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
   const geometry = useMemo(() => extrudeRoom(room), [room]);
@@ -450,9 +486,27 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   // A column / interior wall is solid: a click on it never reaches what stands behind it. With the
   // structures panel open it picks that structure's card; otherwise it clears the selection like
   // a click on the floor.
+  const finishStructurePick = useEditorStore((s) => s.finishStructurePick);
+  const pickingForOpening = useEditorStore((s) => s.wallPick && s.wallPickPurpose.kind === 'opening');
+  const [hoveredStructure, setHoveredStructure] = useState<string | null>(null);
   const clickStructure = (id: string) => (e: ThreeEvent<MouseEvent>) => {
     if (e.intersections[0]?.eventObject !== e.eventObject) return;
     e.stopPropagation();
+    // Task 50-E: picking a wall for a new door/window also takes an interior wall, at the clicked
+    // point (a column is refused by the store, which says so in the pick prompt).
+    if (pickingForOpening) {
+      const gesture = clickGesture.current;
+      if (!gesture || performance.now() - gesture.time > 450 ||
+        Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8) return;
+      clickGesture.current = null;
+      const s = room.structures?.find((x) => x.id === id);
+      const axis = s ? interiorWallAxis(s) : null;
+      finishStructurePick(
+        id,
+        axis ? (e.point.x - axis.start[0]) * axis.dir[0] + (e.point.z - axis.start[1]) * axis.dir[1] : undefined,
+      );
+      return;
+    }
     if (sheet === 'structures') setActiveStructure(id);
     else if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
   };
@@ -494,8 +548,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     };
   }, [gl]);
 
-  const activateWall = (index: number) => {
-    if (wallPick) finishWallPick(index);
+  const activateWall = (index: number, along?: number) => {
+    if (wallPick) finishWallPick(index, along);
     else setWallTarget(index);
     setHighlightedWall(index);
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
@@ -874,7 +928,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 8) return;
                 clickGesture.current = null;
                 event.stopPropagation();
-                activateWall(index);
+                // Where along the wall the click landed: a door/window pick places the new opening there.
+                const along = wall
+                  ? (event.point.x - wall.start[0]) * wall.dir[0] + (event.point.z - wall.start[1]) * wall.dir[1]
+                  : undefined;
+                activateWall(index, along);
               } : undefined}
             >
               <SurfaceMaterial product={wallSurface.product} variantId={ref.variantId} materialKey={key} wall highlighted={
@@ -964,7 +1022,13 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                             opening={o}
                             wall={wall}
                             finish={resolveOpeningFinish(scene, o)}
-                            ceilingHeight={room.ceilingHeight}
+                          />
+                        ) : fittedOf(o)?.glbUrl ? (
+                          <OpeningProduct
+                            opening={o}
+                            finish={resolveOpeningFinish(scene, o)}
+                            url={fittedOf(o)!.glbUrl!}
+                            depth={fittedOf(o)!.product.depth}
                           />
                         ) : (
                           <OpeningTransition opening={o} finish={resolveOpeningFinish(scene, o)} />
@@ -984,12 +1048,24 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       */}
       {structureGeos.map(({ id, sides, top }) => (
         <group key={`structure-${id}`}>
-          <mesh geometry={sides} receiveShadow onClick={clickStructure(id)}>
+          <mesh
+            geometry={sides}
+            receiveShadow
+            onClick={clickStructure(id)}
+            onPointerOver={pickingForOpening ? (event) => {
+              event.stopPropagation();
+              setHoveredStructure(id);
+            } : undefined}
+            onPointerOut={pickingForOpening ? () => setHoveredStructure((h) => (h === id ? null : h)) : undefined}
+          >
             <SurfaceMaterial
               materialKey={scene.defaultWall.key}
               product={resolveSurface(scene.defaultWall, products, 'WALL').product}
               variantId={scene.defaultWall.variantId}
-              highlighted={sheet === 'structures' && activeStructureId === id}
+              highlighted={
+                (sheet === 'structures' && activeStructureId === id) ||
+                (pickingForOpening && hoveredStructure === id)
+              }
             />
           </mesh>
           <SurfaceTransitionOverlay geometry={sides} materialKey={scene.defaultWall.key} />
@@ -998,6 +1074,39 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           </mesh>
         </group>
       ))}
+      {/* Task 50-E: doors/windows in interior walls, a frame on each face (or one fitted product
+          centred in the wall's thickness). Local frame as for outer walls: x along the wall, z out
+          of the face. */}
+      {(room.structureOpenings ?? []).map((o) => {
+        const host = room.structures?.find((s) => s.id === o.structureId && s.kind === 'WALL');
+        if (!host) return null;
+        const finish = resolveOpeningFinish(scene, o);
+        const fitted = fittedOf(o);
+        const along = o.offset + o.width / 2;
+        return interiorWallFaces(host).map((face, side) => {
+          const position: [number, number, number] = [
+            face.start[0] + face.dir[0] * along,
+            o.sillHeight + o.height / 2,
+            face.start[1] + face.dir[1] * along,
+          ];
+          const rotation: [number, number, number] = [0, Math.atan2(face.inwardNormal[0], face.inwardNormal[1]), 0];
+          if (fitted?.glbUrl && o.id !== draftOpeningId)
+            return side === 0 ? (
+              <group key={`${o.id}-product`} position={position} rotation={rotation}>
+                <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} />
+              </group>
+            ) : null;
+          return (
+            <group key={`${o.id}-${side}`} position={position} rotation={rotation}>
+              {o.id === draftOpeningId && side === 0 ? (
+                <DraggableOpening opening={o} wall={face} finish={finish} />
+              ) : (
+                <OpeningTransition opening={o} finish={finish} />
+              )}
+            </group>
+          );
+        });
+      })}
       {/* Task 17: shadow-only occluders for the exterior sun — see `ShadowCaster` above. Deliberately
           siblings of the fading groups above, not children of them, so a faded wall or hidden
           ceiling still blocks the sun; the visible surfaces above stay non-casting. */}

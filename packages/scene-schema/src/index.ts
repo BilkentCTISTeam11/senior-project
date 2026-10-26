@@ -150,6 +150,27 @@ export const RoomStructureSchema = z.object({
 });
 export type RoomStructure = z.infer<typeof RoomStructureSchema>;
 
+/**
+ * Task 50-E: a door/window cut through an interior wall (a `RoomStructure` of kind WALL). Kept apart
+ * from `RoomDocument.openings`, whose `wallIndex` only names the room's outer walls: an older client
+ * reading this document skips the array instead of drawing the door on outer wall `wallIndex`.
+ * `offset` runs along the interior wall's length from its start end, the local −X end of its
+ * footprint (for a wall attached to a room wall, the end that meets that wall), so it does not
+ * change when the wall is rotated. Style, colour and a fitted product live in
+ * `SceneDocument.openings` by `id`, exactly as for outer-wall openings.
+ */
+export const StructureOpeningSchema = z.object({
+  id: z.string().min(1),
+  structureId: z.string().min(1),
+  type: OpeningTypeSchema,
+  width: z.number().positive(),
+  height: z.number().positive(),
+  sillHeight: z.number().nonnegative().default(0),
+  offset: z.number().nonnegative(),
+  swing: SwingDirectionSchema.default('NONE'),
+});
+export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -171,6 +192,8 @@ export const RoomDocumentSchema = z.object({
   ceilingFrame: CeilingFrameSchema.optional(),
   /** Columns and interior walls (task 40). Absent/empty means none, so older documents are unchanged. */
   structures: z.array(RoomStructureSchema).optional(),
+  /** Doors/windows in interior walls (task 50-E). Absent/empty means none, as for `structures`. */
+  structureOpenings: z.array(StructureOpeningSchema).optional(),
 });
 export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 

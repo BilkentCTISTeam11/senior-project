@@ -1,5 +1,5 @@
 import { type MaterialRef, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { surfaceReferences } from '@keyif/scene-engine';
+import { openingProductIds, surfaceReferences } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { resolveCeilingKey } from './materials';
 
@@ -62,6 +62,7 @@ export function editorProductIds(scene: SceneDocument, room?: RoomDocument): str
       ...surfaceReferences(scene, room).flatMap((ref) =>
         ref.material.productId ? [ref.material.productId] : [],
       ),
+      ...openingProductIds(scene),
     ]),
   ];
 }

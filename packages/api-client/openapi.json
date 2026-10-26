@@ -4667,6 +4667,61 @@
         ],
         "type": "object"
       },
+      "StructureOpeningInputDto": {
+        "properties": {
+          "height": {
+            "description": "metres",
+            "type": "number"
+          },
+          "id": {
+            "description": "Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted.",
+            "type": "string"
+          },
+          "offset": {
+            "description": "distance from the interior wall's start end (local −X), metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "default": 0,
+            "type": "number"
+          },
+          "structureId": {
+            "description": "id of an interior wall in `structures`",
+            "type": "string"
+          },
+          "swing": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "DOOR",
+              "WINDOW",
+              "OPENING"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "description": "metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "structureId",
+          "type",
+          "width",
+          "height",
+          "offset"
+        ],
+        "type": "object"
+      },
       "SurfaceSpecDto": {
         "properties": {
           "coats": {
@@ -5545,6 +5600,13 @@
                 "elevation"
               ],
               "type": "object"
+            },
+            "type": "array"
+          },
+          "structureOpenings": {
+            "description": "Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped.",
+            "items": {
+              "$ref": "#/components/schemas/StructureOpeningInputDto"
             },
             "type": "array"
           },

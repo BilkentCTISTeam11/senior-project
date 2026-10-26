@@ -5103,6 +5103,27 @@ export interface components {
             rating: number;
             responseSpeed?: number;
         };
+        StructureOpeningInputDto: {
+            /** @description metres */
+            height: number;
+            /** @description Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted. */
+            id?: string;
+            /** @description distance from the interior wall's start end (local −X), metres */
+            offset: number;
+            /** @default 0 */
+            sillHeight: number;
+            /** @description id of an interior wall in `structures` */
+            structureId: string;
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            swing: "NONE" | "INWARD_LEFT" | "INWARD_RIGHT" | "OUTWARD_LEFT" | "OUTWARD_RIGHT";
+            /** @enum {string} */
+            type: "DOOR" | "WINDOW" | "OPENING";
+            /** @description metres */
+            width: number;
+        };
         SurfaceSpecDto: {
             /** @default 2 */
             coats: number;
@@ -5360,6 +5381,8 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped. */
+            structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
             /** @description Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all */
             structures?: {
                 /** @description metres; the thickness of an interior wall */

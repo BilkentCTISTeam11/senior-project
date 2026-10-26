@@ -252,7 +252,10 @@ export function openingFrameFootprint(
 }
 
 /** The two solid regions drawn by OpeningMesh, with their vertical bands. */
-export function openingCollisionVolumes(wall: WallSegment, opening: RoomOpening) {
+export function openingCollisionVolumes(
+  wall: WallSegment,
+  opening: Pick<RoomOpening, 'type' | 'offset' | 'width' | 'sillHeight' | 'height'>,
+) {
   const frame = openingFrameFootprint(wall, opening);
   if (!windowHasSillLedge(opening)) return [frame];
   const inwardStart = WINDOW_SILL_CENTER_INSET - WINDOW_SILL_DEPTH / 2;

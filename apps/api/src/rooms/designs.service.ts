@@ -18,6 +18,9 @@ import {
   summarizeCost,
   surfaceProductIds,
   surfaceReferences,
+  openingProductRefs,
+  openingProductIds,
+  roomOpenings,
   geometricSize,
   validateScene,
   type ValidationResult,
@@ -148,6 +151,36 @@ export class DesignsService {
           message: 'Choose an active surface product for this target.',
         });
     }
+    // Task 50-A: a door/window product fitted into an opening must be an active product of the
+    // opening's own type. Like surfaces, only refs that changed are checked, so a design whose
+    // door product was later delisted still saves (it shows as unpriced instead).
+    const previousOpenings = openingProductRefs(SceneDocumentSchema.parse(design.scene), roomDoc);
+    const openingRefs = openingProductRefs(scene, roomDoc).filter((ref) => {
+      const old = previousOpenings.find((r) => r.openingId === ref.openingId);
+      return old?.productId !== ref.productId || old?.variantId !== ref.variantId;
+    });
+    if (openingRefs.length) {
+      const types = new Map(roomOpenings(roomDoc).map((o) => [o.id, o.type]));
+      const openingRows = await this.prisma.product.findMany({
+        where: { id: { in: openingRefs.map((r) => r.productId) } },
+        include: { opening: true, variants: { select: { id: true } } },
+      });
+      for (const ref of openingRefs) {
+        const p = openingRows.find((row) => row.id === ref.productId);
+        if (
+          !p ||
+          p.status !== 'ACTIVE' ||
+          p.deletedAt ||
+          p.opening?.openingType !== types.get(ref.openingId) ||
+          (ref.variantId && !p.variants.some((v) => v.id === ref.variantId))
+        )
+          throw new UnprocessableEntityException({
+            code: 'OPENING_PRODUCT_INVALID',
+            field: ref.openingId,
+            message: 'Choose an active door or window product of the same type for this opening.',
+          });
+      }
+    }
     await this.entitlements.assertUser(userId, 'design.place', scene.items.length); // FR-SUB-10 placement quota
     const { validation, cost, dims } = await this.evaluate(design.roomId, scene);
     if (!validation.ok) {
@@ -234,12 +267,19 @@ export class DesignsService {
   async catalogFor(
     scene: SceneDocument,
   ): Promise<{ dims: Map<string, ProductDims>; priced: Map<string, PricedProduct> }> {
-    const ids = [...new Set([...scene.items.map((i) => i.productId), ...surfaceProductIds(scene)])];
+    const ids = [
+      ...new Set([
+        ...scene.items.map((i) => i.productId),
+        ...surfaceProductIds(scene),
+        ...openingProductIds(scene),
+      ]),
+    ];
     const rows = ids.length
       ? await this.prisma.product.findMany({
           where: { id: { in: ids }, deletedAt: null },
           include: {
             surface: true,
+            opening: true,
             vendor: { select: { id: true, slug: true, companyName: true } },
             category: { select: { slug: true } },
             variants: { select: { id: true, name: true, priceDelta: true } },
@@ -260,6 +300,8 @@ export class DesignsService {
       });
       priced.set(p.id, {
         surface: p.kind === 'SURFACE' && p.status === 'ACTIVE' ? p.surface ?? undefined : undefined,
+        opening:
+          p.status === 'ACTIVE' && p.opening ? { openingType: p.opening.openingType } : undefined,
         productId: p.id,
         name: p.name,
         price: Number(p.price),

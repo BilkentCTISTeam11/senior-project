@@ -17,6 +17,7 @@ import {
   footprintCorners,
   footprintInsidePolygon,
   openingCollisionVolumes,
+  openingFrameFootprint,
   polygonDistance,
   placedItemRotationY,
   OPENING_FRAME_DEPTH,
@@ -27,6 +28,7 @@ import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
+import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 
@@ -233,6 +235,22 @@ export function validateScene(
         : null;
     })
     .filter((f): f is OpeningFrame => f !== null);
+  // Task 50-E: a door/window in an interior wall has a frame on both faces, and a door keeps the
+  // walkway-wide strip in front of it clear on both sides.
+  const structureFaces = new Map(
+    (room.structures ?? [])
+      .filter((s) => s.kind === 'WALL')
+      .map((s, k) => [s.id, interiorWallFaces(s, k)] as const),
+  );
+  for (const o of room.structureOpenings ?? []) {
+    const faces = structureFaces.get(o.structureId);
+    if (!faces) continue;
+    for (const face of faces) {
+      openingFrames.push({ wall: face, volumes: openingCollisionVolumes(face, o), type: o.type, offset: o.offset, width: o.width });
+      if (o.type === 'DOOR')
+        doorFronts.push({ id: o.id, poly: openingFrameFootprint(face, o, opt.walkwayWidth).corners });
+    }
+  }
 
   for (const p of placed) {
     // Anchor surface (FR-DSN-04): the stored anchor must match the product's anchor type; SURFACE needs a host.

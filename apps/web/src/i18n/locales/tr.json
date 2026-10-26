@@ -2530,6 +2530,7 @@
     "wallN": "Duvar {{n}}",
     "pickWall": "Duvar seç",
     "pickWallPrompt": "Lütfen bir duvar seçin",
+    "pickWallForOpeningPrompt": "Kapının/pencerenin ekleneceği duvara tıklayın",
     "wallGroups": {
       "all": "Tümü",
       "paint": "Boya",
@@ -2635,7 +2636,7 @@
     "openings": "Kapı & pencere",
     "noOpenings": "Bu odada kapı veya pencere tanımlı değil.",
     "addOpening": "+ Ekle",
-    "addOpeningPickWall": "Hangi duvara eklensin?",
+    "addOpeningPickWall": "Türünü seçin, sonra odada eklenecek duvara tıklayın.",
     "addOpeningConfirm": "Ekle",
     "addOpeningCancel": "Vazgeç",
     "addOpeningNoRoom": "Bu duvarda yer yok.",
@@ -2900,7 +2901,17 @@
       "variants": "Ürün seçenekleri",
       "empty": "Bu yüzey için ürün bulunamadı.",
       "costGroup": "Zemin, duvar ve tavan"
-    }
+    },
+    "openingProducts": {
+      "replace": "Ürünle değiştir",
+      "remove": "Ürünü kaldır",
+      "current": "Ürün",
+      "noneFit": "Bu ölçüye uyan ürün yok. Aşağıdan birini seçerseniz açıklık o ürünün ölçüsüne getirilir.",
+      "othersResize": "Ölçüsü farklı olanlar: seçerseniz açıklık ürünün ölçüsüne getirilir.",
+      "empty": "Katalogda bu türde ürün yok."
+    },
+    "pickWallNotColumn": "Kolona kapı veya pencere eklenemez. Bir duvara ya da iç duvara tıklayın.",
+    "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin."
   },
   "messages": {
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",

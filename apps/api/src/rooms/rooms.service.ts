@@ -18,6 +18,7 @@ import {
   validatePolygon,
   validateRaisedAreas,
   validateStructures,
+  validateStructureOpenings,
   wallsOf,
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
@@ -29,6 +30,7 @@ import {
   type CreatePolygonRoomDto,
   type CreateRectRoomDto,
   type OpeningInputDto,
+  type StructureOpeningInputDto,
   type UpdateRoomDto,
 } from './dto/room.dto';
 
@@ -179,6 +181,14 @@ export class RoomsService {
         : dto.floorPolygon
           ? reanchorStructures(current.structures ?? [], current.floorPolygon, dto.floorPolygon)
           : (current.structures ?? []);
+    // Ids are unique across both opening lists: scene finishes and fitted products are keyed by them.
+    const structureOpenings = dto.structureOpenings
+      ? this.buildStructureOpenings(
+          dto.structureOpenings,
+          new Set((current.structureOpenings ?? []).map((o) => o.id)),
+          new Set(openings.map((o) => o.id)),
+        )
+      : (current.structureOpenings ?? []);
     const document = this.buildDocument(
       existing.source,
       existing.originClass,
@@ -190,6 +200,9 @@ export class RoomsService {
       ceilingAreasInput,
       ceilingFrameInput,
       structuresInput,
+      structureOpenings,
+      // Carried-over openings follow their wall out; ones the client just sent must be valid.
+      dto.structureOpenings === undefined,
     );
     const room = await this.prisma.$transaction(async (tx) => {
       if (dto.openings) {
@@ -282,6 +295,8 @@ export class RoomsService {
     ceilingAreasInput: unknown,
     ceilingFrameInput: unknown,
     structuresInput: unknown,
+    structureOpeningsInput: NonNullable<RoomDocument['structureOpenings']> = [],
+    dropOrphanOpenings = false,
   ): RoomDocument {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
@@ -397,6 +412,12 @@ export class RoomsService {
     }
     // Not rounded like the areas: a wall attached at an angle must stay exactly on its room wall.
     const structures = parsedStructures.data.map((s) => ({ ...s, x: s.x - minX, z: s.z - minZ }));
+    // Task 50-E: the doors/windows of an interior wall that was removed go with it. Their offsets
+    // are along the wall itself, so moving the room needs no shift.
+    const structureIds = new Set(structures.map((s) => s.id));
+    const structureOpenings = dropOrphanOpenings
+      ? structureOpeningsInput.filter((o) => structureIds.has(o.structureId))
+      : structureOpeningsInput;
     const document = RoomDocumentSchema.parse({
       schemaVersion: SCHEMA_VERSION,
       source,
@@ -410,6 +431,7 @@ export class RoomsService {
       ceilingFrame: parsedCeilingFrame.data,
       // Omitted when empty, so a room without any stays byte-for-byte what it was before task 40.
       ...(structures.length > 0 ? { structures } : {}),
+      ...(structureOpenings.length > 0 ? { structureOpenings } : {}),
     });
     const raisedIssues = validateRaisedAreas(document);
     if (raisedIssues.length > 0) {
@@ -435,6 +457,14 @@ export class RoomsService {
         details: structureIssues,
       });
     }
+    const structureOpeningIssues = validateStructureOpenings(document);
+    if (structureOpeningIssues.length > 0) {
+      throw new BadRequestException({
+        code: 'STRUCTURE_OPENING_INVALID',
+        message: structureOpeningIssues[0]!.message,
+        details: structureOpeningIssues,
+      });
+    }
     return document;
   }
 
@@ -456,6 +486,29 @@ export class RoomsService {
       return {
         id,
         wallIndex: o.wallIndex,
+        type: o.type,
+        width: o.width,
+        height: o.height,
+        sillHeight: o.sillHeight ?? 0,
+        offset: o.offset,
+        swing: o.swing ?? 'NONE',
+      };
+    });
+  }
+
+  /** As `buildOpenings`, for interior-wall openings; `takenIds` are the outer-wall openings' ids. */
+  private buildStructureOpenings(
+    input: StructureOpeningInputDto[],
+    existingIds: ReadonlySet<string>,
+    takenIds: ReadonlySet<string>,
+  ): NonNullable<RoomDocument['structureOpenings']> {
+    const usedIds = new Set(takenIds);
+    return input.map((o) => {
+      const id = o.id && existingIds.has(o.id) && !usedIds.has(o.id) ? o.id : randomUUID();
+      usedIds.add(id);
+      return {
+        id,
+        structureId: o.structureId,
         type: o.type,
         width: o.width,
         height: o.height,

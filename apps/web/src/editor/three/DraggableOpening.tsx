@@ -2,12 +2,12 @@ import { Edges } from '@react-three/drei';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import { Raycaster } from 'three';
-import { type WallSegment } from '@keyif/scene-engine';
+import { clampOpeningOffset, type WallSegment } from '@keyif/scene-engine';
 import { type RoomOpening } from '@keyif/scene-schema';
 import { type ResolvedOpeningFinish } from '../openings';
 import { useEditorStore } from '../editor.store';
 import { OpeningMesh } from './OpeningMesh';
-import { wallUnderRay } from './wallDrag';
+import { alongWallPlane } from './wallDrag';
 
 const DRAFT_OUTLINE_COLOR = '#10b981'; // emerald-500 — "placing", distinct from selection (red) and hover (yellow)
 
@@ -23,12 +23,10 @@ export function DraggableOpening({
   opening,
   wall,
   finish,
-  ceilingHeight,
 }: {
-  opening: RoomOpening;
+  opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>;
   wall: WallSegment;
   finish: ResolvedOpeningFinish;
-  ceilingHeight: number;
 }) {
   const { camera, gl } = useThree();
   const raycaster = useMemo(() => new Raycaster(), []);
@@ -43,11 +41,9 @@ export function DraggableOpening({
       y: -((clientY - rect.top) / rect.height) * 2 + 1,
     };
     raycaster.setFromCamera(ndc as never, camera);
-    const hit = wallUnderRay(raycaster.ray, [wall], ceilingHeight, 0);
-    if (!hit) return;
-    const half = opening.width / 2;
-    const t = Math.max(half, Math.min(wall.length - half, hit.along));
-    moveOpeningDraft(t - half);
+    const along = alongWallPlane(raycaster.ray, wall, 0);
+    if (along === null) return;
+    moveOpeningDraft(clampOpeningOffset(along, wall.length, opening.width));
   };
 
   const finish3 = (e: ThreeEvent<PointerEvent>) => {

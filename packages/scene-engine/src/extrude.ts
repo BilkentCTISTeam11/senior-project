@@ -8,6 +8,7 @@ import {
   type RoomDocument,
   type RoomOpening,
   type RoomStructure,
+  type StructureOpening,
   type Vec2,
 } from '@keyif/scene-schema';
 export {
@@ -298,7 +299,10 @@ function planeMesh(poly: readonly Vec2[], y: number, up: boolean): MeshData {
 export function extrudeRoom(
   room: Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight'> &
     Partial<
-      Pick<RoomDocument, 'raisedAreas' | 'ceilingAreas' | 'ceilingFrame' | 'openings' | 'structures'>
+      Pick<
+        RoomDocument,
+        'raisedAreas' | 'ceilingAreas' | 'ceilingFrame' | 'openings' | 'structures' | 'structureOpenings'
+      >
     >,
   wallThickness = WALL_THICKNESS,
 ): RoomGeometry {
@@ -671,7 +675,13 @@ export function extrudeRoom(
     droppedCeilingRisers,
     ceilingFrameTops,
     ceilingFrameRisers,
-    structures: (room.structures ?? []).map((s) => structureMesh(s, h)),
+    structures: (room.structures ?? []).map((s) =>
+      structureMesh(
+        s,
+        h,
+        (room.structureOpenings ?? []).filter((o) => o.structureId === s.id),
+      ),
+    ),
     area,
     perimeter: walls.reduce((s, w) => s + w.length, 0),
   };
@@ -681,10 +691,29 @@ export function extrudeRoom(
  * A column / interior wall body from the floor to height `h`. A rectangle gets one flat quad per
  * side; a round column gets smooth (radial) normals so the cylinder shades round, not faceted.
  */
-export function structureMesh(structure: RoomStructure, h: number): StructureMesh {
+export function structureMesh(
+  structure: RoomStructure,
+  h: number,
+  openings: readonly Pick<StructureOpening, 'offset' | 'width' | 'sillHeight' | 'height'>[] = [],
+): StructureMesh {
   const outline = structureCorners(structure);
   const n = outline.length;
   const parts: MeshData[] = [];
+  // Task 50-E: an interior wall's doors/windows are cut through both long faces (outline edges 0
+  // and 2, at local z = ∓depth/2). Each hole is lined with jamb faces across the wall's thickness,
+  // as in extrudeRoom. Columns never carry openings.
+  const holes =
+    structure.kind === 'WALL' && structure.shape === 'RECT'
+      ? openings
+          .map((o) => ({
+            u0: Math.max(0, o.offset),
+            u1: Math.min(structure.width, o.offset + o.width),
+            y0: Math.max(0, Math.min(h, o.sillHeight)),
+            y1: Math.max(0, Math.min(h, o.sillHeight + o.height)),
+          }))
+          .filter((o) => o.u1 > o.u0 + 1e-6 && o.y1 > o.y0 + 1e-6)
+          .sort((a, b) => a.u0 - b.u0)
+      : [];
   let u = 0;
   const radial = (p: Vec2): V3 => {
     const dx = p[0] - structure.x;
@@ -699,6 +728,34 @@ export function structureMesh(structure: RoomStructure, h: number): StructureMes
     if (length < 1e-9) continue;
     // The outline runs counter-clockwise, so the outside lies to the right of each edge.
     const outward: V3 = [(b[1] - a[1]) / length, 0, -(b[0] - a[0]) / length];
+    if (holes.length > 0 && (i === 0 || i === 2)) {
+      // Edge 0 runs from the axis start (local −X) forward; edge 2 runs back from the far end.
+      const along = (t: number) => (i === 0 ? t : length - t);
+      const at = (t: number, y: number): V3 => {
+        const k = along(t) / length;
+        return [a[0] + (b[0] - a[0]) * k, y, a[1] + (b[1] - a[1]) * k];
+      };
+      const quadAt = (t0: number, t1: number, y0: number, y1: number): MeshData => {
+        const [s0, s1] = i === 0 ? [t0, t1] : [t1, t0];
+        return facingQuad([at(s0, y0), at(s1, y0), at(s1, y1), at(s0, y1)], outward, [
+          [u + along(s0), y0],
+          [u + along(s1), y0],
+          [u + along(s1), y1],
+          [u + along(s0), y1],
+        ]);
+      };
+      let cursor = 0;
+      for (const hole of holes) {
+        const t0 = Math.max(cursor, hole.u0);
+        if (t0 > cursor + 1e-6) parts.push(quadAt(cursor, t0, 0, h));
+        if (hole.y0 > 1e-6) parts.push(quadAt(t0, hole.u1, 0, hole.y0));
+        if (hole.y1 < h - 1e-6) parts.push(quadAt(t0, hole.u1, hole.y1, h));
+        cursor = Math.max(cursor, hole.u1);
+      }
+      if (cursor < length - 1e-6) parts.push(quadAt(cursor, length, 0, h));
+      u += length;
+      continue;
+    }
     const quad = facingQuad(
       [
         [a[0], 0, a[1]],
@@ -720,7 +777,50 @@ export function structureMesh(structure: RoomStructure, h: number): StructureMes
     parts.push(quad);
     u += length;
   }
+  if (holes.length > 0) parts.push(...structureOpeningReveals(structure, holes, h));
   return { id: structure.id, sides: mergeMeshData(parts), top: planeMesh(outline, h, true) };
+}
+
+/** The jamb, sill and head faces lining each hole through an interior wall (task 50-E). */
+function structureOpeningReveals(
+  structure: RoomStructure,
+  holes: readonly { u0: number; u1: number; y0: number; y1: number }[],
+  h: number,
+): MeshData[] {
+  const dir: Vec2 = [Math.cos(structure.rotationY), -Math.sin(structure.rotationY)];
+  const normal: Vec2 = [Math.sin(structure.rotationY), Math.cos(structure.rotationY)];
+  const half = structure.depth / 2;
+  const start: Vec2 = [
+    structure.x - (dir[0] * structure.width) / 2,
+    structure.z - (dir[1] * structure.width) / 2,
+  ];
+  const p = (t: number, side: number, y: number): V3 => [
+    start[0] + dir[0] * t + normal[0] * side,
+    y,
+    start[1] + dir[1] * t + normal[1] * side,
+  ];
+  const thick = structure.depth;
+  const parts: MeshData[] = [];
+  for (const { u0, u1, y0, y1 } of holes) {
+    const jamb = (t: number, facing: V3) =>
+      facingQuad([p(t, -half, y0), p(t, half, y0), p(t, half, y1), p(t, -half, y1)], facing, [
+        [0, y0],
+        [thick, y0],
+        [thick, y1],
+        [0, y1],
+      ]);
+    const level = (y: number, facing: V3) =>
+      facingQuad([p(u0, -half, y), p(u1, -half, y), p(u1, half, y), p(u0, half, y)], facing, [
+        [u0, 0],
+        [u1, 0],
+        [u1, thick],
+        [u0, thick],
+      ]);
+    parts.push(jamb(u0, [dir[0], 0, dir[1]]), jamb(u1, [-dir[0], 0, -dir[1]]));
+    if (y0 > 1e-6) parts.push(level(y0, UP));
+    if (y1 < h - 1e-6) parts.push(level(y1, DOWN));
+  }
+  return parts;
 }
 
 /**

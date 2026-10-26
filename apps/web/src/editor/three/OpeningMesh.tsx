@@ -49,7 +49,7 @@ export function OpeningMesh({
   opening,
   finish,
 }: {
-  opening: RoomOpening;
+  opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>;
   finish: ResolvedOpeningFinish;
 }) {
   const { width: w, height: h } = opening;

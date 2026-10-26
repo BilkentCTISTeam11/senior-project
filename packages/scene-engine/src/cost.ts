@@ -4,10 +4,13 @@
  * computes the authoritative figures from the catalog at save/inquiry time.
  */
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { openingProductRefs, roomOpenings } from './openingProducts';
 import { ceilingArea, floorArea, surfaceReferences, wallArea } from './surfaces';
 
 export interface PricedProduct {
   surface?: { priceUnit: 'M2' | 'LITRE'; coverageM2PerLitre?: number | null; coats?: number };
+  /** Set for an active door/window product (task 50-A); only those can fill an opening. */
+  opening?: { openingType: 'DOOR' | 'WINDOW' };
   productId: string;
   name: string;
   price: number;
@@ -17,6 +20,7 @@ export interface PricedProduct {
 }
 
 export interface CostLine {
+  /** The placed item's id, or `opening:<openingId>` for a door/window product fitted into an opening. */
   itemId: string;
   productId: string;
   name: string;
@@ -78,6 +82,27 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
       unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
       vendorId: p.vendor.id,
     });
+  }
+  // Task 50-A: a door/window product fitted into an opening is priced like one placed item.
+  if (room) {
+    const types = new Map(roomOpenings(room).map((o) => [o.id, o.type]));
+    for (const ref of openingProductRefs(scene, room)) {
+      const p = products.get(ref.productId);
+      if (!p?.opening || p.opening.openingType !== types.get(ref.openingId)) {
+        unpriced.push(`opening:${ref.openingId}`);
+        continue;
+      }
+      currency = p.currency;
+      const variant = ref.variantId ? p.variants.find((v) => v.id === ref.variantId) : undefined;
+      lines.push({
+        itemId: `opening:${ref.openingId}`,
+        productId: p.productId,
+        name: p.name,
+        variantName: variant?.name ?? null,
+        unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
+        vendorId: p.vendor.id,
+      });
+    }
   }
   const byVendor = new Map<string, VendorSubtotal>();
   for (const line of lines) {

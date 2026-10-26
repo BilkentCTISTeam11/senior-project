@@ -540,7 +540,7 @@ function ToolbarButton({
  * NFR-REL-01: a CDN/asset failure degrades this item to its proxy instead of taking the
  * whole editor down. Class component because React error boundaries have no hook form.
  */
-class ModelErrorBoundary extends Component<
+export class ModelErrorBoundary extends Component<
   { fallback: React.ReactNode; children: React.ReactNode },
   { failed: boolean }
 > {
@@ -561,7 +561,7 @@ function variantColour(p: Props): string | null {
   return v && v.type === 'COLOUR' && /^#([0-9a-f]{3}){1,2}$/i.test(v.value) ? v.value : null;
 }
 
-function Model({
+export function Model({
   url,
   variantValue,
   emitsLight = false,

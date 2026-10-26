@@ -19,6 +19,7 @@ export function useCostSummary() {
     for (const p of Object.values(products)) {
       priced.set(p.id, {
         surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
+        opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
         productId: p.id,
         name: p.name,
         price: p.price,

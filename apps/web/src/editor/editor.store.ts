@@ -10,6 +10,7 @@ import {
   type RoomOpening,
   type RoomStructure,
   type SceneDocument,
+  type StructureOpening,
 } from '@keyif/scene-schema';
 import {
   BASEBOARD_THICKNESS_MAX,
@@ -20,6 +21,9 @@ import {
   floorElevationAt,
   geometricSize,
   DEFAULT_BASEBOARD_THICKNESS,
+  interiorWallJunctions,
+  offsetAtPoint,
+  structureOpeningsOf,
   placedItemRotationY,
   resolveExterior,
   snapFootprintToWalls,
@@ -45,6 +49,11 @@ export type CameraRequestKind = 'reset' | 'focus' | 'zoomIn' | 'zoomOut';
 
 export type CameraMode =
   'ORBIT' | 'TOP_DOWN' | 'TOP_3D' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
+/** See `EditorState.wallPickPurpose`. */
+export type WallPickPurpose =
+  | { kind: 'material' }
+  | { kind: 'opening'; type: Extract<OpeningType, 'DOOR' | 'WINDOW'> };
+
 export type Sheet =
   | null
   | 'catalog'
@@ -89,6 +98,16 @@ interface EditorState {
   /** Wall picker target; shared with the 3D wall click handler. */
   wallTarget: number | 'all';
   wallPick: boolean;
+  /**
+   * What a click on a wall does while `wallPick` is on: pick the wall-material target (the wall
+   * sheet's "Duvar seç"), or start a new door/window draft at the clicked point (task 50-B).
+   */
+  wallPickPurpose: WallPickPurpose;
+  /**
+   * Why the last door/window pick did not add one: no room on that wall (shown in the openings
+   * tab), or a column was clicked (shown in the pick prompt, which stays open).
+   */
+  openingPickFailed: false | 'noRoom' | 'column';
   hoveredWall: number | null;
   /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
    * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
@@ -144,9 +163,10 @@ interface EditorState {
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
   setWallTarget: (target: number | 'all') => void;
-  startWallPick: () => void;
+  startWallPick: (purpose?: WallPickPurpose) => void;
   cancelWallPick: () => void;
-  finishWallPick: (index: number) => void;
+  /** `along`: metres from the wall's start to the clicked point, used to place a new opening. */
+  finishWallPick: (index: number, along?: number) => void;
   setHoveredWall: (index: number | null) => void;
   /** Opens the catalog panel in replace mode for this item (see `replaceItemId`). */
   startReplace: (itemId: string) => void;
@@ -190,6 +210,11 @@ interface EditorState {
   setBaseboardThickness: (thickness: number, options?: { transient?: boolean }) => void;
   /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
+  /**
+   * Task 50-A: fits a door/window product into an opening ("Ürünle değiştir"), or with null takes
+   * it out again so the procedural style and colour show. One undo step either way.
+   */
+  setOpeningProduct: (openingId: string, product: { productId: string; variantId?: string } | null) => void;
   setExteriorLight: (
     patch: Omit<Partial<ExteriorLight>, 'colorTemp'> & {
       /** `null` clears back to the mode's implicit default (daylight white). */
@@ -222,7 +247,21 @@ interface EditorState {
   addOpeningDraft: (
     wallIndex: number,
     type: Extract<OpeningType, 'DOOR' | 'WINDOW'>,
+    /** Centre the new opening here (metres along the wall) when it fits; else a free spot. */
+    along?: number,
   ) => string | null;
+  /**
+   * Task 50-E: as `addOpeningDraft`, in an interior wall: the draft goes into
+   * `room.structureOpenings`, clear of its other openings and of any junction with another wall
+   * or a column. Returns its id, or null when nothing fits.
+   */
+  addStructureOpeningDraft: (
+    structureId: string,
+    type: Extract<OpeningType, 'DOOR' | 'WINDOW'>,
+    along?: number,
+  ) => string | null;
+  /** A click on a column or interior wall while picking a wall for a new door/window. */
+  finishStructurePick: (structureId: string, along?: number) => void;
   /** Repositions the current draft opening along its wall (clamped to the wall's own length; the
    * caller — the drag handler — is responsible for keeping it clear of other openings). */
   moveOpeningDraft: (offset: number) => void;
@@ -239,6 +278,31 @@ interface EditorState {
 }
 
 /** Move (or discard) a draft finish in both the current scene and its undo history. */
+/** The room with one opening, outer wall or interior wall (50-E), changed. */
+function patchOpening(
+  room: RoomDocument,
+  id: string,
+  patch: Partial<Pick<RoomOpening, 'offset' | 'width' | 'height' | 'sillHeight'>>,
+): RoomDocument {
+  return {
+    ...room,
+    openings: room.openings.map((o) => (o.id === id ? { ...o, ...patch } : o)),
+    ...(room.structureOpenings
+      ? { structureOpenings: room.structureOpenings.map((o) => (o.id === id ? { ...o, ...patch } : o)) }
+      : {}),
+  };
+}
+
+function withoutOpening(room: RoomDocument, id: string): RoomDocument {
+  return {
+    ...room,
+    openings: room.openings.filter((o) => o.id !== id),
+    ...(room.structureOpenings
+      ? { structureOpenings: room.structureOpenings.filter((o) => o.id !== id) }
+      : {}),
+  };
+}
+
 function moveOpeningFinishId(scene: SceneDocument, from: string, to: string | null): SceneDocument {
   const finishes = scene.openings ?? [];
   const draftFinish = finishes.find((finish) => finish.openingId === from);
@@ -313,6 +377,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   sheet: null,
   wallTarget: 'all',
   wallPick: false,
+  wallPickPurpose: { kind: 'material' },
+  openingPickFailed: false,
   hoveredWall: null,
   replaceItemId: null,
   toolbarPosition: null,
@@ -347,6 +413,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       selectedId: null,
       wallTarget: 'all',
       wallPick: false,
+      wallPickPurpose: { kind: 'material' },
+      openingPickFailed: false,
       hoveredWall: null,
       hoveredItemId: null,
       hoveredHandle: null,
@@ -400,17 +468,45 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   openSheet: (sheet) =>
     set({ sheet, wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) }),
   setWallTarget: (wallTarget) => set({ wallTarget }),
-  startWallPick: () => set((s) => ({
+  startWallPick: (purpose = { kind: 'material' }) => set((s) => ({
     sheet: null,
     wallPick: true,
+    wallPickPurpose: purpose,
+    openingPickFailed: false,
     hoveredWall: null,
     hoveredItemId: null,
     hoveredHandle: null,
     selectedId: null,
     cameraMode: s.cameraMode === 'FLOOR_PLAN' ? 'ORBIT' : s.cameraMode,
   })),
-  cancelWallPick: () => set({ sheet: 'wall', wallPick: false, hoveredWall: null }),
-  finishWallPick: (wallTarget) => set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget }),
+  cancelWallPick: () =>
+    set((s) => ({
+      sheet: s.wallPickPurpose.kind === 'opening' ? 'openings' : 'wall',
+      wallPick: false,
+      hoveredWall: null,
+    })),
+  finishStructurePick: (structureId, along) => {
+    const { wallPickPurpose: purpose, room } = get();
+    if (purpose.kind !== 'opening') return;
+    // A column has no far side to open into: say so and stay in pick mode for another click.
+    if (room?.structures?.find((s) => s.id === structureId)?.kind !== 'WALL') {
+      set({ openingPickFailed: 'column' });
+      return;
+    }
+    set({ wallPick: false, hoveredWall: null });
+    const id = get().addStructureOpeningDraft(structureId, purpose.type, along);
+    set({ sheet: 'openings', openingPickFailed: id === null ? 'noRoom' : false });
+  },
+  finishWallPick: (index, along) => {
+    const purpose = get().wallPickPurpose;
+    if (purpose.kind === 'material') {
+      set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget: index });
+      return;
+    }
+    set({ wallPick: false, hoveredWall: null });
+    const id = get().addOpeningDraft(index, purpose.type, along);
+    set({ sheet: 'openings', openingPickFailed: id === null ? 'noRoom' : false });
+  },
   setHoveredWall: (hoveredWall) => set({ hoveredWall }),
   startReplace: (itemId) => set({ sheet: 'catalog', replaceItemId: itemId }),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
@@ -859,6 +955,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         ],
       };
     }),
+  setOpeningProduct: (openingId, product) =>
+    get().commit((s) => {
+      const existing = s.openings ?? [];
+      const { productId: _p, variantId: _v, ...rest } =
+        existing.find((o) => o.openingId === openingId) ?? { openingId };
+      const next: OpeningFinish = {
+        ...rest,
+        openingId,
+        ...(product
+          ? { productId: product.productId, ...(product.variantId ? { variantId: product.variantId } : {}) }
+          : {}),
+      };
+      const others = existing.filter((o) => o.openingId !== openingId);
+      // A finish left with nothing but its id is dropped, so taking a product out restores the
+      // scene byte for byte when no style or colour was ever set.
+      return { ...s, openings: Object.keys(next).length > 1 ? [...others, next] : others };
+    }),
   setExteriorLight: (patch, options) => {
     const mutate = (scene: SceneDocument): SceneDocument => {
       const current = scene.lighting.exterior;
@@ -1058,7 +1171,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         validation: scene ? validateScene(room, scene, dimsOf(s.products)) : s.validation,
       };
     }),
-  addOpeningDraft: (wallIndex, type) => {
+  addOpeningDraft: (wallIndex, type, along) => {
     const room = get().room;
     if (!room) return null;
     const wall = wallsOf(room.floorPolygon)[wallIndex];
@@ -1066,7 +1179,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const size = type === 'DOOR' ? DEFAULT_DOOR_SIZE : DEFAULT_WINDOW_SIZE;
     const width = Math.min(size.width, Math.max(0.3, wall.length - 0.1));
     const onSameWall = room.openings.filter((o) => o.wallIndex === wallIndex);
-    const offset = findFreeOffsetOnWall(onSameWall, wall.length, width);
+    const offset =
+      (along === undefined ? null : offsetAtPoint(onSameWall, wall.length, width, along)) ??
+      findFreeOffsetOnWall(onSameWall, wall.length, width);
     if (offset === null) return null;
     const opening: RoomOpening = {
       id: newId(),
@@ -1081,27 +1196,48 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     set({ room: { ...room, openings: [...room.openings, opening] }, draftOpeningId: opening.id });
     return opening.id;
   },
+  addStructureOpeningDraft: (structureId, type, along) => {
+    const room = get().room;
+    const wall = room?.structures?.find((s) => s.id === structureId && s.kind === 'WALL');
+    if (!room || !wall || wall.width < 0.3) return null;
+    const size = type === 'DOOR' ? DEFAULT_DOOR_SIZE : DEFAULT_WINDOW_SIZE;
+    const width = Math.min(size.width, Math.max(0.3, wall.width - 0.1));
+    // Junctions with other walls and columns are as off-limits as the wall's other openings.
+    const taken = [
+      ...structureOpeningsOf(room, structureId),
+      ...interiorWallJunctions(wall, room.structures ?? []).map((j) => ({ offset: j.from, width: j.to - j.from })),
+    ];
+    const offset =
+      (along === undefined ? null : offsetAtPoint(taken, wall.width, width, along)) ??
+      findFreeOffsetOnWall(taken, wall.width, width);
+    if (offset === null) return null;
+    const opening: StructureOpening = {
+      id: newId(),
+      structureId,
+      type,
+      width,
+      height: size.height,
+      sillHeight: size.sillHeight,
+      offset,
+      swing: 'NONE',
+    };
+    set({
+      room: { ...room, structureOpenings: [...(room.structureOpenings ?? []), opening] },
+      draftOpeningId: opening.id,
+    });
+    return opening.id;
+  },
   moveOpeningDraft: (offset) => {
     const room = get().room;
     const draftId = get().draftOpeningId;
     if (!room || !draftId) return;
-    set({
-      room: {
-        ...room,
-        openings: room.openings.map((o) => (o.id === draftId ? { ...o, offset } : o)),
-      },
-    });
+    set({ room: patchOpening(room, draftId, { offset }) });
   },
   resizeOpeningDraft: (size) => {
     const room = get().room;
     const draftId = get().draftOpeningId;
     if (!room || !draftId) return;
-    set({
-      room: {
-        ...room,
-        openings: room.openings.map((o) => (o.id === draftId ? { ...o, ...size } : o)),
-      },
-    });
+    set({ room: patchOpening(room, draftId, size) });
   },
   cancelOpeningDraft: () => {
     const room = get().room;
@@ -1112,7 +1248,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     }
     set((s) => {
       const scene = s.scene ? moveOpeningFinishId(s.scene, draftId, null) : null;
-      const withoutDraft = { ...room, openings: room.openings.filter((o) => o.id !== draftId) };
+      const withoutDraft = withoutOpening(room, draftId);
       return {
         room: withoutDraft,
         draftOpeningId: null,
@@ -1127,12 +1263,17 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   confirmOpeningDraft: (confirmedRoom) => {
     const { room, draftOpeningId } = get();
     if (!room || !draftOpeningId) return;
-    const draft = room.openings.find((o) => o.id === draftOpeningId);
+    const all = (r: RoomDocument): (RoomOpening | StructureOpening)[] => [
+      ...r.openings,
+      ...(r.structureOpenings ?? []),
+    ];
+    const draft = all(room).find((o) => o.id === draftOpeningId);
     if (!draft) return;
-    const existingIds = new Set(room.openings.filter((o) => o.id !== draftOpeningId).map((o) => o.id));
-    const newOpenings = confirmedRoom.openings.filter((o) => !existingIds.has(o.id));
+    const existingIds = new Set(all(room).filter((o) => o.id !== draftOpeningId).map((o) => o.id));
+    const newOpenings = all(confirmedRoom).filter((o) => !existingIds.has(o.id));
+    const host = (o: RoomOpening | StructureOpening) => ('structureId' in o ? o.structureId : o.wallIndex);
     const confirmed = newOpenings.find((o) =>
-      o.wallIndex === draft.wallIndex && o.type === draft.type &&
+      host(o) === host(draft) && o.type === draft.type &&
       Math.abs(o.offset - draft.offset) < 1e-6 && Math.abs(o.width - draft.width) < 1e-6,
     ) ?? (newOpenings.length === 1 ? newOpenings[0] : null);
     if (!confirmed) return;

@@ -2530,6 +2530,7 @@
     "wallN": "Wall {{n}}",
     "pickWall": "Pick a wall",
     "pickWallPrompt": "Tap or click a wall",
+    "pickWallForOpeningPrompt": "Click the wall the door/window goes on",
     "wallGroups": {
       "all": "All",
       "paint": "Paint",
@@ -2635,7 +2636,7 @@
     "openings": "Doors & windows",
     "noOpenings": "This room has no doors or windows.",
     "addOpening": "+ Add",
-    "addOpeningPickWall": "Which wall should it go on?",
+    "addOpeningPickWall": "Choose the type, then click the wall it goes on in the room.",
     "addOpeningConfirm": "Add",
     "addOpeningCancel": "Cancel",
     "addOpeningNoRoom": "There's no room for it on that wall.",
@@ -2900,7 +2901,17 @@
       "variants": "Product variants",
       "empty": "No products found for this surface.",
       "costGroup": "Floor, walls and ceiling"
-    }
+    },
+    "openingProducts": {
+      "replace": "Replace with product",
+      "remove": "Remove product",
+      "current": "Product",
+      "noneFit": "No product fits this size. Pick one below and the opening is resized to it.",
+      "othersResize": "Different size: picking one resizes the opening to the product.",
+      "empty": "No products of this type in the catalog."
+    },
+    "pickWallNotColumn": "A column can't take a door or window. Click a wall or an interior wall.",
+    "structureOpeningInvalid": "The door or window doesn't fit in this interior wall here, or it meets another wall or a column. Move or resize it."
   },
   "messages": {
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",

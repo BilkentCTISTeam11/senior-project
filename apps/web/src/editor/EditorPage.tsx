@@ -201,7 +201,15 @@ export function EditorPage() {
       {store.wallPick && (
         <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
           <div className="pointer-events-none flex items-center gap-3 rounded-xl bg-ink-950/90 px-4 py-2 text-sm font-medium text-white shadow-lg">
-            <span>{t('editor.pickWallPrompt')}</span>
+            <span>
+              {t(
+                store.openingPickFailed === 'column'
+                  ? 'editor.pickWallNotColumn'
+                  : store.wallPickPurpose.kind === 'opening'
+                    ? 'editor.pickWallForOpeningPrompt'
+                    : 'editor.pickWallPrompt',
+              )}
+            </span>
             <button
               type="button"
               onClick={store.cancelWallPick}
