@@ -1,7 +1,7 @@
 # A-09b final manifest: input contract, field mapping and verification
 
 Implementation specification and B 05a5 mapping, 2026-10-26. Applies Part 2, M1–M6 and the
-**Owner directives (2026-10-26 14:50)**, with the owner directives taking precedence.
+**Owner directives (2026-10-26 14:50)** and **Owner decision on scale basis (2026-10-26 15:25)**, with the latest owner decisions taking precedence.
 Only the new builder, its synthetic tests and this document are delivered. No Part 1 fetcher,
 asset edit, A-05c/A-09c implementation edit, deployment, commit or server write is part of this task.
 
@@ -21,8 +21,8 @@ remain verbatim in `photoProvenance`, with `changes: "brand logos painted out of
 and `paintedInputRetained:false`.
 
 Actual budget, origin, scale/dimension, hash, lineage, model/image licence and explicit appearance
-failures quarantine. Missing authoritative scale evidence remains fail-closed (including the washer,
-as required by M5); dimensions are never substituted for scale provenance. Openings, ovens and hobs
+failures quarantine. Missing or invalid final A-01 receipt/bounds remains fail-closed. SAM/fixture measured dimensions
+are the owner-approved nominal basis under the 15:25 decision; washer needs no A-02 target. Openings, ovens and hobs
 remain excluded bindings, including the omitted oak door regardless of its A-08a partition.
 The baseline 76 `visual_not_checked` records is printed before assembly and recorded in the summary;
 it is not a target output quarantine count. Category-conflict IDs come from A-08a rows, not a literal
@@ -186,20 +186,35 @@ A-04 translation/preservation receipt. Preserve original licence attribution and
 
 ## Scale and photo evidence
 
-Dimensions are final primary bounds: x → width, z → depth, y → height in metres.
-Scale uses independent provenance and the 5% / 5 mm per-axis tolerance. ABO values come from
-`abo-mapped.ext` [x,y,z]; SAM values from A-02 `target_dimensions`; fixture values from effective
-`params` with fix2 > fix > base. Size-less axes use declared `dims_m` [w,d,h] with explicit
-`gen_fixture.py defaults`. Radiator outer width uses declared width with the distinct outer-size
-provenance; contradictory body parameters still fail. Invalid individual SAM/generator values are
-record failures rather than silently poisoning a whole run.
+ABO dimensions remain unrounded final primary bounds: x → width, z → depth, y → height in metres.
+ABO `scaleBasis` remains `source_model_extent` from `abo-mapped.ext` [x,y,z], with the same source
+snapshot hash and 5% / 5 mm tolerance behavior.
 
-The builder emits `sam-approved-nominal.json` and `fixture-generator-params.json` in B's
-`ScaleEvidenceInputSchema` shape. Each record's `scaleBasis` contains `kind`, `values`,
-`evidenceSha256`; its `sourceArtifacts` contains the evidence reference and kind. SAM evidence
-contains only `source`, `modelId`, `values`; no generator metadata. Generated nominal is not a
-manufacturer measurement. Washer has no authoritative A-02 target under M5 and is not inserted
-from the A-08a hint or B's market averages.
+For SAM and fixtures, `dimensions` is the final primary's measured A-01 bounds extent rounded to
+1 mm (decimal half-up, per axis; x → width, z → depth, y → height). Raw bounds are retained.
+`scaleBasis` is exactly `kind: approved_nominal`, `values: <the same rounded dimensions>`,
+`evidenceSha256: <the verified individual final A-01 receipt hash>`, and
+`basisNote: "owner-approved 2026-10-26: product dimensions = final model measured size"`.
+The tolerance gate compares **raw bounds** with the basis values, retaining 5% / 5 mm. It is not a
+comparison of two copies of rounded output. Invalid/nonfinite/degenerate dimensions, including
+positive extents that round to zero, remain genuine failures; no clamping or upscaling occurs.
+
+A-02 `target_dimensions` is preserved verbatim as `referenceDimensions.a02Target` when present.
+Effective generator `params` is preserved as `referenceDimensions.generatorParams`, retaining
+fix2 > fix > base precedence. Neither old nominal-target mismatch nor body/bracket/frame differences
+are active scale failures. No A-02 target is required for washer-front-white. A missing/broken final
+receipt or primary still blocks a measured basis; existing hash/lineage/asset gates are retained.
+
+The builder emits `sam-approved-nominal.json` and `fixture-approved-nominal.json`, both in B's
+`ScaleEvidenceInputSchema` **approved_nominal** shape, with source/modelId/values and owner-decision
+provenance. The former generator-params export is no longer emitted as active scale evidence.
+Each record cites its final A-01 receipt as a source artifact with `kind: approved_nominal`, and also
+cites the corresponding generated export by its own hash. The record's `evidenceSha256` is the
+**receipt** hash, not the export hash. Reference targets/params remain in the main manifest.
+
+`SUMMARY.json.information.ownerApprovedMeasuredScaleBasis` and the human report enumerate the
+changed SAM/fixture IDs and counts as information, not flags or quarantine reasons. These dimensions
+are model measurements approved by the owner, not manufacturer measurements.
 
 **Exact photo-list rule:** A uses only the photos enumerated for that ID in the pinned A-08a
 inspected photo contract; B uses every `images[].file` in the pinned `seed-abo/out/manifest.jsonl`.
@@ -227,7 +242,7 @@ Distinct means distinct SHA256, with short edge >=800. No upscaling or substitut
 | `primary`, `mobile` | Relative root/path plus verified hash, bytes, triangles, texture and bounds; never copy primary into mobile |
 | `mobileMissingReason` | `BOUNDS_DRIFT`, `MOBILE_DERIVATIVE_FAILED` or `NOT_PRODUCED`; B chooses derivation/admission, no fake path |
 | `images` | Roles exactly catalogue_photo/source_photo/studio_render/room_render; bytes/licence/attribution retained; no SAM source photo |
-| `dimensions`, `scaleBasis` | Values in metres; B adopts generated scale evidence by its emitted SHA256 |
+| `dimensions`, `scaleBasis` | Values in metres; SAM/fixture basis cites the final individual A-01 receipt; B may adopt the separately hash-pinned approved_nominal exports |
 | `licence`, `photoProvenance`, `generator` | Keep model terms separate from original-photo rights and generated render CC0 |
 | `attestations.front`, `attestations.appearance` | Evidence SHA, source/final primary SHA and A-04 lineage retained; a coordinate-view filename alone is not semantic approval |
 | `modifications`, `receipts`, `sourceArtifacts` | Preserve full pinned provenance and change attribution |
@@ -263,8 +278,8 @@ Local verification:
 python3 -B -m unittest discover -s tools/catalog-assets -p 'test_a09_final_manifest.py' -v
 ```
 
-51 synthetic tests pass: complete 285-ID assembly and CLI read-only mode, uniqueness, budget/hash/
-lineage/dimension/scale gates, fixture precedence/defaults/outer axes, policy flags, pending SAM
+57 synthetic tests pass: complete 285-ID assembly and CLI read-only mode, uniqueness, budget/hash/
+lineage/dimension/scale gates, effective fixture-reference precedence and owner-approved measured scale, policy flags, pending SAM
 room image and bad A-09c linkage, missing mobile, owner drops, bindings, prior exact-hash review,
 clock and vanity successful chains and failure cases, photo crosswalk, path confinement/symlinks,
 late mutation, exclusive output and completion hashes. Production manifest assembly and manual
@@ -272,10 +287,9 @@ visual/phone QA have not been run.
 
 ## Independent review follow-up — 2026-10-26 15:20
 
-Implemented fixes 1–4; no change to the pending scale-basis decision. The ASTs of `dimensions`,
-`bounds_size`, `fixture_scale`, `make_scale_files`, and `add_source` remain identical to the reviewed
-builder. SAM targets, washer exclusion, fixture basis precedence/defaults and scale tolerances stay
-as they were; the probe's 10 SAM and 9 fixture scale failures are not waived.
+Fixes 1–4 remain implemented. The subsequent 15:25 owner decision supersedes the old scale-basis
+rules and resolves target/body-size mismatches through measured nominal evidence, as specified
+in the scale section above. All unrelated asset, licence, lineage and clock gates remain active.
 
 - `attempt` catches `AttributeError` as a record-level `evidence_invalid`; `main` returns a concise
   exit-1 failure instead of a traceback for an invalid top-level object.
@@ -316,7 +330,19 @@ source ties it to A-06; the builder inherits the existing A-06 A-04 reference wi
 receipt. The root pass is attached specifically to the new v2 primary hash and cited in `visual`
 and the appearance attestation. The run command above is unchanged.
 
-Local follow-up verification: **51/51 synthetic tests passed**. Added malformed-object handling,
+Local verification after the 15:25 follow-up: **57/57 synthetic tests passed**. Added malformed-object handling,
 terminal/status/raw/typed-proof failures, same-bytes mobile rejection, misleading clock prefixes,
 the real v2 metadata shape without A-04, default v2 pins and the root visual-review digest binding.
 No production assembly or commit occurred.
+
+
+## Owner scale decision implementation — 2026-10-26 15:25
+
+The architect reviewed the measured-basis specification before implementation. Tests now cover
+washer without targets, old SAM target mismatches retained only as reference, effective fixture
+params retained despite outer-size mismatch, decimal half-mm boundaries and xyz mapping, raw bounds
+preservation, final receipt SHA binding, degenerate bounds rejection, deliberately mismatched basis
+failing the raw-bounds tolerance gate, corrupt final receipt rejection, unchanged ABO basis, and
+both schema-compatible nominal exports with hash-linked receipt/export artifacts and informational
+report entries. The former unused generator scale converter and its obsolete gate tests were removed.
+No server execution or commit occurred.

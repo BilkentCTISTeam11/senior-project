@@ -7,6 +7,7 @@ Only an explicit --output-root creates files; --check is read-only.
 import argparse
 import collections
 import copy
+from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import json
 import math
@@ -19,6 +20,7 @@ import unicodedata
 
 SCHEMA = 'keyif.a09-final/1'
 AXES = ('width', 'depth', 'height')
+MEASURED_BASIS_NOTE = 'owner-approved 2026-10-26: product dimensions = final model measured size'
 SOURCES = {'abo': 'abo', 'fixture': 'renoda-fixture', 'sam': 'renoda-sam3d'}
 CURTAINS = {'abo-B073P1RDKL', 'abo-B075HXBCKQ', 'abo-B075YLTF7Q'}
 DROPS = {'toaster-2-slot', 'fan-pedestal', 'sink-kitchen-steel', 'abo-B07B4Z9BS4'}
@@ -101,6 +103,13 @@ def bounds_size(bounds):
          and all(finite(v) for v in bounds[k]) for k in ('min', 'max')), 'bounds_invalid')
     return dimensions({a: bounds['max'][i] - bounds['min'][i]
                        for a, i in [('width', 0), ('depth', 2), ('height', 1)]})
+
+
+def measured_mm_dimensions(bounds):
+    """Round independently measured xyz extents to nearest mm, decimal half-up."""
+    size = bounds_size(bounds)
+    return dimensions({axis: float(Decimal(str(value)).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP))
+                       for axis, value in size.items()})
 
 
 class Store:
@@ -243,51 +252,6 @@ def verify_blend_change(old, new, mobile):
     need(m.get('materials') and all(x.get('alphaMode') == 'BLEND' for x in m['materials']), 'glass_mobile_not_blend')
 
 
-def fixture_scale(row):
-    params = row.get('params', {})
-    need(isinstance(params, dict), 'generator_params_invalid')
-    aliases = {'width': [('width', 1), ('width_mm', .001), ('length_mm', .001), ('w_mm', .001)],
-               'depth': [('depth', 1), ('depth_mm', .001), ('d_mm', .001)],
-               'height': [('height', 1), ('height_mm', .001), ('h_mm', .001)]}
-    known = {key for a in aliases.values() for key, _ in a}
-    need(not any(k not in known and re.search(r'(width|height|depth|length|size|thickness|_mm$)', k)
-                 for k in params), 'unknown_generator_size_param')
-    dims = row.get('dims_m', [])
-    need(len(dims) == 3, 'generator_dimensions_missing')
-    declared = dimensions(dict(zip(AXES, dims)))
-    values, default, outer = {}, [], []
-    for axis, keys in aliases.items():
-        nums = []
-        for key, factor in keys:
-            if key in params:
-                try:
-                    v = float(params[key]) * factor
-                except (ValueError, TypeError):
-                    raise GateError('generator_params_invalid') from None
-                need(finite(v) and 0 < v <= 10 and not isinstance(params[key], bool), 'generator_params_invalid')
-                nums.append(v)
-        need(not nums or max(nums) - min(nums) <= 1e-9, 'generator_params_conflict')
-        if axis == 'width' and row.get('kind') in ('panel_radiator', 'towel_radiator'):
-            need(not nums or nums[0] <= declared[axis] + max(.005, declared[axis] * .05),
-                 'radiator_body_exceeds_outer')
-            values[axis] = declared[axis]
-            outer.append(axis)
-        elif nums:
-            values[axis] = nums[0]
-        else:
-            values[axis] = declared[axis]
-            default.append(axis)
-    result = dict(source='renoda-fixture', modelId=row['name'], values=values,
-                  params=params, declaredDimensions=declared)
-    groups = []
-    if default:
-        groups.append(dict(provenance='gen_fixture.py defaults', axes=default))
-    if outer:
-        groups.append(dict(provenance='gen_fixture.py outer size (body param excludes fittings)', axes=outer))
-    if groups:
-        result['defaults'] = groups
-    return result
-
 
 class Builder:
     def __init__(self, store, pack):
@@ -336,29 +300,20 @@ class Builder:
                  ('abo' if s.startswith('abo-') else 'fixture' if s.startswith('fixture-') else 'sam') for s in self.b_selection).items()) ==
              {('abo', 212), ('sam', 29), ('fixture', 26)}, 'b_selection_source_counts')
         self.b_photo_failures = set(self.loaded['b_photo_failures']['sourceIds'])
-        self.scale_files = self.make_scale_files()
-
-    def make_scale_files(self):
-        sam = []
-        self.sam_scale_errors = {}
-        for sid, row in sorted(self.a02.items()):
-            if sid == 'washer-front-white':
-                continue
-            v = row.get('target_dimensions')
-            if v:
-                try:
-                    sam.append(dict(source='renoda-sam3d', modelId=sid, values=dimensions(v)))
-                except GateError as e:
-                    self.sam_scale_errors[sid] = str(e)
-        fixture, self.fixture_errors = [], {}
-        for name, row in sorted(self.fixtures.items()):
-            try:
-                fixture.append(fixture_scale(row))
-            except GateError as e:
-                self.fixture_errors[name] = str(e)
-        return {'sam-approved-nominal.json': dict(schemaVersion=1, kind='approved_nominal',
-                    provenance='A-02 approved generated nominal; not manufacturer measurements', records=sam),
-                'fixture-generator-params.json': dict(schemaVersion=1, kind='generator_params', records=fixture)}
+    def make_scale_files(self, records):
+        """B-compatible value exports; each record's authority remains its own final A01 receipt."""
+        files = {}
+        for source, name in [('renoda-sam3d', 'sam-approved-nominal.json'),
+                             ('renoda-fixture', 'fixture-approved-nominal.json')]:
+            values = [dict(source=source, modelId=r['modelId'], values=r['scaleBasis']['values'])
+                      for r in records if r['source'] == source and r.get('scaleBasis')]
+            files[name] = dict(schemaVersion=1, kind='approved_nominal',
+                               provenance=MEASURED_BASIS_NOTE, records=values)
+            sha = digest(encode(files[name]))
+            for r in records:
+                if r['source'] == source and r.get('scaleBasis'):
+                    r['sourceArtifacts'].append(dict(root='output', path=name, kind='approved_nominal', sha256=sha))
+        return files
 
     def asset(self, obj, mobile=False):
         need(isinstance(obj, dict), 'mobile_missing' if mobile else 'primary_missing')
@@ -579,7 +534,8 @@ class Builder:
             primary = attempt(lambda: self.asset(final.get('primary')))
             if primary:
                 record['primary'], _ = primary
-                record['dimensions'] = bounds_size(record['primary']['bounds'])
+                record['dimensions'] = attempt(lambda: bounds_size(record['primary']['bounds']) if source == 'abo'
+                                                else measured_mm_dimensions(record['primary']['bounds']))
                 if a04:
                     b = record['primary']['bounds']
                     residual = max(abs((b['min'][0] + b['max'][0]) / 2), abs(b['min'][1]),
@@ -711,19 +667,21 @@ class Builder:
                 bRehearsalFailure=sid in self.b_photo_failures, bPhotos=b_hashes, bDistinctEligible=b_distinct,
                 samePhotoList=sorted(Path(p['path']).name for p in record['images']) == sorted(b_names))
         else:
-            filename = 'sam-approved-nominal.json' if source == 'renoda-sam3d' else 'fixture-generator-params.json'
-            value = next((v for v in self.scale_files[filename]['records'] if v['modelId'] == model), None)
-            if value:
-                evidence = dict(kind=self.scale_files[filename]['kind'], values=value['values'],
-                                evidenceSha256=digest(encode(self.scale_files[filename])))
-                record['sourceArtifacts'].append(dict(root='output', path=filename, kind=evidence['kind'],
-                                                      sha256=evidence['evidenceSha256']))
+            receipt = record['receipts']['a06']
+            if record['primary'] and record['dimensions'] and receipt:
+                evidence = dict(kind='approved_nominal', values=copy.deepcopy(record['dimensions']),
+                                evidenceSha256=receipt['sha256'], basisNote=MEASURED_BASIS_NOTE)
+                record['sourceArtifacts'].append(dict(receipt, kind='approved_nominal'))
             else:
                 fail('scale_basis_missing')
-                if model in getattr(self, 'sam_scale_errors', {}):
-                    fail(self.sam_scale_errors[model])
-                if model in self.fixture_errors:
-                    fail(self.fixture_errors[model])
+            if source == 'renoda-sam3d':
+                target = self.a02.get(model, {}).get('target_dimensions')
+                if target is not None:
+                    record['referenceDimensions'] = dict(a02Target=copy.deepcopy(target))
+            else:
+                generator = self.fixtures.get(model, {})
+                if 'params' in generator:
+                    record['referenceDimensions'] = dict(generatorParams=copy.deepcopy(generator['params']))
             if source == 'renoda-fixture':
                 record['licence'] = licence('CC0-1.0', 'Renoda', 'https://creativecommons.org/publicdomain/zero/1.0/',
                                             'generated; origin translation; mobile derivative')
@@ -782,7 +740,8 @@ class Builder:
         record['scaleBasis'] = evidence
         if evidence:
             attempt(lambda: dimensions(evidence['values']))
-            if record['dimensions'] and any(abs(record['dimensions'][a] - evidence['values'][a]) >
+            measured = bounds_size(record['primary']['bounds']) if record['primary'] else None
+            if measured and any(abs(measured[a] - evidence['values'][a]) >
                   max(.005, evidence['values'][a] * .05) for a in AXES):
                 fail('scale_outside_tolerance')
         if not licence_complete(record['licence']):
@@ -797,6 +756,7 @@ class Builder:
 
     def build(self):
         records = [self.build_record(sid, r) for sid, r in sorted(self.universe.items())]
+        scale_files = self.make_scale_files(records)
         artifacts = sorted(self.s.seen.values(), key=lambda a: (a['root'], a['path']))
         top_refs = [dict(self.s.ref(v), sha256=v['sha256'], kind=k) for k, v in self.inputs.items()]
         for r in records:
@@ -824,8 +784,11 @@ class Builder:
             bPhotoFailuresAbsentFromUniverse=sorted(self.b_photo_failures - set(self.universe)),
             photoCrosswalk=[dict(sourceId=r['sourceId'], **r['photoCrosswalk'],
                 distinctEligible=r['distinctEligibleImages']) for r in records if 'photoCrosswalk' in r],
+            information=dict(ownerApprovedMeasuredScaleBasis=dict(basisNote=MEASURED_BASIS_NOTE,
+                sources={source: [r['sourceId'] for r in records if r['source'] == source and r.get('scaleBasis')]
+                         for source in ('renoda-sam3d', 'renoda-fixture')})),
             inputHashes=artifacts, importReady=False)
-        files = {name: encode(value) for name, value in self.scale_files.items()}
+        files = {name: encode(value) for name, value in scale_files.items()}
         files['final-manifest-v1.jsonl'] = b''.join(encode(r) for r in records)
         summary['manifestSha256'] = digest(files['final-manifest-v1.jsonl'])
         files['SUMMARY.json'] = encode(summary)
@@ -833,7 +796,13 @@ class Builder:
         report = ['# A-09 final manifest report', '', 'Prepared data only; no live publication.', '',
                   f'Universe: {len(records)}. A-08a visual-not-checked baseline: 76.', '',
                   '## Status counts', '', json.dumps(summary['statuses'], sort_keys=True), '',
-                  '## Flags', '']
+                  '## Scale basis information', '', MEASURED_BASIS_NOTE + '.', '',
+                  'SAM and fixture dimensions use final A-01 measured extents rounded to 1 mm. '
+                  'A-02 targets and effective generator params are reference information only. '
+                  'ABO retains source_model_extent. The 5% / 5 mm check still compares raw final bounds.', '']
+        for source, ids in summary['information']['ownerApprovedMeasuredScaleBasis']['sources'].items():
+            report.extend([f'- {source}: {len(ids)} records: ' + ', '.join(ids)])
+        report.extend(['', '## Flags', ''])
         for code, ids in sorted(flags.items()):
             report.extend([f'### {code} ({len(ids)})', '', ', '.join(ids), ''])
         report.extend(['## Flag details', ''])

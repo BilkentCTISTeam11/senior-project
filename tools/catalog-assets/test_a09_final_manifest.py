@@ -70,9 +70,6 @@ class Harness:
         b.b_photo_failures = set()
         b.b_selection = {sid}
         b.overrides, b.visuals = {}, []
-        b.fixture_errors = {}
-        b.scale_files = {'sam-approved-nominal.json': dict(schemaVersion=1, kind='approved_nominal', records=[]),
-                         'fixture-generator-params.json': dict(schemaVersion=1, kind='generator_params', records=[])}
         primary = self.asset(f'{sid}/primary.glb', raw=raw)
         mobile = self.asset(f'{sid}/mobile.glb', raw=b'mobile')
         orig = dict(source_id=sid, primary=primary)
@@ -101,6 +98,14 @@ class Harness:
         sid = row['source_id']
         final, ref = b.final[sid]
         self.put(ref['path'], final, ref['root'])
+
+    def sam_evidence(self, b, sid):
+        b.sam[sid] = dict(photo='https://example.test/input.jpg', licence='CC-BY-2.0', author='Original author')
+        b.pack.update(samModelLicence=a.licence('LicenseRef-Meta-SAM', 'Meta', 'https://example.test/model',
+                      terms='https://example.test/terms'), samTermsEvidence=self.put(sid + '-terms.md', b'terms'),
+                      metaLicenceUrl='https://example.test/meta', falTermsUrl='https://example.test/fal')
+        b.pack['images'][sid] = [self.photo(sid + '-studio.png', role='studio_render')]
+
 
 
 class RecordTests(unittest.TestCase):
@@ -269,7 +274,6 @@ class RecordTests(unittest.TestCase):
     def test_sam_room_pending_does_not_publish_source_photo(self):
         b, row = self.h.builder('fridge-mini', 'sam')
         b.sam = {'fridge-mini': dict(photo='https://example.test/original.jpg', licence='CC-BY-2.0', author='VERBATIM')}
-        b.scale_files['sam-approved-nominal.json']['records'] = [dict(modelId='fridge-mini', values=dict(width=1, depth=.5, height=1))]
         b.pack.update(samModelLicence=a.licence('LicenseRef-Meta-SAM', 'Meta', 'https://example.test/model', terms='https://example.test/terms'),
                       samTermsEvidence=self.h.put('terms.md', b'reviewed terms'), metaLicenceUrl='https://example.test/meta', falTermsUrl='https://example.test/fal')
         b.pack['images']['fridge-mini'] = [self.h.photo('sam-studio.png', role='studio_render')]
@@ -293,11 +297,13 @@ class RecordTests(unittest.TestCase):
             self.assertIn('a09c_receipt_invalid', failed['reasons'])
 
 
-    def test_missing_scale_evidence_blocks_fixture(self):
+    def test_fixture_uses_final_receipt_without_generator_scale_evidence(self):
         b, row = self.h.builder('fixture-test', 'fixture')
         b.pack['images']['fixture-test'] = [self.h.photo('studio.png', role='studio_render'), self.h.photo('room.png', role='room_render')]
         r = b.build_record('fixture-test', row)
-        self.assertIn('scale_basis_missing', r['reasons'])
+        self.assertEqual(r['status'], 'accepted')
+        self.assertEqual(r['scaleBasis']['kind'], 'approved_nominal')
+        self.assertEqual(r['scaleBasis']['evidenceSha256'], r['receipts']['a06']['sha256'])
 
     def test_clock_without_new_chain_is_visible_brand_quarantine(self):
         b, row = self.h.builder(a.CLOCK)
@@ -437,6 +443,111 @@ class RecordTests(unittest.TestCase):
         finally:
             a.VANITY_SHA = literal
 
+    def test_washer_without_a02_target_is_accepted_with_final_measured_basis(self):
+        sid = 'washer-front-white'
+        b, row = self.h.builder(sid, 'sam')
+        self.h.sam_evidence(b, sid)
+        r = b.build_record(sid, row)
+        self.assertEqual(r['status'], 'accepted')
+        self.assertEqual(r['scaleBasis'], dict(kind='approved_nominal', values=r['dimensions'],
+            evidenceSha256=r['receipts']['a06']['sha256'], basisNote=a.MEASURED_BASIS_NOTE))
+        self.assertNotIn('scale_basis_missing', r['reasons'])
+        self.assertNotIn('referenceDimensions', r)
+        self.assertTrue(any(x.get('kind') == 'approved_nominal' and x['sha256'] == r['receipts']['a06']['sha256']
+                            for x in r['sourceArtifacts']))
+
+    def test_old_sam_target_mismatch_is_reference_only(self):
+        sid = 'fridge-mini'
+        b, row = self.h.builder(sid, 'sam')
+        self.h.sam_evidence(b, sid)
+        target = dict(width=4, depth=3, height=2)
+        b.a02[sid] = dict(target_dimensions=target)
+        r = b.build_record(sid, row)
+        self.assertEqual(r['status'], 'accepted')
+        self.assertEqual(r['referenceDimensions']['a02Target'], target)
+        self.assertEqual(r['scaleBasis']['values'], dict(width=1, depth=.5, height=1))
+        self.assertNotEqual(r['scaleBasis']['values'], target)
+
+    def test_fixture_params_are_reference_only_and_dimensions_round_axis_extents(self):
+        sid = 'fixture-rounded'
+        b, row = self.h.builder(sid, 'fixture')
+        b.pack['images'][sid] = [self.h.photo('rounded-studio.png', role='studio_render'),
+                                 self.h.photo('rounded-room.png', role='room_render')]
+        params = dict(width_mm='9000', height_mm='8000', depth_mm='7000')
+        b.fixtures['rounded'] = dict(kind='water_heater', params=params)
+        bounds = dict(min=[-.061725, 0, -.22825], max=[.061725, .7775, .22825])
+        for key in ('primary', 'mobile'):
+            stats = b.final[sid][0][key]['stats']
+            stats['bounds'] = copy.deepcopy(bounds)
+            stats['size'] = a.bounds_size(bounds)
+        self.h.sync(b, row)
+        r = b.build_record(sid, row)
+        self.assertEqual(r['status'], 'accepted')
+        self.assertEqual(r['dimensions'], dict(width=.123, depth=.457, height=.778))
+        self.assertEqual(r['scaleBasis']['values'], r['dimensions'])
+        self.assertEqual(r['primary']['bounds'], bounds)
+        self.assertEqual(r['referenceDimensions']['generatorParams'], params)
+
+    def test_raw_bounds_still_enforce_measured_basis_tolerance(self):
+        sid = 'washer-front-white'
+        b, row = self.h.builder(sid, 'sam')
+        self.h.sam_evidence(b, sid)
+        from unittest.mock import patch
+        with patch.object(a, 'measured_mm_dimensions', return_value=dict(width=2, depth=2, height=2)):
+            r = b.build_record(sid, row)
+        self.assertIn('scale_outside_tolerance', r['reasons'])
+        self.assertEqual(r['status'], 'quarantined')
+
+    def test_measured_basis_does_not_waive_invalid_final_receipt(self):
+        sid = 'washer-front-white'
+        b, row = self.h.builder(sid, 'sam')
+        self.h.sam_evidence(b, sid)
+        self.h.put(sid + '/receipt.json', {})
+        r = b.build_record(sid, row)
+        self.assertIn('final_receipt_mismatch', r['reasons'])
+        self.assertIn('scale_basis_missing', r['reasons'])
+        self.assertIsNone(r['scaleBasis'])
+
+    def test_measured_exports_and_report_use_receipt_basis_not_reference_values(self):
+        sid = 'washer-front-white'
+        b, row = self.h.builder(sid, 'sam')
+        self.h.sam_evidence(b, sid)
+        fixture_sid = 'fixture-measured'
+        fb, fixture_row = self.h.builder(fixture_sid, 'fixture')
+        b.final.update(fb.final)
+        b.fixtures['measured'] = dict(kind='combi_boiler', params=dict(width_mm='9000'))
+        b.pack['images'][fixture_sid] = [self.h.photo('export-fixture-studio.png', role='studio_render'),
+                                        self.h.photo('export-fixture-room.png', role='room_render')]
+        b.universe = {sid: row, fixture_sid: fixture_row}
+        b.reconciliation = dict(summary=dict(current_counts=dict(visual=dict(not_checked=76))))
+        files, summary = b.build()
+        manifest_rows = a.index([a.strict(line) for line in files['final-manifest-v1.jsonl'].splitlines()], 'sourceId')
+        manifest = manifest_rows[sid]
+        sam = a.strict(files['sam-approved-nominal.json'])
+        fixture = a.strict(files['fixture-approved-nominal.json'])
+        self.assertEqual(sam, dict(schemaVersion=1, kind='approved_nominal', provenance=a.MEASURED_BASIS_NOTE,
+             records=[dict(source='renoda-sam3d', modelId=sid, values=manifest['dimensions'])]))
+        self.assertEqual(fixture, dict(schemaVersion=1, kind='approved_nominal', provenance=a.MEASURED_BASIS_NOTE,
+             records=[dict(source='renoda-fixture', modelId='measured', values=manifest_rows[fixture_sid]['dimensions'])]))
+        self.assertEqual(manifest_rows[fixture_sid]['status'], 'accepted')
+        self.assertEqual(manifest_rows[fixture_sid]['referenceDimensions']['generatorParams'], dict(width_mm='9000'))
+        self.assertNotIn('fixture-generator-params.json', files)
+        self.assertEqual(manifest['scaleBasis']['evidenceSha256'], manifest['receipts']['a06']['sha256'])
+        self.assertNotEqual(manifest['scaleBasis']['evidenceSha256'], a.digest(files['sam-approved-nominal.json']))
+        self.assertTrue(any(x.get('root') == 'output' and x['sha256'] == a.digest(files['sam-approved-nominal.json'])
+                            for x in manifest['sourceArtifacts']))
+        self.assertEqual(summary['information']['ownerApprovedMeasuredScaleBasis']['sources']['renoda-sam3d'], [sid])
+        self.assertEqual(summary['information']['ownerApprovedMeasuredScaleBasis']['sources']['renoda-fixture'], [fixture_sid])
+        self.assertIn(sid.encode(), files['A-09-final-manifest-report.md'])
+        self.assertIn(a.MEASURED_BASIS_NOTE.encode(), files['A-09-final-manifest-report.md'])
+
+    def test_abo_keeps_unrounded_source_extent_basis(self):
+        r = self.run_record()
+        self.assertEqual(r['scaleBasis'], dict(kind='source_model_extent', values=dict(width=1, depth=.5, height=1),
+                                             evidenceSha256=self.b.inputs['abo_mapped']['sha256']))
+        self.assertNotIn('referenceDimensions', r)
+
+
 
 class PrimitiveTests(unittest.TestCase):
     def test_strict_json(self):
@@ -444,29 +555,19 @@ class PrimitiveTests(unittest.TestCase):
             with self.assertRaises(a.GateError):
                 a.strict(raw)
 
+    def test_mm_rounding_rejects_degenerate_and_nonfinite_bounds(self):
+        self.assertEqual(a.measured_mm_dimensions(dict(min=[0, 0, 0], max=[1.2345, 2.3455, 3.4565])),
+                         dict(width=1.235, depth=3.457, height=2.346))
+        for upper in ([.0004, 1, 1], [0, 1, 1], [float('nan'), 1, 1]):
+            with self.subTest(upper=upper), self.assertRaises(a.GateError):
+                a.measured_mm_dimensions(dict(min=[0, 0, 0], max=upper))
+
     def test_image_formats(self):
         self.assertEqual(a.image_size(png(800, 900)), (800, 900))
         jpeg = b'\xff\xd8\xff\xc0' + struct.pack('>HBHHBBB', 10, 8, 900, 800, 1, 1, 1)
         self.assertEqual(a.image_size(jpeg), (800, 900))
         with self.assertRaises(a.GateError):
             a.image_size(b'not image')
-
-    def test_fixture_defaults_outer_and_params(self):
-        r = a.fixture_scale(dict(name='radiator', kind='panel_radiator', dims_m=[.68, .132, .6],
-                                 params=dict(length_mm='600', height_mm='600')))
-        self.assertEqual(r['values'], dict(width=.68, depth=.132, height=.6))
-        self.assertEqual(len(r['defaults']), 2)
-        r = a.fixture_scale(dict(name='cabinet', kind='kitchen_unit', dims_m=[.8, .6, .9],
-                                 params=dict(width_mm='800', depth=.6, height_mm='900')))
-        self.assertEqual(r['values'], dict(width=.8, depth=.6, height=.9))
-        self.assertNotIn('defaults', r)
-
-    def test_fixture_invalid_params(self):
-        for params in (dict(width='NaN'), dict(width=1, width_mm=2000), dict(thickness_mm=4), dict(length='600')):
-            with self.subTest(params=params), self.assertRaises(a.GateError):
-                a.fixture_scale(dict(name='bad', kind='kitchen_unit', dims_m=[1, 1, 1], params=params))
-        with self.assertRaisesRegex(a.GateError, 'radiator_body_exceeds_outer'):
-            a.fixture_scale(dict(name='bad', kind='panel_radiator', dims_m=[.5, .1, .6], params=dict(length_mm=800)))
 
     def test_vanity_lexical_diff_and_mobile_blend(self):
         a.verify_blend_change(glb(), glb('BLEND'), glb('BLEND'))
@@ -621,20 +722,18 @@ class UniverseTests(unittest.TestCase):
             self.assertIn('A09_FAILED: AttributeError', stderr.getvalue())
             self.assertNotIn('Traceback', stderr.getvalue())
 
-    def test_fixture_precedence_and_sam_scale_shape(self):
+    def test_fixture_reference_precedence_stays_fix2_over_fix_over_base(self):
         with tempfile.TemporaryDirectory(dir='/private/tmp') as p:
             h = Harness(p)
             pack = self.make(h)
             for name, size in [('fixtures_base', 1), ('fixtures_fix', 2), ('fixtures_fix2', 3)]:
-                pack['inputs'][name] = h.put(name + '.json', [dict(name='F0', kind='combi_boiler', params={}, dims_m=[size]*3)])
-            pack['inputs']['a02'] = h.put('a02.json', [dict(source_id='S0', target_dimensions=dict(width=1, depth=2, height=3)),
-                dict(source_id='washer-front-white', target_dimensions=dict(width=1, depth=1, height=1))])
+                pack['inputs'][name] = h.put(name + '.json', [dict(name='F0', kind='combi_boiler',
+                    params=dict(width=size), dims_m=[size]*3)])
             b = a.Builder(h.store, pack)
-            fixture = b.scale_files['fixture-generator-params.json']['records'][0]
-            sam = b.scale_files['sam-approved-nominal.json']
-            self.assertEqual(fixture['values'], dict(width=3, depth=3, height=3))
-            self.assertEqual(sam['kind'], 'approved_nominal')
-            self.assertEqual(sam['records'], [dict(source='renoda-sam3d', modelId='S0', values=dict(width=1, depth=2, height=3))])
+            self.assertEqual(b.fixtures['F0']['params'], dict(width=3))
+            record = b.build_record('fixture-F0', b.universe['fixture-F0'])
+            self.assertEqual(record['referenceDimensions']['generatorParams'], dict(width=3))
+            self.assertIn('scale_basis_missing', record['reasons'])  # No final primary exists in this fixture.
 
 
 if __name__ == '__main__':
