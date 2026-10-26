@@ -43,7 +43,6 @@ async function store(page: Page, fn: string, arg?: unknown) {
     async ({ fn, arg }) => {
       const resources = performance.getEntriesByType('resource').map((e) => e.name);
       const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
-      // eslint-disable-next-line @typescript-eslint/no-implied-eval
       return new Function('s', 'arg', fn)(useEditorStore, arg);
     },
     { fn, arg },
