@@ -2929,7 +2929,8 @@
       "none": "Yok",
       "open": "Kapıyı aç",
       "close": "Kapıyı kapat"
-    }
+    },
+    "share": "Paylaş"
   },
   "messages": {
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
@@ -4208,5 +4209,62 @@
     "SLIDING": "Sürgülü",
     "FIXED": "Sabit",
     "TILT_TURN": "Çift açılım"
+  },
+  "share": {
+    "tabs": {
+      "link": "Bağlantı",
+      "invite": "Hesaba kopya",
+      "image": "Görüntü"
+    },
+    "expiry": "Geçerlilik",
+    "forever": "Süresiz",
+    "days_one": "{{count}} gün",
+    "days_other": "{{count}} gün",
+    "createLink": "Bağlantı oluştur",
+    "createInvite": "Davet oluştur",
+    "oneTime": "Bağlantı yalnızca oluşturulduğunda gösterilir. Şimdi kopyalayın.",
+    "inviteInfo": "Davet 7 gün geçerlidir ve yalnızca bir kez kullanılabilir.",
+    "unsaved": "Bu bağlantı ve davet son kaydedilen sürümü paylaşır. Kaydedilmemiş değişiklikler dahil değildir.",
+    "url": "Paylaşım bağlantısı",
+    "copy": "Kopyala",
+    "copied": "Bağlantı kopyalandı",
+    "existing": "Mevcut paylaşımlar",
+    "expires": "Son kullanım: {{date}}",
+    "status": {
+      "active": "Aktif",
+      "expired": "Süresi doldu",
+      "revoked": "Kaldırıldı",
+      "used": "Kullanıldı"
+    },
+    "revoke": "Kaldır",
+    "cancelInvite": "İptal",
+    "linkLimit": "Bu tasarımda en fazla 20 aktif bağlantı olabilir. Önce bir bağlantıyı kaldırın.",
+    "inviteLimit": "Bu tasarımda en fazla 20 aktif davet olabilir. Önce bir daveti iptal edin.",
+    "error": "Paylaşım yüklenemedi. Lütfen tekrar deneyin.",
+    "retry": "Tekrar dene",
+    "invalid": "Bu bağlantı geçersiz ya da kaldırılmış",
+    "home": "Ana sayfaya dön",
+    "readOnly": "Salt okunur",
+    "designYourRoom": "Kendi odanı tasarla",
+    "myRooms": "Odalarım",
+    "productLink": "Ürüne git",
+    "imageInfo": "Görüntü, geçerli 3D görünümünü ve kaydedilmemiş değişiklikleri içerir.",
+    "image3dOnly": "Görüntü paylaşımı yalnızca 3D görünümlerde çalışır.",
+    "shareImage": "Görüntü olarak paylaş"
+  },
+  "invite": {
+    "title": "Tasarımı hesabınıza kopyalayın",
+    "room": "Oda: {{name}}",
+    "items_one": "{{count}} ürün",
+    "items_other": "{{count}} ürün",
+    "accept": "Hesabıma kopyala",
+    "invalid": "Davet geçersiz, kullanılmış ya da süresi dolmuş",
+    "ownDesign": "Bu tasarım zaten sizin",
+    "quota": "Mevcut planda en fazla {{limit}} {{action}} kullanılabilir. Bu işlemle {{used}} olur.",
+    "rooms": "oda",
+    "designs": "tasarım",
+    "placements": "yerleştirilmiş ürün",
+    "plans": "Planları karşılaştır",
+    "accepted": "Tasarım hesabınıza kopyalandı"
   }
 }

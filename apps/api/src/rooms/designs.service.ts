@@ -268,14 +268,17 @@ export class DesignsService {
   /** Catalog snapshot for the products in a scene: dimensions for validation, prices for the summary. */
   async catalogFor(
     scene: SceneDocument,
+    productFilter?: ReadonlySet<string>,
   ): Promise<{ dims: Map<string, ProductDims>; priced: Map<string, PricedProduct> }> {
+    // Every product the scene refers to (items, surfaces, fitted doors/windows), narrowed to
+    // `productFilter` when one is given (a public share shows published products only).
     const ids = [
       ...new Set([
         ...scene.items.map((i) => i.productId),
         ...surfaceProductIds(scene),
         ...openingProductIds(scene),
       ]),
-    ];
+    ].filter((id) => !productFilter || productFilter.has(id));
     const rows = ids.length
       ? await this.prisma.product.findMany({
           where: { id: { in: ids }, deletedAt: null },
@@ -319,10 +322,10 @@ export class DesignsService {
     return { dims, priced };
   }
 
-  private async evaluate(roomId: string, scene: SceneDocument) {
+  async evaluate(roomId: string, scene: SceneDocument, productFilter?: ReadonlySet<string>) {
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
-    const { dims, priced } = await this.catalogFor(scene);
+    const { dims, priced } = await this.catalogFor(scene, productFilter);
     const validation = validateScene(roomDoc, scene, dims);
     const cost = summarizeCost(scene, priced, roomDoc);
     return { validation, cost, dims };

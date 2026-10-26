@@ -555,6 +555,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     scene.walls.find((w) => w.wallIndex === index)?.material.key ?? scene.defaultWall.key;
   const wallBodyColor = (index: number): string => wallBodyColorOf(scene, products, index);
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
+  const readOnly = useEditorStore((s) => s.readOnly);
   const select = useEditorStore((s) => s.select);
   const sheet = useEditorStore((s) => s.sheet);
   const wallPick = useEditorStore((s) => s.wallPick);
@@ -566,7 +567,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   // mesh under the ray, so only act when the floor itself is the nearest hit — clicking an item that
   // stands on the floor must keep that item selected.
   const deselectOnFloorClick = (e: ThreeEvent<MouseEvent>) => {
-    if (e.intersections[0]?.eventObject !== e.eventObject) return;
+    if (readOnly || e.intersections[0]?.eventObject !== e.eventObject) return;
     if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
   };
   const [highlightedWall, setHighlightedWall] = useState<number | null>(null);
@@ -596,7 +597,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const floorPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), []);
   const canDragStructure = cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
   const structureDown = (id: string) => (e: ThreeEvent<PointerEvent>) => {
-    if (pickingStructure || !canDragStructure || e.button !== 0) return;
+    // A shared, read-only view never moves anything.
+    if (readOnly || pickingStructure || !canDragStructure || e.button !== 0) return;
     if (e.intersections[0]?.eventObject !== e.eventObject) return;
     const s = useEditorStore.getState().room?.structures?.find((x) => x.id === id);
     const hit = new Vector3();
@@ -639,7 +641,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     store.requestStructureMove(drag.id, store.structureDrafts);
   };
   const clickStructure = (id: string) => (e: ThreeEvent<MouseEvent>) => {
-    if (e.intersections[0]?.eventObject !== e.eventObject) return;
+    if (readOnly || e.intersections[0]?.eventObject !== e.eventObject) return;
     e.stopPropagation();
     // Task 50-E: picking a wall for a new door/window also takes an interior wall, at the clicked
     // point (a column is refused by the store, which says so in the pick prompt). 53-C: a wall
@@ -699,6 +701,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   }, [gl]);
 
   const activateWall = (index: number, along?: number) => {
+    if (readOnly) return;
     if (wallPick) finishWallPick(index, along);
     else setWallTarget(index);
     setHighlightedWall(index);
@@ -1065,7 +1068,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                 event.stopPropagation();
                 if (useEditorStore.getState().hoveredWall === index) setHoveredWall(null);
               } : undefined}
-              onClick={sheet === 'wall' || wallPick ? (event) => {
+              onClick={!readOnly && (sheet === 'wall' || wallPick) ? (event) => {
                 const gesture = clickGesture.current;
                 if (!gesture || performance.now() - gesture.time > 450 ||
                   Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 8) return;

@@ -32,6 +32,7 @@ import {
   snapFootprintToWalls,
   structureFaces,
   wallsOf,
+  type CostSummary,
   type ProductDims,
   type ValidationResult,
   validateScene,
@@ -83,6 +84,8 @@ export const BASEBOARD_HEIGHT_MIN = 0.04;
 export const BASEBOARD_HEIGHT_MAX = 0.2;
 
 interface EditorState {
+  readOnly: boolean;
+  publicCost: CostSummary | null;
   designId: string | null;
   roomId: string | null;
   name: string;
@@ -168,6 +171,8 @@ interface EditorState {
     room: RoomDocument;
     scene: SceneDocument;
     products: EditorProduct[];
+    readOnly?: boolean;
+    publicCost?: CostSummary;
   }) => void;
   addProducts: (products: EditorProduct[]) => void;
   select: (id: string | null) => void;
@@ -428,7 +433,17 @@ function newId(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export const useEditorStore = create<EditorState>()((set, get) => ({
+/** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
+export const VIEWER_ACTIONS = new Set(['load', 'openSheet', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting']);
+
+function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
+  return (...args: never[]) => readOnly() ? fallback : action(...args);
+}
+
+export const useEditorStore = create<EditorState>()((set, get) => {
+const state: EditorState = {
+  readOnly: false,
+  publicCost: null,
   designId: null,
   roomId: null,
   name: '',
@@ -469,11 +484,14 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   structureMoveError: null,
   activeStructureId: null,
 
-  load: ({ designId, roomId, name, version, room, scene: saved, products }) => {
+  load: ({ designId, roomId, name, version, room, scene: saved, products, readOnly = false, publicCost }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
     // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
     const scene = pinFixedItems(room, saved, map);
     set({
+      readOnly,
+      publicCost: readOnly ? publicCost ?? null : null,
+      ...(readOnly ? { sheet: null, cameraMode: 'ORBIT' as const, ...planZoomState(1) } : {}),
       designId,
       roomId,
       name,
@@ -537,7 +555,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         : s,
     ),
   openSheet: (sheet) =>
-    set({ sheet, wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) }),
+    set({ sheet: get().readOnly && sheet !== 'cost' ? null : sheet, wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) }),
   setWallTarget: (wallTarget) => set({ wallTarget }),
   startWallPick: (purpose = { kind: 'material' }) => set((s) => ({
     sheet: null,
@@ -1479,7 +1497,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   finishStructureMove: (error = null) =>
     set({ structureMove: null, structureDrafts: null, structureMoveError: error }),
   setActiveStructure: (activeStructureId) => set({ activeStructureId }),
-}));
+};
+  for (const [name, action] of Object.entries(state)) {
+    if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
+    Object.assign(state, { [name]: guardEditing(action, () => get().readOnly, name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'addOpeningDraft' ? null : undefined) });
+  }
+  return state;
+});
 
 function normalizeAngle(a: number): number {
   const twoPi = Math.PI * 2;
