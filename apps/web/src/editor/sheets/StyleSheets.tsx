@@ -16,7 +16,7 @@ import {
   type FixtureType,
   wallsOf,
 } from '@keyif/scene-engine';
-import { type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
+import { type MaterialRef, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -39,7 +39,9 @@ import {
   BASEBOARD_HEIGHT_MIN,
   selectSelectedItem,
   useEditorStore,
+  structureTargetId,
 } from '../editor.store';
+import { structureSurfaceRef } from '../surfaceProducts';
 import { availableVariants } from '../variants';
 import {
   DOOR_STYLES,
@@ -216,12 +218,23 @@ function WallTab() {
   const target = useEditorStore((s) => s.wallTarget);
   const setTarget = useEditorStore((s) => s.setWallTarget);
   const startWallPick = useEditorStore((s) => s.startWallPick);
+  const setStructureMaterial = useEditorStore((s) => s.setStructureMaterial);
   if (!scene || !room) return null;
   const walls = wallsOf(room.floorPolygon);
+  // 53-C: columns and interior walls are targets here too, numbered as in Kolon & duvar. Their
+  // material is the same `structureFinishes` entry the structure card writes.
+  const structures = room.structures ?? [];
+  const structureId = structureTargetId(target);
   const current =
-    target === 'all'
-      ? scene.defaultWall
-      : (scene.walls.find((w) => w.wallIndex === target)?.material ?? scene.defaultWall);
+    structureId !== null
+      ? structureSurfaceRef(scene, structureId)
+      : target === 'all'
+        ? scene.defaultWall
+        : (scene.walls.find((w) => w.wallIndex === target)?.material ?? scene.defaultWall);
+  const apply = (material: string | MaterialRef) =>
+    structureId !== null
+      ? setStructureMaterial(structureId, material)
+      : setWall(material, typeof target === 'number' ? target : undefined);
   return (
     <>
       <Button variant="secondary" size="sm" className="mb-3" onClick={() => startWallPick()}>
@@ -241,9 +254,20 @@ function WallTab() {
             {t('editor.wallN', { n: w.index + 1 })}
           </Chip>
         ))}
+        {structures.map((s) => (
+          <Chip
+            key={s.id}
+            active={structureId === s.id}
+            onClick={() => setTarget(`structure:${s.id}`)}
+          >
+            {t(s.kind === 'COLUMN' ? 'editor.structures.columnN' : 'editor.structures.wallN', {
+              n: structures.filter((x) => x.kind === s.kind).indexOf(s) + 1,
+            })}
+          </Chip>
+        ))}
       </ChipRow>
-      <SurfacePicker target="WALL" current={current} onPick={(material) => setWall(material, target === 'all' ? undefined : target)}>
-        <WallMaterialPicker current={current.productId ? '' : current.key} onPick={(k) => setWall(k, target === 'all' ? undefined : target)} />
+      <SurfacePicker target="WALL" current={current} onPick={apply}>
+        <WallMaterialPicker current={current.productId ? '' : current.key} onPick={apply} />
       </SurfacePicker>
       <BaseboardSection />
     </>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { structureTargetId, useEditorStore } from './editor.store';
 import { resolveOpeningProduct } from './openings';
 
 const room: RoomDocument = {
@@ -1613,5 +1613,19 @@ describe('column and interior wall material (51-B)', () => {
     ]);
     useEditorStore.getState().setStructureMaterial('iw', null);
     expect(useEditorStore.getState().scene).not.toHaveProperty('structureFinishes');
+  });
+});
+
+describe('wall sheet targets columns and interior walls (53-C)', () => {
+  const wall = { id: 'iw', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 };
+  it('a material pick on a structure targets it in the wall sheet', () => {
+    useEditorStore.setState({ scene: { ...scene }, room: { ...room, structures: [wall] }, sheet: null, wallPick: false });
+    useEditorStore.getState().startWallPick();
+    useEditorStore.getState().finishStructurePick('iw', 1);
+    const state = useEditorStore.getState();
+    expect(state).toMatchObject({ wallPick: false, sheet: 'wall', wallTarget: 'structure:iw' });
+    expect(structureTargetId(state.wallTarget)).toBe('iw');
+    expect(structureTargetId(2)).toBeNull();
+    expect(structureTargetId('all')).toBeNull();
   });
 });

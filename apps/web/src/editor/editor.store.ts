@@ -49,6 +49,11 @@ export type CameraRequestKind = 'reset' | 'focus' | 'zoomIn' | 'zoomOut';
 
 export type CameraMode =
   'ORBIT' | 'TOP_DOWN' | 'TOP_3D' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
+export type WallTarget = number | 'all' | `structure:${string}`;
+/** The structure id a wall-sheet target names, or null for a room wall / all walls. */
+export const structureTargetId = (target: WallTarget): string | null =>
+  typeof target === 'string' && target.startsWith('structure:') ? target.slice('structure:'.length) : null;
+
 /** See `EditorState.wallPickPurpose`. */
 export type WallPickPurpose =
   | { kind: 'material' }
@@ -96,7 +101,8 @@ interface EditorState {
   walkthroughReturn: CameraMode;
   sheet: Sheet;
   /** Wall picker target; shared with the 3D wall click handler. */
-  wallTarget: number | 'all';
+  /** A room wall's index, every wall, or (53-C) a column/interior wall as `structure:<id>`. */
+  wallTarget: WallTarget;
   wallPick: boolean;
   /**
    * What a click on a wall does while `wallPick` is on: pick the wall-material target (the wall
@@ -121,6 +127,14 @@ interface EditorState {
    * and collision keep using the saved room.
    */
   structureDrafts: RoomStructure[] | null;
+  /**
+   * 53-A: a column/interior wall dropped after a drag in the 3D view, waiting to be PATCHed (by
+   * `useStructureMovePersister`, outside the canvas). Its new layout is drawn through
+   * `structureDrafts` meanwhile.
+   */
+  structureMove: { id: string; structures: RoomStructure[] } | null;
+  /** Why the last dragged structure could not be saved; shown briefly over the editor. */
+  structureMoveError: string | null;
   /** The structure whose card is being edited (highlighted in 3D); a click on one in 3D picks it. */
   activeStructureId: string | null;
   /** Center of the selection toolbar in viewport pixels; null uses the bottom-center default. */
@@ -162,7 +176,7 @@ interface EditorState {
   enterWalkthrough: () => void;
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
-  setWallTarget: (target: number | 'all') => void;
+  setWallTarget: (target: WallTarget) => void;
   startWallPick: (purpose?: WallPickPurpose) => void;
   cancelWallPick: () => void;
   /** `along`: metres from the wall's start to the clicked point, used to place a new opening. */
@@ -279,6 +293,8 @@ interface EditorState {
   /** Drops the draft flag without changing the room (used by older local flows). */
   clearDraftOpening: () => void;
   setStructureDrafts: (structures: RoomStructure[] | null) => void;
+  requestStructureMove: (id: string, structures: RoomStructure[]) => void;
+  finishStructureMove: (error?: string | null) => void;
   setActiveStructure: (id: string | null) => void;
 }
 
@@ -401,6 +417,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   measurements: readMeasurementsPref(),
   draftOpeningId: null,
   structureDrafts: null,
+  structureMove: null,
+  structureMoveError: null,
   activeStructureId: null,
 
   load: ({ designId, roomId, name, version, room, scene: saved, products }) => {
@@ -492,7 +510,11 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     })),
   finishStructurePick: (structureId, along) => {
     const { wallPickPurpose: purpose, room } = get();
-    if (purpose.kind !== 'opening') return;
+    // 53-C: picking the wall to paint also takes a column or interior wall.
+    if (purpose.kind === 'material') {
+      set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget: `structure:${structureId}` });
+      return;
+    }
     // A column has no far side to open into: say so and stay in pick mode for another click.
     if (room?.structures?.find((s) => s.id === structureId)?.kind !== 'WALL') {
       set({ openingPickFailed: 'column' });
@@ -1307,6 +1329,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   clearDraftOpening: () => set({ draftOpeningId: null }),
   setStructureDrafts: (structureDrafts) => set({ structureDrafts }),
+  requestStructureMove: (id, structures) =>
+    set({ structureMove: { id, structures }, structureDrafts: structures, structureMoveError: null }),
+  finishStructureMove: (error = null) =>
+    set({ structureMove: null, structureDrafts: null, structureMoveError: error }),
   setActiveStructure: (activeStructureId) => set({ activeStructureId }),
 }));
 

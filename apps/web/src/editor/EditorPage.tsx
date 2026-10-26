@@ -17,6 +17,7 @@ import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.
 import { useEditorStore } from './editor.store';
 import { editorProductIds } from './surfaceProducts';
 import { usePlaceProduct } from './usePlaceProduct';
+import { useStructureMovePersister } from './useStructureMovePersister';
 import { issueText } from './issues';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
@@ -44,6 +45,7 @@ export function EditorPage() {
   const store = useEditorStore();
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null);
   const { notice: placeNotice } = usePlaceProduct(designId, loaded);
+  const structureMoveError = useStructureMovePersister();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -198,6 +200,13 @@ export function EditorPage() {
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
       </div>
 
+      {structureMoveError && (
+        <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
+          <div role="alert" className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
+            {structureMoveError}
+          </div>
+        </div>
+      )}
       {store.wallPick && (
         <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
           <div className="pointer-events-none flex items-center gap-3 rounded-xl bg-ink-950/90 px-4 py-2 text-sm font-medium text-white shadow-lg">

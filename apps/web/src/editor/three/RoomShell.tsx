@@ -8,6 +8,8 @@ import {
   MathUtils,
   type Material,
   Mesh,
+  Plane,
+  Vector3,
 } from 'three';
 import { type RoomDocument, type RoomOpening, type SceneDocument, type StructureOpening } from '@keyif/scene-schema';
 import {
@@ -17,6 +19,8 @@ import {
   extrudeRoom,
   interiorWallAxis,
   interiorWallFaces,
+  structureBaseboards,
+  validateStructures,
   type MeshData,
   nextWallVisibility,
   surfaceVisible,
@@ -35,6 +39,7 @@ import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
 import { useEditorStore } from '../editor.store';
+import { draggedStructure } from '../structures';
 
 function toGeometry(m: MeshData): BufferGeometry {
   const g = new BufferGeometry();
@@ -409,6 +414,19 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     },
     [room, scene.baseboard],
   );
+  // 53-B: the same baseboard round every column and interior wall (they never fade).
+  const structureBaseboardGeos = useMemo(
+    () =>
+      scene.baseboard
+        ? structureBaseboards(
+            room,
+            scene.baseboard.height,
+            scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
+          ).map((b) => ({ id: b.structureId, geo: toGeometry(b.mesh) }))
+        : [],
+    [room, scene.baseboard],
+  );
+  useEffect(() => () => structureBaseboardGeos.forEach(({ geo }) => geo.dispose()), [structureBaseboardGeos]);
   // The wall's convex corner groups keep their fade rule. Reflex baseboard posts use that same
   // two-wall rule, so a post vanishes when either adjoining strip fades.
   const cornerRenderGeos = useMemo(() => {
@@ -520,14 +538,70 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   // structures panel open it picks that structure's card; otherwise it clears the selection like
   // a click on the floor.
   const finishStructurePick = useEditorStore((s) => s.finishStructurePick);
-  const pickingForOpening = useEditorStore((s) => s.wallPick && s.wallPickPurpose.kind === 'opening');
+  // Any wall pick (door/window or, 53-C, wall material) also takes a column or interior wall.
+  const pickingStructure = useEditorStore((s) => s.wallPick);
+  const wallTarget = useEditorStore((s) => s.wallTarget);
   const [hoveredStructure, setHoveredStructure] = useState<string | null>(null);
+  // 53-A: drag a column or interior wall on the floor plane. The live position goes through
+  // `structureDrafts` (as the panel's typed values do); the drop asks the page to PATCH it.
+  const structureDrag = useRef<{
+    id: string;
+    start: Vector3;
+    centre: [number, number];
+    moved: boolean;
+  } | null>(null);
+  const floorPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), []);
+  const canDragStructure = cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
+  const structureDown = (id: string) => (e: ThreeEvent<PointerEvent>) => {
+    if (pickingStructure || !canDragStructure || e.button !== 0) return;
+    if (e.intersections[0]?.eventObject !== e.eventObject) return;
+    const s = useEditorStore.getState().room?.structures?.find((x) => x.id === id);
+    const hit = new Vector3();
+    if (!s || !e.ray.intersectPlane(floorPlane, hit)) return;
+    e.stopPropagation();
+    structureDrag.current = { id, start: hit, centre: [s.x, s.z], moved: false };
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    useEditorStore.getState().setDragging(true);
+  };
+  const structureMove = (e: ThreeEvent<PointerEvent>) => {
+    const drag = structureDrag.current;
+    const hit = new Vector3();
+    if (!drag || !e.ray.intersectPlane(floorPlane, hit)) return;
+    e.stopPropagation();
+    const dx = hit.x - drag.start.x;
+    const dz = hit.z - drag.start.z;
+    if (!drag.moved && Math.hypot(dx, dz) < 0.02) return; // a click, not a drag (yet)
+    drag.moved = true;
+    // The saved layout, not `room` (which may carry the panel's unsaved typed drafts).
+    const saved = useEditorStore.getState().room?.structures ?? [];
+    const s = saved.find((x) => x.id === drag.id);
+    if (!s) return;
+    const moved = draggedStructure(s, room.floorPolygon, [drag.centre[0] + dx, drag.centre[1] + dz]);
+    useEditorStore.getState().setStructureDrafts(saved.map((x) => (x.id === drag.id ? moved : x)));
+  };
+  const structureUp = (e: ThreeEvent<PointerEvent>) => {
+    const drag = structureDrag.current;
+    if (!drag) return;
+    structureDrag.current = null;
+    (e.target as Element).releasePointerCapture?.(e.pointerId);
+    const store = useEditorStore.getState();
+    store.setDragging(false);
+    if (!drag.moved || !store.structureDrafts) return;
+    // Refused drops (outside the room, blocking a door…) go back where they were, with the reason.
+    const issues = validateStructures({ ...room, structures: store.structureDrafts });
+    if (issues.length > 0) {
+      store.finishStructureMove(issues[0]!.message);
+      return;
+    }
+    store.requestStructureMove(drag.id, store.structureDrafts);
+  };
   const clickStructure = (id: string) => (e: ThreeEvent<MouseEvent>) => {
     if (e.intersections[0]?.eventObject !== e.eventObject) return;
     e.stopPropagation();
     // Task 50-E: picking a wall for a new door/window also takes an interior wall, at the clicked
-    // point (a column is refused by the store, which says so in the pick prompt).
-    if (pickingForOpening) {
+    // point (a column is refused by the store, which says so in the pick prompt). 53-C: a wall
+    // material pick takes either.
+    if (pickingStructure) {
       const gesture = clickGesture.current;
       if (!gesture || performance.now() - gesture.time > 450 ||
         Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8) return;
@@ -1074,11 +1148,15 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             geometry={sides}
             receiveShadow
             onClick={clickStructure(id)}
-            onPointerOver={pickingForOpening ? (event) => {
+            onPointerDown={structureDown(id)}
+            onPointerMove={structureMove}
+            onPointerUp={structureUp}
+            onPointerCancel={structureUp}
+            onPointerOver={pickingStructure ? (event) => {
               event.stopPropagation();
               setHoveredStructure(id);
             } : undefined}
-            onPointerOut={pickingForOpening ? () => setHoveredStructure((h) => (h === id ? null : h)) : undefined}
+            onPointerOut={pickingStructure ? () => setHoveredStructure((h) => (h === id ? null : h)) : undefined}
           >
             <SurfaceMaterial
               materialKey={ref.key}
@@ -1086,7 +1164,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               variantId={ref.variantId}
               highlighted={
                 (sheet === 'structures' && activeStructureId === id) ||
-                (pickingForOpening && hoveredStructure === id)
+                (sheet === 'wall' && wallTarget === `structure:${id}`) ||
+                (pickingStructure && hoveredStructure === id)
               }
             />
           </mesh>
@@ -1097,6 +1176,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         </group>
         );
       })}
+      {scene.baseboard &&
+        structureBaseboardGeos.map(({ id, geo }) => (
+          <mesh key={`structure-baseboard-${id}`} name={`structure-baseboard-${id}`} geometry={geo} receiveShadow raycast={() => null}>
+            <meshStandardMaterial color={materialByKey(scene.baseboard!.key).color} roughness={0.7} />
+          </mesh>
+        ))}
       {/* Task 50-E: doors/windows in interior walls, a frame on each face (or one fitted product
           centred in the wall's thickness). Local frame as for outer walls: x along the wall, z out
           of the face. */}
@@ -1170,6 +1255,9 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           baseboardGeos.strips.map((b, i) => (
             <ShadowCaster key={`shadow-baseboard-${i}`} geometry={b.geo} />
           ))}
+        {structureBaseboardGeos.map(({ id, geo }) => (
+          <ShadowCaster key={`shadow-structure-baseboard-${id}`} geometry={geo} />
+        ))}
         {scene.baseboard &&
           baseboardGeos.corners.map((c) => (
             <ShadowCaster key={`shadow-baseboard-corner-${c.vertexIndex}`} geometry={c.geo} />

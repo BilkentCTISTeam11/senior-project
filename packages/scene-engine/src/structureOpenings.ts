@@ -64,7 +64,7 @@ export function interiorWallFaces(s: RoomStructure, key = 0): [WallSegment, Wall
 }
 
 /** Clips convex polygon `subject` to convex polygon `clip` (both counter-clockwise). */
-function clipConvex(subject: readonly Vec2[], clip: readonly Vec2[]): Vec2[] {
+export function clipConvex(subject: readonly Vec2[], clip: readonly Vec2[]): Vec2[] {
   let output: Vec2[] = [...subject];
   for (let i = 0; i < clip.length && output.length > 0; i++) {
     const a = clip[i]!;

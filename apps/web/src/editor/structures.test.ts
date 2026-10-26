@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { structureCorners, wallAttachmentOf } from '@keyif/scene-engine';
 import { rectangularRoomPolygon, type RoomStructure } from '@keyif/scene-schema';
 import {
+  draggedStructure,
   draftChanged,
   draftOf,
   newColumnDraft,
@@ -105,5 +106,31 @@ describe('structure drafts', () => {
     // Only the way it is edited changed, so there is nothing to save.
     expect(draftChanged(free, before, polygon)).toBe(false);
     expect(draftChanged({ ...free, angle: '30' }, before, polygon)).toBe(true);
+  });
+});
+
+describe('draggedStructure (53-A)', () => {
+  // 4 x 3 room; wall 0 runs along z = 0 from x = 0 to 4.
+  const polygon: [number, number][] = [
+    [0, 0],
+    [4, 0],
+    [4, 3],
+    [0, 3],
+  ];
+  it('slides an attached interior wall along its room wall only', () => {
+    const attached = { id: 'a', kind: 'WALL' as const, shape: 'RECT' as const, x: 1, z: 0.75, width: 1.5, depth: 0.1, rotationY: -Math.PI / 2 };
+    const moved = draggedStructure(attached, polygon, [3, 2]);
+    expect(moved.x).toBeCloseTo(3);
+    expect(moved.z).toBeCloseTo(0.75);
+    // Past the wall's end it stops half its thickness inside.
+    expect(draggedStructure(attached, polygon, [9, 1]).x).toBeCloseTo(4 - 0.05);
+  });
+
+  it('moves a column freely and keeps it inside the room', () => {
+    const column = { id: 'c', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 1, z: 1, width: 0.4, depth: 0.4, rotationY: 0 };
+    expect(draggedStructure(column, polygon, [2.5, 1.5])).toMatchObject({ x: 2.5, z: 1.5, width: 0.4 });
+    const clamped = draggedStructure(column, polygon, [5, 1.5]);
+    expect(clamped.x).toBeCloseTo(3.8);
+    expect(clamped.z).toBeCloseTo(1.5);
   });
 });

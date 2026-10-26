@@ -18,9 +18,10 @@ export {
 } from '@keyif/scene-schema';
 import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { offsetPolygon } from './offset';
-import { ensureCounterClockwise, signedArea, wallsOf } from './polygon';
+import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
 import { structureCorners } from './structures';
+import { clipConvex } from './structureOpenings';
 
 /** Fixed wall body thickness in metres. It grows outwards from the authored room polygon. */
 export const WALL_THICKNESS = 0.1;
@@ -1056,6 +1057,105 @@ export function baseboardGeometry(
     if (segments.length) strips.push({ wallIndex: w.index, mesh: mergeMeshData(segments) });
   }
   return { strips, corners };
+}
+
+export interface StructureBaseboard {
+  structureId: string;
+  mesh: MeshData;
+}
+
+/**
+ * 53-B: the baseboard around every column and interior wall, the same strip as the room walls'
+ * (`baseboardGeometry`). It runs round the structure's outline offset by `thickness`, so the
+ * corners mitre like the room's. It is cut at floor-level openings in an interior wall (50-E),
+ * where another structure meets it, and where it would leave the room (an attached interior
+ * wall's end against its room wall).
+ */
+export function structureBaseboards(
+  room: Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'structures' | 'structureOpenings'>>,
+  height: number,
+  thickness = DEFAULT_BASEBOARD_THICKNESS,
+): StructureBaseboard[] {
+  const structures = room.structures ?? [];
+  const poly = ensureCounterClockwise(room.floorPolygon);
+  return structures.flatMap((s) => {
+    const inner = structureCorners(s);
+    const outer = offsetPolygon(inner, thickness);
+    const n = inner.length;
+    const doors = (room.structureOpenings ?? []).filter(
+      (o) => o.structureId === s.id && o.sillHeight <= 1e-6,
+    );
+    const parts: MeshData[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = inner[i]!;
+      const b = inner[(i + 1) % n]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length < 1e-9) continue;
+      const dir: Vec2 = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      const out: Vec2 = [dir[1], -dir[0]];
+      const at = (t: number, side: number): Vec2 => [a[0] + dir[0] * t + out[0] * side, a[1] + dir[1] * t + out[1] * side];
+      // An edge whose strip would sit outside the room is flush against a room wall: skip it.
+      if (!pointInPolygon(at(length / 2, thickness / 2), poly)) continue;
+      const cuts: { from: number; to: number }[] = [];
+      // Interior wall doors cut its two long faces (edge 0 runs from the axis start, edge 2 back).
+      if (s.kind === 'WALL' && s.shape === 'RECT' && (i === 0 || i === 2))
+        for (const o of doors) {
+          const u0 = Math.max(0, o.offset);
+          const u1 = Math.min(length, o.offset + o.width);
+          if (u1 > u0) cuts.push(i === 0 ? { from: u0, to: u1 } : { from: length - u1, to: length - u0 });
+        }
+      // Where another structure meets this face, the strip would run inside it.
+      // Counter-clockwise, as clipConvex needs: `out` lies to the right of `dir`.
+      const band = [a, at(0, thickness), at(length, thickness), b];
+      for (const other of structures) {
+        if (other.id === s.id) continue;
+        const shared = clipConvex(structureCorners(other), band);
+        if (shared.length < 3) continue;
+        const along = shared.map(([x, z]) => (x - a[0]) * dir[0] + (z - a[1]) * dir[1]);
+        cuts.push({ from: Math.max(0, Math.min(...along)), to: Math.min(length, Math.max(...along)) });
+      }
+      cuts.sort((x, y) => x.from - y.from);
+      const spans: { from: number; to: number }[] = [];
+      let cursor = 0;
+      for (const cut of cuts) {
+        if (cut.from > cursor + 1e-6) spans.push({ from: cursor, to: cut.from });
+        cursor = Math.max(cursor, cut.to);
+      }
+      if (length > cursor + 1e-6) spans.push({ from: cursor, to: length });
+      // The outer line meets the neighbours' at the mitred corners, so a full strip joins up.
+      const outerAt = (t: number): Vec2 =>
+        t <= 1e-6 ? outer[i]! : t >= length - 1e-6 ? outer[(i + 1) % n]! : at(t, thickness);
+      const v = (p: Vec2, y: number): V3 => [p[0], y, p[1]];
+      const normal: V3 = [out[0], 0, out[1]];
+      for (const { from, to } of spans) {
+        const [p0, p1, q0, q1] = [at(from, 0), at(to, 0), outerAt(from), outerAt(to)];
+        parts.push(
+          facingQuad([v(q0, 0), v(q1, 0), v(q1, height), v(q0, height)], normal, [
+            [from, 0],
+            [to, 0],
+            [to, height],
+            [from, height],
+          ]),
+          facingQuad([v(p0, height), v(p1, height), v(q1, height), v(q0, height)], UP, [
+            [from, 0],
+            [to, 0],
+            [to, thickness],
+            [from, thickness],
+          ]),
+        );
+        const cap = (p: Vec2, q: Vec2, facing: V3) =>
+          facingQuad([v(p, 0), v(q, 0), v(q, height), v(p, height)], facing, [
+            [0, 0],
+            [thickness, 0],
+            [thickness, height],
+            [0, height],
+          ]);
+        if (from > 1e-6) parts.push(cap(p0, q0, [-dir[0], 0, -dir[1]]));
+        if (to < length - 1e-6) parts.push(cap(p1, q1, [dir[0], 0, dir[1]]));
+      }
+    }
+    return parts.length ? [{ structureId: s.id, mesh: mergeMeshData(parts) }] : [];
+  });
 }
 
 /** One square-ended run, including door cuts. UV `u` stays in wall-local metres. */

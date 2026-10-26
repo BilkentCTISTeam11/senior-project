@@ -7,7 +7,7 @@ import {
   type SceneDocument,
   type StructureOpening,
 } from '@keyif/scene-schema';
-import { type MeshData, structureMesh } from './extrude';
+import { type MeshData, structureBaseboards, structureMesh } from './extrude';
 import { type ProductDims, validateScene } from './validation';
 import {
   axisPoint,
@@ -192,5 +192,57 @@ describe('furniture against a door in an interior wall', () => {
     const far = codes(3.5, 2.0);
     expect(far).not.toContain('DOOR_CLEARANCE');
     expect(far).not.toContain('OPENING_FRAME_COLLISION');
+  });
+});
+
+describe('baseboard on columns and interior walls (53-B)', () => {
+  const H = 0.1;
+  const T = 0.015;
+  /** Area of the faces pointing outward horizontally (the strip's fronts and cut ends). */
+  const verticalArea = (m: MeshData) => {
+    let area = 0;
+    for (let i = 0; i < m.indices.length; i += 3) {
+      const k = m.indices[i]!;
+      if (Math.abs(m.normals[k * 3 + 1]!) > 0.5) continue;
+      const [a, b, c] = [m.indices[i]!, m.indices[i + 1]!, m.indices[i + 2]!].map((j) => [m.positions[j * 3]!, m.positions[j * 3 + 1]!, m.positions[j * 3 + 2]!]);
+      const u = [b![0]! - a![0]!, b![1]! - a![1]!, b![2]! - a![2]!];
+      const v = [c![0]! - a![0]!, c![1]! - a![1]!, c![2]! - a![2]!];
+      area += Math.hypot(u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!) / 2;
+    }
+    return area;
+  };
+
+  it('runs all round a free-standing interior wall, mitred at the corners', () => {
+    const [strip] = structureBaseboards(room([wall], []), H, T);
+    expect(strip!.structureId).toBe('iw');
+    // The front follows the outline offset by T: (3 + 2T) x (0.1 + 2T).
+    expect(verticalArea(strip!.mesh)).toBeCloseTo(2 * (3 + 2 * T + 0.1 + 2 * T) * H, 6);
+  });
+
+  it('is cut at a door through the wall, on both faces, with closed ends', () => {
+    const [plain] = structureBaseboards(room([wall], []), H, T);
+    const [cut] = structureBaseboards(room([wall], [door()]), H, T);
+    // Two faces lose 0.8 m of front each, and gain two cut ends each.
+    expect(verticalArea(cut!.mesh)).toBeCloseTo(verticalArea(plain!.mesh) - 2 * 0.8 * H + 4 * T * H, 6);
+  });
+
+  it('leaves out the end against the room wall and the part inside a crossing wall', () => {
+    // Attached: from the room wall z = 0 straight in, 1.5 m long.
+    const attached: RoomStructure = { ...wall, id: 'a', x: 1, z: 0.75, width: 1.5, rotationY: -Math.PI / 2 };
+    const [strip] = structureBaseboards(room([attached], []), H, T);
+    // Only one end is boxed; the other sits against the room wall.
+    expect(verticalArea(strip!.mesh)).toBeLessThan(2 * (1.5 + 2 * T + 0.1 + 2 * T) * H - 0.09 * H);
+    const crossing: RoomStructure = { ...wall, id: 'x', x: 2, z: 1.5, width: 2, rotationY: Math.PI / 2 };
+    const [crossed] = structureBaseboards(room([wall, crossing], []), H, T);
+    const [alone] = structureBaseboards(room([wall], []), H, T);
+    // The crossing wall takes its own 0.1 m out of each long face, and each of the four new ends
+    // is boxed. (The crossing wall's own strip runs up to this one's faces.)
+    expect(verticalArea(crossed!.mesh)).toBeCloseTo(verticalArea(alone!.mesh) - 2 * 0.1 * H + 4 * T * H, 6);
+  });
+
+  it('rings a round column', () => {
+    const column: RoomStructure = { id: 'c', kind: 'COLUMN', shape: 'ROUND', x: 1, z: 1, width: 0.4, depth: 0.4, rotationY: 0 };
+    const [ring] = structureBaseboards(room([column], []), H, T);
+    expect(verticalArea(ring!.mesh)).toBeCloseTo(Math.PI * (0.4 + 2 * T) * H, 2);
   });
 });
