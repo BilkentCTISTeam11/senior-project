@@ -120,4 +120,8 @@ runs the authoritative scan on the ai-server (owner pane %31) and the dry-run ‚Ü
   A-01 inspection, renders and mobile derivatives on the ai-server follow as a separate step.
 - **2 fixture hobs (`excluded_binding`):** models passed visual review; A excluded them only because no host
   existed. With CV2-08b they can sit on a carrying worktop/base cabinet as SURFACE items; recessed mounting stays
-  CV2-09. Pending owner go.
+  CV2-09. **Owner approved (2026-10-26):** both hobs join revision 3 as SURFACE `ocak` items on carrying hosts
+  (B overrides A's `excluded_binding`; mount SURFACE, origin bottom-centre; still needs A-01 final inspection,
+  renders and mobile like any record).
+- **SAM equivalents (owner approved 2026-10-26):** CV2-05a6 table with split-ac-indoor = Ar√ßelik 12550 (0.9 m),
+  water heater = tankless Stiebel Eltron DHC-E, TV = Sony KDL-40HX850.
