@@ -10,7 +10,7 @@ Existing subscriptions only; extra model budget0. No paid fallback or account ma
 |---|---|---|---|
 | renoda:etiketleme %0 | predecessor Claude orchestrator | keyif-mobile | weekly quota stopped; original context preserved |
 | renoda:etiketleme-codex %75 | root Codex orchestrator | keyif-mobile-m8 | owns A → C → D, no B code writes |
-| renoda:etiketleme-codex %78 | right-upper Codex implementer | keyif-mobile-m8 | A08b/R1 done; A08c read-only visual diagnosis dispatched |
+| renoda:etiketleme-codex %78 | right-upper Codex implementer | keyif-mobile-m8 | A08b/R1 and A08c done; A08d two-source alpha experiment implementation in progress |
 | renoda:etiketleme-codex %79 | lower-right shell | keyif-mobile-m8 | preserved |
 | renoda:catalog-codex %80/%81/%82 | independent B orchestrator/worker/shell | keyif-catalog-v2 | not managed here |
 | renoda:node existing panes | development services | M8/catalogue | not managed; never restarted here |
@@ -48,3 +48,9 @@ re-review GO, code4cfd8aa. Root actual supplemental run and local hash/placement
 successfully; see A08b results. No old cohort rerun. Right-upper pane78 owns the new bounded A08c
 diagnostic reports only. Fresh precise quota after this resume is unknown; no account/model change
 was performed by this orchestrator. Original17% and exhausted observations above are historical.
+
+Latest observation after owner resumed past12:59reset: pane78 `/status` showed Sol6.1 medium,
+5h89%left/reset14:18, weekly98%left/reset2Nov09:18. Account/session identifiers omitted. A08c
+diagnosis completed7eaea98; A08d architect initially quota-errored, later completed GO after reset.
+Root applied binding constraints and dispatched the tiny raw-token experiment to pane78. No further
+review agents active; implementation owns only its new tool/tests/verification and README append.

@@ -111,6 +111,14 @@ MASK→BLEND experiment, no geometry/BIN/image/shader/opacity edits. Not yet exe
 Owner question pending:9SAM shapes cannot satisfy B nominal targets by uniform scaling. Asked
 whether to review product-variant/basis evidence or keep B targets and exclude incompatible models.
 No basis, selection or dimension changed while awaiting the answer. Independent glass work continues.
-Pane78 last displayed9%remaining5h (reset12:59); do not assume quota availability or buy a fallback.
-task if needed → verify bundle → independent review → hand real accepted/rejected/curated data to B.
+The first A08d architect turn quota-errored; no GO was assumed. Owner resumed after that12:59reset;
+time tool confirmed13:39Istanbul. Final architect GO then received with narrow bindings: use
+authenticated primary.path (never local_path/photos/clock), fixed image associations, consume one
+existing JSON padding space so all headers/lengths/BIN bytes stay identical; atomic batch completion
+after written-output and authoritative-source rechecks. Applied spec and dispatched implementation
+to right-upper pane78. Fresh status:89%5h/98%weekly, existing subscription; no account change by root.
+Current A08d code is in progress, not reviewed/executed. No glass hold is cleared.
+
+Next: fixed-package code review → root experimental numeric/render pilot → honest visual decision;
+resolve remaining scale/provenance/category/selection gates → final verified bundle and B handoff.
 No accepted final bundle or B import is claimed by this handoff.
