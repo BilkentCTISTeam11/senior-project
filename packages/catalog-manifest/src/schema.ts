@@ -44,6 +44,7 @@ export const CategoryRolesSchema = z.record(
   z
     .strictObject({
       role: RoleSchema,
+      carriesItems: z.boolean().optional(),
       mounts: z.array(MountSchema).min(1),
       defaultMount: MountSchema,
       originRules: z.partialRecord(

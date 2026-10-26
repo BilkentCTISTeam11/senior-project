@@ -39,6 +39,8 @@ export interface ProductDims {
   height: number;
   anchorType: AnchorType;
   allowedAnchors?: AnchorType[];
+  /** Category support capability; guest validation is introduced in CV2-08a2. */
+  carriesItems?: boolean;
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
   heightMap?: HeightMap | null;

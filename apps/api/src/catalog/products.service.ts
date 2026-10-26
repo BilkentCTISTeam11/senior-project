@@ -18,6 +18,7 @@ export interface ProductCard {
   anchorType: string;
   allowedAnchors: AnchorType[];
   mountable: boolean;
+  carriesItems: boolean;
   thumbnailUrl: string | null;
   images: { url: string; width: number | null; height: number | null }[];
   has3d: boolean;
@@ -200,7 +201,7 @@ export class ProductsService {
     deletedAt: Date | null;
     takenDownAt: Date | null;
     isBundle: boolean;
-    category: { slug: string; placementRule: { allowedAnchors: AnchorType[] } | null };
+    category: { slug: string; placementRule: { allowedAnchors: AnchorType[]; carriesItems: boolean } | null };
     images: { url: string }[];
     vendor: { id: string; slug: string; companyName: string; status: string };
     variants: {

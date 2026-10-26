@@ -14,7 +14,7 @@ import {
 } from '@keyif/scene-schema';
 import {
   type CostSummary,
-  effectiveAnchors,
+  productPlacement,
   geometricSize,
   previousAnchorsOf,
   type PricedProduct,
@@ -229,11 +229,13 @@ export class DesignsService {
     for (const p of rows) {
       if (!isObjectProduct(p) || !hasRequiredGeometry(p)) continue;
       const size = geometricSize({ ...p, asset: p.assets[0] });
+      const placement = productPlacement(p, p.category.placementRule);
       dims.set(p.id, {
         productId: p.id,
         ...size,
         anchorType: p.anchorType,
-        allowedAnchors: effectiveAnchors(p, p.category.placementRule),
+        allowedAnchors: placement.allowedAnchors,
+        carriesItems: placement.carriesItems,
         categorySlug: p.category.slug,
         heightMap: p.assets[0]?.heightMap as ProductDims['heightMap'],
       });

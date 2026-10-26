@@ -186,6 +186,7 @@ describe('category seed upsert', () => {
           defaultAnchor: 'FLOOR',
           defaultFixture: 'NONE',
           allowedAnchors: ['FLOOR'],
+          carriesItems: false,
         },
       ],
       skipDuplicates: true,

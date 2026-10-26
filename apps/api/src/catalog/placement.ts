@@ -7,7 +7,7 @@ import { Prisma, type AnchorType } from '../generated/prisma/client';
  */
 export const PLACEMENT_CATEGORY_SELECT = {
   slug: true,
-  placementRule: { select: { allowedAnchors: true } },
+  placementRule: { select: { allowedAnchors: true, carriesItems: true } },
 } as const;
 
 /**

@@ -101,3 +101,55 @@ A-03 final-hash evidence and a gated final manifest. Do not treat the 253 cohort
 Continue CV2-08 independently: 08a1 carriesItems data/API/admin metadata; 08a2 support geometry and
 engine validation; 08b host/guest editor interactions. Concrete 08a1 spec and a fresh independent
 architect review precede implementation. New work is Codex-authored; no invented Claude trailer.
+
+## 08a1 quota interruption and resumption (2026-10-26)
+
+Spec/architect A1–A7 committed52a3c82. Verified%81 implemented phase1 only: new default-false
+category capability, 97 explicit role flags (19true), separate frozen snapshot/generator/additive
+migration20261025190000, create-only seed and pure tests. No runtime/API/web/Prisma-generated code
+changed. Manifest131/131 and seed/migration13/13 pass; historical07a generator/snapshot/SQL and all5
+main-owned input hashes preserved. Evidence: /private/tmp/catalog-cv2-08a1/phase1-handback.md and logs.
+
+At the quota interruption no migration/probe/seed/DB/browser action had run. Security approved
+phase1 SQL and DB harness source, but its final hash-note update and the independent code review
+were interrupted. Owner resumed2026-10-26; both independent agents resumed. Final security
+follow-up verifies the one-line frozen-reference fix and pins db-check SHA11201667681bf801c1d851050f4a553d633c44391b7990badec7e8b182ec4a6f;
+SQL5c0208b0b69e373da833281a0ae901d8c1017c6fcdfa8a3600aa02be2b2b4b67. Code approval is still a
+prerequisite to the reviewed rollback probe/local migrations. Browser execution approval remains
+pending actual phase2 fixture/API code. %81 is idle waiting explicit phase2 continuation; preserve
+its completedphase1 WIP and don't dispatch phase2 until both local catalogue DBs have the column.
+
+Phase1 is now execution-verified: first probe failed on pg enum-array parsing and rolled back;
+three read projections were corrected to text[] and independently reapproved at harnessc3fb10d211b1c10c36ecbab344e7265531a4ef0f2663872c4935b337aa206431.
+Retry49618caf… passed/rolledback. Deployments9b5847b1…(e2e) and f3ad4508…(dev) each passed:
+28completed migrations,19truehosts,93existinganchor/default/fixture settings preserved, owned
+migration PGIDs gone. No seed/reset/storage. %81 explicitly startedphase2 API/admin/DTO/input
+propagation only; browser/DBfixture execution still awaits review. Reports retain all prior hashes
+and the first failed actual probe; no blanket pass is claimed.
+
+## 08a1 continuation closure (2026-10-26)
+
+Phase2 and W1/C1/W2 fixes are complete; %81 is idle. Independent Code/API-security/web source
+acceptance is final, including37unchanged reviewed source hashes. Real QueryClient regressions
+cover the delayed delete/refetch race; initial reference-equality test failures were corrected to
+full value equality without removing behavioral assertions. Root fullAPI275 and web282 pass;
+engine275,manifest131,client13,mobile8 and scoped typechecks/lint/build/parity are documented.
+Root's first fullAPI test caught an old exact seed expectation missing carriesItems:false; root
+added that field and reran all275successfully, retaining the failure log.
+
+Reviewed browser78de397b-7877-4da6-a8d4-6bc3b6c1847e passed2/2mobile+desktop9.3s. Actual false→true→false
+save/reload preserves WALL/SCONCE/allowed anchors; owned categories/rules []→[], audit/login records
+remain. Both pre/post verify28migrations/closedgate/noRedis6jobsorworkers. All3owned test PGIDs gone,
+3101/5274 free. Root+web reviewer directly viewed4PNGs; mobile control/label/actions fit; desktop
+control/label clear, action lower edges partly under existing nav in screenshot framing. No native,
+AT/English or blanket no-occlusion claim. Main5input/historical07a hashes unchanged.
+
+Final health found old devAPI watch2025/child47096 absent, cause unknown. After independent safety
+review root restored only catalogueAPI in current%82 using the existing .env private settings plus
+enforced keyif_catalog/Redis3/API3100/keyif-catalog. APIlistener61816 and web5273 HTTP200; M8PIDs
+25352/19755/19774 unchanged. %82 IS NOW A RUNNING API WATCH, not an idle shell. %31SSH/%71web retained.
+
+Delivery sources: CV2-08a1-validation, db-validation, review-fixes, code-review, api-security-review,
+web-review. Next independent slice08a2 specifies host support geometry/trusted compatibility;
+08b adds editor interactions. A final manifest/newmobiles still gate05a5. No push/PR/deploy/R2/live
+write/paid action. Local delivery commit follows; new work is Codex-only, no invented Claude trailer.

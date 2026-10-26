@@ -309,6 +309,7 @@ function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDim
       ...geometricSize(p),
       anchorType: p.anchorType,
       allowedAnchors: p.allowedAnchors,
+      carriesItems: p.carriesItems ?? false,
       categorySlug: p.categorySlug,
       heightMap: p.asset?.heightMap,
     });

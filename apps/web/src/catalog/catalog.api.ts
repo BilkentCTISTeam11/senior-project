@@ -16,6 +16,7 @@ export interface ProductCard {
   has3d: boolean;
   /** CV2-07a: may go on a wall as well as on the floor or a surface (a TV, a wall cabinet). */
   mountable: boolean;
+  carriesItems: boolean;
   /** task 19: a set of other products placed together with one click in the editor. */
   isBundle: boolean;
   bundleItemCount: number;
@@ -76,6 +77,7 @@ export interface ProductDetail {
   height: number;
   anchorType: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   fixtureType: string;
+  carriesItems: boolean;
   materials: string[];
   colours: string[];
   styleTags: string[];

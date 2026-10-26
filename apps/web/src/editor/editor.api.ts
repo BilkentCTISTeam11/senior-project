@@ -16,6 +16,7 @@ export interface EditorProduct {
   anchorType: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
   allowedAnchors?: EditorProduct['anchorType'][];
   mountable?: boolean;
+  carriesItems?: boolean;
   fixtureType: string;
   categorySlug?: string;
   thumbnailUrl: string | null;

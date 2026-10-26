@@ -57,11 +57,31 @@ describe('isMountable (C4: WALL and FLOOR or SURFACE)', () => {
     expect(isMountable(object('FLOOR', { kind: 'SURFACE' }), rule('FLOOR', 'WALL'))).toBe(false);
   });
 
-  it('productPlacement returns both DTO fields', () => {
+  it('productPlacement returns resolved DTO fields', () => {
     expect(productPlacement(object('FLOOR'), rule('WALL'))).toEqual({
       allowedAnchors: ['FLOOR', 'WALL'],
       mountable: true,
+      carriesItems: false,
     });
+  });
+});
+
+describe('support capability resolution', () => {
+  it.each([
+    ['OBJECT', false, true, true],
+    ['OBJECT', false, false, false],
+    ['OBJECT', false, undefined, false],
+    ['OBJECT', true, true, false],
+    ['SURFACE', false, true, false],
+    ['OPENING', false, true, false],
+  ] as const)('%s bundle=%s flag=%s → %s', (kind, isBundle, carriesItems, expected) => {
+    const product = object('WALL', { kind, isBundle });
+    const base = productPlacement(product, rule('FLOOR'));
+    const result = productPlacement(product, { ...rule('FLOOR'), carriesItems });
+    expect(result).toEqual({ ...base, carriesItems: expected });
+  });
+  it('defaults a missing rule to false', () => {
+    expect(productPlacement(object('FLOOR'), null).carriesItems).toBe(false);
   });
 });
 

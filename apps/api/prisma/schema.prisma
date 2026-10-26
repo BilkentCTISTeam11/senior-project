@@ -445,6 +445,7 @@ model CategoryPlacementRule {
   defaultAnchor  AnchorType   @map("default_anchor")
   defaultFixture FixtureType  @default(NONE) @map("default_fixture")
   allowedAnchors AnchorType[] @map("allowed_anchors")
+  carriesItems   Boolean      @default(false) @map("carries_items")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)

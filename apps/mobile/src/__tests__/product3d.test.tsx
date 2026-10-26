@@ -76,6 +76,7 @@ const product: ProductDetail = {
   anchorType: 'FLOOR',
   allowedAnchors: ['FLOOR'],
   mountable: false,
+  carriesItems: false,
   fixtureType: 'NONE',
   averageScore: 0,
   reviewCount: 0,

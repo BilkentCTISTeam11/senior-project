@@ -481,6 +481,7 @@ export async function seedPlacementRules(
           defaultAnchor: anchor(role.defaultMount),
           defaultFixture: 'NONE' as FixtureType,
           allowedAnchors: role.mounts.map(anchor),
+          carriesItems: role.carriesItems ?? false,
         },
       ];
     });

@@ -112,6 +112,7 @@ export interface PlacementOverview {
     defaultAnchor: Anchor;
     defaultFixture: Fixture;
     allowedAnchors: Anchor[];
+    carriesItems: boolean;
     products: number;
     mismatched: number;
     category: { id: string; name: string; depth: number };
@@ -144,6 +145,7 @@ export interface ProxyMesh {
 }
 
 const key = ['admin', 'catalog'] as const;
+const placementKey = [...key, 'placement'] as const;
 
 export const useProductCounts = () =>
   useQuery({
@@ -157,7 +159,7 @@ export const useProductDetail = (id: string | undefined) =>
 export const useAssetDetail = (id: string | undefined) =>
   useQuery({ queryKey: [...key, 'asset', id], queryFn: () => api<AssetDetail>(`/admin/assets/${id}`), enabled: Boolean(id) });
 
-export const usePlacement = () => useQuery({ queryKey: [...key, 'placement'], queryFn: () => api<PlacementOverview>('/admin/placement') });
+export const usePlacement = () => useQuery({ queryKey: placementKey, queryFn: ({ signal }) => api<PlacementOverview>('/admin/placement', { signal }) });
 
 function useCatalogMutation<T, R = unknown>(fn: (vars: T) => Promise<R>) {
   const qc = useQueryClient();
@@ -206,12 +208,28 @@ export const useUpdatePlacementType = () =>
   );
 
 export const useSetPlacementRule = () =>
-  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[] }) =>
+  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[]; carriesItems: boolean }) =>
     api(`/admin/placement/rules/${categoryId}`, { method: 'PUT', body }),
   );
 
-export const useDeletePlacementRule = () =>
-  useCatalogMutation((categoryId: string) => api(`/admin/placement/rules/${categoryId}`, { method: 'DELETE' }));
+export const useDeletePlacementRule = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (categoryId: string) => api(`/admin/placement/rules/${categoryId}`, { method: 'DELETE' }),
+    onSuccess: async (_data, categoryId) => {
+      // A pre-delete GET must not restore this rule after its DELETE succeeded.
+      await qc.cancelQueries({ queryKey: placementKey, exact: true });
+      qc.setQueryData<PlacementOverview>(placementKey, (current) => current && ({
+        ...current, rules: current.rules.filter((rule) => rule.categoryId !== categoryId),
+      }));
+      // Keep both mutations disabled until observers have completed their authoritative refresh.
+      await qc.invalidateQueries({ queryKey: key });
+    },
+    onError: (error) => {
+      if (isApiError(error) && error.statusCode === 409) void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+};
 
 export type ProxyFields = Pick<ProxyMesh, 'code' | 'name' | 'widthMinCm' | 'widthMaxCm' | 'depthMinCm' | 'depthMaxCm' | 'heightMinCm' | 'heightMaxCm' | 'anchorType' | 'fixtureType'> & {
   categoryId: string | null;

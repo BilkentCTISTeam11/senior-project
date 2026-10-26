@@ -1222,6 +1222,7 @@
       "impactValue": "{{products}} ürün · {{meshes}} proxy mesh",
       "codeNote": "Türler kodda tanımlıdır (editör ve sahne motoru kullanır); burada yeni tür eklenmez ve arşivlenmez.",
       "saved": "Kaydedildi.",
+      "carriesItems": "Bu kategorideki ürünler üst yüzeylerinde eşya taşıyabilir.",
       "rulesHint": "Kurala uymayan ürünler ürün incelemesinde işaretlenir.",
       "noRules": "Henüz kategori kuralı yok",
       "ruleEditor": "Kategori kuralı",

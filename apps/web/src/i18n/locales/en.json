@@ -1222,6 +1222,7 @@
       "impactValue": "{{products}} products · {{meshes}} proxy meshes",
       "codeNote": "Types are defined in code (the editor and scene engine use them); they are not added or archived here.",
       "saved": "Saved.",
+      "carriesItems": "Products in this category can support items on their top surface.",
       "rulesHint": "Products that break the rule are flagged in the product review.",
       "noRules": "No category rules yet",
       "ruleEditor": "Category rule",

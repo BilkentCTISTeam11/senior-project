@@ -37,6 +37,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: string;
   @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
   @ApiProperty({ type: Boolean }) mountable!: boolean;
+  @ApiProperty({ type: Boolean }) carriesItems!: boolean;
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
   @ApiProperty({ type: ProductImageResponse, isArray: true }) images!: ProductImageResponse[];
   @ApiProperty({ type: Boolean }) has3d!: boolean;
@@ -102,6 +103,7 @@ export class ProductBatchResponse {
   @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: AnchorType;
   @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
   @ApiProperty({ type: Boolean }) mountable!: boolean;
+  @ApiProperty({ type: Boolean }) carriesItems!: boolean;
   @ApiProperty({ enum: FixtureType }) fixtureType!: FixtureType;
   @ApiProperty({ type: String }) categorySlug!: string;
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
@@ -173,6 +175,7 @@ export class ProductDetailResponse {
   @ApiProperty({ enum: AnchorType, enumName: 'AnchorType' }) anchorType!: AnchorType;
   @ApiProperty({ enum: AnchorType, enumName: 'AnchorType', isArray: true }) allowedAnchors!: AnchorType[];
   @ApiProperty({ type: Boolean }) mountable!: boolean;
+  @ApiProperty({ type: Boolean }) carriesItems!: boolean;
   @ApiProperty({ enum: FixtureType }) fixtureType!: FixtureType;
   @ApiProperty({ type: String, isArray: true }) materials!: string[];
   @ApiProperty({ type: String, isArray: true }) colours!: string[];

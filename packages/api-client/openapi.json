@@ -2911,6 +2911,9 @@
           "available": {
             "type": "boolean"
           },
+          "carriesItems": {
+            "type": "boolean"
+          },
           "categorySlug": {
             "type": "string"
           },
@@ -2982,6 +2985,7 @@
           "anchorType",
           "allowedAnchors",
           "mountable",
+          "carriesItems",
           "fixtureType",
           "categorySlug",
           "thumbnailUrl",
@@ -3013,6 +3017,9 @@
           },
           "bundleItemCount": {
             "type": "number"
+          },
+          "carriesItems": {
+            "type": "boolean"
           },
           "category": {
             "$ref": "#/components/schemas/ProductCategoryResponse"
@@ -3081,6 +3088,7 @@
           "anchorType",
           "allowedAnchors",
           "mountable",
+          "carriesItems",
           "thumbnailUrl",
           "images",
           "has3d",
@@ -3322,6 +3330,9 @@
           "averageScore": {
             "type": "number"
           },
+          "carriesItems": {
+            "type": "boolean"
+          },
           "category": {
             "$ref": "#/components/schemas/ProductDetailCategoryResponse"
           },
@@ -3430,6 +3441,7 @@
           "anchorType",
           "allowedAnchors",
           "mountable",
+          "carriesItems",
           "fixtureType",
           "materials",
           "colours",
@@ -4372,6 +4384,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "carriesItems": {
+            "type": "boolean"
           },
           "defaultAnchor": {
             "enum": [

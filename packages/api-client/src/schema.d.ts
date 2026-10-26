@@ -4685,6 +4685,7 @@ export interface components {
             asset: components["schemas"]["BatchAssetResponse"] | null;
             assetVersions: components["schemas"]["AssetVersionResponse"][];
             available: boolean;
+            carriesItems: boolean;
             categorySlug: string;
             currency: string;
             depth: number;
@@ -4706,6 +4707,7 @@ export interface components {
             anchorType: components["schemas"]["AnchorType"];
             averageScore: number;
             bundleItemCount: number;
+            carriesItems: boolean;
             category: components["schemas"]["ProductCategoryResponse"];
             currency: string;
             depth: number;
@@ -4766,6 +4768,7 @@ export interface components {
             anchorType: components["schemas"]["AnchorType"];
             asset: components["schemas"]["ProductDetailAssetResponse"] | null;
             averageScore: number;
+            carriesItems: boolean;
             category: components["schemas"]["ProductDetailCategoryResponse"];
             colours: string[];
             currency: string;
@@ -5006,6 +5009,7 @@ export interface components {
         };
         RuleDto: {
             allowedAnchors: ("FLOOR" | "WALL" | "CEILING" | "SURFACE")[];
+            carriesItems?: boolean;
             /** @enum {string} */
             defaultAnchor: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
             /**

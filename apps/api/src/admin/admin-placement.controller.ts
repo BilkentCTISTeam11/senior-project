@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { ArrayMinSize, IsArray, IsEnum, IsOptional, IsString, Length } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { ArrayMinSize, IsBoolean, ValidateIf, IsArray, IsEnum, IsOptional, IsString, Length } from 'class-validator';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
@@ -27,7 +28,7 @@ class UpdateTypeDto {
   compatibleAnchors?: AnchorType[];
 }
 
-class RuleDto {
+export class RuleDto {
   @ApiProperty({ enum: AnchorType })
   @IsEnum(AnchorType)
   defaultAnchor!: AnchorType;
@@ -42,6 +43,12 @@ class RuleDto {
   @ArrayMinSize(1)
   @IsEnum(AnchorType, { each: true })
   allowedAnchors!: AnchorType[];
+
+  @ApiPropertyOptional({ type: Boolean })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean()
+  carriesItems?: boolean;
 }
 
 /**
@@ -131,9 +138,9 @@ export class AdminPlacementController {
     const category = await this.prisma.category.findUnique({ where: { id: categoryId }, select: { name: true } });
     if (!category) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Category not found.' });
     return this.prisma.$transaction(async (tx) => {
-      const data = { defaultAnchor: dto.defaultAnchor, defaultFixture: dto.defaultFixture ?? FixtureType.NONE, allowedAnchors: allowed };
+      const data = { defaultAnchor: dto.defaultAnchor, defaultFixture: dto.defaultFixture ?? FixtureType.NONE, allowedAnchors: allowed, ...(dto.carriesItems !== undefined ? { carriesItems: dto.carriesItems } : {}) };
       const rule = await tx.categoryPlacementRule.upsert({ where: { categoryId }, create: { categoryId, ...data }, update: data });
-      await this.audit.record({ actorId: admin.id, action: 'placement.rule_set', targetType: 'category', targetId: categoryId, targetLabel: category.name, metadata: { ...data } }, tx);
+      await this.audit.record({ actorId: admin.id, action: 'placement.rule_set', targetType: 'category', targetId: categoryId, targetLabel: category.name, metadata: { ...data, carriesItems: rule.carriesItems } }, tx);
       return rule;
     });
   }

@@ -77,9 +77,13 @@ Handoff and environment: `docs/tasks/catalog/CV2-01-handoff.md`.
   New work goes through the current verified pane or independent agents, not the stopped sessions.
 - Inherited CV2-07b closed in 99e0291 after independent code/web acceptance and actual isolated
   worker/API/web E2E (2/2 mobile+desktop); evidence: CV2-07b-validation.md. No application WIP remains.
-  Next: CV2-08a1 support-capability metadata; 08a2 engine and 08b editor follow separately.
+  CV2-08a1 support-capability metadata is reviewed and verified (CV2-08a1-validation.md);
+  08a2 engine and 08b editor follow separately.
 - %31 remains the owner's SSH connection; catalogue web dev is %71. Preserve both and M8 services.
   The completed pre-A-04 inspection is rehearsal evidence; authoritative assets await A's final set.
+- On 2026-10-26 the old API3100 watcher was found stopped (cause unknown). The catalogue-only API
+  watch was restored in `catalog-codex %82` with reviewed local keyif_catalog/Redis3/bucket settings;
+  API3100 and web5273 returned200. %82 is now a running dev service, not an idle shell: preserve it.
 - Durable second-takeover context: docs/tasks/catalog/CATALOG-CODEX-HANDOFF-2026-10-25.md.
   Keep actual authorship: inherited 07b includes Claude implementation/orchestration; later Codex-only
   work is not falsely credited to Claude. No push/PR/deploy/R2/live DB permission is added.

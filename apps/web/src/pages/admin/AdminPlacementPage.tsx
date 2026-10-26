@@ -164,14 +164,15 @@ function Rules({ data }: { data: PlacementOverview }) {
   const leaves = data.categories.filter((c) => c.isLeaf);
   const [categoryId, setCategoryId] = useState(data.rules[0]?.categoryId ?? leaves[0]?.id ?? '');
   const rule = data.rules.find((r) => r.categoryId === categoryId);
-  const [draft, setDraft] = useState<{ key: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowed: Anchor[] }>();
+  const [draft, setDraft] = useState<{ key: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowed: Anchor[]; carriesItems: boolean }>();
   // The form follows the chosen category until it is edited.
   const form =
     draft && draft.key === categoryId
       ? draft
-      : { key: categoryId, defaultAnchor: rule?.defaultAnchor ?? 'FLOOR', defaultFixture: rule?.defaultFixture ?? 'NONE', allowed: rule?.allowedAnchors ?? ['FLOOR'] };
+      : { key: categoryId, defaultAnchor: rule?.defaultAnchor ?? 'FLOOR', defaultFixture: rule?.defaultFixture ?? 'NONE', allowed: rule?.allowedAnchors ?? ['FLOOR'], carriesItems: rule?.carriesItems ?? false };
   const edit = (patch: Partial<typeof form>) => setDraft({ ...form, ...patch });
   const valid = form.allowed.includes(form.defaultAnchor);
+  const pending = setRule.isPending || removeRule.isPending;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
@@ -260,12 +261,21 @@ function Rules({ data }: { data: PlacementOverview }) {
               </select>
             </div>
           </div>
+          <AdminWrite>
+            <label className="flex items-start gap-2 text-sm text-ink-700">
+              <input type="checkbox" checked={form.carriesItems} disabled={pending}
+                onChange={(e) => edit({ carriesItems: e.target.checked })} className="mt-1" />
+              <span>{t('admin.placement.carriesItems')}</span>
+            </label>
+          </AdminWrite>
           {!valid && <p className="text-xs text-danger-600">{t('admin.placement.defaultMustBeAllowed')}</p>}
           {(setRule.isError || removeRule.isError) && <p role="alert" className="text-sm text-danger-600">{t('admin.decision.failed')}</p>}
           <div className="flex justify-end gap-2.5">
             {rule && (
               <AdminWrite>
-                <Button variant="secondary" className={adminButton.secondary} loading={removeRule.isPending} onClick={() => removeRule.mutate(categoryId)}>
+                <Button variant="secondary" className={adminButton.secondary} loading={removeRule.isPending} disabled={pending} onClick={() => removeRule.mutate(categoryId, {
+                  onSuccess: (_data, submittedCategoryId) => setDraft((current) => current?.key === submittedCategoryId ? undefined : current),
+                })}>
                   {t('admin.placement.removeRule')}
                 </Button>
               </AdminWrite>
@@ -274,9 +284,9 @@ function Rules({ data }: { data: PlacementOverview }) {
               <Button
                 variant="primary"
                 className={adminButton.primary}
-                disabled={!valid || !categoryId}
+                disabled={!valid || !categoryId || pending}
                 loading={setRule.isPending}
-                onClick={() => setRule.mutate({ categoryId, defaultAnchor: form.defaultAnchor, defaultFixture: form.defaultFixture, allowedAnchors: form.allowed })}
+                onClick={() => setRule.mutate({ categoryId, defaultAnchor: form.defaultAnchor, defaultFixture: form.defaultFixture, allowedAnchors: form.allowed, carriesItems: form.carriesItems })}
               >
                 {t('common.save')}
               </Button>

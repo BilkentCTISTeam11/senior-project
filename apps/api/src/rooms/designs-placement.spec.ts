@@ -36,7 +36,7 @@ const scene: SceneDocument = {
     },
   ],
 };
-const setup = (allowedAnchors: string[]) => {
+const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false) => {
   let stored = {
     id: 'd',
     roomId: 'room',
@@ -63,11 +63,12 @@ const setup = (allowedAnchors: string[]) => {
         ['tv', 'other'].map((id) => ({
           id,
           kind: 'OBJECT',
+          isBundle,
           width: 1.2,
           depth: 0.1,
           height: 0.7,
           anchorType: 'FLOOR',
-          category: { slug: 'televizyon', placementRule: { allowedAnchors } },
+          category: { slug: 'televizyon', placementRule: { allowedAnchors, carriesItems } },
           assets: [],
           name: 'TV',
           price: 100,
@@ -86,6 +87,14 @@ const setup = (allowedAnchors: string[]) => {
 };
 
 describe('design placement rule/baseline wiring (CV2-07a)', () => {
+  it.each([[true, false, true], [false, false, false], [true, true, false]])(
+    'passes resolved support to ProductDims (flag=%s bundle=%s)', async (flag, bundle, expected) => {
+      const { dims } = await setup(['FLOOR', 'WALL'], flag, bundle).catalogFor(scene);
+      expect(dims.get('tv')?.carriesItems).toBe(expected);
+      expect(dims.get('tv')?.allowedAnchors).toEqual(['FLOOR', 'WALL']);
+    },
+  );
+
   it('uses category anchors on check and save (a floor TV may mount on a wall)', async () => {
     const service = setup(['FLOOR', 'WALL']);
     expect((await service.check('u', 'd', scene)).validation.ok).toBe(true);

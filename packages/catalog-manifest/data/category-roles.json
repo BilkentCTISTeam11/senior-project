@@ -1,6 +1,7 @@
 {
   "kanepe": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -13,6 +14,7 @@
   },
   "koltuk": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -25,6 +27,7 @@
   },
   "berjer": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -37,6 +40,7 @@
   },
   "puf": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -49,6 +53,7 @@
   },
   "moduler-kanepe": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -61,6 +66,7 @@
   },
   "armut-koltuk": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -73,6 +79,7 @@
   },
   "set": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -85,6 +92,7 @@
   },
   "yemek-masasi": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -97,6 +105,7 @@
   },
   "sehpa": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -109,6 +118,7 @@
   },
   "yan-sehpa": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -121,6 +131,7 @@
   },
   "calisma-masasi": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -133,6 +144,7 @@
   },
   "toplanti-masasi": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -145,6 +157,7 @@
   },
   "bar-arabasi": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -157,6 +170,7 @@
   },
   "sandalye": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -169,6 +183,7 @@
   },
   "calisma-koltugu": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -181,6 +196,7 @@
   },
   "misafir-sandalyesi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -193,6 +209,7 @@
   },
   "tabure": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -205,6 +222,7 @@
   },
   "yatak": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -217,6 +235,7 @@
   },
   "komodin": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -229,6 +248,7 @@
   },
   "gardirop": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -241,6 +261,7 @@
   },
   "sifonyer": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -253,6 +274,7 @@
   },
   "makyaj-masasi": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -265,6 +287,7 @@
   },
   "yatak-basligi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -277,6 +300,7 @@
   },
   "kitaplik": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -289,6 +313,7 @@
   },
   "duvar-rafi": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -301,6 +326,7 @@
   },
   "tv-unitesi": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -313,6 +339,7 @@
   },
   "vitrin": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -325,6 +352,7 @@
   },
   "ayakkabilik-portmanto": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -337,6 +365,7 @@
   },
   "konsol-dresuar": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -349,6 +378,7 @@
   },
   "dolap": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -361,6 +391,7 @@
   },
   "avize-sarkit": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["ceiling"],
     "defaultMount": "ceiling",
     "originRules": {
@@ -373,6 +404,7 @@
   },
   "plafonyer": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["ceiling"],
     "defaultMount": "ceiling",
     "originRules": {
@@ -385,6 +417,7 @@
   },
   "spot": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["ceiling"],
     "defaultMount": "ceiling",
     "originRules": {
@@ -397,6 +430,7 @@
   },
   "ray-spot": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["ceiling"],
     "defaultMount": "ceiling",
     "originRules": {
@@ -409,6 +443,7 @@
   },
   "panel-armatur": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["ceiling"],
     "defaultMount": "ceiling",
     "originRules": {
@@ -421,6 +456,7 @@
   },
   "lambader": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -433,6 +469,7 @@
   },
   "masa-lambasi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -445,6 +482,7 @@
   },
   "duvar-aplik": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -457,6 +495,7 @@
   },
   "led-serit": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["ceiling"],
     "defaultMount": "ceiling",
     "originRules": {
@@ -469,6 +508,7 @@
   },
   "hali": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -481,6 +521,7 @@
   },
   "perde": {
     "role": "opening",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -493,6 +534,7 @@
   },
   "stor": {
     "role": "opening",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -505,6 +547,7 @@
   },
   "ayna": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -517,6 +560,7 @@
   },
   "tablo": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -529,6 +573,7 @@
   },
   "bitki": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor", "surface"],
     "defaultMount": "floor",
     "originRules": {
@@ -546,6 +591,7 @@
   },
   "vazo-obje": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -558,6 +604,7 @@
   },
   "duvar-saati": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -570,6 +617,7 @@
   },
   "kutu-sepet": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor", "surface"],
     "defaultMount": "floor",
     "originRules": {
@@ -587,6 +635,7 @@
   },
   "buzdolabi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -599,6 +648,7 @@
   },
   "firin": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -611,6 +661,7 @@
   },
   "ocak": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -623,6 +674,7 @@
   },
   "davlumbaz": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall", "ceiling"],
     "defaultMount": "wall",
     "originRules": {
@@ -640,6 +692,7 @@
   },
   "bulasik-makinesi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -652,6 +705,7 @@
   },
   "mikrodalga": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -664,6 +718,7 @@
   },
   "camasir-makinesi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -676,6 +731,7 @@
   },
   "kurutma-makinesi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -688,6 +744,7 @@
   },
   "su-sebili": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -700,6 +757,7 @@
   },
   "kucuk-ev-aleti": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -712,6 +770,7 @@
   },
   "supurge": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -724,6 +783,7 @@
   },
   "televizyon": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor", "wall", "surface"],
     "defaultMount": "floor",
     "originRules": {
@@ -746,6 +806,7 @@
   },
   "monitor": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -758,6 +819,7 @@
   },
   "bilgisayar-yazici": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -770,6 +832,7 @@
   },
   "ses-sistemi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor", "surface"],
     "defaultMount": "floor",
     "originRules": {
@@ -787,6 +850,7 @@
   },
   "guvenlik-dedektor": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["ceiling", "wall"],
     "defaultMount": "ceiling",
     "originRules": {
@@ -804,6 +868,7 @@
   },
   "klima": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -816,6 +881,7 @@
   },
   "petek": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -828,6 +894,7 @@
   },
   "kombi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -840,6 +907,7 @@
   },
   "termosifon": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -852,6 +920,7 @@
   },
   "tavan-vantilatoru": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["ceiling"],
     "defaultMount": "ceiling",
     "originRules": {
@@ -864,6 +933,7 @@
   },
   "vantilator": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -876,6 +946,7 @@
   },
   "lavabo-dolabi": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor", "wall"],
     "defaultMount": "floor",
     "originRules": {
@@ -893,6 +964,7 @@
   },
   "aynali-dolap": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -905,6 +977,7 @@
   },
   "klozet": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -917,6 +990,7 @@
   },
   "dusakabin": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -929,6 +1003,7 @@
   },
   "kuvet": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -941,6 +1016,7 @@
   },
   "havlupan": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -953,6 +1029,7 @@
   },
   "batarya": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -965,6 +1042,7 @@
   },
   "lavabo": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -977,6 +1055,7 @@
   },
   "mutfak-dolabi": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor", "wall"],
     "defaultMount": "floor",
     "originRules": {
@@ -994,6 +1073,7 @@
   },
   "tezgah": {
     "role": "object",
+    "carriesItems": true,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -1006,6 +1086,7 @@
   },
   "evye": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["surface"],
     "defaultMount": "surface",
     "originRules": {
@@ -1018,6 +1099,7 @@
   },
   "yazi-tahtasi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -1030,6 +1112,7 @@
   },
   "bolme-paneli": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -1042,6 +1125,7 @@
   },
   "bahce-mobilyasi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -1054,6 +1138,7 @@
   },
   "semsiye-tente": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor", "wall"],
     "defaultMount": "floor",
     "originRules": {
@@ -1071,6 +1156,7 @@
   },
   "cocuk-karyolasi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -1083,6 +1169,7 @@
   },
   "ranza": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -1095,6 +1182,7 @@
   },
   "besik": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -1107,6 +1195,7 @@
   },
   "cocuk-mobilyasi": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -1119,6 +1208,7 @@
   },
   "kapi": {
     "role": "opening",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -1131,6 +1221,7 @@
   },
   "pencere": {
     "role": "opening",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -1143,6 +1234,7 @@
   },
   "kornis": {
     "role": "opening",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -1155,6 +1247,7 @@
   },
   "boya": {
     "role": "material",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -1167,6 +1260,7 @@
   },
   "parke": {
     "role": "material",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -1179,6 +1273,7 @@
   },
   "fayans": {
     "role": "material",
+    "carriesItems": false,
     "mounts": ["floor"],
     "defaultMount": "floor",
     "originRules": {
@@ -1191,6 +1286,7 @@
   },
   "duvar-kagidi": {
     "role": "material",
+    "carriesItems": false,
     "mounts": ["wall"],
     "defaultMount": "wall",
     "originRules": {
@@ -1203,6 +1299,7 @@
   },
   "kirlent": {
     "role": "object",
+    "carriesItems": false,
     "mounts": ["floor", "surface"],
     "defaultMount": "floor",
     "originRules": {

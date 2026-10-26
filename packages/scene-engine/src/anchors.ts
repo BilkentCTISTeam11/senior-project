@@ -7,8 +7,11 @@ import type { AnchorType, SceneDocument } from '@keyif/scene-schema';
 /** Canonical order of an effective set (stable DTO output and tests). */
 export const ANCHOR_ORDER: readonly AnchorType[] = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
 
-/** The category placement rule as far as anchors go; CV2-08 adds `carriesItems` here. */
-export type AnchorRule = { readonly allowedAnchors: readonly AnchorType[] } | null | undefined;
+/** Category placement metadata shared by product responses and validation inputs. */
+export type AnchorRule = {
+  readonly allowedAnchors: readonly AnchorType[];
+  readonly carriesItems?: boolean;
+} | null | undefined;
 
 interface AnchorProduct {
   anchorType: AnchorType | null;
@@ -39,12 +42,16 @@ export function isMountable(product: MountableProduct, rule: AnchorRule): boolea
   return allowed.includes('WALL') && (allowed.includes('FLOOR') || allowed.includes('SURFACE'));
 }
 
-/** The two DTO fields every product response carries. */
+/** Resolved placement metadata; capability alone does not enable guest placement. */
 export function productPlacement(
   product: MountableProduct,
   rule: AnchorRule,
-): { allowedAnchors: AnchorType[]; mountable: boolean } {
-  return { allowedAnchors: effectiveAnchors(product, rule), mountable: isMountable(product, rule) };
+): { allowedAnchors: AnchorType[]; mountable: boolean; carriesItems: boolean } {
+  return {
+    allowedAnchors: effectiveAnchors(product, rule),
+    mountable: isMountable(product, rule),
+    carriesItems: product.kind === 'OBJECT' && !product.isBundle && rule?.carriesItems === true,
+  };
 }
 
 /**
