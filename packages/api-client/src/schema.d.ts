@@ -1321,6 +1321,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reviews/{kind}/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a review for good (published or hidden): never shown again, open reports on it upheld; reason required */
+        post: operations["AdminReviewsController_remove_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reviews/{kind}/{id}/restore": {
         parameters: {
             query?: never;
@@ -2485,6 +2502,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{id}/reviews/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your own review of this product in any status, or null */
+        get: operations["ReviewsPublicController_myProductReview_v1"];
+        put?: never;
+        post?: never;
+        /** Delete your product review with its reply */
+        delete: operations["ReviewsPublicController_deleteProductReview_v1"];
+        options?: never;
+        head?: never;
+        /** Edit your product review (not once a moderator hid or removed it) */
+        patch: operations["ReviewsPublicController_updateProductReview_v1"];
+        trace?: never;
+    };
     "/api/v1/products/{slug}": {
         parameters: {
             query?: never;
@@ -2496,6 +2532,23 @@ export interface paths {
         get: operations["ProductsController_detail_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/{kind}/{id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report someone else's published review to the moderators */
+        post: operations["ReviewsPublicController_report_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3849,6 +3902,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendors/{slug}/reviews/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your own rating of this store in any status, or null */
+        get: operations["ReviewsPublicController_myStoreReview_v1"];
+        put?: never;
+        post?: never;
+        /** Delete your store rating with its reply */
+        delete: operations["ReviewsPublicController_deleteStoreReview_v1"];
+        options?: never;
+        head?: never;
+        /** Edit your store rating (not once a moderator hid or removed it) */
+        patch: operations["ReviewsPublicController_updateStoreReview_v1"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4933,6 +5005,9 @@ export interface components {
         ReportDto: {
             reason: string;
         };
+        ReportReviewDto: {
+            reason: string;
+        };
         ReportThreadDto: {
             /** @description One message of the other side */
             messageId?: string;
@@ -5232,6 +5307,10 @@ export interface components {
              */
             width?: number;
         };
+        UpdateProductReviewDto: {
+            body?: string;
+            rating?: number;
+        };
         UpdateProxyMeshDto: {
             /** @enum {string} */
             anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
@@ -5332,6 +5411,13 @@ export interface components {
             returnPeriod?: string;
             returnTerms?: string;
             websiteUrl?: string;
+        };
+        UpdateStoreReviewDto: {
+            accuracy?: number;
+            body?: string;
+            communication?: number;
+            rating?: number;
+            responseSpeed?: number;
         };
         UpdateTypeDto: {
             /** @description Fixtures only: the anchors a fixture fits */
@@ -5787,7 +5873,7 @@ export interface operations {
                 offset?: number;
                 /** @description Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated */
                 action?: string;
-                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report */
+                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report, product_review, store_review */
                 targetType?: string;
                 targetId?: string;
                 actorId?: string;
@@ -5817,7 +5903,7 @@ export interface operations {
             query?: {
                 /** @description Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated */
                 action?: string;
-                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report */
+                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report, product_review, store_review */
                 targetType?: string;
                 targetId?: string;
                 actorId?: string;
@@ -7167,6 +7253,8 @@ export interface operations {
                 vendorId?: string;
                 status?: "OPEN" | "UPHELD" | "DISMISSED";
                 type?: "product" | "store";
+                /** @description Only reports from stores or only from customers */
+                source?: "VENDOR" | "USER";
                 /** @description Open longer than the sla.reportHours setting (A06 "Yüksek öncelik") */
                 priority?: "high";
             };
@@ -7250,6 +7338,30 @@ export interface operations {
         };
     };
     AdminReviewsController_hide_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDecisionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminReviewsController_remove_v1: {
         parameters: {
             query?: never;
             header?: never;
@@ -9152,6 +9264,67 @@ export interface operations {
             };
         };
     };
+    ReviewsPublicController_myProductReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_deleteProductReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_updateProductReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProductReviewDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     ProductsController_detail_v1: {
         parameters: {
             query?: never;
@@ -9178,6 +9351,30 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
+            };
+        };
+    };
+    ReviewsPublicController_report_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportReviewDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -11251,6 +11448,67 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_myStoreReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_deleteStoreReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_updateStoreReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStoreReviewDto"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
