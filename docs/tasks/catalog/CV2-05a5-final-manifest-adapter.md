@@ -110,5 +110,6 @@ runs the authoritative scan on the ai-server (owner pane %31) and the dry-run â†
   fixture-hob-gas-60 excluded binding; 13 SAM with failed A-02 fit: basin-countertop-rect, basin-pedestal,
   bin-steel-50l, coffee-machine-espresso, coffee-maker-drip, fan-tower, faucet-basin, hob-ceramic-77,
   hob-induction-portable, split-ac-indoor, toaster-oven, tv-40-stand, water-heater-instant-3l).
-- **abo-B0857JPHNF** (`tabure`, mobile BOUNDS_DRIFT): pending owner answer; 3 other accepted, selected `tabure`
-  records exist.
+- **abo-B0857JPHNF** (`tabure`, mobile BOUNDS_DRIFT): owner accepted (2026-10-26) dropping it from revision 3
+  because 3 other accepted, selected `tabure` records exist (equivalence rule). The worker-mobile marker therefore
+  stays fixtures + SAM only (05a3 unchanged); no ABO extension.
