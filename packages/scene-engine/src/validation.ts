@@ -18,6 +18,7 @@ import {
   footprintInsidePolygon,
   openingCollisionVolumes,
   openingFrameFootprint,
+  swingArc,
   polygonDistance,
   placedItemRotationY,
   OPENING_FRAME_DEPTH,
@@ -252,6 +253,11 @@ export function validateScene(
       openingFrames.push({ wall: face, volumes: openingCollisionVolumes(face, o), type: o.type, offset: o.offset, width: o.width });
       if (o.type === 'DOOR')
         doorFronts.push({ id: o.id, poly: openingFrameFootprint(face, o, opt.walkwayWidth).corners });
+    }
+    // 55-C: its leaf sweeps the face it opens toward (INWARD: the first face, OUTWARD: the other).
+    if (o.type === 'DOOR' && o.swing !== 'NONE') {
+      const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
+      doorArcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal) });
     }
   }
 

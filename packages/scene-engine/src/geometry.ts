@@ -179,8 +179,21 @@ export function doorSwingPolygon(
   if (opening.swing === 'NONE') return null;
   const wall = wallsOf(polygon)[opening.wallIndex];
   if (!wall) return null;
-  const inward = opening.swing.startsWith('INWARD');
-  if (!inward) return null; // outward swings sweep outside the room and cannot block anything inside.
+  if (!opening.swing.startsWith('INWARD')) return null; // outward swings sweep outside the room and cannot block anything inside.
+  return swingArc(wall, opening, wall.inwardNormal, segments);
+}
+
+/**
+ * The floor area a door leaf sweeps, hinged on a wall face at `offset` (LEFT) or
+ * `offset + width` (RIGHT) and opening toward `towards`, from shut (along the face) to fully open.
+ * 55-C: an interior-wall door's swing uses this on either face.
+ */
+export function swingArc(
+  wall: Pick<WallSegment, 'start' | 'dir'>,
+  opening: { offset: number; width: number; swing: string },
+  towards: Vec2,
+  segments = 8,
+): Vec2[] {
   const hingeAtEnd = opening.swing.endsWith('RIGHT');
   const hinge: Vec2 = hingeAtEnd
     ? [
@@ -188,14 +201,13 @@ export function doorSwingPolygon(
         wall.start[1] + wall.dir[1] * (opening.offset + opening.width),
       ]
     : [wall.start[0] + wall.dir[0] * opening.offset, wall.start[1] + wall.dir[1] * opening.offset];
-  // Sweep from the closed position (along the wall, towards the other jamb) to fully open (inward normal).
+  // Sweep from the closed position (along the wall, towards the other jamb) to fully open.
   const closedDir: Vec2 = hingeAtEnd ? [-wall.dir[0], -wall.dir[1]] : [wall.dir[0], wall.dir[1]];
-  const openDir: Vec2 = [wall.inwardNormal[0], wall.inwardNormal[1]];
   const pts: Vec2[] = [hinge];
   for (let i = 0; i <= segments; i++) {
     const t = (i / segments) * (Math.PI / 2);
-    const dx = closedDir[0] * Math.cos(t) + openDir[0] * Math.sin(t);
-    const dz = closedDir[1] * Math.cos(t) + openDir[1] * Math.sin(t);
+    const dx = closedDir[0] * Math.cos(t) + towards[0] * Math.sin(t);
+    const dz = closedDir[1] * Math.cos(t) + towards[1] * Math.sin(t);
     pts.push([hinge[0] + dx * opening.width, hinge[1] + dz * opening.width]);
   }
   return pts;

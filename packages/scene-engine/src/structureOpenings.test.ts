@@ -188,6 +188,17 @@ describe('furniture against a door in an interior wall', () => {
     expect(codes(1.9, 1.0)).toContain('DOOR_CLEARANCE');
   });
 
+  it("blocks an item in the door's swing, on the side it opens toward (55-C)", () => {
+    const swingCodes = (swing: StructureOpening['swing'], x: number, z: number) =>
+      validateScene(room([wall], [door({ swing })]), scene(x, z), products, { skipWalkway: true }).issues.map((i) => i.code);
+    // INWARD opens toward the first face (+z): a box in front of it is in the arc.
+    expect(swingCodes('INWARD_LEFT', 1.75, 2.0)).toContain('DOOR_SWING');
+    expect(swingCodes('INWARD_LEFT', 1.75, 1.0)).not.toContain('DOOR_SWING');
+    // OUTWARD opens toward the other face.
+    expect(swingCodes('OUTWARD_LEFT', 1.75, 1.0)).toContain('DOOR_SWING');
+    expect(swingCodes('NONE', 1.75, 2.0)).not.toContain('DOOR_SWING');
+  });
+
   it('says nothing about an item along the wall away from the door', () => {
     const far = codes(3.5, 2.0);
     expect(far).not.toContain('DOOR_CLEARANCE');
