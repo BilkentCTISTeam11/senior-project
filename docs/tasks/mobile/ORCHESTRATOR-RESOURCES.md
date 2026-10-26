@@ -10,7 +10,7 @@ Existing subscriptions only; extra model budget0. No paid fallback or account ma
 |---|---|---|---|
 | renoda:etiketleme %0 | predecessor Claude orchestrator | keyif-mobile | weekly quota stopped; original context preserved |
 | renoda:etiketleme-codex %75 | root Codex orchestrator | keyif-mobile-m8 | owns A → C → D, no B code writes |
-| renoda:etiketleme-codex %78 | right-upper Codex implementer | keyif-mobile-m8 | A08a root-finished; architect-approved A08b implementation dispatched |
+| renoda:etiketleme-codex %78 | right-upper Codex implementer | keyif-mobile-m8 | A08b delivered; independent R1 NO-GO fix dispatched;17% quota at that observation |
 | renoda:etiketleme-codex %79 | lower-right shell | keyif-mobile-m8 | preserved |
 | renoda:catalog-codex %80/%81/%82 | independent B orchestrator/worker/shell | keyif-catalog-v2 | not managed here |
 | renoda:node existing panes | development services | M8/catalogue | not managed; never restarted here |
@@ -37,3 +37,8 @@ A08b omitted-pilot completion spec received architect GO; exact source/receipt p
 preflight/postflight requirements added, then dispatched to pane78. Worker never
 commits/pushes or runs remote writes; root reviews and verifies first. No pending A08a output write
 belongs to pane78. Recheck prompt/path/pane identity before every literal-text then Enter dispatch.
+
+A08b first delivery passed worker72tests and root34scoped tests. Frozen review snapshot in
+`/private/tmp/keyif-a08b-review-snapshot`; independent Code Reviewer found one reproduced TOCTOU
+blocker (late watcher hash rebases changed source), NO-GO. R1 correction returned to pane78;
+no supplemental server execution has started. Reserve remaining quota for this correction/review.

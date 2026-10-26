@@ -997,3 +997,98 @@ Current SHA-256:
 - `normalize-origin.mjs`: `bbb1d7fbdacf88a1b522a8462f69fe35972503124436e471aeb7318313fb7cc3`
 - `run-a04-pilot.py`: `319e987f5f92c9b7a6171a1fbab6d40583843b3c22039e059d72f5aa6ce7e2a3`
 - `check-a04-pilot-placement.mjs`: `da5d6293ce664c67a84641cad806937aa6c65472358b60dea565261f272a3693`
+
+### A-08b: omitted pilots, bounded supplemental execution
+
+`build-a08b-pilot-contracts.py` creates only three **pending** contracts from the
+literal A08b task pins (including fix3 door). It verifies original A01/render
+receipts, source bytes, GLB generator, bounds/dimensions and all three image
+hashes with the existing A04 evidence validator. `run-a08b-final-a01.py` accepts
+only supplemental `pilot-v5`: two preserved products and one opening quarantine.
+It reuses the frozen A04 proof verifier and pinned A01 repair worker. Outputs
+remain diagnostic with `import_ready:0`; nullable mobile requires a warning.
+Both scripts have no import-time execution. Existing and interrupted output
+roots are refused. No current 253-item rerun is involved.
+
+Root execution package and concrete commands (prepared only; **not run**):
+place the two new scripts beside the unchanged `run-a04-pilot.py` and
+`normalize-origin.mjs` in the explicit public tools directory below. Supply the
+pinned `pilot-completion-inputs.json` there separately; its SHA256 must be
+`82b2d8658074427e8b3c22aee58c36cda1502cde75611cede818cf90a476ee9c`.
+The base directory and reviewed tools must already exist. Root independently
+verifies all package bytes before execution; new-file digests are in the A08b
+verification report.
+
+```sh
+A08B=/home/ulas/catalog-assets/a08b-20261025
+A08B_TOOLS="$A08B/tools-reviewed-v1"
+python3 -B "$A08B_TOOLS/build-a08b-pilot-contracts.py" \
+  --catalog-root /home/ulas/catalog-assets \
+  --inputs "$A08B/pilot-completion-inputs.json" \
+  --output "$A08B/pilot-contracts-pending-v1.jsonl"
+```
+
+Only root, after inspection, may create a separate approved contract file at
+`$A08B/pilot-contracts-approved-v1.jsonl` by changing each `root_approval` to
+`approved`. Keep evidence `approved:false`: the unchanged A04 activation step
+sets these in its execution copies. No approval is produced by these new tools.
+Set `A08B_CONTRACTS_SHA` to that independently reviewed file's exact SHA256.
+
+```sh
+: "${A08B_CONTRACTS_SHA:?root must supply the reviewed approved-contract digest}"
+python3 -B -u "$A08B_TOOLS/run-a04-pilot.py" --cohort --run-label v5 \
+  --contracts "$A08B/pilot-contracts-approved-v1.jsonl" \
+  --contracts-sha256 "$A08B_CONTRACTS_SHA" \
+  --tool "$A08B_TOOLS/normalize-origin.mjs" \
+  --tool-sha256 bbb1d7fbdacf88a1b522a8462f69fe35972503124436e471aeb7318313fb7cc3 \
+  --runtime-receipt /home/ulas/catalog-assets/a03-20261023/tools-reviewed-e2/keyif-a01-runtime.json \
+  --runtime-sha256 5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84 \
+  --wrapper-sha256 88a1afd104282596e9777fdf54fec2a1390a7fb82a5ccbd69652bc7b6629e55a
+```
+
+After independently reviewing supplemental A04, set `A08B_SUMMARY_SHA` and
+`A08B_OBSERVATIONS_SHA` to the exact reviewed `pilot-v5/SUMMARY.json` and
+`pilot-v5/observations.jsonl` digests. They cannot be known before that execution.
+The following final command validates those pins before creating anything:
+
+```sh
+: "${A08B_SUMMARY_SHA:?root must pin the reviewed supplemental summary}"
+: "${A08B_OBSERVATIONS_SHA:?root must pin the reviewed supplemental observations}"
+python3 -B -u "$A08B_TOOLS/run-a08b-final-a01.py" \
+  --catalog-root /home/ulas/catalog-assets \
+  --a04-run /home/ulas/catalog-assets/a04-20261024/pilot-v5 \
+  --tools /home/ulas/catalog-assets/a01-20261023/tools-reviewed-r5 \
+  --inputs "$A08B/pilot-completion-inputs.json" \
+  --contracts "$A08B/pilot-contracts-approved-v1.jsonl" \
+  --contracts-sha256 "$A08B_CONTRACTS_SHA" \
+  --summary-sha256 "$A08B_SUMMARY_SHA" \
+  --observations-sha256 "$A08B_OBSERVATIONS_SHA" \
+  --output-root "$A08B/final-a01-v1"
+```
+
+Final Docker uses the pinned image ID, network none, read-only root and three
+read-only mounts (tools, two-row inputs, supplemental A04); only the dedicated
+results mount is writable. Budget: 2 CPU, 3 GiB, 128 PIDs, 256 MiB tmpfs,
+concurrency 2, frozen child timeout 180s, overall timeout 1200s. Summary is written
+only after checks, with explicit failure status on command/postflight failure.
+Expected hashes are retained from literal pins, explicit CLI digests and authenticated
+parent receipts; metadata is parsed from the same hash-validated bytes. Checks before
+output creation and after execution retain these expectations without adopting a
+later observed baseline. This covers original sources, receipts, renders/images,
+tools, contracts and supplemental staged bytes. Non-preserved primaries fail and require new
+render review; byte-identical pilot renders can be reused by root.
+
+For placement math, run the existing checker **locally** on independently copied
+supplemental A04 outputs and approved contracts in the repository checkout:
+
+```sh
+node tools/catalog-assets/check-a04-pilot-placement.mjs \
+  --directory /private/tmp/keyif-a08b-review/pilot-v5 \
+  --contracts /private/tmp/keyif-a08b-review/pilot-contracts-approved-v1.jsonl \
+  --mode cohort
+```
+
+This checker consumes A04 `staged.glb` and A04 receipts; it cannot consume final
+A01 `primary.glb` receipts directly. Final A01 enforces exact primary byte
+identity, retaining the checked placement. Actual pilot math remains a root
+execution gate until those supplemental bytes exist locally.

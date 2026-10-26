@@ -81,6 +81,9 @@ exceed1e-6m). Detailed per-ID report and JSON are preserved as A08a artifacts.
 Checkpoint artifacts committed locally in5018e2a; no push. `A-08b-omitted-pilot-completion.md`
 received independent architect GO; literal fix3 door pins, exact three-ID partition and exact
 two-result postflight clarifications applied. Dispatched implementation to right-upper pane78.
-Next: pane78 delivery → independent code review → fixes/checks → root supplemental execution
+Pane78 delivered A08b code and72passing tests; root34focused checks also passed. Frozen independent
+review found one reproduced TOCTOU blocker: late original-hash watcher capture can adopt changed
+source bytes. NO-GO recorded in `A-08b-review-fixes.md`, correction returned to pane78. No actual
+supplemental server/Docker execution yet. Next: R1 delivery → fixed-hash re-review → root execution
 task if needed → verify bundle → independent review → hand real accepted/rejected/curated data to B.
 No accepted final bundle or B import is claimed by this handoff.
