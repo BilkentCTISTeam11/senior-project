@@ -1,4 +1,4 @@
-# A-track orchestrator resources — 2026-10-25
+# A-track orchestrator resources — 2026-10-25 (updated2026-10-26)
 
 Single writer: root Codex in etiketleme-codex. Adopts the owner's workflow v1.3 and latest instruction:
 finish the current A08a analysis here; use the right-upper pane for subsequent implementation.
@@ -10,7 +10,7 @@ Existing subscriptions only; extra model budget0. No paid fallback or account ma
 |---|---|---|---|
 | renoda:etiketleme %0 | predecessor Claude orchestrator | keyif-mobile | weekly quota stopped; original context preserved |
 | renoda:etiketleme-codex %75 | root Codex orchestrator | keyif-mobile-m8 | owns A → C → D, no B code writes |
-| renoda:etiketleme-codex %78 | right-upper Codex implementer | keyif-mobile-m8 | A08b delivered; independent R1 NO-GO fix dispatched;17% quota at that observation |
+| renoda:etiketleme-codex %78 | right-upper Codex implementer | keyif-mobile-m8 | A08b/R1 done; A08c read-only visual diagnosis dispatched |
 | renoda:etiketleme-codex %79 | lower-right shell | keyif-mobile-m8 | preserved |
 | renoda:catalog-codex %80/%81/%82 | independent B orchestrator/worker/shell | keyif-catalog-v2 | not managed here |
 | renoda:node existing panes | development services | M8/catalogue | not managed; never restarted here |
@@ -42,3 +42,9 @@ A08b first delivery passed worker72tests and root34scoped tests. Frozen review s
 `/private/tmp/keyif-a08b-review-snapshot`; independent Code Reviewer found one reproduced TOCTOU
 blocker (late watcher hash rebases changed source), NO-GO. R1 correction returned to pane78;
 no supplemental server execution has started. Reserve remaining quota for this correction/review.
+
+Superseding update2026-10-26: owner resumed after quota reset; worker completed R1, independent
+re-review GO, code4cfd8aa. Root actual supplemental run and local hash/placement checks completed
+successfully; see A08b results. No old cohort rerun. Right-upper pane78 owns the new bounded A08c
+diagnostic reports only. Fresh precise quota after this resume is unknown; no account/model change
+was performed by this orchestrator. Original17% and exhausted observations above are historical.

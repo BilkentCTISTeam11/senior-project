@@ -1,6 +1,7 @@
 # A08b independent review fixes
 
-Status: NO-GO for actual execution pending R1. Orchestrator owns this finding record;
+Status: R1 closed, independent GO; bounded actual execution completed on2026-10-26.
+See `A-08b-pilot-completion-results.md`. Orchestrator owns this finding record;
 right-upper pane78 owns the scoped implementation/test corrections and verification report.
 Existing files are frozen at the hashes in `/private/tmp/keyif-a08b-review-snapshot/SHA256.json`.
 

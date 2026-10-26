@@ -1,6 +1,8 @@
 # A-08b — Complete the three omitted pilot records without repeating the cohort
 
-Status: architect GO with binding clarifications below; ready for pane78 implementation.
+Status: DONE for the bounded implementation and actual supplemental evidence run,2026-10-26.
+Code4cfd8aa, independent R1 re-review GO. See `A-08b-pilot-completion-results.md` for actual
+2preserved/2mobile/2placement-pass/1opening-quarantine evidence; no import acceptance.
 Implementation base `83ceab9`; current HEAD5018e2a adds only diagnostic/recovery docs. Worktree `keyif-mobile-m8`,
 branch `feature/mobile-m8`. Implementation owner: right-upper Codex pane78 (verify live first).
 Root owns task/approval records, source selection, server execution and visual decisions.

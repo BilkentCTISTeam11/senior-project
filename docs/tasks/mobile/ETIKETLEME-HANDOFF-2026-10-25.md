@@ -1,5 +1,7 @@
 # Etiketleme orchestration takeover — 2026-10-25
 
+Latest checkpoint:2026-10-26. A08b bounded completion is done; A08c read-only diagnosis is next.
+
 Owner requested that this Codex session take over the orchestrator in `renoda:etiketleme` after
 Claude's weekly quota expired. This is the A → C → D track. B application orchestration remains
 in the separate `catalog-codex` session; its current handoff was read without changing its worktree.
@@ -81,9 +83,22 @@ exceed1e-6m). Detailed per-ID report and JSON are preserved as A08a artifacts.
 Checkpoint artifacts committed locally in5018e2a; no push. `A-08b-omitted-pilot-completion.md`
 received independent architect GO; literal fix3 door pins, exact three-ID partition and exact
 two-result postflight clarifications applied. Dispatched implementation to right-upper pane78.
-Pane78 delivered A08b code and72passing tests; root34focused checks also passed. Frozen independent
-review found one reproduced TOCTOU blocker: late original-hash watcher capture can adopt changed
-source bytes. NO-GO recorded in `A-08b-review-fixes.md`, correction returned to pane78. No actual
-supplemental server/Docker execution yet. Next: R1 delivery → fixed-hash re-review → root execution
+Pane78 delivered A08b; initial independent review found one reproduced TOCTOU blocker. R1 was
+corrected with33-path red/green regressions and75total passing tests; independent re-review GO.
+Root separately ran22new tests and verified fixed package hashes, then committed code4cfd8aa.
+
+Root actual execution on2026-10-26 completed in new trees only: A04pilot-v5 has2preserve +1opening
+quarantine; editor math2/2pass. Supplemental finalA01 has2preserved primaries +2mobiles, no warnings,
+all originals unchanged, import_ready0. Final four GLB hashes and receipts independently verified
+locally. Full pins/commands/results in `A-08b-pilot-completion-results.md`.
+
+Effective266 now =255prepared ordinary +11binding quarantines;253mobiles,2original null warnings.
+This closes the omitted-pilot accounting; it does not grant final acceptance. A07holds3, SAM scale,
+photo/provenance, category/selection and B adapter policies remain separate.
+
+Next task `A-08c-visual-hold-diagnosis.md` dispatched to right-upper pane78: read-only diagnosis
+of the two glass-light holds and clock wordmark, no asset/image edits. Root verified the three
+final public GLBs in `/private/tmp/keyif-a08c-visual-holds/inputs/`; worker owns only its two reports.
+No other root task is assigned to pane78. Root remains orchestration/review/actual-run owner.
 task if needed → verify bundle → independent review → hand real accepted/rejected/curated data to B.
 No accepted final bundle or B import is claimed by this handoff.
