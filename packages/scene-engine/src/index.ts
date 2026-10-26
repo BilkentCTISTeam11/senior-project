@@ -20,3 +20,6 @@ export * from './elevation';
 export * from './anchors';
 export * from './mountRules';
 export * from './wallMount';
+
+export * from './surfaceSupport';
+export * from './surfaceBindings';

@@ -10,6 +10,8 @@ import {
   type Vec2,
 } from '@keyif/scene-schema';
 import { type PreviousAnchors } from './anchors';
+import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
+import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
   clearanceToWalls,
   convexPolygonsOverlap,
@@ -81,6 +83,7 @@ export type IssueCode =
   | 'STEP_STRADDLE'
   | 'ANCHOR_SURFACE'
   | 'ANCHOR_NO_LONGER_ALLOWED'
+  | 'SURFACE_HOST_NO_LONGER_ALLOWED'
   | 'DOOR_SWING'
   | 'DOOR_CLEARANCE'
   | 'WALKWAY_CLEARANCE'
@@ -119,6 +122,7 @@ export interface ValidationResult {
 
 export interface ValidationOptions {
   previousAnchors?: PreviousAnchors;
+  previousSurfaceBindings?: PreviousSurfaceBindings;
   /** FR-DSN-26 walkway width; SRS placeholder 0.60 m (OI-30). */
   walkwayWidth?: number;
   /** Tolerance for wall-anchored items sinking into the wall (metres). */
@@ -127,7 +131,7 @@ export interface ValidationOptions {
   skipWalkway?: boolean;
 }
 
-const DEFAULTS: Required<Omit<ValidationOptions, 'previousAnchors'>> = {
+const DEFAULTS: Required<Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings'>> = {
   walkwayWidth: 0.6,
   wallTolerance: 0.05,
   skipWalkway: false,
@@ -163,6 +167,9 @@ export function validateScene(
   const walls = wallsOf(polygon);
   const issues: PlacementIssue[] = [];
   const clearances: ItemClearance[] = [];
+
+  const surfaceIndex = surfaceItemIndex(scene);
+  const surfaceHosts = new Map<string, string>();
 
   // Resolve footprints once.
   const placed: {
@@ -267,24 +274,38 @@ export function validateScene(
         message: `This item's ${label(p.anchor)} placement is no longer offered for its category.`,
       });
     }
-    if (p.anchor === 'SURFACE' && (admitted || unchanged)) {
-      const host = p.item.parentItemId
-        ? placed.find((h) => h.id === p.item.parentItemId)
-        : undefined;
+    if (p.anchor === 'SURFACE') {
+      const rawHost = surfaceHostOf(p.item, surfaceIndex);
+      const host = rawHost ? placed.find((h) => h.item === rawHost) : undefined;
+      const block = (reason: string) => issues.push({
+        code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: host ? [p.id, host.id] : [p.id],
+        message: 'This item needs a valid supporting surface.', details: { reason },
+      });
       if (!host) {
-        issues.push({
-          code: 'ANCHOR_SURFACE',
-          severity: 'BLOCK',
-          itemIds: [p.id],
-          message: 'This item needs a surface (e.g. a table) to sit on.',
-        });
-      } else if (!convexPolygonsOverlap(p.corners, host.corners)) {
-        issues.push({
-          code: 'ANCHOR_SURFACE',
-          severity: 'BLOCK',
-          itemIds: [p.id, host.id],
-          message: 'This item is not on top of its supporting surface.',
-        });
+        const reason = surfaceIndex.get(p.id) === null ? 'ambiguous-guest'
+          : !p.item.parentItemId ? 'missing-host'
+          : p.item.parentItemId === p.id ? 'self-host'
+          : surfaceIndex.get(p.item.parentItemId) === null ? 'ambiguous-host'
+          : !surfaceIndex.has(p.item.parentItemId) ? 'missing-host'
+          : rawHost ? 'unknown-host' : 'invalid-host';
+        block(reason);
+      } else {
+        surfaceHosts.set(p.id, host.id);
+        const saved = opt.previousSurfaceBindings?.get(p.id);
+        const sameBinding = saved?.productId === p.item.productId &&
+          saved.parentItemId === host.id && saved.hostProductId === host.item.productId;
+        if (host.dims.carriesItems !== true) {
+          if (sameBinding) issues.push({
+            code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
+            message: 'The saved supporting surface no longer accepts new items.',
+          });
+          else block('host-disabled');
+        }
+        const support = surfaceSupport(host.fp, host.item.position.y, host.dims.height, host.dims.heightMap, p.fp);
+        if (!support.supported) block(support.reason);
+        else if (!Number.isFinite(p.item.position.y) ||
+          Math.abs(p.item.position.y - support.topY) > SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON)
+          block('base-height');
       }
     }
 
@@ -322,7 +343,7 @@ export function validateScene(
       });
     }
     if (
-      (p.anchor === 'FLOOR' || p.anchor === 'SURFACE') &&
+      p.anchor === 'FLOOR' &&
       footprintTouchesBothLevels(room, p.fp)
     ) {
       issues.push({
@@ -475,6 +496,15 @@ export function validateScene(
         }
       }
     }
+  }
+
+  // One unordered warning per same-host guest pair. No exemption from any hard check above.
+  const guests = placed.filter((p) => p.anchor === 'SURFACE' && surfaceHosts.has(p.id));
+  for (let i = 0; i < guests.length; i++) for (let j = i + 1; j < guests.length; j++) {
+    const a = guests[i]!, b = guests[j]!;
+    if (surfaceHosts.get(a.id) === surfaceHosts.get(b.id) && convexPolygonsOverlap(a.corners, b.corners))
+      issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
+        message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
   }
 
   // Pairwise overlaps (WARNING) — floor-anchored items only (a chandelier above a table is not an overlap).

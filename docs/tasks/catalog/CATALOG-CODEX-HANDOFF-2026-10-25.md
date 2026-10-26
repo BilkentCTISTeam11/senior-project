@@ -175,3 +175,23 @@ map value guards and preserve surface baseline on markSaved without authoritativ
 %81 verified idle in this worktree; %82 hosts persistentAPIwatch and must not receive shell work.
 No implementation dispatched before architecture acceptance. Root-only private API runner draft
 under /private/tmp/catalog-cv2-08a2 has not run and awaits actual fixture/config/security review.
+
+Architecture A1–A8 accepted and committedca84dde. During dispatch, owner submitted a new A-status
+question in%81 between verification and send; root's08a2 message queued behind it. Root acknowledged
+the dispatch timing mistake, did not interrupt/close the owner session or start another implementer.
+Follow-up capture confirms%81 actually reading the08a2 task and creating surfaceSupport.ts and
+surfaceBindings.ts (Working2m15). Continue with this single implementer, no duplicated worker.
+
+Independent Code/API-security reviews are started, source-only until actual implementation/config
+is ready. First runner finding: quiesce the owned test process group before after-fixture/postflight
+counts; root fixed normal cleanup vs interruption state and added the stop before evidence reads.
+Runner remains unexecuted; no new DB/schema/storage writes have occurred in08a2.
+
+## Claude resumes orchestration (2026-10-26 14:0x)
+
+Owner: Claude %29 takes orchestration back. Verified state: HEAD `ca84dde`; Codex delivered CV2-07b
+(`99e0291`, isolated E2E 2/2), CV2-08a1 (`8b8ac01`), CV2-08a2 spec/architecture (`ca84dde`); 08a2
+implementation WIP present with code review (no blocker), API-security (H1 closed, execution-safety
+approve) and web review; open: T1–T3 test-meaningfulness fixes, final acceptance, reviewed private API
+runner (`/private/tmp/catalog-cv2-08a2`, unexecuted), local commit. %80/%81 were at their Codex usage
+limit (resets 14:18). Continue 08a2 with %81 as implementer.

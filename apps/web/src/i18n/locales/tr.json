@@ -2879,6 +2879,7 @@
       "VERTICAL_BOUNDARY": "Bu eşyanın bir kısmı zeminin altında veya tavanın üstünde.",
       "STEP_STRADDLE": "Bu eşya iki zemin seviyesinin üzerine taşıyor.",
       "ANCHOR_SURFACE": "Bu eşya uygun bir yüzeye yerleştirilmeli.",
+      "SURFACE_HOST_NO_LONGER_ALLOWED": "Bu kayıtlı yüzey artık yeni eşya taşımaya uygun değil; mevcut ilişki korunabilir.",
       "ANCHOR_NO_LONGER_ALLOWED": "Bu eşyanın kayıtlı yerleşimi artık kategorisinde sunulmuyor; kalabilir ama yeni eşyalar böyle yerleştirilemez.",
       "DOOR_SWING": "Bu eşya kapının açılmasını engelliyor.",
       "DOOR_CLEARANCE": "Bu eşya kapıya {{width}} m'den yakın; kapı önünü boş bırak.",

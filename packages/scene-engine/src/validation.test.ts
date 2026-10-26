@@ -60,7 +60,7 @@ const room: RoomDocument = {
 
 const products = new Map<string, ProductDims>([
   ['sofa', { productId: 'sofa', width: 1.8, depth: 0.9, height: 0.85, anchorType: 'FLOOR' }],
-  ['table', { productId: 'table', width: 1.2, depth: 0.7, height: 0.45, anchorType: 'FLOOR' }],
+  ['table', { productId: 'table', width: 1.2, depth: 0.7, height: 0.45, anchorType: 'FLOOR', carriesItems: true }],
   ['lamp', { productId: 'lamp', width: 0.3, depth: 0.3, height: 0.5, anchorType: 'SURFACE' }],
   ['sconce', { productId: 'sconce', width: 0.2, depth: 0.1, height: 0.3, anchorType: 'WALL' }],
   [

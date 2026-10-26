@@ -2879,6 +2879,7 @@
       "VERTICAL_BOUNDARY": "Part of this item is below the floor or above the ceiling.",
       "STEP_STRADDLE": "This item spans both floor levels.",
       "ANCHOR_SURFACE": "This item must sit on a suitable surface.",
+      "SURFACE_HOST_NO_LONGER_ALLOWED": "This saved supporting surface no longer accepts new items; the existing relationship can remain.",
       "ANCHOR_NO_LONGER_ALLOWED": "This item's saved placement is no longer offered for its category; it can stay, but new items can't be placed this way.",
       "DOOR_SWING": "This item blocks a door from opening.",
       "DOOR_CLEARANCE": "This item is closer than {{width}} m to a door; keep the doorway clear.",

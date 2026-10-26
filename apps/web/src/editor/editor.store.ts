@@ -31,6 +31,8 @@ import {
   placedItemRotationY,
   type PreviousAnchors,
   previousAnchorsOf,
+  previousSurfaceBindingsOf,
+  type PreviousSurfaceBindings,
   type ProductDims,
   resolveExterior,
   snapFootprintToWalls,
@@ -85,6 +87,7 @@ interface EditorState {
   products: Record<string, EditorProduct>;
   /** Stored (productId, anchor) per item of the design as loaded or last saved (CV2-07a C1). */
   validationBaseline: PreviousAnchors;
+  surfaceValidationBaseline: PreviousSurfaceBindings;
   selectedId: string | null;
   /** Product the pointer is currently over (editable 3D modes only); drives the hover outline and
    * spacing badge, and the "move" cursor. */
@@ -326,9 +329,10 @@ function validateEditorScene(
   scene: SceneDocument,
   products: Record<string, EditorProduct>,
   baseline: PreviousAnchors,
+  surfaceBaseline: PreviousSurfaceBindings,
   options: ValidationOptions = {},
 ): ValidationResult {
-  return validateScene(room, scene, dimsOf(products), { ...options, previousAnchors: baseline });
+  return validateScene(room, scene, dimsOf(products), { ...options, previousAnchors: baseline, previousSurfaceBindings: surfaceBaseline });
 }
 
 /**
@@ -459,6 +463,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   scene: null,
   products: {},
   validationBaseline: new Map(),
+  surfaceValidationBaseline: new Map(),
   selectedId: null,
   hoveredItemId: null,
   hoveredHandle: null,
@@ -495,6 +500,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
     const scene = pinFixedItems(room, saved, map);
     const validationBaseline = previousAnchorsOf(saved);
+    const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
     set({
       designId,
       roomId,
@@ -519,7 +525,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       past: [],
       future: [],
       validationBaseline,
-      validation: validateEditorScene(room, scene, map, validationBaseline),
+      surfaceValidationBaseline,
+      validation: validateEditorScene(room, scene, map, validationBaseline, surfaceValidationBaseline),
       lastSavedAt: Date.now(),
       lastChangeAt: null,
       draftOpeningId: null,
@@ -610,7 +617,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       // Full validation (including walkway) runs on the settled scene.
       validation:
         room && scene
-          ? validateEditorScene(room, scene, products, get().validationBaseline)
+          ? validateEditorScene(room, scene, products, get().validationBaseline, get().surfaceValidationBaseline)
           : get().validation,
     });
   },
@@ -635,7 +642,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       // Touch drag updates only need the new position. Validate once on release in setDragging(false).
       validation: deferTouchValidation
         ? get().validation
-        : validateEditorScene(room, next, products, get().validationBaseline, {
+        : validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline, {
             skipWalkway: dragging || transient,
           }),
     });
@@ -1211,7 +1218,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
       dirty: true,
-      validation: validateEditorScene(room, prev, products, get().validationBaseline),
+      validation: validateEditorScene(room, prev, products, get().validationBaseline, get().surfaceValidationBaseline),
     });
   },
   redo: () => {
@@ -1223,21 +1230,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
       dirty: true,
-      validation: validateEditorScene(room, next, products, get().validationBaseline),
+      validation: validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline),
     });
   },
   markSaved: (version, savedScene) =>
     set((s) => {
       // The server compares the next save with what it stored now, so the editor does too.
       const validationBaseline = previousAnchorsOf(savedScene ?? s.scene ?? { items: [] });
+      const surfaceValidationBaseline = savedScene ? previousSurfaceBindingsOf(savedScene) : s.surfaceValidationBaseline;
       return {
         version,
         dirty: false,
         lastSavedAt: Date.now(),
         validationBaseline,
+        surfaceValidationBaseline,
         validation:
           s.room && s.scene
-            ? validateEditorScene(s.room, s.scene, s.products, validationBaseline)
+            ? validateEditorScene(s.room, s.scene, s.products, validationBaseline, surfaceValidationBaseline)
             : s.validation,
       };
     }),
@@ -1273,7 +1282,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         dirty: true,
         lastChangeAt: Date.now(),
         validation: scene
-          ? validateEditorScene(room, scene, s.products, s.validationBaseline)
+          ? validateEditorScene(room, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline)
           : s.validation,
       };
     }),
@@ -1340,7 +1349,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         future: s.future.map((entry) => moveOpeningFinishId(entry, draftId, null)),
         ...(scene !== s.scene ? { dirty: true, lastChangeAt: Date.now() } : {}),
         validation: scene
-          ? validateEditorScene(withoutDraft, scene, s.products, s.validationBaseline)
+          ? validateEditorScene(withoutDraft, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline)
           : s.validation,
       };
     });
@@ -1366,7 +1375,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         future: s.future.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
         draftOpeningId: null,
         validation: scene
-          ? validateEditorScene(confirmedRoom, scene, s.products, s.validationBaseline)
+          ? validateEditorScene(confirmedRoom, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline)
           : s.validation,
       };
     });

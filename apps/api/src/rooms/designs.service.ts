@@ -17,6 +17,7 @@ import {
   productPlacement,
   geometricSize,
   previousAnchorsOf,
+  previousSurfaceBindingsOf,
   type PricedProduct,
   type ProductDims,
   summarizeCost,
@@ -262,6 +263,7 @@ export class DesignsService {
     const { dims, priced } = await this.catalogFor(scene);
     const validation = validateScene(roomDoc, scene, dims, {
       previousAnchors: previousAnchorsOf(stored),
+      previousSurfaceBindings: previousSurfaceBindingsOf(stored),
     });
     const cost = summarizeCost(scene, priced);
     return { validation, cost, dims };
