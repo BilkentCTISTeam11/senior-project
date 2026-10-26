@@ -13,13 +13,23 @@ function pinned(bytes: Uint8Array, expectedSha256: string, code: string): unknow
   return parseStrictJson(Buffer.from(bytes).toString('utf8'));
 }
 
-/** K1: A's reviewed leaf replaces B's mapping only for these frozen ids. */
+/**
+ * K1: frozen, reviewed category differences. `categorySlug` is A's reviewed slug for the id;
+ * `winner` (default `a`) says which side's leaf the record uses: `a` = A's slug, `b` = B's mapping.
+ */
 export const CategoryOverridesSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
     revision: TextSchema,
     overrides: z
-      .array(z.strictObject({ sourceId: IdSchema, categorySlug: IdSchema, reason: TextSchema }))
+      .array(
+        z.strictObject({
+          sourceId: IdSchema,
+          categorySlug: IdSchema,
+          winner: z.enum(['a', 'b']).optional(),
+          reason: TextSchema,
+        }),
+      )
       .max(1000),
   })
   .refine(
@@ -29,7 +39,7 @@ export const CategoryOverridesSchema = z
 export interface CategoryOverrides {
   sha256: string;
   revision: string;
-  bySourceId: ReadonlyMap<string, { categorySlug: string; reason: string }>;
+  bySourceId: ReadonlyMap<string, { categorySlug: string; winner: 'a' | 'b'; reason: string }>;
 }
 export function loadCategoryOverrides(
   bytes: Uint8Array,
@@ -44,7 +54,10 @@ export function loadCategoryOverrides(
     bySourceId: new Map(
       [...parsed.overrides]
         .sort((a, b) => byteCompare(a.sourceId, b.sourceId))
-        .map((o) => [o.sourceId, { categorySlug: o.categorySlug, reason: o.reason }]),
+        .map((o) => [
+          o.sourceId,
+          { categorySlug: o.categorySlug, winner: o.winner ?? 'a', reason: o.reason },
+        ]),
     ),
   };
 }

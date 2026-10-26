@@ -618,94 +618,206 @@ The descriptor-converter update requires a new reviewed committed-tree bundle. T
 that step. Orchestrator Claude will rebuild and record new provenance after review/commit. Codex
 performs only local synthetic development checks; no owner server commands are run here.
 
-## 6. A-09 final manifest (CV2-05a5): verify, descriptors, inspect, dry-run
+## 6. A-09 final manifest (CV2-05a5): parse, verify, descriptors, inspect, dry-run
 
-Added by the CV2-05a5 review fixes (K11). Not yet executed. It needs a newly rebuilt, reviewed, committed bundle
-that contains the `a09-descriptors` / `a09-dry-run` modes (earlier digests do not). The same rules apply as
-§2–§4: owner tmux pane only, never root, `--network none`, read-only mounts, a new run directory per run, no
-DB/storage/network, no resume or overwrite.
+Added by the CV2-05a5 review fixes (K11, RB1–RB4); not yet executed. It needs a **newly rebuilt** bundle from
+the reviewed commit that contains `a09-parse`, `a09-descriptors` and `a09-dry-run` (built and recorded as in
+§3: the trusted commit, `INSPECT_EXPECTED_SHA256` and the bundle name come from the local terminal; earlier
+digests do not contain these modes). Every block below runs in **bash** inside the owner's
+`catalog-inspect` tmux session (§4), never as root, with `--network none`, read-only `--mount …,readonly`
+sources and one fresh `mkdir -m 700` output directory as the only writable mount. No DB, storage or network;
+no resume or overwrite (a new run uses a new `A09_RUN`).
 
-**Pins (reviewed literals, never computed at run time).** `A09_MANIFEST_SHA256` is the digest of
-`final-manifest-v1.jsonl` from A's `HASHES.txt`. `A09_COMPLETED_SHA256` is the digest of `COMPLETED.json`
-that the orchestrator reviewed. The CLI refuses a mismatch of either (`a09_manifest_pin_mismatch`,
-`a09_completed_pin_mismatch`), any file in `final-v1/` that COMPLETED does not bind (`a09_unbound_file`), and
-any record reference that resolves into `final-v1/` (`a09_ref_in_final_dir`).
+**Pins (reviewed literals, never computed at run time).** `A09_MANIFEST_SHA256` = digest of
+`final-manifest-v1.jsonl` from A's `HASHES.txt`; `A09_COMPLETED_SHA256` = digest of `COMPLETED.json` that
+the orchestrator reviewed. The CLI refuses a mismatch of either (`a09_manifest_pin_mismatch`,
+`a09_completed_pin_mismatch`), any file in `final-v1/` that COMPLETED does not bind (`a09_unbound_file`) and
+any record reference resolving into `final-v1/` (`a09_ref_in_final_dir`).
 
-**Roots.** The four A roots are mounted read-only at fixed aliases under `/data/a09`. The aliases are a fixed
-allowlist. They must not overlap each other or B's reserved prefixes (`abo`, `fixtures`, `sam3d`, `control`,
-`a09-missing`), and they must not lie inside the final directory:
+**Roots (RB3).** Each alias mounts exactly A's declared root, the narrowest directory A's relative paths are
+defined against (A-09 mapping, run command), read-only at a fixed container path. The CLI rejects aliases
+that overlap each other, B's reserved prefixes (`abo`, `fixtures`, `sam3d`, `control`, `a09-missing`) or the
+final directory:
 
-| A root | Host path | Container path | `--alias-*` |
+| A root | Host source (A's declared root) | Container | `--alias-*` |
 |---|---|---|---|
 | catalog | `$HOME/catalog-assets` | `/data/a09/catalog` | `a09/catalog` |
 | abo | `$HOME/seed-abo` | `/data/a09/abo` | `a09/abo` |
 | fixtures | `$HOME/seed-fixtures` | `/data/a09/fixtures` | `a09/fixtures` |
 | sam | `$HOME/seed-sam3d` | `/data/a09/sam` | `a09/sam` |
 
-**Pre-check (S9).** Run this before the authoritative run; the output must be empty. The inspector also
-refuses hardlinks and symlinks on every read.
+### 6.0 Session guard (paste at the top of every block)
 
-```sh
-find "$HOME/catalog-assets/a09-20261026" "$HOME/seed-abo/out" "$HOME/seed-fixtures" "$HOME/seed-sam3d" \
-  -xdev \( -type l -o \( -type f -links +1 \) \) -print | head -20
-```
-
-**Step 1: verify + descriptors** (exit 0 = every reference re-hashed equal; exit 2 = some references failed,
-listed in `a09-verification.json`; any other exit is a stop).
-
-```sh
-test -n "${TMUX:-}" && test "$(id -u)" -ne 0 || exit 1
-printf '%s' "$A09_MANIFEST_SHA256$A09_COMPLETED_SHA256" | grep -Eq '^[0-9a-f]{128}$' || { echo 'STOP: pins'; exit 1; }
-A09_RUN=$(date -u +%Y%m%dT%H%M%SZ)
-A09_OUT="$HOME/catalog-inspect/a09-$A09_RUN"; mkdir -m 700 "$A09_OUT" "$A09_OUT/descriptors" || exit 1
-A09_MOUNTS=(--mount "type=bind,src=$HOME/catalog-assets,dst=/data/a09/catalog,readonly"
+```bash
+test -n "${TMUX:-}" && test "$(tmux display-message -p '#S')" = catalog-inspect || { echo 'STOP: run inside the catalog-inspect tmux session'; exit 1; }
+test "$(id -u)" -ne 0 || { echo 'STOP: do not run as root'; exit 1; }
+command -v timeout >/dev/null || { echo 'STOP: GNU timeout unavailable'; exit 1; }
+cd "$HOME/catalog-inspect" || exit 1
+umask 077
+test -n "${INSPECT_IMAGE:-}" || { echo 'STOP: INSPECT_IMAGE missing'; exit 1; }
+test -n "${INSPECT_BUNDLE_NAME:-}" || { echo 'STOP: INSPECT_BUNDLE_NAME missing'; exit 1; }
+printf '%s' "${INSPECT_EXPECTED_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: INSPECT_EXPECTED_SHA256'; exit 1; }
+test "$(sha256sum "$INSPECT_BUNDLE_NAME" | cut -d ' ' -f 1)" = "$INSPECT_EXPECTED_SHA256" || { echo 'STOP: bundle differs from trusted local digest'; exit 1; }
+printf '%s' "${A09_MANIFEST_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: A09_MANIFEST_SHA256'; exit 1; }
+printf '%s' "${A09_COMPLETED_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: A09_COMPLETED_SHA256'; exit 1; }
+A09_FINAL_HOST="$HOME/catalog-assets/a09-20261026/final-v1"
+test -d "$A09_FINAL_HOST" && test -f "$A09_FINAL_HOST/COMPLETED.json" || { echo 'STOP: final-v1 or its COMPLETED marker missing'; exit 1; }
+A09_DOCKER=(docker run --rm --pull never --network none --read-only --init --cap-drop ALL
+  --security-opt no-new-privileges --memory 1g --memory-swap 1g --cpus 2 --pids-limit 64 --stop-timeout 10
+  -u "$(id -u):$(id -g)" --workdir /app/worker
+  --env NODE_PATH=/app/worker/node_modules:/app/node_modules --env VIPS_CONCURRENCY=1 --env UV_THREADPOOL_SIZE=2
+  --mount "type=bind,src=$HOME/catalog-inspect/$INSPECT_BUNDLE_NAME,dst=/opt/catalog-inspector.cjs,readonly")
+A09_ROOT_MOUNTS=(--mount "type=bind,src=$HOME/catalog-assets,dst=/data/a09/catalog,readonly"
   --mount "type=bind,src=$HOME/seed-abo,dst=/data/a09/abo,readonly"
   --mount "type=bind,src=$HOME/seed-fixtures,dst=/data/a09/fixtures,readonly"
-  --mount "type=bind,src=$HOME/seed-sam3d,dst=/data/a09/sam,readonly"
-  --mount "type=bind,src=$HOME/catalog-inspect/$INSPECT_BUNDLE_NAME,dst=/opt/catalog-inspector.cjs,readonly")
+  --mount "type=bind,src=$HOME/seed-sam3d,dst=/data/a09/sam,readonly")
 A09_ALIASES=(--alias-catalog a09/catalog --alias-abo a09/abo --alias-fixtures a09/fixtures --alias-sam a09/sam)
-A09_PINS=(--final a09/catalog/a09-20261026/final-v1 --manifest-sha256 "$A09_MANIFEST_SHA256" --completed-sha256 "$A09_COMPLETED_SHA256")
-timeout --signal=TERM --kill-after=30s 2h docker run --rm --pull never --name "catalog-a09-desc-$A09_RUN" \
-  --network none --read-only --init --cap-drop ALL --security-opt no-new-privileges \
-  --memory 1g --memory-swap 1g --cpus 2 --pids-limit 64 --stop-timeout 10 \
-  -u "$(id -u):$(id -g)" --workdir /app/worker --env NODE_PATH=/app/worker/node_modules:/app/node_modules \
-  "${A09_MOUNTS[@]}" --mount "type=bind,src=$A09_OUT/descriptors,dst=/work" \
+A09_PINS=(--manifest-sha256 "$A09_MANIFEST_SHA256" --completed-sha256 "$A09_COMPLETED_SHA256")
+```
+
+### 6.1 Read-only parse of the real final-v1 (K9; run first, before anything else)
+
+Mounts **only** `final-v1` (read-only) and writes nothing; it stops after `parseA09Final` and prints counts
+(records, sources, statuses, flag/reason code counts, pins, distinct references) or one error code. Send the
+printed line (or the code) to the orchestrator and stop until it is reviewed.
+
+```bash
+# 6.0 guard first
+A09_RUN=$(date -u +%Y%m%dT%H%M%SZ)
+A09_OUT="$HOME/catalog-inspect/a09-$A09_RUN"
+mkdir -m 700 "$A09_OUT" || exit 1
+timeout --signal=TERM --kill-after=30s 10m "${A09_DOCKER[@]}" --name "catalog-a09-parse-$A09_RUN" \
+  --mount "type=bind,src=$A09_FINAL_HOST,dst=/data/final,readonly" \
+  --entrypoint node "$INSPECT_IMAGE" /opt/catalog-inspector.cjs a09-parse \
+    --root /data --final final "${A09_PINS[@]}" \
+  > "$A09_OUT/a09-parse.log" 2>&1
+printf 'a09-parse exit %s (0 = parsed; 1 = structural error code below)\n' "$?"
+cat "$A09_OUT/a09-parse.log"
+printf 'A09_RUN=%s\n' "$A09_RUN"
+```
+
+### 6.2 Pre-checks on exactly the mounted sources (S9, RB3)
+
+Both lists must be empty. The first covers the four mounted roots (symlinks and multiply linked files; the
+inspector also refuses both on read). The second confirms no credentials sit under them (the fal key lives
+only in `~/.config/renoda/fal.env`, which is never mounted); it prints names only, never contents.
+
+```bash
+# 6.0 guard first
+for src in "$HOME/catalog-assets" "$HOME/seed-abo" "$HOME/seed-fixtures" "$HOME/seed-sam3d"; do
+  find "$src" -xdev \( -type l -o \( -type f -links +1 \) \) -print | head -20
+done
+for src in "$HOME/catalog-assets" "$HOME/seed-abo" "$HOME/seed-fixtures" "$HOME/seed-sam3d"; do
+  find "$src" -xdev \( -name '*.env' -o -name '.env*' -o -name 'fal*' -o -name '*.pem' -o -name '*.key' \
+    -o -name 'id_*' -o -name '.netrc' -o -name 'credentials*' -o -name '.ssh' \) -print | head -20
+done
+```
+
+### 6.3 Verify + descriptors
+
+Exit 0 = every reference re-hashed equal; exit 2 = some references failed (listed by code in
+`a09-verification.json`); any other exit is a stop.
+
+```bash
+# 6.0 guard first; reuse A09_RUN/A09_OUT from 6.1
+test -n "${A09_OUT:-}" && test -d "$A09_OUT" || { echo 'STOP: A09_OUT from 6.1'; exit 1; }
+mkdir -m 700 "$A09_OUT/descriptors" || exit 1
+timeout --signal=TERM --kill-after=30s 2h "${A09_DOCKER[@]}" --name "catalog-a09-desc-$A09_RUN" \
+  "${A09_ROOT_MOUNTS[@]}" --mount "type=bind,src=$A09_OUT/descriptors,dst=/work" \
   --entrypoint node "$INSPECT_IMAGE" /opt/catalog-inspector.cjs a09-descriptors \
-    --root /data "${A09_PINS[@]}" "${A09_ALIASES[@]}" --out-dir /work \
-  > "$A09_OUT/a09-descriptors.log" 2>&1; echo "a09-descriptors exit $?"
+    --root /data --final a09/catalog/a09-20261026/final-v1 "${A09_PINS[@]}" "${A09_ALIASES[@]}" --out-dir /work \
+  > "$A09_OUT/a09-descriptors.log" 2>&1
+printf 'a09-descriptors exit %s\n' "$?"
+cat "$A09_OUT/a09-descriptors.log"
 ```
 
-**Step 2: inspect** each `a09-{fixtures,sam3d,abo}-descriptors.jsonl` with the §4 `run_catalog_inspect`
-container flags. Mount the same four aliases instead of the §4 asset trees, mount `$A09_OUT/descriptors` at
-`/data/control/generated:ro`, and write `facts-a09-<source>.json` to a new `/work`. Exit 0 or 2 continue,
-as in §4.
+### 6.4 Inspect
 
-**Step 3: dry-run.** This runs in a container as well: it re-verifies every reference, so it needs the four
-aliases. Additional read-only mounts:
-- B's control inputs at `/data/control/inputs`: `abo-mapped.json`, `abo-families.json`, `sam3d-sources.json`,
-  `category-roles.json`, `catalog.json`, the pinned selection (plus the revision-2 base when revision 3 is
-  used), and optionally the pinned `category-overrides-r3.json` and `CV2-05a6-sam-equivalents.json`.
-- The facts files at `/data/control/facts`.
-- Every file the selection cites in its `sourceArtifacts`, at exactly the recorded relative path (K4).
-
-```sh
-... a09-dry-run --root /data "${A09_PINS[@]}" "${A09_ALIASES[@]}" \
-  --mapped control/inputs/abo-mapped.json --families control/inputs/abo-families.json \
-  --sam control/inputs/sam3d-sources.json --roles control/inputs/category-roles.json \
-  --categories control/inputs/catalog.json \
-  --selection control/inputs/selection.json --selection-sha256 "$SELECTION_SHA256" \
-  [--base-selection control/inputs/selection-r2.json] \
-  [--category-overrides control/inputs/category-overrides-r3.json --category-overrides-sha256 "$OVERRIDES_SHA256"] \
-  [--equivalents control/inputs/CV2-05a6-sam-equivalents.json --equivalents-sha256 "$EQUIVALENTS_SHA256"] \
-  --facts-abo control/facts/facts-a09-abo.json --facts-fixtures control/facts/facts-a09-fixtures.json \
-  --facts-sam control/facts/facts-a09-sam3d.json --revision "a09-$A09_RUN" \
-  --manifest-out /work/manifests.json --report-out /work/report.json --registry-out /work/registry.json
+```bash
+# 6.0 guard first
+mkdir -m 700 "$A09_OUT/facts" || exit 1
+run_a09_inspect() {
+  a09_source=$1
+  a09_limit=$2
+  if timeout --signal=TERM --kill-after=30s "$a09_limit" "${A09_DOCKER[@]}" \
+    --name "catalog-a09-inspect-$a09_source-$A09_RUN" "${A09_ROOT_MOUNTS[@]}" \
+    --mount "type=bind,src=$A09_OUT/descriptors,dst=/data/control/generated,readonly" \
+    --mount "type=bind,src=$A09_OUT/facts,dst=/work" \
+    --entrypoint node "$INSPECT_IMAGE" /opt/catalog-inspector.cjs inspect \
+      --root /data --input "control/generated/a09-$a09_source-descriptors.jsonl" \
+      --out "/work/facts-a09-$a09_source.json" \
+    > "$A09_OUT/inspect-$a09_source.log" 2>&1; then a09_rc=0; else a09_rc=$?; fi
+  case "$a09_rc" in
+    0|2) printf '%s: inspect exit %s\n' "$a09_source" "$a09_rc" ;;
+    *) docker stop "catalog-a09-inspect-$a09_source-$A09_RUN" >/dev/null 2>&1 || true
+       printf 'STOP: %s inspect exit %s\n' "$a09_source" "$a09_rc"; return 1 ;;
+  esac
+}
+run_a09_inspect fixtures 2h && run_a09_inspect sam3d 2h && run_a09_inspect abo 24h
 ```
 
-The dry-run stops with an error in these cases:
-- B's `abo-mapped`, `abo-families` or `sam3d-sources` differ from A's pinned copies (`a09_input_pin_mismatch`).
-- A facts file was not produced from the descriptors B regenerates (`facts_descriptor_mismatch`).
-- An unpinned selection (`selection_pin_mismatch`), override list or equivalents file is given.
+### 6.5 Dry-run (full hardened command, RB2)
 
-Exit 0 means the selected bundle is admissible. Exit 2 means it is not admissible; the report gives each
-reason per record. Only counts and codes are sent back, as in §4.
+Local pane (as in §3): stage B's inputs in a fresh scratch directory, print one digest list, owner scp to
+`$HOME/catalog-inspect/a09-inputs-$A09_RUN/` (created on the server with `mkdir -m 700` first) and copy the
+printed list digest by hand. Files: `abo-mapped.json`, `abo-families.json`, `sam3d-sources.json`
+(`docs/tasks/catalog/assets/`), `category-roles.json` (`packages/catalog-manifest/data/`), `catalog.json`
+(`seed/catalog.json`), the reviewed `selection.json` (and the revision-2 base as `selection-r2.json` when
+`selection.json` is revision 3), optional `category-overrides-r3.json` and `CV2-05a6-sam-equivalents.json`,
+plus every file the selection cites in its `sourceArtifacts`, staged under `cited/<recorded path>` (K4).
+
+```bash
+# 6.0 guard first
+A09_INPUTS="$HOME/catalog-inspect/a09-inputs-$A09_RUN"
+A09_INPUTS_LIST_SHA256='REPLACE_WITH_LOCALLY_PRINTED_LIST_SHA256'
+printf '%s' "$A09_INPUTS_LIST_SHA256" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: inputs list digest'; exit 1; }
+test "$(sha256sum "$A09_INPUTS/inputs.sha256" | cut -d ' ' -f 1)" = "$A09_INPUTS_LIST_SHA256" || { echo 'STOP: inputs list differs'; exit 1; }
+(cd "$A09_INPUTS" && sha256sum -c inputs.sha256) || { echo 'STOP: input differs from trusted digest'; exit 1; }
+printf '%s' "${SELECTION_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: SELECTION_SHA256'; exit 1; }
+A09_OPTIONAL=()
+if test -f "$A09_INPUTS/selection-r2.json"; then
+  A09_OPTIONAL+=(--base-selection control/inputs/selection-r2.json)
+fi
+if test -f "$A09_INPUTS/category-overrides-r3.json"; then
+  printf '%s' "${OVERRIDES_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: OVERRIDES_SHA256'; exit 1; }
+  A09_OPTIONAL+=(--category-overrides control/inputs/category-overrides-r3.json --category-overrides-sha256 "$OVERRIDES_SHA256")
+fi
+if test -f "$A09_INPUTS/CV2-05a6-sam-equivalents.json"; then
+  printf '%s' "${EQUIVALENTS_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: EQUIVALENTS_SHA256'; exit 1; }
+  A09_OPTIONAL+=(--equivalents control/inputs/CV2-05a6-sam-equivalents.json --equivalents-sha256 "$EQUIVALENTS_SHA256")
+fi
+# K4: each file the selection cites is mounted read-only at exactly its recorded relative path.
+A09_CITED_MOUNTS=()
+while IFS= read -r cited; do
+  printf '%s' "$cited" | grep -Eq '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$' || { echo 'STOP: cited path'; exit 1; }
+  case "/$cited/" in */../*|*/./*|/a09/*|/control/*|/final/*|/work/*) echo 'STOP: cited path'; exit 1 ;; esac
+  test -f "$A09_INPUTS/cited/$cited" || { echo 'STOP: cited file missing'; exit 1; }
+  A09_CITED_MOUNTS+=(--mount "type=bind,src=$A09_INPUTS/cited/$cited,dst=/data/$cited,readonly")
+done < <(python3 -I -c 'import json,sys; [print(a["path"]) for a in json.load(open(sys.argv[1]))["sourceArtifacts"]]' "$A09_INPUTS/selection.json")
+mkdir -m 700 "$A09_OUT/dry-run" || exit 1
+timeout --signal=TERM --kill-after=30s 2h "${A09_DOCKER[@]}" --name "catalog-a09-dryrun-$A09_RUN" \
+  "${A09_ROOT_MOUNTS[@]}" "${A09_CITED_MOUNTS[@]}" \
+  --mount "type=bind,src=$A09_INPUTS,dst=/data/control/inputs,readonly" \
+  --mount "type=bind,src=$A09_OUT/facts,dst=/data/control/facts,readonly" \
+  --mount "type=bind,src=$A09_OUT/dry-run,dst=/work" \
+  --entrypoint node "$INSPECT_IMAGE" /opt/catalog-inspector.cjs a09-dry-run \
+    --root /data --final a09/catalog/a09-20261026/final-v1 "${A09_PINS[@]}" "${A09_ALIASES[@]}" \
+    --mapped control/inputs/abo-mapped.json --families control/inputs/abo-families.json \
+    --sam control/inputs/sam3d-sources.json --roles control/inputs/category-roles.json \
+    --categories control/inputs/catalog.json \
+    --selection control/inputs/selection.json --selection-sha256 "$SELECTION_SHA256" \
+    "${A09_OPTIONAL[@]}" \
+    --facts-abo control/facts/facts-a09-abo.json --facts-fixtures control/facts/facts-a09-fixtures.json \
+    --facts-sam control/facts/facts-a09-sam3d.json --revision "a09-$A09_RUN" \
+    --manifest-out /work/manifests.json --report-out /work/report.json --registry-out /work/registry.json \
+  > "$A09_OUT/a09-dry-run.log" 2>&1
+printf 'a09-dry-run exit %s (0 = admissible, 2 = not admissible, other = stop)\n' "$?"
+cat "$A09_OUT/a09-dry-run.log"
+```
+
+The dry-run also stops on: B's `abo-mapped`/`abo-families`/`sam3d-sources` differing from A's pinned copies
+(`a09_input_pin_mismatch`), facts not produced from the descriptors B regenerates (`facts_descriptor_mismatch`),
+an unpinned or changed selection, override list or equivalents file (`selection_pin_mismatch`,
+`selection_artifact_mismatch`, `category_overrides_pin_mismatch`, `sam_equivalents_pin_mismatch`). Send back
+only the printed summary line, exit codes and stop codes, as in §4; the report stays on the server until
+reviewed.

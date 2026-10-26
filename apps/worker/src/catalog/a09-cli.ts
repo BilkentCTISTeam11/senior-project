@@ -2,7 +2,9 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import {
+  a09ExpectedRefs,
   adaptA09Final,
+  dictionary,
   CategoryRolesSchema,
   createAboRegistry,
   DEFAULT_LIMITS,
@@ -27,6 +29,7 @@ import { descriptorJsonl } from './descriptors.js';
 import {
   a09Descriptors,
   a09InputSha256,
+  parseA09FinalDir,
   readA09Input,
   verificationReport,
   verifyA09Final,
@@ -73,13 +76,39 @@ const factsFlag = {
 const strict = (bytes: Uint8Array) => parseStrictJson(Buffer.from(bytes).toString('utf8'));
 
 export async function runA09Mode(
-  mode: 'a09-descriptors' | 'a09-dry-run',
+  mode: 'a09-parse' | 'a09-descriptors' | 'a09-dry-run',
   cli: A09CliContext,
 ): Promise<number> {
   const { root, take } = cli;
   const finalDir = normalizedPath(root, take('--final'));
   const manifestSha256 = take('--manifest-sha256');
   const completedSha256 = take('--completed-sha256');
+  if (mode === 'a09-parse') {
+    // K9: read-only structural check of the real final directory; no alias, asset or output.
+    cli.finishFlags();
+    const { parsed } = await parseA09FinalDir({ root, finalDir, manifestSha256, completedSha256 });
+    const flags = dictionary<number>();
+    const reasons = dictionary<number>();
+    for (const record of parsed.records) {
+      for (const flag of record.flags) flags[flag.code] = (flags[flag.code] ?? 0) + 1;
+      for (const code of record.reasons) reasons[code] = (reasons[code] ?? 0) + 1;
+    }
+    console.info(
+      stableJson({
+        mode,
+        manifestSha256: parsed.hashes.files['final-manifest-v1.jsonl'],
+        completedSha256: parsed.hashes.completed,
+        records: parsed.records.length,
+        sources: parsed.summary.sources,
+        statuses: parsed.summary.statuses,
+        flags,
+        reasons,
+        inputPins: parsed.inputs.length,
+        references: a09ExpectedRefs(parsed.records).size,
+      }).trim(),
+    );
+    return 0;
+  }
   // C8/S7: fixed alias allowlist mapped by explicit configuration, validated before any read.
   const aliases = validateA09Aliases(
     {

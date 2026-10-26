@@ -188,3 +188,38 @@ Worker tests live in `apps/worker/src/catalog/a09-cli.test.ts`.
   - worker 168 (9 A-09 CLI)
   - api-client 13, scene-schema 16, scene-engine 330, api 279, web 325
   - mobile 473 across 40 suites
+
+## Follow-ups after commit 41a835d (Claude implementation agent, 2026-10-27)
+
+- **K9 read-only parse:** a new CLI mode, `a09-parse` (`--root --final --manifest-sha256 --completed-sha256`).
+  It lists the final directory, reads only the bound files, runs `parseA09Final` with both pins and prints
+  counts: records, sources, statuses, flag and reason code counts, input pins and distinct references. On a
+  structural error it prints one code and exits 1. It takes no aliases, opens no asset and writes nothing.
+  `verifyA09Final` now reuses the same `parseA09FinalDir`.
+  - Tests (`a09-cli.test.ts`, "a09-parse"): it succeeds with the asset trees removed and the output
+    directory left empty; a wrong COMPLETED pin gives `a09_completed_pin_mismatch`; an extra alias flag gives
+    `unknown_cli_flags`.
+- **Category overrides `winner`:** each entry may set `winner: 'a' | 'b'` (default `'a'`).
+  - `'b'` keeps B's mapped leaf and admits the reviewed difference without `category_override_unreviewed`.
+    The mount follows the B-mapping rule: the role default, recorded as `mount_overridden`.
+  - `'b'` without a B leaf gives `category_override_mismatch`.
+  - Tests (`a09.test.ts`, "uses A's reviewed leaf…"): the record keeps `sehpa`, has no unreviewed or
+    mismatch blocker and is admitted; the no-B-leaf case blocks.
+- **Runbook §6 rewritten for RB1–RB4:**
+  - 6.0 session guard (RB1, RB4): repeats §4's image, bundle and digest checks and `command -v timeout`;
+    checks each pin separately against `{64}`; requires the `catalog-inspect` tmux session; uses
+    `--mount …,readonly` throughout.
+  - 6.1 K9 parse of the real final-v1: only `final-v1` is mounted.
+  - 6.2 RB3 pre-checks on exactly the four mounted declared roots: symlinks and hardlinks, plus
+    credential-name checks that print names only.
+  - 6.3 verify + descriptors; 6.4 inspect with the alias mounts.
+  - 6.5 (RB2) full hardened `docker run` for `a09-dry-run`:
+    - the only writable mount is a fresh `mkdir -m 700` directory;
+    - control inputs, facts and each file the selection cites are read-only;
+    - `timeout`, with the log written to `$A09_OUT`.
+  - All bash blocks pass `bash -n`. Nothing has been run on the server.
+  - Not done: RB4's "later" item, tightening `RecordSchema.sourcePhotos[].sourceUrl` (05a3 path), is still
+    open.
+- **Checks:** packages build, `pnpm -r typecheck` and `pnpm lint` pass. `pnpm -r test` exits 0:
+  catalog-manifest 167, worker 170, api-client 13, scene-schema 16, scene-engine 330, api 279, web 325,
+  mobile 473.

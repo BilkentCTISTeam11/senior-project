@@ -73,7 +73,9 @@ const run = (records?: A09Record[], overrides: Partial<A09AdapterContext> = {}) 
   const row = (id: string) => result.report.records.find((r) => r.id === id)!;
   return { ...s, ...result, gate, record, reasons, row };
 };
-const overrides = (list: { sourceId: string; categorySlug: string; reason: string }[]) => {
+const overrides = (
+  list: { sourceId: string; categorySlug: string; winner?: 'a' | 'b'; reason: string }[],
+) => {
   const bytes = Buffer.from(
     stableJson({ schemaVersion: 1, revision: 'overrides-synthetic', overrides: list }),
   );
@@ -569,6 +571,34 @@ describe('category precedence and family identity (C6, §1.8)', () => {
     expect(wrongSlug.record(ABO).blockers).toEqual(
       expect.arrayContaining(['category_override_mismatch', 'category_override_unreviewed']),
     );
+    // An explicit `winner: 'b'` keeps B's mapped leaf and admits the reviewed difference.
+    const keepB = run([art], {
+      categoryOverrides: overrides([
+        {
+          sourceId: 'abo-B000000001',
+          categorySlug: 'tablo',
+          winner: 'b',
+          reason: 'owner: B mapping',
+        },
+      ]),
+    });
+    expect(keepB.record(ABO)).toMatchObject({ categorySlug: 'sehpa', mount: 'floor' });
+    expect(keepB.record(ABO).information).toContainEqual({
+      code: 'mount_overridden',
+      from: 'wall',
+      to: 'floor',
+    });
+    expect(keepB.record(ABO).blockers ?? []).not.toContain('category_override_unreviewed');
+    expect(keepB.record(ABO).blockers ?? []).not.toContain('category_override_mismatch');
+    expect(keepB.gate.records.find((g) => g.id === ABO)!.admitted).toBe(true);
+    // `winner: 'b'` needs a B leaf to keep.
+    const noBLeaf = run([art], {
+      aboMapped: [{ ...ABO_MAPPED[0]!, slug: 'not-a-leaf' }, ABO_MAPPED[1]!],
+      categoryOverrides: overrides([
+        { sourceId: 'abo-B000000001', categorySlug: 'tablo', winner: 'b', reason: 'x' },
+      ]),
+    });
+    expect(noBLeaf.record(ABO).blockers).toContain('category_override_mismatch');
     expect(() =>
       run([art], {
         categoryOverrides: overrides([

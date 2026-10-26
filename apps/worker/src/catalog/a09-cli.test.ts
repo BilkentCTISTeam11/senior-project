@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { a09ExpectedRefs, sha256, stableJson, type A09Record } from '@keyif/catalog-manifest';
@@ -170,6 +170,50 @@ async function dryRunArgs(
 afterEach(async () => {
   vi.restoreAllMocks();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+describe('a09-parse (K9 read-only step)', () => {
+  const parseArgs = (root: string, pins: Pins) => [
+    'a09-parse',
+    '--root',
+    root,
+    '--final',
+    FINAL,
+    '--manifest-sha256',
+    pins.manifestSha256,
+    '--completed-sha256',
+    pins.completedSha256,
+  ];
+  it('parses the bound final directory only and prints counts', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const { root, bundle } = await fixture();
+    // No asset is read: the A asset trees outside the final directory are removed first.
+    for (const alias of [ALIASES.abo, ALIASES.fixtures, ALIASES.sam])
+      await rm(join(root, alias), { recursive: true, force: true });
+    expect(await runCli(parseArgs(root, bundle))).toBe(0);
+    const printed = JSON.parse(String(info.mock.calls.at(-1)![0]));
+    expect(printed).toMatchObject({
+      mode: 'a09-parse',
+      manifestSha256: bundle.manifestSha256,
+      completedSha256: bundle.completedSha256,
+      records: 5,
+      sources: { abo: 1, 'renoda-fixture': 1, 'renoda-sam3d': 3 },
+      statuses: { accepted: 3, quarantined: 1, rejected: 1 },
+    });
+    expect(printed.flags.mobile_missing).toBe(3);
+    expect(printed.reasons.owner_drop_visual_hold).toBe(1);
+    expect(printed.references).toBeGreaterThan(20);
+    expect(await readdir(join(root, 'out'))).toEqual([]);
+  });
+  it('fails with the structural code and refuses extra flags', async () => {
+    const { root, bundle } = await fixture();
+    await expect(
+      runCli(parseArgs(root, { ...bundle, completedSha256: sha256('other') })),
+    ).rejects.toThrow('a09_completed_pin_mismatch');
+    await expect(runCli([...parseArgs(root, bundle), '--alias-sam', ALIASES.sam])).rejects.toThrow(
+      'unknown_cli_flags',
+    );
+  });
 });
 
 describe('a09-descriptors (CV2-05a5 C8)', () => {

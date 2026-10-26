@@ -458,14 +458,24 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
     const aSlug = r.categorySlug;
     const aLeaf = !!aSlug && leaves.has(aSlug);
     const bLeaf = !!bSlug && leaves.has(bSlug);
-    // K1 / C6: A's leaf replaces B's mapping only when the frozen override list names it.
+    // K1 / C6: a difference between A's leaf and B's mapping is admitted only when the frozen
+    // override list names it; its `winner` picks A's slug (default) or keeps B's.
     const override = overrides.get(r.sourceId);
-    if (override && (override.categorySlug !== aSlug || !aLeaf))
+    const winner = override?.winner ?? 'a';
+    if (override && (override.categorySlug !== aSlug || !aLeaf || (winner === 'b' && !bLeaf)))
       blockers.add('category_override_mismatch');
     const reviewed = !!override && override.categorySlug === aSlug;
     if (aLeaf && bSlug !== aSlug && !reviewed) blockers.add('category_override_unreviewed');
     const used: 'a' | 'b' | 'none' =
-      aLeaf && (aSlug === bSlug || reviewed || !bLeaf) ? 'a' : bLeaf ? 'b' : aLeaf ? 'a' : 'none';
+      reviewed && winner === 'b' && bLeaf
+        ? 'b'
+        : aLeaf && (aSlug === bSlug || reviewed || !bLeaf)
+          ? 'a'
+          : bLeaf
+            ? 'b'
+            : aLeaf
+              ? 'a'
+              : 'none';
     const categorySlug =
       used === 'a' ? aSlug! : used === 'b' ? bSlug! : (aSlug ?? bSlug ?? UNCATEGORISED);
     if (aSlug !== bSlug)

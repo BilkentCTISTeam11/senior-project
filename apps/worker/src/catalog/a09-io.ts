@@ -61,11 +61,12 @@ export interface A09VerifyResult {
 }
 
 /**
- * Reads the bound final directory (no unbound files allowed), validates it structurally, then
- * re-hashes every distinct record reference. Structural problems throw; per-file problems are
- * returned so the adapter blocks only the affected records.
+ * K9 read-only step: reads the bound final directory (no unbound files) and runs the structural
+ * `parseA09Final` with both reviewed pins. Opens nothing outside the final directory.
  */
-export async function verifyA09Final(options: A09VerifyOptions): Promise<A09VerifyResult> {
+export async function parseA09FinalDir(
+  options: Omit<A09VerifyOptions, 'aliases'>,
+): Promise<{ parsed: ParsedA09Final; bundle: A09FinalBundle; finalDir: string }> {
   const finalDir = normalizedPath(options.root, options.finalDir);
   const entries = await listUnderRoot(options.root, finalDir);
   if (stableJson(entries) !== stableJson([...A09_FINAL_FILES, COMPLETED].sort(byteCompare)))
@@ -80,7 +81,16 @@ export async function verifyA09Final(options: A09VerifyOptions): Promise<A09Veri
     files,
     manifestSha256: options.manifestSha256,
   };
-  const parsed = parseA09Final(bundle);
+  return { parsed: parseA09Final(bundle), bundle, finalDir };
+}
+
+/**
+ * Reads the bound final directory (no unbound files allowed), validates it structurally, then
+ * re-hashes every distinct record reference. Structural problems throw; per-file problems are
+ * returned so the adapter blocks only the affected records.
+ */
+export async function verifyA09Final(options: A09VerifyOptions): Promise<A09VerifyResult> {
+  const { parsed, bundle, finalDir } = await parseA09FinalDir(options);
   const verification = new Map<string, { sha256: string } | { error: string }>();
   const rows: A09VerifyResult['rows'] = [];
   const refs = [...a09ExpectedRefs(parsed.records)];

@@ -168,7 +168,7 @@ async function execute(argv: string[]): Promise<number> {
     ]);
     return descriptorErrors.length || records.some((r) => r.facts.errors?.length) ? 2 : 0;
   }
-  if (mode === 'a09-descriptors' || mode === 'a09-dry-run')
+  if (mode === 'a09-parse' || mode === 'a09-descriptors' || mode === 'a09-dry-run')
     return runA09Mode(mode, {
       root,
       take,
