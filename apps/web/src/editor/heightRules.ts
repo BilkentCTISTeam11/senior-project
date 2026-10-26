@@ -1,5 +1,5 @@
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { ceilingElevationAt, geometricSize } from '@keyif/scene-engine';
+import { CEILING_EDGE_THICKNESS, ceilingElevationAt, geometricSize } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 
 type HeightProduct = Pick<EditorProduct, 'anchorType' | 'fixtureType' | 'categorySlug'>;
@@ -23,17 +23,43 @@ export function isHeightAdjustable(product: HeightProduct): boolean {
   return false;
 }
 
-/** For a fixed-height item, the only height it may have: its top at the local ceiling. */
+/**
+ * 54-B: how deep a spot may sink into the ceiling slab, in metres: the slab's thickness, or the
+ * spot's own height if that is less (its light face must stay visible). 0 for anything else.
+ */
+export function maxRecess(product: HeightProduct & Parameters<typeof geometricSize>[0]): number {
+  if (product.anchorType !== 'CEILING' || product.fixtureType !== 'SPOT') return 0;
+  // 2 mm short of its full height, so its face never sits on (and flickers with) the ceiling plane.
+  return Math.max(0, Math.min(CEILING_EDGE_THICKNESS, geometricSize(product).height - 0.002));
+}
+
+/** A spot's recess from the scene's fixture settings, kept within `maxRecess`. */
+export function recessOf(
+  scene: Pick<SceneDocument, 'lighting'>,
+  itemId: string,
+  product: HeightProduct & Parameters<typeof geometricSize>[0],
+): number {
+  const recess = scene.lighting.fixtures?.find((f) => f.itemId === itemId)?.recess ?? 0;
+  return Math.max(0, Math.min(maxRecess(product), recess));
+}
+
+/**
+ * For a fixed-height item, the only height it may have: its top at the local ceiling, or for a
+ * recessed spot (54-B) its top `recess` metres up inside the ceiling slab.
+ */
 export function pinnedHeight(
   room: RoomDocument,
   item: Pick<PlacedItem, 'position'>,
   product: HeightProduct & Parameters<typeof geometricSize>[0],
+  recess = 0,
 ): number | null {
   if (product.anchorType !== 'WALL' && product.anchorType !== 'CEILING') return null;
   if (isHeightAdjustable(product)) return null;
   return Math.max(
     0,
-    ceilingElevationAt(room, item.position.x, item.position.z) - geometricSize(product).height,
+    ceilingElevationAt(room, item.position.x, item.position.z) -
+      geometricSize(product).height +
+      Math.max(0, Math.min(maxRecess(product), recess)),
   );
 }
 
@@ -50,7 +76,7 @@ export function pinFixedItems(
   let changed = false;
   const items = scene.items.map((item) => {
     const product = products[item.productId];
-    const y = product ? pinnedHeight(room, item, product) : null;
+    const y = product ? pinnedHeight(room, item, product, recessOf(scene, item.id, product)) : null;
     if (y === null || Math.abs(item.position.y - y) < 1e-6) return item;
     changed = true;
     return { ...item, position: { ...item.position, y } };

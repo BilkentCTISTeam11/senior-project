@@ -30,6 +30,7 @@ import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
+import { CEILING_EDGE_THICKNESS } from './extrude';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 
 /** What the engine needs to know about a product; comes from the catalog, never from the client scene. */
@@ -304,9 +305,17 @@ export function validateScene(
       ceilingElevationAt(room, p.fp.cx, p.fp.cz),
       ...p.corners.map(([x, z]) => ceilingElevationAt(room, x, z)),
     );
+    // 54-B: a recessed ceiling spot sits partly inside the ceiling slab, at most its thickness.
+    const recess =
+      p.anchor === 'CEILING'
+        ? Math.min(
+            CEILING_EDGE_THICKNESS,
+            Math.max(0, scene.lighting.fixtures?.find((f) => f.itemId === p.id)?.recess ?? 0),
+          )
+        : 0;
     if (
       p.item.position.y < localFloor - 1e-6 ||
-      Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + 1e-6
+      Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + recess + 1e-6
     ) {
       issues.push({
         code: 'VERTICAL_BOUNDARY',

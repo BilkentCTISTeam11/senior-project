@@ -34,7 +34,7 @@ import {
   validateScene,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { isHeightAdjustable, pinFixedItems, pinnedHeight } from './heightRules';
+import { isHeightAdjustable, maxRecess, pinFixedItems, pinnedHeight, recessOf } from './heightRules';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
 import {
   type MeasurementKind,
@@ -246,7 +246,7 @@ interface EditorState {
   setFixtureLight: (
     itemId: string,
     patch: Omit<
-      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle'>>,
+      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle' | 'recess'>>,
       'colorTemp' | 'angle'
     > & {
       colorTemp?: number | null;
@@ -802,7 +802,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           position = { ...position, y: floorElevationAt(room, position.x, position.z) };
         }
         // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
-        const pinned = item && room && product ? pinnedHeight(room, { position }, product) : null;
+        const pinned =
+          item && room && product
+            ? pinnedHeight(room, { position }, product, recessOf(s, item.id, product))
+            : null;
         if (pinned !== null) position = { ...position, y: pinned };
         if (
           !item ||
@@ -1111,23 +1114,43 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       if (patch.angle === null) delete next.angle;
       else if (patch.angle !== undefined && Number.isFinite(patch.angle))
         next.angle = Math.max(10, Math.min(90, patch.angle));
+      // 54-B: a spot's depth into the ceiling slab; 0 clears it (flush, as before).
+      const state = get();
+      const item = scene.items.find((candidate) => candidate.id === itemId);
+      const product = item ? state.products[item.productId] : undefined;
+      if (patch.recess !== undefined && product && Number.isFinite(patch.recess)) {
+        const recess = Math.round(Math.max(0, Math.min(maxRecess(product), patch.recess)) * 1000) / 1000;
+        if (recess > 0) next.recess = recess;
+        else delete next.recess;
+      }
       // A slider that is released, then blurred, reports the same value twice: the second is no edit.
       const unchanged = current
         ? current.on === next.on &&
           current.intensity === next.intensity &&
           current.colorTemp === next.colorTemp &&
-          current.angle === next.angle
+          current.angle === next.angle &&
+          current.recess === next.recess
         : next.on &&
           next.intensity === 1 &&
           next.colorTemp === undefined &&
-          next.angle === undefined;
+          next.angle === undefined &&
+          next.recess === undefined;
       if (unchanged) return scene;
+      const lighting = {
+        ...scene.lighting,
+        fixtures: [...fixtures.filter((fixture) => fixture.itemId !== itemId), next],
+      };
+      // The spot's own height follows its recess in the same step (one undo entry).
+      const y =
+        item && product && state.room && (current?.recess ?? 0) !== (next.recess ?? 0)
+          ? pinnedHeight(state.room, item, product, next.recess ?? 0)
+          : null;
       return {
         ...scene,
-        lighting: {
-          ...scene.lighting,
-          fixtures: [...fixtures.filter((fixture) => fixture.itemId !== itemId), next],
-        },
+        lighting,
+        ...(y === null
+          ? {}
+          : { items: scene.items.map((i) => (i.id === itemId ? { ...i, position: { ...i.position, y } } : i)) }),
       };
     };
     const transient = options?.transient ?? false;

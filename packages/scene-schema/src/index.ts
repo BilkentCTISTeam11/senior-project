@@ -282,6 +282,11 @@ export const FixtureLightSchema = z.object({
   colorTemp: z.number().int().min(2000).max(6500).optional(),
   /** SPOT fixtures only: cone half-angle in degrees. Ignored by every other fixture type. */
   angle: z.number().min(10).max(90).optional(),
+  /**
+   * SPOT fixtures only (54-B): how far, in metres, the spot sinks into the ceiling slab, so only
+   * its light-emitting face shows. Absent means flush below the ceiling, as before.
+   */
+  recess: z.number().min(0).max(0.3).optional(),
 });
 export type FixtureLight = z.infer<typeof FixtureLightSchema>;
 

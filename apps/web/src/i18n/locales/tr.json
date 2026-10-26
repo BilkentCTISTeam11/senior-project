@@ -2915,7 +2915,8 @@
       "empty": "Katalogda bu türde ürün yok."
     },
     "pickWallNotColumn": "Kolona kapı veya pencere eklenemez. Bir duvara ya da iç duvara tıklayın.",
-    "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin."
+    "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin.",
+    "spotRecess": "Tavana gömme (cm)"
   },
   "messages": {
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",

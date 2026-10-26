@@ -571,6 +571,24 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(onBounds.issues.map((issue) => issue.code)).not.toContain('VERTICAL_BOUNDARY');
   });
 
+  it('lets a recessed ceiling item sit inside the ceiling slab, no deeper (54-B)', () => {
+    const verticalProducts = new Map(products);
+    verticalProducts.set('spot', { productId: 'spot', width: 0.1, depth: 0.1, height: 0.06, anchorType: 'CEILING' });
+    const spot = item('spot-1', 'spot', 2, 1.5, { anchor: 'CEILING', position: { x: 2, y: 2.7 - 0.06 + 0.04, z: 1.5 } });
+    const codes = (recess?: number) => {
+      const s = scene([spot]);
+      const withRecess = { ...s, lighting: { ...s.lighting, fixtures: recess === undefined ? [] : [{ itemId: 'spot-1', on: true, intensity: 1, recess }] } };
+      return validateScene(room, withRecess, verticalProducts, { skipWalkway: true }).issues.map((i) => i.code);
+    };
+    expect(codes()).toContain('VERTICAL_BOUNDARY');
+    expect(codes(0.04)).not.toContain('VERTICAL_BOUNDARY');
+    // A recess past the slab's thickness does not excuse it.
+    const deep = { ...spot, position: { ...spot.position, y: 2.7 - 0.06 + 0.2 } };
+    const s = scene([deep]);
+    const issues = validateScene(room, { ...s, lighting: { ...s.lighting, fixtures: [{ itemId: 'spot-1', on: true, intensity: 1, recess: 0.2 }] } }, verticalProducts, { skipWalkway: true });
+    expect(issues.issues.map((i) => i.code)).toContain('VERTICAL_BOUNDARY');
+  });
+
   it('blocks a wall item only when it overlaps the opening frame in both width and height', () => {
     // Wall 2 runs from x=4 toward x=0; the window frame spans x=3.8..2.6, z=2.94..3, y=0.9..2.1.
     const wallItem = item('wall', 'sconce', 3.2, 2.95, {

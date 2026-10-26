@@ -2915,7 +2915,8 @@
       "empty": "No products of this type in the catalog."
     },
     "pickWallNotColumn": "A column can't take a door or window. Click a wall or an interior wall.",
-    "structureOpeningInvalid": "The door or window doesn't fit in this interior wall here, or it meets another wall or a column. Move or resize it."
+    "structureOpeningInvalid": "The door or window doesn't fit in this interior wall here, or it meets another wall or a column. Move or resize it.",
+    "spotRecess": "Recess into ceiling (cm)"
   },
   "messages": {
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",

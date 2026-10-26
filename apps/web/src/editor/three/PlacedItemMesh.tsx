@@ -21,7 +21,7 @@ import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
 import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
-import { isHeightAdjustable } from '../heightRules';
+import { isHeightAdjustable, maxRecess, recessOf } from '../heightRules';
 import { loadProxyTexture } from './proxyTexture';
 
 interface Props {
@@ -253,6 +253,9 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           </ToolbarButton>
         )}
         {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
+        {product.fixtureType === 'SPOT' && maxRecess(product) > 0 && (
+          <SpotRecessInput item={item} product={product} scene={scene} />
+        )}
         <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
           <Repeat2 className="size-4" />
         </ToolbarButton>
@@ -491,6 +494,80 @@ function SpotAngleInput({ item, scene }: { item: PlacedItem; scene: SceneDocumen
       />
       <span aria-hidden="true" className="text-xs">
         °
+      </span>
+    </div>
+  );
+}
+
+/**
+ * 54-B: how far a spot sinks into the ceiling slab, in cm (0 = flush below the ceiling). Same
+ * commit-on-blur/Enter behaviour as the angle field beside it.
+ */
+function SpotRecessInput({
+  item,
+  product,
+  scene,
+}: {
+  item: PlacedItem;
+  product: EditorProduct;
+  scene: SceneDocument | null;
+}) {
+  const { t } = useTranslation();
+  const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
+  const stored = scene ? recessOf(scene, item.id, product) : 0;
+  const shown = displayCentimetres(stored);
+  const [draft, setDraft] = useState(shown);
+  const input = useRef<HTMLInputElement>(null);
+  const edited = useRef(false);
+
+  useEffect(() => {
+    if (document.activeElement !== input.current) setDraft(shown);
+  }, [shown]);
+
+  const commit = () => {
+    if (!edited.current) {
+      setDraft(shown);
+      return;
+    }
+    edited.current = false;
+    const raw = draft.trim();
+    const centimetres = raw ? Number(raw.replace(',', '.')) : 0;
+    if (Number.isFinite(centimetres)) setFixtureLight(item.id, { recess: centimetres / 100 });
+    setDraft(shown);
+  };
+
+  return (
+    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
+      <input
+        ref={input}
+        type="number"
+        inputMode="decimal"
+        step="any"
+        min={0}
+        max={Math.round(maxRecess(product) * 100)}
+        aria-label={t('editor.spotRecess')}
+        title={t('editor.spotRecess')}
+        value={draft}
+        onChange={(event) => {
+          edited.current = true;
+          setDraft(event.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === 'Escape') {
+            edited.current = false;
+            setDraft(shown);
+            event.currentTarget.blur();
+          }
+        }}
+        className="w-10 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      />
+      <span aria-hidden="true" className="text-xs">
+        cm
       </span>
     </div>
   );

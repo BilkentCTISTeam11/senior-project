@@ -359,6 +359,26 @@ describe('fixed-height items: spots and curtains stay at the ceiling (task 43)',
   const yOf = (id: string) =>
     useEditorStore.getState().scene?.items.find((i) => i.id === id)?.position.y;
 
+  it('recesses a spot into the ceiling slab, clamped to its height, in one undo step (54-B)', () => {
+    reset();
+    const store = useEditorStore.getState();
+    const id = store.addItem(spot);
+    store.setFixtureLight(id, { recess: 0.04 });
+    expect(yOf(id)).toBeCloseTo(2.68);
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.recess).toBe(0.04);
+    // The spot is 6 cm tall: it never sinks out of sight (2 mm short of the ceiling plane).
+    useEditorStore.getState().setFixtureLight(id, { recess: 0.5 });
+    expect(yOf(id)).toBeCloseTo(2.698);
+    useEditorStore.getState().undo();
+    expect(yOf(id)).toBeCloseTo(2.68);
+    // Moving it keeps the recess.
+    useEditorStore.getState().moveItem(id, { x: 1, y: 0, z: 1 });
+    expect(yOf(id)).toBeCloseTo(2.68);
+    useEditorStore.getState().setFixtureLight(id, { recess: 0 });
+    expect(yOf(id)).toBeCloseTo(2.64);
+    expect(useEditorStore.getState().scene?.lighting.fixtures?.[0]?.recess).toBeUndefined();
+  });
+
   it('places a spot flush and ignores any height change', () => {
     reset();
     const store = useEditorStore.getState();
