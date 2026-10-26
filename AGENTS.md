@@ -97,6 +97,8 @@ Handoff and environment: `docs/tasks/catalog/CV2-01-handoff.md`.
   never send shell work there. `%71` web dev, `%31` owner SSH, `%30` old implementation history.
 - Authorship stays truthful: Codex-only work keeps its own record; Claude-orchestrated commits carry the
   Claude trailer.
+- Owner (2026-10-26): finish CV2-08a2 in `catalog-codex %81`; after that, new implementation goes back
+  to this window's `%30` (normal flow).
 
 ## Workspace and isolation
 
