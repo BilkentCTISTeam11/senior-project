@@ -11,6 +11,10 @@ import {
   effectiveFixtureKinds,
   evaluateGate,
   A09_MEASURED_BASIS_NOTE,
+  CV2_05A7_BASE_EXPECTATIONS_SHA256,
+  CV2_05A7_IDS,
+  mergeA09Supplement,
+  parseA09Bundles,
   A09_RECORD_CAPS,
   createAboRegistry,
   generatorParamAxes,
@@ -35,6 +39,12 @@ import {
   type Selection,
 } from './index';
 import {
+  EXPECTATIONS_BYTES,
+  SUPPLEMENT_B_SELECTION,
+  SUPPLEMENT_IDS,
+  supplementBaseRecords,
+  supplementRecords,
+  supplementScenario,
   ABO_MAPPED,
   ALIASES,
   aboRecord,
@@ -1089,5 +1099,213 @@ describe('review fixes (CV2-05a5-review-fixes S1–S9, K1–K10)', () => {
     expect(() => run(standardRecords(), { samEquivalents: loaded })).toThrow(
       'equivalent_unknown_model',
     );
+  });
+});
+
+describe('CV2-05a7b supplement merge (§7)', () => {
+  const HOB = 'renoda-fixture:hob-ceramic-60';
+  const BASIN_RECT = 'renoda-sam3d:basin-countertop-rect';
+  const K1 = () =>
+    overrides([
+      {
+        sourceId: 'basin-countertop-rect',
+        categorySlug: 'lavabo',
+        winner: 'a',
+        reason: 'owner/orchestrator 2026-10-26 D3',
+      },
+    ]);
+  const runSupplement = (options: Parameters<typeof supplementScenario>[0] = {}) => {
+    const s = supplementScenario(options);
+    const result = adaptA09Final(s.bundle, s.ctx);
+    const gate = evaluateGate(
+      result.manifests,
+      s.ctx.selection,
+      DEFAULT_LIMITS,
+      ROLES,
+      LEAVES,
+      s.bundle.manifestSha256,
+    );
+    const record = (id: string) =>
+      result.manifests.flatMap((m) => m.records).find((r) => `${r.source}:${r.modelId}` === id)!;
+    return { ...s, ...result, gate, record };
+  };
+  it('replaces exactly the 15 allowlisted records and reports the supplement', () => {
+    expect(CV2_05A7_IDS).toEqual([...SUPPLEMENT_IDS].sort());
+    expect(sha256(EXPECTATIONS_BYTES)).toBe(CV2_05A7_BASE_EXPECTATIONS_SHA256);
+    const r = runSupplement({ overrides: { categoryOverrides: K1() } });
+    expect(r.report.supplement).toMatchObject({
+      manifestSha256: r.supplementBundle.manifestSha256,
+      completedSha256: r.supplementBundle.completedSha256,
+      statuses: { accepted: 2, quarantined: 13 },
+    });
+    expect(r.report.supplement!.replaced).toHaveLength(15);
+    expect(r.manifests.flatMap((m) => m.records)).toHaveLength(19);
+    expect(r.gate.sourceArtifacts.map((a) => a.path)).toEqual(
+      expect.arrayContaining([
+        'supplement:COMPLETED.json',
+        'supplement:final-manifest-v1.jsonl',
+        'output:COMPLETED.json',
+      ]),
+    );
+    // C9: the new supplement reason is part of the evidence vocabulary.
+    expect(A09_EVIDENCE_REASONS).toContain('cv2_05a7_scale_lineage_broken');
+    expect(r.record('renoda-sam3d:fan-tower')).toMatchObject({ status: 'unknown' });
+    expect(r.record('renoda-sam3d:fan-tower').sourceReasons).toEqual([
+      'cv2_05a7_scale_lineage_broken',
+    ]);
+    expect(r.report.unrecognisedReasons).toEqual({});
+  });
+  it('admits the surface hob (ocak) and the K1 basin through the gate', () => {
+    const r = runSupplement({ overrides: { categoryOverrides: K1() } });
+    const admitted = (id: string) => r.gate.records.find((g) => g.id === id)!;
+    expect(r.record(HOB)).toMatchObject({ categorySlug: 'ocak', mount: 'surface' });
+    expect(admitted(HOB).reasons).toEqual([]);
+    expect(r.record(BASIN_RECT)).toMatchObject({ categorySlug: 'lavabo', mount: 'surface' });
+    expect(admitted(BASIN_RECT).reasons).toEqual([]);
+    // Without the K1 row the A-vs-B difference stays unreviewed.
+    const unreviewed = runSupplement();
+    expect(unreviewed.record(BASIN_RECT).blockers).toContain('category_override_unreviewed');
+  });
+  it('refuses a base record whose status, reasons or flags differ from its expectation', () => {
+    const drift = (edit: (record: A09Record) => void) => {
+      const base = supplementBaseRecords();
+      edit(base.find((r) => r.sourceId === 'fan-tower')!);
+      return () => runSupplement({ base });
+    };
+    // Reasons only.
+    expect(
+      drift((r) => {
+        r.reasons = ['a02_fit_failed', 'final_a01_missing', 'legacy_asset_failure'];
+      }),
+    ).toThrow('cv2_05a7_base_expectation_mismatch');
+    // Flags only.
+    expect(
+      drift((r) => {
+        r.flags = r.flags.filter((f) => f.code !== 'image_set_pending');
+      }),
+    ).toThrow('cv2_05a7_base_expectation_mismatch');
+    // Status only (same reasons and flags): A's own schema ties status to reasons, so the
+    // parsed base record is edited directly.
+    const statusOnly = supplementBaseRecords();
+    const parsedBase = parseA09Final(bundleFor(statusOnly, SUPPLEMENT_B_SELECTION));
+    parsedBase.records.find((r) => r.sourceId === 'fan-tower')!.status = 'accepted';
+    const parsedSupp = parseA09Final(bundleFor(supplementRecords(), SUPPLEMENT_B_SELECTION));
+    expect(() => mergeA09Supplement(parsedBase, parsedSupp, EXPECTATIONS_BYTES)).toThrow(
+      'cv2_05a7_base_expectation_mismatch',
+    );
+  });
+  it('requires the supplement to re-pin the base input pack at the same path and digest', () => {
+    const parsedBase = parseA09Final(bundleFor(supplementBaseRecords(), SUPPLEMENT_B_SELECTION));
+    const parse = () => parseA09Final(bundleFor(supplementRecords(), SUPPLEMENT_B_SELECTION));
+    expect(() => mergeA09Supplement(parsedBase, parse(), EXPECTATIONS_BYTES)).not.toThrow();
+    const without = parse();
+    without.inputs = without.inputs.filter((a) => a.kind !== 'input_pack');
+    expect(() => mergeA09Supplement(parsedBase, without, EXPECTATIONS_BYTES)).toThrow(
+      'cv2_05a7_input_pack_mismatch',
+    );
+    const otherPath = parse();
+    otherPath.inputs = otherPath.inputs.map((a) =>
+      a.kind === 'input_pack' ? { ...a, path: 'a09/control-v1/other-pack.json' } : a,
+    );
+    expect(() => mergeA09Supplement(parsedBase, otherPath, EXPECTATIONS_BYTES)).toThrow(
+      'cv2_05a7_input_pack_mismatch',
+    );
+    const otherDigest = parse();
+    otherDigest.inputs = otherDigest.inputs.map((a) =>
+      a.kind === 'input_pack' ? { ...a, sha256: sha256('other pack') } : a,
+    );
+    expect(() => mergeA09Supplement(parsedBase, otherDigest, EXPECTATIONS_BYTES)).toThrow(
+      'cv2_05a7_input_pack_mismatch',
+    );
+  });
+  it('refuses unknown, extra or missing ids', () => {
+    const missing = supplementRecords().filter((r) => r.sourceId !== 'fan-tower');
+    expect(() => runSupplement({ supplement: missing })).toThrow('cv2_05a7_supplement_ids_invalid');
+    const extra = [...supplementRecords(), samRecord('washer-top-load')];
+    expect(() => runSupplement({ supplement: extra })).toThrow('cv2_05a7_supplement_ids_invalid');
+    const s = supplementScenario();
+    const wrongPin = Buffer.from(EXPECTATIONS_BYTES.toString('utf8') + ' ');
+    expect(() =>
+      parseA09Bundles(s.bundle, { bundle: s.supplementBundle, expectations: wrongPin }),
+    ).toThrow('cv2_05a7_expectations_pin_mismatch');
+  });
+  it('parses each bundle on its own: supplement COMPLETED tampering and wrong-bundle bindings fail', () => {
+    const s = supplementScenario();
+    const parse = (supplement: A09FinalBundle) =>
+      parseA09Bundles(s.bundle, { bundle: supplement, expectations: EXPECTATIONS_BYTES });
+    expect(() => parse({ ...s.supplementBundle, completedSha256: sha256('x') })).toThrow(
+      'a09_completed_pin_mismatch',
+    );
+    expect(() =>
+      parse({
+        ...s.supplementBundle,
+        files: { ...s.supplementBundle.files, 'SUMMARY.json': Buffer.from('{}') },
+      }),
+    ).toThrow('hash_mismatch');
+    // A supplement record whose output-root artifact names the base bundle's export.
+    const supp = supplementRecords();
+    const hob = supp.find((r) => r.sourceId === 'fixture-hob-ceramic-60')!;
+    hob.sourceArtifacts.push({
+      root: 'output',
+      path: 'fixture-approved-nominal.json',
+      kind: 'approved_nominal',
+      sha256: sha256(s.bundle.files['fixture-approved-nominal.json']),
+    });
+    expect(() => parse(bundleFor(supp, SUPPLEMENT_B_SELECTION))).toThrow('hash_mismatch');
+  });
+  it('requires disjoint nominal exports and consistent pins', () => {
+    const base = supplementBaseRecords();
+    // A model in both bundles' nominal exports.
+    const s = supplementScenario();
+    const parsedBase = parseA09Final(s.bundle);
+    const parsedSupp = parseA09Final(s.supplementBundle);
+    parsedBase.nominal['renoda-fixture'].set('hob-ceramic-60', { width: 1, depth: 1, height: 1 });
+    expect(() => mergeA09Supplement(parsedBase, parsedSupp, EXPECTATIONS_BYTES)).toThrow(
+      'cv2_05a7_nominal_conflict',
+    );
+    // One path pinned to two digests across the bundles.
+    const conflicting = supplementRecords();
+    const hob = conflicting.find((r) => r.sourceId === 'fixture-hob-ceramic-60')!;
+    const shared = base[0]!.receipts.a04!;
+    hob.modifications.push({
+      kind: 'cv2_05a7_surface_binding',
+      receipt: { ...shared, sha256: sha256('other') },
+      note: 'x',
+    });
+    expect(() => runSupplement({ base, supplement: conflicting })).toThrow('conflicting_hash_pin');
+  });
+  it('rejects equivalentProduct in a supplement record and checks equivalents on the merged view (C1, K8)', () => {
+    const supp = supplementRecords();
+    const basin = supp.find((r) => r.sourceId === 'basin-countertop-rect')!;
+    (basin.referenceDimensions as Record<string, unknown>).equivalentProduct = {
+      name: 'x',
+      url: 'https://example.test/x',
+      sourceKind: 'retailer',
+      dimensions: { width: 0.6, depth: 0.4, height: 0.12 },
+    };
+    expect(() => runSupplement({ supplement: supp })).toThrow('a09_record_invalid');
+    // The 13 committed CV2-05a6 ids exist only in the merged view.
+    const path = new URL(
+      '../../../docs/tasks/catalog/CV2-05a6-sam-equivalents.json',
+      import.meta.url,
+    );
+    const bytes = readFileSync(path);
+    const equivalents = loadSamEquivalents(bytes, sha256(bytes));
+    expect(() => run(standardRecords(), { samEquivalents: equivalents })).toThrow(
+      'equivalent_unknown_model',
+    );
+    const merged = runSupplement({
+      overrides: { categoryOverrides: K1(), samEquivalents: equivalents },
+    });
+    expect(merged.record(BASIN_RECT).referenceDimensions!.equivalentProduct).toMatchObject({
+      evidenceSha256: sha256(bytes),
+    });
+  });
+  it('produces byte-identical output on a rerun', () => {
+    const first = runSupplement({ overrides: { categoryOverrides: K1() } });
+    const second = runSupplement({ overrides: { categoryOverrides: K1() } });
+    expect(stableJson(second.manifests)).toBe(stableJson(first.manifests));
+    expect(stableJson(second.report)).toBe(stableJson(first.report));
+    expect(stableJson(second.gate)).toBe(stableJson(first.gate));
   });
 });

@@ -12,7 +12,7 @@ import {
   a09RefKey,
   byteCompare,
   mapA09Status,
-  parseA09Final,
+  parseA09Bundles,
   pathWithin,
   sha256,
   stableJson,
@@ -21,6 +21,8 @@ import {
   type A09FinalBundle,
   type A09FinalFile,
   type A09Record,
+  type A09SupplementInput,
+  type MergedA09Final,
   type ParsedA09Final,
 } from '@keyif/catalog-manifest';
 import { inspectionCode } from './errors.js';
@@ -52,36 +54,82 @@ export interface A09VerifyOptions {
   manifestSha256: string;
   /** Reviewed literal digest of COMPLETED.json (S1). */
   completedSha256: string;
+  /** CV2-05a7b: the supplement bundle and the committed base expectations (root-relative). */
+  supplement?: A09SupplementOptions;
+}
+export interface A09SupplementOptions {
+  finalDir: string;
+  manifestSha256: string;
+  completedSha256: string;
+  expectations: string;
 }
 export interface A09VerifyResult {
-  parsed: ParsedA09Final;
+  parsed: MergedA09Final;
   bundle: A09FinalBundle;
+  supplement?: A09SupplementInput;
   verification: Map<string, { sha256: string } | { error: string }>;
   rows: { path: string; expected: string; actual?: string; error?: string }[];
 }
 
-/**
- * K9 read-only step: reads the bound final directory (no unbound files) and runs the structural
- * `parseA09Final` with both reviewed pins. Opens nothing outside the final directory.
- */
-export async function parseA09FinalDir(
-  options: Omit<A09VerifyOptions, 'aliases'>,
-): Promise<{ parsed: ParsedA09Final; bundle: A09FinalBundle; finalDir: string }> {
-  const finalDir = normalizedPath(options.root, options.finalDir);
-  const entries = await listUnderRoot(options.root, finalDir);
+/** Reads one bound directory: exactly A's six files plus COMPLETED.json, nothing unbound. */
+async function readBundleDir(
+  root: string,
+  dir: string,
+  manifestSha256: string,
+  completedSha256: string,
+): Promise<A09FinalBundle> {
+  const entries = await listUnderRoot(root, dir);
   if (stableJson(entries) !== stableJson([...A09_FINAL_FILES, COMPLETED].sort(byteCompare)))
     throw new Error('a09_unbound_file');
   const read = (name: string) =>
-    readUnderRoot(options.root, `${finalDir}/${name}`, { hardReadCap: A09_READ_CAP });
+    readUnderRoot(root, `${dir}/${name}`, { hardReadCap: A09_READ_CAP });
   const files = {} as Record<A09FinalFile, Uint8Array>;
   for (const name of A09_FINAL_FILES) files[name] = await read(name);
-  const bundle: A09FinalBundle = {
-    completed: await read(COMPLETED),
-    completedSha256: options.completedSha256,
-    files,
-    manifestSha256: options.manifestSha256,
+  return { completed: await read(COMPLETED), completedSha256, files, manifestSha256 };
+}
+
+/**
+ * K9 read-only step: reads the bound final directory (and the CV2-05a7 supplement directory with its
+ * committed expectations, when given), parses each bundle with both reviewed pins and merges them.
+ * Opens nothing outside those directories and the expectations file.
+ */
+export async function parseA09FinalDir(options: Omit<A09VerifyOptions, 'aliases'>): Promise<{
+  parsed: MergedA09Final;
+  bundle: A09FinalBundle;
+  supplement?: A09SupplementInput;
+  finalDirs: string[];
+}> {
+  const finalDir = normalizedPath(options.root, options.finalDir);
+  const bundle = await readBundleDir(
+    options.root,
+    finalDir,
+    options.manifestSha256,
+    options.completedSha256,
+  );
+  if (!options.supplement)
+    return { parsed: parseA09Bundles(bundle), bundle, finalDirs: [finalDir] };
+  const supplementDir = normalizedPath(options.root, options.supplement.finalDir);
+  if (pathWithin(supplementDir, finalDir) || pathWithin(finalDir, supplementDir))
+    throw new Error('a09_supplement_dir_overlap');
+  const supplement: A09SupplementInput = {
+    bundle: await readBundleDir(
+      options.root,
+      supplementDir,
+      options.supplement.manifestSha256,
+      options.supplement.completedSha256,
+    ),
+    expectations: await readUnderRoot(
+      options.root,
+      normalizedPath(options.root, options.supplement.expectations),
+      { hardReadCap: 1024 * 1024 },
+    ),
   };
-  return { parsed: parseA09Final(bundle), bundle, finalDir };
+  return {
+    parsed: parseA09Bundles(bundle, supplement),
+    bundle,
+    supplement,
+    finalDirs: [finalDir, supplementDir],
+  };
 }
 
 /**
@@ -90,13 +138,13 @@ export async function parseA09FinalDir(
  * returned so the adapter blocks only the affected records.
  */
 export async function verifyA09Final(options: A09VerifyOptions): Promise<A09VerifyResult> {
-  const { parsed, bundle, finalDir } = await parseA09FinalDir(options);
+  const { parsed, bundle, supplement, finalDirs } = await parseA09FinalDir(options);
   const verification = new Map<string, { sha256: string } | { error: string }>();
   const rows: A09VerifyResult['rows'] = [];
   const refs = [...a09ExpectedRefs(parsed.records)];
-  // S7: no input reference may resolve into A's bound output directory.
+  // S7: no input reference may resolve into a bound output directory (final-v1 or supplement).
   for (const [, ref] of refs)
-    if (pathWithin(a09InspectorPath(ref, options.aliases), finalDir))
+    if (finalDirs.some((dir) => pathWithin(a09InspectorPath(ref, options.aliases), dir)))
       throw new Error('a09_ref_in_final_dir');
   for (const [key, ref] of refs) {
     try {
@@ -117,7 +165,7 @@ export async function verifyA09Final(options: A09VerifyOptions): Promise<A09Veri
       rows.push({ path: key, expected: ref.sha256, error: code });
     }
   }
-  return { parsed, bundle, verification, rows };
+  return { parsed, bundle, ...(supplement ? { supplement } : {}), verification, rows };
 }
 
 /**
@@ -184,6 +232,7 @@ export const verificationReport = (result: A09VerifyResult) =>
     manifestSha256: result.parsed.hashes.files['final-manifest-v1.jsonl'],
     completedSha256: result.parsed.hashes.completed,
     finalFiles: result.parsed.hashes.files,
+    supplement: result.parsed.supplement,
     references: result.rows,
     failed: result.rows.filter((row) => row.error).map((row) => row.path),
   });

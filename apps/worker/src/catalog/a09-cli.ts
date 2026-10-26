@@ -83,13 +83,34 @@ export async function runA09Mode(
   const finalDir = normalizedPath(root, take('--final'));
   const manifestSha256 = take('--manifest-sha256');
   const completedSha256 = take('--completed-sha256');
+  // CV2-05a7b: optional supplement bundle; all four of its flags or none.
+  const supplementDir = take('--supplement', true);
+  const supplement = supplementDir
+    ? {
+        finalDir: normalizedPath(root, supplementDir),
+        manifestSha256: take('--supplement-manifest-sha256'),
+        completedSha256: take('--supplement-completed-sha256'),
+        expectations: take('--supplement-expectations'),
+      }
+    : undefined;
+  const bundleOptions = {
+    root,
+    finalDir,
+    manifestSha256,
+    completedSha256,
+    ...(supplement ? { supplement } : {}),
+  };
   if (mode === 'a09-parse') {
     // K9: read-only structural check of the real final directory; no alias, asset or output.
     cli.finishFlags();
-    const { parsed } = await parseA09FinalDir({ root, finalDir, manifestSha256, completedSha256 });
+    const { parsed } = await parseA09FinalDir(bundleOptions);
+    const sources = dictionary<number>();
+    const statuses = dictionary<number>();
     const flags = dictionary<number>();
     const reasons = dictionary<number>();
     for (const record of parsed.records) {
+      sources[record.source] = (sources[record.source] ?? 0) + 1;
+      statuses[record.status] = (statuses[record.status] ?? 0) + 1;
       for (const flag of record.flags) flags[flag.code] = (flags[flag.code] ?? 0) + 1;
       for (const code of record.reasons) reasons[code] = (reasons[code] ?? 0) + 1;
     }
@@ -99,8 +120,9 @@ export async function runA09Mode(
         manifestSha256: parsed.hashes.files['final-manifest-v1.jsonl'],
         completedSha256: parsed.hashes.completed,
         records: parsed.records.length,
-        sources: parsed.summary.sources,
-        statuses: parsed.summary.statuses,
+        sources,
+        statuses,
+        supplement: parsed.supplement,
         flags,
         reasons,
         inputPins: parsed.inputs.length,
@@ -110,16 +132,15 @@ export async function runA09Mode(
     return 0;
   }
   // C8/S7: fixed alias allowlist mapped by explicit configuration, validated before any read.
-  const aliases = validateA09Aliases(
-    {
-      catalog: take('--alias-catalog'),
-      abo: take('--alias-abo'),
-      fixtures: take('--alias-fixtures'),
-      sam: take('--alias-sam'),
-    },
-    { finalDir },
-  );
-  const verifyOptions = { root, finalDir, aliases, manifestSha256, completedSha256 };
+  const aliasInput = {
+    catalog: take('--alias-catalog'),
+    abo: take('--alias-abo'),
+    fixtures: take('--alias-fixtures'),
+    sam: take('--alias-sam'),
+  };
+  const aliases = validateA09Aliases(aliasInput, { finalDir });
+  if (supplement) validateA09Aliases(aliasInput, { finalDir: supplement.finalDir });
+  const verifyOptions = { ...bundleOptions, aliases };
   if (mode === 'a09-descriptors') {
     const outDir = take('--out-dir');
     cli.finishFlags();
@@ -133,13 +154,22 @@ export async function runA09Mode(
       { path: resolve(outDir, 'a09-verification.json'), content: verificationReport(verified) },
     ]);
     const failed = verified.rows.filter((row) => row.error).length;
+    // Counts of the merged view (base SUMMARY counts would be stale with a supplement).
+    const sources = dictionary<number>();
+    const statuses = dictionary<number>();
+    for (const record of verified.parsed.records) {
+      sources[record.source] = (sources[record.source] ?? 0) + 1;
+      statuses[record.status] = (statuses[record.status] ?? 0) + 1;
+    }
     console.info(
       stableJson({
         mode,
         manifestSha256: verified.parsed.hashes.files['final-manifest-v1.jsonl'],
         completedSha256: verified.parsed.hashes.completed,
-        records: verified.parsed.summary.sources,
-        statuses: verified.parsed.summary.statuses,
+        records: verified.parsed.records.length,
+        sources,
+        statuses,
+        supplement: verified.parsed.supplement,
         references: verified.rows.length,
         failedReferences: failed,
       }).trim(),
@@ -249,6 +279,7 @@ export async function runA09Mode(
     ...fixtureInputs.map((input) => input.artifact),
   ];
   const { manifests, report } = adaptA09Final(verified.bundle, {
+    ...(verified.supplement ? { supplement: verified.supplement } : {}),
     revision,
     sourceArtifacts,
     categoryRoles: roles,

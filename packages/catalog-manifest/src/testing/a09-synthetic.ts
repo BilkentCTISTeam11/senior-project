@@ -143,6 +143,29 @@ export const SAM_SOURCES = [
     licence: 'CC-BY-4.0',
     author: 'Photo Author',
   },
+  // CV2-05a7 SAM items (categories as in B's sam3d-sources.json).
+  ...(
+    [
+      ['basin-countertop-rect', 'lavabo-dolabi'],
+      ['bin-steel-50l', 'kutu-sepet'],
+      ['coffee-machine-espresso', 'kucuk-ev-aleti'],
+      ['coffee-maker-drip', 'kucuk-ev-aleti'],
+      ['fan-tower', 'vantilator'],
+      ['faucet-basin', 'batarya'],
+      ['hob-ceramic-77', 'ocak'],
+      ['hob-induction-portable', 'ocak'],
+      ['split-ac-indoor', 'klima'],
+      ['toaster-oven', 'kucuk-ev-aleti'],
+      ['tv-40-stand', 'televizyon'],
+      ['water-heater-instant-3l', 'termosifon'],
+    ] as const
+  ).map(([name, category]) => ({
+    name,
+    category,
+    photo: `https://example.test/${name}.jpg`,
+    licence: 'CC-BY-4.0',
+    author: 'Photo Author',
+  })),
 ];
 const json = (value: unknown) => Buffer.from(JSON.stringify(value));
 export const INPUT_FILES: Record<string, { root: A09Root; path: string; bytes: Buffer }> = {
@@ -162,11 +185,23 @@ export const INPUT_FILES: Record<string, { root: A09Root; path: string; bytes: B
     path: 'a09/control-v1/category-roles.json',
     bytes: json(ROLES),
   },
+  // A's pinned build-inputs pack (final-v1 INPUTS `input_pack`, CV2-05a7 U6).
+  input_pack: {
+    root: 'catalog',
+    path: 'a09/control-v1/build-inputs.json',
+    bytes: json({ schema: 'keyif.a09-build-inputs/1', synthetic: true }),
+  },
   fixtures_base: {
     root: 'fixtures',
     path: 'manifest.jsonl',
     bytes: Buffer.from(
-      JSON.stringify({ name: 'panel-radiator-600', kind: 'towel_radiator' }) + '\n',
+      [
+        { name: 'panel-radiator-600', kind: 'towel_radiator' },
+        { name: 'hob-ceramic-60', kind: 'hob' },
+        { name: 'hob-gas-60', kind: 'hob' },
+      ]
+        .map((row) => JSON.stringify(row) + '\n')
+        .join(''),
     ),
   },
   fixtures_fix: { root: 'fixtures', path: 'manifest-fix.jsonl', bytes: Buffer.from('') },
@@ -290,23 +325,34 @@ function nominal(
   return { c, a06, primary };
 }
 /** Accepted fixture: A's non-leaf slug maps through the reviewed kind table (petek, wall). */
-export function fixtureRecord(): A09Record {
-  const sourceId = 'fixture-panel-radiator-600';
-  const dims = { width: 0.68, depth: 0.132, height: 0.6 };
+export function fixtureRecord(
+  modelId = 'panel-radiator-600',
+  options: {
+    categorySlug?: string;
+    mount?: 'floor' | 'wall' | 'surface';
+    dims?: { width: number; depth: number; height: number };
+  } = {},
+): A09Record {
+  const sourceId = `fixture-${modelId}`;
+  const dims = options.dims ?? { width: 0.68, depth: 0.132, height: 0.6 };
   const { c, a06, primary } = nominal(sourceId, 'fixtures', dims);
   return finishRecord({
     schema: A09_SCHEMA,
     sourceId,
     source: 'renoda-fixture',
-    modelId: 'panel-radiator-600',
+    modelId,
     upstreamItemId: null,
     familyKey: null,
     status: 'accepted',
-    reasons: ['gates_passed_with_flags'],
-    flags: [{ code: 'category_missing_from_b', detail: 'panel_radiator' }],
+    ...(options.categorySlug
+      ? { reasons: ['gates_passed'], flags: [] }
+      : {
+          reasons: ['gates_passed_with_flags'],
+          flags: [{ code: 'category_missing_from_b', detail: 'panel_radiator' }],
+        }),
     selectedSeed: true,
-    categorySlug: 'panel_radiator',
-    mount: 'wall',
+    categorySlug: options.categorySlug ?? 'panel_radiator',
+    mount: options.mount ?? 'wall',
     role: 'object',
     originPolicy: 'editor_bbox_bottom_center',
     primary,
@@ -315,7 +361,7 @@ export function fixtureRecord(): A09Record {
     images: ['studio', 'room'].map((role) =>
       image(
         'fixtures',
-        `out-fix2/panel-radiator-600-${role}.png`,
+        `out-fix2/${modelId}-${role}.png`,
         `${role}_render` as 'studio_render',
         LICENCE.render,
       ),
@@ -757,3 +803,105 @@ export function scenario(records = standardRecords(), overrides: Partial<A09Adap
   };
 }
 export { stableJson };
+
+/** CV2-05a7: the committed base expectations (read only; never edited by tests). */
+export const EXPECTATIONS_BYTES = readFileSync(
+  new URL('../../../../tools/catalog-cv2/cv2-05a7-base-expectations.json', import.meta.url),
+);
+export const SUPPLEMENT_IDS: readonly string[] = Object.keys(
+  (JSON.parse(EXPECTATIONS_BYTES.toString('utf8')) as { items: Record<string, unknown> }).items,
+);
+const isFixtureId = (id: string) => id.startsWith('fixture-');
+/** A base (final-v1) record exactly as the committed expectations describe it. */
+export function baseExpectedRecord(sourceId: string): A09Record {
+  const fixture = isFixtureId(sourceId);
+  const modelId = fixture ? sourceId.slice('fixture-'.length) : sourceId;
+  const record = quarantinedSam(modelId);
+  return finishRecord({
+    ...record,
+    sourceId,
+    source: fixture ? 'renoda-fixture' : 'renoda-sam3d',
+    reasons: fixture
+      ? ['excluded_binding', 'final_a01_missing', 'scale_basis_missing']
+      : ['a02_fit_failed', 'final_a01_missing', 'scale_basis_missing'],
+    flags: fixture
+      ? [{ code: 'selection_difference', detail: { aSelected: false, bSelected: true } }]
+      : [
+          { code: 'image_set_pending', detail: { distinctEligible: 1, required: 2 } },
+          { code: 'sam_room_render_pending', detail: 'A-09c room render not supplied' },
+          { code: 'selection_difference', detail: { aSelected: false, bSelected: true } },
+        ],
+    ...(fixture ? { licence: { ...LICENCE.render } } : {}),
+  });
+}
+/** A supplement record that stayed quarantined (C7), e.g. for a broken scale lineage. */
+export function quarantinedSupplement(
+  sourceId: string,
+  reasons = ['cv2_05a7_scale_lineage_broken'],
+) {
+  return { ...baseExpectedRecord(sourceId), reasons };
+}
+/** The supplement records: the K1 basin and one hob complete; the rest stay quarantined. */
+export function supplementRecords(): A09Record[] {
+  return SUPPLEMENT_IDS.map((id) => {
+    if (id === 'basin-countertop-rect') {
+      const basin = samRecord(id, { width: 0.571, depth: 0.42, height: 0.115 });
+      basin.categorySlug = 'lavabo';
+      basin.mount = 'surface';
+      // B's selection view includes it, so A raises no selection difference here.
+      basin.flags = basin.flags.filter((f) => f.code !== 'selection_difference');
+      return basin;
+    }
+    if (id === 'fixture-hob-ceramic-60')
+      return fixtureRecord('hob-ceramic-60', {
+        categorySlug: 'ocak',
+        mount: 'surface',
+        dims: { width: 0.59, depth: 0.52, height: 0.05 },
+      });
+    return quarantinedSupplement(id);
+  });
+}
+/** B's selection view used by A's selection flags for these bundles. */
+export const SUPPLEMENT_B_SELECTION = [...new Set([...R2_IDS, ...SUPPLEMENT_IDS])];
+export function supplementBaseRecords(): A09Record[] {
+  return [
+    aboRecord(),
+    fixtureRecord(),
+    samRecord(),
+    rejectedSam(),
+    ...SUPPLEMENT_IDS.map(baseExpectedRecord),
+  ];
+}
+/** Base + supplement with clean verification and facts over the merged records. */
+export function supplementScenario(
+  options: {
+    base?: A09Record[];
+    supplement?: A09Record[];
+    overrides?: Partial<A09AdapterContext>;
+    edits?: BundleEdits;
+  } = {},
+) {
+  const base = options.base ?? supplementBaseRecords();
+  const supp = options.supplement ?? supplementRecords();
+  const bundle = bundleFor(base, SUPPLEMENT_B_SELECTION);
+  const supplementBundle = bundleFor(supp, SUPPLEMENT_B_SELECTION, options.edits);
+  const replaced = new Map(supp.map((r) => [r.sourceId, r]));
+  const merged = base.map((r) => replaced.get(r.sourceId) ?? r);
+  const verification = verifyAll(bundle, merged);
+  return {
+    bundle,
+    supplementBundle,
+    merged,
+    ctx: context({
+      verification,
+      processedFacts: factsFor(merged),
+      fixtureKinds: {
+        'panel-radiator-600': 'panel_radiator',
+        'hob-ceramic-60': 'hob',
+        'hob-gas-60': 'hob',
+      },
+      supplement: { bundle: supplementBundle, expectations: EXPECTATIONS_BYTES },
+      ...options.overrides,
+    }),
+  };
+}

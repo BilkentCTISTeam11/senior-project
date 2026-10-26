@@ -12,16 +12,20 @@ import {
   a09RecordRefs,
   a09RefKey,
   dictionary,
-  parseA09Final,
   type A09Aliases,
   type A09FinalBundle,
   type A09Record,
   type A09Ref,
   type A09Verification,
-  type ParsedA09Final,
 } from './a09-final';
 import { CATEGORY_SLUG_ALIASES } from './adapters';
 import type { CategoryOverrides, SamEquivalents } from './a09-inputs';
+import {
+  parseA09Bundles,
+  supplementArtifacts,
+  type A09SupplementInput,
+  type MergedA09Final,
+} from './a09-supplement';
 import { FIXTURE_GENERATOR, FIXTURE_KIND_CATEGORY } from './fixture-policy';
 import { boundsSize, SAM_ENDPOINT, WORKER_MOBILE_SOURCES } from './gate';
 import { byteCompare, indexRegistry, sha256, stableJson, type FamilyRegistry } from './identity';
@@ -95,6 +99,7 @@ export const A09_EVIDENCE_REASONS: readonly string[] = Object.freeze([
   'clock_mobile_not_new',
   'clock_v2_manifest_invalid',
   'clock_v2_review_pin',
+  'cv2_05a7_scale_lineage_broken',
   'conflicting_hash_pin',
   'dimensions_mismatch',
   'duplicate_json_key',
@@ -214,6 +219,8 @@ export interface A09AdapterContext {
   categoryOverrides?: CategoryOverrides;
   /** K8: owner-approved SAM equivalents (CV2-05a6), hash-pinned B input. */
   samEquivalents?: SamEquivalents;
+  /** CV2-05a7b: the supplement bundle replacing the 15 allowlisted records (parsed on its own). */
+  supplement?: A09SupplementInput;
 }
 /** S8: output-schema caps; a record over them is blocked (`a09_record_too_large`), never aborted. */
 export const A09_RECORD_CAPS = Object.freeze({
@@ -302,7 +309,7 @@ function aliasSlug(slug: string): string {
  * record-level problems become blockers or information so every record stays in the report.
  */
 export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
-  const parsed: ParsedA09Final = parseA09Final(bundle);
+  const parsed: MergedA09Final = parseA09Bundles(bundle, ctx.supplement);
   const selection = SelectionSchema.parse(ctx.selection);
   // K4: the selection's own provenance must be among the artifacts this run actually loaded.
   for (const artifact of selection.sourceArtifacts)
@@ -361,6 +368,8 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
       sha256: parsed.hashes.files[name],
       kind: 'a09_final' as const,
     })),
+    // §7.5: the supplement's own bound files, next to `output:<file>`.
+    ...(parsed.supplement ? supplementArtifacts(parsed.supplement) : []),
   ];
   const bySource = new Map<Source, CatalogRecord[]>(A09_SOURCES.map((s) => [s, []]));
   const evidenceBySource = new Map<Source, Map<string, Artifact>>(
@@ -943,6 +952,15 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
       ? { revision: ctx.categoryOverrides.revision, sha256: ctx.categoryOverrides.sha256 }
       : null,
     samEquivalentsSha256: ctx.samEquivalents?.sha256 ?? null,
+    /** CV2-05a7b §7.5: which records the supplement replaced and its pins. */
+    supplement: parsed.supplement
+      ? {
+          manifestSha256: parsed.supplement.manifestSha256,
+          completedSha256: parsed.supplement.completedSha256,
+          replaced: parsed.supplement.replaced,
+          statuses: parsed.supplement.statuses,
+        }
+      : null,
     records: rows,
   };
   return { manifests, report };

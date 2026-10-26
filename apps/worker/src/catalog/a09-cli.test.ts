@@ -23,8 +23,12 @@ import {
   samRecord,
   finishRecord,
   ref,
+  EXPECTATIONS_BYTES,
   SELECTION_ARTIFACT,
   selectionR2,
+  SUPPLEMENT_B_SELECTION,
+  supplementBaseRecords,
+  supplementRecords,
 } from '../../../../packages/catalog-manifest/src/testing/a09-synthetic';
 
 const roots: string[] = [];
@@ -34,18 +38,40 @@ async function put(root: string, path: string, bytes: Buffer | string) {
   await writeFile(join(root, path), bytes, { mode: 0o600 });
 }
 /** Synthetic A-09 tree under aliased roots plus B's control inputs (never A's real data). */
-async function fixture(mutate?: (records: A09Record[]) => void) {
+async function fixture(
+  mutate?: (records: A09Record[]) => void,
+  withSupplement?: { base: A09Record[]; supplement: A09Record[] },
+) {
   const root = await mkdtemp(join(tmpdir(), 'cv2-05a5-cli-'));
   roots.push(root);
-  const records = [aboRecord(), fixtureRecord(), samRecord(), quarantinedSam(), rejectedSam()];
-  mutate?.(records);
-  const bundle = bundleFor(records, R2_IDS);
-  for (const ref of a09ExpectedRefs(records).values())
-    if (!`${ALIASES[ref.root]}/${ref.path}`.startsWith(`${FINAL}/`))
-      await put(root, `${ALIASES[ref.root]}/${ref.path}`, fileBytes(ref.root, ref.path));
-  for (const [name, bytes] of Object.entries(bundle.files))
-    await put(root, `${FINAL}/${name}`, Buffer.from(bytes));
-  await put(root, `${FINAL}/COMPLETED.json`, Buffer.from(bundle.completed));
+  const base = withSupplement?.base ?? [
+    aboRecord(),
+    fixtureRecord(),
+    samRecord(),
+    quarantinedSam(),
+    rejectedSam(),
+  ];
+  mutate?.(base);
+  const selectionView = withSupplement ? SUPPLEMENT_B_SELECTION : R2_IDS;
+  const bundle = bundleFor(base, selectionView);
+  const supplementBundle = withSupplement
+    ? bundleFor(withSupplement.supplement, selectionView)
+    : undefined;
+  const replaced = new Map((withSupplement?.supplement ?? []).map((r) => [r.sourceId, r]));
+  const records = base.map((r) => replaced.get(r.sourceId) ?? r);
+  for (const set of [base, withSupplement?.supplement ?? []])
+    for (const ref of a09ExpectedRefs(set).values())
+      if (!`${ALIASES[ref.root]}/${ref.path}`.startsWith(`${FINAL}/`))
+        await put(root, `${ALIASES[ref.root]}/${ref.path}`, fileBytes(ref.root, ref.path));
+  for (const [dir, written] of [
+    [FINAL, bundle],
+    ...(supplementBundle ? [[SUPPLEMENT, supplementBundle] as const] : []),
+  ] as const) {
+    for (const [name, bytes] of Object.entries(written.files))
+      await put(root, `${dir}/${name}`, Buffer.from(bytes));
+    await put(root, `${dir}/COMPLETED.json`, Buffer.from(written.completed));
+  }
+  if (withSupplement) await put(root, EXPECTATIONS, EXPECTATIONS_BYTES);
   const selection = selectionR2();
   // The revision-2 selection's own provenance file (K4: read and hash-checked by the dry-run).
   await put(root, SELECTION_ARTIFACT.path, 'r2 inputs');
@@ -90,8 +116,20 @@ async function fixture(mutate?: (records: A09Record[]) => void) {
       }),
     );
   await mkdir(join(root, 'out'));
-  return { root, records, bundle, selection };
+  return { root, records, bundle, supplementBundle, selection };
 }
+const SUPPLEMENT = `${ALIASES.catalog}/cv2-05a7-20261026/supplement-v1`;
+const EXPECTATIONS = `${ALIASES.catalog}/cv2-05a7-20261026/control-v1/cv2-05a7-base-expectations.json`;
+const supplementArgs = (pins: Pins) => [
+  '--supplement',
+  SUPPLEMENT,
+  '--supplement-manifest-sha256',
+  pins.manifestSha256,
+  '--supplement-completed-sha256',
+  pins.completedSha256,
+  '--supplement-expectations',
+  EXPECTATIONS,
+];
 const aliasArgs = () => [
   '--alias-catalog',
   ALIASES.catalog,
@@ -457,5 +495,100 @@ describe('a09-dry-run', () => {
     await expect(runCli(descriptorArgs(inside.root, inside.bundle))).rejects.toThrow(
       'a09_ref_in_final_dir',
     );
+  });
+});
+
+describe('CV2-05a7b supplement through the CLI', () => {
+  const both = () =>
+    fixture(undefined, { base: supplementBaseRecords(), supplement: supplementRecords() });
+  it('parses, verifies and describes the merged view; the dry-run reports the supplement', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const { root, bundle, supplementBundle } = await both();
+    const supp = supplementArgs(supplementBundle!);
+    expect(
+      await runCli([
+        'a09-parse',
+        '--root',
+        root,
+        '--final',
+        FINAL,
+        '--manifest-sha256',
+        bundle.manifestSha256,
+        '--completed-sha256',
+        bundle.completedSha256,
+        ...supp,
+      ]),
+    ).toBe(0);
+    const printed = JSON.parse(String(info.mock.calls.at(-1)![0]));
+    expect(printed).toMatchObject({
+      records: 19,
+      statuses: { accepted: 5, quarantined: 13, rejected: 1 },
+      supplement: { replaced: expect.arrayContaining(['fixture-hob-ceramic-60']) },
+    });
+    expect(await runCli([...descriptorArgs(root, bundle), ...supp])).toBe(0);
+    // Counts of the merged view, never the base SUMMARY.
+    expect(JSON.parse(String(info.mock.calls.at(-1)![0]))).toMatchObject({
+      mode: 'a09-descriptors',
+      records: 19,
+      statuses: { accepted: 5, quarantined: 13, rejected: 1 },
+      supplement: { statuses: { accepted: 2, quarantined: 13 } },
+    });
+    const fixtures = (await readFile(join(root, 'out/a09-fixtures-descriptors.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(fixtures.find((row) => row.modelId === 'hob-ceramic-60').primary.path).toBe(
+      'a09/catalog/a06/fixture-hob-ceramic-60/primary.glb',
+    );
+    const overrides = stableJson({
+      schemaVersion: 1,
+      revision: 'k1-synthetic',
+      overrides: [
+        { sourceId: 'basin-countertop-rect', categorySlug: 'lavabo', winner: 'a', reason: 'D3' },
+      ],
+    });
+    await put(root, 'control/overrides.json', overrides);
+    await mkdir(join(root, 'h'));
+    expect(
+      await runCli(
+        await dryRunArgs(root, bundle, 'h', 'selection-r2.json', [
+          ...supp,
+          '--category-overrides',
+          'control/overrides.json',
+          '--category-overrides-sha256',
+          sha256(overrides),
+        ]),
+      ),
+    ).toBe(2);
+    const report = JSON.parse(await readFile(join(root, 'h/report.json'), 'utf8'));
+    expect(report.adapter.supplement).toMatchObject({
+      manifestSha256: supplementBundle!.manifestSha256,
+      statuses: { accepted: 2, quarantined: 13 },
+    });
+    const gate = (id: string) => report.gate.records.find((r: { id: string }) => r.id === id);
+    expect(gate('renoda-fixture:hob-ceramic-60').reasons).toEqual([]);
+    expect(gate('renoda-sam3d:basin-countertop-rect').reasons).toEqual([]);
+  });
+  it('fails closed on supplement pins, missing flags and overlapping directories', async () => {
+    const { root, bundle, supplementBundle } = await both();
+    await expect(
+      runCli([
+        ...descriptorArgs(root, bundle),
+        ...supplementArgs({ ...supplementBundle!, completedSha256: sha256('x') }),
+      ]),
+    ).rejects.toThrow('a09_completed_pin_mismatch');
+    const partial = supplementArgs(supplementBundle!).slice(0, 4);
+    await expect(runCli([...descriptorArgs(root, bundle), ...partial])).rejects.toThrow(
+      'missing_cli_flag',
+    );
+    const overlap = supplementArgs(supplementBundle!);
+    overlap[1] = FINAL;
+    await expect(runCli([...descriptorArgs(root, bundle), ...overlap])).rejects.toThrow(
+      'a09_supplement_dir_overlap',
+    );
+    await writeFile(join(root, SUPPLEMENT, 'SUMMARY.json'), '{}');
+    await expect(
+      runCli([...descriptorArgs(root, bundle), ...supplementArgs(supplementBundle!)]),
+    ).rejects.toThrow('hash_mismatch');
   });
 });

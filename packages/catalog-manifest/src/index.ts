@@ -11,3 +11,4 @@ export * from './a09-adapter';
 export * from './selection-r3';
 export * from './a09-inputs';
 export * from './strict-json';
+export * from './a09-supplement';
