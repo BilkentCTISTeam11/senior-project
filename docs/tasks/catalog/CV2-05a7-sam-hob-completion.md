@@ -555,3 +555,17 @@ D7 Selection revision 3 is frozen only after the supplement exists.
 D8 Reuse the existing `<id>-studio.png` as the SAM studio image (uniform scale does not change appearance; A's
    precedent), provided R1 confirms ≥ 800 px short edge; otherwise render a new one.
 D9 Hobs: FLOOR anchor + SURFACE hint in A-04 (A's microwave precedent); the builder emits `mount: surface`.
+
+## Read-only discovery results (orchestrator, ai-server via %31, 2026-10-27)
+
+- U1: `~/catalog-assets/a02-20261023/tools-reviewed-e1/fit-nominal.mjs` sha `4fe5df0f…d946` = A-02 receipts'
+  `tool_sha256` (a different `tools-reviewed-v1/fit-nominal.mjs` `dd1cc498…` exists; do not use it).
+- U2: `~/catalog-assets/a09-20261026/tools-reviewed-v1/build-a09-final-manifest.py` sha `f51e3819…556f` = local.
+- U3: all 13 `~/seed-sam3d/out/<id>-studio.png` are 1200×900 (short edge ≥ 800; D8 holds).
+- U5: 225 GB free on `/`.
+- U6: final-v1 `INPUTS.json` (`{schema, artifacts}`) contains an `input_pack` entry.
+- C4: base statuses/reasons/flags of the 15 ids read from final-v1 and committed as
+  `tools/catalog-cv2/cv2-05a7-base-expectations.json` (13 SAM: a02_fit_failed, final_a01_missing,
+  scale_basis_missing / flags image_set_pending, sam_room_render_pending, selection_difference; 2 hobs:
+  excluded_binding, final_a01_missing, scale_basis_missing / flag selection_difference). The K9 parse with the B CLI
+  re-confirms them before 05a7c.
