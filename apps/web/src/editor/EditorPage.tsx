@@ -27,7 +27,9 @@ import { Viewport } from './three/Viewport';
 import { toErrorText } from '../lib/errorText';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
-const DECOR_CATEGORY = 'dekorasyon';
+// The Dekorasyon section of the catalog: decoration, plus the items fixed to a wall or the ceiling
+// that dress a room — curtains, spots and LED strips (decision on ClickUp z8tj1hgkuz).
+const DECOR_CATEGORY = 'dekorasyon,perde,spot,led-serit';
 
 /**
  * Screens 10–13 — Design editor [FR-DSN-01…04, 10, 11, 15…18, 20, 22, 23, 25, 26 · FR-MOB-05].

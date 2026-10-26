@@ -36,7 +36,7 @@ export class ProductQueryDto {
   @MaxLength(120)
   q?: string;
 
-  @ApiPropertyOptional({ description: 'Category slug; includes descendants' })
+  @ApiPropertyOptional({ description: 'Category slug, or several comma-separated; each includes its descendants' })
   @IsOptional()
   @IsString()
   category?: string;

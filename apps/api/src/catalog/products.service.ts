@@ -50,9 +50,12 @@ export class ProductsService {
 
     if (query) conditions.push(Prisma.sql`p."searchVector" @@ keyif_search_query(${query})`);
     if (q.category) {
+      // One slug, or several comma-separated (the editor's Dekorasyon section lists decoration
+      // plus curtains, spots and LED strips); each includes its descendants.
+      const slugs = q.category.split(',').map((slug) => slug.trim()).filter(Boolean);
       conditions.push(Prisma.sql`p.category_id IN (
         WITH RECURSIVE sub AS (
-          SELECT id FROM categories WHERE slug = ${q.category}
+          SELECT id FROM categories WHERE slug = ANY(${slugs})
           UNION ALL
           SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
         ) SELECT id FROM sub)`);
