@@ -77,7 +77,7 @@ Handoff and environment: `docs/tasks/catalog/CV2-01-handoff.md`.
   New work goes through the current verified pane or independent agents, not the stopped sessions.
 - Inherited CV2-07b closed in 99e0291 after independent code/web acceptance and actual isolated
   worker/API/web E2E (2/2 mobile+desktop); evidence: CV2-07b-validation.md. No application WIP remains.
-  CV2-08a1 support-capability metadata is reviewed and verified (CV2-08a1-validation.md);
+  CV2-08a1 support-capability metadata is committed in8b8ac01 (CV2-08a1-validation.md);
   08a2 engine and 08b editor follow separately.
 - %31 remains the owner's SSH connection; catalogue web dev is %71. Preserve both and M8 services.
   The completed pre-A-04 inspection is rehearsal evidence; authoritative assets await A's final set.

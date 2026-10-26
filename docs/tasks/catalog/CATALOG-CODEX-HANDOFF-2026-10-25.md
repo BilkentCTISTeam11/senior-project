@@ -152,4 +152,7 @@ enforced keyif_catalog/Redis3/API3100/keyif-catalog. APIlistener61816 and web527
 Delivery sources: CV2-08a1-validation, db-validation, review-fixes, code-review, api-security-review,
 web-review. Next independent slice08a2 specifies host support geometry/trusted compatibility;
 08b adds editor interactions. A final manifest/newmobiles still gate05a5. No push/PR/deploy/R2/live
-write/paid action. Local delivery commit follows; new work is Codex-only, no invented Claude trailer.
+write/paid action. Local delivery commit8b8ac01 closes08a1; new work is Codex-only, no invented Claude
+trailer. Verified post-commit status has only the5main-owned untracked asset inputs, no application
+WIP. Resume08a2 by writing a concrete engine/support-geometry spec and independent architecture
+review before implementation; don't reimplement08a1 or rerun migrations/seed by default.

@@ -1,6 +1,7 @@
 # CV2-08a1 — Supporting-surface capability data and API
 
-Status: architect APPROVE WITH CLARIFICATIONS; CV2-08a1-architect-review.md A1–A7 are binding.
+Status: delivered locally in8b8ac01; independent Code/API-security/web acceptance and actual checks
+are in CV2-08a1-validation.md. Architect A1–A7 remain binding historical implementation decisions.
 Base: 99e0291.
 Parent: CV2-08-surface-placement.md, especially binding S1/S4/S8. This is the first reviewable
 slice of 08a. 08a2 will implement top-height geometry, guest containment/validation and compatibility;
