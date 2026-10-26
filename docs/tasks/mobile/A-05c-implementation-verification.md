@@ -1,5 +1,7 @@
 # A05c — Hazırlık ve yerel doğrulama raporu
 
+**Güncel paket: aşağıdaki “V2 — koşullu decode düzeltmesi” bölümü. Önceki v1 hash/komutları tarihsel kayıttır; yeniden çalıştırılmamalı.**
+
 2026-10-26. Dal `feature/mobile-m8`, başlangıç HEAD `1297d2b`. Orkestrasyon Claude root %0'dadır. Bu çalışma **hazırlık** aşamasıdır: gerçek saat dokusu/GLB'si temizlenmedi, sunucuya yazılmadı, Docker/SSH çalıştırılmadı, commit/push yapılmadı. Root'un kod incelemesi ve gerçek yürütmesi bekleniyor.
 
 Yalnız yeni A05-family dosyaları eklendi:
@@ -98,3 +100,44 @@ Sonuçlar: **12 yeni A05c Python + 5 A05 Python + 6 A05b Python + 13 Node = 36 t
 Üç yeni Python dosyasında stdlib AST, literal package hash karşılaştırması, `git diff --check` ve yeni dosyalarda `git diff --no-index --check /dev/null ...` kontrolleri geçti. Yerel gerçek GLB yalnız başlangıç/son hash ve salt okunur glif/mask teşhisi için okundu; kaynak görüntüler üzerinde inpaint veya repack yürütülmedi.
 
 Bu hazırlık root'un gerçek asset görsel kabulünün yerine geçmez. Gerçek output primary/mobile/mask/QA hash'leri henüz üretilmedi; yürütme sırasında raporlanacaktır. Saatin görsel hold'u ve import kapıları root kararına kadar açık kalır.
+
+
+## V2 — koşullu decode düzeltmesi (2026-10-26)
+
+Root'un v1 çalıştırması edit/repack/A01 aşamalarını tamamlamış, zorunlu decode çağrısında `MESHOPT_NOT_PRESENT` ile durmuş. Root'un bildirdiği bu gerçek sonuç dışında bu düzeltme turunda sunucuya erişilmedi. V1 dizinleri silinmedi, değiştirilmedi veya devam ettirilmedi.
+
+İstenen kapsamda yalnız wrapper ve odaklı testleri değişti:
+
+- Son A01 primary'nin gerçek GLB JSON'u okunur. Yalnız ham `extensionsUsed` listesinde `EXT_meshopt_compression` varsa decode çalıştırılır, decoder receipt hash'i render config'ine eklenir ve decode çıktısı render container'ına salt okunur bağlanır.
+- Meshopt yoksa son primary doğrudan render kaynağıdır. Decode komutu, decode config'i ve decoder receipt üretilmez; render config'inde `decoder_receipt` alanı bulunmaz ve decode mount'u eklenmez. Ayrılmış `decode-v2` kökü boş kalabilir.
+- Açık `ATTEMPT_LABEL='v2'` sabiti hem `tools-v2` paketini hem `textures-v2`, `inputs-v2`, `edit-v2`, `inspection-v2`, `decode-v2`, `render-v2`, `qa-v2` yollarını belirler. Wrapper'ın yeni dizinleri `exist_ok=False` ile oluşturulur; helper'ın texture dizini oluşturması da mevcut exclusive davranışını korur. QA ve manifest dosyaları da `qa-sheet-v2.png` / `final-manifest-v2.jsonl` olur.
+- Marka maskesi, onaylı rectangle, helper byte'ları, kaynak/runtime pinleri, repair-mode A01 ve piksel/raw doğrulama kuralları değiştirilmedi.
+
+İki ayrı sentetik tam-pipeline testi eklendi/ayrıldı: meshopt olmayan primary için edit→repair→render; meshopt kullanan primary için edit→repair→decode→render. Her ikisi render kaynağının son primary olduğunu, decoder receipt varlığını/yokluğunu ve decode mount koşulunu doğrular. Preflight testi mevcut yedi `*-v1` ağacında sentinel dosyaları bırakarak yalnız yeni `*-v2` yollarının seçildiğini ve v1 baytlarının korunduğunu denetler. Var olan v2 çıktıda ikinci çalıştırma reddedilir.
+
+Çalıştırılan komut:
+
+```sh
+/Users/ulasctmac/projects/keyif-mobile/ml/detector-data/.venv/bin/python -B -m unittest discover -s tools/catalog-assets -p test_a05c_clock.py -v
+```
+
+Sonuç: **13/13 test geçti**, hata/skip yok. İki değiştirilmiş Python dosyasında AST ve `git diff --check` geçti. Testlerde gerçek Docker/sunucu/asset kullanılmadı; yürütme callback'leri sentetik GLB/receipt/view dosyaları üretti.
+
+Güncel literal SHA256:
+
+| Dosya | SHA256 |
+|---|---|
+| run-a05c.py | `7c764eff0ce919bbf11ceef6663a6c04d93c850f14bc02c6da11169c51b0c6d9` |
+| test_a05c_clock.py | `9d5736142e34f81c49ce2c68cd56f95786a69d2739379da20e276dad9439c9b1` |
+| clock-brand-texture.py (değişmedi) | `749a7a4da42a1d8c5df14d82f5597b9a3d65c733336ba3f8fdf33e08c07d0ba5` |
+
+Root yeni wrapper ve aynı literal pinli altı helper'ı yeni `tools-v2` dizininde inceleyip stage etmelidir. Root'un oluşturduğu mevcut venv ile **hazırlanan, burada çalıştırılmayan** tam komut:
+
+```sh
+set -C
+nohup /home/ulas/catalog-assets/a05c-venv-20261026/bin/python -B -u \
+  /home/ulas/catalog-assets/a05c-20261026/tools-v2/run-a05c.py \
+  > /home/ulas/catalog-assets/a05c-20261026/launch-v2.log 2>&1 < /dev/null &
+```
+
+Sunucu çalıştırması, commit/push yapılmadı. V2 gerçek numeric/render/QA sonucu ve root görsel kabulü henüz yoktur; `visual_pass:false`, `import_ready:false` sınırı korunur.

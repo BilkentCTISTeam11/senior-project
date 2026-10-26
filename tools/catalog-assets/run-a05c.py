@@ -6,7 +6,8 @@ from pathlib import Path
 import sys
 
 BASE = Path('/home/ulas/catalog-assets/a05c-20261026')
-TOOLS = BASE/'tools-v1'
+ATTEMPT_LABEL = 'v2'
+TOOLS = BASE/('tools-'+ATTEMPT_LABEL)
 SOURCE = Path('/home/ulas/catalog-assets/a06-20261025/results-v1/run-01/abo-B076VG6LF3/primary.glb')
 SOURCE_SHA = 'c74a4381f7cae9af3ed3866739f92997c8842eb9d6e362c4e769df365708d8f4'
 A01 = Path('/home/ulas/catalog-assets/a01-20261023/tools-reviewed-r5')
@@ -56,7 +57,7 @@ def preflight(*, base=BASE, tools=TOOLS, source=SOURCE, a01=A01, e3=E3):
         checked(path, expected)
     clock = load('a05c_clock', tools/'clock-brand-texture.py')
     clock.safe(base)
-    paths = {name: base/(name+'-v1') for name in ('textures', 'inputs', 'edit', 'inspection', 'decode', 'render', 'qa')}
+    paths = {name: base/(name+'-'+ATTEMPT_LABEL) for name in ('textures', 'inputs', 'edit', 'inspection', 'decode', 'render', 'qa')}
     for path in paths.values():
         clock.safe(path, exists=False)
         need(not path.exists() and not source.is_relative_to(path) and not path.is_relative_to(source.parent), 'FRESH_DIRECTORY_REQUIRED')
@@ -90,7 +91,7 @@ def run(plan, *, execute=None):
         need(not path.exists(), 'FRESH_DIRECTORY_REQUIRED')
     texture = c.stage(source, paths['textures'], plan['prepared'])
     for key in ('inputs','edit','inspection','decode','render','qa'):
-        paths[key].mkdir(mode=0o700)
+        paths[key].mkdir(mode=0o700, exist_ok=False)
     inputs, edit, inspection, decode, render, qa = (paths[k] for k in ('inputs','edit','inspection','decode','render','qa'))
     def write(path, value):
         c.write_new(path, (json.dumps(value, indent=2, allow_nan=False)+'\n').encode())
@@ -146,19 +147,25 @@ def run(plan, *, execute=None):
     render_config=dict(schema_version=1,source_id=SID,source_path=str(primary),input_sha256=row['input_sha256'],
                        blender_image_digest=BLENDER,expected_triangle_count=numeric['primary']['stats']['triangleCount'],
                        expected_bounds=numeric['primary']['stats']['bounds'])
-    cfg=inputs/'decode.json';write(cfg,render_config)
-    invoke('keyif-a05c-decode',WORKER,'node',[(tools,True),(e3,True),(inputs,True),(inspection,True),(decode,False)],
-           ['--max-old-space-size=768',str(e3/'decode-evidence.mjs'),'--input',str(cfg),'--output',str(decode/SID),
-            '--worker-module',MODULE,'--runtime-receipt',str(pinfile)],decode/'run.log')
-    dr=decode/SID/'receipt.json';render_config['decoder_receipt']=dict(path=str(dr),sha256=c.sha(c.read(dr)))
+    primary_doc, _ = c.glb(c.read(primary))
+    extensions_used = primary_doc.get('extensionsUsed', [])
+    need(isinstance(extensions_used, list), 'EXTENSIONS_USED_LIST')
+    render_mounts = [(e3,True),(inputs,True),(inspection,True),(render,False)]
+    if 'EXT_meshopt_compression' in extensions_used:
+        cfg=inputs/'decode.json';write(cfg,render_config)
+        invoke('keyif-a05c-decode',WORKER,'node',[(tools,True),(e3,True),(inputs,True),(inspection,True),(decode,False)],
+               ['--max-old-space-size=768',str(e3/'decode-evidence.mjs'),'--input',str(cfg),'--output',str(decode/SID),
+                '--worker-module',MODULE,'--runtime-receipt',str(pinfile)],decode/'run.log')
+        dr=decode/SID/'receipt.json';render_config['decoder_receipt']=dict(path=str(dr),sha256=c.sha(c.read(dr)))
+        render_mounts.insert(-1, (decode,True))
     cfg=inputs/'render.json';write(cfg,render_config)
-    invoke('keyif-a05c-render',BLENDER,'blender',[(e3,True),(inputs,True),(inspection,True),(decode,True),(render,False)],
+    invoke('keyif-a05c-render',BLENDER,'blender',render_mounts,
            ['--background','--factory-startup','--python-exit-code','1','--python',str(e3/'render-evidence.py'),
             '--','--input',str(cfg),'--output',str(render/SID)],render/'run.log')
     rr=render/SID/'receipt.json';rendered=json.loads(c.read(rr))
     need(rendered.get('source_id')==SID and rendered.get('terminal') is True and rendered.get('status')=='evidence_only'
          and rendered.get('source',{}).get('sha256')==row['input_sha256'] and len(rendered.get('views',[]))==3, 'E3_RECEIPT')
-    qa_evidence=c.qa(paths['textures'],render/SID,qa/'qa-sheet-v1.png')
+    qa_evidence=c.qa(paths['textures'],render/SID,qa/('qa-sheet-'+ATTEMPT_LABEL+'.png'))
     unchanged(plan)
     # Final pixels are read from the actual repaired/preserved GLB, never just the editor buffer.
     final_pixels=c.verify_final(source,primary,paths['textures'])
@@ -167,7 +174,7 @@ def run(plan, *, execute=None):
                   **metadata,rectangle=c.RECT,mask_pixels=final_pixels['mask_pixels'],
                   edit_receipt=dict(path=str(er),sha256=c.sha(c.read(er))),inspection_receipt=dict(path=str(ir),sha256=c.sha(c.read(ir))),
                   render_receipt=dict(path=str(rr),sha256=c.sha(c.read(rr))),qa=qa_evidence,visual_pass=False,import_ready=False)
-    c.write_new(render/'final-manifest-v1.jsonl',(json.dumps(manifest)+'\n').encode())
+    c.write_new(render/('final-manifest-'+ATTEMPT_LABEL+'.jsonl'),(json.dumps(manifest)+'\n').encode())
     summary=dict(success=True,edited=1,numeric_pass=1,mobile_built=1,rendered=1,views=3,
                  source_sha256=SOURCE_SHA,primary_sha256=row['input_sha256'],mask_pixels=final_pixels['mask_pixels'],
                  outside_mask_changed_pixels=0,outside_rectangle_changed_pixels=0,source_hash_unchanged=True,

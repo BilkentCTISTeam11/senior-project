@@ -41,3 +41,22 @@ reports.
 - Edit only new or A-05-family files under `tools/catalog-assets/` and a new verification doc.
 - No server writes, no docker, no commit.
 - Report in Turkish.
+
+## Root run v1 result and fix request (2026-10-26 15:10)
+
+- **Interpreter.** The server host python had no cv2/numpy/Pillow. The root created a user venv,
+  `~/catalog-assets/a05c-venv-20261026`, with the exact local versions: OpenCV 5.0.0, numpy 2.5.4,
+  Pillow 12.3.0. The root ran `run-a05c.py` (0ab8dbbe…) with that interpreter.
+- **Run v1** (`~/catalog-assets/a05c-20261026/*-v1`): textures, edit, repack and A-01 completed, then the
+  run failed at the decode step: `decode-evidence.mjs` → `MESHOPT_NOT_PRESENT`. The A-04/A-06 final
+  primary no longer carries `EXT_meshopt_compression`; it was removed on translation. The A-03 wrappers
+  decode only when meshopt is used. The v1 trees stay as they are; nothing is deleted.
+
+**Fix (Codex %78):**
+- In `run-a05c.py`, run decode only when the final primary's raw `extensionsUsed` contains
+  `EXT_meshopt_compression`, exactly like the A-03/A-07 wrappers. Otherwise render directly from the
+  final primary with no decoder receipt.
+- New attempts use fresh `-v2` directories: an explicit attempt-label constant, `exist_ok=False`, v1
+  never touched.
+- Add tests for both branches.
+- Report the new wrapper sha256. No server run, no commit.

@@ -171,11 +171,18 @@ class PreparedTests(unittest.TestCase):
         (a01/'prepare.mjs').write_bytes((HERE/'prepare.mjs').read_bytes())
         runtime=dict(imageId=r.WORKER,workerModule=r.MODULE,workerSha256=r.WORKER_SHA,exports=[])
         runtime_raw=json.dumps(runtime).encode();(e3/'keyif-a01-runtime.json').write_bytes(runtime_raw)
+        v1_sentinels=[]
+        for key in ('textures','inputs','edit','inspection','decode','render','qa'):
+            old=self.base/(key+'-v1');old.mkdir();sentinel=old/'keep.txt';sentinel.write_bytes(b'v1 immutable')
+            v1_sentinels.append(sentinel)
         original_load=r.load
         def use_synthetic_clock(name,path):
             return c if name=='a05c_clock' else original_load(name,path)
         with patch.object(r,'RUNTIME_SHA',c.sha(runtime_raw)),patch.object(r,'load',use_synthetic_clock):
             plan=r.preflight(base=self.base,tools=HERE,source=self.source,a01=a01,e3=e3)
+        self.assertEqual(r.ATTEMPT_LABEL,'v2')
+        self.assertTrue(all(path.name.endswith('-v2') for path in plan['paths'].values()))
+        self.assertTrue(all(path.read_bytes()==b'v1 immutable' for path in v1_sentinels))
         self.assertEqual(plan['pins'][self.source],c.GLB_SHA)
         self.assertTrue(all(not path.exists() for path in plan['paths'].values()))
         self.source.write_bytes(self.raw+b'changed')
@@ -188,15 +195,28 @@ class PreparedTests(unittest.TestCase):
         pins=dict(r.TOOL_SHA);pins['clock-brand-texture.py']='0'*64
         with patch.object(r,'TOOL_SHA',pins),self.assertRaisesRegex(ValueError,'PIN_MISMATCH'):
             r.preflight(base=self.base,tools=HERE,source=self.source,a01=self.base/'absent',e3=self.base/'absent')
-        self.assertFalse((self.base/'textures-v1').exists())
+        self.assertFalse((self.base/('textures-'+r.ATTEMPT_LABEL)).exists())
 
     def plan(self):
-        paths={key:self.base/(key+'-v1') for key in ('textures','inputs','edit','inspection','decode','render','qa')}
+        paths={key:self.base/(key+'-'+r.ATTEMPT_LABEL) for key in ('textures','inputs','edit','inspection','decode','render','qa')}
         runtime=dict(imageId=r.WORKER,workerModule=r.MODULE,workerSha256=r.WORKER_SHA,exports=[])
         return dict(base=self.base,tools=HERE,source=self.source,a01=self.base/'a01',e3=self.base/'e3',paths=paths,
                     clock=c,prepared=c.prepare(self.raw),pin=runtime,pins={self.source:c.GLB_SHA})
 
-    def test_wrapper_repair_mode_and_new_hash_e3_chain_with_captured_jobs(self):
+    def test_wrapper_direct_render_without_meshopt(self):
+        self.exercise_wrapper(meshopt=False)
+
+    def test_wrapper_decode_then_render_when_final_extensions_used_has_meshopt(self):
+        self.exercise_wrapper(meshopt=True)
+
+    def exercise_wrapper(self, meshopt):
+        if meshopt:
+            doc,binary=c.glb(self.raw)
+            doc['extensionsUsed']=['EXT_meshopt_compression']
+            self.raw=pack(doc,binary)
+            self.source.write_bytes(self.raw)
+            for obj,key in ((c,'GLB_SHA'),(r,'SOURCE_SHA')):
+                p=patch.object(obj,key,c.sha(self.raw));p.start();self.addCleanup(p.stop)
         plan=self.plan();jobs=[]
         def write(path,value):path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(value))
         def fake(args,name,log):
@@ -225,6 +245,16 @@ class PreparedTests(unittest.TestCase):
                 write(paths['decode']/c.SID/'receipt.json',dict(terminal=True,source_id=c.SID))
             elif name=='keyif-a05c-render':
                 cfg=json.loads((paths['inputs']/'render.json').read_text());views=[]
+                self.assertEqual('decoder_receipt' in cfg,meshopt)
+                self.assertEqual(cfg['source_path'],str(paths['inspection']/'run-01'/c.SID/'primary.glb'))
+                mounts=[args[i+1] for i,x in enumerate(args) if x=='--mount']
+                self.assertEqual(any(str(paths['decode']) in m for m in mounts),meshopt)
+                if meshopt:
+                    dr=paths['decode']/c.SID/'receipt.json'
+                    self.assertEqual(cfg['decoder_receipt'],dict(path=str(dr),sha256=c.sha(dr.read_bytes())))
+                else:
+                    self.assertFalse((paths['inputs']/'decode.json').exists())
+                    self.assertFalse((paths['decode']/c.SID/'receipt.json').exists())
                 for i in range(3):
                     image=paths['render']/c.SID/f'view-{i}.png';image.parent.mkdir(parents=True,exist_ok=True)
                     Image.new('RGB',(1000,1000),(100+i,100,100)).save(image)
@@ -233,11 +263,12 @@ class PreparedTests(unittest.TestCase):
             else:raise AssertionError(name)
         summary=r.run(plan,execute=fake)
         self.assertTrue(summary['success']);self.assertIs(summary['import_ready'],False);self.assertEqual(summary['mobile_built'],1)
-        self.assertEqual([n for n,a in jobs],['keyif-a05c-edit','keyif-a05c-repair','keyif-a05c-decode','keyif-a05c-render'])
-        qa=json.loads((plan['paths']['qa']/'qa-sheet-v1.json').read_text())
+        expected=['keyif-a05c-edit','keyif-a05c-repair']+(['keyif-a05c-decode'] if meshopt else [])+['keyif-a05c-render']
+        self.assertEqual([n for n,a in jobs],expected)
+        qa=json.loads((plan['paths']['qa']/('qa-sheet-'+r.ATTEMPT_LABEL+'.json')).read_text())
         self.assertEqual((qa['crop_scale'],qa['render_views']),(4,3))
         self.assertEqual(self.source.read_bytes(),self.raw)
-        manifest=json.loads((plan['paths']['render']/'final-manifest-v1.jsonl').read_text())
+        manifest=json.loads((plan['paths']['render']/('final-manifest-'+r.ATTEMPT_LABEL+'.jsonl')).read_text())
         self.assertEqual(manifest['licence'],'CC BY 4.0');self.assertEqual(manifest['author'],'Amazon.com')
         self.assertEqual(manifest['rectangle'],c.RECT)
         with self.assertRaises(ValueError):r.run(plan,execute=fake)
