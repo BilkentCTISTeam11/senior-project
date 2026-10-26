@@ -112,6 +112,7 @@ function show(
     cameraMode,
     sheet: null,
     wallPick: false,
+    surfacePick: null,
     past: [],
     future: [],
     dragging: false,
@@ -143,12 +144,14 @@ describe('mount switch in the selection toolbar', () => {
     expect(host.textContent).toBe('');
   });
 
-  it('is absent for a product without both a floor and a wall anchor', () => {
+  it('offers any two allowed floor/wall/surface anchors, with no forbidden option', () => {
     show([item()], [product({ allowedAnchors: ['FLOOR'], mountable: false })]);
     expect(group()).toBeNull();
-    // Wall + surface is "mountable" too, but there is no floor option to switch to (D1).
+    // CV2-08b E8: WALL + SURFACE also offers the switch.
     show([item({ anchor: 'SURFACE' })], [product({ allowedAnchors: ['WALL', 'SURFACE'] })]);
-    expect(group()).toBeNull();
+    expect(group()).not.toBeNull();
+    expect(radio('editor.mount.floor')).toBeUndefined();
+    expect(radio('editor.surface.mount')).toBeDefined();
     // An older payload without allowedAnchors falls back to the default anchor alone.
     show([item()], [product({ allowedAnchors: undefined })]);
     expect(group()).toBeNull();
@@ -229,21 +232,36 @@ describe('mount switch in the selection toolbar', () => {
     expect(useEditorStore.getState().scene!.items[0]!.anchor).toBe('WALL');
   });
 
+  it('keeps host mount switching enabled when it carries guests', () => {
+    show(
+      [
+        item(),
+        item({
+          id: 'child',
+          parentItemId: 'item',
+          anchor: 'SURFACE',
+          position: { x: 2, y: 0.7, z: 1.5 },
+        }),
+      ],
+      [product({ carriesItems: true })],
+    );
+    expect(radio('editor.mount.wall').hasAttribute('aria-disabled')).toBe(false);
+    act(() => radio('editor.mount.wall').click());
+    expect(useEditorStore.getState().scene!.items[0]!.anchor).toBe('WALL');
+    expect(useEditorStore.getState().past).toHaveLength(1);
+  });
+
   it('does not reuse a tapped reason when the current disabling cause changes', () => {
     show([item()], [product({ width: 5 })]);
     act(() => radio('editor.mount.wall').click());
     expect(host.querySelector('[role="status"]')?.textContent).toBe('editor.mount.noWall');
-    act(() =>
-      useEditorStore.setState({
-        scene: sceneOf([item(), item({ id: 'child', parentItemId: 'item' })]),
-      }),
-    );
-    const wall = radio('editor.mount.wall');
-    expect(wall.getAttribute('aria-disabled')).toBe('true');
-    expect(wall.title).toBe('editor.mount.carriesItems');
+    act(() => useEditorStore.setState({ dragging: true }));
     expect(host.querySelector('[role="status"]')).toBeNull();
-    act(() => wall.click());
-    expect(host.querySelector('[role="status"]')?.textContent).toBe('editor.mount.carriesItems');
+    act(() => radio('editor.mount.wall').click());
+    act(() => useEditorStore.setState({ dragging: false }));
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    act(() => radio('editor.mount.wall').click());
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('editor.mount.noWall');
   });
 
   it('lets the editor shortcuts through; only the arrow keys stay in the group', () => {

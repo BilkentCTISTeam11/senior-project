@@ -1,3 +1,4 @@
+import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
@@ -79,6 +80,7 @@ function SceneContents() {
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
       <CursorController editable={editable} mode={mode} />
       <PointerCaptureSafetyNet />
+      <SurfacePicker />
       <Lights room={room} scene={scene} products={products} />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={room} />

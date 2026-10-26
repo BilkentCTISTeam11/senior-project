@@ -1,3 +1,4 @@
+import { registerSurfaceCameraTarget } from '../surfaceCamera';
 import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -42,6 +43,7 @@ function prefersReducedMotion(): boolean {
 export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const { camera, size } = useThree();
+  useEffect(() => registerSurfaceCameraTarget(() => controls.current?.target ?? null), []);
   const mutableCamera = useRef(camera);
   const request = useEditorStore((s) => s.cameraRequest);
   const selectedId = useEditorStore((s) => s.selectedId);

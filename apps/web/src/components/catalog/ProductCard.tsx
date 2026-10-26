@@ -46,6 +46,11 @@ export function ProductCardView({
                 <Box className="size-3" aria-hidden /> 3D
               </span>
             )}
+            {product.anchorType === 'SURFACE' && (
+              <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[11px]">
+                {t('catalog.surfaceBadge')}
+              </span>
+            )}
             {product.mountable && (
               <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] font-semibold text-ink-700">
                 <BrickWall className="size-3" aria-hidden /> {t('catalog.mountableBadge')}

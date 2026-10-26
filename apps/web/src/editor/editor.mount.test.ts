@@ -284,12 +284,16 @@ describe('setItemAnchor refusals', () => {
     unchanged(() => useEditorStore.getState().setItemAnchor('item', 'WALL'));
   });
 
-  it('refuses an item that carries other items (CV2-08 moves them along)', () => {
+  it('carries hosted items in the same mount-switch undo step', () => {
     reset([
       floorItem(),
       floorItem({ id: 'vase', anchor: 'SURFACE', parentItemId: 'item', position: { x: 2, y: 0.7, z: 1.5 } }),
     ]);
-    unchanged(() => useEditorStore.getState().setItemAnchor('item', 'WALL'));
+    expect(useEditorStore.getState().setItemAnchor('item', 'WALL')).toBe(true);
+    expect(useEditorStore.getState().scene!.items[1]!.parentItemId).toBe('item');
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene!.items[1]!.position.y).toBe(0.7);
   });
 });
 
@@ -328,15 +332,15 @@ describe('addItem wall height from the category table (D9)', () => {
   it('centres a mirror at 1.50 m and puts a wall shelf’s bottom at 1.20 m', () => {
     reset([]);
     const store = useEditorStore.getState();
-    const mirror = store.addItem(wallDefault({ id: 'mirror', categorySlug: 'ayna', width: 0.58, height: 0.86 }));
-    const shelf = store.addItem(wallDefault({ id: 'shelf', categorySlug: 'duvar-rafi', height: 0.3 }));
+    const mirror = added(store.addItem(wallDefault({ id: 'mirror', categorySlug: 'ayna', width: 0.58, height: 0.86 })));
+    const shelf = added(store.addItem(wallDefault({ id: 'shelf', categorySlug: 'duvar-rafi', height: 0.3 })));
     expect(itemOf(mirror).position.y).toBeCloseTo(1.07); // 1.50 − 0.86 / 2
     expect(itemOf(shelf).position.y).toBeCloseTo(1.2);
   });
 
   it('falls back to 1.40 m for a category without an entry', () => {
     reset([]);
-    const id = useEditorStore.getState().addItem(wallDefault({ id: 'clock', categorySlug: 'saat', height: 0.3 }));
+    const id = added(useEditorStore.getState().addItem(wallDefault({ id: 'clock', categorySlug: 'saat', height: 0.3 })));
     expect(itemOf(id).position.y).toBeCloseTo(1.4);
   });
 });
@@ -351,9 +355,9 @@ describe('heights under a dropped ceiling edge use the footprint corners too (C7
   it('addItem: a wall cabinet whose corner is under the drop starts low enough to fit', () => {
     reset([], dropped);
     // Wall 0's default spot is its centre (x = 2); the 1.2 m cabinet's right corners reach x = 2.6.
-    const id = useEditorStore
+    const id = added(useEditorStore
       .getState()
-      .addItem(product({ id: 'wall-cabinet', anchorType: 'WALL', allowedAnchors: ['FLOOR', 'WALL'], categorySlug: 'mutfak-dolabi', depth: 0.35, height: 0.9 }));
+      .addItem(product({ id: 'wall-cabinet', anchorType: 'WALL', allowedAnchors: ['FLOOR', 'WALL'], categorySlug: 'mutfak-dolabi', depth: 0.35, height: 0.9 })));
     expect(itemOf(id).position.y).toBeCloseTo(1.2); // not 1.45: 2.1 − 0.9
     expect(blocks()).toEqual([]);
   });
@@ -381,3 +385,8 @@ describe('moveItem order: room clamp first, then the floor height there (C3)', (
     expect(itemOf().position).toEqual({ x: 3.5, y: 0.15, z: 1.5 });
   });
 });
+
+function added(result: ReturnType<ReturnType<typeof useEditorStore.getState>["addItem"]>): string {
+  if (!result.ok) throw new Error(result.reason);
+  return result.value;
+}

@@ -142,7 +142,7 @@ const DEFAULTS: Required<Omit<ValidationOptions, 'previousAnchors' | 'previousSu
  *  enough to catch a corner item that is anchored to the *next* wall but physically spills over. */
 const OPENING_PROXIMITY_MARGIN = 0.15;
 
-function footprintOf(
+export function footprintOf(
   item: SceneDocument['items'][number],
   dims: ProductDims,
   polygon: readonly Vec2[],

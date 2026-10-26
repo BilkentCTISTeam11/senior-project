@@ -2,7 +2,7 @@ import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GripVertical, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { GripVertical, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
@@ -43,6 +43,10 @@ interface Props {
 
 /** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
 export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
+  const surfaceCandidate = useEditorStore(
+    (s) => s.surfacePick?.hostIds.has(props.item.id) ?? false,
+  );
+  const activeSurfaceHost = useEditorStore((s) => s.surfacePick?.preview?.parentItemId === props.item.id);
   const room = useEditorStore((s) => s.room);
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
   // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
@@ -74,8 +78,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
       )}
-      {(props.selected || hovered) && props.editable && (
-        <ItemOutline product={props.product} selected={props.selected} />
+      {(surfaceCandidate || ((props.selected || hovered) && props.editable)) && (
+        <ItemOutline product={props.product} selected={surfaceCandidate ? activeSurfaceHost : props.selected} />
       )}
       {showMeasurements && props.editable && (
         <ItemMeasurement
@@ -115,7 +119,8 @@ export function SelectedItemToolbar() {
   const item = scene?.items.find((candidate) => candidate.id === selectedId);
   const product = item && products[item.productId];
   const wallPick = useEditorStore((s) => s.wallPick);
-  return item && product && !sheet && !wallPick && mode !== 'WALKTHROUGH' ? (
+  const surfacePick = useEditorStore((s) => s.surfacePick);
+  return item && product && !sheet && !wallPick && !surfacePick && mode !== 'WALKTHROUGH' ? (
     <SelectionToolbar key={item.id} item={item} product={product} />
   ) : null;
 }
@@ -125,7 +130,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const rotateItem = useEditorStore((s) => s.rotateItem);
   const openSheet = useEditorStore((s) => s.openSheet);
   const startReplace = useEditorStore((s) => s.startReplace);
-  const removeItem = useEditorStore((s) => s.removeItem);
+  const removeItem = useEditorStore((s) => s.requestRemoveItem);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const scene = useEditorStore((s) => s.scene);
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
@@ -262,6 +267,11 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
         {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
         <MountSwitch item={item} product={product} />
+        {item.anchor === 'SURFACE' && (
+          <ToolbarButton large label={t('editor.surface.repick')} onClick={() => useEditorStore.getState().startSurfacePick(item)}>
+            <MoveUpRight className="size-4" aria-hidden />
+          </ToolbarButton>
+        )}
         <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
           <Repeat2 className="size-4" />
         </ToolbarButton>
@@ -520,12 +530,14 @@ function ToolbarButton({
   children,
   danger,
   pressed,
+  large,
 }: {
   label: string;
   onClick: () => void;
   children: React.ReactNode;
   danger?: boolean;
   pressed?: boolean;
+  large?: boolean;
 }) {
   return (
     <button
@@ -536,8 +548,8 @@ function ToolbarButton({
       onClick={onClick}
       className={
         danger
-          ? 'flex size-8 items-center justify-center rounded-md text-danger-600 hover:bg-danger-50'
-          : 'flex size-8 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100'
+          ? `flex ${large ? 'size-11' : 'size-8'} items-center justify-center rounded-md text-danger-600 hover:bg-danger-50`
+          : `flex ${large ? 'size-11' : 'size-8'} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100`
       }
     >
       {children}
@@ -728,8 +740,11 @@ function SelectionRing({
   const size = geometricSize(product);
   const color = blocked ? '#b3261e' : warned ? '#b7791f' : '#c9643a';
   const pad = 0.04;
+  // The invisible parent only orients the decal; three.js still raycasts invisible meshes, and this
+  // 1 m diamond 6 mm above the item's base would win every pick around it. Over a host top that
+  // swallowed presses meant for the host (CV2-08b), so only the footprint decal stays pickable.
   return (
-    <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+    <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
       <ringGeometry args={[0, 1, 4]} />
       <meshBasicMaterial visible={false} />
       <mesh>
@@ -838,6 +853,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
       position={[0, size.height + 0.1, 0]}
       renderOrder={10}
       onPointerDown={(e) => {
+        if (useEditorStore.getState().surfacePick) return;
         e.stopPropagation();
         if (e.button !== 0 || !room) return;
         const wall =
@@ -909,7 +925,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
 }
 
 /**
- * Pointer drag on the floor plane (FLOOR/SURFACE), along the wall line (WALL) or the
+ * Pointer drag on the floor (FLOOR), cached host tops (SURFACE), wall line (WALL) or the
  * ceiling plane (CEILING). Rotation is done from the toolbar / handle, not by dragging.
  */
 function Draggable({
@@ -952,7 +968,7 @@ function Draggable({
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    if (!editable) return; // read-only modes (walkthrough) never change the selection
+    if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
     select(item.id);
     if (e.button !== 0) return;
     const y = item.position.y;
@@ -1030,7 +1046,13 @@ function Draggable({
         return;
       }
     }
-    if (item.anchor === 'FLOOR' || item.anchor === 'SURFACE') {
+    if (item.anchor === 'SURFACE') {
+      useEditorStore
+        .getState()
+        .moveSurfaceGuest(item.id, raycaster.ray.origin, raycaster.ray.direction, d.offset);
+      return;
+    }
+    if (item.anchor === 'FLOOR') {
       // Test the raised plane first: if its projected centre lies on the platform, it is
       // the surface under the pointer. Otherwise use the base plane. Both use the same drag offset.
       const elevation = room.raisedAreas[0]?.elevation ?? 0;

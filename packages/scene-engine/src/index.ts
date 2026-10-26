@@ -23,3 +23,5 @@ export * from './wallMount';
 
 export * from './surfaceSupport';
 export * from './surfaceBindings';
+
+export * from './surfacePlacement';

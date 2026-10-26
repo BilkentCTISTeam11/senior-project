@@ -199,3 +199,83 @@ it('a new rail branch resets the Montelenebilir chip along with the navigation (
   expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ mountable: undefined, category: 'lighting' });
   expect([...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'catalog.mountable')?.getAttribute('aria-pressed')).toBe('false');
 });
+
+it('keeps the catalogue open with a notice when replace or bundle placement is refused', async () => {
+  const { fetchProductsBatch } = await import('../editor.api');
+  mocks.realProducts = true;
+  const card = {
+    id: 'surface-card',
+    slug: 'surface-card',
+    name: 'Surface card',
+    anchorType: 'SURFACE',
+    price: 1,
+    currency: 'TRY',
+    width: 0.2,
+    depth: 0.2,
+    height: 0.3,
+    has3d: true,
+    vendor: { id: 'v', slug: 'v', companyName: 'Vendor' },
+  };
+  const full = {
+    ...card,
+    anchorType: 'SURFACE' as const,
+    fixtureType: 'NONE' as const,
+    available: true,
+    thumbnailUrl: null,
+    variants: [],
+    assetVersions: [],
+    asset: { id: 'asset', version: 1, tier: 'TIER_1' as const, glbUrl: '/inert.glb' },
+  };
+  vi.mocked(fetchProductsBatch).mockResolvedValue([full]);
+  vi.mocked(api).mockResolvedValue({ items: [card], page: 1, pageSize: 40, total: 1 });
+  client.setQueryData(
+    [
+      'products',
+      'infinite',
+      {
+        q: undefined,
+        category: undefined,
+        has3d: true,
+        allowsAnchor: undefined,
+        mountable: undefined,
+        pageSize: 40,
+      },
+    ],
+    { pages: [{ items: [card], page: 1, pageSize: 40, total: 1 }], pageParams: [1] },
+  );
+  useEditorStore.setState({ room: null, scene: null });
+  const closed = vi.fn();
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <CatalogSheet mode="replace" replaceItemId="missing" onClose={closed} />
+      </QueryClientProvider>,
+    );
+    await new Promise((done) => setTimeout(done, 20));
+  });
+  await act(async () =>
+    [...host.querySelectorAll('button')]
+      .find((b) => b.textContent?.includes('Surface card'))!
+      .click(),
+  );
+  expect(host.querySelector('[role="status"]')?.textContent).toContain(
+    'editor.surface.replaceRefused',
+  );
+  expect(closed).not.toHaveBeenCalled();
+  vi.mocked(fetchProductsBatch).mockResolvedValue([{ ...full, isBundle: true, bundleMembers: [] }]);
+  await act(async () =>
+    [...host.querySelectorAll('button')]
+      .find((b) => b.textContent?.includes('Surface card'))!
+      .click(),
+  );
+  expect(host.querySelector('[role="status"]')?.textContent).toContain(
+    'editor.surface.bundleRefused',
+  );
+  expect(closed).not.toHaveBeenCalled();
+  vi.mocked(fetchProductsBatch).mockResolvedValue([full]);
+  await act(async () => root.render(<QueryClientProvider client={client}><CatalogSheet onClose={closed} /></QueryClientProvider>));
+  await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('Surface card'))!.click());
+  expect(host.querySelector('[role="status"]')?.textContent).toContain('editor.surface.noHost');
+  expect(closed).not.toHaveBeenCalled();
+
+});

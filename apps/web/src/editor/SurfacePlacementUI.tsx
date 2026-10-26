@@ -1,0 +1,165 @@
+import { Button } from '../components/ui/Button';
+import { isTouchFirst } from '../lib/device';
+import { useEffect, useId, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useEditorStore } from './editor.store';
+
+/** Shared notice and keyboard/touch affordances. Confirmation stays inside the WebView. */
+export function SurfacePlacementUI() {
+  const { t } = useTranslation();
+  const touch = isTouchFirst();
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      const state = useEditorStore.getState();
+      if (
+        !state.surfacePick ||
+        (event.target instanceof Element &&
+          event.target.closest('input, textarea, select, [contenteditable="true"]'))
+      )
+        return;
+      if (
+        !['Escape', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
+      )
+        return;
+      if (
+        event.key === 'Enter' &&
+        event.target instanceof Element &&
+        event.target.closest('button, a, [role="radio"]')
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.key === 'Escape') state.cancelSurfacePick();
+      else if (event.key === 'Enter') state.placeSurface();
+      else state.cycleSurfaceHost(event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1);
+    };
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, []);
+  const pick = useEditorStore((s) => s.surfacePick);
+  const hostName = useEditorStore((s) => {
+    const host = s.scene?.items.find(
+      (item) => item.id === s.surfacePick?.spots[s.surfacePick.index]?.hostId,
+    );
+    return host ? s.products[host.productId]?.name : '';
+  });
+  const target = useEditorStore((s) => s.deleteTarget);
+  return (
+    <>
+      <div
+        className={
+          pick
+            ? 'absolute inset-x-3 top-20 z-20 mx-auto max-w-lg rounded-xl bg-ink-950/90 p-3 text-sm text-white'
+            : 'sr-only'
+        }
+        data-testid="surface-picker"
+        role="status"
+        aria-live="polite"
+      >
+        <p>
+          {pick
+            ? t(
+                pick.hint ??
+                  pick.reason ??
+                  (touch ? 'editor.surface.touchPrompt' : 'editor.surface.prompt'),
+              )
+            : ''}
+        </p>
+        {pick && (
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <button
+              className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
+              type="button"
+              aria-label={t('editor.surface.previous')}
+              onClick={() => useEditorStore.getState().cycleSurfaceHost(-1)}
+            >
+              ←
+            </button>
+            <span className="min-w-0 flex-1 truncate" title={hostName}>
+              {hostName} · {pick.index + 1} / {pick.spots.length}
+            </span>
+            <button
+              className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
+              type="button"
+              aria-label={t('editor.surface.next')}
+              onClick={() => useEditorStore.getState().cycleSurfaceHost(1)}
+            >
+              →
+            </button>
+            <button
+              className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
+              type="button"
+              disabled={!pick.preview || !!pick.reason}
+              onClick={() => useEditorStore.getState().placeSurface()}
+            >
+              {t('editor.surface.place')}
+            </button>
+            <button
+              className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
+              type="button"
+              onClick={() => useEditorStore.getState().cancelSurfacePick()}
+            >
+              {t('common.cancel')}
+            </button>
+          </div>
+        )}
+      </div>
+      {target && <DeleteSurfaceConfirm key={target} target={target} />}
+    </>
+  );
+}
+
+function DeleteSurfaceConfirm({ target }: { target: string }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const dialog = useRef<HTMLDivElement>(null);
+  const count = useEditorStore(
+    (s) => s.scene?.items.filter((i) => i.parentItemId === target).length ?? 0,
+  );
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    dialog.current?.querySelector('button')?.focus();
+    return () => previous?.focus();
+  }, []);
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-ink-950/40 p-4">
+      <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id}
+        aria-describedby={`${id}-desc`}
+        className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl"
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') useEditorStore.getState().cancelRemoveItem();
+          if (e.key === 'Tab') {
+            const buttons = dialog.current!.querySelectorAll('button');
+            if (e.shiftKey && document.activeElement === buttons[0]) {
+              e.preventDefault();
+              buttons[1]?.focus();
+            } else if (!e.shiftKey && document.activeElement === buttons[1]) {
+              e.preventDefault();
+              buttons[0]?.focus();
+            }
+          }
+        }}
+      >
+        <h2 id={id} className="font-semibold">
+          {t('editor.surface.deleteTitle')}
+        </h2>
+        <p id={`${id}-desc`} className="my-4 text-sm">
+          {t('editor.surface.deleteGuests', { count })}
+        </p>
+        <div className="flex justify-end gap-4">
+          <Button variant="secondary" onClick={() => useEditorStore.getState().cancelRemoveItem()}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="danger" onClick={() => useEditorStore.getState().confirmRemoveItem()}>
+            {t('common.delete')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

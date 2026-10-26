@@ -73,7 +73,9 @@ export function CatalogSheet({
       ? s.scene?.items.find((i) => i.id === replaceItemId)?.productId
       : undefined,
   );
-  const allItems = products.isPlaceholderData ? [] : products.data?.pages.flatMap((page) => page.items) ?? [];
+  const allItems = products.isPlaceholderData
+    ? []
+    : (products.data?.pages.flatMap((page) => page.items) ?? []);
   // A bundle (task 19) adds several items at once — there is no single item to swap it into, so it
   // never appears while replacing one.
   const items = allItems.filter((p) => p.id !== currentProductId && (mode !== 'replace' || !p.isBundle));
@@ -95,17 +97,20 @@ export function CatalogSheet({
         if (!full.bundleMembers?.every((m) => m.product.asset?.glbUrl)) {
           setNotice(t('editor.no3dModel'));
         } else {
-          addBundle(full);
-          onClose();
+          const result = addBundle(full);
+          if (result.ok) onClose();
+          else setNotice(t(result.reason));
         }
       } else if (full && !full.asset?.glbUrl) {
         setNotice(t('editor.no3dModel'));
       } else if (full && mode === 'replace' && replaceItemId) {
-        replaceItem(replaceItemId, full);
-        onClose();
+        const result = replaceItem(replaceItemId, full);
+        if (result.ok) onClose();
+        else setNotice(t(result.reason));
       } else if (full) {
-        addItem(full);
-        onClose();
+        const result = addItem(full);
+        if (result.ok) onClose();
+        else setNotice(t(result.reason));
       }
     } finally {
       setAdding(null);
@@ -163,7 +168,9 @@ export function CatalogSheet({
           {notice}
         </p>
       )}
-      {(products.isPending || products.isPlaceholderData) && <p className="text-ink-500">{t('common.loading')}</p>}
+      {(products.isPending || products.isPlaceholderData) && (
+        <p className="text-ink-500">{t('common.loading')}</p>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {items.map((p) => (
           <button
@@ -186,6 +193,11 @@ export function CatalogSheet({
                 {p.has3d && (
                   <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
                     3D
+                  </span>
+                )}
+                {p.anchorType === 'SURFACE' && (
+                  <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
+                    {t('catalog.surfaceBadge')}
                   </span>
                 )}
                 {p.mountable && (

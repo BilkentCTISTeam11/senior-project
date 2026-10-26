@@ -64,6 +64,7 @@ export function DraggableOpening({
       // to cover it rather than straddling the wall itself.
       position={[0, 0, 0.06]}
       onPointerDown={(e: ThreeEvent<PointerEvent>) => {
+        if (useEditorStore.getState().surfacePick) return;
         if (e.button !== 0) return;
         e.stopPropagation();
         dragging.current = true;

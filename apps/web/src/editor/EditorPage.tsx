@@ -1,3 +1,6 @@
+import { editorKeydown } from './editorShortcuts';
+import { PlacementNotice } from './PlacementNotice';
+import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -110,58 +113,7 @@ export function EditorPage() {
   // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Escape closes the open panel
   // (or, with no panel open, clears the selection).
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const s = useEditorStore.getState();
-      // Typing and menu navigation own their keys: no shortcut (Delete, R, Ctrl+Z…) fires from there.
-      const target = e.target as HTMLElement | null;
-      if (
-        target?.tagName === 'INPUT' ||
-        target?.closest('[role="menu"], select, textarea, [contenteditable="true"]')
-      )
-        return;
-      if (s.wallPick && e.key === 'Escape') {
-        e.preventDefault();
-        s.cancelWallPick();
-        return;
-      }
-      if (s.cameraMode === 'WALKTHROUGH') {
-        // Read-only tour: only Esc, and only when the pointer is not locked (the browser eats it then).
-        // The cost summary is the one panel that can be open over the tour; it takes the first Escape.
-        if (e.key === 'Escape' && !document.pointerLockElement) {
-          if (s.sheet === 'cost') s.openSheet(null);
-          else s.exitWalkthrough();
-        }
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) s.redo();
-        else s.undo();
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedId) {
-        s.removeItem(s.selectedId);
-      } else if (
-        e.key.toLowerCase() === 'r' &&
-        s.selectedId &&
-        s.scene?.items.find((i) => i.id === s.selectedId)?.anchor !== 'WALL'
-      ) {
-        s.rotateItem(s.selectedId, (e.shiftKey ? -1 : 1) * (Math.PI / 12));
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        void doSave();
-      } else if (e.key === 'Escape' && s.sheet && !document.querySelector('[role="menu"]')) {
-        // An open menu takes the Escape itself; the panel behind it stays.
-
-        s.openSheet(null);
-      } else if (
-        e.key === 'Escape' &&
-        !s.sheet &&
-        s.selectedId &&
-        !document.querySelector('[role="menu"]')
-      ) {
-        // No panel to close: Escape lets go of the selected item instead.
-        s.select(null);
-      }
-    };
+    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => doSave());
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -191,6 +143,7 @@ export function EditorPage() {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
+      <SurfacePlacementUI />
       {/* Viewport fills the screen; everything else floats above it. */}
       <div className="absolute inset-0">
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
@@ -259,6 +212,7 @@ export function EditorPage() {
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">
+        <PlacementNotice />
         {placeNotice && <Alert tone="warning" className="pointer-events-auto w-full">{placeNotice}</Alert>}
         {saveError && (
           <div className="pointer-events-auto w-full">

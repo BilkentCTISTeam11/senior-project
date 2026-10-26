@@ -1,3 +1,4 @@
+import { surfaceCameraTarget } from './surfaceCamera';
 import { create } from 'zustand';
 import {
   type AnchorType,
@@ -12,6 +13,17 @@ import {
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
+  carryGuests,
+  clampSurfaceGuest,
+  itemSurfaceSupport,
+  surfaceGuestBase,
+  surfaceSpot,
+  surfaceRayHit,
+  surfaceContainsPoint,
+  surfaceHostOf,
+  surfaceItemIndex,
+  SURFACE_BASE_TOLERANCE,
+  type SurfaceSpot,
   alongWall,
   backFaceMidpoint,
   BASEBOARD_THICKNESS_MAX,
@@ -77,7 +89,41 @@ export const DEFAULT_BASEBOARD_HEIGHT = 0.1;
 export const BASEBOARD_HEIGHT_MIN = 0.04;
 export const BASEBOARD_HEIGHT_MAX = 0.2;
 
+export type PlacementResult<T = undefined> = { ok: true; value: T } | { ok: false; reason: string };
+export interface SurfacePick {
+  guest: PlacedItem;
+  spots: SurfaceSpot[];
+  hostIds: ReadonlySet<string>;
+  index: number;
+  preview: PlacedItem | null;
+  reason: string | null;
+  hint: string | null;
+}
+
 interface EditorState {
+  surfacePick: SurfacePick | null;
+  surfaceDragSpots: SurfaceSpot[];
+  placementNotice: string | null;
+  deleteTarget: string | null;
+  clearPlacementNotice: () => void;
+  startSurfacePick: (guest: PlacedItem) => boolean;
+  cancelSurfacePick: () => void;
+  cycleSurfaceHost: (delta: number) => void;
+  previewSurface: (
+    origin: { x: number; y: number; z: number },
+    direction: { x: number; y: number; z: number },
+    options?: { hover?: boolean },
+  ) => void;
+  placeSurface: () => boolean;
+  moveSurfaceGuest: (
+    id: string,
+    origin: { x: number; y: number; z: number },
+    direction: { x: number; y: number; z: number },
+    grabOffset?: { x: number; z: number },
+  ) => void;
+  requestRemoveItem: (id: string) => void;
+  cancelRemoveItem: () => void;
+  confirmRemoveItem: () => void;
   designId: string | null;
   roomId: string | null;
   name: string;
@@ -180,22 +226,28 @@ interface EditorState {
     mutate: (scene: SceneDocument) => SceneDocument,
     options?: { transient?: boolean },
   ) => void;
-  addItem: (product: EditorProduct, position?: { x: number; z: number }) => string;
+  addItem: (product: EditorProduct, position?: { x: number; z: number }) => PlacementResult<string>;
   /** Adds every member of a bundle product (task 19) at once, each at `basePosition + its own
    *  fixed offset`, as ordinary independent `PlacedItem`s in a single undo step. Returns the new
    *  items' ids in the bundle's own member order. */
-  addBundle: (bundleProduct: EditorProduct, position?: { x: number; z: number }) => string[];
+  addBundle: (
+    bundleProduct: EditorProduct,
+    position?: { x: number; z: number },
+  ) => PlacementResult<string[]>;
   /** Swaps a placed item's product in place: same id (light/parent links intact), position
    * re-levelled for the new dimensions. A product that does not allow the item's current anchor is
    * ignored (CV2-07b D8). */
-  replaceItem: (itemId: string, product: EditorProduct) => void;
+  replaceItem: (itemId: string, product: EditorProduct) => PlacementResult;
   /**
    * CV2-07b: moves a mountable item between the floor and a wall in one undo step — onto the nearest
    * wall long enough for it, or off its wall onto the floor in front of it. Returns false (and
    * changes nothing) when the switch is not possible: same anchor, an anchor the product does not
-   * allow, an item carrying other items, no wall long enough, or a drag in progress.
+   * allow, a nested host, no supported surface/wall, or a drag in progress.
    */
-  setItemAnchor: (itemId: string, anchor: Extract<AnchorType, 'FLOOR' | 'WALL'>) => boolean;
+  setItemAnchor: (
+    itemId: string,
+    anchor: Extract<AnchorType, 'FLOOR' | 'WALL' | 'SURFACE'>,
+  ) => boolean;
   moveItem: (
     id: string,
     position: { x: number; y: number; z: number },
@@ -359,7 +411,7 @@ function lowestCeilingOver(
 const WALL_RELEASE_STEP = 0.02;
 
 /**
- * Where a floor or surface item comes to rest at `position` (CV2-07b D6, shared with `moveItem`):
+ * Where a floor item comes to rest at `position` (CV2-07b D6, shared with `moveItem`):
  * snapped to a nearby wall when asked (floor items only), kept inside the room, then set on the
  * local floor — raised areas included, so never a plain `y = 0`.
  */
@@ -385,7 +437,7 @@ function settleOnFloor(
     x = snapped.cx;
     z = snapped.cz;
   }
-  // Never let a floor/surface item leave the room.
+  // Never let a floor item leave the room.
   const clamped = clampFootprintToPolygon(
     { cx: x, cz: z, width: size.width, depth: size.depth, rotationY },
     room.floorPolygon,
@@ -417,7 +469,8 @@ function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduc
       size.height,
       lowestCeilingOver(room, x, z, size, rotationY),
     );
-  return { ...item, anchor: 'WALL', wallIndex: wall.index, rotationY, position: { x, y, z } };
+  const { parentItemId: _parent, ...rest } = item;
+  return { ...rest, anchor: 'WALL', wallIndex: wall.index, rotationY, position: { x, y, z } };
 }
 
 /**
@@ -426,13 +479,26 @@ function mountOnWall(room: RoomDocument, item: PlacedItem, product: EditorProduc
  * no longer exists keeps its stored angle and position.
  */
 function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProduct): PlacedItem {
-  const wall = item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
-  const { wallIndex: _wallIndex, ...rest } = item;
+  const wall =
+    item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+  const { wallIndex: _wallIndex, parentItemId: _parent, ...rest } = item;
   const rotationY = wall
     ? normalizeAngle(placedItemRotationY(item, room.floorPolygon))
     : item.rotationY;
-  const x = item.position.x + (wall ? wall.inwardNormal[0] * WALL_RELEASE_STEP : 0);
-  const z = item.position.z + (wall ? wall.inwardNormal[1] * WALL_RELEASE_STEP : 0);
+  const host = item.parentItemId
+    ? useEditorStore.getState().scene?.items.find((i) => i.id === item.parentItemId)
+    : null;
+  const hostProduct = host && useEditorStore.getState().products[host.productId];
+  const angle = host ? placedItemRotationY(host, room.floorPolygon) : rotationY;
+  const step = hostProduct
+    ? (geometricSize(hostProduct).depth + geometricSize(product).depth) / 2 + WALL_RELEASE_STEP
+    : WALL_RELEASE_STEP;
+  const x = host
+    ? host.position.x + Math.sin(angle) * step
+    : item.position.x + (wall ? wall.inwardNormal[0] * WALL_RELEASE_STEP : 0);
+  const z = host
+    ? host.position.z + Math.cos(angle) * step
+    : item.position.z + (wall ? wall.inwardNormal[1] * WALL_RELEASE_STEP : 0);
   const floorItem: PlacedItem = { ...rest, anchor: 'FLOOR', rotationY };
   const position = settleOnFloor(
     room,
@@ -454,7 +520,220 @@ function newId(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** Capability/graph eligibility is shared by picker, drag, bundles and replacement. */
+function hostEligible(host: PlacedItem, product: EditorProduct | undefined, guest: PlacedItem) {
+  return (
+    host.id !== guest.id &&
+    host.parentItemId === undefined &&
+    (host.anchor === 'FLOOR' || host.anchor === 'WALL') &&
+    product?.carriesItems === true
+  );
+}
+function supportGuest(
+  room: RoomDocument,
+  items: readonly PlacedItem[],
+  products: Record<string, EditorProduct>,
+  guest: PlacedItem,
+  clamp = false,
+): PlacedItem | null {
+  if (items.filter((i) => i.id === guest.id).length > 1) return null;
+  const proposedItems = items.some((i) => i.id === guest.id)
+    ? items.map((i) => (i.id === guest.id ? guest : i))
+    : [...items, guest];
+  const host = surfaceHostOf(guest, surfaceItemIndex({ items: proposedItems }));
+  const dims = dimsOf(products),
+    hd = host && dims.get(host.productId),
+    gd = dims.get(guest.productId);
+  if (!host || !hd || !gd) return null;
+  const proposed = clamp ? clampSurfaceGuest(host, hd, guest, gd, room.floorPolygon) : guest;
+  const result = itemSurfaceSupport(host, hd, proposed, gd, room.floorPolygon);
+  return result.supported
+    ? { ...proposed, position: { ...proposed.position, y: surfaceGuestBase(result.topY) } }
+    : null;
+}
+function candidates(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: Record<string, EditorProduct>,
+  guest: PlacedItem,
+  preserveRotation = false,
+): SurfaceSpot[] {
+  const dims = dimsOf(products),
+    gd = dims.get(guest.productId);
+  if (!gd) return [];
+  const index = surfaceItemIndex(scene);
+  return scene.items.flatMap((host) => {
+    if (index.get(host.id) !== host) return [];
+    const hd = dims.get(host.productId);
+    if (!hd || !hostEligible(host, products[host.productId], guest)) return [];
+    const spot = surfaceSpot(
+      host,
+      hd,
+      guest,
+      gd,
+      room.floorPolygon,
+      preserveRotation ? guest.rotationY : undefined,
+    );
+    return spot ? [spot] : [];
+  });
+}
+function sameSurfacePlacement(a: PlacedItem, b: PlacedItem) {
+  return (
+    a.parentItemId === b.parentItemId &&
+    a.rotationY === b.rotationY &&
+    a.position.x === b.position.x &&
+    a.position.y === b.position.y &&
+    a.position.z === b.position.z
+  );
+}
+function spotGuest(guest: PlacedItem, spot: SurfaceSpot): PlacedItem {
+  const { wallIndex: _wall, ...rest } = guest;
+  return {
+    ...rest,
+    anchor: 'SURFACE',
+    parentItemId: spot.hostId,
+    position: spot.position,
+    rotationY: spot.rotationY,
+  };
+}
+
 export const useEditorStore = create<EditorState>()((set, get) => ({
+  surfacePick: null,
+  surfaceDragSpots: [],
+  placementNotice: null,
+  deleteTarget: null,
+  clearPlacementNotice: () => set({ placementNotice: null }),
+  startSurfacePick: (guest) => {
+    const { room, scene, products, cameraMode, dragging } = get();
+    const cameraTarget = surfaceCameraTarget();
+    if (!room || !scene || dragging || cameraMode === 'WALKTHROUGH') return false;
+    const distance = (spot: SurfaceSpot) => {
+      const host = scene.items.find((i) => i.id === spot.hostId)!;
+      return Math.hypot(host.position.x - cameraTarget.x, host.position.z - cameraTarget.z);
+    };
+    const spots = candidates(room, scene, products, guest).sort(
+      (a, b) => distance(a) - distance(b) || a.hostId.localeCompare(b.hostId),
+    );
+    if (!spots.length) {
+      set({ placementNotice: 'editor.surface.noHost' });
+      return false;
+    }
+    set({
+      surfacePick: { guest, spots, hostIds: new Set(spots.map((spot) => spot.hostId)), index: 0, preview: spotGuest(guest, spots[0]!), reason: null, hint: null },
+      placementNotice: null,
+      wallPick: false,
+      hoveredWall: null,
+      hoveredItemId: null,
+      hoveredHandle: null,
+      sheet: null,
+      cameraMode: cameraMode === 'FLOOR_PLAN' ? 'ORBIT' : cameraMode,
+    });
+    return true;
+  },
+  cancelSurfacePick: () => set({ surfacePick: null }),
+  cycleSurfaceHost: (delta) => {
+    const pick = get().surfacePick;
+    if (!pick) return;
+    const index = (pick.index + delta + pick.spots.length) % pick.spots.length;
+    set({
+      surfacePick: {
+        ...pick,
+        index,
+        preview: spotGuest(pick.guest, pick.spots[index]!),
+        reason: null,
+        hint: null,
+      },
+    });
+  },
+  previewSurface: (origin, direction, options) => {
+    const { surfacePick: pick, room, scene, products } = get();
+    if (!pick || !room || !scene) return;
+    const dims = dimsOf(products);
+    const hit = surfaceRayHit(origin, direction, pick.spots, scene.items, dims, room.floorPolygon);
+    if (!hit) {
+      if (options?.hover) {
+        if (pick.hint !== 'editor.surface.hoverHost') set({ surfacePick: { ...pick, hint: 'editor.surface.hoverHost' } });
+        return;
+      }
+      if (pick.preview || pick.reason !== 'editor.surface.tapHost' || pick.hint !== null) set({ surfacePick: { ...pick, preview: null, reason: 'editor.surface.tapHost', hint: null } });
+      return;
+    }
+    const guest = spotGuest(pick.guest, {
+      hostId: hit.host.id,
+      position: hit.position,
+      rotationY: placedItemRotationY(hit.host, room.floorPolygon),
+    });
+    const result = itemSurfaceSupport(
+      hit.host,
+      dims.get(hit.host.productId)!,
+      guest,
+      dims.get(guest.productId)!,
+      room.floorPolygon,
+    );
+    const preview = { ...guest, position: { ...guest.position, y: result.supported ? surfaceGuestBase(result.topY) : guest.position.y } };
+    const reason = result.supported ? null : 'editor.surface.' + result.reason;
+    if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === null) return;
+    set({ surfacePick: { ...pick, index: pick.spots.findIndex((spot) => spot.hostId === hit.host.id), preview, reason, hint: null } });
+  },
+  placeSurface: () => {
+    const pick = get().surfacePick;
+    if (!pick?.preview || pick.reason) {
+      if (pick?.reason) set({ placementNotice: pick.reason });
+      return false;
+    }
+    const guest = pick.preview;
+    const supported =
+      get().room &&
+      get().scene &&
+      supportGuest(get().room!, get().scene!.items, get().products, guest);
+    if (!supported) return false;
+    get().commit((s) => ({
+      ...s,
+      items: s.items.some((i) => i.id === guest.id)
+        ? s.items.map((i) => (i.id === guest.id ? supported : i))
+        : [...s.items, supported],
+    }));
+    set({ surfacePick: null, selectedId: guest.id, placementNotice: null });
+    return true;
+  },
+  moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }) => {
+    const { room, scene, products } = get();
+    const guest = scene?.items.find((i) => i.id === id);
+    if (!room || !scene || !guest || guest.anchor !== 'SURFACE') return;
+    const spots = get().surfaceDragSpots;
+    const hit = surfaceRayHit(
+      origin,
+      direction,
+      spots,
+      scene.items,
+      dimsOf(products),
+      room.floorPolygon,
+    );
+    if (!hit) return;
+    const proposed = { ...guest, parentItemId: hit.host.id, position: { ...hit.position, x: hit.position.x + grabOffset.x, z: hit.position.z + grabOffset.z } };
+    const supported = supportGuest(
+      room,
+      scene.items,
+      products,
+      proposed,
+      hit.host.id === guest.parentItemId,
+    );
+    if (!supported || sameSurfacePlacement(guest, supported)) return;
+    get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? supported : i)) }), {
+      transient: get().dragging,
+    });
+  },
+  requestRemoveItem: (id) => {
+    if (get().surfacePick) return;
+    if (get().scene?.items.some((i) => i.parentItemId === id)) set({ deleteTarget: id });
+    else get().removeItem(id);
+  },
+  cancelRemoveItem: () => set({ deleteTarget: null }),
+  confirmRemoveItem: () => {
+    const id = get().deleteTarget;
+    if (id) get().removeItem(id);
+    set({ deleteTarget: null });
+  },
   designId: null,
   roomId: null,
   name: '',
@@ -498,10 +777,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   load: ({ designId, roomId, name, version, room, scene: saved, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
     // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
-    const scene = pinFixedItems(room, saved, map);
+    const pinned = pinFixedItems(room, saved, map);
+    const snappedItems = pinned.items.map((item) => {
+      if (item.anchor !== 'SURFACE') return item;
+      const snapped = supportGuest(room, pinned.items, map, item);
+      return snapped && Math.abs(snapped.position.y - item.position.y) > SURFACE_BASE_TOLERANCE
+        ? snapped
+        : item;
+    });
+    const scene = snappedItems.some((item, index) => item !== pinned.items[index])
+      ? { ...pinned, items: snappedItems }
+      : pinned;
     const validationBaseline = previousAnchorsOf(saved);
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
     set({
+      surfacePick: null,
+      placementNotice: null,
+      deleteTarget: null,
       designId,
       roomId,
       name,
@@ -541,20 +833,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         ...Object.fromEntries(products.map((p) => [p.id, p])),
       },
     })),
-  select: (id) => set({ selectedId: id }),
+  select: (id) => set({ selectedId: id, placementNotice: null }),
   setHoveredItem: (id) => set({ hoveredItemId: id }),
   setHoveredHandle: (handle) => set({ hoveredHandle: handle }),
   setOrbiting: (orbiting) => set({ orbiting }),
   // FR-DSN-17: selection and scene untouched. Entering the plan starts at its default zoom.
   setCameraMode: (mode) =>
-    set(mode === 'FLOOR_PLAN' ? { cameraMode: mode, ...planZoomState(1) } : { cameraMode: mode }),
+    set(
+      mode === 'FLOOR_PLAN'
+        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1) }
+        : { cameraMode: mode, surfacePick: null },
+    ),
   setElevationWall: (wall) => set({ elevationWall: wall }),
   // FR-DSN-17: entering / leaving the tour never touches the scene or the selection.
   enterWalkthrough: () =>
     set((s) =>
       s.cameraMode === 'WALKTHROUGH'
         ? s
-        : { walkthroughReturn: s.cameraMode, cameraMode: 'WALKTHROUGH' },
+        : { walkthroughReturn: s.cameraMode, cameraMode: 'WALKTHROUGH', surfacePick: null },
     ),
   exitWalkthrough: () =>
     set((s) =>
@@ -566,22 +862,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         : s,
     ),
   openSheet: (sheet) =>
-    set((s) => ({ sheet, catalogBranch: null, catalogSession: s.catalogSession + (sheet === 'catalog' ? 1 : 0), wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) })),
-  openCatalog: (branch) => set((s) => ({ sheet: 'catalog', catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceItemId: null, wallPick: false, hoveredWall: null })),
+    set((s) => ({ placementNotice: null, sheet, ...(sheet !== null ? { surfacePick: null } : {}), catalogBranch: null, catalogSession: s.catalogSession + (sheet === 'catalog' ? 1 : 0), wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) })),
+  openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceItemId: null, wallPick: false, hoveredWall: null })),
   setWallTarget: (wallTarget) => set({ wallTarget }),
   startWallPick: () => set((s) => ({
     sheet: null,
     wallPick: true,
+    placementNotice: null,
+    surfacePick: null,
     hoveredWall: null,
     hoveredItemId: null,
     hoveredHandle: null,
     selectedId: null,
     cameraMode: s.cameraMode === 'FLOOR_PLAN' ? 'ORBIT' : s.cameraMode,
   })),
-  cancelWallPick: () => set({ sheet: 'wall', wallPick: false, hoveredWall: null }),
-  finishWallPick: (wallTarget) => set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget }),
+  cancelWallPick: () => set({ placementNotice: null, sheet: 'wall', wallPick: false, hoveredWall: null }),
+  finishWallPick: (wallTarget) => set({ placementNotice: null, sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget }),
   setHoveredWall: (hoveredWall) => set({ hoveredWall }),
-  startReplace: (itemId) => set((s) => ({ sheet: 'catalog', catalogBranch: null, catalogSession: s.catalogSession + 1, replaceItemId: itemId })),
+  startReplace: (itemId) => set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: null, catalogSession: s.catalogSession + 1, replaceItemId: itemId })),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
     set((s) => {
@@ -606,13 +904,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setDragging: (dragging) => {
     const { scene, dragStartScene, past, room, products } = get();
     if (dragging) {
-      if (!get().dragging) set({ dragging: true, dragStartScene: scene });
+      if (!get().dragging) {
+        const guest = scene?.items.find((i) => i.id === get().selectedId);
+        set({
+          dragging: true,
+          dragStartScene: scene,
+          surfaceDragSpots:
+            room && scene && guest?.anchor === 'SURFACE'
+              ? candidates(room, scene, products, guest, true)
+              : [],
+        });
+      }
       return;
     }
     const changed = Boolean(dragStartScene && scene && dragStartScene !== scene);
     set({
       dragging: false,
       dragStartScene: null,
+      surfaceDragSpots: [],
       ...(changed ? { past: [...past.slice(-(UNDO_DEPTH - 1)), dragStartScene!], future: [] } : {}),
       // Full validation (including walkway) runs on the settled scene.
       validation:
@@ -634,6 +943,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       window.matchMedia?.('(hover: none), (pointer: coarse)').matches;
     set({
       scene: next,
+      placementNotice: null,
       dirty: true,
       lastChangeAt: Date.now(),
       // Transient updates (mid-drag) do not create undo entries; the drop does.
@@ -651,10 +961,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   addItem: (product, position) => {
     const { room, scene, products } = get();
     const id = newId();
-    if (!room || !scene) return id;
+    if (!room || !scene) return { ok: false, reason: 'editor.surface.noHost' };
     // Only products with a 3D model may be placed; the catalog panel already filters, this is the backstop.
-    if (!product.asset?.glbUrl) return id;
+    if (!product.asset?.glbUrl) return { ok: false, reason: 'editor.no3dModel' };
     if (!products[product.id]) get().addProducts([product]);
+    if (product.anchorType === 'SURFACE') {
+      const picking = get().startSurfacePick({
+        id,
+        productId: product.id,
+        assetVersion: product.asset.version,
+        variantId: null,
+        anchor: 'SURFACE',
+        rotationY: 0,
+        position: { x: 0, y: 0, z: 0 },
+        origin: 'MANUAL',
+      });
+      return picking ? { ok: true, value: id } : { ok: false, reason: 'editor.surface.noHost' };
+    }
     const size = geometricSize(product);
     const anchor = product.anchorType;
     let cx: number;
@@ -716,15 +1039,17 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     };
     get().commit((s) => ({ ...s, items: [...s.items, item] }));
     set({ selectedId: id });
-    return id;
+    return { ok: true, value: id };
   },
 
   addBundle: (bundleProduct, position) => {
     const { room, scene, products } = get();
-    if (!room || !scene || !bundleProduct.bundleMembers?.length) return [];
+    if (!room || !scene || !bundleProduct.bundleMembers?.length)
+      return { ok: false, reason: 'editor.surface.bundleRefused' };
     // All-or-nothing, the same backstop `addItem` applies to a lone product: the catalog panel
     // already filters this, but a bundle can't be placed with one of its pieces missing a model.
-    if (bundleProduct.bundleMembers.some((m) => !m.product.asset?.glbUrl)) return [];
+    if (bundleProduct.bundleMembers.some((m) => !m.product.asset?.glbUrl))
+      return { ok: false, reason: 'editor.surface.bundleRefused' };
     const newProducts = bundleProduct.bundleMembers
       .map((m) => m.product)
       .filter((p) => !products[p.id]);
@@ -768,32 +1093,57 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
             ? isHeightAdjustable({ ...product, anchor })
               ? Math.min(1.4, maxY)
               : maxY
-            : floorElevationAt(room, mx, mz);
+            : anchor === 'SURFACE' ? 0 : floorElevationAt(room, mx, mz);
       return {
         id: newId(),
         productId: product.id,
         variantId: null,
         assetVersion: product.asset?.version ?? 1,
-        position: { x: mx, y: naturalY + member.offsetY, z: mz },
+        position: { x: mx, y: anchor === 'SURFACE' ? 0 : naturalY + member.offsetY, z: mz },
         rotationY: member.rotationDelta,
         anchor,
         origin: 'MANUAL',
         ...(wallIndex !== undefined ? { wallIndex } : {}),
       };
     });
+    for (let index = 0; index < items.length; index++) {
+      const guest = items[index]!;
+      if (guest.anchor !== 'SURFACE') continue;
+      let placed: PlacedItem | null = null;
+      for (const host of items) {
+        if (!hostEligible(host, get().products[host.productId], guest)) continue;
+        if (
+          !surfaceContainsPoint(
+            host,
+            dimsOf(get().products).get(host.productId)!,
+            guest.position,
+            room.floorPolygon,
+          )
+        )
+          continue;
+        const angle = placedItemRotationY(host, room.floorPolygon);
+        const proposed = { ...guest, parentItemId: host.id, rotationY: angle };
+        // The authored offset point must be inside this host; footprint support is the stronger guard.
+        placed = supportGuest(room, items, get().products, proposed);
+        if (placed) break;
+      }
+      if (!placed) return { ok: false, reason: 'editor.surface.bundleRefused' };
+      items[index] = placed;
+    }
     // One commit for every member: a single undo step removes (or redoing restores) the whole
     // group at once, even though each item is independently movable/replaceable from then on.
     get().commit((s) => ({ ...s, items: [...s.items, ...items] }));
     set({ selectedId: items[0]?.id ?? null });
-    return items.map((i) => i.id);
+    return { ok: true, value: items.map((i) => i.id) };
   },
   replaceItem: (itemId, product) => {
     const { room, scene, products } = get();
-    if (!room || !scene) return;
+    if (!room || !scene) return { ok: false, reason: 'editor.surface.replaceRefused' };
     const item = scene.items.find((i) => i.id === itemId);
-    if (!item) return;
+    if (!item) return { ok: false, reason: 'editor.surface.replaceRefused' };
     // The swap keeps the item where it is, so the new product must allow that placement (D8).
-    if (!allowedAnchorsOf(product).includes(item.anchor)) return;
+    if (!allowedAnchorsOf(product).includes(item.anchor))
+      return { ok: false, reason: 'editor.replaceAnchorRefused' };
     if (!products[product.id]) get().addProducts([product]);
     const size = geometricSize(product);
     // A wall item stays on its wall: back face flush for the new depth, inside the wall's ends for
@@ -818,21 +1168,34 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         ? maxY
         : item.anchor === 'WALL'
           ? Math.min(item.position.y, maxY)
-          : floorElevationAt(room, x, z));
+          : item.anchor === 'SURFACE' ? item.position.y : floorElevationAt(room, x, z));
+    let next: PlacedItem = {
+      ...item,
+      productId: product.id,
+      assetVersion: product.asset?.version ?? 1,
+      variantId: null,
+      position: { x, y, z },
+    };
+    const updatedProducts = { ...get().products, [product.id]: product };
+    if (item.anchor === 'SURFACE') {
+      const supported = supportGuest(room, scene.items, updatedProducts, next);
+      if (!supported) return { ok: false, reason: 'editor.surface.replaceRefused' };
+      next = supported;
+    }
+    let items = carryGuests(
+      scene,
+      { ...scene, items: scene.items.map((i) => (i.id === itemId ? next : i)) },
+      room,
+    ).items;
+    for (const guest of items.filter((i) => i.parentItemId === itemId)) {
+      const supported = product.carriesItems && supportGuest(room, items, updatedProducts, guest);
+      if (!supported) return { ok: false, reason: 'editor.surface.replaceRefused' };
+      items = items.map((i) => (i.id === guest.id ? supported : i));
+    }
     const isFixture = product.fixtureType !== 'NONE';
     get().commit((s) => ({
       ...s,
-      items: s.items.map((i) =>
-        i.id === itemId
-          ? {
-              ...i,
-              productId: product.id,
-              assetVersion: product.asset?.version ?? 1,
-              variantId: null,
-              position: { x, y, z },
-            }
-          : i,
-      ),
+      items,
       lighting: {
         ...s.lighting,
         ...(!isFixture && s.lighting.fixtureItemId === itemId ? { fixtureItemId: null } : {}),
@@ -841,6 +1204,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           : {}),
       },
     }));
+    return { ok: true, value: undefined };
   },
   moveItem: (id, position, wallIndex, options) =>
     get().commit(
@@ -848,7 +1212,20 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         const item = s.items.find((i) => i.id === id);
         const room = get().room;
         const product = item && get().products[item.productId];
-        if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
+        if (item?.anchor === 'SURFACE') {
+          if (!room) return s;
+          const supported = supportGuest(
+            room,
+            s.items,
+            get().products,
+            { ...item, position },
+            true,
+          );
+          return supported && !sameSurfacePlacement(item, supported)
+            ? { ...s, items: s.items.map((i) => (i.id === id ? supported : i)) }
+            : s;
+        }
+        if (item && room && item.anchor === 'FLOOR') {
           position = product
             ? settleOnFloor(room, item, product, position, options?.snap ?? false)
             : { ...position, y: floorElevationAt(room, position.x, position.z) };
@@ -886,9 +1263,20 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           return s;
         return {
           ...s,
-          items: s.items.map((i) =>
-            i.id === id ? { ...i, position, ...(wallIndex !== undefined ? { wallIndex } : {}) } : i,
-          ),
+          items: room
+            ? carryGuests(
+                s,
+                {
+                  ...s,
+                  items: s.items.map((i) =>
+                    i.id === id
+                      ? { ...item, position, ...(wallIndex !== undefined ? { wallIndex } : {}) }
+                      : i,
+                  ),
+                },
+                room,
+              ).items
+            : s.items,
         };
       },
       { transient: get().dragging },
@@ -899,13 +1287,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const item = scene.items.find((i) => i.id === itemId);
     const product = item && products[item.productId];
     if (!item || !product || item.anchor === anchor) return false;
-    if (item.anchor !== 'FLOOR' && item.anchor !== 'WALL') return false;
+    if (item.anchor !== 'FLOOR' && item.anchor !== 'WALL' && item.anchor !== 'SURFACE')
+      return false;
     if (!allowedAnchorsOf(product).includes(anchor)) return false;
-    // Items standing on this one would be left behind (CV2-08 moves them along).
-    if (scene.items.some((i) => i.parentItemId === itemId)) return false;
-    const next = anchor === 'WALL' ? mountOnWall(room, item, product) : standOnFloor(room, item, product);
+    if (anchor === 'SURFACE') {
+      if (scene.items.some((i) => i.parentItemId === itemId)) {
+        set({ placementNotice: 'editor.surface.nested' });
+        return false;
+      }
+      return get().startSurfacePick(item);
+    }
+    const next =
+      anchor === 'WALL' ? mountOnWall(room, item, product) : standOnFloor(room, item, product);
     if (!next) return false;
-    get().commit((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId ? next : i)) }));
+    get().commit((s) => ({
+      ...s,
+      items: carryGuests(s, { ...s, items: s.items.map((i) => (i.id === itemId ? next : i)) }, room)
+        .items,
+    }));
     return true;
   },
   setItemHeight: (id, y) => {
@@ -926,19 +1325,28 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   // WALL items face their wall; rotationY is ignored and must not create undo entries.
   rotateItem: (id, delta) => {
-    if (get().scene?.items.find((i) => i.id === id)?.anchor === 'WALL') return;
-    get().commit((s) => ({
-      ...s,
-      items: s.items.map((i) =>
-        i.id === id ? { ...i, rotationY: normalizeAngle(i.rotationY + delta) } : i,
-      ),
-    }));
+    const item = get().scene?.items.find((i) => i.id === id);
+    if (item) get().setRotation(id, item.rotationY + delta);
   },
   setRotation: (id, radians) => {
-    if (get().scene?.items.find((i) => i.id === id)?.anchor === 'WALL') return;
+    const { room, scene, products, surfacePick } = get();
+    const item = scene?.items.find((i) => i.id === id);
+    if (!item || !room || item.anchor === 'WALL' || surfacePick || !Number.isFinite(radians))
+      return;
+    let next = { ...item, rotationY: normalizeAngle(radians) };
+    if (next.rotationY === item.rotationY) return;
+    if (item.anchor === 'SURFACE') {
+      const supported = supportGuest(room, scene!.items, products, next);
+      if (!supported) {
+        set({ placementNotice: 'editor.surface.rotationRefused' });
+        return;
+      }
+      next = supported;
+    }
     get().commit((s) => ({
       ...s,
-      items: s.items.map((i) => (i.id === id ? { ...i, rotationY: normalizeAngle(radians) } : i)),
+      items: carryGuests(s, { ...s, items: s.items.map((i) => (i.id === id ? next : i)) }, room)
+        .items,
     }));
   },
   removeItem: (id) => {
@@ -1215,6 +1623,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     if (!prev || !scene || !room) return;
     set({
       scene: prev,
+      surfacePick: null,
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
       dirty: true,
@@ -1227,6 +1636,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     if (!next || !scene || !room) return;
     set({
       scene: next,
+      surfacePick: null,
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
       dirty: true,
@@ -1255,11 +1665,11 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     set((s) => {
       // Floor items follow the floor; spots and curtains follow the ceiling (task 43).
       const relevel = (original: SceneDocument): SceneDocument => {
-        const scene = pinFixedItems(room, original, s.products);
-        return {
-          ...scene,
-          items: scene.items.map((item) =>
-            item.anchor === 'FLOOR' || item.anchor === 'SURFACE'
+        const pinned = pinFixedItems(room, original, s.products);
+        const next = {
+          ...pinned,
+          items: pinned.items.map((item) =>
+            item.anchor === 'FLOOR'
               ? {
                   ...item,
                   position: {
@@ -1270,6 +1680,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
               : item,
           ),
         };
+        return carryGuests(original, next, room);
       };
       const scene = s.scene ? relevel(s.scene) : null;
       return {
