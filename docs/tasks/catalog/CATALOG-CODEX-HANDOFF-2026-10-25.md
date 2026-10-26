@@ -156,3 +156,22 @@ write/paid action. Local delivery commit8b8ac01 closes08a1; new work is Codex-on
 trailer. Verified post-commit status has only the5main-owned untracked asset inputs, no application
 WIP. Resume08a2 by writing a concrete engine/support-geometry spec and independent architecture
 review before implementation; don't reimplement08a1 or rerun migrations/seed by default.
+
+## 08a2 start (2026-10-26)
+
+Owner explicitly requested the next step. Base0303db0; application source clean except retained
+five main asset inputs. Concrete CV2-08a2-support-geometry.md is under independent architecture
+review. Scope: shared host-local support-height/containment helper, strict SURFACE host graph and
+capability, trusted saved binding warning, STEP_STRADDLE exemption/same-host guest warning and
+server/web baseline parity. No08b placement interactions, schema migration or asset import.
+
+Read-only integration mapping corrected parent S9: API-authored saved SURFACE scenes were possible
+under old overlap-only validation; UI absence did not prove otherwise. Root inspected only local
+aggregate counts: keyif_catalog0designs, keyif_catalog_e2e51designs/49active, both0SURFACEitems.
+Evidence privatepreflight307e7fec-b1b2-46dd-886e-2502fe567b21.json. No live inference. Current-asset
+geometry can invalidate old support;08b load resnap is not silently added. Architecture must pin
+map value guards and preserve surface baseline on markSaved without authoritative savedScene.
+
+%81 verified idle in this worktree; %82 hosts persistentAPIwatch and must not receive shell work.
+No implementation dispatched before architecture acceptance. Root-only private API runner draft
+under /private/tmp/catalog-cv2-08a2 has not run and awaits actual fixture/config/security review.
