@@ -101,3 +101,51 @@ export function loadSelectionRevision3(
     throw new Error('selection_count_mismatch');
   return selection;
 }
+
+export interface SelectionPin {
+  sha256: string;
+  base: { revision: string; sha256: string };
+  expectedCounts: Record<Source, number>;
+  total: number;
+}
+export interface A09ReviewedPins {
+  selection: SelectionPin;
+  categoryOverridesSha256: string;
+  samEquivalentsSha256: string;
+}
+/**
+ * CV2-05a7d F1: the reviewed pins of the A-09 dry-run as values. The CLI never passes another set
+ * and no flag can change it; tests inject synthetic pins through the defaulted parameters.
+ */
+export const A09_REVIEWED_PINS: Readonly<A09ReviewedPins> = Object.freeze({
+  selection: Object.freeze({
+    sha256: '7e78ed6c3c40a8099bcc819c6781084a37376637a0f4fd3210faaa17b05dc9fc',
+    base: Object.freeze({
+      revision: 'owner-inspection-20261025T052407Z',
+      sha256: '036484754440a8826fe5ac442d4b50b7e6a0d5481b6bc2f057f012bbae779c2f',
+    }),
+    // Tripwire only: the sha already pins the counts transitively (the bytes hold expectedCounts).
+    expectedCounts: Object.freeze({ abo: 212, 'renoda-fixture': 27, 'renoda-sam3d': 28 }),
+    total: 267,
+  }),
+  categoryOverridesSha256: '7729cfe7fdfade471894a494fdf8a42dda877c28f2e3343041bd2d69c2242eba',
+  samEquivalentsSha256: 'bdc60dc99891c6875c6ed635b4883bc503f983d9abd6898dc12cb2268f3063c2',
+});
+
+/** `loadSelectionRevision3` against the reviewed pin, plus a deep check of base, counts and total. */
+export function loadPinnedSelectionRevision3(
+  bytes: Uint8Array,
+  base: Selection,
+  pin: SelectionPin = A09_REVIEWED_PINS.selection,
+): Selection {
+  const selection = loadSelectionRevision3(bytes, pin.sha256, base);
+  const policy = selection.policy as Revision3;
+  if (policy.base.revision !== pin.base.revision || policy.base.sha256 !== pin.base.sha256)
+    throw new Error('selection_base_mismatch');
+  if (
+    SOURCES.some((source) => policy.expectedCounts[source] !== pin.expectedCounts[source]) ||
+    selection.records.length !== pin.total
+  )
+    throw new Error('selection_count_mismatch');
+  return selection;
+}

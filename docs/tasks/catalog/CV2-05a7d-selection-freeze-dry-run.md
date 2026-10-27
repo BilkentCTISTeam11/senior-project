@@ -137,6 +137,9 @@ changes with the owner's C1 reason, the counts are recomputed, and the owner see
      not in P's difference set must be one of the explicitly listed owner-only changes (`abo:B0857JPHNF`, and
      `renoda-sam3d:toaster-oven` if A's supplement record is not selected). It prints both sets; any other
      difference stops the freeze.
+   - `r3DeviationDrops` uses the adapter's own `assignEquivalents` and A's slug for the K1 rows. With the real P
+     report it is vacuous (0 gross-deviant rows in all 285), so the **S fixed-point check
+     `proposeDeviationDrops(S.adapter).drops == []` (2.4) stays mandatory**; it is the real closure test.
    - Records in the commit message and the validation doc: P report sha256, P bundle sha256 and `A09_RUN` (the
      overrides file derives from them and is otherwise unreproducible).
 5. **Runbook text (F13).** `CV2-05a-ai-server-runbook.md` §6.5 prose: remove "optional" and "when `selection.json` is
@@ -215,10 +218,10 @@ inside the file.
 Architect review done; then implementation (Codex pane, or Claude agents when Codex is out of quota), independent
 code and security review (pins, fail-closed paths), fixes, checks, local commit.
 - **Stage explicit paths only** (`git add <list>`, never `-A` or `.`), so the other agent's `apps/web/src/editor`
-  WIP and untracked recess files are not swept in. List: `packages/catalog-manifest/src/{selection-r3.ts,a09-inputs.ts,r3-freeze.ts,selection-policy.ts,fixture-policy.ts,index.ts,a09.test.ts}`,
+  WIP and untracked recess files are not swept in. List: `packages/catalog-manifest/src/{selection-r3.ts,a09-inputs.ts,a09-adapter.ts,r3-freeze.ts,r3-freeze.test.ts,selection-policy.ts,fixture-policy.ts,index.ts,a09.test.ts}`,
   `packages/catalog-manifest/data/{selection-r2.json,selection-r2-sources/*,selection-r3-changes.json,selection-r3.json,category-overrides-r3.json}`,
   `apps/worker/src/catalog/{a09-cli.ts,a09-cli.test.ts,freeze-r3.ts}`,
-  `docs/tasks/catalog/{CV2-05a-ai-server-runbook.md,CV2-05a5-review-fixes.md,CV2-05a7-validation.md,CV2-05a7d-*.md}`
+  `docs/tasks/catalog/{CV2-05a-ai-server-runbook.md,CV2-05a5-review-fixes.md,CV2-05a7d-*.md}` (the validation record is `CV2-05a7d-validation.md`)
   (plus the assets only if the orchestrator decides so, 1.4).
 - **Prettier:** new JSON must be prettier-stable; `freeze-r3.ts` writes `stableJson` bytes. Pin the sha of the
   committed bytes after the final `git add`, then re-verify with `git show HEAD:<path> | shasum -a 256`.
@@ -329,8 +332,13 @@ Additional report checks (read after scp, hashes recorded):
   `surface`; both hobs `ocak`/`surface`; `split-ac-indoor` and `water-heater-instant-3l` on wall; `toaster-oven`
   quarantined and not selected. No `referenceDimensions.equivalentProduct` comes from A (C1); equivalent names and
   URLs stay internal (C14).
-- `mobileDerivationPending` counts all manifest records, not only selected ones: expect 1 (`toilet-close-coupled`,
-  `MOBILE_DERIVATIVE_FAILED`, CV2-05a5 §1.3); explain anything else; a `NOT_PRODUCED` reason blocks.
+- `mobileDerivationPending` counts every manifest record whose mobile derivative is deferred to the worker, selected or
+  not (`gate.ts`), so it is the same in P and S: expect exactly **3**, the accepted records `renoda-sam3d:basin-pedestal`,
+  `renoda-sam3d:coffee-machine-espresso` and `renoda-sam3d:toilet-close-coupled` (information `mobile_worker_derivation`,
+  reason `MOBILE_DERIVATIVE_FAILED`), all three selected in r3 (identified from the pass-P report). Earlier text expecting
+  1 (`toilet-close-coupled` only) was stale. Any other number or id, or a `NOT_PRODUCED` reason, blocks. The
+  `mobile_not_produced` blockers of P (`B0754KHKCX`, `B07WBYQQ8F`, `toaster-oven`, plus unselected rows) are quarantined
+  non-selected or dropped records and are not part of this count.
 - Informational only: `selection_difference`, `reference_deviation*`, `category_precedence`, `source_fact_difference`.
 
 If a selected record is blocked or a count differs, the frozen files are **not edited in place**: report the

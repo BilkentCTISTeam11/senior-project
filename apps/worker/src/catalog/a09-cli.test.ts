@@ -1,9 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { a09ExpectedRefs, sha256, stableJson, type A09Record } from '@keyif/catalog-manifest';
+import { dirname, join, resolve } from 'node:path';
+import {
+  a09ExpectedRefs,
+  A09_REVIEWED_PINS,
+  ArtifactSchema,
+  createSelectionRevision3,
+  selectionCounts,
+  SelectionSchema,
+  sha256,
+  stableJson,
+  type A09Record,
+  type A09ReviewedPins,
+} from '@keyif/catalog-manifest';
 import { runCli } from './cli.js';
+import { runA09Mode } from './a09-cli.js';
+import { normalizedPath, readUnderRoot } from './inspect.js';
 import { a09Descriptors } from './a09-io.js';
 import { descriptorJsonl } from './descriptors.js';
 import {
@@ -85,12 +98,34 @@ async function fixture(
     },
     'selection-r2.json': selection,
   };
+  // Revision 3 over the synthetic revision-2 base (the washer is an owner drop), K1 and K8 inputs.
+  const r3 = createSelectionRevision3({
+    base: selection,
+    revision: 'r3-synthetic',
+    reason: 'owner 2026-10-26: A-09 final facts',
+    changes: [
+      {
+        source: 'renoda-sam3d',
+        modelId: 'washer-front-white',
+        change: 'drop',
+        reason: 'owner drop (synthetic)',
+      },
+    ],
+    sourceArtifacts: selection.sourceArtifacts,
+  });
+  control['selection-r3.json'] = r3;
+  control['overrides.json'] = emptyOverrides();
+  control['equivalents.json'] = emptyEquivalents();
   for (const [name, value] of Object.entries(control))
     // B's identity inputs are byte-identical to the copies A pinned (JSON.stringify, as A's pack).
     await put(
       root,
       `control/${name}`,
-      name.endsWith('selection-r2.json') ? stableJson(value) : JSON.stringify(value),
+      name.startsWith('selection-') ||
+        name.endsWith('overrides.json') ||
+        name.endsWith('equivalents.json')
+        ? stableJson(value)
+        : JSON.stringify(value),
     );
   // Facts as the inspector would write them: bound to the descriptor file B regenerates (K5).
   const ordered = [...records].sort((a, b) => (a.sourceId < b.sourceId ? -1 : 1));
@@ -116,8 +151,19 @@ async function fixture(
       }),
     );
   await mkdir(join(root, 'out'));
-  return { root, records, bundle, supplementBundle, selection };
+  return { root, records, bundle, supplementBundle, selection, r3 };
 }
+const emptyOverrides = () => ({ schemaVersion: 1, revision: 'overrides-synthetic', overrides: [] });
+const equivalentsFile = (items: unknown[] = []) => ({
+  spec: 'CV2-05a6',
+  date: '2026-10-26',
+  units: 'metres',
+  axes: 'width = X, depth = Z (front-back), height = Y',
+  scaleRule: 'uniform',
+  residualRule: 'informational',
+  items,
+});
+const emptyEquivalents = () => equivalentsFile();
 const SUPPLEMENT = `${ALIASES.catalog}/cv2-05a7-20261026/supplement-v1`;
 const EXPECTATIONS = `${ALIASES.catalog}/cv2-05a7-20261026/control-v1/cv2-05a7-base-expectations.json`;
 const supplementArgs = (pins: Pins) => [
@@ -155,14 +201,39 @@ const descriptorArgs = (root: string, pins: Pins, out = 'out') => [
   '--out-dir',
   join(root, out),
 ];
-async function dryRunArgs(
-  root: string,
-  pins: Pins,
-  out: string,
-  selection = 'selection-r2.json',
-  extra: string[] = [],
-) {
-  const selectionSha = sha256(await readFile(join(root, 'control', selection)));
+interface DryOpts {
+  selection?: string;
+  overrides?: string;
+  equivalents?: string;
+  extra?: string[];
+}
+const fileSha = async (root: string, name: string) =>
+  sha256(await readFile(join(root, 'control', name)));
+/** Synthetic reviewed pins computed from the files under control/ (never the real pins). */
+async function reviewedPinsFor(root: string, opts: DryOpts = {}): Promise<A09ReviewedPins> {
+  const name = opts.selection ?? 'selection-r3.json';
+  const selection = SelectionSchema.parse(
+    JSON.parse(await readFile(join(root, 'control', name), 'utf8')),
+  );
+  const policy = selection.policy;
+  return {
+    selection: {
+      sha256: await fileSha(root, name),
+      base:
+        policy?.revision === 3
+          ? policy.base
+          : { revision: selection.revision, sha256: sha256(stableJson(selection)) },
+      expectedCounts: selectionCounts(selection),
+      total: selection.records.length,
+    },
+    categoryOverridesSha256: await fileSha(root, opts.overrides ?? 'overrides.json'),
+    samEquivalentsSha256: await fileSha(root, opts.equivalents ?? 'equivalents.json'),
+  };
+}
+async function dryRunArgs(root: string, pins: Pins, out: string, opts: DryOpts = {}) {
+  const selection = opts.selection ?? 'selection-r3.json';
+  const overrides = opts.overrides ?? 'overrides.json';
+  const equivalents = opts.equivalents ?? 'equivalents.json';
   return [
     'a09-dry-run',
     '--root',
@@ -187,7 +258,17 @@ async function dryRunArgs(
     '--selection',
     `control/${selection}`,
     '--selection-sha256',
-    selectionSha,
+    await fileSha(root, selection),
+    '--base-selection',
+    'control/selection-r2.json',
+    '--category-overrides',
+    `control/${overrides}`,
+    '--category-overrides-sha256',
+    await fileSha(root, overrides),
+    '--equivalents',
+    `control/${equivalents}`,
+    '--equivalents-sha256',
+    await fileSha(root, equivalents),
     '--facts-abo',
     'control/facts-abo.json',
     '--facts-fixtures',
@@ -202,9 +283,41 @@ async function dryRunArgs(
     join(root, out, 'report.json'),
     '--registry-out',
     join(root, out, 'registry.json'),
-    ...extra,
+    ...(opts.extra ?? []),
   ];
 }
+/** Runs the dry-run with injected pins (F1); cli.ts itself can only use the reviewed pins. */
+async function runDry(argv: string[], root: string, opts: DryOpts = {}, pins?: A09ReviewedPins) {
+  const flags = new Map<string, string>();
+  for (let i = 1; i < argv.length; i += 2) flags.set(argv[i]!, argv[i + 1]!);
+  const take = (key: string, optional = false): string => {
+    const value = flags.get(key);
+    flags.delete(key);
+    if (!value && !optional) throw new Error('missing_cli_flag');
+    return value ?? '';
+  };
+  const base = resolve(take('--root'));
+  return runA09Mode(
+    'a09-dry-run',
+    {
+      root: base,
+      take,
+      finishFlags: () => {
+        if (flags.size) throw new Error('unknown_cli_flags');
+      },
+      load: async (argument, kind = 'source_list') => {
+        const path = normalizedPath(base, argument);
+        const bytes = await readUnderRoot(base, path, { hardReadCap: 32 * 1024 * 1024 });
+        return { bytes, artifact: ArtifactSchema.parse({ path, sha256: sha256(bytes), kind }) };
+      },
+    },
+    pins ?? (await reviewedPinsFor(root, opts)),
+  );
+}
+const without = (args: string[], flag: string) => {
+  const i = args.indexOf(flag);
+  return [...args.slice(0, i), ...args.slice(i + 2)];
+};
 afterEach(async () => {
   vi.restoreAllMocks();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -296,7 +409,7 @@ describe('a09-descriptors (CV2-05a5 C8)', () => {
     );
     expect(verification.failed).toEqual([`catalog:${a04.path}`]);
     await mkdir(join(root, 'dry'));
-    expect(await runCli(await dryRunArgs(root, bundle, 'dry'))).toBe(2);
+    expect(await runDry(await dryRunArgs(root, bundle, 'dry'), root)).toBe(2);
     const report = JSON.parse(await readFile(join(root, 'dry/report.json'), 'utf8'));
     const reasons = (id: string) =>
       report.gate.records.find((r: { id: string }) => r.id === id).reasons;
@@ -347,13 +460,13 @@ describe('a09-descriptors (CV2-05a5 C8)', () => {
 });
 
 describe('a09-dry-run', () => {
-  it('runs adapter + gate deterministically on revision 2 and a pinned revision 3', async () => {
+  it('runs adapter + gate deterministically on the pinned revision 3', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    const { root, bundle, selection } = await fixture();
+    const { root, bundle } = await fixture();
     await mkdir(join(root, 'a'));
     await mkdir(join(root, 'b'));
-    expect(await runCli(await dryRunArgs(root, bundle, 'a'))).toBe(2);
-    expect(await runCli(await dryRunArgs(root, bundle, 'b'))).toBe(2);
+    expect(await runDry(await dryRunArgs(root, bundle, 'a'), root)).toBe(2);
+    expect(await runDry(await dryRunArgs(root, bundle, 'b'), root)).toBe(2);
     for (const name of ['manifests.json', 'report.json', 'registry.json'])
       expect(await readFile(join(root, 'b', name), 'utf8')).toBe(
         await readFile(join(root, 'a', name), 'utf8'),
@@ -361,38 +474,116 @@ describe('a09-dry-run', () => {
     const report = JSON.parse(await readFile(join(root, 'a/report.json'), 'utf8'));
     expect(report.gate.seedBlockers).toEqual(['renoda-sam3d:basin-pedestal']);
     expect(report.inputPins.categoryRolesMatchesA).toBe(true);
-    const { createSelectionRevision3 } = await import('@keyif/catalog-manifest');
+    expect(report.adapter.selection.policyRevision).toBe(3);
+    // A second pinned revision 3 that also drops the basin is admissible.
+    const base = SelectionSchema.parse(
+      JSON.parse(await readFile(join(root, 'control/selection-r2.json'), 'utf8')),
+    );
     const r3 = createSelectionRevision3({
-      base: selection,
-      revision: 'r3-synthetic',
+      base,
+      revision: 'r3-synthetic-basin',
       reason: 'owner 2026-10-26: A-09 final facts',
       changes: [
-        {
-          source: 'renoda-sam3d',
-          modelId: 'basin-pedestal',
-          change: 'drop',
-          reason: 'A-02 fit failed',
-        },
+        { source: 'renoda-sam3d', modelId: 'basin-pedestal', change: 'drop', reason: 'A-02 fit' },
       ],
-      sourceArtifacts: selection.sourceArtifacts,
+      sourceArtifacts: base.sourceArtifacts,
     });
-    await put(root, 'control/selection-r3.json', stableJson(r3));
+    await put(root, 'control/selection-r3b.json', stableJson(r3));
     await mkdir(join(root, 'c'));
-    const args = await dryRunArgs(root, bundle, 'c', 'selection-r3.json');
-    await expect(runCli(args)).rejects.toThrow('selection_base_missing');
-    expect(await runCli([...args, '--base-selection', 'control/selection-r2.json'])).toBe(0);
+    const opts = { selection: 'selection-r3b.json' };
+    expect(await runDry(await dryRunArgs(root, bundle, 'c', opts), root, opts)).toBe(0);
     const admitted = JSON.parse(await readFile(join(root, 'c/report.json'), 'utf8'));
     expect(admitted.gate.seedAdmissible).toBe(true);
     expect(admitted.adapter.selection.policyRevision).toBe(3);
   });
-  it("refuses B inputs that differ from A's pinned copies and an unpinned selection", async () => {
+  it('refuses a revision-2 selection and a revision 3 that does not follow from its base', async () => {
+    const { root, bundle } = await fixture();
+    await mkdir(join(root, 'r'));
+    // Revision 2 is no longer accepted, even with a matching pin.
+    const r2 = { selection: 'selection-r2.json' };
+    await expect(runDry(await dryRunArgs(root, bundle, 'r', r2), root, r2)).rejects.toThrow(
+      'selection_revision_invalid',
+    );
+    // A different base file fails the pinned base check.
+    const tampered = SelectionSchema.parse(
+      JSON.parse(await readFile(join(root, 'control/selection-r2.json'), 'utf8')),
+    );
+    await put(root, 'control/selection-r2.json', stableJson({ ...tampered, revision: 'r2-other' }));
+    await expect(runDry(await dryRunArgs(root, bundle, 'r'), root)).rejects.toThrow(
+      'selection_base_mismatch',
+    );
+  });
+  it('requires every reviewed input flag', async () => {
+    const { root, bundle } = await fixture();
+    await mkdir(join(root, 'm'));
+    const args = await dryRunArgs(root, bundle, 'm');
+    for (const flag of [
+      '--base-selection',
+      '--category-overrides',
+      '--category-overrides-sha256',
+      '--equivalents',
+      '--equivalents-sha256',
+      '--selection-sha256',
+    ])
+      await expect(runDry(without(args, flag), root)).rejects.toThrow('missing_cli_flag');
+  });
+  it('pins selection, overrides and equivalents in code, never from a flag', async () => {
+    const { root, bundle } = await fixture();
+    await mkdir(join(root, 'p'));
+    const args = await dryRunArgs(root, bundle, 'p');
+    const flagged = (flag: string) => {
+      const copy = [...args];
+      copy[copy.indexOf(flag) + 1] = sha256('other');
+      return copy;
+    };
+    await expect(runDry(flagged('--selection-sha256'), root)).rejects.toThrow(
+      'selection_pin_mismatch',
+    );
+    await expect(runDry(flagged('--category-overrides-sha256'), root)).rejects.toThrow(
+      'category_overrides_pin_mismatch',
+    );
+    await expect(runDry(flagged('--equivalents-sha256'), root)).rejects.toThrow(
+      'sam_equivalents_pin_mismatch',
+    );
+    // Flags that equal the bytes on disk still lose against a different pin.
+    const pins = await reviewedPinsFor(root);
+    await expect(
+      runDry(args, root, {}, { ...pins, selection: { ...pins.selection, sha256: sha256('x') } }),
+    ).rejects.toThrow('selection_pin_mismatch');
+    await expect(
+      runDry(args, root, {}, { ...pins, categoryOverridesSha256: sha256('x') }),
+    ).rejects.toThrow('category_overrides_pin_mismatch');
+    await expect(
+      runDry(args, root, {}, { ...pins, samEquivalentsSha256: sha256('x') }),
+    ).rejects.toThrow('sam_equivalents_pin_mismatch');
+    // Bytes that changed after the pin was taken fail the loaders.
+    await writeFile(
+      join(root, 'control/overrides.json'),
+      stableJson({ ...emptyOverrides(), revision: 'changed' }),
+    );
+    const changed = await dryRunArgs(root, bundle, 'p');
+    await expect(runDry(changed, root, {}, pins)).rejects.toThrow(
+      'category_overrides_pin_mismatch',
+    );
+    // The production pins reject synthetic inputs, and the loader's flag check needs no injection.
+    await expect(runDry(changed, root, {}, A09_REVIEWED_PINS)).rejects.toThrow(
+      'selection_pin_mismatch',
+    );
+  });
+  it('uses the production pins through the real runCli entry point', async () => {
+    const { root, bundle } = await fixture();
+    await mkdir(join(root, 'real'));
+    // Synthetic inputs can never satisfy the reviewed pins, and no flag can inject another set.
+    await expect(runCli(await dryRunArgs(root, bundle, 'real'))).rejects.toThrow(
+      'selection_pin_mismatch',
+    );
+    expect(await readdir(join(root, 'real'))).toEqual([]);
+  });
+  it("refuses B inputs that differ from A's pinned copies", async () => {
     const { root, bundle } = await fixture();
     await mkdir(join(root, 'd'));
-    const args = await dryRunArgs(root, bundle, 'd');
-    args[args.indexOf('--selection-sha256') + 1] = sha256('other');
-    await expect(runCli(args)).rejects.toThrow('selection_pin_mismatch');
     await writeFile(join(root, 'control/mapped.json'), JSON.stringify([...ABO_MAPPED].reverse()));
-    await expect(runCli(await dryRunArgs(root, bundle, 'd'))).rejects.toThrow(
+    await expect(runDry(await dryRunArgs(root, bundle, 'd'), root)).rejects.toThrow(
       'a09_input_pin_mismatch',
     );
   });
@@ -402,33 +593,21 @@ describe('a09-dry-run', () => {
     const facts = JSON.parse(await readFile(join(root, 'control/facts-sam.json'), 'utf8'));
     facts.inputArtifact.sha256 = sha256('other descriptors');
     await writeFile(join(root, 'control/facts-sam.json'), JSON.stringify(facts));
-    await expect(runCli(await dryRunArgs(root, bundle, 'e'))).rejects.toThrow(
+    await expect(runDry(await dryRunArgs(root, bundle, 'e'), root)).rejects.toThrow(
       'facts_descriptor_mismatch',
     );
     const second = await fixture();
     await mkdir(join(second.root, 'e'));
     await writeFile(join(second.root, SELECTION_ARTIFACT.path), 'changed');
-    await expect(runCli(await dryRunArgs(second.root, second.bundle, 'e'))).rejects.toThrow(
-      'selection_artifact_mismatch',
-    );
+    await expect(
+      runDry(await dryRunArgs(second.root, second.bundle, 'e'), second.root),
+    ).rejects.toThrow('selection_artifact_mismatch');
   });
-  it('records facts and fixture inputs as evidence and accepts pinned override/equivalent inputs', async () => {
+  it('records facts and fixture inputs as evidence and uses the pinned equivalents', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const { root, bundle } = await fixture();
-    const overrides = stableJson({
-      schemaVersion: 1,
-      revision: 'overrides-synthetic',
-      overrides: [],
-    });
-    await put(root, 'control/overrides.json', overrides);
-    const equivalents = stableJson({
-      spec: 'CV2-05a6',
-      date: '2026-10-26',
-      units: 'metres',
-      axes: 'width = X, depth = Z (front-back), height = Y',
-      scaleRule: 'uniform',
-      residualRule: 'informational',
-      items: [
+    const equivalents = stableJson(
+      equivalentsFile([
         {
           id: 'washer-front-white',
           equivalent: {
@@ -445,21 +624,12 @@ describe('a09-dry-run', () => {
           residual: { width: 0, depth: 0, height: 0 },
           maxAbsResidual: 0,
         },
-      ],
-    });
-    await put(root, 'control/equivalents.json', equivalents);
+      ]),
+    );
+    await put(root, 'control/equivalents-washer.json', equivalents);
     await mkdir(join(root, 'f'));
-    const extra = [
-      '--category-overrides',
-      'control/overrides.json',
-      '--category-overrides-sha256',
-      sha256(overrides),
-      '--equivalents',
-      'control/equivalents.json',
-      '--equivalents-sha256',
-      sha256(equivalents),
-    ];
-    expect(await runCli(await dryRunArgs(root, bundle, 'f', 'selection-r2.json', extra))).toBe(2);
+    const opts = { equivalents: 'equivalents-washer.json' };
+    expect(await runDry(await dryRunArgs(root, bundle, 'f', opts), root, opts)).toBe(2);
     const report = JSON.parse(await readFile(join(root, 'f/report.json'), 'utf8'));
     const paths = report.gate.sourceArtifacts.map((a: { path: string }) => a.path);
     expect(paths).toEqual(
@@ -472,12 +642,7 @@ describe('a09-dry-run', () => {
       ]),
     );
     expect(report.adapter.samEquivalentsSha256).toBe(sha256(equivalents));
-    const bad = [...extra];
-    bad[bad.indexOf('--equivalents-sha256') + 1] = sha256('other');
-    await mkdir(join(root, 'g'));
-    await expect(
-      runCli(await dryRunArgs(root, bundle, 'g', 'selection-r2.json', bad)),
-    ).rejects.toThrow('sam_equivalents_pin_mismatch');
+    expect(report.adapter.categoryOverrides.sha256).toBe(sha256(stableJson(emptyOverrides())));
   });
   it('refuses the wrong COMPLETED pin and references into the final directory (S1, S7)', async () => {
     const { root, bundle } = await fixture();
@@ -547,19 +712,10 @@ describe('CV2-05a7b supplement through the CLI', () => {
         { sourceId: 'basin-countertop-rect', categorySlug: 'lavabo', winner: 'a', reason: 'D3' },
       ],
     });
-    await put(root, 'control/overrides.json', overrides);
+    await put(root, 'control/overrides-k1.json', overrides);
     await mkdir(join(root, 'h'));
-    expect(
-      await runCli(
-        await dryRunArgs(root, bundle, 'h', 'selection-r2.json', [
-          ...supp,
-          '--category-overrides',
-          'control/overrides.json',
-          '--category-overrides-sha256',
-          sha256(overrides),
-        ]),
-      ),
-    ).toBe(2);
+    const opts = { overrides: 'overrides-k1.json', extra: supp };
+    expect(await runDry(await dryRunArgs(root, bundle, 'h', opts), root, opts)).toBe(2);
     const report = JSON.parse(await readFile(join(root, 'h/report.json'), 'utf8'));
     expect(report.adapter.supplement).toMatchObject({
       manifestSha256: supplementBundle!.manifestSha256,

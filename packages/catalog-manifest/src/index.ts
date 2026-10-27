@@ -9,6 +9,7 @@ export * from './reference-dimensions';
 export * from './a09-final';
 export * from './a09-adapter';
 export * from './selection-r3';
+export * from './r3-freeze';
 export * from './a09-inputs';
 export * from './strict-json';
 export * from './a09-supplement';

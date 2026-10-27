@@ -34,6 +34,9 @@ K5 (M3) A-09 dry-run adds the processed-facts files to `sourceArtifacts` (`proce
    file's `inputArtifact` against the a09 descriptor files.
 K6 (M4) Waived until revision 3 is frozen: counts depend on CV2-05a7 (13 SAM + 2 hobs). After freezing, pin r3
    counts in selection-policy/fixture-policy and drop revision-2 acceptance in `a09-dry-run` (tracked).
+   Closed by CV2-05a7d step F (`CV2-05a7d-selection-freeze-dry-run.md` 1.3, `CV2-05a7d-validation.md`): the r3 counts
+   are pinned in `A09_REVIEWED_PINS` (`selection-r3.ts`, the A-09 authority; `selection-policy.ts` and
+   `fixture-policy.ts` stay the 05a3 path only) and `a09-dry-run` no longer accepts revision 2.
 K7 (M5) Fix the vacuous provenance test (assert the specific code with a valid selection); add tests for
    `a09_scale_export_invalid`, `a09_scale_export_unknown_model`, `a09_input_pin_missing`, front lineage/primary
    mismatch, appearance ledger mismatch, ABO with `approved_nominal`, SAM with `source_model_extent`, ABO with

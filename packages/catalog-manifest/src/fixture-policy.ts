@@ -54,7 +54,8 @@ export function fixtureExclusion(kind: string, name: string): FixtureExclusion |
 
 /**
  * Observed effective fixture set (CV2-05a3 §5): 36 rows, 8 openings, the front built-in oven and the
- * island hood excluded by name, 26 selected.
+ * island hood excluded by name, 26 selected. True for the 05a3 path only: the A-09 authority is the
+ * pinned revision-3 selection (`selection-r3.ts`, `A09_REVIEWED_PINS`), which selects 27 fixtures.
  */
 export const FIXTURE_SELECTION_EXPECTED = Object.freeze({
   effective: 36,

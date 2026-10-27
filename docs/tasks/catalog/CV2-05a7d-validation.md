@@ -29,3 +29,113 @@ COMPLETED `4484829456ba153dbe70f625d0f70fe31b85f43e7262560e83791d7992eae6d9`.
 Output digests: `a09-parse.log` db62f514…bfd6, `descriptors/a09-verification.json` 01104472…aec,
 `dry-run/report.json` fbb2d03c…dd1e (local copy under the session scratchpad `05a7d-P/back/`),
 `manifests.json` fe083245…57e, `registry.json` 4fbb758c…3ad. P is informational, never acceptance.
+
+## Step F (freeze selection revision 3) — local, 2026-10-27
+
+Implemented by a Claude Sonnet agent in `feature/catalog-v2`; nothing committed or stashed, no server, database or
+network access. Spec `CV2-05a7d-selection-freeze-dry-run.md` 1.1–1.6 with the architect findings F1–F15.
+
+### Provenance of the freeze
+
+| item                             | value                                                                                                                                                                                                          |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P report (`dry-run/report.json`) | `fbb2d03ca64ab944ff6a7a78abc38f50ab5a090ab8d963bb263c03d2d9c3dd1e`                                                                                                                                             |
+| P bundle                         | `97861069c2161d3884cd7c8baf2023c43bc19357a924f41aa1bee1e919a03828` (commit `9244e347…`)                                                                                                                        |
+| `A09_RUN` of P                   | `20261027T131243Z`                                                                                                                                                                                             |
+| r2 base                          | `036484754440a8826fe5ac442d4b50b7e6a0d5481b6bc2f057f012bbae779c2f`, revision `owner-inspection-20261025T052407Z`, 267 records (abo 212 / fixture 26 / sam3d 29); bytes copied unchanged, prettier-stable       |
+| command                          | `node --import tsx src/catalog/freeze-r3.ts --report <P report> --a09-run 20261027T131243Z --bundle-sha256 <P bundle>` (run from `apps/worker`; re-running into a scratch directory gave byte-identical files) |
+
+`freeze-r3.ts` verified before writing: report manifest/completed/supplement pins, `adapter.selection.sha256` = r2 sha,
+equivalents pin, 15 replaced ids, `unrecognisedReasons` empty; id convention on all 285 rows; every r3 id is a report row
+accepted by A; accepted 268, accepted in r2 263, accepted not in r2 5, `abo:B0857JPHNF` accepted and in r2,
+`missingFromA` empty; difference check; deviation check on the r3 set.
+
+Printed by the script: counts abo 212 / renoda-fixture 27 / renoda-sam3d 28, total 267; **`deviationDrops` 0 and
+`deviationKept` empty** (`proposeDeviationDrops` on the r3 set returns no drops, so Q1 stays FYI).
+Difference check: `aOnly` = abo:B073P1RDKL, abo:B0754K96NT, abo:B075HXBCKQ, abo:B075YLTF7Q,
+renoda-fixture:range-hood-island-steel-900 (= the 5 adds); `bOnly` = abo:B0754KHKCX, abo:B07B4Z9BS4, abo:B07WBYQQ8F (all drops);
+owner-only changes outside P's difference set: abo:B0857JPHNF, renoda-sam3d:toaster-oven (both listed).
+
+### K1 category overrides
+
+**30 rows**, all `winner: 'a'` (29 mechanical rows with reason `A-09 reviewed category <a>; B maps <b|none> (CV2-05a5 C6)`
+plus the hand-written `basin-countertop-rect` → `lavabo`, which replaces its mechanical twin). 27 of the 30 are selected in
+r2; the three tablo adds (`abo-B073P1RDKL`, `abo-B075HXBCKQ`, `abo-B075YLTF7Q`) are the rest. Ids (A's `sourceId`):
+abo-B071NHTQ26, abo-B073P13J54, abo-B073P1RDKL, abo-B073P5QKCQ, abo-B073P648NJ, abo-B075HXBCKQ, abo-B075X5TN2K,
+abo-B075YLTF7Q, abo-B075YMQC72, abo-B07B4MHTP5, abo-B07B4SC2KW, abo-B07B4YXNRL, abo-B07B8PXMQT, abo-B07BL5VTQX,
+abo-B07DBGJ4KD, abo-B07DBHC39X, abo-B07H8V14K5, abo-B07HSK7YD9, abo-B07HYYJKMC, abo-B07HZ65LLW, abo-B07JM6H88P,
+abo-B07JY3BQH7, abo-B07K7NYB8K, abo-B07P5LN3XK, abo-B07PQQRST8, abo-B07QHJPJFX, abo-B07TN1X4D2, abo-B084T7BP46,
+abo-B08DW41H2G, basin-countertop-rect. Revision string in the file `r3-k1-a09-final-plus-05a7`.
+
+### Files and SHA-256 (after prettier; `prettier --check` clean)
+
+Data (`packages/catalog-manifest/data/`):
+
+| file                                                               | sha256                                                                                                                                                   |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `selection-r2.json`                                                | `036484754440a8826fe5ac442d4b50b7e6a0d5481b6bc2f057f012bbae779c2f`                                                                                       |
+| `selection-r2-sources/category-roles.json`                         | `b7bfdd208608fc372193667d3b9544a22a2cb3e7578e21825862b57decf25f5b`                                                                                       |
+| `selection-r2-sources/fixture-sources.json`                        | `071f4d4d80edd5f21b6d0cb1bef63865baaa6093d07aa01b0874089664c22e3e`                                                                                       |
+| `selection-r2-sources/fixture-fixes.json`                          | `0b78d2bd49389a99701fecaf62633caeae59a5a55bb0bd458c74b2bde6029c16`                                                                                       |
+| `selection-r3-changes.json`                                        | `5416bc26175ca8eca1d3b249bf6116462e18709647cee573c50b93be75f33919`                                                                                       |
+| `selection-r3.json`                                                | `7e78ed6c3c40a8099bcc819c6781084a37376637a0f4fd3210faaa17b05dc9fc` (`A09_REVIEWED_PINS.selection.sha256`; written as `stableJson`, equal after prettier) |
+| `category-overrides-r3.json`                                       | `7729cfe7fdfade471894a494fdf8a42dda877c28f2e3343041bd2d69c2242eba` (`A09_REVIEWED_PINS.categoryOverridesSha256`)                                         |
+| `CV2-05a6-sam-equivalents.json` (unchanged, `docs/tasks/catalog/`) | `bdc60dc99891c6875c6ed635b4883bc503f983d9abd6898dc12cb2268f3063c2` (`samEquivalentsSha256`)                                                              |
+
+`selection-r2-sources/category-roles.json` matches `git show 6b15b65:packages/catalog-manifest/data/category-roles.json`.
+Cited artifacts (K4, copied unchanged from r2): `catalog.json` `462385fd…cc3` equals `seed/catalog.json`; the current
+`data/category-roles.json` is `7fdc8cb8…2e5b` (newer than the cited `b7bfdd20…`; expected `categoryRolesMatchesA == false`).
+
+Code and docs (current bytes):
+
+| file                                                            | sha256                                                             |
+| --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `packages/catalog-manifest/src/r3-freeze.ts` (new)              | `4b953768bdb6ebe0e12feedf1e85a047dccf5b3c1861f382a3590f7e9c7490e6` |
+| `packages/catalog-manifest/src/r3-freeze.test.ts` (new)         | `133d971fac4e98ad7bf952446a7fb07a0d068c01191a355c011fd7ddeb29b25b` |
+| `packages/catalog-manifest/src/selection-r3.ts`                 | `e2a1e259fdbbbd9510324a2f873f17274a757b9f2ced17362cb9cc7939c9a8c1` |
+| `packages/catalog-manifest/src/a09-adapter.ts`                  | `f0f551137599f4b13af3de0aad7b8cd3ffaafb5a0340139f9185a5c3bbcff27f` |
+| `packages/catalog-manifest/src/index.ts`                        | `1dbf25bff4c5b5f1c076fcd5a5e1d950d2e349e841c45f28c3b24ce1da6ba94b` |
+| `packages/catalog-manifest/src/a09.test.ts`                     | `b3eab38b7f884dfc8a2c826d6a48eb1b135bdd30401d44aacced8a84aa721888`  |
+| `packages/catalog-manifest/src/selection-policy.ts`             | `de7968d1239da18e4f64161caad4e108b8d79af186ee7e05cdea599418f1982c` |
+| `packages/catalog-manifest/src/fixture-policy.ts`               | `607d7d78b87c604c90998cd18a8379dfa6ad5ae656558038a874522cd7e865dc` |
+| `apps/worker/src/catalog/a09-cli.ts`                            | `6b0f264c22c00b0927e6c29a0b39d0f67deaa3829b750ab46995c6e1230513f5` |
+| `apps/worker/src/catalog/a09-cli.test.ts`                       | `4f91d73ba4fa9e1ef80232499ac66b2258a39c287dcb3c02827afbef7b508ed2` |
+| `apps/worker/src/catalog/freeze-r3.ts` (new, not in the bundle) | `7b2cea4b8ba86aed973229a44c80ef71dfc3907f93ebedeae563e79df8bb69e4` |
+| `docs/tasks/catalog/CV2-05a-ai-server-runbook.md`               | `9ec7feb66bd27334767f4e4d953d7f9f5c8999905c3d46cdd87a76926cf8ef62` |
+| `docs/tasks/catalog/CV2-05a7d-selection-freeze-dry-run.md` (R2/R4 clarifications) | `a9835fbc1ffe82ee42b766c97ac78998b2b48f835bd4028e56f47dd1ab1643f2` |
+| `docs/tasks/catalog/CV2-05a5-review-fixes.md` (K6 closed)       | `c79d764c17505b525c105d6c31ff4e17e6373f509de9885d2a3a2845b134fad6` |
+
+(The shas of source files are informational snapshots at the end of step F; the data shas above are the pins. Pin the
+committed bytes again with `git show HEAD:<path> | shasum -a 256` after the freeze commit.)
+
+A's untracked files, not modified or committed, digests only (orchestrator decision): `docs/tasks/catalog/assets/abo-families.json`
+`9c937870…62ec`, `abo-mapped.json` `0cfd7fb1…2da6`, `sam3d-sources.json` `6cc84520…e79a`, `seed-curated-abo.json`
+`7bc36e98…d4b9`, and `CV2-03-assets-handoff.md` `e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea`. The first four equal
+the digests r2 cites (checked by the frozen-data test only when the files exist).
+
+### Checks (all local, after the review fixes below)
+
+| check | result |
+|---|---|
+| `pnpm -r --filter '!@keyif/web' build` | exit 0 |
+| `pnpm -r --filter '!@keyif/web' typecheck` | exit 0 |
+| `pnpm build` / `pnpm typecheck` (all) | exit 1 earlier, **only** `apps/web/src/editor/three/recessMaterials.test.ts(45,17)/(46,19) TS2532` (the other agent's untracked 09b1 WIP); no error in packages, worker, api or mobile |
+| `pnpm lint` (`eslint . --max-warnings 0`) | exit 0 |
+| `packages/catalog-manifest` vitest | 5 files, **201 tests** passed (`r3-freeze.test.ts`, pinned-loader case in `a09.test.ts`) |
+| `apps/worker` vitest | 16 files, **178 tests** passed (`a09-cli.test.ts` 17) |
+| `pnpm test` (all packages) | exit 0; passed per package: 13, 16, 201, 435, 431, 566, 178 (web included) |
+| `prettier --check` on `packages/catalog-manifest/{data,src}` and `a09-cli*.ts`, `freeze-r3.ts` | clean |
+| pins and frozen bytes after the fixes | unchanged: `selection-r3.json` `7e78ed6c…c9fc`, `category-overrides-r3.json` `7729cfe7…2eba`, `selection-r2.json` `03648475…c2f`, `selection-r3-changes.json` `5416bc26…3919`; a re-run of `freeze-r3.ts` into scratch is byte-identical |
+
+### Independent review of step F (`CV2-05a7d-review-F.md`, ACCEPT WITH FIXES) and the fixes
+
+| finding | fix |
+|---|---|
+| R1 | runbook 6.2 now captures every `find` exit code and prints `HIT` lines or a closing "6.2 clean" line, the same logic as `run-P.sh` |
+| R2 | `r3DeviationDrops` uses the adapter's own `assignEquivalents` (extracted, shared) and A's slug for K1 rows; vacuous on the real P report (0 gross rows), so the S fixed-point check `proposeDeviationDrops(S.adapter).drops == []` stays mandatory (spec 1.3 item 4, 2.4) |
+| R3 | all shas in this section recomputed from the final bytes |
+| R4 | `mobileDerivationPending`: P report shows 3 accepted records with information `mobile_worker_derivation` / `MOBILE_DERIVATIVE_FAILED`: `renoda-sam3d:basin-pedestal`, `renoda-sam3d:coffee-machine-espresso`, `renoda-sam3d:toilet-close-coupled`, all selected in r3 and none dropped. The manifests are identical in S, so the S expectation is exactly **3** with these ids (spec 2.4 corrected; the earlier "1" was stale). The `mobile_not_produced` ids of P are not part of the count |
+| R5 | frozen-data test pins the 8 cited artifacts as literals (path, kind, sha); the four A assets are separate `it.skipIf(file missing)` cases, so a skip shows in the vitest report |
+| R6 | `runCli` test with the production pins and synthetic inputs expects `selection_pin_mismatch` and writes nothing |
+| R7 | `verifyR3PNumbers` (id conventions, r3 counts vs pin, every r3 id accepted, 268/263/5, owner drop accepted and in r2, `missingFromA` empty) is pure and tested; `freeze-r3.ts` requires `--out-dir`, refuses to overwrite a file with other bytes, and parses report rows with a strict schema |
+| R8 | runbook wording ("before reading any of the review inputs"); `freeze-r3.ts` runs `main()` only when it is the entry script (importing the emitted `dist` copy does nothing, checked); the Step P table is restored byte-for-byte to HEAD; the spec path list names `CV2-05a7d-validation.md` and the new test and adapter files |

@@ -653,7 +653,11 @@ subshell and never closes the tmux shell (R5–R7, C12 of CV2-05a7). Set these i
 by hand (reviewed literals): `INSPECT_IMAGE` (the **resolved image ID** `sha256:<64 hex>`, not a tag),
 `INSPECT_BUNDLE_NAME`, `INSPECT_EXPECTED_SHA256`, `A09_MANIFEST_SHA256`, `A09_COMPLETED_SHA256`; after 6.1
 also `A09_RUN`. With the CV2-05a7 supplement (§7 of CV2-05a7) also `A09_SUPPLEMENT_MANIFEST_SHA256` and
-`A09_SUPPLEMENT_COMPLETED_SHA256`.
+`A09_SUPPLEMENT_COMPLETED_SHA256`; both supplement variables are required for the proposal pass P and the
+authoritative pass S of CV2-05a7d (final-v1 alone no longer describes the 285 merged records). Order for P and
+S (CV2-05a7d §2.3): variables and bundle, 6.1 (creates `A09_RUN`), then `mkdir -m 700
+~/catalog-inspect/a09-inputs-$A09_RUN` with the owner scp of the inputs and `A09_INPUTS_LIST_SHA256`, then
+6.2, 6.3, 6.4, 6.5.
 
 ```bash
 a09_guard() {
@@ -730,19 +734,28 @@ it is reviewed. Then set `A09_RUN` in the shell to the printed value.
 
 ### 6.2 Pre-checks on exactly the mounted sources (S9, RB3)
 
-Both lists must be empty. The first covers the four mounted roots (symlinks and multiply linked files; the
-inspector also refuses both on read). The second confirms no credentials sit under them (the fal key lives
-only in `~/.config/renoda/fal.env`, which is never mounted); it prints names only, never contents.
+Pass means every `find` exited 0 and printed nothing on stdout **and** stderr (a permission error counts). The
+block captures each result and its exit code, so a failed or killed `find` is a hit, never silence, and the closing
+line proves the block ran. Any `HIT` line is a stop to report (names only, no rename or delete; the owner decides).
+The first list covers the four mounted roots (symlinks and multiply linked files; the inspector also refuses both
+on read). The second confirms no credentials sit under them (the fal key lives only in
+`~/.config/renoda/fal.env`, which is never mounted); it prints names only, never contents. This is the same
+logic as step P's `run-P.sh`.
 
 ```bash
 ( a09_guard || exit 1
+  bad=0
   for src in "$HOME/catalog-assets" "$HOME/seed-abo" "$HOME/seed-fixtures" "$HOME/seed-sam3d"; do
-    find "$src" -xdev \( -type l -o \( -type f -links +1 \) \) -print | head -20
+    hits=$(find "$src" -xdev \( -type l -o \( -type f -links +1 \) \) -print 2>&1); frc=$?
+    if test "$frc" -ne 0 || test -n "$hits"; then bad=1; printf 'HIT(link/multilink) %s find-exit=%s:\n' "$src" "$frc"; printf '%s\n' "$hits" | head -20; fi
   done
   for src in "$HOME/catalog-assets" "$HOME/seed-abo" "$HOME/seed-fixtures" "$HOME/seed-sam3d"; do
-    find "$src" -xdev \( -name '*.env' -o -name '.env*' -o -name 'fal*' -o -name '*.pem' -o -name '*.key' \
-      -o -name 'id_*' -o -name '.netrc' -o -name 'credentials*' -o -name '.ssh' \) -print | head -20
-  done )
+    hits=$(find "$src" -xdev \( -name '*.env' -o -name '.env*' -o -name 'fal*' -o -name '*.pem' -o -name '*.key' \
+      -o -name 'id_*' -o -name '.netrc' -o -name 'credentials*' -o -name '.ssh' \) -print 2>&1); frc=$?
+    if test "$frc" -ne 0 || test -n "$hits"; then bad=1; printf 'HIT(credential-like names) %s find-exit=%s:\n' "$src" "$frc"; printf '%s\n' "$hits" | head -20; fi
+  done
+  if test "$bad" -eq 0; then echo '6.2 clean: no output on stdout or stderr, every find exited 0'; fi
+  exit "$bad" )
 ```
 
 ### 6.3 Verify + descriptors
@@ -794,14 +807,21 @@ Exit 0 = every reference re-hashed equal; exit 2 = some references failed (liste
 
 Local pane (as in §3): stage B's inputs in a fresh scratch directory, print one digest list, owner scp to
 `$HOME/catalog-inspect/a09-inputs-$A09_RUN/` (created on the server with `mkdir -m 700` first) and copy the
-printed list digest by hand. Files: `abo-mapped.json`, `abo-families.json`, `sam3d-sources.json`
-(`docs/tasks/catalog/assets/`), `category-roles.json` (`packages/catalog-manifest/data/`), `catalog.json`
-(`seed/catalog.json`), the reviewed `selection.json` (and the revision-2 base as `selection-r2.json` when
-`selection.json` is revision 3), optional `category-overrides-r3.json` and `CV2-05a6-sam-equivalents.json`,
-plus every file the selection cites in its `sourceArtifacts`, staged under `cited/<recorded path>` (K4).
+printed list digest by hand. Since CV2-05a7d the dry-run accepts only the pinned revision-3 selection and needs
+every reviewed input; nothing is optional. Files: `abo-mapped.json`, `abo-families.json`, `sam3d-sources.json`
+(`docs/tasks/catalog/assets/`), the **current** `category-roles.json` (`packages/catalog-manifest/data/`),
+`catalog.json` (`seed/catalog.json`), `selection.json` (= `packages/catalog-manifest/data/selection-r3.json`),
+the revision-2 base as `selection-r2.json` (`data/selection-r2.json`), `category-overrides-r3.json`
+(`data/`) and `CV2-05a6-sam-equivalents.json` (`docs/tasks/catalog/`), plus every file the selection cites in
+its `sourceArtifacts`, staged under `cited/<recorded path>` (K4). The cited files must be the **cited-version
+bytes**, not the current ones: `category-roles.json`, `fixture-sources.json` and `fixture-fixes.json` come from
+`packages/catalog-manifest/data/selection-r2-sources/`, `catalog.json` from `seed/catalog.json`, and the four
+asset files from `docs/tasks/catalog/assets/`; the current role table appears only as
+`control/inputs/category-roles.json` (`inputPins.categoryRolesMatchesA` is then expected to be `false`).
 `inputs.sha256` (`sha256sum` format, relative names) must list **exactly** the files present, `cited/…`
-included. Set `A09_INPUTS_LIST_SHA256`, `SELECTION_SHA256` and, when used, `OVERRIDES_SHA256` /
-`EQUIVALENTS_SHA256` in the shell first.
+included. Set `A09_INPUTS_LIST_SHA256`, `SELECTION_SHA256`, `OVERRIDES_SHA256` and `EQUIVALENTS_SHA256` in the
+shell first; each must equal the pin compiled into the bundle (`A09_REVIEWED_PINS`), which the dry-run checks
+before reading any of the review inputs.
 
 ```bash
 ( a09_guard || exit 1
@@ -817,18 +837,13 @@ included. Set `A09_INPUTS_LIST_SHA256`, `SELECTION_SHA256` and, when used, `OVER
   (cd "$A09_INPUTS" && sha256sum --strict -c inputs.sha256) || { echo 'STOP: input differs from trusted digest'; exit 1; }
   printf '%s' "${SELECTION_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: SELECTION_SHA256'; exit 1; }
   test "$(sha256sum "$A09_INPUTS/selection.json" | cut -d ' ' -f 1)" = "$SELECTION_SHA256" || { echo 'STOP: selection.json differs from SELECTION_SHA256'; exit 1; }
-  A09_OPTIONAL=()
-  if test -f "$A09_INPUTS/selection-r2.json"; then
-    A09_OPTIONAL+=(--base-selection control/inputs/selection-r2.json)
-  fi
-  if test -f "$A09_INPUTS/category-overrides-r3.json"; then
-    printf '%s' "${OVERRIDES_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: OVERRIDES_SHA256'; exit 1; }
-    A09_OPTIONAL+=(--category-overrides control/inputs/category-overrides-r3.json --category-overrides-sha256 "$OVERRIDES_SHA256")
-  fi
-  if test -f "$A09_INPUTS/CV2-05a6-sam-equivalents.json"; then
-    printf '%s' "${EQUIVALENTS_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: EQUIVALENTS_SHA256'; exit 1; }
-    A09_OPTIONAL+=(--equivalents control/inputs/CV2-05a6-sam-equivalents.json --equivalents-sha256 "$EQUIVALENTS_SHA256")
-  fi
+  for a09_required in selection-r2.json category-overrides-r3.json CV2-05a6-sam-equivalents.json category-roles.json catalog.json; do
+    test -f "$A09_INPUTS/$a09_required" || { echo "STOP: $a09_required missing from the inputs directory"; exit 1; }
+  done
+  printf '%s' "${OVERRIDES_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: OVERRIDES_SHA256'; exit 1; }
+  test "$(sha256sum "$A09_INPUTS/category-overrides-r3.json" | cut -d ' ' -f 1)" = "$OVERRIDES_SHA256" || { echo 'STOP: category-overrides-r3.json differs from OVERRIDES_SHA256'; exit 1; }
+  printf '%s' "${EQUIVALENTS_SHA256:-}" | grep -Eq '^[0-9a-f]{64}$' || { echo 'STOP: EQUIVALENTS_SHA256'; exit 1; }
+  test "$(sha256sum "$A09_INPUTS/CV2-05a6-sam-equivalents.json" | cut -d ' ' -f 1)" = "$EQUIVALENTS_SHA256" || { echo 'STOP: CV2-05a6-sam-equivalents.json differs from EQUIVALENTS_SHA256'; exit 1; }
   # K4: each file the selection cites is mounted read-only at exactly its recorded relative path.
   A09_CITED_MOUNTS=()
   while IFS= read -r cited; do
@@ -849,7 +864,9 @@ included. Set `A09_INPUTS_LIST_SHA256`, `SELECTION_SHA256` and, when used, `OVER
       --sam control/inputs/sam3d-sources.json --roles control/inputs/category-roles.json \
       --categories control/inputs/catalog.json \
       --selection control/inputs/selection.json --selection-sha256 "$SELECTION_SHA256" \
-      "${A09_OPTIONAL[@]}" \
+      --base-selection control/inputs/selection-r2.json \
+      --category-overrides control/inputs/category-overrides-r3.json --category-overrides-sha256 "$OVERRIDES_SHA256" \
+      --equivalents control/inputs/CV2-05a6-sam-equivalents.json --equivalents-sha256 "$EQUIVALENTS_SHA256" \
       --facts-abo control/facts/facts-a09-abo.json --facts-fixtures control/facts/facts-a09-fixtures.json \
       --facts-sam control/facts/facts-a09-sam3d.json --revision "a09-$A09_RUN" \
       --manifest-out /work/manifests.json --report-out /work/report.json --registry-out /work/registry.json \

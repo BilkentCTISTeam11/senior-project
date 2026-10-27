@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "revision": "r3-a09-final-plus-05a7",
+  "reason": "CV2-05a7d: A-09 final-v1 plus the CV2-05a7 supplement; 5 adds and 5 drops over the owner-inspection revision-2 base (reviewed source of truth, CV2-05a7d spec 1.2)",
+  "changes": [
+    {
+      "source": "abo",
+      "modelId": "B073P1RDKL",
+      "change": "add",
+      "reason": "owner 2026-10-26: A reviewed as artwork, category tablo"
+    },
+    {
+      "source": "abo",
+      "modelId": "B075HXBCKQ",
+      "change": "add",
+      "reason": "owner 2026-10-26: A reviewed as artwork, category tablo"
+    },
+    {
+      "source": "abo",
+      "modelId": "B075YLTF7Q",
+      "change": "add",
+      "reason": "owner 2026-10-26: A reviewed as artwork, category tablo"
+    },
+    {
+      "source": "abo",
+      "modelId": "B0754K96NT",
+      "change": "add",
+      "reason": "A's replacement for B0754KHKCX (kitaplik)"
+    },
+    {
+      "source": "renoda-fixture",
+      "modelId": "range-hood-island-steel-900",
+      "change": "add",
+      "reason": "ceiling-origin reason gone under editor_bbox_bottom_center (CV2-05a5 1.1)"
+    },
+    {
+      "source": "abo",
+      "modelId": "B0754KHKCX",
+      "change": "drop",
+      "reason": "replaced by B0754K96NT"
+    },
+    {
+      "source": "abo",
+      "modelId": "B07B4Z9BS4",
+      "change": "drop",
+      "reason": "owner drop"
+    },
+    {
+      "source": "abo",
+      "modelId": "B07WBYQQ8F",
+      "change": "drop",
+      "reason": "legacy failure, rejected by A"
+    },
+    {
+      "source": "abo",
+      "modelId": "B0857JPHNF",
+      "change": "drop",
+      "reason": "owner 2026-10-26: 3 other accepted tabure records exist (equivalence rule)"
+    },
+    {
+      "source": "renoda-sam3d",
+      "modelId": "toaster-oven",
+      "change": "drop",
+      "reason": "CV2-05a7 D5: A-01 topology quarantine; separate task 05a7e"
+    }
+  ]
+}

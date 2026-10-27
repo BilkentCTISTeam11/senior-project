@@ -2,6 +2,7 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import {
+  A09_REVIEWED_PINS,
   a09ExpectedRefs,
   adaptA09Final,
   dictionary,
@@ -12,7 +13,7 @@ import {
   evaluateGate,
   loadCategoryOverrides,
   loadSamEquivalents,
-  loadSelectionRevision3,
+  loadPinnedSelectionRevision3,
   parseStrictJson,
   ProcessedFactsSchema,
   SelectionSchema,
@@ -21,8 +22,8 @@ import {
   stableJson,
   validateA09Aliases,
   type ArtifactSchema,
+  type A09ReviewedPins,
   type CategoryRoles,
-  type Selection,
 } from '@keyif/catalog-manifest';
 import { normalizedPath, writeOutputs } from './inspect.js';
 import { descriptorJsonl } from './descriptors.js';
@@ -78,6 +79,8 @@ const strict = (bytes: Uint8Array) => parseStrictJson(Buffer.from(bytes).toStrin
 export async function runA09Mode(
   mode: 'a09-parse' | 'a09-descriptors' | 'a09-dry-run',
   cli: A09CliContext,
+  /** Reviewed pins; only tests pass another set. cli.ts never does and no flag can change it. */
+  pins: A09ReviewedPins = A09_REVIEWED_PINS,
 ): Promise<number> {
   const { root, take } = cli;
   const finalDir = normalizedPath(root, take('--final'));
@@ -183,19 +186,25 @@ export async function runA09Mode(
   const categoriesPath = take('--categories');
   const selectionPath = take('--selection');
   const selectionSha256 = take('--selection-sha256');
-  const baseSelectionPath = take('--base-selection', true);
+  const baseSelectionPath = take('--base-selection');
   const factsPaths = SOURCES.map((source) => [source, take(factsFlag[source], true)] as const);
   const retiredPath = take('--retired-nominal', true);
-  const overridesPath = take('--category-overrides', true);
-  const overridesSha256 = overridesPath ? take('--category-overrides-sha256') : '';
-  const equivalentsPath = take('--equivalents', true);
-  const equivalentsSha256 = equivalentsPath ? take('--equivalents-sha256') : '';
+  const overridesPath = take('--category-overrides');
+  const overridesSha256 = take('--category-overrides-sha256');
+  const equivalentsPath = take('--equivalents');
+  const equivalentsSha256 = take('--equivalents-sha256');
   const ratio = take('--reference-deviation-ratio', true);
   const revision = take('--revision');
   const manifestOut = take('--manifest-out');
   const reportOut = take('--report-out');
   const registryOut = take('--registry-out');
   cli.finishFlags();
+  // CV2-05a7d F1: every reviewed input is pinned in code; a flag value must equal its pin.
+  if (selectionSha256 !== pins.selection.sha256) throw new Error('selection_pin_mismatch');
+  if (overridesSha256 !== pins.categoryOverridesSha256)
+    throw new Error('category_overrides_pin_mismatch');
+  if (equivalentsSha256 !== pins.samEquivalentsSha256)
+    throw new Error('sam_equivalents_pin_mismatch');
   const loaded = new Map<string, { bytes: Buffer; artifact: Artifact }>();
   const load = async (path: string, kind?: Artifact['kind']) => {
     const file = await cli.load(path, kind);
@@ -210,25 +219,19 @@ export async function runA09Mode(
   const rolesFile = await load(rolesPath, 'taxonomy');
   const categoriesFile = await load(categoriesPath, 'taxonomy');
   const selectionFile = await load(selectionPath, 'selection');
-  const baseFile = baseSelectionPath ? await load(baseSelectionPath, 'selection') : undefined;
+  const baseFile = await load(baseSelectionPath, 'selection');
   const retired = retiredPath ? await load(retiredPath, 'approved_nominal') : undefined;
-  const overridesFile = overridesPath ? await load(overridesPath, 'taxonomy') : undefined;
-  const equivalentsFile = equivalentsPath ? await load(equivalentsPath, 'source_list') : undefined;
+  const overridesFile = await load(overridesPath, 'taxonomy');
+  const equivalentsFile = await load(equivalentsPath, 'source_list');
   const roles = CategoryRolesSchema.parse(strict(rolesFile.bytes));
   const leaves = canonicalLeaves(strict(categoriesFile.bytes), roles);
-  // C2: the selection in use is hash-pinned; revision 3 must follow from its pinned revision-2 base.
+  // C2: the selection in use is the pinned revision 3 and must follow from its pinned revision-2 base.
   if (selectionFile.artifact.sha256 !== selectionSha256) throw new Error('selection_pin_mismatch');
-  const plain = SelectionSchema.parse(strict(selectionFile.bytes));
-  let selection: Selection;
-  if (plain.policy?.revision === 3) {
-    if (!baseFile) throw new Error('selection_base_missing');
-    selection = loadSelectionRevision3(
-      selectionFile.bytes,
-      selectionSha256,
-      SelectionSchema.parse(strict(baseFile.bytes)),
-    );
-  } else if (plain.policy?.revision === 2) selection = plain;
-  else throw new Error('selection_revision_invalid');
+  const selection = loadPinnedSelectionRevision3(
+    selectionFile.bytes,
+    SelectionSchema.parse(strict(baseFile.bytes)),
+    pins.selection,
+  );
   // K4: every artifact the selection cites is read in this run and must match its digest.
   for (const artifact of selection.sourceArtifacts) {
     const file = await load(artifact.path, artifact.kind);
@@ -295,12 +298,8 @@ export async function runA09Mode(
     processedFacts: facts,
     ...(retired ? { retiredNominal: strict(retired.bytes) } : {}),
     ...(ratio ? { referenceDeviationGrossRatio: Number(ratio) } : {}),
-    ...(overridesFile
-      ? { categoryOverrides: loadCategoryOverrides(overridesFile.bytes, overridesSha256) }
-      : {}),
-    ...(equivalentsFile
-      ? { samEquivalents: loadSamEquivalents(equivalentsFile.bytes, equivalentsSha256) }
-      : {}),
+    categoryOverrides: loadCategoryOverrides(overridesFile.bytes, pins.categoryOverridesSha256),
+    samEquivalents: loadSamEquivalents(equivalentsFile.bytes, pins.samEquivalentsSha256),
   });
   const gate = evaluateGate(
     manifests,

@@ -1,4 +1,5 @@
 import type { CatalogRecord, Source } from './schema';
+// A-09 dry-run authority is the pinned revision-3 selection (`selection-r3.ts`, `A09_REVIEWED_PINS`); this policy serves the 05a3 converter only.
 export const SEED_SELECTION_POLICY = Object.freeze({
   revision: 2 as const,
   reason: 'owner 2026-10-24: openings (CV2-04)',

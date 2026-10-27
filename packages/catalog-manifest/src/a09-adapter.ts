@@ -877,19 +877,7 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
     });
   }
   rows.sort((a, b) => byteCompare(a.id, b.id));
-  for (const row of rows)
-    if (row.grossDeviation)
-      row.equivalents = rows
-        .filter(
-          (other) =>
-            other.id !== row.id &&
-            other.aStatus === 'accepted' &&
-            other.selected &&
-            other.category.slug === row.category.slug &&
-            leaves.has(other.category.slug) &&
-            !other.grossDeviation,
-        )
-        .map((other) => other.id);
+  assignEquivalents(rows, leaves);
 
   const manifests: CatalogManifest[] = A09_SOURCES.map((source) => {
     const artifacts = new Map<string, Artifact>();
@@ -973,9 +961,36 @@ export type A09AdapterReport = ReturnType<typeof adaptA09Final>['report'];
  * selected gross-deviant record is dropped when it has at least one equivalent, else kept with the
  * information flag. Never applied at seed time.
  */
-export function proposeDeviationDrops(
-  report: Pick<A09AdapterReport, 'records' | 'referenceDeviationGrossRatio'>,
-) {
+/**
+ * C1: for each gross-deviant row, the accepted, selected, non-deviant rows in the same canonical leaf.
+ * The single implementation shared by the adapter and the revision-3 freeze check.
+ */
+export function assignEquivalents(
+  rows: (DeviationRow & Pick<A09ReportRow, 'aStatus' | 'category'>)[],
+  leaves: ReadonlySet<string>,
+): void {
+  for (const row of rows)
+    if (row.grossDeviation)
+      row.equivalents = rows
+        .filter(
+          (other) =>
+            other.id !== row.id &&
+            other.aStatus === 'accepted' &&
+            other.selected &&
+            other.category.slug === row.category.slug &&
+            leaves.has(other.category.slug) &&
+            !other.grossDeviation,
+        )
+        .map((other) => other.id);
+}
+export type DeviationRow = Pick<
+  A09ReportRow,
+  'id' | 'source' | 'modelId' | 'selected' | 'grossDeviation' | 'referenceDeviation' | 'equivalents'
+>;
+export function proposeDeviationDrops(report: {
+  records: readonly DeviationRow[];
+  referenceDeviationGrossRatio: number;
+}) {
   const drops: { source: Source; modelId: string; change: 'drop'; reason: string }[] = [];
   const kept: { id: string; maxRatio: number; reason: string }[] = [];
   for (const row of report.records) {

@@ -22,6 +22,7 @@ import {
   parseStrictJson,
   loadCategoryOverrides,
   loadSamEquivalents,
+  loadPinnedSelectionRevision3,
   loadSelectionRevision3,
   mapA09Status,
   parseA09Final,
@@ -37,6 +38,7 @@ import {
   type A09Record,
   type A09Summary,
   type Selection,
+  type SelectionPin,
 } from './index';
 import {
   EXPECTATIONS_BYTES,
@@ -819,6 +821,59 @@ describe('reference deviation and the revision-3 equivalence rule (owner 2026-10
     expect(admitted.gate.seedBlockers).toEqual([]);
     expect(admitted.gate.seedAdmissible).toBe(true);
     expect(admitted.report.selection).toMatchObject({ policyRevision: 3, aOnly: [], bOnly: [] });
+  });
+  it('checks the reviewed pin deeply: sha, base, counts and total (F1)', () => {
+    const base = selectionR2();
+    const r3 = createSelectionRevision3({
+      base,
+      revision: 'r3-synthetic',
+      reason: 'owner 2026-10-26: A-09 final facts',
+      changes: [
+        { source: 'renoda-sam3d', modelId: 'basin-pedestal', change: 'drop', reason: 'A-02 fit' },
+        {
+          source: 'renoda-sam3d',
+          modelId: 'washer-top-load',
+          change: 'add',
+          reason: 'A replacement',
+        },
+      ],
+      sourceArtifacts: base.sourceArtifacts,
+    });
+    const bytes = Buffer.from(stableJson(r3));
+    const policy = r3.policy as Extract<NonNullable<Selection['policy']>, { revision: 3 }>;
+    const pin: SelectionPin = {
+      sha256: sha256(bytes),
+      base: policy.base,
+      expectedCounts: { abo: 1, 'renoda-fixture': 1, 'renoda-sam3d': 2 },
+      total: 4,
+    };
+    expect(loadPinnedSelectionRevision3(bytes, base, pin).records).toHaveLength(4);
+    // The default pin is the reviewed one; a synthetic file can never satisfy it.
+    expect(() => loadPinnedSelectionRevision3(bytes, base)).toThrow('selection_pin_mismatch');
+    expect(() =>
+      loadPinnedSelectionRevision3(bytes, base, { ...pin, sha256: sha256('x') }),
+    ).toThrow('selection_pin_mismatch');
+    // A matching sha with other expectations: the tripwire fails after the sha check passes.
+    expect(() =>
+      loadPinnedSelectionRevision3(bytes, base, {
+        ...pin,
+        expectedCounts: { ...pin.expectedCounts, abo: 2 },
+      }),
+    ).toThrow('selection_count_mismatch');
+    expect(() => loadPinnedSelectionRevision3(bytes, base, { ...pin, total: 5 })).toThrow(
+      'selection_count_mismatch',
+    );
+    expect(() =>
+      loadPinnedSelectionRevision3(bytes, base, {
+        ...pin,
+        base: { ...pin.base, revision: 'other' },
+      }),
+    ).toThrow('selection_base_mismatch');
+    // A revision-2 file is never accepted, even under its own digest.
+    const r2Bytes = Buffer.from(stableJson(base));
+    expect(() =>
+      loadPinnedSelectionRevision3(r2Bytes, base, { ...pin, sha256: sha256(r2Bytes) }),
+    ).toThrow('selection_revision_invalid');
   });
 });
 
