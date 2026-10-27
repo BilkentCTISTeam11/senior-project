@@ -242,6 +242,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/assets/{id}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set the recess depth/shape of a version under review or validated, with a transactional before/after audit (CV2-09a1) */
+        patch: operations["AdminAssetsController_setPlacement_v1"];
+        trace?: never;
+    };
     "/api/v1/admin/assets/{id}/reject": {
         parameters: {
             query?: never;
@@ -3487,6 +3504,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only */
+        patch: operations["VendorAssetsController_setPlacement_v1"];
+        trace?: never;
+    };
     "/api/v1/vendor/profile": {
         parameters: {
             query?: never;
@@ -3875,9 +3909,31 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        ApproveAssetDto: {
+            /** @description updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval. */
+            expectedUpdatedAt?: string;
+        };
         ApproveCampaignDto: {
             /** @description Optional note shown to the vendor. */
             note?: string;
+        };
+        AssetRecessDto: {
+            /** @description updatedAt of the version as loaded; a stale value is refused with 409. */
+            expectedUpdatedAt: string;
+            /** @description Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005. */
+            recessDepth: number | null;
+            /**
+             * @description Authored flange shape; omitted preserves the stored value.
+             * @enum {string|null}
+             */
+            recessShape?: "RECTANGLE" | null;
+        };
+        AssetRecessResponse: {
+            id: string;
+            recessDepth: number | null;
+            recessShape: string | null;
+            updatedAt: string;
+            version: number;
         };
         AssetVersionResponse: {
             glbUrl: string | null;
@@ -3897,6 +3953,10 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            recessDepth: number | null;
+            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            recessShape: string | null;
             /** @enum {string} */
             tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
             version: number;
@@ -4680,6 +4740,7 @@ export interface components {
             limits: components["schemas"]["PlanLimitsDto"];
         };
         ProductBatchResponse: {
+            acceptsRecessed: boolean;
             allowedAnchors: components["schemas"]["AnchorType"][];
             anchorType: components["schemas"]["AnchorType"];
             asset: components["schemas"]["BatchAssetResponse"] | null;
@@ -4688,6 +4749,8 @@ export interface components {
             carriesItems: boolean;
             categorySlug: string;
             currency: string;
+            /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
+            currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
             depth: number;
             /** @enum {string} */
             fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
@@ -4696,6 +4759,15 @@ export interface components {
             mountable: boolean;
             name: string;
             price: number;
+            /** @description Current VALIDATED asset with an admitted rectangular depth inside its measured height. */
+            recessEligible: boolean;
+            /**
+             * @description Why a requested recess is unusable; null for ordinary or valid.
+             * @enum {string|null}
+             */
+            recessPlacementReason: "recess-depth" | "recess-shape" | null;
+            /** @description Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled. */
+            resolvedRecessDepth: number;
             slug: string;
             thumbnailUrl: string | null;
             variants: components["schemas"]["BatchVariantResponse"][];
@@ -4703,6 +4775,7 @@ export interface components {
             width: number;
         };
         ProductCardResponse: {
+            acceptsRecessed: boolean;
             allowedAnchors: components["schemas"]["AnchorType"][];
             anchorType: components["schemas"]["AnchorType"];
             averageScore: number;
@@ -4744,6 +4817,10 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            recessDepth: number | null;
+            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            recessShape: string | null;
             thumbnailUrl: string | null;
             /** @enum {string} */
             tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
@@ -4764,6 +4841,7 @@ export interface components {
             width: number | null;
         };
         ProductDetailResponse: {
+            acceptsRecessed: boolean;
             allowedAnchors: components["schemas"]["AnchorType"][];
             anchorType: components["schemas"]["AnchorType"];
             asset: components["schemas"]["ProductDetailAssetResponse"] | null;
@@ -4772,6 +4850,8 @@ export interface components {
             category: components["schemas"]["ProductDetailCategoryResponse"];
             colours: string[];
             currency: string;
+            /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
+            currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
             depth: number;
             description: string;
             externalUrl: string | null;
@@ -4785,6 +4865,15 @@ export interface components {
             name: string;
             otherFromVendor: components["schemas"]["ProductCardResponse"][];
             price: number;
+            /** @description Current VALIDATED asset with an admitted rectangular depth inside its measured height. */
+            recessEligible: boolean;
+            /**
+             * @description Why a requested recess is unusable; null for ordinary or valid.
+             * @enum {string|null}
+             */
+            recessPlacementReason: "recess-depth" | "recess-shape" | null;
+            /** @description Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled. */
+            resolvedRecessDepth: number;
             reviewCount: number;
             slug: string;
             styleTags: string[];
@@ -5008,6 +5097,8 @@ export interface components {
             routed: boolean;
         };
         RuleDto: {
+            /** @description CV2-09a1: the category may host recessed guests. Omitted preserves. */
+            acceptsRecessed?: boolean;
             allowedAnchors: ("FLOOR" | "WALL" | "CEILING" | "SURFACE")[];
             carriesItems?: boolean;
             /** @enum {string} */
@@ -5017,6 +5108,10 @@ export interface components {
              * @enum {string}
              */
             defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
+            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves. */
+            defaultRecessDepth?: number | null;
+            /** @description CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock). */
+            expectedUpdatedAt?: string;
         };
         SaveAppealDto: {
             message: string;
@@ -5761,13 +5856,42 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveAssetDto"];
+            };
+        };
         responses: {
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminAssetsController_setPlacement_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetRecessDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetRecessResponse"];
+                };
             };
         };
     };
@@ -10727,6 +10851,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorAssetsController_setPlacement_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetRecessDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetRecessResponse"];
+                };
             };
         };
     };

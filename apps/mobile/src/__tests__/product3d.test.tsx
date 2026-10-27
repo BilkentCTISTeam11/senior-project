@@ -77,6 +77,11 @@ const product: ProductDetail = {
   allowedAnchors: ['FLOOR'],
   mountable: false,
   carriesItems: false,
+  acceptsRecessed: false,
+  resolvedRecessDepth: 0,
+  recessEligible: false,
+  recessPlacementReason: null,
+  currentValidatedAsset: null,
   fixtureType: 'NONE',
   averageScore: 0,
   reviewCount: 0,
@@ -112,6 +117,8 @@ const product: ProductDetail = {
     boundsWidth: null,
     boundsDepth: null,
     boundsHeight: null,
+    recessDepth: null,
+    recessShape: null,
   },
 };
 function wrap(children: React.ReactNode) {

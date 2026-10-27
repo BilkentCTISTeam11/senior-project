@@ -62,6 +62,7 @@ describe('isMountable (C4: WALL and FLOOR or SURFACE)', () => {
       allowedAnchors: ['FLOOR', 'WALL'],
       mountable: true,
       carriesItems: false,
+      acceptsRecessed: false,
     });
   });
 });
@@ -82,6 +83,29 @@ describe('support capability resolution', () => {
   });
   it('defaults a missing rule to false', () => {
     expect(productPlacement(object('FLOOR'), null).carriesItems).toBe(false);
+  });
+});
+
+describe('recess host capability resolution (CV2-09a1)', () => {
+  it.each([
+    ['OBJECT', false, true, true],
+    ['OBJECT', false, false, false],
+    ['OBJECT', false, undefined, false],
+    ['OBJECT', true, true, false],
+    ['SURFACE', false, true, false],
+    ['OPENING', false, true, false],
+  ] as const)('%s bundle=%s flag=%s → %s', (kind, isBundle, acceptsRecessed, expected) => {
+    const product = object('WALL', { kind, isBundle });
+    const base = productPlacement(product, rule('FLOOR'));
+    const result = productPlacement(product, { ...rule('FLOOR'), acceptsRecessed });
+    expect(result).toEqual({ ...base, acceptsRecessed: expected });
+  });
+  it('is independent of carriesItems and defaults a missing rule to false', () => {
+    expect(productPlacement(object('FLOOR'), null).acceptsRecessed).toBe(false);
+    const hosting = productPlacement(object('FLOOR'), { ...rule('FLOOR'), acceptsRecessed: true });
+    expect(hosting).toMatchObject({ acceptsRecessed: true, carriesItems: false });
+    const carrying = productPlacement(object('FLOOR'), { ...rule('FLOOR'), carriesItems: true });
+    expect(carrying).toMatchObject({ acceptsRecessed: false, carriesItems: true });
   });
 });
 

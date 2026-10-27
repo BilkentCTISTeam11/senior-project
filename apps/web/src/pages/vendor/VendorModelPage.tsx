@@ -9,6 +9,8 @@ import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
 import { toErrorText } from '../../lib/errorText';
 import { assetReasonText } from '../../lib/assetReason';
+import { AssetRecessControls } from '../../components/catalog/AssetRecessControls';
+import { useSetAssetRecess } from '../../vendor/model.api';
 import {
   type AssetBudget,
   type VendorAsset,
@@ -188,6 +190,7 @@ export function VendorModelPage() {
         />
       </div>
       {fileError && <Alert tone="danger">{fileError}</Alert>}
+      {makeCurrent.isError && <Alert tone="danger">{toErrorText(t, makeCurrent.error)}</Alert>}
 
       <ol
         aria-label={t('vendorModel.title')}
@@ -313,6 +316,9 @@ export function VendorModelPage() {
                 />
               </dl>
               <Lock asset={selected} />
+              {(selected.status === 'ADMIN_REVIEW' || selected.status === 'VALIDATED') && (
+                <Recess key={selected.id} asset={selected} productId={product.data.id} editable={canPublish && selected.status === 'ADMIN_REVIEW'} readOnlyReason={selected.status === 'ADMIN_REVIEW' ? 'role' : 'status'} />
+              )}
             </section>
           </div>
         )
@@ -381,6 +387,25 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
       <dd className={cn('text-right', strong ? 'font-semibold text-ink-950' : 'text-ink-700')}>
         {value}
       </dd>
+    </div>
+  );
+}
+
+/** CV2-09a1: the vendor states depth and rim shape while a version waits for review; afterwards only an admin edits. */
+function Recess({ asset, productId, editable, readOnlyReason }: { asset: VendorAsset; productId: string; editable: boolean; readOnlyReason: 'status' | 'role' }) {
+  const { t } = useTranslation();
+  const save = useSetAssetRecess();
+  return (
+    <div className="mt-4 border-t border-ink-200 pt-4">
+      <AssetRecessControls
+        asset={{ id: asset.id, updatedAt: asset.updatedAt, recessDepth: asset.recessDepth, recessShape: asset.recessShape, boundsHeight: asset.boundsHeight }}
+        editable={editable}
+        readOnlyReason={readOnlyReason}
+        pending={save.isPending}
+        error={save.isError ? toErrorText(t, save.error) : null}
+        saved={save.isSuccess}
+        onSave={(body) => save.mutate({ productId, assetId: asset.id, ...body })}
+      />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { getBounds, NodeIO } from '@gltf-transform/core';
 import { CategoryRolesSchema } from '@keyif/catalog-manifest';
 import { RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
 import { hashPassword } from '../../src/auth/password';
+import { recessHostSlugs } from '../scripts/genCategoryRecess';
 import { RETIRED_CATEGORY_SUCCESSORS } from './retired-categories';
 import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -459,12 +460,14 @@ export async function seedCategories(
  * CV2-07a: a placement rule for every non-material leaf from the catalog-manifest role table (C7).
  * Create-only like migration 20261024100000_catalog_placement_rules, which runs first, so on a
  * migrated database this is mostly a no-op; rules an admin wrote are never touched.
+ * CV2-09a1: the frozen recess hosts get `acceptsRecessed`; every default depth stays null.
  */
 export async function seedPlacementRules(
   prisma: Pick<Prisma.TransactionClient, 'categoryPlacementRule'>,
   categories: CategorySeed[],
   ids: ReadonlyMap<string, string>,
   roleTable: unknown = JSON.parse(readFileSync(categoryRolesPath, 'utf8')),
+  recessHosts: ReadonlySet<string> = new Set(recessHostSlugs()),
 ): Promise<void> {
   const roles = CategoryRolesSchema.parse(roleTable);
   const parents = new Set(categories.map((c) => c.parentSlug));
@@ -482,6 +485,7 @@ export async function seedPlacementRules(
           defaultFixture: 'NONE' as FixtureType,
           allowedAnchors: role.mounts.map(anchor),
           carriesItems: role.carriesItems ?? false,
+          ...(recessHosts.has(c.slug) ? { acceptsRecessed: true } : {}),
         },
       ];
     });

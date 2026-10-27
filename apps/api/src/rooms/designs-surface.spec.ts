@@ -1,6 +1,7 @@
 import { emptyScene, rectangularRoomPolygon, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import { DesignsService } from './designs.service';
 
@@ -98,6 +99,7 @@ function setup(saved = proposed, enabled = true) {
   const service = new DesignsService(
     prisma as unknown as PrismaService,
     { assertUser: vi.fn() } as unknown as EntitlementsService,
+    { get: () => false } as unknown as AppConfigService, // recess gate off
   );
   return {
     service,

@@ -119,7 +119,7 @@ function fixture() {
     products, assets, requests, audits, effects, operations, tenantLogs, prisma, storage, queue, audit,
     onProductLock: (fn: () => void) => { onProductLock = fn; },
     race: (fn: () => void) => { beforeClaim = fn; }, lock: (row: Row) => { locked = row; },
-    vendor: new VendorAssetsController(db, tenant, storage as unknown as StorageService, { assetBudget: { bytes: 10 } } as unknown as AppConfigService, queue as unknown as Queue<AssetJob>),
+    vendor: new VendorAssetsController(db, tenant, storage as unknown as StorageService, { assetBudget: { bytes: 10 } } as unknown as AppConfigService, queue as unknown as Queue<AssetJob>, audit as unknown as AuditService),
     vendorRequests: new VendorModelRequestsController(db, storage as unknown as StorageService, tenant),
     admin: new AdminAssetsController(db, audit as unknown as AuditService, storage as unknown as StorageService),
     adminRequests: new AdminModelRequestsController(db, audit as unknown as AuditService, storage as unknown as StorageService, queue as unknown as Queue<AssetJob>),

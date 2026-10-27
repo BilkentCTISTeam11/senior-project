@@ -1,5 +1,7 @@
 import { hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
+import { assembleRecess } from '../catalog/recess';
+import { AppConfigService } from '../config/app-config.service';
 import {
   BadRequestException,
   ConflictException,
@@ -15,6 +17,7 @@ import {
 import {
   type CostSummary,
   productPlacement,
+  type RecessResolution,
   geometricSize,
   previousAnchorsOf,
   previousSurfaceBindingsOf,
@@ -27,6 +30,14 @@ import {
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+
+/** CV2-09a1 per-product recess metadata, server-derived from catalogue data only; never client authority. */
+export interface ProductRecessFields extends RecessResolution {
+  acceptsRecessed: boolean;
+  recessShape: string | null;
+  recessAssetId: string | null;
+  recessAssetVersion: number | null;
+}
 
 export interface DesignView {
   id: string;
@@ -55,6 +66,7 @@ export class DesignsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
+    private readonly config: AppConfigService,
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
@@ -209,10 +221,17 @@ export class DesignsService {
 
   // ───────────────────────── internals ─────────────────────────
 
-  /** Catalog snapshot for the products in a scene: dimensions for validation, prices for the summary. */
-  async catalogFor(
-    scene: SceneDocument,
-  ): Promise<{ dims: Map<string, ProductDims>; priced: Map<string, PricedProduct> }> {
+  /**
+   * Catalog snapshot for the products in a scene: dimensions for validation, prices for the summary.
+   * `recess` carries the CV2-09a1 resolved metadata per product (inert zero triple while
+   * `RECESS_ENABLED` is off); `dims` and so `validateScene` do not read it until 09a2.
+   */
+  async catalogFor(scene: SceneDocument): Promise<{
+    dims: Map<string, ProductDims>;
+    priced: Map<string, PricedProduct>;
+    recess: Map<string, ProductRecessFields>;
+  }> {
+    const recessOn = this.config.get('RECESS_ENABLED');
     const ids = [...new Set(scene.items.map((i) => i.productId))];
     const rows = ids.length
       ? await this.prisma.product.findMany({
@@ -221,12 +240,13 @@ export class DesignsService {
             vendor: { select: { id: true, slug: true, companyName: true } },
             category: { select: PLACEMENT_CATEGORY_SELECT },
             variants: { select: { id: true, name: true, priceDelta: true } },
-            assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true }, take: 1 },
+            assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, version: true, isCurrent: true, status: true, glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true, recessDepth: true, recessShape: true }, orderBy: { version: 'desc' }, take: 1 },
           },
         })
       : [];
     const dims = new Map<string, ProductDims>();
     const priced = new Map<string, PricedProduct>();
+    const recess = new Map<string, ProductRecessFields>();
     for (const p of rows) {
       if (!isObjectProduct(p) || !hasRequiredGeometry(p)) continue;
       const size = geometricSize({ ...p, asset: p.assets[0] });
@@ -239,6 +259,14 @@ export class DesignsService {
         carriesItems: placement.carriesItems,
         categorySlug: p.category.slug,
         heightMap: p.assets[0]?.heightMap as ProductDims['heightMap'],
+      });
+      const { currentValidated, ...resolved } = assembleRecess({ enabled: recessOn, isBundle: p.isBundle, rule: p.category.placementRule, assets: p.assets });
+      recess.set(p.id, {
+        ...resolved,
+        acceptsRecessed: placement.acceptsRecessed,
+        recessShape: currentValidated?.recessShape ?? null,
+        recessAssetId: currentValidated?.id ?? null,
+        recessAssetVersion: currentValidated?.version ?? null,
       });
       priced.set(p.id, {
         productId: p.id,
@@ -253,7 +281,7 @@ export class DesignsService {
         })),
       });
     }
-    return { dims, priced };
+    return { dims, priced, recess };
   }
 
   /** `stored` is the design as saved now; its (productId, anchor) per item is the compat baseline. */

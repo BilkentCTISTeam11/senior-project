@@ -66,10 +66,13 @@ beforeEach(() => {
     })),
     rules: ['a', 'b'].map((categoryId) => ({
       categoryId,
+      updatedAt: '2026-10-27T10:00:00.000Z',
       defaultAnchor: 'WALL',
       defaultFixture: 'SCONCE',
       allowedAnchors: ['WALL', 'FLOOR'],
       carriesItems: categoryId === 'b',
+      acceptsRecessed: categoryId === 'b',
+      defaultRecessDepth: categoryId === 'b' ? 0.2 : null,
       products: 3,
       mismatched: 1,
       category: { id: categoryId, name: categoryId, depth: 0 },
@@ -97,6 +100,7 @@ it('loads false/true/new defaults and submits true/false with unchanged anchors 
     defaultFixture: 'SCONCE',
     allowedAnchors: ['WALL', 'FLOOR'],
     carriesItems: true,
+    expectedUpdatedAt: '2026-10-27T10:00:00.000Z',
   });
   choose('b');
   expect(checkbox().checked).toBe(true);
@@ -108,6 +112,7 @@ it('loads false/true/new defaults and submits true/false with unchanged anchors 
     defaultFixture: 'SCONCE',
     allowedAnchors: ['WALL', 'FLOOR'],
     carriesItems: false,
+    expectedUpdatedAt: '2026-10-27T10:00:00.000Z',
   });
   choose('new');
   expect(checkbox().checked).toBe(false);
@@ -205,4 +210,96 @@ it('keeps the edited capability on failed deletion', () => {
   expect(host.querySelector('[role="alert"]')?.textContent).toBe('admin.decision.failed');
   expect(checkbox().checked).toBe(true);
   expect(button('admin.placement.removeRule')).toBeDefined();
+});
+
+// CV2-09a1: host capability and fallback depth on the rule editor.
+const recessBox = () => host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]!;
+const depthInput = () => host.querySelector<HTMLInputElement>('#pl-recess')!;
+const type = (input: HTMLInputElement, value: string) =>
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+it('loads the recess host flag and fallback per category and submits them with the old fields', () => {
+  expect(recessBox().labels?.[0]?.textContent).toContain('admin.placement.acceptsRecessed');
+  expect(recessBox().checked).toBe(false);
+  expect(depthInput().value).toBe('');
+  act(() => recessBox().click());
+  type(depthInput(), '0,35');
+  act(() => button('common.save').click());
+  expect(mocks.save).toHaveBeenLastCalledWith({
+    categoryId: 'a',
+    defaultAnchor: 'WALL',
+    defaultFixture: 'SCONCE',
+    allowedAnchors: ['WALL', 'FLOOR'],
+    carriesItems: false,
+    acceptsRecessed: true,
+    defaultRecessDepth: 0.35,
+    expectedUpdatedAt: '2026-10-27T10:00:00.000Z',
+  });
+  choose('b');
+  expect(recessBox().checked).toBe(true);
+  expect(depthInput().value).toBe('0.2');
+  type(depthInput(), '');
+  act(() => button('common.save').click());
+  // acceptsRecessed is unchanged from the server value (true), so only the cleared default is sent (F-04).
+  expect(mocks.save.mock.lastCall![0]).toMatchObject({ categoryId: 'b', defaultRecessDepth: null });
+  expect(mocks.save.mock.lastCall![0]).not.toHaveProperty('acceptsRecessed');
+  choose('new');
+  expect(recessBox().checked).toBe(false);
+  expect(depthInput().value).toBe('');
+});
+
+it.each(['0', '0,004', '-1', '1,6', 'abc', '1.5.1', '0x1', '1e-1', '.5'])('blocks an invalid fallback depth %s', (value) => {
+  type(depthInput(), value);
+  expect(button('common.save').disabled).toBe(true);
+  expect(host.textContent).toContain('admin.placement.defaultRecessInvalid');
+  act(() => button('common.save').click());
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it.each(['0.005', '0,005', '0.01', '1.5', '1,5'])('accepts a fallback depth %s within 0.005..1.5 m', (value) => {
+  type(depthInput(), value);
+  expect(button('common.save').disabled).toBe(false);
+});
+
+it('disables the recess controls while saving or deleting and under the real read-only fieldset', () => {
+  mocks.saving = true;
+  render();
+  expect(recessBox().matches(':disabled')).toBe(true);
+  expect(depthInput().matches(':disabled')).toBe(true);
+  mocks.saving = false;
+  mocks.readOnly = true;
+  render();
+  expect(recessBox().closest('fieldset')?.disabled).toBe(true);
+  expect(depthInput().matches(':disabled')).toBe(true);
+  act(() => recessBox().click());
+  expect(recessBox().checked).toBe(false);
+});
+
+it('F-04: an unchanged recess form sends neither recess field, a new rule sends no revision, and the fields are described for assistive tech', () => {
+  act(() => button('common.save').click());
+  const unchanged = mocks.save.mock.lastCall![0];
+  expect(unchanged).not.toHaveProperty('acceptsRecessed');
+  expect(unchanged).not.toHaveProperty('defaultRecessDepth');
+  expect(unchanged).toHaveProperty('expectedUpdatedAt', '2026-10-27T10:00:00.000Z');
+  choose('new');
+  act(() => recessBox().click());
+  act(() => button('common.save').click());
+  const created = mocks.save.mock.lastCall![0];
+  expect(created).toMatchObject({ categoryId: 'new', acceptsRecessed: true });
+  expect(created).not.toHaveProperty('expectedUpdatedAt');
+  expect(created).not.toHaveProperty('defaultRecessDepth');
+  expect(depthInput().getAttribute('aria-describedby')).toBe('pl-recess-hint');
+  type(depthInput(), '0x1');
+  expect(depthInput().getAttribute('aria-describedby')).toBe('pl-recess-hint pl-recess-error');
+  expect(depthInput().getAttribute('aria-invalid')).toBe('true');
+  expect(host.querySelector('#pl-recess-error')?.parentElement?.getAttribute('aria-live')).toBe('polite');
+});
+
+it('shows no depth error before anything is typed', () => {
+  expect(host.querySelector('#pl-recess-error')).toBeNull();
+  expect(depthInput().hasAttribute('aria-invalid')).toBe(false);
 });

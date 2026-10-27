@@ -218,7 +218,7 @@ beforeAll(async () => {
   await gate.connect(); gateConnected = true;
   const storageStub = storage as unknown as StorageService;
   approvals = new AdminAssetsController(apiPools[0]!, new AuditService(apiPools[0]!), storageStub);
-  vendor = new VendorAssetsController(apiPools[1]!, new TenantService(apiPools[1]!), storageStub, config, queue as unknown as Queue<AssetJob>);
+  vendor = new VendorAssetsController(apiPools[1]!, new TenantService(apiPools[1]!), storageStub, config, queue as unknown as Queue<AssetJob>, new AuditService(apiPools[1]!));
   delivery = new AdminModelRequestsController(apiPools[2]!, new AuditService(apiPools[2]!), storageStub, queue as unknown as Queue<AssetJob>);
   setupAttempted = true;
 });

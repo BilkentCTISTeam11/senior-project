@@ -38,10 +38,13 @@ const overview = (): PlacementOverview => ({
   categories: ['a', 'b'].map((id) => ({ id, name: id, depth: 0, parentId: null, isLeaf: true })),
   rules: ['a', 'b'].map((categoryId) => ({
     categoryId,
+    updatedAt: '2026-10-27T10:00:00.000Z',
     defaultAnchor: 'WALL',
     defaultFixture: 'SCONCE',
     allowedAnchors: ['WALL', 'FLOOR'],
     carriesItems: true,
+    acceptsRecessed: false,
+    defaultRecessDepth: null,
     products: 3,
     mismatched: 0,
     category: { id: categoryId, name: categoryId, depth: 0 },

@@ -98,6 +98,15 @@
         ],
         "type": "object"
       },
+      "ApproveAssetDto": {
+        "properties": {
+          "expectedUpdatedAt": {
+            "description": "updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ApproveCampaignDto": {
         "properties": {
           "note": {
@@ -107,6 +116,72 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "AssetRecessDto": {
+        "properties": {
+          "expectedUpdatedAt": {
+            "description": "updatedAt of the version as loaded; a stale value is refused with 409.",
+            "type": "string"
+          },
+          "recessDepth": {
+            "description": "Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005.",
+            "maximum": 1.5,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "description": "Authored flange shape; omitted preserves the stored value.",
+            "enum": [
+              "RECTANGLE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "recessDepth",
+          "expectedUpdatedAt"
+        ],
+        "type": "object"
+      },
+      "AssetRecessResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recessDepth": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "updatedAt",
+          "recessDepth",
+          "recessShape"
+        ],
         "type": "object"
       },
       "AssetVersionResponse": {
@@ -201,6 +276,20 @@
               "null"
             ]
           },
+          "recessDepth": {
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tier": {
             "enum": [
               "TIER1_TEAM",
@@ -222,7 +311,9 @@
           "heightMap",
           "boundsWidth",
           "boundsDepth",
-          "boundsHeight"
+          "boundsHeight",
+          "recessDepth",
+          "recessShape"
         ],
         "type": "object"
       },
@@ -2879,6 +2970,9 @@
       },
       "ProductBatchResponse": {
         "properties": {
+          "acceptsRecessed": {
+            "type": "boolean"
+          },
           "allowedAnchors": {
             "items": {
               "$ref": "#/components/schemas/AnchorType"
@@ -2920,6 +3014,17 @@
           "currency": {
             "type": "string"
           },
+          "currentValidatedAsset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchAssetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
+          },
           "depth": {
             "type": "number"
           },
@@ -2949,6 +3054,26 @@
             "type": "string"
           },
           "price": {
+            "type": "number"
+          },
+          "recessEligible": {
+            "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
+            "type": "boolean"
+          },
+          "recessPlacementReason": {
+            "description": "Why a requested recess is unusable; null for ordinary or valid.",
+            "enum": [
+              "recess-depth",
+              "recess-shape",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolvedRecessDepth": {
+            "description": "Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.",
             "type": "number"
           },
           "slug": {
@@ -2986,6 +3111,11 @@
           "allowedAnchors",
           "mountable",
           "carriesItems",
+          "acceptsRecessed",
+          "resolvedRecessDepth",
+          "recessEligible",
+          "recessPlacementReason",
+          "currentValidatedAsset",
           "fixtureType",
           "categorySlug",
           "thumbnailUrl",
@@ -2999,6 +3129,9 @@
       },
       "ProductCardResponse": {
         "properties": {
+          "acceptsRecessed": {
+            "type": "boolean"
+          },
           "allowedAnchors": {
             "items": {
               "$ref": "#/components/schemas/AnchorType"
@@ -3089,6 +3222,7 @@
           "allowedAnchors",
           "mountable",
           "carriesItems",
+          "acceptsRecessed",
           "thumbnailUrl",
           "images",
           "has3d",
@@ -3197,6 +3331,20 @@
               "null"
             ]
           },
+          "recessDepth": {
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "recessShape": {
+            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "thumbnailUrl": {
             "type": [
               "string",
@@ -3237,6 +3385,8 @@
           "boundsWidth",
           "boundsDepth",
           "boundsHeight",
+          "recessDepth",
+          "recessShape",
           "usdzUrl",
           "thumbnailUrl",
           "triangleCount"
@@ -3304,6 +3454,9 @@
       },
       "ProductDetailResponse": {
         "properties": {
+          "acceptsRecessed": {
+            "type": "boolean"
+          },
           "allowedAnchors": {
             "items": {
               "$ref": "#/components/schemas/AnchorType"
@@ -3344,6 +3497,17 @@
           },
           "currency": {
             "type": "string"
+          },
+          "currentValidatedAsset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchAssetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Strict isCurrent && VALIDATED asset; never a newest or legacy fallback."
           },
           "depth": {
             "type": "number"
@@ -3403,6 +3567,26 @@
           "price": {
             "type": "number"
           },
+          "recessEligible": {
+            "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
+            "type": "boolean"
+          },
+          "recessPlacementReason": {
+            "description": "Why a requested recess is unusable; null for ordinary or valid.",
+            "enum": [
+              "recess-depth",
+              "recess-shape",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolvedRecessDepth": {
+            "description": "Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled.",
+            "type": "number"
+          },
           "reviewCount": {
             "type": "number"
           },
@@ -3442,6 +3626,11 @@
           "allowedAnchors",
           "mountable",
           "carriesItems",
+          "acceptsRecessed",
+          "resolvedRecessDepth",
+          "recessEligible",
+          "recessPlacementReason",
+          "currentValidatedAsset",
           "fixtureType",
           "materials",
           "colours",
@@ -4373,6 +4562,10 @@
       },
       "RuleDto": {
         "properties": {
+          "acceptsRecessed": {
+            "description": "CV2-09a1: the category may host recessed guests. Omitted preserves.",
+            "type": "boolean"
+          },
           "allowedAnchors": {
             "items": {
               "enum": [
@@ -4409,6 +4602,18 @@
               "TABLE_LAMP",
               "SCONCE"
             ],
+            "type": "string"
+          },
+          "defaultRecessDepth": {
+            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.",
+            "maximum": 1.5,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "expectedUpdatedAt": {
+            "description": "CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).",
             "type": "string"
           }
         },
@@ -6457,6 +6662,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveAssetDto"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": ""
@@ -6468,6 +6683,52 @@
           }
         ],
         "summary": "Approve a version under review: it becomes VALIDATED and the product’s current model",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/placement": {
+      "patch": {
+        "operationId": "AdminAssetsController_setPlacement_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetRecessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRecessResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the recess depth/shape of a version under review or validated, with a transactional before/after audit (CV2-09a1)",
         "tags": [
           "admin"
         ]
@@ -14745,6 +15006,60 @@
           }
         ],
         "summary": "Use an older validated version as the current model (FR-AST-07)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/placement": {
+      "patch": {
+        "operationId": "VendorAssetsController_setPlacement_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetRecessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRecessResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only",
         "tags": [
           "vendor"
         ]

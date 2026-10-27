@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   ServiceUnavailableException,
@@ -14,7 +15,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
@@ -26,6 +27,7 @@ import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from '../
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
+import { AuditService } from '../audit/audit.service';
 import { AppConfigService } from '../config/app-config.service';
 import { AssetSourceFormat, AssetStatus, AssetTier, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -33,7 +35,8 @@ import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 
-import { lockObjectProduct, PromotionTargetError, setCurrent } from './object-promotion';
+import { assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTargetError, RecessMetadataError, setCurrent } from './object-promotion';
+import { AssetRecessDto, AssetRecessResponse } from './recess-metadata.dto';
 
 const MAX_RAW_UPLOAD = 60 * 1024 * 1024; // raw scans can be large before conversion; CON-06 applies to the output
 
@@ -73,6 +76,7 @@ export class VendorAssetsController {
     private readonly storage: StorageService,
     private readonly config: AppConfigService,
     @InjectQueue(ASSET_QUEUE) private readonly queue: Queue<AssetJob>,
+    private readonly audit: AuditService,
   ) {}
 
   @Get()
@@ -198,10 +202,44 @@ export class VendorAssetsController {
       const invalid = () => new BadRequestException({ code: 'ASSET_NOT_VALIDATED', message: 'Only a validated version can be made current.' });
       if (!locked) throw invalid();
       const asset = await tx.asset3D.findUniqueOrThrow({ where: { id: locked.id } });
+      // CV2-09a1: switching version never bypasses the recess shape/range/bounds checks.
+      try { assertRecessPromotable(asset); }
+      catch (error) { if (error instanceof RecessMetadataError) throw new BadRequestException({ code: 'RECESS_INVALID', message: 'This version has recess metadata that does not fit its model.', details: { reason: error.reason } }); throw error; }
       try { await setCurrent(tx, product.id, asset.id); }
       catch (error) { if (error instanceof PromotionTargetError) throw invalid(); throw error; }
       return { ...asset, isCurrent: true };
     });
+  }
+
+  @Patch(':assetId/placement')
+  @ApiOperation({ summary: 'Set the recess depth/shape of a version that waits for admin review (CV2-09a1); every other status is admin-only' })
+  @ApiOkResponse({ type: AssetRecessResponse })
+  async setPlacement(
+    @VendorId() vendorId: string,
+    @Param('productId', ParseUUIDPipe) productId: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+    @Body() dto: AssetRecessDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ): Promise<AssetRecessResponse> {
+    const product = await this.owned(productId, vendorId, user, req);
+    const { asset } = await this.prisma.$transaction(async (tx) => {
+      const edited = await editAssetRecess(tx, product.id, assetId, dto, [AssetStatus.ADMIN_REVIEW]);
+      // F-02: the depth a vendor chose is on record before an admin approves it (same transaction, same before/after shape).
+      await this.audit.record(
+        {
+          actorId: user.id,
+          action: 'asset.recess_update',
+          targetType: 'asset',
+          targetId: assetId,
+          targetLabel: `${product.name} · v${edited.asset.version}`,
+          metadata: { productId: product.id, status: edited.asset.status, by: 'vendor', before: edited.before, after: { recessDepth: edited.asset.recessDepth, recessShape: edited.asset.recessShape } },
+        },
+        tx,
+      );
+      return edited;
+    });
+    return { id: asset.id, version: asset.version, updatedAt: asset.updatedAt.toISOString(), recessDepth: asset.recessDepth, recessShape: asset.recessShape };
   }
 
   /**

@@ -446,6 +446,10 @@ model CategoryPlacementRule {
   defaultFixture FixtureType  @default(NONE) @map("default_fixture")
   allowedAnchors AnchorType[] @map("allowed_anchors")
   carriesItems   Boolean      @default(false) @map("carries_items")
+  /// CV2-09a1: null = no category fallback; a positive depth (metres, 0 < d <= 1.5) is the fallback for authored RECTANGLE assets.
+  defaultRecessDepth Float?   @map("default_recess_depth")
+  /// CV2-09a1: may host recessed guests; independent of carriesItems.
+  acceptsRecessed    Boolean  @default(false) @map("accepts_recessed")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -727,6 +731,10 @@ model Asset3D {
   boundsDepth      Float?            @map("bounds_depth")
   boundsHeight     Float?            @map("bounds_height")
   heightMap        Json?             @map("height_map")
+  /// CV2-09a1: null inherits the category fallback, 0 is explicitly ordinary, positive = metres from the normalised bottom-centre base to the underside of the rim.
+  recessDepth      Float?            @map("recess_depth")
+  /// CV2-09a1: authored flange shape; only RECTANGLE is admitted (DB CHECK).
+  recessShape      String?           @map("recess_shape")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)
   rejectionReason  String?           @map("rejection_reason")

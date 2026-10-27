@@ -1,10 +1,12 @@
-import { productPlacement } from '@keyif/scene-engine';
+import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
 import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from './object-product';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InteractionType, Prisma, type AnchorType } from '../generated/prisma/client';
+import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './placement';
+import { assembleRecess, currentValidatedAssetOf } from './recess';
 
 export interface ProductCard {
   id: string;
@@ -19,6 +21,8 @@ export interface ProductCard {
   allowedAnchors: AnchorType[];
   mountable: boolean;
   carriesItems: boolean;
+  /** CV2-09a1: the category may host recessed guests; a card carries no resolved depth. */
+  acceptsRecessed: boolean;
   thumbnailUrl: string | null;
   images: { url: string; width: number | null; height: number | null }[];
   has3d: boolean;
@@ -45,7 +49,10 @@ const PUBLIC_WHERE = Prisma.sql`p.kind = 'OBJECT' AND p.status = 'ACTIVE' AND p.
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+  ) {}
 
   /** Public listing: raw SQL for search/filter/sort over ids, Prisma for hydration. */
   async list(q: ProductQueryDto): Promise<ProductPage> {
@@ -152,7 +159,7 @@ export class ProductsService {
         vendor: { select: { id: true, slug: true, companyName: true } },
         category: { select: { ...PLACEMENT_CATEGORY_SELECT, id: true, name: true } },
         images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
-        assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true }, take: 1 },
+        assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, isCurrent: true, status: true }, orderBy: { version: 'desc' }, take: 1 },
         _count: { select: { bundleMembers: true } },
       },
     });
@@ -173,7 +180,7 @@ export class ProductsService {
         ...productPlacement(p, p.category.placementRule),
         thumbnailUrl: p.images[0]?.url ?? null,
         images: p.images,
-        has3d: p.assets.length > 0 || p.isBundle,
+        has3d: pickCurrentValidated(p.assets) !== null || p.isBundle,
         isBundle: p.isBundle,
         bundleItemCount: p._count.bundleMembers,
         averageScore: Number(p.averageScore),
@@ -201,7 +208,15 @@ export class ProductsService {
     deletedAt: Date | null;
     takenDownAt: Date | null;
     isBundle: boolean;
-    category: { slug: string; placementRule: { allowedAnchors: AnchorType[]; carriesItems: boolean } | null };
+    category: {
+      slug: string;
+      placementRule: {
+        allowedAnchors: AnchorType[];
+        carriesItems: boolean;
+        acceptsRecessed: boolean;
+        defaultRecessDepth: number | null;
+      } | null;
+    };
     images: { url: string }[];
     vendor: { id: string; slug: string; companyName: string; status: string };
     variants: {
@@ -223,10 +238,14 @@ export class ProductsService {
       boundsDepth: number | null;
       boundsHeight: number | null;
       isCurrent: boolean;
+      status: string;
+      recessDepth: number | null;
+      recessShape: string | null;
     }[];
-  }) {
+  }, recessOn: boolean) {
     if (!isObjectProduct(p) || !hasRequiredGeometry(p)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
     const current = p.assets.find((a) => a.isCurrent) ?? p.assets[0] ?? null;
+    const { currentValidated, ...recess } = assembleRecess({ enabled: recessOn, isBundle: p.isBundle, rule: p.category.placementRule, assets: p.assets });
     return {
       id: p.id,
       slug: p.slug,
@@ -263,8 +282,14 @@ export class ProductsService {
             boundsWidth: current.boundsWidth,
             boundsDepth: current.boundsDepth,
             boundsHeight: current.boundsHeight,
+            // A fallback (non-current) version exposes no raw recess metadata: only the current row's counts.
+            recessDepth: current.isCurrent ? current.recessDepth : null,
+            recessShape: current.isCurrent ? current.recessShape : null,
           }
         : null,
+      /** CV2-09a1: the strict isCurrent && VALIDATED row (never the legacy fallback above); null when none. */
+      currentValidatedAsset: currentValidatedAssetOf(currentValidated),
+      ...recess,
       /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
       assetVersions: p.assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl, mobileGlbUrl: a.mobileGlbUrl })),
     };
@@ -278,6 +303,7 @@ export class ProductsService {
    */
   async editorBatch(ids: string[]) {
     if (ids.length === 0) return [];
+    const recessOn = this.config.get('RECESS_ENABLED');
     const memberInclude = {
       vendor: { select: { id: true, slug: true, companyName: true, status: true } },
       category: { select: PLACEMENT_CATEGORY_SELECT },
@@ -298,7 +324,7 @@ export class ProductsService {
     return rows.filter((p) => isObjectProduct(p) && hasRequiredGeometry(p) &&
       (!p.isBundle || p.bundleMembers.every((m) => isObjectProduct(m.memberProduct) && hasRequiredGeometry(m.memberProduct))))
       .map((p) => ({
-      ...this.toEditorProduct(p),
+      ...this.toEditorProduct(p, recessOn),
       ...(p.isBundle && p.bundleMembers.length > 0
         ? {
             bundleMembers: p.bundleMembers.map((m) => ({
@@ -306,7 +332,7 @@ export class ProductsService {
               offsetY: m.offsetY,
               offsetZ: m.offsetZ,
               rotationDelta: m.rotationDelta,
-              product: this.toEditorProduct(m.memberProduct),
+              product: this.toEditorProduct(m.memberProduct, recessOn),
             })),
           }
         : {}),
@@ -350,7 +376,7 @@ export class ProductsService {
         },
         images: { orderBy: { sortOrder: 'asc' } },
         variants: { where: { available: true }, orderBy: { sortOrder: 'asc' } },
-        assets: { where: { isCurrent: true, status: 'VALIDATED' }, take: 1 },
+        assets: { where: { isCurrent: true, status: 'VALIDATED' }, orderBy: { version: 'desc' }, take: 1 },
         bundleMembers: {
           orderBy: { sortOrder: 'asc' },
           include: {
@@ -393,6 +419,7 @@ export class ProductsService {
     }
 
     const asset = p.assets[0];
+    const { currentValidated, ...recess } = assembleRecess({ enabled: this.config.get('RECESS_ENABLED'), isBundle: p.isBundle, rule: p.category.placementRule, assets: p.assets });
     return {
       id: p.id,
       slug: p.slug,
@@ -425,11 +452,15 @@ export class ProductsService {
             boundsWidth: asset.boundsWidth,
             boundsDepth: asset.boundsDepth,
             boundsHeight: asset.boundsHeight,
+            recessDepth: asset.recessDepth,
+            recessShape: asset.recessShape,
             usdzUrl: asset.usdzUrl,
             thumbnailUrl: asset.thumbnailUrl,
             triangleCount: asset.triangleCount,
           }
         : null,
+      currentValidatedAsset: currentValidatedAssetOf(currentValidated),
+      ...recess,
       vendor: { ...p.vendor, averageRating: Number(p.vendor.averageRating) },
       category: {
         id: p.category.id,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { AppConfigService } from '../config/app-config.service';
 import { Prisma } from '../generated/prisma/client';
 import { ProductsService } from './products.service';
 import { HomeService } from './home.service';
@@ -9,6 +10,9 @@ import { VendorsPublicController } from './vendors-public.controller';
 import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from './object-product';
 
 const orm = (value: unknown) => value as PrismaService;
+/** Recess gate off: the 09a1 default for specs that predate it. */
+const recessOff = { get: () => false } as unknown as AppConfigService;
+const newProducts = (prisma: PrismaService) => new ProductsService(prisma, recessOff);
 const product = (id = 'object') => ({
   id, kind: 'OBJECT', vendorId: 'vendor', slug: id, name: id,
   price: new Prisma.Decimal(12), currency: 'TRY', width: 1, depth: 0.5, height: 0.5,
@@ -37,7 +41,7 @@ describe('public products and historical editor hydration', () => {
   it('drops unsupported/missing identity or malformed numeric card roots without fabricating geometry', async () => {
     const rows = [product(), { ...product('surface'), kind: 'SURFACE' }, { ...product('missing'), kind: undefined },
       { ...product('null'), width: null }, { ...product('anchor'), anchorType: null }];
-    const service = new ProductsService(orm({ product: { findMany: vi.fn().mockResolvedValue(rows) } }));
+    const service = newProducts(orm({ product: { findMany: vi.fn().mockResolvedValue(rows) } }));
     const cards = await service.cardsByIds(rows.map(p => p.id));
     expect(cards.map(p => p.id)).toEqual(['object']);
     expect(cards[0]).toMatchObject({ width: 1, depth: 0.5, height: 0.5, price: 12 });
@@ -45,7 +49,7 @@ describe('public products and historical editor hydration', () => {
 
   it('uses the same explicit OBJECT predicate in listing ids, total and facets', async () => {
     const raw = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ count: 0n }]).mockResolvedValueOnce([]);
-    const result = await new ProductsService(orm({ $queryRaw: raw })).list({});
+    const result = await newProducts(orm({ $queryRaw: raw })).list({});
     expect(result).toMatchObject({ items: [], total: 0 });
     expect(raw).toHaveBeenCalledTimes(3);
     for (const [sql] of raw.mock.calls) expect((sql as Prisma.Sql).sql).toContain("p.kind = 'OBJECT'");
@@ -60,7 +64,7 @@ describe('public products and historical editor hydration', () => {
     const historical = { ...product('history'), status: 'INACTIVE', deletedAt: new Date(),
       assets: [{ id: 'old', version: 1, glbUrl: 'old.glb', isCurrent: false }, { id: 'new', version: 2, glbUrl: 'new.glb', isCurrent: true }] };
     const bundle = { ...product('bundle'), isBundle: true, bundleMembers: [member(product('good')), member(invalid)] };
-    const service = new ProductsService(orm({ product: { findMany: vi.fn().mockResolvedValue([
+    const service = newProducts(orm({ product: { findMany: vi.fn().mockResolvedValue([
       historical, bundle, { ...product('bad-root'), kind: 'SURFACE' }, { ...product('bad-size'), width: null },
     ]) } }));
     const result = await service.editorBatch(['history', 'bundle', 'bad-root', 'bad-size']);
@@ -73,7 +77,7 @@ describe('public products and historical editor hydration', () => {
 
   it('preserves every valid editor bundle member and its offsets', async () => {
     const members = [member(product('first')), { ...member(product('second')), offsetX: 3 }];
-    const service = new ProductsService(orm({ product: { findMany: vi.fn().mockResolvedValue([{ ...product('bundle'), isBundle: true, bundleMembers: members }]) } }));
+    const service = newProducts(orm({ product: { findMany: vi.fn().mockResolvedValue([{ ...product('bundle'), isBundle: true, bundleMembers: members }]) } }));
     const result = await service.editorBatch(['bundle']);
     expect(result[0]?.bundleMembers?.map(m => [m.product.id, m.offsetX, m.rotationDelta])).toEqual([
       ['first', 1, 0.5], ['second', 3, 0.5],
@@ -86,7 +90,7 @@ describe('public products and historical editor hydration', () => {
     { ...product(), isBundle: true, bundleMembers: [member({ ...product('bad'), width: null })] },
   ])('rejects unsupported detail before view/interaction writes', async row => {
     const update = vi.fn(); const create = vi.fn(); const findMany = vi.fn();
-    const service = new ProductsService(orm({ product: { findFirst: vi.fn().mockResolvedValue(row), update, findMany }, interactionEvent: { create } }));
+    const service = newProducts(orm({ product: { findFirst: vi.fn().mockResolvedValue(row), update, findMany }, interactionEvent: { create } }));
     await expect(service.detailBySlug('object', 'viewer')).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
     expect(update).not.toHaveBeenCalled(); expect(create).not.toHaveBeenCalled(); expect(findMany).not.toHaveBeenCalled();
   });
@@ -94,7 +98,7 @@ describe('public products and historical editor hydration', () => {
   it('allows the public member dimensions summary without widening it to an anchor/identity response', async () => {
     const nested = { ...product('member'), anchorType: undefined };
     const update = vi.fn().mockResolvedValue({}); const create = vi.fn().mockResolvedValue({});
-    const service = new ProductsService(orm({ product: {
+    const service = newProducts(orm({ product: {
       findFirst: vi.fn().mockResolvedValue({ ...product('bundle'), isBundle: true, bundleMembers: [member(nested)] }),
       findMany: vi.fn().mockResolvedValue([]), update,
     }, interactionEvent: { create } }));

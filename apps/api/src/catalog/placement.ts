@@ -3,11 +3,14 @@ import { Prisma, type AnchorType } from '../generated/prisma/client';
 /**
  * CV2-07a — the one place product reads load the category placement rule (C9): public cards and
  * detail, the editor batch with bundle members, and design validation. Responses expose only the
- * derived `allowedAnchors`/`mountable` (`productPlacement` in @keyif/scene-engine), never the rule.
+ * derived `allowedAnchors`/`mountable` (`productPlacement` in @keyif/scene-engine), never the rule;
+ * the recess fallback depth is read here only to resolve `resolvedRecessDepth` (catalog/recess.ts).
  */
 export const PLACEMENT_CATEGORY_SELECT = {
   slug: true,
-  placementRule: { select: { allowedAnchors: true, carriesItems: true } },
+  placementRule: {
+    select: { allowedAnchors: true, carriesItems: true, acceptsRecessed: true, defaultRecessDepth: true },
+  },
 } as const;
 
 /**

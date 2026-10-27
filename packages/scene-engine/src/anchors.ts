@@ -11,6 +11,8 @@ export const ANCHOR_ORDER: readonly AnchorType[] = ['FLOOR', 'WALL', 'CEILING', 
 export type AnchorRule = {
   readonly allowedAnchors: readonly AnchorType[];
   readonly carriesItems?: boolean;
+  /** CV2-09a1: the category may host recessed guests (independent of carriesItems). */
+  readonly acceptsRecessed?: boolean;
 } | null | undefined;
 
 interface AnchorProduct {
@@ -46,11 +48,13 @@ export function isMountable(product: MountableProduct, rule: AnchorRule): boolea
 export function productPlacement(
   product: MountableProduct,
   rule: AnchorRule,
-): { allowedAnchors: AnchorType[]; mountable: boolean; carriesItems: boolean } {
+): { allowedAnchors: AnchorType[]; mountable: boolean; carriesItems: boolean; acceptsRecessed: boolean } {
+  const plainObject = product.kind === 'OBJECT' && !product.isBundle;
   return {
     allowedAnchors: effectiveAnchors(product, rule),
     mountable: isMountable(product, rule),
-    carriesItems: product.kind === 'OBJECT' && !product.isBundle && rule?.carriesItems === true,
+    carriesItems: plainObject && rule?.carriesItems === true,
+    acceptsRecessed: plainObject && rule?.acceptsRecessed === true,
   };
 }
 

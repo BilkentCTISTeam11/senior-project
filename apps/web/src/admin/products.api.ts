@@ -66,6 +66,9 @@ export interface AssetRow {
 }
 
 export interface AssetDetail extends Omit<AssetRow, 'product'> {
+  updatedAt: string;
+  recessDepth: number | null;
+  recessShape: string | null;
   glbUrl: string | null;
   boundsWidth: number | null;
   boundsDepth: number | null;
@@ -109,10 +112,13 @@ export interface PlacementOverview {
   fixtures: PlacementType[];
   rules: {
     categoryId: string;
+    updatedAt: string;
     defaultAnchor: Anchor;
     defaultFixture: Fixture;
     allowedAnchors: Anchor[];
     carriesItems: boolean;
+    acceptsRecessed: boolean;
+    defaultRecessDepth: number | null;
     products: number;
     mismatched: number;
     category: { id: string; name: string; depth: number };
@@ -186,8 +192,9 @@ export const fetchNextProduct = (after?: string) =>
   api<{ id: string | null }>(`/admin/products/moderation/next${after ? `?after=${after}` : ''}`);
 
 export const useAssetDecision = () =>
-  useCatalogMutation(({ id, action, reason, reasonCode }: { id: string; action: 'approve' | 'reject'; reason?: string; reasonCode?: ReasonCode }) =>
-    api(`/admin/assets/${id}/${action}`, { method: 'POST', body: action === 'reject' ? { reason, reasonCode } : undefined }),
+  useCatalogMutation(({ id, action, reason, reasonCode, expectedUpdatedAt }: { id: string; action: 'approve' | 'reject'; reason?: string; reasonCode?: ReasonCode; expectedUpdatedAt?: string }) =>
+    // CV2-09a1 F-01: an approval is bound to the revision the admin reviewed, so a vendor edit in between is a 409.
+    api(`/admin/assets/${id}/${action}`, { method: 'POST', body: action === 'reject' ? { reason, reasonCode } : expectedUpdatedAt ? { expectedUpdatedAt } : undefined }),
   );
 
 export const useModelRequestStatus = () =>
@@ -208,8 +215,20 @@ export const useUpdatePlacementType = () =>
   );
 
 export const useSetPlacementRule = () =>
-  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[]; carriesItems: boolean }) =>
+  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[]; carriesItems: boolean; acceptsRecessed?: boolean; defaultRecessDepth?: number | null; expectedUpdatedAt?: string }) =>
     api(`/admin/placement/rules/${categoryId}`, { method: 'PUT', body }),
+  );
+
+export interface AssetRecessEdit {
+  recessDepth: number | null;
+  recessShape: 'RECTANGLE' | null;
+  expectedUpdatedAt: string;
+}
+
+/** CV2-09a1: audited admin edit of a version's recess depth/shape (ADMIN_REVIEW or VALIDATED). */
+export const useSetAssetRecess = () =>
+  useCatalogMutation(({ id, ...body }: AssetRecessEdit & { id: string }) =>
+    api<{ id: string; version: number; updatedAt: string; recessDepth: number | null; recessShape: string | null }>(`/admin/assets/${id}/placement`, { method: 'PATCH', body }),
   );
 
 export const useDeletePlacementRule = () => {

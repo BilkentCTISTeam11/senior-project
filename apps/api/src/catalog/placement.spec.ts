@@ -1,10 +1,13 @@
 import { ValidationPipe } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '../generated/prisma/client';
+import type { AppConfigService } from '../config/app-config.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { ProductQueryDto } from './dto/product-query.dto';
 import { ProductsService } from './products.service';
 
+/** Recess gate off: the 09a1 default for specs that predate it. */
+const recessOff = { get: () => false } as unknown as AppConfigService;
 const pipe = new ValidationPipe({
   transform: true,
   whitelist: true,
@@ -83,7 +86,7 @@ describe('placement product responses and SQL filters', () => {
         update: vi.fn().mockResolvedValue(tv),
       },
     };
-    return { prisma, service: new ProductsService(prisma as unknown as PrismaService) };
+    return { prisma, service: new ProductsService(prisma as unknown as PrismaService, recessOff) };
   };
 
   it('exposes the same effective fields on cards, detail, batch roots and bundle members', async () => {
@@ -144,7 +147,7 @@ describe('placement product responses and SQL filters', () => {
           return [];
         }),
       };
-      const service = new ProductsService(prisma as unknown as PrismaService);
+      const service = new ProductsService(prisma as unknown as PrismaService, recessOff);
       const result = await service.list({
         mountable,
         allowsAnchor: 'WALL',

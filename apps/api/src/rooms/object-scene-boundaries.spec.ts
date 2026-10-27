@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import { DesignsService } from './designs.service';
 
@@ -25,7 +26,7 @@ function setup(product: unknown) {
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),
   };
   const entitlements = { assertUser: vi.fn() };
-  return { prisma, service: new DesignsService(prisma as unknown as PrismaService, entitlements as unknown as EntitlementsService) };
+  return { prisma, service: new DesignsService(prisma as unknown as PrismaService, entitlements as unknown as EntitlementsService, { get: () => false } as unknown as AppConfigService) };
 }
 
 describe('furniture scene identity and numeric boundary', () => {

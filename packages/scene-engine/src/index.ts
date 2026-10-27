@@ -18,6 +18,7 @@ export * from './openings';
 export * from './elevation';
 
 export * from './anchors';
+export * from './recessMetadata';
 export * from './mountRules';
 export * from './wallMount';
 

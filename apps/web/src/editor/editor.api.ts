@@ -17,6 +17,12 @@ export interface EditorProduct {
   allowedAnchors?: EditorProduct['anchorType'][];
   mountable?: boolean;
   carriesItems?: boolean;
+  /** CV2-09a1: the category may host recessed guests. Inert until 09a2/09b1 read it. */
+  acceptsRecessed?: boolean;
+  /** CV2-09a1: server-derived, 0/false/null while the API gate is off. Never client authority. */
+  resolvedRecessDepth?: number;
+  recessEligible?: boolean;
+  recessPlacementReason?: 'recess-depth' | 'recess-shape' | null;
   fixtureType: string;
   categorySlug?: string;
   thumbnailUrl: string | null;
@@ -40,7 +46,13 @@ export interface EditorProduct {
     boundsWidth?: number | null;
     boundsDepth?: number | null;
     boundsHeight?: number | null;
+    /** Null on a non-current fallback `asset` (the API masks it), so null here does NOT mean "inherit":
+     *  recess consumers read `currentValidatedAsset` and the resolved fields, never these two on `asset`. */
+    recessDepth?: number | null;
+    recessShape?: string | null;
   } | null;
+  /** CV2-09a1: the strict isCurrent && VALIDATED asset (never the legacy fallback above); null when none. */
+  currentValidatedAsset?: NonNullable<EditorProduct['asset']> | null;
   assetVersions: { version: number; glbUrl: string | null; mobileGlbUrl?: string | null }[];
   /** task 19: a set of other products placed together with one click (`addBundle`), each a fully
    *  independent `PlacedItem` afterwards — this product itself is never placed. */

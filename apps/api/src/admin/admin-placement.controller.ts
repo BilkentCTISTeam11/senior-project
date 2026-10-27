@@ -1,7 +1,8 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Put } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { ArrayMinSize, IsBoolean, ValidateIf, IsArray, IsEnum, IsOptional, IsString, Length } from 'class-validator';
+import { ArrayMinSize, IsBoolean, IsISO8601, ValidateIf, IsArray, IsEnum, IsNumber, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { RECESS_MAX_DEPTH, RECESS_MIN_DEPTH } from '@keyif/scene-engine';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
@@ -49,6 +50,27 @@ export class RuleDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   carriesItems?: boolean;
+
+  @ApiPropertyOptional({ type: Boolean, description: 'CV2-09a1: the category may host recessed guests. Omitted preserves.' })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean()
+  acceptsRecessed?: boolean;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, maximum: RECESS_MAX_DEPTH, description: 'CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.' })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(RECESS_MIN_DEPTH)
+  @Max(RECESS_MAX_DEPTH)
+  defaultRecessDepth?: number | null;
+
+  @ApiPropertyOptional({ description: 'CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).' })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt?: string;
 }
 
 /**
@@ -138,9 +160,23 @@ export class AdminPlacementController {
     const category = await this.prisma.category.findUnique({ where: { id: categoryId }, select: { name: true } });
     if (!category) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Category not found.' });
     return this.prisma.$transaction(async (tx) => {
-      const data = { defaultAnchor: dto.defaultAnchor, defaultFixture: dto.defaultFixture ?? FixtureType.NONE, allowedAnchors: allowed, ...(dto.carriesItems !== undefined ? { carriesItems: dto.carriesItems } : {}) };
+      if (dto.expectedUpdatedAt !== undefined) {
+        const current = await tx.categoryPlacementRule.findUnique({ where: { categoryId }, select: { updatedAt: true } });
+        if (current && current.updatedAt.getTime() !== Date.parse(dto.expectedUpdatedAt)) {
+          throw new ConflictException({ code: 'RULE_REVISION_STALE', message: 'This rule changed since it was loaded. Reload and try again.', details: { currentUpdatedAt: current.updatedAt.toISOString() } });
+        }
+      }
+      // Only the new recess fields preserve on omission; the old anchor/fixture semantics are unchanged.
+      const data = {
+        defaultAnchor: dto.defaultAnchor,
+        defaultFixture: dto.defaultFixture ?? FixtureType.NONE,
+        allowedAnchors: allowed,
+        ...(dto.carriesItems !== undefined ? { carriesItems: dto.carriesItems } : {}),
+        ...(dto.acceptsRecessed !== undefined ? { acceptsRecessed: dto.acceptsRecessed } : {}),
+        ...(dto.defaultRecessDepth !== undefined ? { defaultRecessDepth: dto.defaultRecessDepth } : {}),
+      };
       const rule = await tx.categoryPlacementRule.upsert({ where: { categoryId }, create: { categoryId, ...data }, update: data });
-      await this.audit.record({ actorId: admin.id, action: 'placement.rule_set', targetType: 'category', targetId: categoryId, targetLabel: category.name, metadata: { ...data, carriesItems: rule.carriesItems } }, tx);
+      await this.audit.record({ actorId: admin.id, action: 'placement.rule_set', targetType: 'category', targetId: categoryId, targetLabel: category.name, metadata: { ...data, carriesItems: rule.carriesItems, acceptsRecessed: rule.acceptsRecessed, defaultRecessDepth: rule.defaultRecessDepth } }, tx);
       return rule;
     });
   }
