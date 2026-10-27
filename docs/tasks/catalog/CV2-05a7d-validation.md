@@ -161,3 +161,11 @@ built twice reproducibly from a detached worktree at `7756073`; inputs tarball `
     seed still lists toaster-oven (spec F5 already said the literal difference set cannot hold). Not a defect.
 - Report `dry-run/report.json` copied to the session scratchpad `05a7d-S/back/`. Nothing frozen was edited.
   Next: owner decision on the six role mismatches, then a new committed revision and a new S run.
+
+## Owner decision 2026-10-27 — six category_role_mismatch blockers
+
+Owner: "kuralları genişlet, önerdiğin gibi olsun". Widen the category role table instead of dropping the
+items: `yatak-basligi` mounts `["wall", "floor"]` (ABO free-standing headboards on legs), and
+`ayakkabilik-portmanto` mounts `["floor", "wall"]` (wall-hung entry étagère). Default mounts stay as they
+are (`wall` and `floor`). The selection stays at 267; the change goes through a new committed revision,
+review, a rebuilt bundle/inputs where needed, and a new S run.
