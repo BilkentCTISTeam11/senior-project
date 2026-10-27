@@ -10,6 +10,7 @@ import {
   type CatalogManifest,
   type CategoryRoles,
   type Dimensions,
+  type OriginRule,
   type Selection,
   type Source,
 } from './schema';
@@ -65,8 +66,58 @@ export function boundsSize(asset: AssetFacts): Dimensions {
     depth: asset.bounds.max[2] - asset.bounds.min[2],
   };
 }
-const dimsMatch = (a: Dimensions, b: Dimensions, limits: Limits) =>
+export const dimsMatch = (a: Dimensions, b: Dimensions, limits: Limits) =>
   (['width', 'depth', 'height'] as const).every((axis) => withinScale(a[axis], b[axis], limits));
+
+/**
+ * CV2-05b F8: the measured-fact checks of one asset role, shared by the gate and by the importer's
+ * mobile-derivation stage. Pure; returns each failing code once, in check order. `primary` is only
+ * passed for the mobile role, whose bounds must match the primary (`mobile_bounds_mismatch`).
+ * Record-bound checks (path safety, front attestation, declared dimensions/scale) stay in the gate.
+ */
+export function assetFactsViolations(
+  asset: AssetFacts,
+  role: 'primary' | 'mobile',
+  originRule: OriginRule | null | undefined,
+  limits: Limits,
+  primary?: AssetFacts,
+): string[] {
+  const codes: string[] = [];
+  const fail = (code: string) => {
+    if (!codes.includes(code)) codes.push(code);
+  };
+  if (asset.bytes > limits.maxFileBytes) fail(`${role}_bytes`);
+  if (!asset.triangles) fail(`${role}_no_geometry`);
+  if (asset.triangles > (role === 'primary' ? limits.maxTriangles : limits.mobileMaxTriangles))
+    fail(`${role}_triangles`);
+  if (asset.unreadableTexture) fail('unreadable_texture');
+  if (asset.maxTexturePx > (role === 'primary' ? limits.maxTexturePx : limits.mobileMaxTexturePx))
+    fail(`${role}_texture`);
+  if (
+    !asset.pbr.everyPrimitiveHasMaterial ||
+    asset.pbr.unlit ||
+    !asset.pbr.materialCount ||
+    !asset.pbr.primitiveCount
+  )
+    fail(`${role}_pbr_missing`);
+  if (originRule) {
+    const [x, y, z] = asset.bounds.min;
+    const [xx, yy, zz] = asset.bounds.max;
+    const zero = (n: number) => Math.abs(n) <= limits.originEpsilonM;
+    const valid =
+      originRule === 'bottom-centre'
+        ? zero((x + xx) / 2) && zero(y) && zero((z + zz) / 2)
+        : originRule === 'back-centre'
+          ? zero((x + xx) / 2) && zero((y + yy) / 2) && zero(z)
+          : originRule === 'back-bottom'
+            ? zero((x + xx) / 2) && zero(y) && zero(z)
+            : zero((x + xx) / 2) && zero(y) && zero((z + zz) / 2);
+    if (!valid) fail(`${role}_origin`);
+  }
+  if (role === 'mobile' && primary && !dimsMatch(boundsSize(asset), boundsSize(primary), limits))
+    fail('mobile_bounds_mismatch');
+  return codes;
+}
 
 /** Informational, non-blocking report entries. */
 export type ReportInformation =
@@ -281,25 +332,14 @@ export function evaluateGate(
         }
         if (!safeRelativePath(asset.path)) fail('unsafe_path');
         addBytes(role, asset.sha256, asset.bytes);
-        if (asset.bytes > limits.maxFileBytes) fail(`${role}_bytes`);
-        if (!asset.triangles) fail(`${role}_no_geometry`);
-        if (
-          asset.triangles > (role === 'primary' ? limits.maxTriangles : limits.mobileMaxTriangles)
-        )
-          fail(`${role}_triangles`);
-        if (asset.unreadableTexture) fail('unreadable_texture');
-        if (
-          asset.maxTexturePx >
-          (role === 'primary' ? limits.maxTexturePx : limits.mobileMaxTexturePx)
-        )
-          fail(`${role}_texture`);
-        if (
-          !asset.pbr.everyPrimitiveHasMaterial ||
-          asset.pbr.unlit ||
-          !asset.pbr.materialCount ||
-          !asset.pbr.primitiveCount
-        )
-          fail(`${role}_pbr_missing`);
+        for (const code of assetFactsViolations(
+          asset,
+          role,
+          originRule,
+          limits,
+          role === 'mobile' ? record.primary : undefined,
+        ))
+          fail(code);
         if (
           !asset.front ||
           asset.front.value !== '+Z' ||
@@ -314,20 +354,6 @@ export function evaluateGate(
           fail(`${role}_dimensions_mismatch`);
         if (record.scaleBasis && !dimsMatch(size, record.scaleBasis.values, limits))
           fail(`${role}_scale_mismatch`);
-        if (originRule) {
-          const [x, y, z] = asset.bounds.min;
-          const [xx, yy, zz] = asset.bounds.max;
-          const zero = (n: number) => Math.abs(n) <= limits.originEpsilonM;
-          const valid =
-            originRule === 'bottom-centre'
-              ? zero((x + xx) / 2) && zero(y) && zero((z + zz) / 2)
-              : originRule === 'back-centre'
-                ? zero((x + xx) / 2) && zero((y + yy) / 2) && zero(z)
-                : originRule === 'back-bottom'
-                  ? zero((x + xx) / 2) && zero(y) && zero(z)
-                  : zero((x + xx) / 2) && zero(y) && zero((z + zz) / 2);
-          if (!valid) fail(`${role}_origin`);
-        }
       };
       inspectAsset(record.primary, 'primary');
       const mobile = record.mobile;
@@ -337,13 +363,6 @@ export function evaluateGate(
         // CV2-05a5 C4: A-09 records defer the mobile only for A's declared derivable reason.
         if (a09 && !mobile.reason) fail('mobile_derivation_reason_missing');
       } else inspectAsset(mobile, 'mobile');
-      if (
-        record.primary &&
-        mobile &&
-        !('derivation' in mobile) &&
-        !dimsMatch(boundsSize(mobile), boundsSize(record.primary), limits)
-      )
-        fail('mobile_bounds_mismatch');
       if (
         new Set(
           record.images

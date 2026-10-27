@@ -12,6 +12,12 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs",
       "default": "./dist/index.js"
+    },
+    "./seed-import": {
+      "types": "./dist/seed-import.d.ts",
+      "import": "./dist/seed-import.js",
+      "require": "./dist/seed-import.cjs",
+      "default": "./dist/seed-import.js"
     }
   },
   "files": [
@@ -22,7 +28,9 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "seed-data": "node scripts/generate-seed-data.mjs",
+    "seed-data:check": "node scripts/generate-seed-data.mjs --check"
   },
   "dependencies": {
     "zod": "4.6.1",

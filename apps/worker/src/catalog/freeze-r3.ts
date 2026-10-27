@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import {
   byteCompare,
+  canonicalLeaves,
   CategoryRolesSchema,
   checkR3Difference,
   createSelectionRevision3,
@@ -30,7 +31,6 @@ import {
   verifyR3ReportIdentity,
   verifyR3PNumbers,
 } from '@keyif/catalog-manifest';
-import { canonicalLeaves } from './a09-cli.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const dataDir = resolve(root, 'packages/catalog-manifest/data');

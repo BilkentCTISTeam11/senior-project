@@ -7,6 +7,7 @@ import {
   adaptFixtures,
   adaptSam,
   ArtifactSchema,
+  canonicalLeaves,
   CategoryRolesSchema,
   createAboRegistry,
   createSelection,
@@ -33,7 +34,7 @@ import { inspectionCode, inspectionError, parseJson } from './errors.js';
 import { IS_INSPECTOR_BUNDLE } from './runtime.js';
 import { Descriptor } from './descriptor.js';
 import { writeDescriptors } from './descriptor-io.js';
-import { canonicalLeaves, runA09Mode } from './a09-cli.js';
+import { runA09Mode } from './a09-cli.js';
 async function execute(argv: string[]): Promise<number> {
   const mode = argv[0];
   const flags = new Map<string, string>();

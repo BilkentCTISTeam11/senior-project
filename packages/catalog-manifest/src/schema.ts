@@ -43,6 +43,7 @@ export const OriginRuleSchema = z.enum([
   'back-bottom',
   'opening-bottom-centre',
 ]);
+export type OriginRule = z.infer<typeof OriginRuleSchema>;
 export const CategoryRolesSchema = z.record(
   z.string(),
   z

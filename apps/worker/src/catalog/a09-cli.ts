@@ -5,6 +5,7 @@ import {
   A09_REVIEWED_PINS,
   a09ExpectedRefs,
   adaptA09Final,
+  canonicalLeaves,
   dictionary,
   CategoryRolesSchema,
   createAboRegistry,
@@ -23,7 +24,6 @@ import {
   validateA09Aliases,
   type ArtifactSchema,
   type A09ReviewedPins,
-  type CategoryRoles,
 } from '@keyif/catalog-manifest';
 import { normalizedPath, writeOutputs } from './inspect.js';
 import { descriptorJsonl } from './descriptors.js';
@@ -42,23 +42,6 @@ export interface A09CliContext {
   take: (key: string, optional?: boolean) => string;
   finishFlags: () => void;
   load: (path: string, kind?: Artifact['kind']) => Promise<{ bytes: Buffer; artifact: Artifact }>;
-}
-
-/** Leaves of the canonical tree; the role table must cover exactly these slugs. */
-export function canonicalLeaves(categories: unknown, roles: CategoryRoles): string[] {
-  const rows = z
-    .object({
-      categories: z.array(z.object({ slug: z.string(), parentSlug: z.string().nullable() })),
-    })
-    .parse(categories).categories;
-  const parents = new Set(rows.flatMap((c) => (c.parentSlug ? [c.parentSlug] : [])));
-  const leaves = rows.filter((c) => !parents.has(c.slug)).map((c) => c.slug);
-  if (
-    leaves.some((slug) => !Object.hasOwn(roles, slug)) ||
-    Object.keys(roles).some((slug) => !leaves.includes(slug))
-  )
-    throw new Error('category_role_keys_mismatch');
-  return leaves;
 }
 
 /** K5: inspector output; its input artifact must be the descriptor file B regenerates now. */
