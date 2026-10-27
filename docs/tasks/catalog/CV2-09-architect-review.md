@@ -262,3 +262,119 @@ VALIDATED versions with audit; D3 deck rule rejected — the tap-on-sink chain m
 ordinary CV2-08 guests on the worktop / vanity top; D4 at most four recess openings per host (checked before commit;
 saved overflow marks the host and its children); D5 narrow option, no snapshot; D6 current validated geometry; D7
 record-only first; D8 rectangular masks only.
+
+
+## Independent Codex completion of source audit (2026-10-27)
+
+**Verdict: APPROVE WITH CLARIFICATIONS for the owner-approved depth-1 split; the rejected deck/chain
+contract remains deferred to 09d.** During this review the orchestrator committed the review above
+and the owner's D1–D8 decisions. Those decisions supersede this reviewer's earlier proposed defaults;
+this section preserves that record and does not reopen approved product choices. In particular,
+D2 audited admin edits, D5 no snapshot, D6 current validated geometry and D7 record-only first are the
+authorised defaults. No spec/application edit or runtime acceptance is implied.
+
+Read AGENTS.md, CV2-00, parent09, 07/07a/07b and 08/08a1/08a2/08b specs and validation records;
+independent engine/schema, data/API/security and editor/render source checks were completed against
+the current local tree. Additional numbered binding implementation details for the existing C1–C16:
+
+**C17. Explicit geometry eligibility and no-current parity.** The proposed three ProductDims fields
+cannot prove the validated/normalized-asset prerequisite. Current ProductDims (validation.ts:37–49)
+has no asset identity/status/origin proof; server mapping (designs.service.ts:232–241) can fall back to
+listing dimensions, while editor payload (products.service.ts:229) can select latest validated without
+isCurrent. Define one server-derived eligible/ineligible result and current VALIDATED selector for
+both paths before placement activation. Missing proof/current geometry cannot silently turn requested
+recess into usable depth or an ordinary placement. Cards must hydrate authoritative geometry before
+placement. Apply owner D6 to all participating roots/guests; do not silently rewrite assetVersion.
+
+**C18. Precise DB/DTO/mutation rules.** Explicitly reject NaN/infinities at DTO and database level;
+asset null/0/positive and category null/positive have different contracts. Positive depth requires
+finite measured height and depth < height. Restore raw numeric input under the real conversion pipe
+so strings/booleans cannot become authored numbers. Preserve omitted NEW fields; RuleDto still
+requires old anchors and currently defaults omitted defaultFixture to NONE (:141), so any wider PUT
+semantics change needs explicit scope. Under product-first/asset locks, recheck tuple/status/bounds;
+review revision-conflict/race handling for admin edits vs approval/promotion and stale saves. An
+Asset3D metadata edit does not itself bump Product.contentVersion (moderation migration :29–47);
+under approved D5 it therefore follows readable GET + hard stale-geometry save block + supported
+load resnap, never an invented snapshot/warning exemption. Admin authority/audit do not bypass geometry.
+
+**C19. Preserve overlap severity and numeric boundaries.** 09a §5's 'all ... overlap ... BLOCK' means
+recessed-pair overlap only, not ordinary-over-opening WARNING. Recess-pair SAT must explicitly use
+numeric epsilon, not convexPolygonsOverlap's 1e-4 default (geometry.ts:69–99); test edge touch and
+micro-overlap without changing unrelated global collision tolerances. Candidate mask capacity is
+checked before commit and before stable-ID ordering chooses masks.
+
+**C20. Pointer-down/shader implementation dependencies.** Pointer-down grab offset at
+PlacedItemMesh.tsx:974–977 and move ray must use the same physical topY for recessed dragging.
+Capture original material callbacks before cloning; create owned depth/distance materials when no
+custom material exists, rather than only cloning existing values. Generate a world-position varying
+independent of Three's conditional worldPosition defines. Actual unlit colour and all shadow-pass
+compilation, grazing ray/cutout and proxy tests are required. Preserve original textures/geometry and
+instance isolation. FLOOR_PLAN is SVG (EditorPage.tsx:149), so only cleanup/history consistency applies
+there; WebGL holes are tested in the actual canvas modes and TOP_DOWN remount (:184).
+
+**C21. Reference corrections.** 09a anchors.ts:34/:54 are blank/closing lines; real union is :29–32,
+OBJECT/bundle guard :40/:53. Asset3D starts schema.prisma:712, bounds :726–728, heightMap :729 (:725 is
+a comment). Actual origin_rule_missing is gate.ts:276. 09b replacement's direct-child guard is
+editor.store.ts:1190–1193 (not carry start :1185); disabled SelectionRing raycast is
+PlacedItemMesh.tsx:747 (not declaration :731). Other explicit starting-point table anchors and the
+four SURFACE-only/bottom-centre role rows were verified. Earlier validation counts are historical.
+
+The independent local C1 counterexample used existing worker/engine bundles, owned procedural bowl
+geometry and no real assets: rim0.30/bottom0.05, max0.301, supported=true, D3 passes, false height0.251m.
+Evidence: /private/tmp/cv2-09-deck-counterexample.mjs and .json, Node exit0. This confirms the owner's
+D3 deferral. No new application suite, browser/native/Blender test, build, server, DB, network, fal,
+commit or stash ran in this architecture review. Existing concurrent WIP and the committed owner's
+review/decision record are preserved.
+
+## Spec reconciliation map (2026-10-27)
+
+The split specs below implement the approved decisions; the original review text above remains the
+historical finding record. The old 09a/09b combined drafts are pointers. In particular D3's heuristic
+is rejected, its earlier closure claim is withdrawn, and deck/chain remains deferred (not closed).
+09a1 is inert; 09b1 and 09b2 share a release. All D1–D8 choices are settled, not reopened by this map.
+The additive strict-current payload and origin eligibility proof in 09a1 make C5/C17 implementable
+without changing existing validator inputs during the inert data/API slice. **Status of C17-C21:** these
+appended audit items are pending owner confirmation, not owner-ratified; `recessOriginVerified` and the admin
+attestation extend D2 (index §2, 09a1). The split review (CV2-09-split-review.md, S-01..S-09) adds the
+`RECESS_ENABLED` activation gate, the single `pickCurrentValidated` helper, the `recessCutoutsByHost` ownership
+split and the rows marked "split review" below.
+
+| Clarification / decision | Addressed spec section |
+| --- | --- |
+| C1 | [09d §1–2](CV2-09d-tap-deck-chain.md#1-scope-and-correction-c1-c1a-d3); [09b1 §4](CV2-09b1-recess-editor.md#4-compatibility-and-tap-boundary-c1-c1a-c8-d3-d5) |
+| C1a | [09d §1–2](CV2-09d-tap-deck-chain.md#1-scope-and-correction-c1-c1a-d3); 09b1 §4 ordinary vanity fallback |
+| C2 | [Index §1](CV2-09-recessed-items.md#1-reviewable-parts-and-release-order), incl. the `RECESS_ENABLED` activation gate (split review S-01); every part §1 and exact-file/acceptance sections |
+| C3 | [09a1 §2](CV2-09a1-recess-data-api.md#2-data-defaults-and-admission-c3-c12-d1-d8); [09a2 §2](CV2-09a2-recess-engine.md#2-depth-support-and-cutout-contract-c3-c5-c12-d1-d8) |
+| C4 | [09d §2–4](CV2-09d-tap-deck-chain.md#2-required-future-dataengine-design-c4-c13), mountsOn and slug-rename safety deferred together |
+| C5 | [09a1 §1, §3](CV2-09a1-recess-data-api.md#3-resolution-and-response-contract-c5-c6-c17-d6), single `pickCurrentValidated` helper and parity matrix (S-02) and gate wiring (S-01); [09a2 §2, §4](CV2-09a2-recess-engine.md#4-compatibility-asset-parity-and-wiring-c5-c8-d5-d6), named ProductDims fields and per-query root override (S-04) |
+| C6 | [09a1 §3](CV2-09a1-recess-data-api.md#3-resolution-and-response-contract-c5-c6-c17-d6), per-class DTO table and generator; 09b1 §3 card hint |
+| C7 | [09a1 §4](CV2-09a1-recess-data-api.md#4-moderated-writes-and-administrative-ux-c7-c18-d2-d5), moderation/promotion/make-current policy |
+| C8 | [09a2 §4](CV2-09a2-recess-engine.md#4-compatibility-asset-parity-and-wiring-c5-c8-d5-d6); [09b1 §4](CV2-09b1-recess-editor.md#4-compatibility-and-tap-boundary-c1-c1a-c8-d3-d5) |
+| C9 | [09b1 §2](CV2-09b1-recess-editor.md#2-datageometry-and-placement-actions-c5-c9-d6); [09b2 §2](CV2-09b2-recess-render.md#2-geometry-shape-and-capacity-policy-c9-c11-c12-d4-d6-d8), current geometry/drift and no geometry variants |
+| C10 | [09a2 §3](CV2-09a2-recess-engine.md#3-pair-issues-capacity-and-localisation-c10-c11-d4), reason/severity/key table; [09b1 §3](CV2-09b1-recess-editor.md#3-mount-delete-notices-and-accessibility-c10-c14) mapper |
+| C11 | [09a2 §3](CV2-09a2-recess-engine.md#3-pair-issues-capacity-and-localisation-c10-c11-d4); 09b1 §2 candidate capacity; 09a2 §2 `recessCutoutsByHost` (cap + first four by ID), 09b1 §5 `recessSelectors.ts`, 09b2 §2 draws exactly its result (S-03) |
+| C12 | [09a1 §2](CV2-09a1-recess-data-api.md#2-data-defaults-and-admission-c3-c12-d1-d8); 09a2 §2; 09b2 §2/§6 rectangular admission and rounded-corner regression (fixtures: `recessShape=null` refused; mis-authored RECTANGLE is moderation, S-07) |
+| C13 | [09a2 §1](CV2-09a2-recess-engine.md#1-scope-and-verified-baseline-c2-c13); [09d §2](CV2-09d-tap-deck-chain.md#2-required-future-dataengine-design-c4-c13), identity-safe separate helpers |
+| C14 | [09b1 §2–3](CV2-09b1-recess-editor.md#3-mount-delete-notices-and-accessibility-c10-c14), query-backed spots, no height handle, nested guard and conditional delete |
+| C15 | [09b2 §6](CV2-09b2-recess-render.md#6-acceptance-tests-evidence-and-out-of-scope-c15-d7), WebGL/pixel negative control/resources/native pending |
+| C16 | [09a2 §2](CV2-09a2-recess-engine.md#2-depth-support-and-cutout-contract-c3-c5-c12-d1-d8); [09b2 §4, §6](CV2-09b2-recess-render.md#4-raycast-contract-c16), shared predicate/grazing/proxy tests |
+| D1 | [09a1 §2–3](CV2-09a1-recess-data-api.md#2-data-defaults-and-admission-c3-c12-d1-d8): null migration, explicit 0, later reversible sampled/preflight 0.20 |
+| D2 | [09a1 §4](CV2-09a1-recess-data-api.md#4-moderated-writes-and-administrative-ux-c7-c18-d2-d5): ADMIN_REVIEW vendor, audited admin, approval revalidation |
+| D3 | [09d §1–4](CV2-09d-tap-deck-chain.md#1-scope-and-correction-c1-c1a-d3); [09b1 §4](CV2-09b1-recess-editor.md#4-compatibility-and-tap-boundary-c1-c1a-c8-d3-d5): heuristic rejected, chain deferred, ordinary taps retained |
+| D4 | [09a2 §3](CV2-09a2-recess-engine.md#3-pair-issues-capacity-and-localisation-c10-c11-d4); 09b1 §2; 09b2 §2: candidate four-cap, saved host+all children |
+| D5 | [09a2 §4](CV2-09a2-recess-engine.md#4-compatibility-asset-parity-and-wiring-c5-c8-d5-d6); 09b1 §4: no snapshot, readable GET, stale height BLOCK/load resnap |
+| D6 | [09b1 §2](CV2-09b1-recess-editor.md#2-datageometry-and-placement-actions-c5-c9-d6); 09b2 §2: current participant geometry/drift, assetVersion unchanged |
+| D7 | [09b2 §6](CV2-09b2-recess-render.md#6-acceptance-tests-evidence-and-out-of-scope-c15-d7): frame-time record-only first, hard resource gates, native pending |
+| D8 | [09a1 §2](CV2-09a1-recess-data-api.md#2-data-defaults-and-admission-c3-c12-d1-d8); 09b2 §2/§6: authored rectangular masks only; ellipse deferred |
+| C17 (appended audit; pending owner confirmation) | [09a1 §3](CV2-09a1-recess-data-api.md#3-resolution-and-response-contract-c5-c6-c17-d6); 09a2 §2/§4; 09b1 §2: server eligibility/origin proof, hydrate cards, strict current |
+| C18 (appended audit; pending owner confirmation) | [09a1 §2, §4, §6](CV2-09a1-recess-data-api.md#4-moderated-writes-and-administrative-ux-c7-c18-d2-d5): explicit finite DB/DTO checks, preserved PUT semantics, locks/revision/conflicts/contentVersion limit |
+| C19 (appended audit; pending owner confirmation) | [09a2 §3, §6](CV2-09a2-recess-engine.md#3-pair-issues-capacity-and-localisation-c10-c11-d4): explicit SAT epsilon, edge/micro-overlap, ordinary warning retained |
+| C20 (appended audit; pending owner confirmation) | 09b1 §2 pointer-down topY; [09b2 §3–4, §6](CV2-09b2-recess-render.md#3-material-and-lifecycle-contract): callbacks before clone, owned shadow materials, explicit varying/unlit/SVG distinctions |
+| C21 (appended audit; pending owner confirmation) | Index §4 and each part's verified baseline/exact files; obsolete combined code-reference tables replaced with pointers; reference checks against df1673c |
+| S-01 (split review) | [Index §1](CV2-09-recessed-items.md#1-reviewable-parts-and-release-order) activation gate and enable step; 09a1 §1/§3/§5/§6 env key, wiring, tests; 09a2 §1/§6; 09b1 header/§6; 09b2 §1/§6 |
+| S-02 (split review) | [09a1 §3, §6](CV2-09a1-recess-data-api.md#3-resolution-and-response-contract-c5-c6-c17-d6) `pickCurrentValidated` + parity matrix; 09a2 §2/§6; 09b1 §6; index §2 |
+| S-03 (split review) | 09a2 §2/§6 `recessCutoutsByHost`; 09b1 §5/§6 `recessSelectors.ts`; 09b2 §1/§2/§6; index §3 |
+| S-04 (split review) | 09a2 §2/§6 ProductDims fields and per-query root override; 09b1 §2 |
+| S-05 (split review) | 09a1 §2 migration deploy rule; index §1 table and §4 correction |
+| S-06 (split review) | Index §2 pending-owner-confirmation paragraph; 09a1 header/§2/§3/§4; rows C17-C21 above |
+| S-07, S-08, S-09 (split review) | 09a2 §6 + 09b2 §2/§6 rounded-corner fixtures; 09a1 §4 PATCH body and `admin-placement.controller.ts:48` |
