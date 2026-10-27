@@ -621,3 +621,23 @@ includes them (the pack script changed); do not reuse it as a pin.
 Logs: `/private/tmp/cv2-05a7c-pack-tests.log`, `/private/tmp/cv2-05a7c-stage-tests.log`,
 `/private/tmp/cv2-05a7c-smoke-tests.log`. The frozen `cv2-05a7-tools.sha256` was not changed by
 05a7c preparation. Bootstrap hashes are separate, derived from committed exports in section A.
+
+## 05a7c staging and synthetic smoke — executed on ai-server (orchestrator via owner SSH pane %31, 2026-10-27)
+
+- A (local): pack of HEAD `4ce13a85e3ae8c6f3e11b493b314bb5f830b9c95`; archive 133120 bytes,
+  SHA-256 `0952cc9c4d6794e23aaee669d8a57e2131a26e3dc654ba4ee5abc5fd727c8da9`; tools list
+  `1e6d39f7…076c09`; BOOTSTRAP.sha256 `cdffa48c…0872cb`; stage helper `9e6df86c…8e4184`.
+- B/C: exclusive drop `~/catalog-assets/cv2-05a7-incoming-v1/d20261027a/`; six files uploaded by scp.
+- D: bootstrap manifest, all three bootstrap files and the archive verified against the pins; sidecar
+  compared as plain text; dry-run then stage succeeded. `~/catalog-assets/cv2-05a7-20261026/` now holds
+  only `tools-reviewed-v1/` and `control-v1/`; `staging-receipt.json` records all 14 tool hashes
+  (7 A tools at their reviewed server paths, incl. U1 `a02-20261023/tools-reviewed-e1/fit-nominal.mjs`
+  `4fe5df0f…`), `real_stages_started:false`, `import_ready:false`. Log: `~/catalog-inspect/stage-05a7c-20261027.out`.
+- E: smoke dry-run OK, then the real synthetic run: `SMOKE-RC=0`, eight scene kinds rendered at 1600×1200
+  under `/tmp/cv2-05a7c-smoke-vtsq1ddf/out/`, `status: rendered_pending_review`, `synthetic:true`,
+  `visual_pass:false`. Wall time ≈ 30 min (CPU Blender; plan for this per real stage). Log:
+  `~/catalog-inspect/smoke-05a7c-20261027.out`.
+- Orchestrator visual check of the downloaded PNGs (kitchen_counter, living_wall): the box rests on the
+  counter top against the backsplash and hangs on the wall at the expected height; lighting and
+  materials render. This proves headless dependencies only; it is not G1/G2 acceptance.
+- Next (manual, spec §6): discovery/preflight, then `start` + scale for the 13 SAM items and 2 hobs.
