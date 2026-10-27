@@ -1,13 +1,13 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type PlacedItem } from '@keyif/scene-schema';
 import { backFaceMidpoint, geometricSize, nearestMountWall, wallsOf } from '@keyif/scene-engine';
 import { cn } from '../../lib/cn';
 import { type EditorProduct } from '../editor.api';
-import { allowedAnchorsOf, useEditorStore } from '../editor.store';
+import { allowedAnchorsOf, recessNoHostKey, surfaceRepickAvailable, useEditorStore } from '../editor.store';
 
 type MountAnchor = 'FLOOR' | 'WALL' | 'SURFACE';
-type DisabledCause = 'editor.mount.noWall';
+type DisabledCause = 'editor.mount.noWall' | 'editor.recess.noHost' | 'editor.recess.noSpot';
 const OPTIONS: readonly MountAnchor[] = ['FLOOR', 'WALL', 'SURFACE'];
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
@@ -28,6 +28,8 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
   const { t } = useTranslation();
   const room = useEditorStore((s) => s.room);
   const dragging = useEditorStore((s) => s.dragging);
+  const items = useEditorStore((s) => s.scene?.items);
+  const products = useEditorStore((s) => s.products);
   const setItemAnchor = useEditorStore((s) => s.setItemAnchor);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const reasonId = useId();
@@ -36,6 +38,15 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
     anchor: MountAnchor;
     cause: DisabledCause;
   } | null>(null);
+  // A recessed product offers SURFACE only while some root has a placeable spot (ordinary products: always true).
+  // Not asked mid-drag, and only recomputed when the scene, products or this item's pose change.
+  const surfaceFits = useMemo(
+    () =>
+      dragging || !room || !items
+        ? true
+        : surfaceRepickAvailable({ room, scene: { items }, products }, item),
+    [dragging, room, items, products, item],
+  );
   if (!offersMountSwitch(item, product)) return null;
 
   const size = geometricSize(product);
@@ -49,14 +60,26 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
         size.width,
       ) !== null);
   const options = OPTIONS.filter((anchor) => allowedAnchorsOf(product).includes(anchor));
-  const cause: DisabledCause | null = wallFits ? null : 'editor.mount.noWall';
-  const reason = cause ? t(cause) : null;
-  const disabled = (anchor: MountAnchor) => dragging || (anchor === 'WALL' && !wallFits);
-  const reasonFor = (anchor: MountAnchor) => (anchor === 'WALL' && !wallFits ? reason : null);
+  const causeFor = (anchor: MountAnchor): DisabledCause | null =>
+    anchor === 'WALL' && !wallFits
+      ? 'editor.mount.noWall'
+      : anchor === 'SURFACE' && !surfaceFits && item.anchor !== 'SURFACE'
+        ? recessNoHostKey({ items: items ?? [] }, products, item)
+        : null;
+  const disabled = (anchor: MountAnchor) => dragging || causeFor(anchor) !== null;
+  const reasonFor = (anchor: MountAnchor) => {
+    const cause = causeFor(anchor);
+    return cause ? t(cause) : null;
+  };
+  const reasons = options.flatMap((anchor) => {
+    const cause = causeFor(anchor);
+    return cause ? [{ anchor, cause, text: t(cause) }] : [];
+  });
   const choose = (anchor: MountAnchor) => {
     if (anchor === item.anchor) return;
     if (disabled(anchor)) {
-      setNotice(!dragging && reasonFor(anchor) && cause ? { itemId: item.id, anchor, cause } : null);
+      const cause = causeFor(anchor);
+      setNotice(!dragging && cause ? { itemId: item.id, anchor, cause } : null);
       return;
     }
     setNotice(null);
@@ -98,7 +121,7 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
               aria-label={label(anchor)}
               // aria-disabled, not disabled: the option stays tappable so it can say why.
               aria-disabled={off || undefined}
-              aria-describedby={why ? reasonId : undefined}
+              aria-describedby={why ? `${reasonId}-${anchor}` : undefined}
               tabIndex={checked ? 0 : -1}
               title={why ?? undefined}
               onClick={() => choose(anchor)}
@@ -128,17 +151,16 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
             </button>
           );
         })}
-        {reason && (
-          <span id={reasonId} className="sr-only">
-            {reason}
+        {reasons.map((entry) => (
+          <span key={entry.anchor} id={`${reasonId}-${entry.anchor}`} className="sr-only">
+            {entry.text}
           </span>
-        )}
+        ))}
       </div>
       {notice &&
         notice.itemId === item.id &&
         notice.anchor !== item.anchor &&
-        notice.cause === cause &&
-        reasonFor(notice.anchor) &&
+        notice.cause === causeFor(notice.anchor) &&
         !dragging && (
           <p role="status" className="w-full text-center text-[11px] text-warning-600">
             {t(notice.cause)}

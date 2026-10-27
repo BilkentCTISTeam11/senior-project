@@ -117,16 +117,27 @@ export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]
   return mapMobileAssetUrls(products, deviceTier());
 }
 
+/**
+ * Touch gets the lighter mobile derivative for ordinary items. CV2-09b1: `currentValidatedAsset.glbUrl` (the primary
+ * model recess participants use) is never replaced by `mobileGlbUrl`, because derivative geometry equivalence is not
+ * established; a positive-depth recessed guest also keeps its primary url in `asset`/`assetVersions`, so it never falls
+ * back to a legacy or pinned derivative. Roots and every ordinary product keep today's mapping. The gate-aware guest
+ * signal is `resolvedRecessDepth`, which is 0 while the API gate is off.
+ */
 export function mapMobileAssetUrls(products: EditorProduct[], tier: 'touch' | 'desktop'): EditorProduct[] {
   if (tier === 'desktop') return products;
-  return products.map((product) => ({
-    ...product,
-    asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
-    assetVersions: product.assetVersions.map((asset) => ({
-      ...asset,
-      glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
-    })),
-  }));
+  return products.map((product) =>
+    (product.resolvedRecessDepth ?? 0) > 0
+      ? product
+      : {
+          ...product,
+          asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
+          assetVersions: product.assetVersions.map((asset) => ({
+            ...asset,
+            glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
+          })),
+        },
+  );
 }
 
 export function useSaveDesign(id: string | undefined) {

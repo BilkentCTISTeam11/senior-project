@@ -139,3 +139,13 @@ SSH services. This docs task authorises no runtime/container/network/DB operatio
 Out of scope: deck/tap chain, ellipse/CSG/front-slot masks, per-variant geometry, GLB edits, USDZ/AR/
 Blender/export parity, paid assets, numeric performance budget before measured baseline. Browser
 shader hooks do not automatically add cutouts to exported models or offline renders.
+
+## 7. Acceptance note from the 09b1 review (R8)
+
+09b1 keeps `mapMobileAssetUrls` unchanged for roots: a recess root's `asset.glbUrl` is still mapped to the mobile
+derivative on touch, while `currentValidatedAsset.glbUrl` is never mapped. The cutout geometry is computed from the
+strict-current primary asset, so **09b2 must render every recess root (a host with a positive-depth child) and every
+positive-depth guest from `currentValidatedAsset.glbUrl`, on touch and desktop alike, never from `asset`/`assetVersions`.**
+Acceptance test (touch tier): a root with recessed children renders the primary url, and an ordinary item on the same
+device still renders its mobile derivative.
+

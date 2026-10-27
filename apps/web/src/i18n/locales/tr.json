@@ -2928,6 +2928,24 @@
       "next": "Sonraki yüzey",
       "tapHost": "Vurgulanan bir yüzeye dokunun",
       "touchPrompt": "Vurgulanan bir yüzeye dokunun, ardından Yerleştir’e basın."
+    },
+    "recess": {
+      "noHost": "Bu gömme ürünü alabilecek bir tezgâh yok. Önce gömme ürün kabul eden bir tezgâh veya mutfak/lavabo dolabı ekleyin.",
+      "noSpot": "Bu tezgâhlarda ürün için boş yer yok: ürün her kenardan en az 3 cm içeride ve diğer gömme ürünlerden ayrı durmalı. Yer açın veya başka bir tezgâh ekleyin.",
+      "reasons": {
+        "depth": "Bu ürünün gömme derinliği eksik veya geçersiz, bu yüzden gömülemiyor. Başka bir ürün seçin.",
+        "shape": "Bu ürünün kenarı dikdörtgen olmadığı için gömülemiyor.",
+        "margin": "Tezgâhın kenarından en az 3 cm içeri alın.",
+        "clearance": "Tezgâh bu ürünün bu kadar gömülmesi için çok ince. Daha kalın bir tezgâh veya başka bir ürün seçin.",
+        "hostDisabled": "Bu yüzey gömme ürün kabul etmiyor. Bir tezgâh veya mutfak/lavabo dolabı seçin.",
+        "wallHost": "Duvara monte dolaba gömme ürün konamaz. Zeminde duran bir tezgâh seçin.",
+        "overlap": "Gömme ürünler üst üste biniyor. Açıklıkları birbirine değmeyecek şekilde birini kaydırın.",
+        "size": "Bu ürünün açıklığı çok küçük kalacağı için gömülemiyor. Başka bir ürün seçin.",
+        "limit": "Bir tezgâhta en fazla 4 açıklık gösterilebilir. Birini kaldırın veya başka bir yüzey seçin.",
+        "height": "Ürünün yüksekliği artık tezgâhına uymuyor. Taşıyın veya tasarımı yeniden yükleyerek hizalayın.",
+        "support": "Burada yeterli düz tezgâh yok. Başka bir noktaya taşıyın.",
+        "host": "Bu ürün geçerli bir tezgâha bağlı değil. Ona yeniden bir yüzey seçin."
+      }
     }
   },
   "messages": {

@@ -1,6 +1,6 @@
 import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { Component, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Component, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GripVertical, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
@@ -21,7 +21,7 @@ import {
 } from '@keyif/scene-engine';
 import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
-import { useEditorStore } from '../editor.store';
+import { recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
 import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
@@ -133,6 +133,15 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const removeItem = useEditorStore((s) => s.requestRemoveItem);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const scene = useEditorStore((s) => s.scene);
+  const room = useEditorStore((s) => s.room);
+  const products = useEditorStore((s) => s.products);
+  // A recessed guest is offered another surface only while some root has a placeable spot (CV2-09b1).
+  const dragging = useEditorStore((s) => s.dragging);
+  const repickAvailable = useMemo(
+    () =>
+      dragging || item.anchor !== 'SURFACE' || !room || !scene || surfaceRepickAvailable({ room, scene, products }, item),
+    [dragging, item, room, scene, products],
+  );
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
   const viewport = useRef<HTMLDivElement>(null);
@@ -268,7 +277,16 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
         <MountSwitch item={item} product={product} />
         {item.anchor === 'SURFACE' && (
-          <ToolbarButton large label={t('editor.surface.repick')} onClick={() => useEditorStore.getState().startSurfacePick(item)}>
+          <ToolbarButton
+            large
+            label={t('editor.surface.repick')}
+            unavailable={repickAvailable || !scene ? undefined : t(recessNoHostKey(scene, products, item))}
+            onClick={() =>
+              repickAvailable || !scene
+                ? useEditorStore.getState().startSurfacePick(item)
+                : useEditorStore.setState({ placementNotice: recessNoHostKey(scene, products, item) })
+            }
+          >
             <MoveUpRight className="size-4" aria-hidden />
           </ToolbarButton>
         )}
@@ -531,6 +549,7 @@ function ToolbarButton({
   danger,
   pressed,
   large,
+  unavailable,
 }: {
   label: string;
   onClick: () => void;
@@ -538,21 +557,31 @@ function ToolbarButton({
   danger?: boolean;
   pressed?: boolean;
   large?: boolean;
+  /** Why the action cannot run now: the button stays (focusable, aria-disabled) and explains itself on press. */
+  unavailable?: string;
 }) {
+  const reasonId = useId();
   return (
     <button
       type="button"
       aria-label={label}
       aria-pressed={pressed}
-      title={label}
+      aria-disabled={unavailable ? true : undefined}
+      aria-describedby={unavailable ? reasonId : undefined}
+      title={unavailable ?? label}
       onClick={onClick}
       className={
         danger
           ? `flex ${large ? 'size-11' : 'size-8'} items-center justify-center rounded-md text-danger-600 hover:bg-danger-50`
-          : `flex ${large ? 'size-11' : 'size-8'} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100`
+          : `flex ${large ? 'size-11' : 'size-8'} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100${unavailable ? ' opacity-50' : ''}`
       }
     >
       {children}
+      {unavailable && (
+        <span id={reasonId} className="sr-only">
+          {unavailable}
+        </span>
+      )}
     </button>
   );
 }
@@ -971,7 +1000,9 @@ function Draggable({
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
     select(item.id);
     if (e.button !== 0) return;
-    const y = item.position.y;
+    // The grab plane is the physical host top for a recessed guest (its own y is the derived base, C20); the move
+    // ray uses the same top planes (`rayPlanesOf`), so the grabbed point stays under the cursor.
+    const y = surfaceGrabPlaneY(item, useEditorStore.getState().products);
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
     e.ray.intersectPlane(plane, hit);

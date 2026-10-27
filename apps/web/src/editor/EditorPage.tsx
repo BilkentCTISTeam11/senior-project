@@ -2,7 +2,7 @@ import { editorKeydown } from './editorShortcuts';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
@@ -19,7 +19,8 @@ import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { usePlaceProduct } from './usePlaceProduct';
-import { issueText } from './issues';
+import { groupIssues, issueText } from './issues';
+import { recessGuestIdsOf } from './recessSelectors';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
@@ -121,7 +122,17 @@ export function EditorPage() {
 
   const cost = useCostSummary();
   const validation = useEditorStore((s) => s.validation);
-  const blocks = validation?.issues.filter((i) => i.severity === 'BLOCK') ?? [];
+  // Stacked recess-overlap BLOCKs show once per host; the recess-aware copy applies only to guests that resolve a depth.
+  const sceneItems = store.scene?.items;
+  const recessGuestIds = recessGuestIdsOf(store.scene, store.products);
+  const blocks = useMemo(
+    () =>
+      groupIssues(
+        validation?.issues.filter((i) => i.severity === 'BLOCK') ?? [],
+        (id) => sceneItems?.find((item) => item.id === id)?.parentItemId,
+      ),
+    [validation, sceneItems],
+  );
   const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
   const mode = store.cameraMode;
   const closeSheet = () => store.openSheet(null);
@@ -236,7 +247,7 @@ export function EditorPage() {
               key={`b${k}`}
               className="rounded-full bg-danger-600 px-3 py-1 text-xs font-medium text-white shadow"
             >
-              {issueText(t, i)}
+              {issueText(t, i, recessGuestIds)}
             </p>
           ))}
         {mode !== 'FLOOR_PLAN' &&
@@ -245,7 +256,7 @@ export function EditorPage() {
               key={`w${k}`}
               className="rounded-full bg-warning-600 px-3 py-1 text-xs font-medium text-white shadow"
             >
-              {issueText(t, i)}
+              {issueText(t, i, recessGuestIds)}
             </p>
           ))}
         {mode === 'ELEVATION' && store.room && (

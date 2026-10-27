@@ -46,8 +46,14 @@ Costs, effective anchors, ordinary product placement remain unchanged.
 
 - Add/repick: defer mutation until selection. Recess guests list only one-root candidates passing
   margin/support/clearance/pair/cap checks. Replace the old surfaceSpot check for recess guests with
-  a **new query-backed deterministic spot search**: centre then row-major current-map cell centres
-  (16x16 fallback); same rotation convention. Cached keyboard/touch/highlight host list must contain
+  a **new query-backed deterministic spot search** (amended after the 09b1 code/web review, R1/R2: the original
+  centre-then-row-major-16x16 rule locked a valid sink in place and offered no second sink on a 2 m worktop). Host-local
+  probes, in order, first placeable wins: (1) the guest's own current pose when it already stands on this root;
+  (2) the root centre; (3) positions flush beside each sibling (at most 3, ascending id, 8 probes each, 1.5 cm gap),
+  then on the sibling's row/column and the centre line; (4) the 4 corners and 4 edge midpoints flush with the 3 cm
+  margin; (5) a ~5 cm fallback grid (16..48 cells per axis) ordered by distance from the centre, then row, column.
+  Sibling footprints are precomputed once; the cheap overlap and `recessGeometry` filters run first and the full
+  `recessPlacement` confirms; the result is independent of `scene.items` order; same rotation convention. Cached keyboard/touch/highlight host list must contain
   exactly hosts with a valid placeable spot. Rank by camera-target distance, tie by ID as CV2-08.
 - Pointer-down grab-offset plane (`PlacedItemMesh.tsx:974`) and move ray both use physical topY (C20); preview uses baseY=topY-depth. Clamp in host-local axes with 3 cm
   margin, then recheck complete candidate against siblings and four-opening cap. Reparent keeps
