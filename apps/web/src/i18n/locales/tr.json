@@ -2932,6 +2932,8 @@
     "recess": {
       "noHost": "Bu gömme ürünü alabilecek bir tezgâh yok. Önce gömme ürün kabul eden bir tezgâh veya mutfak/lavabo dolabı ekleyin.",
       "noSpot": "Bu tezgâhlarda ürün için boş yer yok: ürün her kenardan en az 3 cm içeride ve diğer gömme ürünlerden ayrı durmalı. Yer açın veya başka bir tezgâh ekleyin.",
+      "renderUnsupported": "Bu gömme ürünün bir kısmı gösterilemedi, bu yüzden yerine yer tutucu kutu çiziliyor. Tasarımın kendisi değişmedi.",
+      "overflowLimit": "Bu yüzeyde en fazla 4 açıklık gösterilebilir; diğerleri tasarımda durur ama çizilmez.",
       "reasons": {
         "depth": "Bu ürünün gömme derinliği eksik veya geçersiz, bu yüzden gömülemiyor. Başka bir ürün seçin.",
         "shape": "Bu ürünün kenarı dikdörtgen olmadığı için gömülemiyor.",

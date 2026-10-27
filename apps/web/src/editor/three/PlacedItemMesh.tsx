@@ -3,7 +3,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GripVertical, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Color, type Group, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Color, type Group, type Material, type Mesh, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
@@ -13,18 +13,31 @@ import {
   floorElevationAt,
   geometricSize,
   isHeightAdjustable,
+  isRecessGuest,
   nearestMountWall,
   placedItemRotationY,
+  RECESS_MAX_CUTOUTS,
+  type RecessCutout,
   SPOT_DEFAULT_ANGLE_DEG,
   wallMountPoint,
   wallsOf,
 } from '@keyif/scene-engine';
 import { availableVariants } from '../variants';
 import { type EditorProduct } from '../editor.api';
-import { recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
+import { dimsOf, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
+import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
 import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
+import {
+  createRecessState,
+  filterRecessRaycast,
+  installRecessMasks,
+  type RecessPickMode,
+  shouldRefreshLampShadows,
+  writeRecessCutouts,
+} from './recessMaterials';
+import { setRecessRenderRefused } from './recessRenderIssues';
 import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
@@ -53,27 +66,43 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
   const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
   const dragging = useEditorStore((s) => s.dragging);
   const [touch] = useState(isTouchFirst);
-  const url =
-    props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
-    props.product.asset?.glbUrl ??
-    null;
+  // CV2-09b2: a recess participant (a positive-depth guest or a root with openings) renders the strict-current
+  // primary model on touch and desktop alike, never `asset`/`assetVersions`; the cutout geometry is computed from it.
+  const recess = useRecessRole(props.item);
+  const [refusedUrl, setRefusedUrl] = useState<string | null>(null);
+  const refuse = (refused: string) => {
+    setRefusedUrl(refused);
+    useEditorStore.setState({ placementNotice: 'editor.recess.renderUnsupported' });
+  };
+  const url = recess.participant
+    ? (props.product.currentValidatedAsset?.glbUrl ?? null)
+    : (props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
+      props.product.asset?.glbUrl ??
+      null);
+  const cutouts = recess.cutouts;
+  const modelRefused = refusedUrl === url && cutouts.length > 0;
   return (
-    <Draggable {...props} touch={touch}>
-      {url ? (
+    <Draggable {...props} touch={touch} cutouts={cutouts}>
+      {modelRefused && <RefusedMarker itemId={props.item.id} />}
+      {url && !modelRefused ? (
         <ModelErrorBoundary
-          fallback={<Proxy product={props.product} tone="placeholder" emitsLight={props.emitsLight} />}
+          fallback={<Proxy product={props.product} tone="placeholder" emitsLight={props.emitsLight} cutouts={cutouts} />}
         >
-          <Suspense fallback={<Proxy product={props.product} tone="loading" emitsLight={props.emitsLight} />}>
+          <Suspense
+            fallback={<Proxy product={props.product} tone="loading" emitsLight={props.emitsLight} cutouts={cutouts} />}
+          >
             <Model
               url={url}
               variantValue={variantColour(props)}
               emitsLight={props.emitsLight}
               touch={touch}
+              cutouts={cutouts}
+              onUnsupported={refuse}
             />
           </Suspense>
         </ModelErrorBoundary>
       ) : (
-        <Proxy product={props.product} tone="placeholder" emitsLight={props.emitsLight} />
+        <Proxy product={props.product} tone="placeholder" emitsLight={props.emitsLight} cutouts={cutouts} />
       )}
       {(props.selected || props.blocked || props.warned) && (
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
@@ -109,6 +138,92 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
     </Draggable>
   );
 });
+
+const NO_CUTOUTS: readonly RecessCutout[] = [];
+
+/**
+ * CV2-09b2: the openings this item must show and whether it takes part in recess geometry. Everything comes from the
+ * 09b1 selectors: the stored scene's `recessCutoutsByHost` entry (cutouts exactly as returned, in the engine's order)
+ * plus the derived preview opening on the active host. While the gate is off the feed is empty and no item takes part.
+ */
+function useRecessRole(item: PlacedItem): { participant: boolean; cutouts: readonly RecessCutout[] } {
+  const entry = useEditorStore((s) => selectRecessCutouts(s).get(item.id));
+  const preview = useEditorStore((s) => {
+    const active = selectRecessPreview(s);
+    return active && active.hostId === item.id ? active.cutout : null;
+  });
+  const guest = useEditorStore(
+    (s) => item.anchor === 'SURFACE' && isRecessGuest(dimsOf(s.products).get(item.productId)),
+  );
+  const cutouts = useMemo(() => {
+    const saved = entry?.cutouts ?? NO_CUTOUTS;
+    // The engine refuses a preview that would make a fifth opening, so this only guards the fixed uniform arrays.
+    return preview && saved.length < RECESS_MAX_CUTOUTS ? [...saved, preview] : saved;
+  }, [entry, preview]);
+  return { participant: guest || entry !== undefined || preview !== null, cutouts };
+}
+
+/**
+ * Installs the shader discard (colour, depth and distance passes) and the picking filter on `target` while it has
+ * openings, and keeps the uniforms current. The patch is applied once, when the first opening appears (or at mount),
+ * and stays: later count or pose changes only write uniforms, never shader source or `needsUpdate`.
+ */
+function useRecessMasks(
+  target: Object3D | null,
+  cutouts: readonly RecessCutout[],
+  options: { pick?: RecessPickMode; onUnsupported?: () => void; blocked?: boolean } = {},
+) {
+  const { pick = 'band', onUnsupported, blocked = false } = options;
+  const { invalidate } = useThree();
+  const [armed, setArmed] = useState(cutouts.length > 0);
+  if (cutouts.length > 0 && !armed) setArmed(true);
+  // A new state per target: a re-cloned model starts with its own uniform objects.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const state = useMemo(() => createRecessState(), [target]);
+  const refuse = useRef(onUnsupported);
+  useLayoutEffect(() => {
+    refuse.current = onUnsupported;
+  }, [onUnsupported]);
+  useLayoutEffect(() => {
+    if (!target || !armed) return;
+    // A material that could not be cloned is the cached GLTF's own: never hook it, refuse the model instead.
+    if (blocked) {
+      refuse.current?.();
+      return;
+    }
+    const install = installRecessMasks(target, state, { pick });
+    if (state.unsupported > 0) refuse.current?.();
+    return () => install.dispose();
+  }, [target, armed, state, pick, blocked]);
+  const written = useRef<{ state: unknown; count: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!target || !armed || blocked) return;
+    writeRecessCutouts(state, cutouts);
+    const previous = written.current;
+    written.current = { state, count: cutouts.length };
+    const store = useEditorStore.getState();
+    // Static lamp shadow maps must notice a mask change, but not on every pointer move of a drag or a pick preview.
+    if (
+      shouldRefreshLampShadows({
+        first: previous?.state !== state,
+        countChanged: previous?.count !== cutouts.length,
+        dragging: store.dragging,
+        picking: store.surfacePick !== null,
+      })
+    )
+      requestLampShadowRefresh();
+    invalidate();
+  }, [target, armed, blocked, state, cutouts, invalidate]);
+}
+
+/** Marks a host that is shown as a placeholder (see recessRenderIssues.ts) for as long as it is mounted. */
+function RefusedMarker({ itemId }: { itemId: string }) {
+  useEffect(() => {
+    setRecessRenderRefused(itemId, true);
+    return () => setRecessRenderRefused(itemId, false);
+  }, [itemId]);
+  return null;
+}
 
 export function SelectedItemToolbar() {
   const selectedId = useEditorStore((s) => s.selectedId);
@@ -616,11 +731,16 @@ function Model({
   variantValue,
   emitsLight = false,
   touch,
+  cutouts,
+  onUnsupported,
 }: {
   url: string;
   variantValue: string | null;
   emitsLight?: boolean;
   touch: boolean;
+  cutouts: readonly RecessCutout[];
+  /** A host material the opening cannot be cut into: the caller shows its proxy instead of an uncut model. */
+  onUnsupported?: (url: string) => void;
 }) {
   const gltf = useGLTF(url);
   // Clone per instance so the same product placed twice never shares mutable tint materials.
@@ -630,6 +750,10 @@ function Model({
     // bounding box below handles picking without testing every triangle in every model.
     if (touch) cloned.raycast = () => false;
     const tints: { material: { color: Color }; original: Color }[] = [];
+    // Only these are the instance's own: the cached GLTF's materials are never hooked or disposed (a material without
+    // `clone` stays shared and makes the host unsupported for recess).
+    const owned: Material[] = [];
+    let shared = 0;
     cloned.traverse((o) => {
       const mesh = o as unknown as {
         isMesh?: boolean;
@@ -650,6 +774,13 @@ function Model({
           const next = material.clone?.() as
             | ({ color?: Color } & Record<string, unknown>)
             | undefined;
+          // Three's Material.clone does not guarantee compile hooks: carry the source's own over (CV2-09b2, C20).
+          if (next)
+            for (const hook of ['onBeforeCompile', 'customProgramCacheKey'] as const)
+              if (Object.prototype.hasOwnProperty.call(material, hook))
+                next[hook] = (material as unknown as Record<string, unknown>)[hook];
+          if (next) owned.push(next as unknown as Material);
+          else shared++;
           if (isGlow) {
             if (next && 'emissiveIntensity' in next) next.emissiveIntensity = emitsLight ? 1 : 0;
           } else if (next?.color) {
@@ -661,7 +792,7 @@ function Model({
         else if (source) (mesh as unknown as { material: unknown }).material = clone(source);
       }
     });
-    return { scene: cloned, tints };
+    return { scene: cloned, tints, owned, shared };
   }, [gltf.scene, emitsLight, touch]);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
@@ -669,6 +800,12 @@ function Model({
   useEffect(() => {
     requestLampShadowRefresh();
   }, [model.scene]);
+  // The per-instance clones are owned: release them with the instance (shared textures/geometry stay untouched).
+  useEffect(() => () => model.owned.forEach((material) => material.dispose()), [model]);
+  useRecessMasks(model.scene, cutouts, {
+    onUnsupported: onUnsupported && (() => onUnsupported(url)),
+    blocked: model.shared > 0,
+  });
 
   useLayoutEffect(() => {
     const target = model.tints.map(({ original }) => (variantValue ? new Color(variantValue) : original.clone()));
@@ -708,10 +845,12 @@ function Proxy({
   product,
   tone,
   emitsLight = false,
+  cutouts,
 }: {
   product: EditorProduct;
   tone: 'loading' | 'placeholder';
   emitsLight?: boolean;
+  cutouts: readonly RecessCutout[];
 }) {
   const size = geometricSize(product);
   const [texture, setTexture] = useState<Texture | null>(null);
@@ -731,21 +870,56 @@ function Proxy({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id, product.thumbnailUrl, tone]);
 
-  if (!texture)
-    return (
-      <mesh position={[0, size.height / 2, 0]} castShadow={!emitsLight}>
-        <boxGeometry args={[size.width, size.height, size.depth]} />
-        <meshStandardMaterial
-          color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
-          roughness={0.9}
-          transparent
-          opacity={tone === 'loading' ? 0.6 : 0.95}
-        />
-      </mesh>
-    );
+  if (!texture) return <SimpleProxyBox size={size} tone={tone} emitsLight={emitsLight} cutouts={cutouts} />;
+  return <PhotoProxyBox size={size} texture={texture} emitsLight={emitsLight} cutouts={cutouts} />;
+}
+
+type ProxySize = ReturnType<typeof geometricSize>;
+
+function SimpleProxyBox({
+  size,
+  tone,
+  emitsLight,
+  cutouts,
+}: {
+  size: ProxySize;
+  tone: 'loading' | 'placeholder';
+  emitsLight: boolean;
+  cutouts: readonly RecessCutout[];
+}) {
+  const [mesh, setMesh] = useState<Mesh | null>(null);
+  // The box is a stand-in: picking drops hits above the opening's floor, whatever its listing height is.
+  useRecessMasks(mesh, cutouts, { pick: 'above' });
+  return (
+    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow={!emitsLight}>
+      <boxGeometry args={[size.width, size.height, size.depth]} />
+      <meshStandardMaterial
+        color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
+        roughness={0.9}
+        transparent
+        opacity={tone === 'loading' ? 0.6 : 0.95}
+      />
+    </mesh>
+  );
+}
+
+function PhotoProxyBox({
+  size,
+  texture,
+  emitsLight,
+  cutouts,
+}: {
+  size: ProxySize;
+  texture: Texture;
+  emitsLight: boolean;
+  cutouts: readonly RecessCutout[];
+}) {
+  const [mesh, setMesh] = useState<Mesh | null>(null);
+  // The box is a stand-in: picking drops hits above the opening's floor, whatever its listing height is.
+  useRecessMasks(mesh, cutouts, { pick: 'above' });
   // Box face order: +x, -x, +y (top), -y, +z (front), -z.
   return (
-    <mesh position={[0, size.height / 2, 0]} castShadow={!emitsLight}>
+    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow={!emitsLight}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshStandardMaterial attach="material-0" map={texture} roughness={0.85} />
       <meshStandardMaterial attach="material-1" map={texture} roughness={0.85} />
@@ -962,9 +1136,22 @@ function Draggable({
   product,
   editable,
   touch,
+  cutouts,
   children,
-}: Props & { touch: boolean; children: React.ReactNode }) {
+}: Props & { touch: boolean; cutouts: readonly RecessCutout[]; children: React.ReactNode }) {
   const group = useRef<Group>(null);
+  // The touch hit box stands in for the host's triangles, so it filters hits in an opening exactly like they do (C16).
+  const hitBox = useRef<Mesh>(null);
+  const cutoutsRef = useRef(cutouts);
+  useLayoutEffect(() => {
+    cutoutsRef.current = cutouts;
+  }, [cutouts]);
+  const hasCutouts = cutouts.length > 0;
+  useLayoutEffect(() => {
+    const box = hitBox.current;
+    if (!touch || !hasCutouts || !box) return;
+    return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
+  }, [touch, hasCutouts]);
   const { camera, gl } = useThree();
   const select = useEditorStore((s) => s.select);
   const moveItem = useEditorStore((s) => s.moveItem);
@@ -1153,7 +1340,7 @@ function Draggable({
       }}
     >
       {touch && (
-        <mesh position={[0, size.height / 2, 0]}>
+        <mesh ref={hitBox} position={[0, size.height / 2, 0]}>
           <boxGeometry args={[size.width, size.height, size.depth]} />
           <meshBasicMaterial visible={false} />
         </mesh>

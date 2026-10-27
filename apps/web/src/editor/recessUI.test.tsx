@@ -188,3 +188,50 @@ describe('placement notice duration (R4)', () => {
     }
   });
 });
+
+describe('render limitation note (CV2-09b2)', () => {
+  const sinkAt = (id: string, x: number) => guestItem(id, 'sink', 'host', { x, y: 0.7, z: 3 });
+  const show = async (lng: 'tr' | 'en') => {
+    const i18n = await i18nFor(lng);
+    act(() =>
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <SurfacePlacementUI />
+        </I18nextProvider>,
+      ),
+    );
+    return host.querySelector('[data-testid="recess-overflow"]');
+  };
+
+  it.each(['tr', 'en'] as const)('names the four-opening limit in %s when a saved host exceeds it, and not otherwise', async (lng) => {
+    const wide = [counter('counter', { width: 2.6 }), sink('sink', { width: 0.34, depth: 0.3 })];
+    loadScene(sceneOf([hostItem(), ...[0, 1, 2, 3, 4].map((i) => sinkAt(`s${i}`, 2.2 + i * 0.4))]), wide);
+    const note = await show(lng);
+    expect(note?.textContent).toBe((lng === 'tr' ? tr : en).editor.recess.overflowLimit);
+    if (lng === 'tr') expect(note?.textContent).toContain('Bu yüzeyde en fazla 4 açıklık gösterilebilir');
+    loadScene(sceneOf([hostItem(), sinkAt('s0', 2.6)]), wide);
+    expect(await show(lng)).toBeNull();
+  });
+});
+
+describe('render-refused note (CV2-09b2 F6)', () => {
+  it('stays visible while a host is shown as its placeholder and goes with it', async () => {
+    const { setRecessRenderRefused } = await import('./three/recessRenderIssues');
+    const i18n = await i18nFor('tr');
+    loadScene(sceneOf([hostItem()]), [counter(), sink()]);
+    const show = () =>
+      act(() =>
+        root.render(
+          <I18nextProvider i18n={i18n}>
+            <SurfacePlacementUI />
+          </I18nextProvider>,
+        ),
+      );
+    show();
+    expect(host.querySelector('[data-testid="recess-render-refused"]')).toBeNull();
+    act(() => setRecessRenderRefused('host', true));
+    expect(host.querySelector('[data-testid="recess-render-refused"]')?.textContent).toBe(tr.editor.recess.renderUnsupported);
+    act(() => setRecessRenderRefused('host', false));
+    expect(host.querySelector('[data-testid="recess-render-refused"]')).toBeNull();
+  });
+});

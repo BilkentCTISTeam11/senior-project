@@ -2933,6 +2933,8 @@
     "recess": {
       "noHost": "No worktop here can take this built-in item. Add a worktop or a kitchen/vanity unit that accepts built-in items first.",
       "noSpot": "These worktops have no free spot for this item: it needs room at least 3 cm from every edge and clear of other built-in items. Make room or add another worktop.",
+      "renderUnsupported": "Part of this built-in item could not be shown, so a placeholder box is drawn instead. The design itself is not changed.",
+      "overflowLimit": "A surface can show at most 4 openings; the others stay in the design but are not drawn.",
       "reasons": {
         "depth": "This product's built-in depth is missing or invalid, so it can't be built in. Choose another product.",
         "shape": "This product doesn't have a rectangular rim, so it can't be built in.",

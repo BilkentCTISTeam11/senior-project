@@ -3,6 +3,8 @@ import { isTouchFirst } from '../lib/device';
 import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
+import { selectRecessCutouts } from './recessSelectors';
+import { useRecessRenderRefused } from './three/recessRenderIssues';
 
 /** Shared notice and keyboard/touch affordances. Confirmation stays inside the WebView. */
 export function SurfacePlacementUI() {
@@ -44,8 +46,34 @@ export function SurfacePlacementUI() {
     return host ? s.products[host.productId]?.name : '';
   });
   const target = useEditorStore((s) => s.deleteTarget);
+  // CV2-09b2: a saved scene with more than four openings on one host draws exactly the first four (decided in the
+  // engine); say so, never imply all of them are visible.
+  const overflow = useEditorStore((s) => {
+    for (const entry of selectRecessCutouts(s).values()) if (entry.overflow) return true;
+    return false;
+  });
+  // A host whose model cannot be cut is drawn as its placeholder: say so for as long as that lasts.
+  const renderRefused = useRecessRenderRefused();
   return (
     <>
+      {renderRefused && (
+        <p
+          role="status"
+          data-testid="recess-render-refused"
+          className="pointer-events-none absolute inset-x-3 bottom-32 z-10 mx-auto max-w-sm rounded-lg bg-ink-950/90 p-2 text-center text-xs text-white"
+        >
+          {t('editor.recess.renderUnsupported')}
+        </p>
+      )}
+      {overflow && (
+        <p
+          role="status"
+          data-testid="recess-overflow"
+          className="pointer-events-none absolute inset-x-3 bottom-24 z-10 mx-auto max-w-sm rounded-lg bg-ink-950/90 p-2 text-center text-xs text-white"
+        >
+          {t('editor.recess.overflowLimit')}
+        </p>
+      )}
       <div
         className={
           pick
