@@ -258,6 +258,86 @@ class RunnerTests(Context):
             # Every item not passed; stage exits normally and retains all fifteen terminal outcomes.
             self.assertEqual(run.stage_run(base,'a01-pre',run.digest(raw))['items'],value['items'])
 
+    def room_stage(self, extensions, tamper=None, primary_bytes=None):
+        """Run stage_run('room') for one item with a mocked container; returns (calls, summary item)."""
+        import struct
+        fresh = tempfile.TemporaryDirectory(dir='/private/tmp'); self.addCleanup(fresh.cleanup)
+        base = Path(fresh.name) / 'catalog/cv2'; tools = base / 'tools-reviewed-v1'; tools.mkdir(parents=True)
+        (tools / 'render-room-cv2.py').write_text('# mocked')
+        sid = 'tv-40-stand'
+        document = json.dumps(dict(asset=dict(version='2.0'), extensionsUsed=extensions)).encode(); document += b' ' * (-len(document) % 4)
+        primary = base / 'primary.glb'
+        primary.write_bytes(primary_bytes or struct.pack('<III', 0x46546C67, 2, 20 + len(document)) + struct.pack('<II', len(document), 0x4E4F534A) + document)
+        stats = dict(bounds=dict(min=[0, 0, 0], max=[1, 1, 1]), triangleCount=12)
+        a01 = base / 'a01.json'; a01.write_bytes(run.encode(dict(primary=dict(path=str(primary), sha256=run.digest(primary.read_bytes()), stats=stats))))
+        (base / 'a01-final-v1').mkdir()
+        (base / 'a01-final-v1/SUMMARY.json').write_bytes(run.encode(dict(items={sid: dict(receipt=run.ref(a01))})))
+        previous = run.summary('a01-final', None, {})
+        previous['items'][sid] = dict(terminal=True, status='numeric_pass', passed=True, receipt=run.ref(a01))
+        calls = []
+        def container(tool_dir, writable, inputs, entrypoint, args, **kwargs):
+            calls.append(dict(entrypoint=entrypoint, inputs=[Path(i) for i in inputs], args=args, room=kwargs.get('room', False)))
+            if entrypoint == 'node':
+                decoded = Path(args[args.index('--output') + 1]); decoded.mkdir()
+                (decoded / 'evidence-only.glb').write_bytes(b'decoded glb')
+                bridge = dict(comparison=dict(canonical_sha256='c' * 64), intermediate=dict(path=str(decoded / 'evidence-only.glb'), sha256=run.digest(b'decoded glb'), bytes=11))
+                (decoded / 'receipt.json').write_bytes(run.encode(bridge))
+                return b''
+            output = Path(args[args.index('--output') + 1]); output.mkdir()
+            row = json.loads(Path(args[args.index('--input') + 1]).read_bytes())
+            image = output / 'room.png'; image.write_bytes(b'png')
+            q = dict(source_id=sid, status='rendered_pending_review', source_hash_unchanged=True, model_unchanged=True, licence='CC0-1.0', author='Renoda',
+                     source_sha256=row['input_sha256'], image_path=str(image), image_sha256=run.digest(b'png'), decoder_receipt=row.get('decoder_receipt'))
+            if row.get('decoder_receipt'):
+                bridge = json.loads(Path(row['decoder_receipt']['path']).read_bytes())
+                q.update(decoder_comparison_sha256=bridge['comparison']['canonical_sha256'], render_input=dict(path=bridge['intermediate']['path'], sha256=bridge['intermediate']['sha256']))
+            if tamper: tamper(q)
+            (output / 'receipt.json').write_bytes(run.encode(q))
+            return b''
+        with patch.object(run, 'preflight'), patch.object(run, 'check_tools_list'), patch.object(run, 'previous_summary', return_value=previous), \
+                patch.object(run, 'discover', return_value={'items': {}}), patch.object(run, 'run_container', side_effect=container):
+            return calls, run.stage_run(base, 'room', '0' * 64, tools_list_sha256='a' * 64)['items'][sid], base
+
+    def test_room_stage_decodes_meshopt_primary_and_passes_decoded_dir_with_receipt_ref(self):
+        calls, item, base = self.room_stage(['EXT_meshopt_compression'])
+        self.assertEqual([c['entrypoint'] for c in calls], ['node', 'blender'])
+        decode, room = calls
+        self.assertTrue(decode['args'][0].endswith('decode-evidence.mjs'))
+        decoded = base / 'room-v1/out/tv-40-stand-decoded'
+        self.assertIn(decoded, room['inputs']); self.assertTrue(room['room'])
+        row = json.loads(Path(room['args'][room['args'].index('--input') + 1]).read_bytes())
+        self.assertEqual(row['decoder_receipt'], run.ref(decoded / 'receipt.json'))
+        self.assertEqual(row['input_sha256'], run.digest((base / 'primary.glb').read_bytes()))
+        self.assertEqual(item['status'], 'rendered_pending_review')
+        self.assertTrue(item['passed'])
+        # A receipt that omits or changes the decoder reference is refused.
+        self.assertEqual(json.loads(Path(room['args'][room['args'].index('--output') + 1], 'receipt.json').read_bytes())['render_input']['sha256'], run.digest(b'decoded glb'))
+        for reason, change in (('room_receipt_contract', lambda q: q.update(decoder_receipt=None)),
+                               ('room_receipt_contract', lambda q: q.update(decoder_receipt=dict(path='/x', sha256='0' * 64))),
+                               ('room_decoder_binding', lambda q: q.pop('render_input')),
+                               ('room_decoder_binding', lambda q: q.pop('decoder_comparison_sha256')),
+                               ('room_decoder_binding', lambda q: q.update(decoder_comparison_sha256='d' * 64)),
+                               ('room_decoder_binding', lambda q: q['render_input'].update(sha256='0' * 64)),
+                               ('room_decoder_binding', lambda q: q['render_input'].update(path='/elsewhere/evidence-only.glb')),
+                               ('hash_mismatch', lambda q: Path(q['render_input']['path']).write_bytes(b'swapped after the container'))):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                self.room_stage(['EXT_meshopt_compression'], change)
+
+    def test_room_stage_uncompressed_rejects_stray_decoder_keys_and_bad_primary_fails_closed(self):
+        for change in (lambda q: q.update(render_input=dict(path='/x', sha256='0' * 64)), lambda q: q.update(decoder_comparison_sha256='c' * 64)):
+            with self.assertRaisesRegex(ValueError, 'room_decoder_binding'):
+                self.room_stage([], change)
+        for raw, reason in ((b'short', 'primary_not_glb'), (b'glTF' + b'\0' * 28, 'primary_not_glb')):
+            with self.assertRaisesRegex(ValueError, reason):
+                self.room_stage([], primary_bytes=raw)
+
+    def test_room_stage_without_meshopt_has_no_decode_step_or_decoder_receipt(self):
+        calls, item, base = self.room_stage([])
+        self.assertEqual([c['entrypoint'] for c in calls], ['blender'])
+        row = json.loads(Path(calls[0]['args'][calls[0]['args'].index('--input') + 1]).read_bytes())
+        self.assertNotIn('decoder_receipt', row)
+        self.assertTrue(item['passed'])
+
     def test_container_flags_timeouts_rehash_and_no_real_subprocess(self):
         base=Path(self.temp.name);tools=base/'tools';tools.mkdir();out=base/'out';out.mkdir();source=base/'source';source.write_bytes(b'source')
         calls=[]

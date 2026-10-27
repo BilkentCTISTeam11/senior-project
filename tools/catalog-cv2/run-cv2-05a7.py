@@ -469,9 +469,17 @@ def pre_metadata(sid, scale):
 def stage_receipt(q, sid, stage, row):
     need(q.get('source_id') == sid, 'stage_receipt_identity')
     if stage == 'room':
-        need(q.get('status') == 'rendered_pending_review' and q.get('source_hash_unchanged') is True and q.get('model_unchanged') is True and q.get('licence') == 'CC0-1.0' and q.get('author') == 'Renoda' and q.get('source_sha256') == row['input_sha256'], 'room_receipt_contract')
+        need(q.get('status') == 'rendered_pending_review' and q.get('source_hash_unchanged') is True and q.get('model_unchanged') is True and q.get('licence') == 'CC0-1.0' and q.get('author') == 'Renoda' and q.get('source_sha256') == row['input_sha256'] and q.get('decoder_receipt') == row.get('decoder_receipt'), 'room_receipt_contract')
         pin_required(q.get('image_sha256'))
         read(q['image_path'], q['image_sha256'])
+        if row.get('decoder_receipt'):
+            # Independent re-read of the decoded artefacts the room container was given.
+            bridge = checked_json(row['decoder_receipt'])
+            need(q.get('decoder_comparison_sha256') == bridge['comparison']['canonical_sha256']
+                 and q.get('render_input') == dict(path=bridge['intermediate']['path'], sha256=bridge['intermediate']['sha256']), 'room_decoder_binding')
+            read(bridge['intermediate']['path'], bridge['intermediate']['sha256'])
+        else:
+            need('render_input' not in q and 'decoder_comparison_sha256' not in q, 'room_decoder_binding')
     else:
         need(q.get('terminal') is True, 'stage_receipt_identity')
 
@@ -551,10 +559,12 @@ def stage_run(base, stage, previous_sha=None, tools_list_sha256=None):
             if key in row: inputs.append(row[key])
         if stage == 'a04':
             inputs += [row['a01_receipt']['path'], row['front_evidence']['view_receipt_path']]
-        if stage in ('render-pre', 'render-final'):
+        if stage in ('render-pre', 'render-final', 'room'):
             source_bytes = read(row['source_path'], row['input_sha256'])
+            need(len(source_bytes) >= 20 and source_bytes[:4] == b'glTF' and struct.unpack_from('<I', source_bytes, 16)[0] == 0x4E4F534A, 'primary_not_glb')
             length = struct.unpack_from('<I', source_bytes, 12)[0]
             document = strict(source_bytes[20:20 + length])
+            need(isinstance(document, dict), 'primary_json_not_object')
             if 'EXT_meshopt_compression' in document.get('extensionsUsed', []):
                 decode_input = output / 'in' / (sid + '-decode.json'); new_file(decode_input, encode(dict(schema_version=1, source_id=sid, source_path=row['source_path'], input_sha256=row['input_sha256'])))
                 decoded = output / 'out' / (sid + '-decoded')

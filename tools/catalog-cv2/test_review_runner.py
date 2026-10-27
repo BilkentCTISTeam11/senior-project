@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -139,7 +140,7 @@ class RunnerReviewTests(unittest.TestCase):
 
     def test_room_receipt_accepts_a09c_without_terminal_and_rejects_binding_tampering(self):
         sid = 'tv-40-stand'
-        primary = self.put(self.base / 'primary.glb', b'primary')
+        primary = self.put(self.base / 'primary.glb', struct.pack('<III', 0x46546C67, 2, 24) + struct.pack('<II', 4, 0x4E4F534A) + b'{}  ')
         image = self.put(self.base / 'room.png', b'room')
         q = self.room_receipt(sid, primary, image)
         row = dict(source_path=primary['path'], input_sha256=primary['sha256'])
@@ -156,7 +157,7 @@ class RunnerReviewTests(unittest.TestCase):
 
     def test_stage_run_room_and_a01_pre_through_injected_executor(self):
         sid = 'tv-40-stand'
-        primary = self.put(self.base / 'primary.glb', b'primary')
+        primary = self.put(self.base / 'primary.glb', struct.pack('<III', 0x46546C67, 2, 24) + struct.pack('<II', 4, 0x4E4F534A) + b'{}  ')
         primary['stats'] = dict(bounds=dict(min=[0, 0, 0], max=[1, 1, 1]), triangleCount=1)
         final = self.put(self.base / 'final.json', dict(source_id=sid, primary=primary))
         self.put(self.base / 'a01-final-v1/SUMMARY.json', dict(items={sid: dict(receipt=final)}))

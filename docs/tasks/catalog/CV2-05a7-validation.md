@@ -370,8 +370,8 @@ above all ran with the refreshed list. Logs: `/private/tmp/cv2-05a7-review-node.
 
 Updated `tools/catalog-cv2/cv2-05a7-tools.sha256` SHA-256:
 `1e6d39f7bd8ab4e93b21f151bce8ea537ce816355dfca2d57b5ede16ca076c09`
-(superseded by `c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc`, see the accessor-order fix section).
-Renderer bytes remain `2aafc15c9470a1dde0d3bc873946df25a8c26d8f011c420cecb349aed3c73ee9`.
+(superseded by `c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc`, see the accessor-order fix section; that value is in turn superseded, final value `4b26b59260b6528b1747c05d2225c55b63e0c1e0252d47c3a925a621ed590636`, see the room stage meshopt decode fix section).
+Renderer bytes were `2aafc15c9470a1dde0d3bc873946df25a8c26d8f011c420cecb349aed3c73ee9` at this point (historical, superseded: see the room stage meshopt decode fix section).
 
 Independent cross-review of amended builder/runbook integration found no new blocker. Independent
 runner/fit cross-review initially found F7's broad-root edge; the reviewer verified the added guard
@@ -457,7 +457,7 @@ parallel unrelated WIP need not be discarded. Keep the printed LOCAL path and PA
   done
   LOCAL=$(mktemp -d /private/tmp/cv2-05a7c-owner-XXXXXX)
   git archive --format=tar "$COMMIT" -- "${BOOT[@]}" | tar -xf - -C "$LOCAL"
-  TL=c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc
+  TL=4b26b59260b6528b1747c05d2225c55b63e0c1e0252d47c3a925a621ed590636
   python3 -I -B "$LOCAL/tools/catalog-cv2/pack-cv2-05a7c.py" \
     --repo "$PWD" --out "$LOCAL/cv2-05a7c-tools.tar" --tools-list-sha256 "$TL" > "$LOCAL/PACK.json"
   python3 -I -B -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["commit"]==sys.argv[2], "HEAD changed: restart preparation"' "$LOCAL/PACK.json" "$COMMIT"
@@ -520,7 +520,7 @@ staging. It does not run `discover`, `preflight`, `start`, A-01 or any source-mo
   pin() { case "$1" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill SHA-256 pin'; exit 1;; esac; test "${#1}" -eq 64 || { echo 'STOP: SHA-256 length'; exit 1; }; }
   DROP=REPLACE_UNIQUE_DROP_NAME; COMMIT=REPLACE_COMMIT_40_HEX
   TAR_SHA=REPLACE_ARCHIVE_SHA256; BOOT_SHA=REPLACE_BOOTSTRAP_MANIFEST_SHA256; HELPER_SHA=REPLACE_STAGE_HELPER_SHA256
-  TL=c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc
+  TL=4b26b59260b6528b1747c05d2225c55b63e0c1e0252d47c3a925a621ed590636
   pin "$TAR_SHA"; pin "$BOOT_SHA"; pin "$HELPER_SHA"; pin "$TL"
   case "$DROP" in *REPLACE_*|''|*[!A-Za-z0-9_-]*) echo 'STOP: fill DROP'; exit 1;; esac
   case "$COMMIT" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill commit'; exit 1;; esac
@@ -559,7 +559,7 @@ before any real-item use; this is not G1/G2 approval and does not rerender real 
   printf '%s  %s\n' "$BOOT_SHA" BOOTSTRAP.sha256 | sha256sum --strict --check -
   sha256sum --strict --check BOOTSTRAP.sha256
   B="$HOME/catalog-assets/cv2-05a7-20261026"
-  TL=c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc
+  TL=4b26b59260b6528b1747c05d2225c55b63e0c1e0252d47c3a925a621ed590636
   python3 -I -B "$I/smoke-cv2-05a7c.py" --tools-dir "$B/tools-reviewed-v1" --tools-list-sha256 "$TL" --dry-run
   python3 -I -B "$I/smoke-cv2-05a7c.py" --tools-dir "$B/tools-reviewed-v1" --tools-list-sha256 "$TL"
 )
@@ -674,7 +674,52 @@ Logs: `/private/tmp/cv2-05a7c-pack-tests.log`, `/private/tmp/cv2-05a7c-stage-tes
   (`unittest discover`): see final run below.
 - New hashes: `fit-explicit-scale.mjs` `dbf07c092e20c27a0c8838511488b38e69cf269a117a847654e28b88d0c5f715`
   (was `162250a4…13a382`, then `47452c24…7e3c` before the review fixes). Tools list `cv2-05a7-tools.sha256`
-  `c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc` (supersedes `1e6d39f7…076c09` and the interim `c22a0429…fb12d9`).
+  `c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc` (supersedes `1e6d39f7…076c09` and the interim `c22a0429…fb12d9`; itself superseded by `f4e810c3…822be1a`, then by `4b26b592…ed590636`, see the room stage meshopt decode fix section).
   The earlier 05a7c server staging used the old list and must be re-packed and re-staged with the new pin
   before any real stage run; the earlier run's records above stay as history.
 - Independent review: `CV2-05a7-accessor-fix-review.md` (ACCEPT WITH FIXES, F1-F4 applied).
+
+## Room stage meshopt decode fix (2026-10-27)
+
+- Finding: on the ai-server the `room` stage failed with `PINNED_IMPORTER_EXTENSION_UNSUPPORTED`. The room row
+  passed the a01-final primary GLB (uses `EXT_meshopt_compression`) straight to the renderer, so A's
+  `import_document` rejected it. The 05a7c smoke used an uncompressed box and never exercised this path.
+- `run-cv2-05a7.py`: the decode step that `render-pre`/`render-final` already had (A's pinned
+  `decode-evidence.mjs` in the worker container, `row['decoder_receipt']`, decoded dir mounted as an input, separate
+  `-render.json` input) now also runs for `stage == 'room'`. The primary header/JSON chunk is validated first
+  (`primary_not_glb`, `primary_json_not_object`), so a malformed primary fails closed with a reason code.
+  `stage_receipt` (room) requires the receipt's `decoder_receipt` to equal the row's and, with a decoder reference,
+  re-reads `decoded/receipt.json` and `evidence-only.glb`: `decoder_comparison_sha256` must equal the bridge's canonical
+  hash, `render_input` must equal the bridge's intermediate path and sha256, and the file must still hash to it
+  (`room_decoder_binding`, `hash_mismatch`). Without a decoder reference those two keys must be absent.
+- `render-room-cv2.py`: optional `decoder_receipt`, verified by A's own `verify_inputs` (executed from the
+  hash-pinned `render-evidence.py`): receipt contract, source sha256/path/bytes chain, removed/source extensions,
+  worker image and worker sha pins, triangle and bounds chain against the original primary, decoded file hash and
+  path. `DECODER_TOOL_SHA256` (hash of A's `decode-evidence.mjs`) must equal the bridge's `tool_sha256`. The decoded GLB
+  is imported; `source_sha256`, expected bounds and `verify_integrity` stay bound to the original primary
+  (`verify_integrity` body unchanged and still equal to A's statements). After the render `verify_bridge` re-runs the
+  bridge chain and compares the source and decoded bytes it returns with the ones used (`DECODED_CHANGED`). The room
+  receipt gets `decoder_receipt`, `decoder_comparison_sha256` and `render_input` (via `decoder_fields`) only when a
+  bridge was used; a meshopt source without a bridge is refused with `MESHOPT_REQUIRES_VERIFIED_BRIDGE`.
+- Review fixes (`CV2-05a7-room-decode-review.md`, ACCEPT WITH FIXES, F1-F7 applied): F1 output path is resolved
+  (`OUTPUT_PATH` for `.`/`..` names) before the first overlap check and mkdir; F2 runner cross-checks as above;
+  F3 the evaluated triangle count is kept and checked with A's `triangle_count_evidence` (all room rows, not only
+  decoded ones; a missing expected count fails closed); F4 header validation; F5 post-render comparison uses the bytes
+  `chain()` returns instead of a third read; F6 behavioural tests; F7 historical renderer hash note marked superseded.
+- Tests: `test_render_room_cv2.py` 19 (+9 over the original 10), `test_cv2_05a7.py` 16 (+3, mocked container: decode then
+  room with decoder dir mounted and receipt ref bound; eight tamper cases incl. a decoded file swapped after the
+  container; no decode step, stray decoder keys and bad primaries for uncompressed rows), `test_review_runner.py` fixture
+  primary made a valid GLB header. New room tests drive `main` with a stubbed bpy through the decoder path (decoded GLB
+  imported, seven tamper cases create no output, triangle mismatch, parent-hop output), call `verify_bridge` and
+  `decoder_fields` directly, and keep only a call-order check on `main`'s AST. `unittest discover` in
+  `tools/catalog-cv2`: 95 tests OK; `test_explicit_scale.mjs` 11 tests, 10 pass, 1 skipped (no real GLB), 0 fail;
+  eslint on `tools/catalog-cv2` clean. The smoke harness is unchanged (synthetic uncompressed 12-triangle box); the
+  real meshopt path stays unproven on the server until the room stage is re-run.
+- New hashes: `run-cv2-05a7.py` `ca016e2dd7f869b04bf8dc944e2c8be94a2686e79e77c822bd0636ec0ec8dcf8`
+  (supersedes `7fe811c1…4337` and `96759a63…cec9b`); `render-room-cv2.py`
+  `0366b98cc9a3ba8ece5c807d975c74a23a017023720be7d64fc443341b22c0ce` (supersedes `e4d49c25…d899` and `2aafc15c…73ee9`).
+  Tools list `cv2-05a7-tools.sha256`
+  `4b26b59260b6528b1747c05d2225c55b63e0c1e0252d47c3a925a621ed590636` supersedes the interim
+  `f4e810c3453ef10c237e4c07cbb4f11c56ffbd1f2325e37ff3a06a4cb822be1a` and
+  `c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc`. All `TL=` literals above use the new digest;
+  the server tools must be re-packed, re-staged and re-pinned before the next room stage run.

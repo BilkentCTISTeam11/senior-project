@@ -11,6 +11,7 @@ import types
 
 
 EVIDENCE_SHA256 = '2000ff641369e6cddadaefb16741ccfedcf908a51c5dfe4e85e2f28122f64632'
+DECODER_TOOL_SHA256 = 'db7e2ca435015ad4a77ef381766ef6784c5056b1f5525ae85086e5ba2f6364c0'
 BLENDER_IMAGE = 'renoda/blender:4.2.3@sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163'
 # Category/mount contract from CV2-05a7 §1. Fixture rows are opt-in G2 rerenders.
 ITEMS = {
@@ -142,6 +143,17 @@ def verify_integrity(e, bpy, originals, imported, source, row):
     e.require(hashlib.sha256(source.read_bytes()).hexdigest() == row['source_sha256'], 'SOURCE_CHANGED')
 
 
+def verify_bridge(chain, raw, render_bytes):
+    """Post-render: the whole bridge chain still verifies and both the source and decoded bytes are unchanged."""
+    checked = chain()
+    need(checked[1] == raw and checked[3] == render_bytes, 'DECODED_CHANGED')
+
+
+def decoder_fields(row, bridge, render_file, render_bytes):
+    return dict(decoder_receipt=row['decoder_receipt'], decoder_comparison_sha256=bridge['comparison']['canonical_sha256'],
+                render_input=dict(path=str(render_file), sha256=hashlib.sha256(render_bytes).hexdigest()))
+
+
 def main():
     from mathutils import Vector
     from bpy_extras.object_utils import world_to_camera_view
@@ -160,23 +172,38 @@ def main():
     raw = source.read_bytes()
     e.require(hashlib.sha256(raw).hexdigest() == row['source_sha256'], 'SOURCE_HASH')
     document, binary = e.glb(raw)
+    # Canonical output path before any overlap check or mkdir (no '..' hops into the input or tools trees).
+    e.require(a.output.name not in ('', '.', '..'), 'OUTPUT_PATH')
+    a.output = safe(a.output.parent) / a.output.name
+    render_file, render_bytes, bridge, chain = source, raw, None, None
+    if row.get('decoder_receipt'):
+        # Same verified A bridge as render-evidence.py: import the decoded GLB, stay bound to the source sha256.
+        e.require(a.input is not None, 'DECODER_REQUIRES_INPUT_FILE')
+        def chain():
+            checked = e.verify_inputs(dict(row, expected_bounds=row['bounds']), a.input, a.output)
+            e.require(checked[6]['tool_sha256'] == DECODER_TOOL_SHA256, 'DECODER_TOOL_PIN')
+            return checked
+        _, _, render_file, render_bytes, document, binary, bridge = chain()
+    else:
+        e.require(e.TRANSPORT not in e.extension_inventory(document), 'MESHOPT_REQUIRES_VERIFIED_BRIDGE')
     e.require(not any(v.get('uri') for k in ('buffers', 'images') for v in document.get(k, [])), 'EXTERNAL_RESOURCE')
-    safe(a.output.parent)
     a.output.mkdir()
     a.output = safe(a.output)
     e.require(a.output.is_dir() and not any(a.output.iterdir()), 'EXCLUSIVE_ITEM_OUTPUT')
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.unit_settings.scale_length = 1
-    imported = e.import_document(bpy, source, document, binary)
+    imported = e.import_document(bpy, render_file, document, binary)
     originals = [(o, o.matrix_world.copy(), o.data) for o in scene.objects]
     for o, _, _ in originals:
         if o.type in ('LIGHT', 'CAMERA'):
             o.hide_render = True
-    bounds, _ = e.evaluated_geometry(bpy)
+    bounds, triangles = e.evaluated_geometry(bpy)
     expected = row['bounds']
     e.equal_bounds(bounds, {'min': [expected['min'][0], -expected['max'][2], expected['min'][1]],
                             'max': [expected['max'][0], -expected['min'][2], expected['max'][1]]})
+    e.triangle_count_evidence(document, binary, row.get('expected_triangle_count'), triangles,
+                              lambda: e.evaluated_triangle_topology(bpy))
     lo, hi = Vector(bounds['min']), Vector(bounds['max'])
     dims = hi - lo
     size = max(dims)
@@ -269,6 +296,8 @@ def main():
     scene.render.filepath = str(a.output / 'room.png')
     bpy.ops.render.render(write_still=True)
     verify_integrity(e, bpy, originals, imported, source, row)
+    if bridge:
+        verify_bridge(chain, raw, render_bytes)
     image = bpy.data.images.load(str(a.output / 'room.png'), check_existing=False)
     decoded = e.decoded_image(bpy, image)
     e.require(decoded['width'] == 1600 and decoded['height'] == 1200, 'PNG_SIZE')
@@ -281,6 +310,8 @@ def main():
     e.require(sha(Path(__file__).with_name('render-evidence.py')) == EVIDENCE_SHA256, 'RENDER_EVIDENCE_HASH')
     r = receipt(row, a.output / 'room.png', renderer_sha)
     r['scene_sha256'] = sha(a.output / 'scene.json')
+    if bridge:
+        r.update(decoder_fields(row, bridge, render_file, render_bytes))
     with (a.output / 'receipt.json').open('x') as f:
         json.dump(r, f, sort_keys=True, indent=2, allow_nan=False)
         f.write('\n')
