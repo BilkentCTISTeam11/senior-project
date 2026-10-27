@@ -139,3 +139,25 @@ the digests r2 cites (checked by the frozen-data test only when the files exist)
 | R6 | `runCli` test with the production pins and synthetic inputs expects `selection_pin_mismatch` and writes nothing |
 | R7 | `verifyR3PNumbers` (id conventions, r3 counts vs pin, every r3 id accepted, 268/263/5, owner drop accepted and in r2, `missingFromA` empty) is pure and tested; `freeze-r3.ts` requires `--out-dir`, refuses to overwrite a file with other bytes, and parses report rows with a strict schema |
 | R8 | runbook wording ("before reading any of the review inputs"); `freeze-r3.ts` runs `main()` only when it is the entry script (importing the emitted `dist` copy does nothing, checked); the Step P table is restored byte-for-byte to HEAD; the spec path list names `CV2-05a7d-validation.md` and the new test and adapter files |
+
+## Step S (authoritative pass) — ai-server, 2026-10-27
+
+Bundle `catalog-inspector-f5c6a8c816b14df1.cjs` (sha `f5c6a8c816b14df126b73bcf58f7e5b8d5de470288457d8dbe64c5ad953b78f7`),
+built twice reproducibly from a detached worktree at `7756073`; inputs tarball `cb70c1aa…11e5`, list
+`3353878d…2c22`. `run-S.sh` prepared by a Claude Sonnet agent, read by the orchestrator before running.
+
+- First attempt `A09_RUN=20261027T135406Z`: 6.1 parse exit 0, but the summary checker failed to find the log —
+  `A09_OUT` was only set inside guarded subshells. Orchestrator fix: one top-level line
+  `A09_OUT="$HOME/catalog-inspect/a09-$A09_RUN"` (run-S.sh sha `a3bb0c34…0b98` → `70ed9a95…bfb`). Stopped run kept.
+- Second attempt `A09_RUN=20261027T135455Z`: 6.1 PASS, unpack 0, 6.2 clean, 6.3 PASS, 6.4 inspect exit 2/2/2
+  (fixtures/sam3d/abo, allowed) and PASS, **6.5 exit 2: not admissible.**
+  - `selectedCount` 267, selection sha `7e78ed6c…`, `admitted` 261 of 285, `mobileDerivationPending` 3.
+  - `seedBlockers` (6), all `category_role_mismatch` with A's flag `mount_policy_conflict`:
+    - `abo:B07B4SCPPX`, `abo:B07B4YXNRL`, `abo:B07DBCFNFR`, `abo:B07QBQD99G`, `abo:B07QFRSM5D` — `yatak-basligi`
+      (ABO free-standing headboards on legs); A mount `floor`, role table `mounts: ["wall"]`.
+    - `abo:B07K7NYB8K` — `ayakkabilik-portmanto` ("étagère suspendue pour entrée", wall-hung); A mount `wall`,
+      role table `mounts: ["floor"]`.
+  - Checker expectation error: `aOnly` is `["abo:B0857JPHNF", "renoda-sam3d:toaster-oven"]`; A's own selected
+    seed still lists toaster-oven (spec F5 already said the literal difference set cannot hold). Not a defect.
+- Report `dry-run/report.json` copied to the session scratchpad `05a7d-S/back/`. Nothing frozen was edited.
+  Next: owner decision on the six role mismatches, then a new committed revision and a new S run.
