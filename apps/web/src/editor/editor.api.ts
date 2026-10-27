@@ -109,12 +109,19 @@ export const useRoom = (id: string | undefined) =>
     staleTime: Infinity,
   });
 
+/** The batch endpoint answers at most this many ids per request (products.controller `batch`). */
+export const PRODUCTS_BATCH_LIMIT = 100;
+
 export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
-  const products = await api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(ids.join(','))}`, {
-    anonymous: true,
-  });
-  return mapMobileAssetUrls(products, deviceTier());
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(ids.slice(i, i + PRODUCTS_BATCH_LIMIT));
+  const pages = await Promise.all(
+    chunks.map((chunk) =>
+      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}`, { anonymous: true }),
+    ),
+  );
+  return mapMobileAssetUrls(pages.flat(), deviceTier());
 }
 
 /**
