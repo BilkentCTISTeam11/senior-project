@@ -412,7 +412,7 @@ describe('textures are never disposed with an instance (F8)', () => {
     const texture = new THREE.Texture();
     const textureDispose = vi.fn();
     texture.addEventListener('dispose', textureDispose);
-    const source = new THREE.MeshStandardMaterial({ map: texture });
+    const source = new THREE.MeshStandardMaterial({ map: texture, metalness: 1, roughness: 0.37 });
     const sourceDispose = vi.fn();
     source.addEventListener('dispose', sourceDispose);
     const scene = new Group();
@@ -422,6 +422,9 @@ describe('textures are never disposed with an instance (F8)', () => {
     const clone = meshesOf(groupAt(3, 0, 3))[0]!.material as MeshStandardMaterial;
     expect(clone).not.toBe(source);
     expect(clone.map).toBe(texture); // shared with the cached GLTF
+    expect(clone.metalness).toBe(0);
+    expect(source.metalness).toBe(1); // only the instance clone is normalised
+    expect(clone.roughness).toBe(source.roughness);
     const cloneDispose = vi.fn();
     clone.addEventListener('dispose', cloneDispose);
     await act(async () => root?.unmount());

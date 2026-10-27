@@ -3,7 +3,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Component, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GripVertical, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Color, type Group, type Material, type Mesh, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
@@ -42,6 +42,7 @@ import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
+import { editorMetalness } from './editorMaterial';
 
 interface Props {
   item: PlacedItem;
@@ -779,6 +780,7 @@ function Model({
             for (const hook of ['onBeforeCompile', 'customProgramCacheKey'] as const)
               if (Object.prototype.hasOwnProperty.call(material, hook))
                 next[hook] = (material as unknown as Record<string, unknown>)[hook];
+          if (next instanceof MeshStandardMaterial) next.metalness = editorMetalness(next);
           if (next) owned.push(next as unknown as Material);
           else shared++;
           if (isGlow) {
