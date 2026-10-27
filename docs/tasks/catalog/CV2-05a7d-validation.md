@@ -253,3 +253,23 @@ The table intentionally excludes this validation document itself (no self-refere
 | `docs/tasks/catalog/CV2-05a7d-role-widening.md` | `bd06dff312c09d5d8eca2806c7866d214fa976d6952c8ed4f6336a92a2b0dd68` |
 | `docs/tasks/catalog/CV2-05a7d-selection-freeze-dry-run.md` | `81712a60c8c4ee9b9ae9df44943fffa365be04a4d37356c32cb4a6b92ad791bd` |
 | `docs/tasks/catalog/CV2-05a-ai-server-runbook.md` | `4413c58db4151047f1e472644257eb394757c1a16652b43f442c801ce3fb8929` |
+
+## Step S re-run after the role widening — PASS (2026-10-27)
+
+Same bundle `catalog-inspector-f5c6a8c816b14df1.cjs` (`f5c6a8c8…78f7`; no code change since `7756073`, the role table
+is an input file and is not embedded). New inputs: `category-roles.json` from `de7a812`
+(`2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9`), list `eb3d6897…91bb`, tarball
+`a027ae05…bf33` (same 18 members as before). `run-S2.sh` (`ca6bfa94…d4a2`) differs from `run-S.sh` only in those
+two literals, the corrected `aOnly` expectation (`abo:B0857JPHNF`, `renoda-sam3d:toaster-oven`) and the
+`categoryRolesMatchesA` note. The orchestrator built the inputs and edits (Codex out of quota); bash -n and
+shellcheck clean. The owner's SSH session dropped once before launch and was reconnected by the owner.
+
+`A09_RUN=20261027T153706Z`: 6.1/6.3/6.4 PASS; **6.5 PASS, `S VERDICT: PASS`.** Orchestrator check of the scp copy
+(`dry-run/report.json` `7c15cbcd527a3d01d014ae2b2e13e7e1c50f864bb08304829ee0b8e01d01dde9`):
+`seedAdmissible` true, selected 267 / admitted 267 (abo 212, fixture 27, sam3d 28), `seedBlockers` [], no blocker
+on any selected row, `missingFromA` [], `bOnly` [], `aOnly` = B0857JPHNF + toaster-oven, `proposeDeviationDrops`
+kept [], `mobileDerivationPending` 3 (basin-pedestal, coffee-machine-espresso, toilet-close-coupled),
+`categoryRolesMatchesA` false (expected after widening). Info: `mount_overridden` floor → surface on
+microwave-grill-25l and microwave-solo-20l (A's override, consistent with surface hosts).
+
+05a7d is complete. Next: 05b–05e (seed gate, importer, R2 upload, live DB) per spec §3; push/PR timing with the owner.
