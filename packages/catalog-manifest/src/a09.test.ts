@@ -1149,6 +1149,7 @@ describe('CV2-05a7b supplement merge (§7)', () => {
     );
     // C9: the new supplement reason is part of the evidence vocabulary.
     expect(A09_EVIDENCE_REASONS).toContain('cv2_05a7_scale_lineage_broken');
+    expect(A09_REVIEW_REASONS).toContain('cv2_05a7_g2_decision_missing');
     expect(r.record('renoda-sam3d:fan-tower')).toMatchObject({ status: 'unknown' });
     expect(r.record('renoda-sam3d:fan-tower').sourceReasons).toEqual([
       'cv2_05a7_scale_lineage_broken',

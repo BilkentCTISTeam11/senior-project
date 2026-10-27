@@ -7,7 +7,10 @@ committed.**
 **Pinned inputs.**
 - Owner decisions: CV2-05a5 §4; CV2-05a6 (`CV2-05a6-sam-equivalents.json`, committed in 90cbd56, sha256
   `bdc60dc99891c6875c6ed635b4883bc503f983d9abd6898dc12cb2268f3063c2`).
-- A's final-v1: `final-manifest-v1.jsonl` `0ae2cb32…1f0f`, `COMPLETED.json` `acd6ee7d…e379b` (A's HASHES.txt).
+- A's final-v1: `final-manifest-v1.jsonl`
+  `0ae2cb32d36c4c13d545fe93c4d0ad3b6dbcdf42bbe85e955fa74c14427a1f0f`,
+  `COMPLETED.json` `acd6ee7d81de7fb25fb6a209883c452bcd7368256191c3e42cf724e23f3e379b`
+  (full digests verified by the orchestrator's K9 server inspection).
 - B adapter: committed in 41a835d (K1 overrides, K8 `--equivalents`, C9 vocabularies).
 
 The M8 worktree is read only.
@@ -287,7 +290,7 @@ A reviewed copy of `render-sam-room.py`. It imports the hash-checked staged `ren
   `/app/worker/dist/glb.js` `0efd1ec8…b5a9`); Blender 4.2.3
   `sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163`.
 
-**`run-cv2-05a7.py` subcommands.** `discover` (read-only), `preflight`, `scale`, `a01-pre`, `render-pre`,
+**`run-cv2-05a7.py` subcommands.** `discover` (read-only), `preflight`, `start` (writes the internal `scale` stage), `a01-pre`, `render-pre`,
 `contracts pending|approve`, `a04`, `a01-final`, `render-final`, `room`, `ledger`.
 - It hard-codes the tool digests, the 15 ids, the §1 table and the base-expectations digest.
 - Containers are named, with at most 2 concurrent. The watchdog allows 180 s for worker/A-03 steps and
@@ -299,11 +302,17 @@ A reviewed copy of `render-sam-room.py`. It imports the hash-checked staged `ren
 ```
 docker run --rm --pull=never --name <unique> --user <uid>:<gid> --network=none --ipc=none --read-only \
   --cap-drop=ALL --security-opt=no-new-privileges --cpus=2 --memory=2g|3g(A-01) --pids-limit=128 \
-  --tmpfs /tmp:rw,size=256m --env HOME=/tmp \
+  --memory-swap=2g|3g(A-01) --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m --env HOME=/tmp \
   --mount type=bind,src=X,dst=X,readonly …  (tools dir, inputs, source GLBs: always readonly) \
   --mount type=bind,src=<new stage dir>,dst=<same> --entrypoint node|blender <pinned image id>
 ```
-Blender uses A-09c's limits: 2 CPU, 2 GiB, 128 PIDs, 900 s. Only the new stage directory is writable.
+Blender uses A-09c's limits: 2 CPU, 2 GiB, 128 PIDs, 900 s. Host uid must be nonzero. Swap is disabled
+by setting `--memory-swap` equal to `--memory`. Captured stdout/stderr are bounded by the wrapper.
+Only the new stage directory is writable on persistent storage; `/tmp` is a separate 256 MiB tmpfs.
+The tmpfs cap does **not** cap the bind-mounted stage directory: model copies, decoded GLBs, PNGs,
+receipts and failed attempts consume host disk. Check `df -h` before each stage and retain enough free
+space for its new outputs plus the retained previous/failed attempts; stop and report if insufficient.
+No automatic deletion or pruning is permitted.
 
 ## 4. Server layout
 
@@ -318,7 +327,12 @@ Blender uses A-09c's limits: 2 CPU, 2 GiB, 128 PIDs, 900 s. Only the new stage d
 | `BASE/a04-v1/` · `a01-final-v1/` · `render-final-v1/` · `room-v1/` | second half |
 | `BASE/supplement-v1/` | the bundle |
 
-Nothing is resumed. A rerun goes to `-v2`, and the old directory is kept.
+Nothing is resumed in place. The runner uses fixed `*-v1` stage paths and refuses an existing output
+before creating anything. For a failed stage, the orchestrator first inspects it, confirms it has no
+successful downstream consumers, then archives that **whole failed directory** with a manual `mv`
+to a fresh, unused `*-failed-attempt-N` sibling (never delete it). Only then rerun the same command
+with the same previous-summary pin. Do not archive or rename a successful stage referenced by later
+receipts. If any downstream consumer exists, STOP and plan a fresh isolated run instead.
 
 ## 5. Delivery parts (C15)
 
@@ -372,19 +386,21 @@ Nothing is resumed. A rerun goes to `-v2`, and the old directory is kept.
   scp -r "$U" "$INSPECT_HOST:catalog-assets/" && scp "$S/HASHES.git" "$INSPECT_HOST:catalog-assets/cv2-05a7-incoming-v1/" )
 ```
 
-**R1a — server, read-only discovery.** No file is created.
+**R1a — server, read-only source/image inventory.** No file is created; full discovery follows staging in R1b.
 ```sh
 ( set -eu; C="$HOME/catalog-assets"; I="$C/cv2-05a7-incoming-v1"
   test ! -e "$C/cv2-05a7-20261026" || { echo 'STOP: base exists'; exit 1; }
-  test "$(sha256sum "$I/cv2-05a7-tools.sha256" | cut -d' ' -f1)" = REPLACE_TOOLS_LIST_SHA || { echo STOP; exit 1; }
+  TL=REPLACE_TOOLS_LIST_SHA; case "$TL" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill tools-list digest'; exit 1;; esac
+  test "${#TL}" -eq 64 || { echo 'STOP: tools-list digest must be 64 hex'; exit 1; }
+  test "$(sha256sum "$I/cv2-05a7-tools.sha256" | cut -d' ' -f1)" = "$TL" || { echo STOP; exit 1; }
   (cd "$I" && sha256sum -c --ignore-missing cv2-05a7-tools.sha256)
   ls -d "$C"/a02-20261023/tools*; sha256sum "$C"/a02-20261023/tools*/fit-nominal.mjs \
     "$C/a09-20261026/tools-reviewed-v1/build-a09-final-manifest.py" "$C/a09-20261026/control-v1/build-inputs.json"
   for i in sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac \
            sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163; do docker image inspect -f '{{.Id}}' "$i"; done
-  df -h "$C"; python3 -I -B "$I/run-cv2-05a7.py" discover --catalog-root "$C" )
+  df -h "$C" )
 ```
-`discover` prints JSON with:
+`discover` in R1b prints JSON with:
 - per id: the A-02 receipt basis and fields (U4), the `modelDims` match, `source_basis`, the studio PNG size
   (D8, U3);
 - the hob pins;
@@ -400,38 +416,81 @@ Any mismatch: STOP and report.
 ```sh
 ( set -euo noclobber; C="$HOME/catalog-assets"; I="$C/cv2-05a7-incoming-v1"; B="$C/cv2-05a7-20261026"; T="$B/tools-reviewed-v1"
   A02T=REPLACE_A02_TOOLS_DIR; case "$A02T" in REPLACE_*) echo STOP; exit 1;; esac
+  TL=REPLACE_TOOLS_LIST_SHA; case "$TL" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill tools-list digest'; exit 1;; esac
+  test "${#TL}" -eq 64 || { echo 'STOP: tools-list digest must be 64 hex'; exit 1; }
+  test "$(sha256sum "$I/cv2-05a7-tools.sha256" | cut -d' ' -f1)" = "$TL" || { echo 'STOP: tools-list mismatch'; exit 1; }
   mkdir -m 700 "$B" "$T" "$B/control-v1"
   cp "$I"/{fit-explicit-scale.mjs,run-cv2-05a7.py,render-room-cv2.py,build-cv2-05a7-supplement.py,cv2-05a7-tools.sha256} "$T/"
   cp "$I"/{cv2-05a7-base-expectations.json,CV2-05a6-sam-equivalents.json,CV2-05a5-final-manifest-adapter.md,CV2-05a7-sam-hob-completion.md,HASHES.git} "$B/control-v1/"
+  cp "$I"/{cv2-05a7-base-expectations.json,CV2-05a6-sam-equivalents.json,CV2-05a5-final-manifest-adapter.md} "$T/"
   cp "$C/a01-20261023/tools-reviewed-r5/prepare.mjs" "$C/a08b-20261025/tools-reviewed-v1/normalize-origin.mjs" "$A02T/fit-nominal.mjs" "$T/"
   cp "$C"/a03-20261023/tools-reviewed-e3/{decode-evidence.mjs,render-evidence.py,keyif-a01-runtime.json} "$T/"
   cp "$C/a09-20261026/tools-reviewed-v1/build-a09-final-manifest.py" "$T/"
   chmod -R a-w "$T"; (cd "$T" && sha256sum -c cv2-05a7-tools.sha256)
-  python3 -I -B "$T/run-cv2-05a7.py" preflight --base "$B" )
+  python3 -I -B "$T/run-cv2-05a7.py" discover --base "$B" --catalog-root "$C" --tools-list-sha256 "$TL"
+  python3 -I -B "$T/run-cv2-05a7.py" preflight --base "$B" --tools-list-sha256 "$TL" )
 ```
-**Pass:** every check prints OK and `preflight` prints `{"success":true}`.
+Every list entry is staged as a regular file in `tools-reviewed-v1/`, including copies of the three
+pinned control artifacts (expectations, equivalents and the CV2-05a5 adapter document). The originals
+remain in `control-v1/` for input-pack provenance. Consequently the strict R1b `sha256sum -c` check has
+no missing entries; it never depends on fallback path resolution. The runner verifies the full list
+digest, every listed file, its own file hash and the exact tools-directory file set (list names plus
+the list itself) before continuing. Missing, additional, symlinked or modified tools stop execution.
+
+**Pass:** every check prints OK, discovery matches all pins, and `preflight` prints `{"success":true}`.
 
 **R2–R4 — in a server tmux session.** First `tmux new-session -s cv2-05a7` in %31. Each command needs the
 previous `SUMMARY.json` digest, which the orchestrator reads and fills in.
 ```sh
-( set -eu; test -n "${TMUX:-}" || { echo 'STOP: run inside tmux'; exit 1; }
-  B="$HOME/catalog-assets/cv2-05a7-20261026"; run() { python3 -I -B -u "$B/tools-reviewed-v1/run-cv2-05a7.py" "$@"; }
-  STAGE=REPLACE_STAGE; P=REPLACE_PREVIOUS_SUMMARY_SHA
-  case "$STAGE $P" in *REPLACE_*) echo 'STOP: fill stage and digest'; exit 1;; esac
-  if [ "$STAGE" = scale ]; then run scale --base "$B"; else run "$STAGE" --base "$B" --previous-sha256 "$P"; fi )
+( set -euo noclobber; test -n "${TMUX:-}" || { echo 'STOP: run inside tmux'; exit 1; }
+  B="$HOME/catalog-assets/cv2-05a7-20261026"
+  pin() { case "$1" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill SHA-256 pin'; exit 1;; esac; test "${#1}" -eq 64 || { echo 'STOP: SHA-256 must be 64 hex'; exit 1; }; }
+  TL=REPLACE_TOOLS_LIST_SHA; STAGE=REPLACE_STAGE; P=REPLACE_PREVIOUS_SUMMARY_SHA
+  pin "$TL"; case "$STAGE" in *REPLACE_*|'') echo 'STOP: fill stage'; exit 1;; esac
+  case "$STAGE" in start|a01-pre|render-pre|a04|a01-final|render-final|room) ;; *) echo 'STOP: use explicit G1/G2 blocks'; exit 1;; esac
+  run() { python3 -I -B -u "$B/tools-reviewed-v1/run-cv2-05a7.py" "$@" --base "$B" --tools-list-sha256 "$TL"; }
+  if [ "$STAGE" = start ]; then test "$P" = none || { echo 'STOP: start uses P=none'; exit 1; }; run start
+  else pin "$P"; run "$STAGE" --previous-sha256 "$P"; fi )
 ```
-- The orchestrator fills in both literals before each paste: `scale` with `P=none`, then `a01-pre`, then
-  `render-pre`.
-- Expected `scale`: 13 × `staged`.
+- The orchestrator fills in both literals before each paste: `start` with `P=none`, then `a01-pre`, then
+  `render-pre`. `start` is the dedicated scale command; there is no top-level `scale` command.
+- Expected internal `scale` stage (`scale-v1/`): 13 × `staged`.
 - Expected `a01-pre`: `numeric_pass`. The toaster may end `topology_quarantine`; per D5 it then stays out
   and gets a separate repair task.
 - Expected `render-pre`: 3 views of 1000 px, `evidence_only`. The hobs reuse their pinned views.
 - The orchestrator scp's the PNGs and receipts to local, re-verifies every hash and publishes the private
   contact sheet.
 
-**G1.** The owner decides per id. The orchestrator commits `g1-decisions.json` and uploads it with an R0-style
-scp. Then: `run contracts pending` → `run contracts approve` (S5) → `run a04` → `run a01-final` →
-`run render-final` → `run room`, using the same guarded block.
+**G1a — generate pending front/anchor contracts.** Run after `render-pre` is complete, before asking
+the owner for decisions. Fill the tools-list and `render-pre-v1/SUMMARY.json` digests.
+```sh
+( set -euo noclobber; test -n "${TMUX:-}" || { echo 'STOP: run inside tmux'; exit 1; }
+  B="$HOME/catalog-assets/cv2-05a7-20261026"
+  pin() { case "$1" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill SHA-256 pin'; exit 1;; esac; test "${#1}" -eq 64 || { echo 'STOP: SHA-256 must be 64 hex'; exit 1; }; }
+  TL=REPLACE_TOOLS_LIST_SHA; P=REPLACE_RENDER_PRE_SUMMARY_SHA
+  pin "$TL"; pin "$P"
+  python3 -I -B -u "$B/tools-reviewed-v1/run-cv2-05a7.py" contracts pending \
+    --base "$B" --tools-list-sha256 "$TL" --previous-sha256 "$P" )
+```
+
+**G1b — apply only the owner's explicit front/anchor approvals.** Show the pending rows and their
+hash-bound images on the private contact sheet. The owner decides per id; the orchestrator commits
+`g1-decisions.json`, uploads it with an R0-style scp into `control-v1/`, and fills all four pins below.
+`P` pins `contracts-pending-v1/SUMMARY.json`; `PD` pins `contracts-pending-v1/rows.jsonl`.
+```sh
+( set -euo noclobber; test -n "${TMUX:-}" || { echo 'STOP: run inside tmux'; exit 1; }
+  B="$HOME/catalog-assets/cv2-05a7-20261026"
+  pin() { case "$1" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill SHA-256 pin'; exit 1;; esac; test "${#1}" -eq 64 || { echo 'STOP: SHA-256 must be 64 hex'; exit 1; }; }
+  TL=REPLACE_TOOLS_LIST_SHA; P=REPLACE_PENDING_SUMMARY_SHA
+  PD=REPLACE_PENDING_ROWS_SHA; GD=REPLACE_G1_DECISIONS_SHA
+  pin "$TL"; pin "$P"; pin "$PD"; pin "$GD"
+  python3 -I -B -u "$B/tools-reviewed-v1/run-cv2-05a7.py" contracts approve \
+    --base "$B" --tools-list-sha256 "$TL" --previous-sha256 "$P" \
+    --pending "$B/contracts-pending-v1/rows.jsonl" --pending-sha256 "$PD" \
+    --decisions "$B/control-v1/g1-decisions.json" --decisions-sha256 "$GD" )
+```
+Then use the guarded R2–R4 block for `a04` → `a01-final` → `render-final` → `room`, filling each
+immediately previous SUMMARY digest before each paste. Nothing in G1a grants approval.
 
 | stage | expected |
 |---|---|
@@ -440,7 +499,22 @@ scp. Then: `run contracts pending` → `run contracts approve` (S5) → `run a04
 | render-final | source == final primary |
 | room | A-09c-shape receipts, 1600×1200 |
 
-**G2.** The same flow for `g2-decisions.json`, then `run ledger`. Upload the ledger's sha in the next step.
+**G2 — record the owner's final appearance decisions.** Show the final render/room images, hashes
+and the existing hob room images on the private contact sheet. The orchestrator commits
+`g2-decisions.json` with the owner's per-id pass/hold/fail decisions, uploads it with an R0-style scp
+into `control-v1/`, then fills all pins. `P` pins `room-v1/SUMMARY.json`. Missing decisions remain
+quarantined; no pass is inferred.
+```sh
+( set -euo noclobber; test -n "${TMUX:-}" || { echo 'STOP: run inside tmux'; exit 1; }
+  B="$HOME/catalog-assets/cv2-05a7-20261026"
+  pin() { case "$1" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill SHA-256 pin'; exit 1;; esac; test "${#1}" -eq 64 || { echo 'STOP: SHA-256 must be 64 hex'; exit 1; }; }
+  TL=REPLACE_TOOLS_LIST_SHA; P=REPLACE_ROOM_SUMMARY_SHA; GD=REPLACE_G2_DECISIONS_SHA
+  pin "$TL"; pin "$P"; pin "$GD"
+  python3 -I -B -u "$B/tools-reviewed-v1/run-cv2-05a7.py" ledger \
+    --base "$B" --tools-list-sha256 "$TL" --previous-sha256 "$P" \
+    --decisions "$B/control-v1/g2-decisions.json" --decisions-sha256 "$GD" )
+```
+Record the resulting ledger SHA-256 for the supplement pack; do not substitute the decisions-file pin.
 
 **R5 — supplement.**
 ```sh

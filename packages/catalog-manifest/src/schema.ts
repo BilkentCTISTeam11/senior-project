@@ -237,7 +237,7 @@ export const RecordSchema = z.strictObject({
   sourcePhotos: z
     .array(
       z.strictObject({
-        sourceUrl: z.url(),
+        sourceUrl: WebUrlSchema,
         licenceId: TextSchema,
         author: TextSchema,
         changes: TextSchema.optional(),

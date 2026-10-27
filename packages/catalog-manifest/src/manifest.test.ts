@@ -1108,6 +1108,30 @@ describe('CV2-05a2 owner decisions A1-A7', () => {
   });
 });
 
+describe('CV2-05a7 source photo references', () => {
+  it.each(['https://example.test/source.jpg', 'http://example.test/source.jpg'])(
+    'accepts a web source photo reference: %s',
+    (sourceUrl) => {
+      const r = validRecord();
+      r.sourcePhotos = [{ sourceUrl, licenceId: 'CC-BY-4.0', author: 'Artist' }];
+      expect(RecordSchema.safeParse(r).success).toBe(true);
+    },
+  );
+  it.each([
+    'file:///tmp/source.jpg',
+    'ftp://example.test/source.jpg',
+    'javascript:alert(1)',
+    'data:image/png;base64,AA==',
+  ])('rejects a non-web source photo reference: %s', (sourceUrl) => {
+    const r = validRecord();
+    r.sourcePhotos = [{ sourceUrl, licenceId: 'CC-BY-4.0', author: 'Artist' }];
+    const parsed = RecordSchema.safeParse(r);
+    expect(parsed.success).toBe(false);
+    if (!parsed.success)
+      expect(parsed.error.issues[0]?.path).toEqual(['sourcePhotos', 0, 'sourceUrl']);
+  });
+});
+
 describe('CV2-05a2 review fixes F1-F6', () => {
   it('debrands all 215 curated ABO source names without separator runs', () => {
     const fixture = JSON.parse(

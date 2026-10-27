@@ -60,6 +60,7 @@ export const A09_REVIEW_REASONS: readonly string[] = Object.freeze([
   'a02_fit_failed',
   'a09c_receipt_missing',
   'abo_mapping_missing',
+  'cv2_05a7_g2_decision_missing',
   'excluded_binding',
   'exact_hash_render_missing',
   'family_missing_or_ambiguous',
