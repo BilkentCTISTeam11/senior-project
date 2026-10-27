@@ -388,3 +388,236 @@ No A-worktree file was changed. Real 05a7c execution and G1/G2 owner decisions r
   `node --test test_explicit_scale.mjs` 7/7, `python3 -I -B` test_cv2_05a7, test_render_room_cv2,
   test_review_builder, test_review_guards, test_review_runbook, test_review_runner all OK.
 - Not run yet: real docker/Blender stages (05a7c), synthetic server render check of render-room-cv2.py.
+
+## 05a7c staging commands
+
+Prepared locally on 2026-10-27. **Not executed on the server.** These commands stage reviewed tools
+and run only an owned synthetic Blender smoke. They stop before `start`/scale, A-01, discovery of
+real assets, G1/G2 or any real-item processing. They do not authorise DB/Redis/R2/fal/network fetches.
+All remote commands are for the owner's existing SSH pane as OS user `ulas`, without sudo.
+
+### Reviewed implementation contract
+
+- `pack-cv2-05a7c.py` requires `--tools-list-sha256` (argparse `required=True`; `package()` takes the pin
+  as a mandatory argument), so it cannot run without the externally pinned list digest. It snapshots HEAD once and uses `git archive` plus independent Git-blob/hash
+  checks. Exactly eight committed regular payload files enter the tar: four B tools, base expectations,
+  the two pinned CV2-05a5/05a6 controls, and the tools hash list. The seven A tools are excluded from
+  the local archive and copied only from the literal reviewed server paths. Dirty working-tree/index
+  bytes are not payload. Unexpected names, links, export-ignore/substitution, absent HEAD files or
+  mismatching pins refuse. Outputs are exclusive `.tar` and `.tar.sha256`; no overwrite.
+- `cv2-05a7c-stage.sh` requires a helper hash before executing `stage-cv2-05a7c.py`. The owner also
+  checks the committed bootstrap-manifest pin **before** running any uploaded code. New bootstrap
+  scripts are transferred separately; they are deliberately not added to the frozen 14-tool list.
+- Stage validates the tar/list/commit pins, exactly eight repo-relative regular members (only their
+  ancestor directories and Git's commit PAX comment are allowed), 2 MiB per file/8 MiB per tar, and
+  every A7 hash. U1 is exactly `a02-20261023/tools-reviewed-e1/fit-nominal.mjs`, never tools-reviewed-v1.
+  Runtime JSON must bind the pinned worker image, module path and module hash. No A script executes.
+- Stage creates only `BASE/tools-reviewed-v1/` (14 listed files + list) and `BASE/control-v1/`
+  (three control copies, `HASHES.git`, `staging-receipt.json`). Later scale/A-01/etc directories
+  from spec §4 must stay absent until their manual stages; creating them now would break exclusivity.
+  `HASHES.git` is reconstructed from the externally SHA-pinned Git archive's exact payload bytes;
+  the receipt binds commit, tar/list pins, all tools/managed controls and A source paths/hashes.
+- Absent/empty BASE is prepared in a private sibling then atomically renamed. The sibling is a hidden
+  transient `.cv2-05a7c-stage-*` directory in `~/catalog-assets` (same filesystem, needed for the atomic
+  `rename`), outside `BASE`; it is removed on a clean error. After SIGKILL, power loss or ENOSPC it can remain
+  (a few hundred KB of tool copies, ignored by the idempotence logic): report it and clean it manually
+  (`ls -la ~/catalog-assets/.cv2-05a7c-stage-*`, then `rm -r` only that one named directory as `ulas`);
+  never delete `BASE` or anything else. Existing complete
+  matching managed state gives a read-only idempotent success. Partial/mismatched/symlinked state
+  refuses; no repair/deletion. Later stage directories and extra G1/G2 control **regular files** are
+  preserved; nonregular extra control entries refuse without following them. Rerun the same bundle
+  and pins; a different archive/provenance is not silently substituted for an existing receipt.
+- `smoke-cv2-05a7c.py` verifies staged pins, generates one tiny owned PBR box (12 triangles), covers
+  all **eight** distinct renderer scene kinds, and runs only the pinned local Blender image with
+  no network/pull, nonzero UID, read-only root/tools/inputs and bounded CPU/memory/swap/PID/tmpfs/
+  timeout/output. Only two authenticated renderer/helper copies and fresh synthetic files are mounted.
+  It never mounts catalogue/seed roots or reads real models. Outputs stay in a new
+  `/tmp/cv2-05a7c-smoke-*` directory. PNG decoding/CRC, source/model/material invariants and receipt
+  hashes are checked; `SMOKE.json` remains `synthetic:true`, `visual_pass:false`,
+  `human_acceptance:false`, `import_ready:false`. Failure keeps `FAILED.json` and bounded stderr.
+  A successful smoke proves headless dependencies/numeric integrity, not owner visual acceptance.
+  On any exit from a render (including Ctrl-C / `KeyboardInterrupt`) the named container gets
+  `docker stop --time 5` then `docker kill`, `FAILED.json` is written, and the exception is re-raised.
+
+### A. Local packaging (after the owner commits the reviewed new scripts)
+
+No commit was made by this preparation. The bootstrap-export guard below will stop while any new
+script is absent from HEAD. Exported execution code and payload both come from committed bytes;
+parallel unrelated WIP need not be discarded. Keep the printed LOCAL path and PACK/pin output.
+
+```sh
+( set -euo pipefail; umask 077
+  cd /Users/ulasctmac/projects/keyif-catalog-v2
+  COMMIT=$(git rev-parse --verify 'HEAD^{commit}')
+  BOOT=(tools/catalog-cv2/pack-cv2-05a7c.py tools/catalog-cv2/cv2-05a7c-stage.sh
+        tools/catalog-cv2/stage-cv2-05a7c.py tools/catalog-cv2/smoke-cv2-05a7c.py)
+  for f in "${BOOT[@]}"; do
+    git cat-file -e "$COMMIT:$f" || { echo "STOP: commit reviewed script first: $f"; exit 1; }
+  done
+  LOCAL=$(mktemp -d /private/tmp/cv2-05a7c-owner-XXXXXX)
+  git archive --format=tar "$COMMIT" -- "${BOOT[@]}" | tar -xf - -C "$LOCAL"
+  TL=1e6d39f7bd8ab4e93b21f151bce8ea537ce816355dfca2d57b5ede16ca076c09
+  python3 -I -B "$LOCAL/tools/catalog-cv2/pack-cv2-05a7c.py" \
+    --repo "$PWD" --out "$LOCAL/cv2-05a7c-tools.tar" --tools-list-sha256 "$TL" > "$LOCAL/PACK.json"
+  python3 -I -B -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["commit"]==sys.argv[2], "HEAD changed: restart preparation"' "$LOCAL/PACK.json" "$COMMIT"
+  mkdir "$LOCAL/bootstrap"
+  cp "$LOCAL/tools/catalog-cv2/"{cv2-05a7c-stage.sh,stage-cv2-05a7c.py,smoke-cv2-05a7c.py} "$LOCAL/bootstrap/"
+  ( cd "$LOCAL/bootstrap"
+    shasum -a 256 cv2-05a7c-stage.sh stage-cv2-05a7c.py smoke-cv2-05a7c.py > BOOTSTRAP.sha256
+    shasum -a 256 BOOTSTRAP.sha256 )
+  printf 'LOCAL=%s\n' "$LOCAL"
+  cat "$LOCAL/PACK.json" "$LOCAL/bootstrap/BOOTSTRAP.sha256"
+)
+```
+
+The payload-list pin above is the reviewed e168cad payload's unchanged list. If it changes in a later
+review, stop and update the reviewed pin; never infer a new trusted value from an unverified upload.
+The archive sha is printed in PACK.json. The bootstrap manifest's sha is printed separately; copy
+both pins from this **local** output into the SSH commands, along with COMMIT and helper hash.
+
+### B. Owner SSH pane: prepare an exclusive incoming drop
+
+The standard incoming-v1 directory is retained; a new unique subdirectory avoids overwriting an
+older handoff. Choose the same simple DROP name in B–E. No script or archive executes here.
+
+```sh
+( set -euo pipefail; umask 077
+  test "$(id -un)" = ulas && test "$(id -u)" -ne 0 || { echo 'STOP: use ulas without sudo'; exit 1; }
+  C="$HOME/catalog-assets"; I="$C/cv2-05a7-incoming-v1"; DROP=REPLACE_UNIQUE_DROP_NAME
+  case "$DROP" in *REPLACE_*|''|*[!A-Za-z0-9_-]*) echo 'STOP: fill simple unique DROP'; exit 1;; esac
+  test -d "$C" && test ! -L "$C" || { echo 'STOP: catalogue root'; exit 1; }
+  if [ ! -e "$I" ]; then mkdir -m 700 "$I"; fi
+  test -d "$I" && test ! -L "$I" && test ! -e "$I/$DROP" || { echo 'STOP: incoming exists/unsafe'; exit 1; }
+  mkdir -m 700 "$I/$DROP"
+)
+```
+
+### C. Local owner terminal: transfer only the prepared artifacts
+
+```sh
+( set -euo pipefail
+  LOCAL=REPLACE_LOCAL_DIRECTORY; DROP=REPLACE_UNIQUE_DROP_NAME
+  case "$LOCAL:$DROP" in *REPLACE_*) echo 'STOP: fill LOCAL and DROP'; exit 1;; esac
+  case "$DROP" in ''|*[!A-Za-z0-9_-]*) echo 'STOP: unsafe DROP'; exit 1;; esac
+  test -d "$LOCAL/bootstrap" && test -f "$LOCAL/PACK.json" || { echo 'STOP: missing local pack'; exit 1; }
+  scp "$LOCAL/cv2-05a7c-tools.tar" "$LOCAL/cv2-05a7c-tools.tar.sha256" \
+    "$LOCAL/bootstrap/cv2-05a7c-stage.sh" "$LOCAL/bootstrap/stage-cv2-05a7c.py" \
+    "$LOCAL/bootstrap/smoke-cv2-05a7c.py" "$LOCAL/bootstrap/BOOTSTRAP.sha256" \
+    "ulas@ai-server:catalog-assets/cv2-05a7-incoming-v1/$DROP/"
+)
+```
+
+### D. Owner SSH pane: verify bootstrap, dry-run, then stage R0/R1
+
+Fill all literals from A's local output. This block verifies the bootstrap manifest before using its
+file entries; verifies tar bytes against the pinned `TAR_SHA` and compares the uploaded sidecar only as plain text
+(regular non-symlink file, exact string; the sidecar is never passed to `sha256sum -c`); then performs dry-run and
+staging. It does not run `discover`, `preflight`, `start`, A-01 or any source-model operation.
+
+```sh
+( set -euo pipefail; umask 077
+  pin() { case "$1" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill SHA-256 pin'; exit 1;; esac; test "${#1}" -eq 64 || { echo 'STOP: SHA-256 length'; exit 1; }; }
+  DROP=REPLACE_UNIQUE_DROP_NAME; COMMIT=REPLACE_COMMIT_40_HEX
+  TAR_SHA=REPLACE_ARCHIVE_SHA256; BOOT_SHA=REPLACE_BOOTSTRAP_MANIFEST_SHA256; HELPER_SHA=REPLACE_STAGE_HELPER_SHA256
+  TL=1e6d39f7bd8ab4e93b21f151bce8ea537ce816355dfca2d57b5ede16ca076c09
+  pin "$TAR_SHA"; pin "$BOOT_SHA"; pin "$HELPER_SHA"; pin "$TL"
+  case "$DROP" in *REPLACE_*|''|*[!A-Za-z0-9_-]*) echo 'STOP: fill DROP'; exit 1;; esac
+  case "$COMMIT" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill commit'; exit 1;; esac
+  test "${#COMMIT}" -eq 40 || { echo 'STOP: commit length'; exit 1; }
+  I="$HOME/catalog-assets/cv2-05a7-incoming-v1/$DROP"; cd "$I"
+  printf '%s  %s\n' "$BOOT_SHA" BOOTSTRAP.sha256 | sha256sum --strict --check -
+  sha256sum --strict --check BOOTSTRAP.sha256
+  printf '%s  %s\n' "$TAR_SHA" cv2-05a7c-tools.tar | sha256sum --strict --check -
+  test -f cv2-05a7c-tools.tar.sha256 && test ! -L cv2-05a7c-tools.tar.sha256 || { echo 'STOP: sidecar not a regular file'; exit 1; }
+  test "$(head -c 200 cv2-05a7c-tools.tar.sha256)" = "$TAR_SHA  cv2-05a7c-tools.tar" || { echo 'STOP: sidecar text differs from pin'; exit 1; }
+  ARGS=(--helper-sha256 "$HELPER_SHA" --archive "$I/cv2-05a7c-tools.tar"
+        --archive-sha256 "$TAR_SHA" --tools-list-sha256 "$TL" --commit "$COMMIT")
+  bash "$I/cv2-05a7c-stage.sh" "${ARGS[@]}" --dry-run
+  bash "$I/cv2-05a7c-stage.sh" "${ARGS[@]}"
+  cat "$HOME/catalog-assets/cv2-05a7-20261026/control-v1/staging-receipt.json"
+)
+```
+
+Re-running the same verified bundle/pins returns `idempotent:true` if the managed bytes still match.
+A changed/missing managed file, extra tool, nonregular control entry or different receipt refuses.
+Keep all receipts/failed attempts; resolve discrepancies by review, not deletion/automatic repair.
+
+### E. Owner SSH pane: synthetic Blender dependency smoke only
+
+Run after D. `--dry-run` prints eight synthetic case contracts without Docker or filesystem writes.
+The second invocation runs only the eight generated-box scenes. Inspect their PNGs and SMOKE.json
+before any real-item use; this is not G1/G2 approval and does not rerender real fixture hobs.
+
+```sh
+( set -euo pipefail; umask 077
+  DROP=REPLACE_UNIQUE_DROP_NAME; BOOT_SHA=REPLACE_BOOTSTRAP_MANIFEST_SHA256
+  case "$DROP" in *REPLACE_*|''|*[!A-Za-z0-9_-]*) echo 'STOP: fill DROP'; exit 1;; esac
+  case "$BOOT_SHA" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill bootstrap digest'; exit 1;; esac
+  test "${#BOOT_SHA}" -eq 64 || { echo 'STOP: digest length'; exit 1; }
+  I="$HOME/catalog-assets/cv2-05a7-incoming-v1/$DROP"; cd "$I"
+  printf '%s  %s\n' "$BOOT_SHA" BOOTSTRAP.sha256 | sha256sum --strict --check -
+  sha256sum --strict --check BOOTSTRAP.sha256
+  B="$HOME/catalog-assets/cv2-05a7-20261026"
+  TL=1e6d39f7bd8ab4e93b21f151bce8ea537ce816355dfca2d57b5ede16ca076c09
+  python3 -I -B "$I/smoke-cv2-05a7c.py" --tools-dir "$B/tools-reviewed-v1" --tools-list-sha256 "$TL" --dry-run
+  python3 -I -B "$I/smoke-cv2-05a7c.py" --tools-dir "$B/tools-reviewed-v1" --tools-list-sha256 "$TL"
+)
+```
+
+**STOP HERE.** Record the returned output_root/SMOKE.json and owner's image review. Actual discovery,
+scale/start, A-01 and later G1/G2 remain separate manual operations under spec §6. Nothing above
+unlocks them automatically. A missing pinned local Blender image fails; no image pull is attempted.
+
+### Preparation verification (local only, 2026-10-27)
+
+Independent architecture review approved the pack/stage/smoke separation with bootstrap pins,
+exact archive validation, atomic staging and explicit synthetic boundaries. Independent stage
+code/security review found an extra-control-entry type gap; fixed with lstat/regular-file checks,
+including symlink/directory/FIFO regressions, then reviewer ACCEPT. Independent packer review found
+2/8 MiB pack/stage limit mismatch; aligned both and independently verified exactly-2-MiB roundtrip
+and 2-MiB+1 rejection, then ACCEPT. Independent smoke review found no blocker; optional strict
+receipt-type checks were also applied (0/1 cannot substitute for booleans).
+
+Final executed local results (all exit 0):
+
+| Check | Result |
+| --- | --- |
+| `python3 -I -B tools/catalog-cv2/test_pack_cv2_05a7c.py` | 10/10 passed (original run 9/9, plus required-pin refusal after review fix F2); dirty HEAD/index exclusion, exact tar, archive export-attribute tamper, missing/unknown/symlink/mode/pin rejection, bounded exclusive publication and size limits |
+| `python3 -I -B tools/catalog-cv2/test_stage_cv2_05a7c.py` | 11/11 passed; synthetic temporary home, full shell-wrapper dry-run, owner/root guards, wrong pins/runtime, malicious archive members, atomic/idempotent publication, unchanged partial/mismatch refusal, later-control/stage preservation, nonregular control refusal |
+| `KEYIF_A_TOOLS=/Users/ulasctmac/projects/keyif-mobile-m8/tools/catalog-assets python3 -I -B tools/catalog-cv2/test_smoke_cv2_05a7c.py` | 14/14 passed (original run 13/13, plus KeyboardInterrupt cleanup after review fix F3); real renderer row contracts, generated GLB/PNG integrity, strict receipt types, mock Docker flags/mounts/timeout/failure; only tiny local Python children exercise output bounds |
+| `shellcheck tools/catalog-cv2/cv2-05a7c-stage.sh` | clean, exit 0 |
+| `pnpm exec eslint tools/catalog-cv2 --max-warnings 0` | clean, exit 0 |
+| Extract staging section's five shell blocks and run `bash -n` on each | 5/5 passed; no command execution |
+| `git diff --check -- docs/tasks/catalog/CV2-05a7-validation.md docs/tasks/catalog/CV2-09-architect-review.md` | exit 0 |
+
+Total new offline regressions at the time of the original review: **33 passed** (superseded by the
+"Review fixes" counts in `CV2-05a7c-review.md`: 10 + 11 + 14 = 35). An initial smoke test invocation omitted the required
+KEYIF_A_TOOLS fixture location; it was rerun with the documented read-only value and all 13 passed.
+No actual Docker, Blender, SSH, server, DB, network, fal, commit or stash was run by this preparation.
+Disposable test Git repositories have their own fixture commits; the catalogue worktree was not
+committed. The temporary-home dry-run uses an explicit `--home` simulation parameter, without
+reassigning the shell's HOME. Real apply always uses OS-account home and requires ulas/nonroot.
+
+A real local pack of committed HEAD `df1673cffe56c8d669e8154807a55f2a480ec586` was verified independently
+by the staging archive parser: **8 payload files, 14 tool pins**, no A-directory/model reads.
+Archive `/private/tmp/cv2-05a7c-head-pack-verification-20261027-731982.tar`, 133120 bytes,
+SHA-256 `ae4ff989966acc70e167eaaed6d4562d61a8b0ba20a16454278bcffac3fcf86f`;
+checksum sidecar is the same path plus `.sha256`. This sample contains the committed 05a7 payload
+only; it does not claim the new, uncommitted bootstrap scripts have been exported from HEAD.
+A final owner package must use section A after those scripts are reviewed/committed.
+The archive sha above was computed before the review fixes and is to be recomputed after the commit that
+includes them (the pack script changed); do not reuse it as a pin.
+
+#### Review fixes 2026-10-27 (independent review `CV2-05a7c-review.md`, ACCEPT WITH FIXES)
+
+- F1 applied: block D no longer runs `sha256sum --check` on the unpinned sidecar (see block D).
+- F2 applied: `--tools-list-sha256` required in the pack script; F3 applied: smoke cleanup and `FAILED.json`
+  on `BaseException`; F4 applied: transient `.cv2-05a7c-stage-*` documented in the contract above.
+- Informational, no code change: F5 idempotence compares content, not file modes; F6 smoke tests need
+  `KEYIF_A_TOOLS` and `/private/tmp` (macOS owner suite); F7 real Docker is untested, so bind destinations
+  nested under the container `/tmp` tmpfs are first proven by block E (fails closed; fallback mount
+  destination `/work/{tools,inputs,out}` if a mount error appears).
+
+Logs: `/private/tmp/cv2-05a7c-pack-tests.log`, `/private/tmp/cv2-05a7c-stage-tests.log`,
+`/private/tmp/cv2-05a7c-smoke-tests.log`. The frozen `cv2-05a7-tools.sha256` was not changed by
+05a7c preparation. Bootstrap hashes are separate, derived from committed exports in section A.
