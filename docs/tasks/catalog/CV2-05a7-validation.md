@@ -723,3 +723,31 @@ Logs: `/private/tmp/cv2-05a7c-pack-tests.log`, `/private/tmp/cv2-05a7c-stage-tes
   `f4e810c3453ef10c237e4c07cbb4f11c56ffbd1f2325e37ff3a06a4cb822be1a` and
   `c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc`. All `TL=` literals above use the new digest;
   the server tools must be re-packed, re-staged and re-pinned before the next room stage run.
+
+## 05a7c real run (run 3) — ai-server, 2026-10-27 (orchestrator via owner SSH pane %31)
+
+Runs 1 and 2 were moved aside, not deleted (`cv2-05a7-20261026-run1-superseded`, `-run2-superseded`):
+run 1 stopped tv-40-stand at scale (accessor order, fixed in d4945b8); run 2 stopped at `room` on
+EXT_meshopt_compression primaries (fixed in 458c18b). Run 3 used commit `458c18b`, archive
+`70bb1e7a…8ff1`, tools list `4b26b592…0636`, drop `d20261027c`. Logs: `~/catalog-inspect/run3/`.
+
+| stage | result |
+|---|---|
+| discover / preflight | pins match final-v1 (`0ae2cb32…1f0f`, `acd6ee7d…379b`); `{"success":true}` |
+| scale | 13 × staged (tv-40-stand included), hobs passthrough |
+| a01-pre | 14 × numeric_pass; toaster-oven `topology_quarantine` (D5: stays out, separate repair task) |
+| render-pre | 14 × evidence_only (hobs reuse pinned views) |
+| contracts pending / G1 | owner: "G1 bütün ürünler gayet iyi" → `cv2-05a7-g1-decisions.json` `826a888b…276b` (7c6f8aa). Run 3 rows (pending `06efcbdb…8dd3`) have the same input sha, anchor, front basis and bounds as run 2; only Blender noise in PNGs differs, so the same decisions were applied |
+| a04 / a01-final / render-final | 14 × staged / numeric_pass (primary + mobile, no warnings) / evidence_only |
+| room | 14 × rendered_pending_review (`room-v1/SUMMARY.json` `de192e01…26fb`); meshopt primaries decoded via the pinned bridge (e.g. coffee-machine-espresso) |
+| G2 | owner: "harika … Diğer hepsi çok iyi"; asked to verify the water heater size — confirmed point-of-use tankless (Stiebel Eltron DHC-E 8/10, 181×105×360 mm), final 183×111×338 mm. `cv2-05a7-g2-decisions.json` `95cd3ae5…f20f` (d4ac9f4): 14 × pass |
+| ledger | `ledger.json` `51ef01c4…dae21`, SUMMARY `bbf2bdff…a018` |
+| supplement | pack `494e6ea6…cb3e`; check OK; `supplement-v1/`: 15 records (14 accepted, toaster-oven quarantined: final_a01_missing, scale_basis_missing); manifest `d9395105…6f`, COMPLETED `44848294…e6d9` binding six files |
+
+K9 with the supplement (bundle `97861069…3828`, hardened image, `A09_RUN=20261027T124305Z`, log
+`~/catalog-inspect/k9s-20261027.out`): exit 0; 285 records (abo 216, fixture 36, sam3d 33);
+**accepted 268, quarantined 13, rejected 4** (was 254 / 27 / 4 without the supplement); supplement
+replaced all 15 ids; input pins 5079; references 4799.
+
+Observation for the owner record: tv-40-stand shows small jagged SAM artefacts along the screen's lower
+edge; the owner passed it at G2.
