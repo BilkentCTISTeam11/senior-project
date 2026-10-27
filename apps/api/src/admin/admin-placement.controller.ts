@@ -108,7 +108,8 @@ export class AdminPlacementController {
           LEFT JOIN products p ON p.category_id = r.category_id AND p.kind = 'OBJECT' AND p.deleted_at IS NULL
          GROUP BY r.category_id`,
     ]);
-    const count = <K extends string>(rows: ({ _count: { _all: number } } & Record<K, string>)[], key: K, code: string) =>
+    // Product rows are OBJECT only (`live`), whose anchor/fixture are required by products_kind_shape; the type is nullable.
+    const count = <K extends string>(rows: ({ _count: { _all: number } } & Record<K, string | null>)[], key: K, code: string) =>
       rows.find((r) => r[key] === code)?._count._all ?? 0;
     const stats = new Map(mismatches.map((m) => [m.category_id, m]));
     const parents = new Set(categories.map((c) => c.parentId));

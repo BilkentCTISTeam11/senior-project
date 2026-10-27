@@ -1373,6 +1373,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/surface-products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Undeleted surface metadata drafts, oldest change first */
+        get: operations["AdminSurfaceProductsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/surface-products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Surface draft metadata with its review state; no model preview */
+        get: operations["AdminSurfaceProductsController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/surface-products/{id}/reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge exactly this metadata revision (metadata_only; does not publish) */
+        post: operations["AdminSurfaceProductsController_reviewed_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/system/status": {
         parameters: {
             query?: never;
@@ -3744,6 +3795,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/surface-products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own undeleted surface metadata drafts */
+        get: operations["VendorSurfaceProductsController_list_v1"];
+        put?: never;
+        /** Create a nonpublic surface metadata draft (price per square metre) */
+        post: operations["VendorSurfaceProductsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/surface-products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own surface draft detail */
+        get: operations["VendorSurfaceProductsController_detail_v1"];
+        put?: never;
+        post?: never;
+        /** Conditional soft deletion; no restoration route, no image/storage removal */
+        delete: operations["VendorSurfaceProductsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Conditional metadata edit; 409 SURFACE_REVISION_CONFLICT when the revision is stale */
+        patch: operations["VendorSurfaceProductsController_update_v1"];
+        trace?: never;
+    };
     "/api/v1/vendor/team": {
         parameters: {
             query?: never;
@@ -3890,6 +3978,60 @@ export interface components {
         AcceptVendorInviteDto: {
             password: string;
             token: string;
+        };
+        AdminSurfaceProductPageResponseDto: {
+            items: components["schemas"]["AdminSurfaceProductResponseDto"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        AdminSurfaceProductResponseDto: {
+            /** @description Not applicable to a surface: always null */
+            anchorType: string | null;
+            brand: string | null;
+            category: components["schemas"]["SurfaceCategoryResponseDto"];
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            /** @description Not applicable to a surface: always null */
+            depth: number | null;
+            description: string;
+            /** @description Not applicable to a surface: always null */
+            fixtureType: string | null;
+            /** @description Not applicable to a surface: always null */
+            height: number | null;
+            id: string;
+            /** @enum {boolean} */
+            isBundle: false;
+            /** @enum {string} */
+            kind: "SURFACE";
+            /** @description The team acknowledged exactly this revision of the metadata */
+            metadataReviewed: boolean;
+            /** Format: date-time */
+            moderatedAt: string | null;
+            moderatedById: string | null;
+            moderatedVersion: number | null;
+            name: string;
+            /** @description TRY per square metre */
+            price: number;
+            /** @enum {string} */
+            priceUnit: "SQUARE_METRE";
+            readiness: components["schemas"]["SurfaceReadinessDto"];
+            /** @description Inverse of metadataReviewed */
+            reviewPending: boolean;
+            /** @description Content-edit token for X-Surface-Revision; not an HTTP ETag */
+            revision: number;
+            sku: string | null;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT";
+            targets: components["schemas"]["SurfaceTarget"][];
+            /** Format: date-time */
+            updatedAt: string;
+            vendorId: string;
+            /** @description Not applicable to a surface: always null */
+            width: number | null;
         };
         /** @enum {string} */
         AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
@@ -4304,6 +4446,32 @@ export interface components {
              * @example 4.2
              */
             width: number;
+        };
+        CreateSurfaceProductDto: {
+            /** @description Empty clears */
+            brand?: string;
+            /** @description Leaf category under yuzey-malzemeleri */
+            categoryId: string;
+            /** @enum {string} */
+            currency: "TRY";
+            /** @description Plain text; empty clears */
+            description?: string;
+            /** @example Mat saten iç cephe boyası */
+            name: string;
+            /**
+             * @description TRY per square metre (plan area), at most two decimals
+             * @example 389.9
+             */
+            price: number;
+            /**
+             * @description Explicit acknowledgement that the price is per square metre, not per pack/roll/can
+             * @enum {string}
+             */
+            priceUnit: "SQUARE_METRE";
+            /** @description Vendor stock code, unique among your live products of any kind; empty clears */
+            sku?: string;
+            /** @description Unique, nonempty; stored FLOOR/WALL/CEILING order */
+            targets: ("FLOOR" | "WALL" | "CEILING")[];
         };
         DecideDto: {
             /** @enum {string} */
@@ -5063,6 +5231,11 @@ export interface components {
             /** @enum {string} */
             reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        ReviewSurfaceProductDto: {
+            /** @description The exact content revision the admin inspected */
+            expectedRevision: number;
+            note?: string;
+        };
         ReviewedDto: {
             note?: string;
         };
@@ -5167,6 +5340,81 @@ export interface components {
             rating: number;
             responseSpeed?: number;
         };
+        /** @enum {string} */
+        SurfaceBlocker: "SURFACE_PUBLICATION_CLOSED" | "SURFACE_APPEARANCE_DEFERRED" | "SURFACE_METADATA_INCOMPLETE" | "VENDOR_NOT_APPROVED";
+        SurfaceCategoryResponseDto: {
+            id: string;
+            name: string;
+            slug: string;
+        };
+        SurfaceProductPageResponseDto: {
+            items: components["schemas"]["SurfaceProductResponseDto"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        SurfaceProductResponseDto: {
+            /** @description Not applicable to a surface: always null */
+            anchorType: string | null;
+            brand: string | null;
+            category: components["schemas"]["SurfaceCategoryResponseDto"];
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            /** @description Not applicable to a surface: always null */
+            depth: number | null;
+            description: string;
+            /** @description Not applicable to a surface: always null */
+            fixtureType: string | null;
+            /** @description Not applicable to a surface: always null */
+            height: number | null;
+            id: string;
+            /** @enum {boolean} */
+            isBundle: false;
+            /** @enum {string} */
+            kind: "SURFACE";
+            /** @description The team acknowledged exactly this revision of the metadata */
+            metadataReviewed: boolean;
+            name: string;
+            /** @description TRY per square metre */
+            price: number;
+            /** @enum {string} */
+            priceUnit: "SQUARE_METRE";
+            readiness: components["schemas"]["SurfaceReadinessDto"];
+            /** @description Content-edit token for X-Surface-Revision; not an HTTP ETag */
+            revision: number;
+            sku: string | null;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT";
+            targets: components["schemas"]["SurfaceTarget"][];
+            /** Format: date-time */
+            updatedAt: string;
+            vendorId: string;
+            /** @description Not applicable to a surface: always null */
+            width: number | null;
+        };
+        SurfaceReadinessChecksDto: {
+            category: boolean;
+            /** @description True when the price is greater than 0 (a 0 draft price is admitted but is a placeholder) */
+            price: boolean;
+            targets: boolean;
+        };
+        SurfaceReadinessDto: {
+            blockers: components["schemas"]["SurfaceBlocker"][];
+            checks: components["schemas"]["SurfaceReadinessChecksDto"];
+            /** @description Metadata is complete; says nothing about appearance, licences or rendering */
+            metadataReady: boolean;
+            /**
+             * @description Always false: surface publication is closed
+             * @enum {boolean}
+             */
+            publicationReady: false;
+            vendorApproved: boolean;
+        };
+        /** @enum {string} */
+        SurfaceTarget: "FLOOR" | "WALL" | "CEILING";
         SuspendDto: {
             /**
              * @description Days; omitted = until lifted
@@ -5441,6 +5689,28 @@ export interface components {
             returnPeriod?: string;
             returnTerms?: string;
             websiteUrl?: string;
+        };
+        UpdateSurfaceProductDto: {
+            /** @description Empty clears */
+            brand?: string;
+            categoryId?: string;
+            /**
+             * @description Must match when supplied; it does not count as an edit
+             * @enum {string}
+             */
+            currency?: "TRY";
+            /** @description Empty clears */
+            description?: string;
+            name?: string;
+            price?: number;
+            /**
+             * @description Must match when supplied; it does not count as an edit
+             * @enum {string}
+             */
+            priceUnit?: "SQUARE_METRE";
+            /** @description Empty clears */
+            sku?: string;
+            targets?: ("FLOOR" | "WALL" | "CEILING")[];
         };
         UpdateTypeDto: {
             /** @description Fixtures only: the anchors a fixture fits */
@@ -7472,6 +7742,76 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminSurfaceProductsController_list_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                reviewState?: "all" | "pending" | "reviewed";
+                vendorId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSurfaceProductPageResponseDto"];
+                };
+            };
+        };
+    };
+    AdminSurfaceProductsController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSurfaceProductResponseDto"];
+                };
+            };
+        };
+    };
+    AdminSurfaceProductsController_reviewed_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewSurfaceProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSurfaceProductResponseDto"];
+                };
             };
         };
     };
@@ -11198,6 +11538,122 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorSurfaceProductsController_list_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurfaceProductPageResponseDto"];
+                };
+            };
+        };
+    };
+    VendorSurfaceProductsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSurfaceProductDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurfaceProductResponseDto"];
+                };
+            };
+        };
+    };
+    VendorSurfaceProductsController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurfaceProductResponseDto"];
+                };
+            };
+        };
+    };
+    VendorSurfaceProductsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Current `revision` of the draft (one positive integer). A content-edit token, not an HTTP ETag. */
+                "X-Surface-Revision": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorSurfaceProductsController_update_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Current `revision` of the draft (one positive integer). A content-edit token, not an HTTP ETag. */
+                "X-Surface-Revision": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSurfaceProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurfaceProductResponseDto"];
+                };
             };
         };
     };

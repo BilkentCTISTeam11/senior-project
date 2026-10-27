@@ -1,8 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { config as loadEnv } from 'dotenv';
 import { Client, type DatabaseError } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -44,8 +42,6 @@ async function verifyDeployedHistory() {
 }
 
 async function verifyMetadata() {
-  const kinds = await db.query('SELECT DISTINCT kind::text AS kind FROM public.products');
-  expect(kinds.rows).toEqual([{ kind: 'OBJECT' }]);
   const enumLabels = await db.query(`SELECT e.enumlabel FROM pg_enum e
     JOIN pg_type t ON t.oid = e.enumtypid JOIN pg_namespace n ON n.oid = t.typnamespace
     WHERE n.nspname = 'public' AND t.typname = 'ProductKind' ORDER BY e.enumsortorder`);
@@ -53,9 +49,14 @@ async function verifyMetadata() {
   const column = await db.query(`SELECT is_nullable, column_default, udt_schema, udt_name FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'kind'`);
   expect(column.rows[0]).toEqual({ is_nullable: 'NO', column_default: `'OBJECT'::"ProductKind"`, udt_schema: 'public', udt_name: 'ProductKind' });
-  const check = await db.query(`SELECT convalidated, contype, pg_get_constraintdef(oid) AS definition FROM pg_constraint
-    WHERE conrelid = 'public.products'::regclass AND conname = 'products_kind_admission'`);
-  expect(check.rows).toEqual([{ convalidated: true, contype: 'c', definition: `CHECK ((kind = 'OBJECT'::"ProductKind"))` }]);
+  // CV2-03c replaced the closed OBJECT-only gate (03a's SQL/checksum is untouched); the replacement must be in force.
+  const check = await db.query(`SELECT conname, convalidated, contype FROM pg_constraint
+    WHERE conrelid = 'public.products'::regclass AND conname IN ('products_kind_admission', 'products_kind_shape', 'products_surface_commercial', 'products_surface_publication_closed') ORDER BY conname`);
+  expect(check.rows).toEqual([
+    { conname: 'products_kind_shape', convalidated: true, contype: 'c' },
+    { conname: 'products_surface_commercial', convalidated: true, contype: 'c' },
+    { conname: 'products_surface_publication_closed', convalidated: true, contype: 'c' },
+  ]);
   const trigger = await db.query(`SELECT t.tgenabled, t.tgtype, t.tgqual IS NULL AS unconditional,
     t.tgattr::text AS columns, a.attnum::text AS kind_column, p.proname, n.nspname AS function_schema,
     pg_get_function_result(p.oid) AS return_type, l.lanname, p.prosrc
@@ -99,7 +100,7 @@ const insertClone = `INSERT INTO products
     to_jsonb(p) || jsonb_build_object('id', $1::text, 'slug', $2::text, 'kind', $3::text, 'status', 'DRAFT', 'sku', NULL))).*
   FROM products p WHERE p.id = $4`;
 
-describe('CV2-03a real PostgreSQL migration and closed kind admission', () => {
+describe('CV2-03a kind foundation on real PostgreSQL (repeat verification after the CV2-03c admission replacement)', () => {
   beforeAll(async () => {
     if (process.env.CV2_PRODUCT_KIND_DB_REVIEWED !== '1') {
       throw new Error('Requires orchestrator review and CV2_PRODUCT_KIND_DB_REVIEWED=1');
@@ -129,49 +130,15 @@ describe('CV2-03a real PostgreSQL migration and closed kind admission', () => {
     expect(history.rows.filter(row => !row.finished_at && !row.rolled_back_at)).toEqual([]);
     const applied = new Set(history.rows.filter(row => row.finished_at && !row.rolled_back_at).map(row => row.migration_name));
     const pending = readdirSync(migrationRoot, { withFileTypes: true }).filter(entry => entry.isDirectory() && !applied.has(entry.name)).map(entry => entry.name).sort();
-    const targetHistory = history.rows.filter(row => row.migration_name === migration);
-    const firstDeploy = !applied.has(migration);
-    expect(pending).toEqual(firstDeploy ? [migration] : []);
-    if (firstDeploy) {
-      expect(targetHistory).toEqual([]);
-      const collisions = await db.query(`SELECT
-        to_regtype('"ProductKind"')::text AS kind_type,
-        (SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'kind') AS kind_column,
-        to_regprocedure('products_kind_immutable()')::text AS kind_function`);
-      expect(collisions.rows[0]).toEqual({ kind_type: null, kind_column: null, kind_function: null });
-    }
+    // The 03a first-deployment preservation evidence (CV2-03a-validation.md) belongs to a pre-admission snapshot. It can no
+    // longer be reproduced on this database: the migration is applied and its successor is deployed, so DDL is never run here.
+    expect(applied.has(migration)).toBe(true);
+    expect(pending).toEqual([]);
     const existing = await db.query('SELECT id, vendor_id, category_id FROM products ORDER BY id LIMIT 1');
     expect(existing.rowCount).toBe(1);
     sample = existing.rows[0];
     baseline = await fingerprints();
-    if (firstDeploy) {
-      const evidencePrefix = `/tmp/cv2-03a-first-deploy-${randomUUID()}`;
-      const evidence = { mode: 'first-deploy', database: 'keyif_catalog_e2e', schema: 'public', migration, expectedChecksum };
-      // Exclusive, uniquely named files preserve the real first-deploy evidence across later runs.
-      writeFileSync(`${evidencePrefix}.before.json`, JSON.stringify({ ...evidence, capturedAt: new Date().toISOString(), fingerprints: baseline }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-      console.info(`FIRST DEPLOY: pre-deploy evidence ${evidencePrefix}.before.json`);
-      // The only persistent DB write: exactly one pending additive migration. No reset or retry.
-      try {
-        execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
-          cwd: resolve(__dirname, '..'),
-          env: { ...process.env, DATABASE_URL: connectionString },
-          stdio: 'pipe',
-          timeout: 45_000,
-        });
-      } catch {
-        // Do not include captured Prisma output/connection details in Vitest failure reports.
-        throw new Error('Catalogue E2E migrate deploy failed; inspect migration state before any retry. Output suppressed.');
-      }
-      const after = await fingerprints();
-      const preservationMatches = isDeepStrictEqual(after, baseline);
-      writeFileSync(`${evidencePrefix}.after.json`, JSON.stringify({ ...evidence, capturedAt: new Date().toISOString(), fingerprints: after, preservationMatches }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-      console.info(`FIRST DEPLOY: post-deploy evidence ${evidencePrefix}.after.json`);
-      // This assertion runs before metadata checks, Prisma construction or any fixture tests.
-      expect(after).toEqual(baseline);
-      console.info('FIRST DEPLOY: before/after preservation verified before fixtures');
-    } else {
-      console.info('REPEAT RUN: migration already applied; deploy skipped. This is NOT first-deploy preservation evidence.');
-    }
+    console.info('REPEAT RUN: migrations already applied; no deploy. This is NOT first-deploy preservation evidence.');
     await verifyDeployedHistory();
     await verifyMetadata();
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }), log: [] });
@@ -186,7 +153,7 @@ describe('CV2-03a real PostgreSQL migration and closed kind admission', () => {
     }
   });
 
-  it('preserves the current-run product/related snapshot and verifies closed-kind metadata', async () => {
+  it('preserves the current-run product/related snapshot and verifies kind metadata with the replacement constraints', async () => {
     expect(await fingerprints()).toEqual(baseline);
     await verifyMetadata();
   });
@@ -224,11 +191,11 @@ describe('CV2-03a real PostgreSQL migration and closed kind admission', () => {
     expect((await db.query('SELECT id FROM product_variants WHERE id = $1', [variantId])).rowCount).toBe(0);
   });
 
-  it('rejects SURFACE drafts, null and unknown enum inserts with real constraint SQLSTATEs', async () => {
+  it('rejects a SURFACE clone that keeps object geometry, null and unknown enum inserts with real constraint SQLSTATEs', async () => {
     await db.query('BEGIN');
     try {
       for (const [kind, code, constraint] of [
-        ['SURFACE', '23514', 'products_kind_admission'],
+        ['SURFACE', '23514', 'products_kind_shape'],
         [null, '23502', undefined],
         ['INVALID_KIND', '22P02', undefined],
       ] as const) {
@@ -239,7 +206,7 @@ describe('CV2-03a real PostgreSQL migration and closed kind admission', () => {
     } finally { await db.query('ROLLBACK'); }
   });
 
-  it('rolls back product and related writes when a later statement violates admission', async () => {
+  it('rolls back product and related writes when a later statement violates the shape constraint', async () => {
     const id = randomUUID();
     const variantId = randomUUID();
     let error: DatabaseError | undefined;
@@ -254,7 +221,7 @@ describe('CV2-03a real PostgreSQL migration and closed kind admission', () => {
       error = caught as DatabaseError;
     } finally { await db.query('ROLLBACK'); }
     expect(error?.code).toBe('23514');
-    expect(error?.constraint).toBe('products_kind_admission');
+    expect(error?.constraint).toBe('products_kind_shape');
     expect((await db.query('SELECT id FROM products WHERE id = $1', [id])).rowCount).toBe(0);
     expect((await db.query('SELECT id FROM product_variants WHERE id = $1', [variantId])).rowCount).toBe(0);
   });

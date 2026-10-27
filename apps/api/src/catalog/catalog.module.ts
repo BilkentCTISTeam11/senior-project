@@ -6,7 +6,9 @@ import { HomeController } from './home.controller';
 import { HomeService } from './home.service';
 import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
+import { SurfaceProductsService } from './surface-products.service';
 import { VendorProductsController } from './vendor-products.controller';
+import { VendorSurfaceProductsController } from './vendor-surface-products.controller';
 import { VendorsPublicController } from './vendors-public.controller';
 
 @Module({
@@ -15,10 +17,11 @@ import { VendorsPublicController } from './vendors-public.controller';
     ProductsController,
     VendorsPublicController,
     VendorProductsController,
+    VendorSurfaceProductsController,
     FavoritesController,
     HomeController,
   ],
-  providers: [ProductsService, FavoritesService, HomeService],
-  exports: [ProductsService, HomeService],
+  providers: [ProductsService, FavoritesService, HomeService, SurfaceProductsService],
+  exports: [ProductsService, HomeService, SurfaceProductsService],
 })
 export class CatalogModule {}

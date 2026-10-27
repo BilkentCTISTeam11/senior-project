@@ -16,3 +16,10 @@ export function hasRequiredGeometry<T extends { width?: unknown; depth?: unknown
 ): product is T & { width: number; depth: number; height: number; anchorType: string } {
   return hasRequiredDimensions(product) && typeof product.anchorType === 'string';
 }
+
+/** Editor/placement boundary: geometry plus the fixture type that placement shares with the anchor. */
+export function hasRequiredPlacement<
+  T extends { width?: unknown; depth?: unknown; height?: unknown; anchorType?: unknown; fixtureType?: unknown },
+>(product: T): product is T & { width: number; depth: number; height: number; anchorType: string; fixtureType: string } {
+  return hasRequiredGeometry(product) && typeof product.fixtureType === 'string';
+}

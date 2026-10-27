@@ -28,12 +28,13 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { AssetStatus, Prisma, ProductStatus, Role } from '../generated/prisma/client';
+import { AssetStatus, ProductStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { isSkuConflict } from '../vendor/sku';
+import { assertSkuFree, SKU_TAKEN, withFreshSlug } from './product-identity';
 import {
   type BundleMemberInputDto,
   CreateProductDto,
@@ -57,26 +58,6 @@ type SerializableProduct = {
   bundleMembers?: unknown;
   [k: string]: unknown;
 };
-
-/** True when a write lost the race for a slug another write took after `uniqueSlug` found it free. */
-function isSlugConflict(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
-  return `${JSON.stringify(error.meta ?? {})} ${error.message}`.toLowerCase().includes('slug');
-}
-
-function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/[ıİ]/g, 'i')
-    .replace(/ş/g, 's')
-    .replace(/ğ/g, 'g')
-    .replace(/ç/g, 'c')
-    .replace(/ö/g, 'o')
-    .replace(/ü/g, 'u')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 70);
-}
 
 /**
  * FR-VND-01/02/05/06 + FR-SUB-03: vendor product management, web-only (FR-VND-14).
@@ -535,43 +516,16 @@ export class VendorProductsController {
 
   /** Two writes can pass the check above together; the unique index stops the second, which is reported the same way. */
   private skuRace = (error: unknown): never => {
-    if (isSkuConflict(error)) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
+    if (isSkuConflict(error)) throw new ConflictException(SKU_TAKEN);
     throw error;
   };
 
-  /** SKUs are unique per vendor among live products (case-insensitive). */
-  private async assertSkuFree(vendorId: string, sku: string | undefined, exceptId?: string): Promise<void> {
-    const value = sku?.trim();
-    if (!value) return;
-    const clash = await this.prisma.product.findFirst({
-      where: { vendorId, deletedAt: null, sku: { equals: value, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
-      select: { id: true },
-    });
-    if (clash) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
+  private assertSkuFree(vendorId: string, sku: string | undefined, exceptId?: string): Promise<void> {
+    return assertSkuFree(this.prisma, vendorId, sku, exceptId);
   }
 
-  /**
-   * Creates with a free slug. Two listings with the same name can both find the same slug free; the database takes the
-   * first, and the other picks the next free one (a few tries), so it then fails only for a real reason such as its SKU.
-   */
-  private async withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await create(await this.uniqueSlug(name));
-      } catch (error) {
-        if (attempt >= 3 || !isSlugConflict(error)) throw error;
-      }
-    }
-  }
-
-  private async uniqueSlug(name: string): Promise<string> {
-    const base = slugify(name) || 'urun';
-    for (let i = 0; i < 50; i++) {
-      const candidate = i === 0 ? base : `${base}-${i + 1}`;
-      const taken = await this.prisma.product.findUnique({ where: { slug: candidate }, select: { id: true } });
-      if (!taken) return candidate;
-    }
-    return `${base}-${Date.now().toString(36)}`;
+  private withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
+    return withFreshSlug(this.prisma, name, create);
   }
 
   private serialize(p: SerializableProduct) {

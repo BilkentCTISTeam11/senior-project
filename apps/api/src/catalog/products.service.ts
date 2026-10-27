@@ -1,5 +1,5 @@
 import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
-import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from './object-product';
+import { hasRequiredDimensions, hasRequiredGeometry, hasRequiredPlacement, isObjectProduct } from './object-product';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InteractionType, Prisma, type AnchorType } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
@@ -165,8 +165,10 @@ export class ProductsService {
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
     return ids
-      .map((id) => byId.get(id))
-      .filter((r): r is NonNullable<typeof r> => Boolean(r) && isObjectProduct(r) && hasRequiredGeometry(r!))
+      .flatMap((id) => {
+        const row = byId.get(id);
+        return row && isObjectProduct(row) && hasRequiredGeometry(row) ? [row] : [];
+      })
       .map((p) => ({
         id: p.id,
         slug: p.slug,
@@ -203,7 +205,7 @@ export class ProductsService {
     depth: number | null;
     height: number | null;
     anchorType: AnchorType | null;
-    fixtureType: string;
+    fixtureType: string | null;
     status: string;
     deletedAt: Date | null;
     takenDownAt: Date | null;
@@ -243,7 +245,7 @@ export class ProductsService {
       recessShape: string | null;
     }[];
   }, recessOn: boolean) {
-    if (!isObjectProduct(p) || !hasRequiredGeometry(p)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    if (!isObjectProduct(p) || !hasRequiredPlacement(p)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
     const current = p.assets.find((a) => a.isCurrent) ?? p.assets[0] ?? null;
     const { currentValidated, ...recess } = assembleRecess({ enabled: recessOn, isBundle: p.isBundle, rule: p.category.placementRule, assets: p.assets });
     return {
@@ -321,8 +323,8 @@ export class ProductsService {
         },
       },
     });
-    return rows.filter((p) => isObjectProduct(p) && hasRequiredGeometry(p) &&
-      (!p.isBundle || p.bundleMembers.every((m) => isObjectProduct(m.memberProduct) && hasRequiredGeometry(m.memberProduct))))
+    return rows.filter((p) => isObjectProduct(p) && hasRequiredPlacement(p) &&
+      (!p.isBundle || p.bundleMembers.every((m) => isObjectProduct(m.memberProduct) && hasRequiredPlacement(m.memberProduct))))
       .map((p) => ({
       ...this.toEditorProduct(p, recessOn),
       ...(p.isBundle && p.bundleMembers.length > 0
@@ -397,7 +399,7 @@ export class ProductsService {
         },
       },
     });
-    if (!isObjectProduct(p) || !hasRequiredGeometry(p) ||
+    if (!isObjectProduct(p) || !hasRequiredPlacement(p) ||
       (p.isBundle && !p.bundleMembers.every((m) => isObjectProduct(m.memberProduct) && hasRequiredDimensions(m.memberProduct)))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
 
     const others = await this.prisma.product.findMany({

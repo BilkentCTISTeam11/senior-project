@@ -18,6 +18,215 @@
         ],
         "type": "object"
       },
+      "AdminSurfaceProductPageResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSurfaceProductResponseDto"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "AdminSurfaceProductResponseDto": {
+        "properties": {
+          "anchorType": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "$ref": "#/components/schemas/SurfaceCategoryResponseDto"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "TRY"
+            ],
+            "type": "string"
+          },
+          "depth": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "fixtureType": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "isBundle": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "metadataReviewed": {
+            "description": "The team acknowledged exactly this revision of the metadata",
+            "type": "boolean"
+          },
+          "moderatedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "moderatedById": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "moderatedVersion": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "description": "TRY per square metre",
+            "type": "number"
+          },
+          "priceUnit": {
+            "enum": [
+              "SQUARE_METRE"
+            ],
+            "type": "string"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/SurfaceReadinessDto"
+          },
+          "reviewPending": {
+            "description": "Inverse of metadataReviewed",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "Content-edit token for X-Surface-Revision; not an HTTP ETag",
+            "type": "number"
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT"
+            ],
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/SurfaceTarget"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          },
+          "width": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "kind",
+          "name",
+          "description",
+          "vendorId",
+          "category",
+          "price",
+          "currency",
+          "priceUnit",
+          "brand",
+          "sku",
+          "status",
+          "width",
+          "depth",
+          "height",
+          "anchorType",
+          "fixtureType",
+          "isBundle",
+          "targets",
+          "createdAt",
+          "updatedAt",
+          "revision",
+          "metadataReviewed",
+          "readiness",
+          "moderatedVersion",
+          "moderatedAt",
+          "moderatedById",
+          "reviewPending"
+        ],
+        "type": "object"
+      },
       "AnchorType": {
         "enum": [
           "FLOOR",
@@ -1261,6 +1470,78 @@
           "ceilingHeight",
           "width",
           "depth"
+        ],
+        "type": "object"
+      },
+      "CreateSurfaceProductDto": {
+        "properties": {
+          "brand": {
+            "description": "Empty clears",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "categoryId": {
+            "description": "Leaf category under yuzey-malzemeleri",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "TRY"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "description": "Plain text; empty clears",
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "name": {
+            "example": "Mat saten iç cephe boyası",
+            "maxLength": 140,
+            "minLength": 2,
+            "type": "string"
+          },
+          "price": {
+            "description": "TRY per square metre (plan area), at most two decimals",
+            "example": 389.9,
+            "maximum": 10000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "priceUnit": {
+            "description": "Explicit acknowledgement that the price is per square metre, not per pack/roll/can",
+            "enum": [
+              "SQUARE_METRE"
+            ],
+            "type": "string"
+          },
+          "sku": {
+            "description": "Vendor stock code, unique among your live products of any kind; empty clears",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "targets": {
+            "description": "Unique, nonempty; stored FLOOR/WALL/CEILING order",
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "categoryId",
+          "price",
+          "currency",
+          "priceUnit",
+          "targets"
         ],
         "type": "object"
       },
@@ -4428,6 +4709,23 @@
         ],
         "type": "object"
       },
+      "ReviewSurfaceProductDto": {
+        "properties": {
+          "expectedRevision": {
+            "description": "The exact content revision the admin inspected",
+            "minimum": 1,
+            "type": "number"
+          },
+          "note": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "type": "object"
+      },
       "ReviewedDto": {
         "properties": {
           "note": {
@@ -4809,6 +5107,279 @@
           "body"
         ],
         "type": "object"
+      },
+      "SurfaceBlocker": {
+        "enum": [
+          "SURFACE_PUBLICATION_CLOSED",
+          "SURFACE_APPEARANCE_DEFERRED",
+          "SURFACE_METADATA_INCOMPLETE",
+          "VENDOR_NOT_APPROVED"
+        ],
+        "type": "string"
+      },
+      "SurfaceCategoryResponseDto": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "type": "object"
+      },
+      "SurfaceProductPageResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SurfaceProductResponseDto"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "SurfaceProductResponseDto": {
+        "properties": {
+          "anchorType": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "$ref": "#/components/schemas/SurfaceCategoryResponseDto"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "TRY"
+            ],
+            "type": "string"
+          },
+          "depth": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "fixtureType": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "isBundle": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "metadataReviewed": {
+            "description": "The team acknowledged exactly this revision of the metadata",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "description": "TRY per square metre",
+            "type": "number"
+          },
+          "priceUnit": {
+            "enum": [
+              "SQUARE_METRE"
+            ],
+            "type": "string"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/SurfaceReadinessDto"
+          },
+          "revision": {
+            "description": "Content-edit token for X-Surface-Revision; not an HTTP ETag",
+            "type": "number"
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT"
+            ],
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/SurfaceTarget"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          },
+          "width": {
+            "description": "Not applicable to a surface: always null",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "kind",
+          "name",
+          "description",
+          "vendorId",
+          "category",
+          "price",
+          "currency",
+          "priceUnit",
+          "brand",
+          "sku",
+          "status",
+          "width",
+          "depth",
+          "height",
+          "anchorType",
+          "fixtureType",
+          "isBundle",
+          "targets",
+          "createdAt",
+          "updatedAt",
+          "revision",
+          "metadataReviewed",
+          "readiness"
+        ],
+        "type": "object"
+      },
+      "SurfaceReadinessChecksDto": {
+        "properties": {
+          "category": {
+            "type": "boolean"
+          },
+          "price": {
+            "description": "True when the price is greater than 0 (a 0 draft price is admitted but is a placeholder)",
+            "type": "boolean"
+          },
+          "targets": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "category",
+          "targets",
+          "price"
+        ],
+        "type": "object"
+      },
+      "SurfaceReadinessDto": {
+        "properties": {
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/SurfaceBlocker"
+            },
+            "type": "array"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/SurfaceReadinessChecksDto"
+          },
+          "metadataReady": {
+            "description": "Metadata is complete; says nothing about appearance, licences or rendering",
+            "type": "boolean"
+          },
+          "publicationReady": {
+            "description": "Always false: surface publication is closed",
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "vendorApproved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checks",
+          "metadataReady",
+          "vendorApproved",
+          "publicationReady",
+          "blockers"
+        ],
+        "type": "object"
+      },
+      "SurfaceTarget": {
+        "enum": [
+          "FLOOR",
+          "WALL",
+          "CEILING"
+        ],
+        "type": "string"
       },
       "SuspendDto": {
         "properties": {
@@ -5668,6 +6239,66 @@
           },
           "websiteUrl": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateSurfaceProductDto": {
+        "properties": {
+          "brand": {
+            "description": "Empty clears",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string"
+          },
+          "currency": {
+            "description": "Must match when supplied; it does not count as an edit",
+            "enum": [
+              "TRY"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "description": "Empty clears",
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 140,
+            "minLength": 2,
+            "type": "string"
+          },
+          "price": {
+            "maximum": 10000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "priceUnit": {
+            "description": "Must match when supplied; it does not count as an edit",
+            "enum": [
+              "SQUARE_METRE"
+            ],
+            "type": "string"
+          },
+          "sku": {
+            "description": "Empty clears",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "type": "array"
           }
         },
         "type": "object"
@@ -9543,6 +10174,160 @@
           }
         ],
         "summary": "Change some settings; each key and value is validated; the change is logged",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/surface-products": {
+      "get": {
+        "operationId": "AdminSurfaceProductsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reviewState",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "pending",
+                "reviewed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSurfaceProductPageResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Undeleted surface metadata drafts, oldest change first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/surface-products/{id}": {
+      "get": {
+        "operationId": "AdminSurfaceProductsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSurfaceProductResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Surface draft metadata with its review state; no model preview",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/surface-products/{id}/reviewed": {
+      "post": {
+        "operationId": "AdminSurfaceProductsController_reviewed_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewSurfaceProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSurfaceProductResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Acknowledge exactly this metadata revision (metadata_only; does not publish)",
         "tags": [
           "admin"
         ]
@@ -15636,6 +16421,215 @@
           }
         ],
         "summary": "Report a store review to the admins",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/surface-products": {
+      "get": {
+        "operationId": "VendorSurfaceProductsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SurfaceProductPageResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own undeleted surface metadata drafts",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorSurfaceProductsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSurfaceProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SurfaceProductResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a nonpublic surface metadata draft (price per square metre)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/surface-products/{id}": {
+      "delete": {
+        "operationId": "VendorSurfaceProductsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Current `revision` of the draft (one positive integer). A content-edit token, not an HTTP ETag.",
+            "in": "header",
+            "name": "X-Surface-Revision",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Conditional soft deletion; no restoration route, no image/storage removal",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "get": {
+        "operationId": "VendorSurfaceProductsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SurfaceProductResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own surface draft detail",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "patch": {
+        "operationId": "VendorSurfaceProductsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Current `revision` of the draft (one positive integer). A content-edit token, not an HTTP ETag.",
+            "in": "header",
+            "name": "X-Surface-Revision",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSurfaceProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SurfaceProductResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Conditional metadata edit; 409 SURFACE_REVISION_CONFLICT when the revision is stale",
         "tags": [
           "vendor"
         ]

@@ -138,7 +138,9 @@ export class AdminCostsController {
       include: { product: { select: { id: true, kind: true, name: true, width: true, depth: true, height: true, anchorType: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } } } } },
     });
     const generated = asset?.sourceFormat === SourceFormat.GENERATED;
-    if (!asset || !isObjectProduct(asset.product) || !(generated ? hasRequiredGeometry(asset.product) : hasRequiredDimensions(asset.product))) {
+    const product = asset && isObjectProduct(asset.product) && hasRequiredDimensions(asset.product) ? asset.product : null;
+    const geometry = product && hasRequiredGeometry(product) ? product : null;
+    if (!asset || !product || (generated && !geometry)) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: '3D job not found.' });
     }
     if (!generated && !asset.rawObjectKey) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'The source file of this job is gone; ask for a new upload.' });
@@ -148,12 +150,13 @@ export class AdminCostsController {
         const exists = await tx.asset3D.count({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' } } });
         throw claimLost(exists > 0, { code: 'ASSET_NOT_FAILED', message: 'This job is no longer failed.' }, '3D job not found.');
       }
-      await this.audit.record({ actorId: admin.id, action: 'asset.retry', targetType: 'asset', targetId: id, targetLabel: asset.product.name, metadata: { version: asset.version, tier: asset.tier } }, tx);
+      await this.audit.record({ actorId: admin.id, action: 'asset.retry', targetType: 'asset', targetId: id, targetLabel: product.name, metadata: { version: asset.version, tier: asset.tier } }, tx);
     });
-    const declared = { width: asset.product.width, depth: asset.product.depth, height: asset.product.height };
-    const job: AssetJob = generated
-      ? { type: 'generate-parametric', assetId: id, productId: asset.product.id, declared, anchorType: asset.product.anchorType, photoUrl: asset.product.images[0]?.url }
-      : { type: 'process-asset', assetId: id, productId: asset.product.id, rawObjectKey: asset.rawObjectKey!, sourceFormat: asset.sourceFormat as Exclude<AssetSourceFormat, 'GENERATED'>, declared };
+    const declared = { width: product.width, depth: product.depth, height: product.height };
+    // `generated && !geometry` was answered 404 above, so the process-asset branch is only reached for non-generated assets.
+    const job: AssetJob = generated && geometry
+      ? { type: 'generate-parametric', assetId: id, productId: product.id, declared, anchorType: geometry.anchorType, photoUrl: product.images[0]?.url }
+      : { type: 'process-asset', assetId: id, productId: product.id, rawObjectKey: asset.rawObjectKey!, sourceFormat: asset.sourceFormat as Exclude<AssetSourceFormat, 'GENERATED'>, declared };
     try {
       // A new job id: the failed job may still be kept by the queue for a week.
       await this.queue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId: `asset-${id}-retry-${Date.now()}` });
@@ -162,7 +165,7 @@ export class AdminCostsController {
       // in the failed list and can be retried again, and record that this retry did not reach the queue.
       await this.prisma.$transaction(async (tx) => {
         await tx.asset3D.updateMany({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' }, status: AssetStatus.PENDING }, data: { status: AssetStatus.FAILED, rejectionReason: asset.rejectionReason } });
-        await this.audit.record({ actorId: admin.id, action: 'asset.retry_failed', targetType: 'asset', targetId: id, targetLabel: asset.product.name, metadata: { version: asset.version } }, tx);
+        await this.audit.record({ actorId: admin.id, action: 'asset.retry_failed', targetType: 'asset', targetId: id, targetLabel: product.name, metadata: { version: asset.version } }, tx);
       });
       throw new ServiceUnavailableException({ code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; the job is still failed. Try again later.' });
     }

@@ -7,7 +7,7 @@ import { HomeService } from './home.service';
 import { FavoritesService } from './favorites.service';
 import { CategoriesController } from './categories.controller';
 import { VendorsPublicController } from './vendors-public.controller';
-import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from './object-product';
+import { hasRequiredDimensions, hasRequiredGeometry, hasRequiredPlacement, isObjectProduct } from './object-product';
 
 const orm = (value: unknown) => value as PrismaService;
 /** Recess gate off: the 09a1 default for specs that predate it. */
@@ -33,6 +33,10 @@ describe('explicit identity and boundary-specific structural geometry', () => {
     expect(hasRequiredGeometry({ width: null, depth: 1, height: 1, anchorType: 'FLOOR' })).toBe(false);
     expect(hasRequiredDimensions({ width: 0, depth: -1, height: Infinity })).toBe(true);
     expect(hasRequiredGeometry({ width: 0, depth: -1, height: Infinity, anchorType: 'SURFACE' })).toBe(true);
+    const geometry = { width: 1, depth: 1, height: 1, anchorType: 'FLOOR' };
+    expect(hasRequiredPlacement({ ...geometry, fixtureType: 'NONE' })).toBe(true);
+    for (const fixtureType of [null, undefined, 0]) expect(hasRequiredPlacement({ ...geometry, fixtureType })).toBe(false);
+    expect(hasRequiredPlacement({ ...geometry, width: null, fixtureType: 'NONE' })).toBe(false);
     expect(hasRequiredDimensions({ width: 1, depth: 1, height: 1 })).toBe(true);
   });
 });

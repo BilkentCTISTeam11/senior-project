@@ -17,6 +17,7 @@ import { AdminPoliciesController } from './admin-policies.controller';
 import { AdminProductModerationService } from './admin-product-moderation.service';
 import { AdminProductsController } from './admin-products.controller';
 import { AdminProxyMeshesController } from './admin-proxy-meshes.controller';
+import { AdminSurfaceProductsController } from './admin-surface-products.controller';
 import { AdminQueueController } from './admin-queue.controller';
 import { AdminSettingsController } from './admin-settings.controller';
 import { AdminTeamController } from './admin-team.controller';
@@ -38,6 +39,7 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminAuditLogController,
     AdminVendorReviewController,
     AdminProductsController,
+    AdminSurfaceProductsController,
     AdminPlacementController,
     AdminProxyMeshesController,
     AdminCategoriesController,

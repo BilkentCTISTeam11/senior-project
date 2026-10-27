@@ -97,9 +97,10 @@ describe('CV2-03b1 real OBJECT target/promotion safety', () => {
     connected = true;
     expect((await db.query('SELECT current_database() AS name, current_schema() AS schema')).rows)
       .toEqual([{ name: 'keyif_catalog_e2e', schema: 'public' }]);
-    const gate = await db.query(`SELECT convalidated, pg_get_constraintdef(oid) AS definition FROM pg_constraint
-      WHERE conrelid = 'public.products'::regclass AND conname = 'products_kind_admission'`);
-    expect(gate.rows).toEqual([{ convalidated: true, definition: `CHECK ((kind = 'OBJECT'::"ProductKind"))` }]);
+    // CV2-03c replaced the closed OBJECT-only gate with the shape/publication/commercial constraints.
+    const gate = await db.query(`SELECT conname, convalidated FROM pg_constraint WHERE conrelid = 'public.products'::regclass
+      AND conname IN ('products_kind_admission','products_kind_shape','products_surface_commercial','products_surface_publication_closed') ORDER BY conname`);
+    expect(gate.rows).toEqual([{ conname: 'products_kind_shape', convalidated: true }, { conname: 'products_surface_commercial', convalidated: true }, { conname: 'products_surface_publication_closed', convalidated: true }]);
     const column = await db.query(`SELECT is_nullable, column_default, udt_schema, udt_name FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'kind'`);
     expect(column.rows).toEqual([{ is_nullable: 'NO', column_default: `'OBJECT'::"ProductKind"`, udt_schema: 'public', udt_name: 'ProductKind' }]);
@@ -110,7 +111,6 @@ describe('CV2-03b1 real OBJECT target/promotion safety', () => {
     expect(history.rows[0].checksum).toBe(createHash('sha256').update(sql).digest('hex'));
     expect(history.rows[0].finished_at).not.toBeNull();
     expect(history.rows[0].rolled_back_at).toBeNull();
-    expect((await db.query("SELECT count(*)::int AS count FROM products WHERE kind <> 'OBJECT'")).rows[0].count).toBe(0);
     const references = await db.query('SELECT vendor_id, category_id FROM products ORDER BY id LIMIT 1');
     expect(references.rowCount).toBe(1);
     expect((await db.query('SELECT id FROM products WHERE id = ANY($1::text[])', [productIds])).rowCount).toBe(0);

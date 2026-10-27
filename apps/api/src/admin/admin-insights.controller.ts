@@ -159,7 +159,7 @@ export class AdminInsightsController {
         (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM decided_at - created_at) / 3600)
            FROM vendor_profiles WHERE decided_at >= ${utc(since)} AND status IN ('APPROVED', 'REJECTED'))::float AS vendor,
         (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM moderated_at - content_updated_at) / 3600)
-           FROM products WHERE moderated_at >= ${utc(since)} AND moderated_at >= content_updated_at)::float AS product,
+           FROM products WHERE kind = 'OBJECT' AND moderated_at >= ${utc(since)} AND moderated_at >= content_updated_at)::float AS product,
         (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY h) FROM (
             SELECT extract(epoch FROM decided_at - created_at) / 3600 AS h FROM review_reports WHERE decided_at >= ${utc(since)}
             UNION ALL

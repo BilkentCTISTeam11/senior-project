@@ -498,10 +498,20 @@ model ProxyMeshTemplate {
   @@map("proxy_mesh_templates")
 }
 
-/// Product identity; SURFACE is reserved but blocked by products_kind_admission.
+/// Product identity, immutable after creation (products_kind_immutable). OBJECT is the placeable catalogue item.
+/// SURFACE is a finish sold per square metre; CV2-03c admits nonpublic metadata drafts only
+/// (products_surface_publication_closed) and gives them no geometry, variants, assets or bundle membership.
 enum ProductKind {
   OBJECT
   SURFACE
+}
+
+/// Which room surfaces a SURFACE product can cover. Distinct from AnchorType, whose SURFACE value means
+/// "stacks on another object".
+enum SurfaceTarget {
+  FLOOR
+  WALL
+  CEILING
 }
 
 enum ProductStatus {
@@ -541,11 +551,14 @@ model Product {
   price        Decimal       @db.Decimal(12, 2)
   currency     String        @default("TRY")
   /// Dimensions in metres (CON-07). Fixed per product; variants share them (FR-VND-06).
-  width        Float
-  depth        Float
-  height       Float
-  anchorType   AnchorType    @default(FLOOR) @map("anchor_type")
-  fixtureType  FixtureType   @default(NONE) @map("fixture_type")
+  /// NULL only for SURFACE products (an area finish has no object geometry); products_kind_shape requires positive
+  /// finite values for every OBJECT. Never substitute a fake size for NULL.
+  width        Float?
+  depth        Float?
+  height       Float?
+  /// NULL only for SURFACE products; OBJECT rows keep the FLOOR/NONE defaults (products_kind_shape).
+  anchorType   AnchorType?   @default(FLOOR) @map("anchor_type")
+  fixtureType  FixtureType?  @default(NONE) @map("fixture_type")
   materials    String[]      @default([])
   colours      String[]      @default([])
   styleTags    String[]      @default([]) @map("style_tags")
@@ -603,6 +616,8 @@ model Product {
   bundleMembers   BundleMember[]     @relation("BundleMembers")
   /// The bundles this product is a member of.
   memberOfBundles BundleMember[]     @relation("MemberOfBundles")
+  /// Required for every SURFACE and forbidden for every OBJECT (deferred constraint triggers, CV2-03c).
+  surfaceProfile  ProductSurfaceProfile?
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -610,6 +625,18 @@ model Product {
   @@index([status, createdAt])
   @@index([status, contentUpdatedAt])
   @@map("products")
+}
+
+/// CV2-03c: the only SURFACE-specific storage so far. Appearance, maps and licences arrive with 03d; nothing mutable
+/// beyond `targets` hides here. Changing targets bumps the parent's content version (surface_profile_content_touch).
+model ProductSurfaceProfile {
+  productId String          @id @map("product_id")
+  /// Nonempty unique subset in canonical FLOOR/WALL/CEILING order (surface_profile_targets_valid).
+  targets   SurfaceTarget[]
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("product_surface_profiles")
 }
 
 enum VariantType {
