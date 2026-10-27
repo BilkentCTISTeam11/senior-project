@@ -253,3 +253,12 @@ from (`topY`, `depth`, inset), covered by one shared unit test.
 - Reversibility: no stored mode, no persisted masks, derived values only; the additive migration is
   reversible by dropping columns. The one irreversible-ish step is data written into saved scenes
   by load resnap/save, which is why the evye default must be a deliberate, late data step (C3).
+
+## Owner decisions (2026-10-27)
+
+The owner approved all recommended defaults: D1 evye `defaultRecessDepth` NULL at migration, 0.20 m enabled later as a
+reversible step after a read-only check of saved designs; D2 vendors edit depth only in `ADMIN_REVIEW`, admins edit
+VALIDATED versions with audit; D3 deck rule rejected — the tap-on-sink chain moves to CV2-09d, taps (`batarya`) stay
+ordinary CV2-08 guests on the worktop / vanity top; D4 at most four recess openings per host (checked before commit;
+saved overflow marks the host and its children); D5 narrow option, no snapshot; D6 current validated geometry; D7
+record-only first; D8 rectangular masks only.
