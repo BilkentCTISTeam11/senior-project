@@ -13,6 +13,16 @@ import { type PreviousAnchors } from './anchors';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
+  isRecessGuest,
+  isRecessWallHost,
+  recessFootprintsOverlap,
+  recessGeometry,
+  withRootGeometry,
+  RECESS_MAX_CUTOUTS,
+  type RecessRootGeometryMap,
+} from './recessPlacement';
+import type { RecessPlacementReason } from './recessMetadata';
+import {
   clearanceToWalls,
   convexPolygonsOverlap,
   distancePointToSegment,
@@ -46,6 +56,18 @@ export interface ProductDims {
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
   heightMap?: HeightMap | null;
+  /**
+   * CV2-09a2 recess inputs, all server-derived from catalogue data (CV2-09a1) and never client authority.
+   * Missing means ordinary: false / 0 / null. Built for server and web by the shared `productDimsOf`.
+   */
+  acceptsRecessed?: boolean;
+  /** Effective depth (m) of a positive-depth SURFACE guest; always 0 while `RECESS_ENABLED` is off. */
+  resolvedRecessDepth?: number;
+  recessShape?: string | null;
+  recessPlacementReason?: RecessPlacementReason | null;
+  recessEligible?: boolean;
+  recessAssetId?: string | null;
+  recessAssetVersion?: number | null;
 }
 
 /**
@@ -129,9 +151,16 @@ export interface ValidationOptions {
   wallTolerance?: number;
   /** Skip the walkway search (expensive) — e.g. while dragging; run it on drop/save. */
   skipWalkway?: boolean;
+  /**
+   * CV2-09a2: strict-current geometry of recess roots, keyed by productId, used only in the recess
+   * path (never merged into the shared dims). The server's dims are already strict-current.
+   */
+  recessRootGeometry?: RecessRootGeometryMap;
 }
 
-const DEFAULTS: Required<Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings'>> = {
+const DEFAULTS: Required<
+  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry'>
+> = {
   walkwayWidth: 0.6,
   wallTolerance: 0.05,
   skipWalkway: false,
@@ -247,6 +276,7 @@ export function validateScene(
     })
     .filter((f): f is OpeningFrame => f !== null);
 
+  const recessed: { id: string; hostId: string; corners: Vec2[] }[] = [];
   const seenItemIds = new Set<string>();
   for (const p of placed) {
     // Anchor surface (FR-DSN-04, CV2-07a): the stored anchor must be one of the product's effective
@@ -294,18 +324,42 @@ export function validateScene(
         const saved = opt.previousSurfaceBindings?.get(p.id);
         const sameBinding = saved?.productId === p.item.productId &&
           saved.parentItemId === host.id && saved.hostProductId === host.item.productId;
-        if (host.dims.carriesItems !== true) {
-          if (sameBinding) issues.push({
-            code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
-            message: 'The saved supporting surface no longer accepts new items.',
-          });
-          else block('host-disabled');
+        if (isRecessGuest(p.dims)) {
+          // CV2-09a2: a positive-depth guest needs a root that accepts recess (carriesItems is
+          // independent), a wall kitchen/vanity unit never does, and the stored y is the derived base.
+          recessed.push({ id: p.id, hostId: host.id, corners: p.corners });
+          if (isRecessWallHost(host.item, host.dims)) block('recess-wall-host');
+          else if (host.dims.acceptsRecessed !== true) {
+            if (sameBinding) issues.push({
+              code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
+              message: 'The saved supporting surface no longer accepts recessed items.',
+              details: { kind: 'recess' },
+            });
+            else block('recess-host-disabled');
+          }
+          const geometry = recessGeometry(
+            host.item, withRootGeometry(host.dims, opt.recessRootGeometry), p.item, p.dims, polygon,
+          );
+          if (!geometry.supported) block(geometry.reason);
+          else if (!Number.isFinite(p.item.position.y) ||
+            Math.abs(p.item.position.y - geometry.baseY) > SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON)
+            block('base-height');
+        } else {
+          // A request that cannot be honoured (invalid depth/shape/no current asset) never degrades silently.
+          if (p.dims.recessPlacementReason) block(p.dims.recessPlacementReason);
+          if (host.dims.carriesItems !== true) {
+            if (sameBinding) issues.push({
+              code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
+              message: 'The saved supporting surface no longer accepts new items.',
+            });
+            else block('host-disabled');
+          }
+          const support = surfaceSupport(host.fp, host.item.position.y, host.dims.height, host.dims.heightMap, p.fp);
+          if (!support.supported) block(support.reason);
+          else if (!Number.isFinite(p.item.position.y) ||
+            Math.abs(p.item.position.y - support.topY) > SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON)
+            block('base-height');
         }
-        const support = surfaceSupport(host.fp, host.item.position.y, host.dims.height, host.dims.heightMap, p.fp);
-        if (!support.supported) block(support.reason);
-        else if (!Number.isFinite(p.item.position.y) ||
-          Math.abs(p.item.position.y - support.topY) > SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON)
-          block('base-height');
       }
     }
 
@@ -498,11 +552,37 @@ export function validateScene(
     }
   }
 
-  // One unordered warning per same-host guest pair. No exemption from any hard check above.
+  // More than four positive-depth guests on one root: one host-level BLOCK marking the host and all of
+  // them (ascending id, whatever the item order); the saved scene never demotes a single sink by id.
+  const recessedHosts = new Map<string, string[]>();
+  const overflowHosts = new Set<string>();
+  for (const r of recessed) recessedHosts.set(r.hostId, [...(recessedHosts.get(r.hostId) ?? []), r.id]);
+  for (const [hostId, ids] of recessedHosts)
+    if (ids.length > RECESS_MAX_CUTOUTS) {
+      overflowHosts.add(hostId);
+      issues.push({
+        code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [hostId, ...[...ids].sort()],
+        message: 'This supporting surface has more recessed items than it can show.',
+        details: { reason: 'cutout-limit' },
+      });
+    }
+  const recessedById = new Map(recessed.map((r) => [r.id, r]));
+
+  // One unordered warning per same-host guest pair. No exemption from any hard check above. Two recessed
+  // footprints that intersect are one BLOCK instead (never also this warning); an ordinary guest over a
+  // recessed guest keeps this single warning.
   const guests = placed.filter((p) => p.anchor === 'SURFACE' && surfaceHosts.has(p.id));
   for (let i = 0; i < guests.length; i++) for (let j = i + 1; j < guests.length; j++) {
     const a = guests[i]!, b = guests[j]!;
-    if (surfaceHosts.get(a.id) === surfaceHosts.get(b.id) && convexPolygonsOverlap(a.corners, b.corners))
+    if (surfaceHosts.get(a.id) !== surfaceHosts.get(b.id)) continue;
+    const ra = recessedById.get(a.id), rb = recessedById.get(b.id);
+    if (ra && rb) {
+      // An over-cap host is already one BLOCK for all its openings; pairwise BLOCKs would only multiply
+      // the output (quadratic) without adding information.
+      if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
+        issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
+          message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
+    } else if (convexPolygonsOverlap(a.corners, b.corners))
       issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
         message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
   }

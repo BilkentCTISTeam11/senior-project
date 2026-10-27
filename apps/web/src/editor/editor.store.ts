@@ -46,6 +46,9 @@ import {
   previousSurfaceBindingsOf,
   type PreviousSurfaceBindings,
   type ProductDims,
+  productDimsOf,
+  type RecessRootGeometry,
+  recessRootGeometryOf,
   resolveExterior,
   snapFootprintToWalls,
   structureFaces,
@@ -356,18 +359,17 @@ function planZoomState(planZoom: number) {
   return { planZoom, zoomAtLimit: zoomLimitsOf(planZoom, PLAN_ZOOM) };
 }
 
-function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDims> {
+/** Shared `productDimsOf` mapper (the server builds its dims with the same function), CV2-09a2. */
+export function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDims> {
   const m = new Map<string, ProductDims>();
-  for (const p of Object.values(products))
-    m.set(p.id, {
-      productId: p.id,
-      ...geometricSize(p),
-      anchorType: p.anchorType,
-      allowedAnchors: p.allowedAnchors,
-      carriesItems: p.carriesItems ?? false,
-      categorySlug: p.categorySlug,
-      heightMap: p.asset?.heightMap,
-    });
+  for (const p of Object.values(products)) m.set(p.id, productDimsOf(p));
+  return m;
+}
+
+/** Strict-current root geometry for the recess queries, per query and never merged into `dimsOf`. */
+export function recessRootGeometryMapOf(products: Record<string, EditorProduct>): Map<string, RecessRootGeometry> {
+  const m = new Map<string, RecessRootGeometry>();
+  for (const p of Object.values(products)) m.set(p.id, recessRootGeometryOf(p));
   return m;
 }
 
@@ -376,7 +378,7 @@ function dimsOf(products: Record<string, EditorProduct>): Map<string, ProductDim
  * (C1): an item kept with the same product and anchor after its category rule was narrowed is then
  * only a WARNING, exactly as on the server.
  */
-function validateEditorScene(
+export function validateEditorScene(
   room: RoomDocument,
   scene: SceneDocument,
   products: Record<string, EditorProduct>,
@@ -384,7 +386,12 @@ function validateEditorScene(
   surfaceBaseline: PreviousSurfaceBindings,
   options: ValidationOptions = {},
 ): ValidationResult {
-  return validateScene(room, scene, dimsOf(products), { ...options, previousAnchors: baseline, previousSurfaceBindings: surfaceBaseline });
+  return validateScene(room, scene, dimsOf(products), {
+    recessRootGeometry: recessRootGeometryMapOf(products),
+    ...options,
+    previousAnchors: baseline,
+    previousSurfaceBindings: surfaceBaseline,
+  });
 }
 
 /**

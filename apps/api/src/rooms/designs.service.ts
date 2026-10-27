@@ -18,7 +18,8 @@ import {
   type CostSummary,
   productPlacement,
   type RecessResolution,
-  geometricSize,
+  productDimsOf,
+  recessFieldsOf,
   previousAnchorsOf,
   previousSurfaceBindingsOf,
   type PricedProduct,
@@ -37,6 +38,29 @@ export interface ProductRecessFields extends RecessResolution {
   recessShape: string | null;
   recessAssetId: string | null;
   recessAssetVersion: number | null;
+}
+
+/** Issues echoed in a `PLACEMENT_BLOCKED` body before it is truncated (as `SCENE_INVALID` truncates its list). */
+export const PLACEMENT_BLOCKED_MAX_ISSUES = 10;
+
+/**
+ * Response body only, never `validateScene` output: the full validation while it is small (the body is
+ * unchanged for every ordinary refusal), otherwise the first BLOCKs plus the total count, so a crafted
+ * scene cannot turn a small request into a megabyte-sized refusal.
+ */
+export function blockedDetails(validation: ValidationResult):
+  | ValidationResult
+  | { ok: false; issues: ValidationResult['issues']; clearances: []; issueCount: number; truncated: true } {
+  if (validation.issues.length <= PLACEMENT_BLOCKED_MAX_ISSUES) return validation;
+  const blocks = validation.issues.filter((i) => i.severity === 'BLOCK');
+  const rest = validation.issues.filter((i) => i.severity !== 'BLOCK');
+  return {
+    ok: false,
+    issues: [...blocks, ...rest].slice(0, PLACEMENT_BLOCKED_MAX_ISSUES),
+    clearances: [],
+    issueCount: validation.issues.length,
+    truncated: true,
+  };
 }
 
 export interface DesignView {
@@ -144,7 +168,7 @@ export class DesignsService {
       throw new BadRequestException({
         code: 'PLACEMENT_BLOCKED',
         message: validation.issues.find((i) => i.severity === 'BLOCK')!.message,
-        details: validation,
+        details: blockedDetails(validation),
       });
     }
 
@@ -223,8 +247,8 @@ export class DesignsService {
 
   /**
    * Catalog snapshot for the products in a scene: dimensions for validation, prices for the summary.
-   * `recess` carries the CV2-09a1 resolved metadata per product (inert zero triple while
-   * `RECESS_ENABLED` is off); `dims` and so `validateScene` do not read it until 09a2.
+   * `dims` carries the CV2-09a1 resolved recess fields (inert 0 / false / null while `RECESS_ENABLED` is
+   * off) built by the shared `productDimsOf`; `recess` is the same slice per product, derived from `dims`.
    */
   async catalogFor(scene: SceneDocument): Promise<{
     dims: Map<string, ProductDims>;
@@ -249,25 +273,28 @@ export class DesignsService {
     const recess = new Map<string, ProductRecessFields>();
     for (const p of rows) {
       if (!isObjectProduct(p) || !hasRequiredGeometry(p)) continue;
-      const size = geometricSize({ ...p, asset: p.assets[0] });
       const placement = productPlacement(p, p.category.placementRule);
-      dims.set(p.id, {
-        productId: p.id,
-        ...size,
+      const { currentValidated, ...resolved } = assembleRecess({ enabled: recessOn, isBundle: p.isBundle, rule: p.category.placementRule, assets: p.assets });
+      // The one mapping to engine dims, shared with the web editor (`productDimsOf`). The query already
+      // returns only the strict current VALIDATED row, so it is both the geometry and the recess source.
+      const entry = productDimsOf({
+        id: p.id,
+        width: p.width,
+        depth: p.depth,
+        height: p.height,
         anchorType: p.anchorType,
         allowedAnchors: placement.allowedAnchors,
         carriesItems: placement.carriesItems,
         categorySlug: p.category.slug,
-        heightMap: p.assets[0]?.heightMap as ProductDims['heightMap'],
-      });
-      const { currentValidated, ...resolved } = assembleRecess({ enabled: recessOn, isBundle: p.isBundle, rule: p.category.placementRule, assets: p.assets });
-      recess.set(p.id, {
-        ...resolved,
+        asset: p.assets[0],
         acceptsRecessed: placement.acceptsRecessed,
-        recessShape: currentValidated?.recessShape ?? null,
-        recessAssetId: currentValidated?.id ?? null,
-        recessAssetVersion: currentValidated?.version ?? null,
+        resolvedRecessDepth: resolved.resolvedRecessDepth,
+        recessEligible: resolved.recessEligible,
+        recessPlacementReason: resolved.recessPlacementReason,
+        currentValidatedAsset: currentValidated,
       });
+      dims.set(p.id, entry);
+      recess.set(p.id, recessFieldsOf(entry));
       priced.set(p.id, {
         productId: p.id,
         name: p.name,

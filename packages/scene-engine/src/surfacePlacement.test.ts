@@ -9,6 +9,7 @@ import {
   carryGuests,
   clampSurfaceGuest,
   itemSurfaceSupport,
+  surfaceGuestBase,
   surfaceRayHit,
   surfaceSpot,
 } from './surfacePlacement';
@@ -142,5 +143,37 @@ describe('surface editor geometry', () => {
     expect(hit(7, -1)).toBeNull();
     expect(hit(3, 0)).toBeNull();
     expect(hit(3, 1)).toBeNull();
+  });
+});
+
+describe('recessed guests share the spot, clamp and base policy (CV2-09a2)', () => {
+  const recessed: ProductDims = { ...gd, width: 0.6, depth: 0.4, height: 0.25, resolvedRecessDepth: 0.2, recessEligible: true };
+  const root: ProductDims = { ...hd, width: 2, depth: 0.6, height: 0.9 };
+  const flat = { ...host, rotationY: 0 };
+  const sink = { ...guest, rotationY: 0, productId: 'guest-p' };
+  it('surfaceGuestBase rests on the top, or depth below it', () => {
+    expect(surfaceGuestBase(0.9)).toBe(0.9);
+    expect(surfaceGuestBase(0.9, 0.2)).toBeCloseTo(0.7, 12);
+  });
+  it('a spot for a recessed guest sits at the derived base, never on the top', () => {
+    const spot = surfaceSpot(flat, root, sink, recessed, room.floorPolygon);
+    expect(spot).toMatchObject({ hostId: 'host', position: { x: 3, z: 3 } });
+    expect(spot!.position.y).toBeCloseTo(0.3 + 0.9 - 0.2, 12);
+    // The same guest as an ordinary one still rests on the top.
+    expect(surfaceSpot(flat, root, sink, { ...recessed, resolvedRecessDepth: 0, recessEligible: false }, room.floorPolygon)!.position.y).toBeCloseTo(1.2, 12);
+  });
+  it('finds no spot when the 3 cm margin cannot be kept on any cell', () => {
+    // A 0.6 m deep root cannot hold a 0.4 m deep guest turned 90 degrees (0.6 m reach, 3 cm margin each side).
+    expect(surfaceSpot(flat, root, sink, recessed, room.floorPolygon, Math.PI / 2)).toBeNull();
+    expect(surfaceSpot(flat, root, sink, recessed, room.floorPolygon)).not.toBeNull();
+  });
+  it('clamps to a 3 cm margin (no overhang) instead of the ordinary 2 cm overhang', () => {
+    const far = { ...sink, position: { x: 9, y: 0, z: 3 } };
+    const recessedClamp = clampSurfaceGuest(flat, root, far, recessed, room.floorPolygon);
+    expect(recessedClamp.position.x).toBeCloseTo(3 + 1 - 0.03 - 0.3, 12);
+    const ordinaryClamp = clampSurfaceGuest(flat, root, far, { ...recessed, resolvedRecessDepth: 0, recessEligible: false }, room.floorPolygon);
+    expect(ordinaryClamp.position.x).toBeCloseTo(3 + 1 + 0.02 - 0.3, 12);
+    const spot = surfaceSpot(flat, root, recessedClamp, recessed, room.floorPolygon);
+    expect(spot).not.toBeNull();
   });
 });

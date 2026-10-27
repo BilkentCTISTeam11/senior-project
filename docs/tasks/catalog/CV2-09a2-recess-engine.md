@@ -49,8 +49,10 @@ Proposed pure query `recessPlacement(scene, products, guest, candidateHost, poly
 `{supported:true, topY, baseY, cutout}` or `{supported:false, reason}`. Scene-pair/cap checks are also
 available to the candidate path; raw support alone cannot authorize a new item.
 
-Export from `recessPlacement.ts`: `recessCutoutsByHost(scene, dimsById): Map<hostItemId,
-{ cutouts: RecessCutout[]; overflow: boolean }>`. `cutouts` holds at most four, first four by ascending
+Export from `recessPlacement.ts`: `recessCutoutsByHost(scene, dimsById, polygon, rootGeometry?): Map<hostItemId,
+{ cutouts: RecessCutout[]; overflow: boolean }>` (as built: `polygon` is the room floor polygon, needed for a WALL root's rotation and
+the support top; `rootGeometry` is the per-query strict-current root override; `recessPlacement(scene, products, guest, { id }, polygon, rootGeometry?)`
+has the same two extra inputs and canonicalises the root by unique id). `cutouts` holds at most four, first four by ascending
 guest ID, result independent of `scene.items` order; `overflow` is true when the cap is exceeded
 (the same condition as `cutout-limit`). `RecessCutout = { guestId, cx, cz, hx, hz, rotationY, yMin, yMax }`.
 09a2 owns this saved-scene feed and the "first four by ID" rule; 09b1 owns the store selector that calls it
@@ -179,3 +181,17 @@ independent code/API-security review and fixture cleanup review. This spec-writi
 Out of scope: mountsOn/deck/kuvet/tap-chain validation, transitive carry, new defaults, generic
 collision relaxation, renderer/store interaction, ellipse masks, geometry variants/import production.
 09a2 is not a consumer feature release alone: 09b1+09b2 must be deployed before the gate is turned on (index §1).
+
+## 7. As-built notes (implementation and reviews, 2026-10-27)
+
+- Shared mapper `productDimsOf` (packages/scene-engine/src/productDims.ts) builds `ProductDims` for the server and the web; a positive
+  resolved depth without an authored RECTANGLE on the strict-current asset becomes a loud `recess-shape` request there (never silent).
+- `validateScene` may emit several BLOCKs for one guest (for example disabled host plus margin): UI must expect that. An over-cap host
+  is one `cutout-limit` BLOCK and no pairwise `recess-overlap` for that host; within the cap each intersecting pair is its own
+  BLOCK (up to 6 per host), which 09b1's issue UI should group per host.
+- The capability downgrade WARNING for a saved recessed sink uses its own text ("no longer accepts recessed items", `details.kind=recess`).
+- The `PLACEMENT_BLOCKED` 400 body carries at most 10 issues plus `issueCount`/`truncated` (response body only, never `validateScene` output).
+- A saved ordinary-top sink that later becomes recess-eligible keeps only a capability WARNING after relevel on a root without
+  `acceptsRecessed` (D5, persistence-only baseline); the enable-step preflight lists them.
+- `RECESS_WALL_NON_HOSTS` is slug-based (`mutfak-dolabi`, `lavabo-dolabi`); a category rename re-admits wall units (see 09d slug-rename safety).
+- Enable step: run `apps/api/prisma/scripts/recessPreflight.ts` (read-only) against the target DB first; see CV2-09a2-validation.md.

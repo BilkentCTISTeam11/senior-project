@@ -1,12 +1,13 @@
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY } from './geometry';
+import { isRecessGuest, recessGeometry, RECESS_MARGIN } from './recessPlacement';
 import { SURFACE_OVERHANG, surfaceSupport, type SurfaceSupport } from './surfaceSupport';
 import type { ProductDims } from './validation';
 import { footprintOf } from './validation';
 
-/** Single base-height policy; recessed placement can extend this in CV2-09. */
-export function surfaceGuestBase(topY: number): number {
-  return topY;
+/** Single base-height policy: the guest rests on the top, or `depth` below it for a recessed guest (CV2-09a2). */
+export function surfaceGuestBase(topY: number, depth = 0): number {
+  return topY - depth;
 }
 
 export function itemSurfaceSupport(
@@ -74,13 +75,16 @@ export function surfaceSpot(
   rotationY = placedItemRotationY(host, polygon),
 ): SurfaceSpot | null {
   const check = (x: number, z: number): SurfaceSpot | null => {
-    const result = itemSurfaceSupport(
-      host,
-      hostDims,
-      { ...guest, rotationY, position: { x, y: 0, z } },
-      guestDims,
-      polygon,
-    );
+    const probe = { ...guest, rotationY, position: { x, y: 0, z } };
+    if (isRecessGuest(guestDims)) {
+      // Recessed guest: the margin/clearance geometry decides, and the spot sits at the derived base.
+      // `hostDims` carries the root's strict-current geometry as the caller's per-query override.
+      const placement = recessGeometry(host, hostDims, probe, guestDims, polygon);
+      return placement.supported
+        ? { hostId: host.id, position: { x, y: placement.baseY, z }, rotationY }
+        : null;
+    }
+    const result = itemSurfaceSupport(host, hostDims, probe, guestDims, polygon);
     return result.supported
       ? { hostId: host.id, position: { x, y: surfaceGuestBase(result.topY), z }, rotationY }
       : null;
@@ -119,8 +123,10 @@ export function clampSurfaceGuest(
   );
   const rx = Math.max(...local.map(([x]) => Math.abs(x!))),
     rz = Math.max(...local.map(([, z]) => Math.abs(z!)));
-  const bx = Math.max(0, hostDims.width / 2 + SURFACE_OVERHANG - rx),
-    bz = Math.max(0, hostDims.depth / 2 + SURFACE_OVERHANG - rz);
+  // A recessed guest keeps RECESS_MARGIN inside every edge instead of overhanging by SURFACE_OVERHANG.
+  const reach = isRecessGuest(guestDims) ? -RECESS_MARGIN : SURFACE_OVERHANG;
+  const bx = Math.max(0, hostDims.width / 2 + reach - rx),
+    bz = Math.max(0, hostDims.depth / 2 + reach - rz);
   const x = Math.max(-bx, Math.min(bx, dx * c - dz * s));
   const z = Math.max(-bz, Math.min(bz, dx * s + dz * c));
   return {

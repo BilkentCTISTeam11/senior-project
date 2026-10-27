@@ -133,6 +133,18 @@ apps/web/src/editor/editor.recess.test.ts; apps/web/e2e/recessed-placement.spec.
 saved/read-only/walkthrough/undo scene through 09a2's `recessCutoutsByHost` to `PlacedItemMesh`; **owned by
 09b1**, consumed by 09b2 (which must not add its own sorting, slicing or policy). Add it to the 09b1 allowlist
 and coordinate the `PlacedItemMesh.tsx` touch with 09b2.
+**09b1 duties from the 09a2 review (F5):**
+1. `recessSelectors.ts` calls `recessCutoutsByHost(scene, dims, room.floorPolygon, recessRootGeometryMapOf(products))` (the 09a2 signature has
+   `polygon` and the per-query `rootGeometry`); the same override map is passed to `recessPlacement` and `validateEditorScene`.
+2. `supportGuest` (`editor.store.ts` ~:539) still uses `itemSurfaceSupport` and `surfaceGuestBase(result.topY)` with no depth and the shared
+   geometry; it must become recess-aware (load resnap, drag, commit), otherwise with the gate on a saved recessed sink is resnapped to the
+   ordinary top and blocked with `base-height`. Inert today only because the gate is off.
+3. `surfaceSpot` does not avoid existing sinks (a second sink gets the first sink's centre); every recess spot must be followed by
+   `recessPlacement`, which owns the four-opening cap and the pair rules.
+4. For a recess root the `hostDims` given to `surfaceSpot`/`clampSurfaceGuest` must be `withRootGeometry(dims, override)` so a root with no
+   current asset matches the server.
+5. The issue UI groups stacked `recess-overlap` BLOCKs per host and expects several BLOCKs per guest; the editor builds its per-query
+   override map lazily or memoised per `products` identity (it doubles an allocation on the drag path today).
 Engine/query changes remain 09a2, metadata definitions 09a1; no new backend/schema/seed/dependency.
 
 ## 6. Acceptance tests and out of scope

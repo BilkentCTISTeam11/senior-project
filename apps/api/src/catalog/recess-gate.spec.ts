@@ -1,6 +1,6 @@
 import { emptyScene, rectangularRoomPolygon, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { ConfigService } from '@nestjs/config';
-import { validateScene } from '@keyif/scene-engine';
+import { productDimsOf, recessFieldsOf, validateScene, type ProductDims, type ProductDimsSource } from '@keyif/scene-engine';
 import { describe, expect, it, vi } from 'vitest';
 import { AppConfigService } from '../config/app-config.service';
 import { validateEnv, type Env } from '../config/env.schema';
@@ -215,7 +215,7 @@ describe('gate off: populated metadata resolves to the inert triple on every pat
     expect(recess.get('sink')).toMatchObject({ acceptsRecessed: true, recessShape: 'RECTANGLE', recessAssetId: 'current', recessAssetVersion: 1 });
   });
 
-  it('keeps ProductDims and validateScene identical to a product without any recess metadata', async () => {
+  it('gate off: validateScene is identical to a product without any recess metadata (09a2 wiring is dormant)', async () => {
     const room: RoomDocument = {
       schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 6),
       ceilingHeight: 3, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
@@ -230,17 +230,29 @@ describe('gate off: populated metadata resolves to the inert triple on every pat
     const run = async (enabled: boolean, assets: Row[], defaultDepth: number | null, acceptsRecessed: boolean) => {
       const w = world({ enabled, assets, defaultDepth, acceptsRecessed });
       const { dims } = await w.designs.catalogFor(scene);
-      dims.set('host', { productId: 'host', width: 2, depth: 2, height: 1, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], carriesItems: true, categorySlug: 'mutfak-dolabi' });
+      dims.set('host', { productId: 'host', width: 2, depth: 2, height: 1, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], carriesItems: true, categorySlug: 'mutfak-dolabi', acceptsRecessed: true });
       return { dims, validation: validateScene(room, scene, dims) };
     };
     const plain = await run(false, [CURRENT], null, false);
     const off = await run(false, populated, 0.2, true);
-    expect(off.dims).toEqual(plain.dims);
-    expect(off.validation).toEqual(plain.validation);
-    // Metadata alone feeds no existing validator input, even with the gate on (09a2 wires it).
+    // Existing geometry/capability dims are untouched; the recess triple is the inert zero triple.
+    const ordinary = (d: ProductDims | undefined) => ({
+      ...d,
+      acceptsRecessed: undefined,
+      recessShape: undefined,
+      recessAssetId: undefined,
+      recessAssetVersion: undefined,
+    });
+    expect(ordinary(off.dims.get('sink'))).toEqual(ordinary(plain.dims.get('sink')));
+    expect(off.dims.get('sink')).toMatchObject({ resolvedRecessDepth: 0, recessEligible: false, recessPlacementReason: null });
+    expect(JSON.stringify(off.validation)).toBe(JSON.stringify(plain.validation));
+    // Gate on: the same populated catalogue now reaches the validator (09a2): the sink stands at the
+    // ordinary top (y=1) instead of the derived base 0.8, so it is blocked with `base-height`.
     const on = await run(true, populated, 0.2, true);
-    expect(on.dims).toEqual(plain.dims);
-    expect(on.validation).toEqual(plain.validation);
+    expect(on.dims.get('sink')).toMatchObject({ resolvedRecessDepth: 0.2, recessEligible: true, recessPlacementReason: null });
+    expect(on.validation.issues).toContainEqual(
+      expect.objectContaining({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', details: { reason: 'base-height' } }),
+    );
   });
 });
 
@@ -307,13 +319,58 @@ describe('parity matrix: (current | newest-validated-only | none) x (rule defaul
     [false, true].map((positive) => [state, positive] as const),
   );
 
-  it.each(cases)('%s x positive default=%s gives the same triple on catalogFor, detail and editorBatch', async (state, positive) => {
+  it.each(cases)('%s x positive default=%s gives the same triple on catalogFor, detail, editorBatch and the web dimsOf', async (state, positive) => {
     const w = world({ enabled: true, assets: [...states[state]], defaultDepth: positive ? 0.2 : null });
     const t = await triples(w);
     const expected = expectedFor(state, positive);
     expect(t).toEqual({ designs: expected, detail: expected, batch: expected });
     expect(t.designs).toEqual(t.detail);
     expect(t.detail).toEqual(t.batch);
+    // Web column: the editor's `dimsOf` is `productDimsOf` over the editorBatch product; the server's dims
+    // come from the same mapper over the catalogFor row. Both must carry the identical dims.
+    const [batch] = await w.products.editorBatch(['sink']);
+    const web = productDimsOf(batch as unknown as ProductDimsSource);
+    const server = (await w.designs.catalogFor(sceneOf('sink'))).dims.get('sink')!;
+    expect(tripleOf(recessFieldsOf(web))).toEqual(expected);
+    expect(tripleOf(recessFieldsOf(server))).toEqual(expected);
+    expect(web).toMatchObject({
+      resolvedRecessDepth: server.resolvedRecessDepth,
+      recessEligible: server.recessEligible,
+      recessPlacementReason: server.recessPlacementReason,
+      recessShape: server.recessShape,
+      recessAssetId: server.recessAssetId,
+      recessAssetVersion: server.recessAssetVersion,
+    });
+  });
+
+  it.each(cases)('%s x positive default=%s: a saved sink at baseY gets the same validateScene issues from server and web dims', async (state, positive) => {
+    const w = world({ enabled: true, assets: [...states[state]], defaultDepth: positive ? 0.2 : null });
+    const room: RoomDocument = {
+      schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 6),
+      ceilingHeight: 3, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
+    };
+    const scene: SceneDocument = {
+      ...emptyScene('r'),
+      items: [
+        { id: 'host', productId: 'host', variantId: null, assetVersion: 1, position: { x: 3, y: 0, z: 3 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' },
+        { id: 'guest', productId: 'sink', variantId: null, assetVersion: 1, position: { x: 3, y: 0.8, z: 3 }, rotationY: 0, anchor: 'SURFACE', parentItemId: 'host', origin: 'MANUAL' },
+      ],
+    };
+    const hostDims: ProductDims = { productId: 'host', width: 2, depth: 2, height: 1, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], carriesItems: true, acceptsRecessed: true };
+    const [batch] = await w.products.editorBatch(['sink']);
+    const serverDims = (await w.designs.catalogFor(scene)).dims;
+    const webDims = new Map([['sink', productDimsOf(batch as unknown as ProductDimsSource)]]);
+    for (const dims of [serverDims, webDims]) dims.set('host', hostDims);
+    const server = validateScene(room, scene, serverDims, { skipWalkway: true });
+    const web = validateScene(room, scene, webDims, { skipWalkway: true });
+    expect(JSON.stringify(web)).toBe(JSON.stringify(server));
+    const base = server.issues.filter((i) => i.details?.reason === 'base-height').length;
+    // Only a current asset with a positive depth stands at baseY legitimately; every other cell is ordinary
+    // and the sink at 0.8 is the legacy base-height BLOCK on both sides (or a recess-depth BLOCK when requested).
+    const expected = expectedFor(state, positive);
+    if (expected[1]) expect(server.issues).toEqual([]);
+    else if (expected[2]) expect(server.issues.map((i) => i.details?.reason)).toContain(expected[2]);
+    else expect(base).toBe(1);
   });
 
   it('an invalid positive current asset (raw depth equal to the measured height) is the same failure on every path', async () => {
