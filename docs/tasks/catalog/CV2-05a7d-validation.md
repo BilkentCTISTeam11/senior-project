@@ -169,3 +169,87 @@ items: `yatak-basligi` mounts `["wall", "floor"]` (ABO free-standing headboards 
 `ayakkabilik-portmanto` mounts `["floor", "wall"]` (wall-hung entry étagère). Default mounts stay as they
 are (`wall` and `floor`). The selection stays at 267; the change goes through a new committed revision,
 review, a rebuilt bundle/inputs where needed, and a new S run.
+
+
+## Role widening — owner decision implemented locally (2026-10-27)
+
+Implemented by Codex against HEAD `75425e0`; no commit/stash, server operation, migration/seed,
+DB/storage write or authoritative S rerun. Independent Software Architect approved
+`CV2-05a7d-role-widening.md` before implementation; independent Code Reviewer (including API/security
+and web impact) returned **ACCEPT** on the completed diff. These are local implementation checks,
+not a new real-data acceptance report.
+
+### Current data, historical copies and existing DBs
+
+- `yatak-basligi`: mounts `[wall, floor]`, default `wall`, carriesItems false; added floor origins
+  bottom-centre for ABO/renoda-fixture/renoda-sam3d. Existing wall origins unchanged.
+- `ayakkabilik-portmanto`: mounts `[floor, wall]`, default `floor`, carriesItems true; added wall origins
+  back-centre for ABO and back-bottom for both Renoda sources. Existing floor origins unchanged.
+- Current `seedPlacementRules` reads the live role table. Its createMany/skipDuplicates semantics
+  already create widened rules on fresh/missing rows; seed remains create-only. No runtime seed
+  behavior change was needed (the code comment now records the follow-on migration).
+- `category-placement-v1.json` and `category-support-v1.json` are frozen historical migration inputs,
+  not current seed sources. Their old single mounts intentionally remain, along with their
+  generators and generated migration SQL. A new two-role snapshot `category-mount-widening-v1.json`
+  and pure generator produce migration `20261027200000_catalog_mount_widening`.
+- Existing DBs need that new migration later: it inserts absent rules or appends **only the newly
+  approved anchor** on conflict. Existing admin default/fixture/capability/recess fields and extra
+  anchors remain; an already-present anchor skips the update and timestamp. Missing/non-leaf
+  categories are skipped with NOTICE. Pure regeneration/SQL-shape tests passed; **no PostgreSQL
+  execution or rollback test was run**, and no database is claimed migrated.
+- Later local application is restricted to catalogue DBs after SQL review. Any live application
+  requires manual backup, owner's go and the normal main/deploy procedure. Do not replay or modify
+  historical migrations. If a later rollback is needed, use a recorded pre-migration rule snapshot;
+  blindly removing the anchor could erase an admin's pre-existing allowed placement.
+
+### Pins and next authoritative run
+
+A09_REVIEWED_PINS pins selection-r3/base counts, category overrides and equivalents, not current
+category-roles bytes. `a09-inputs.ts` likewise pins only the K1/equivalent inputs. No pin-source edit
+was necessary. The role table is a newly checksummed runtime input (`control/inputs/category-roles.json`);
+`a09-cli` compares its raw SHA with A's historical category_roles artifact for the informational
+`categoryRolesMatchesA` field. It is expected **false**, explicitly clarified in runbook §6.5 and
+05a7d spec §2.4. Gate also computes its own stableJson(parsed roles) hash; do not confuse it with
+raw-file SHA below.
+
+Frozen r2 citations (including selection-r2-sources/*), selection-r3, category-overrides-r3,
+selection-r3-changes and their pin sources remain byte-identical to HEAD. The historical
+placement/support snapshots, generators and SQL were also compared to HEAD: all unchanged.
+Do not repin A's historical input pack to match this change. Keep selection 267. The next S requires
+a reviewed committed revision, rebuilt bundle/current input staging, fresh `inputs.sha256` and
+new run ID; the six previous category_role_mismatch blockers are expected to disappear, but this
+has **not** been proved on the server. No unrelated assets or CV2-03 surface-admission files were edited.
+
+### Final executed local results
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @keyif/catalog-manifest test` | 5 files, 208 tests passed; all six S IDs fail role policy with their prior allowed-mount set and pass the real gate with the widened set (synthetic complete measured facts, not real asset inspection); added per-source origin/default/capability checks |
+| `pnpm --filter @keyif/api exec vitest run prisma/seed/category-mount-widening.test.ts prisma/seed/category-placement.test.ts prisma/seed/category-support.test.ts src/catalog/catalog-seed.spec.ts` | 4 files, 26 tests passed; new snapshot/current-role agreement, targeted SQL regeneration/append/no-op preservation, unchanged historical snapshots/generators, current seed anchors |
+| `pnpm --filter @keyif/web exec vitest run src/editor/editor.mount.test.ts src/editor/three/MountSwitch.test.tsx` | 2 files, 30 tests passed (existing mount-switch regression suites unchanged) |
+| `pnpm build` | exit 0, all packages; existing Vite large-chunk advisory only |
+| `pnpm typecheck` | exit 0, all packages including web E2E TypeScript |
+| `pnpm lint` | exit 0, zero warnings |
+| `pnpm test` | exit 0: api-client 13, scene-schema 16, catalog-manifest 208, scene-engine 435, API 435, web 580, worker 178, mobile 473 (40 suites), all passed |
+| `git diff --check` | exit 0 |
+
+Full-run logs: `/private/tmp/cv2-05a7d-role-widening-{build,typecheck,lint,test}.log`.
+The SQL generator ran locally only and has no Prisma/environment/DB import. It writes only its new
+migration file. No existing migration generator was run in write mode.
+
+### SHA-256 of final changed/new implementation and spec files
+
+The table intentionally excludes this validation document itself (no self-referential hash).
+
+| File | SHA-256 |
+| --- | --- |
+| `packages/catalog-manifest/data/category-roles.json` | `2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9` |
+| `packages/catalog-manifest/src/manifest.test.ts` | `5df7a08f7a8d045fc56ed5e51286501b1d6a3ecf8e3e8f6fdd611923aa28242a` |
+| `apps/api/prisma/seed/catalog.ts` | `de6da06b280749a1d19916b41000e3faa502fd19894d6742690b4c0c6cde87a8` |
+| `apps/api/prisma/seed/category-mount-widening-v1.json` | `cc5ec6a4bdf76c98339735dcbf8e2f2f708fa40a229b9fab77c6831eda7e545f` |
+| `apps/api/prisma/seed/category-mount-widening.test.ts` | `06fdb8f8a4f00a1b45e529a0edde98adf0e2553d74442b6f8fe1ae487e8835ba` |
+| `apps/api/prisma/scripts/genCategoryMountWidening.ts` | `012a285a8acb1c681a461091a45e885727645a24a5db59aa561bdccbf8d93c1b` |
+| `apps/api/prisma/migrations/20261027200000_catalog_mount_widening/migration.sql` | `aac9e272af965e4922cf4cef32615153bab68512501e2dde90315a69d0e796a4` |
+| `docs/tasks/catalog/CV2-05a7d-role-widening.md` | `bd06dff312c09d5d8eca2806c7866d214fa976d6952c8ed4f6336a92a2b0dd68` |
+| `docs/tasks/catalog/CV2-05a7d-selection-freeze-dry-run.md` | `81712a60c8c4ee9b9ae9df44943fffa365be04a4d37356c32cb4a6b92ad791bd` |
+| `docs/tasks/catalog/CV2-05a-ai-server-runbook.md` | `4413c58db4151047f1e472644257eb394757c1a16652b43f442c801ce3fb8929` |

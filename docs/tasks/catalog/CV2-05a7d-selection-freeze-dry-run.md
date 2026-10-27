@@ -328,6 +328,10 @@ Additional report checks (read after scp, hashes recorded):
 - `adapter.supplement.replaced` has the 15 ids; `adapter.categoryOverrides.sha256` and
   `adapter.samEquivalentsSha256` equal the pins; `unrecognisedReasons` empty; no record carries
   `category_override_unreviewed`; `inputPins.categoryRolesMatchesA == false` is expected and informational.
+  After the owner-approved 2026-10-27 role widening, the current input explicitly includes floor
+  `yatak-basligi` and wall `ayakkabilik-portmanto`; false stays expected. Rebuild/stage the current
+  role input and its checksum list for a new S run. Do not repin A's historical role artifact or the
+  frozen r2/r3 selection/overrides; the six prior role mismatches must disappear in the new report.
 - The 14 accepted supplement records are selected and admitted; `basin-countertop-rect` category `lavabo` mount
   `surface`; both hobs `ocak`/`surface`; `split-ac-indoor` and `water-heater-instant-3l` on wall; `toaster-oven`
   quarantined and not selected. No `referenceDimensions.equivalentProduct` comes from A (C1); equivalent names and

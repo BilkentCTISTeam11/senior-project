@@ -818,6 +818,10 @@ bytes**, not the current ones: `category-roles.json`, `fixture-sources.json` and
 `packages/catalog-manifest/data/selection-r2-sources/`, `catalog.json` from `seed/catalog.json`, and the four
 asset files from `docs/tasks/catalog/assets/`; the current role table appears only as
 `control/inputs/category-roles.json` (`inputPins.categoryRolesMatchesA` is then expected to be `false`).
+The 2026-10-27 owner widening (`yatak-basligi` wall+floor; `ayakkabilik-portmanto` floor+wall)
+changes only that current role input. Restage it and regenerate `inputs.sha256` for a new S run;
+A09_REVIEWED_PINS, A's historical role pin and frozen selection/citation files stay unchanged.
+The report's `categoryRolesMatchesA == false` remains informational, not a stop.
 `inputs.sha256` (`sha256sum` format, relative names) must list **exactly** the files present, `cited/…`
 included. Set `A09_INPUTS_LIST_SHA256`, `SELECTION_SHA256`, `OVERRIDES_SHA256` and `EQUIVALENTS_SHA256` in the
 shell first; each must equal the pin compiled into the bundle (`A09_REVIEWED_PINS`), which the dry-run checks

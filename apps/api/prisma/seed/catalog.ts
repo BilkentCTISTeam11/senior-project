@@ -461,6 +461,8 @@ export async function seedCategories(
  * Create-only like migration 20261024100000_catalog_placement_rules, which runs first, so on a
  * migrated database this is mostly a no-op; rules an admin wrote are never touched.
  * CV2-09a1: the frozen recess hosts get `acceptsRecessed`; every default depth stays null.
+ * CV2-05a7d: live roles supply widened mounts for new rows; migration
+ * 20261027200000_catalog_mount_widening updates existing rows without changing seed create-only semantics.
  */
 export async function seedPlacementRules(
   prisma: Pick<Prisma.TransactionClient, 'categoryPlacementRule'>,

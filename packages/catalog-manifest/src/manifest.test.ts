@@ -1400,3 +1400,65 @@ describe('worker-planned mobile derivation (CV2-05a3 §6)', () => {
     ).toBe(false);
   });
 });
+
+describe('CV2-05a7d owner-approved role widening', () => {
+  const table = CategoryRolesSchema.parse(
+    JSON.parse(readFileSync(new URL('../data/category-roles.json', import.meta.url), 'utf8')),
+  );
+  const cases = [
+    ['B07B4SCPPX', 'yatak-basligi', 'floor'],
+    ['B07B4YXNRL', 'yatak-basligi', 'floor'],
+    ['B07DBCFNFR', 'yatak-basligi', 'floor'],
+    ['B07QBQD99G', 'yatak-basligi', 'floor'],
+    ['B07QFRSM5D', 'yatak-basligi', 'floor'],
+    ['B07K7NYB8K', 'ayakkabilik-portmanto', 'wall'],
+  ] as const;
+
+  it.each(cases)(
+    'admits the source mount of S blocker abo:%s (%s/%s)',
+    (modelId, categorySlug, mount) => {
+      // Synthetic complete facts isolate role/origin policy; no real assets or S report rewrite.
+      const record = validRecord();
+      record.modelId = modelId;
+      record.categorySlug = categorySlug;
+      record.mount = mount;
+      if (mount === 'wall')
+        for (const asset of [record.primary!, record.mobile!])
+          asset.bounds = { min: [-0.5, -0.5, 0], max: [0.5, 0.5, 1] };
+      const before = structuredClone(table);
+      before[categorySlug]!.mounts = mount === 'floor' ? ['wall'] : ['floor'];
+      delete before[categorySlug]!.originRules[mount];
+      expect(gate(record, before, [categorySlug]).records[0]!.reasons).toContain(
+        'category_role_mismatch',
+      );
+      const after = gate(record, table, [categorySlug]);
+      expect(after.records[0]!.reasons).not.toContain('category_role_mismatch');
+      expect(after.seedAdmissible).toBe(true);
+    },
+  );
+
+  it('keeps defaults and all original behavior while supplying the added per-source origins', () => {
+    expect(table['yatak-basligi']).toMatchObject({
+      mounts: ['wall', 'floor'],
+      defaultMount: 'wall',
+      carriesItems: false,
+    });
+    expect(table['ayakkabilik-portmanto']).toMatchObject({
+      mounts: ['floor', 'wall'],
+      defaultMount: 'floor',
+      carriesItems: true,
+    });
+    expect(table['yatak-basligi']!.originRules.floor).toEqual({
+      abo: 'bottom-centre',
+      'renoda-fixture': 'bottom-centre',
+      'renoda-sam3d': 'bottom-centre',
+    });
+    expect(table['ayakkabilik-portmanto']!.originRules.wall).toEqual({
+      abo: 'back-centre',
+      'renoda-fixture': 'back-bottom',
+      'renoda-sam3d': 'back-bottom',
+    });
+    expect(table['yatak-basligi']!.mounts).not.toContain('ceiling');
+    expect(table['ayakkabilik-portmanto']!.mounts).not.toContain('surface');
+  });
+});
