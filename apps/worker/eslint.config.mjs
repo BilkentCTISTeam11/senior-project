@@ -19,6 +19,7 @@ export default [
           patterns: [
             {
               group: [
+                '**/catalog-import*',
                 '**/config*',
                 '**/db*',
                 '**/storage*',
@@ -50,6 +51,40 @@ export default [
               ],
               message:
                 'Catalogue inspection must not import environment, database, queue or storage clients.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/catalog-import/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          globals: [
+            { name: 'fetch', message: 'Import preflight must be supplied by reviewed I/O.' },
+          ],
+          checkGlobalObject: true,
+        },
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                'dotenv',
+                'dotenv/*',
+                '**/config*',
+                '**/db*',
+                '**/storage*',
+                'bullmq',
+                'ioredis',
+                '*prisma*',
+              ],
+              message: 'Importer must use explicit guarded target only.',
             },
           ],
         },

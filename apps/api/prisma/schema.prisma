@@ -62,6 +62,8 @@ model User {
   adminMember   AdminMember?
   messageReports MessageReport[] @relation("MessageReportReporter")
 
+  catalogImportVendor CatalogImportVendor?
+
   @@map("users")
 }
 
@@ -297,6 +299,8 @@ model VendorProfile {
   appeals      VendorAppeal[]
   aiUsage      VendorAiUsage[]
   documents    VendorDocument[]
+
+  catalogImportVendor CatalogImportVendor?
 
   @@index([status])
   @@map("vendor_profiles")
@@ -619,6 +623,8 @@ model Product {
   /// Required for every SURFACE and forbidden for every OBJECT (deferred constraint triggers, CV2-03c).
   surfaceProfile  ProductSurfaceProfile?
 
+  catalogSourceProduct CatalogSourceProduct?
+
   @@index([vendorId, status])
   @@index([vendorId, sku])
   @@index([categoryId, status])
@@ -711,6 +717,8 @@ model ProductImage {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
+  catalogSourceImage CatalogSourceImage?
+
   @@index([productId, sortOrder])
   @@map("product_images")
 }
@@ -773,6 +781,8 @@ model Asset3D {
   updatedAt        DateTime          @updatedAt @map("updated_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  catalogSourceModel CatalogSourceModel?
 
   @@index([productId, isCurrent])
   @@index([status])
@@ -1508,4 +1518,114 @@ model VendorAiUsage {
 
   @@index([vendorId, createdAt])
   @@map("vendor_ai_usage")
+}
+
+/// CV2-05b-2: provenance of catalogue rows written by the seed importer.
+/// Batches are kept after rollback (status ROLLED_BACK) so every RESTRICT FK stays answerable.
+model CatalogImportBatch {
+  id              String    @id
+  kind            String
+  status          String
+  profile         String
+  toolCommit      String    @map("tool_commit")
+  planSha256      String    @map("plan_sha256")
+  uploadPlanSha256 String   @map("upload_plan_sha256")
+  manifestsSha256 String    @map("manifests_sha256")
+  registrySha256  String    @map("registry_sha256")
+  reportSha256    String    @map("report_sha256")
+  selectionSha256 String    @map("selection_sha256")
+  metadataSha256  String?   @map("metadata_sha256")
+  counts          Json
+  refBatchId      String?   @map("ref_batch_id")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  rolledBackAt    DateTime? @map("rolled_back_at") @db.Timestamptz
+
+  refBatch CatalogImportBatch?  @relation("ImportBatchRef", fields: [refBatchId], references: [id], onDelete: Restrict)
+  children CatalogImportBatch[] @relation("ImportBatchRef")
+  vendors  CatalogImportVendor[]
+  products CatalogSourceProduct[]
+  models   CatalogSourceModel[]
+
+  @@map("catalog_import_batches")
+}
+
+model CatalogImportVendor {
+  id              String   @id
+  batchId         String   @map("batch_id")
+  slug            String   @unique
+  userId          String   @unique @map("user_id")
+  vendorProfileId String   @unique @map("vendor_profile_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  batch  CatalogImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  user   User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  vendor VendorProfile      @relation(fields: [vendorProfileId], references: [id], onDelete: Restrict)
+
+  @@map("catalog_import_vendors")
+}
+
+model CatalogSourceProduct {
+  id                String  @id
+  batchId           String  @map("batch_id")
+  source            String
+  productKey        String  @map("product_key")
+  familyOriginalKey String? @map("family_original_key")
+  productId         String  @unique @map("product_id")
+
+  batch   CatalogImportBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  product Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  models  CatalogSourceModel[]
+
+  @@unique([source, productKey])
+  @@index([batchId], map: "catalog_source_products_batch_idx")
+  @@map("catalog_source_products")
+}
+
+model CatalogSourceModel {
+  id              String  @id
+  batchId         String  @map("batch_id")
+  sourceProductId String  @map("source_product_id")
+  modelKey        String  @unique @map("model_key")
+  upstreamItemId  String? @map("upstream_item_id")
+  assetId         String  @unique @map("asset_id")
+  categorySlug    String  @map("category_slug")
+  mount           String
+  recordSha256    String  @map("record_sha256")
+  /// Always NULL for rows written by 05b (R2-4): the un-debranded source name stays out of the repo.
+  privateName     String? @map("private_name")
+  licence         Json
+  attribution     String
+  licenceId       String  @map("licence_id")
+  licenceUrl      String  @map("licence_url")
+  author          String
+  changes         String
+  photoProvenance Json?   @map("photo_provenance")
+  scaleEvidence   String  @map("scale_evidence")
+  derivation      Json
+
+  batch         CatalogImportBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  sourceProduct CatalogSourceProduct @relation(fields: [sourceProductId], references: [id], onDelete: Restrict)
+  asset         Asset3D              @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  images        CatalogSourceImage[]
+
+  @@index([batchId], map: "catalog_source_models_batch_idx")
+  @@map("catalog_source_models")
+}
+
+model CatalogSourceImage {
+  id             String @id
+  sourceModelId  String @map("source_model_id")
+  sha256         String
+  role           String
+  productImageId String @unique @map("product_image_id")
+  licence        Json
+  author         String
+  sourceUrl      String @map("source_url")
+  changes        String
+
+  sourceModel CatalogSourceModel @relation(fields: [sourceModelId], references: [id], onDelete: Restrict)
+  image       ProductImage       @relation(fields: [productImageId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceModelId, sha256])
+  @@map("catalog_source_images")
 }
