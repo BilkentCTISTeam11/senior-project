@@ -514,7 +514,7 @@ Checks per part: package/worker unit and lint/typecheck as in 05b §2.13; Python
 Local work (05f0–05f1b, 05f2a up to the pilot) proceeds now; the live steps (R2/DB) wait for these answers.
 
 - **Q2a Marka logoları.** ABO modellerinin dokularında AmazonBasics/Solimo gibi küçük logolar kalıyor (A yalnızca 4 üründe elle sildi). ~5.000 üründe bunun kalmasını kabul ediyor musun (isimler markasız, CC BY "Amazon.com" kredisi gösterilir, örnek sayfasında "marka logosu" **bloklayıcı** sınıf: örnekte 3 üründe görünürse yayın durur)? [evet] → **Owner answered 2026-10-28: evet, olur** (logos stay; the blocking sample class remains).
-- **Q2b Yumuşak hata oranı.** Kategori/foto gibi hatalar yayını durdurmaz, sonradan düzeltilir. Kabul edeceğin oran: **ürünlerin %15'ine kadar** yanlış kategori (A'nın denetimi küratörlü sette %15 buldu). Örnekte 160 üründe ≥35 çıkarsa durur; yoksa yayına gidilir ve yanlış kategoriler kategori düzenlemesiyle düzeltilir. Bu sayı uygun mu? [evet, %15]
+- **Q2b Yumuşak hata oranı.** Kategori/foto gibi hatalar yayını durdurmaz, sonradan düzeltilir. Kabul edeceğin oran: **ürünlerin %15'ine kadar** yanlış kategori (A'nın denetimi küratörlü sette %15 buldu). Örnekte 160 üründe ≥35 çıkarsa durur; yoksa yayına gidilir ve yanlış kategoriler kategori düzenlemesiyle düzeltilir. Bu sayı uygun mu? [evet, %15] → **Owner answered 2026-10-28:** evet (%15, hold at ≥35/160).
 
 Already decided and not re-asked: Q1 variants (owner), Q3 sample before upload (owner "önce"), Q4 cost approved (owner), the 267 seed goes first, the bulk import runs under the same G-R1/G-B1/G-A1 gates and `main` + `infra/deploy.sh origin/main`. Image recovery by public download, extending the worker-derived mobile marker to ABO, and price decisions are not asked now.
 

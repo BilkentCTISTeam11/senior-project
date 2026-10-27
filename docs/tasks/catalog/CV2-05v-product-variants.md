@@ -529,12 +529,13 @@ representative import never wait for 05v.
   kontrol edilir). Yorum, favori ve soru renk bazında ayrı kalır. **Öneri: evet** (az riskli, eklenti niteliğinde, geri alınabilir).
   Alternatif: tek ürün sayfası, varyant seçilince model değişir; yorum/favori ortak olur ama iş yaklaşık iki katı, sahne motoru ve tüm
   3D yükleme yolları yeniden açılır. [evet]
+  → **Owner answered 2026-10-28:** aynı aile altında gruplansın (option B, D1).
 - **Q2 Yayın sırası.** 05f'in temsilci ürünleri (aile başına bir tane) varyant işi bitmeden canlıya gidebilir; kardeşler sonra, hiçbir
   canlı kayıt değişmeden eklenir. Mi, yoksa tüm aileler tek seferde 05v bitince mi? [temsilciler önce]
-
+  → **Owner answered 2026-10-28:** evet, temsilciler önce.
 - **Q3 Pasif temsilci.** Ailenin temsilcisi `INACTIVE` olduğunda iyi durumdaki yeni kardeşleri de bekletelim mi, yoksa onları
   yayımlayıp görünen ilk kardeşi temsilci olarak gösterelim mi? Silinmiş/yayından kaldırılmış temsilcide ekleme yine durur.
-  Cevap gelene kadar yeni kardeşler bekletilir; mevcut yayımlanmış kardeşler görünmeye devam eder. [karar bekleniyor]
+  Cevap gelene kadar yeni kardeşler bekletilir; mevcut yayımlanmış kardeşler görünmeye devam eder. [karar bekleniyor] → **Owner answered 2026-10-28:** bekletilsin (new siblings wait while the anchor is INACTIVE).
 
 ## Appendix A — If the owner chooses option A (variant-owned assets)
 

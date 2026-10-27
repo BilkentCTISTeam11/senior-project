@@ -249,6 +249,7 @@ facts were checked, implementation/performance acceptance remains pending.
 
 - İlk sürüm için **düz + pah kırılmış + yuvarlatılmış** üçlü uygun mu; klasik profil bunlardan birinin
   yerini alsın mı? Öneri: bu üçlüyle başlayıp klasiği sonraya bırakmak.
+  → **Owner answered 2026-10-28:** evet (flat, chamfered, rounded first; classic later).
 - Lamine eşleştirmesi ahşap dışı/bilinmeyen zeminde uyarıyla sabit meşe görünümüne dönsün mü?
   Öneri: evet; gerçek ürün veya birebir desen eşleşmesi vaat edilmesin.
 - Geometrisi değişen duvarın ayarı uyarıyla korunup kullanıcıya yeniden uygulatılsın mı?
