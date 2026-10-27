@@ -29,9 +29,10 @@ for every product, whatever metadata is stored, so `validateScene`, the editor p
 behave exactly as before. 09a1, 09a2, 09b1 and 09b2 merge with the flag off. The flag is turned on per
 environment only after 09b1+09b2 are deployed there; turning it on is a **separate deploy / environment
 change, done only with the owner's go**, and on live it needs a backup if recess metadata is written in
-the same step. No
-positive `recessDepth`, `recessOriginVerified` or `defaultRecessDepth` may be written to live data
-before that step. A stale open tab after the switch gets the existing `base-height` BLOCK on
+the same step. **Accepted decision E2 (owner 2026-10-27):** while `RECESS_ENABLED` is off, admin/vendor
+may still store a positive `recessDepth` (and an admin a positive `defaultRecessDepth`). It stays inert because the
+three resolved fields are gated; there is no code-level write block. The enable step starts from whatever is stored
+at that moment. A stale open tab after the switch gets the existing `base-height` BLOCK on
 check/save until reload; this is accepted (D5, no snapshot). The mobile app uses the same web build
 through its WebView URL (`apps/mobile/src/app/editor/[designId].tsx:110`), so no native ordering is needed.
 Tests cover both gate states (09a1 §6, 09a2 §6, 09b1 §6, 09b2 §6). Only the three resolved fields are
@@ -59,15 +60,7 @@ pointers only. Their deck heuristic and claimed closure are withdrawn, not inher
   validate range/shape against measured bounds. Existing make-current metadata changes are accepted
   under narrow compatibility policy. Auto-validated tiers have admin-only depth.
 
-**Pending owner confirmation (not owner-ratified).** C17-C21 are an architect audit addition made after
-the owner's D1-D8. In particular `recessOriginVerified` (new `recess_origin_verified` Asset3D column plus an
-admin attestation of the bottom-centre origin with an evidence note, required before any positive depth can
-be approved or made current, plus the seed-track hash-bound normalization evidence it implies) is an
-**extension of D2's moderation flow**, not an approved decision, and creates work for the seed owner. The
-text stays in the spec (09a1 §2-§4 mark each piece "pending owner confirmation"); owner confirmation is
-requested before 09a1 is dispatched. If declined, 09a1 drops the column, the attestation and the evidence
-requirement, and `recessEligible` relies on current VALIDATED status + measured bounds only. The
-orchestrator reports this to the owner together with the review verdict.
+**Owner decision E1 (2026-10-27, S-06).** The owner delegated this to the orchestrator's recommendation: there is no `recessOriginVerified` column, no admin origin attestation and no evidence field. Recess eligibility relies only on (1) the product's current VALIDATED asset (`pickCurrentValidated`), (2) finite measured bounds with depth < height, and (3) the asset's existing automated origin-rule result where the pipeline records one, on top of the approved D1/D8 shape and range admission, which E1 does not change. Verified against the tree: nothing per-asset is persisted. `Asset3D` (`apps/api/prisma/schema.prisma:712`) stores measured bounds (`:726-728`), `heightMap`, `status` and `rejectionReason` but no origin field. The worker normalises every uploaded GLB to centre X/Z and rest on y=0 (`normalizeGlb`, `apps/worker/src/glb.ts:268`, called at `apps/worker/src/pipeline.ts:101`) without recording a result. The catalogue manifest origin gate (`packages/catalog-manifest/src/gate.ts:268-329`: `origin_policy_unbound`, `origin_rule_missing` at `:276`, `<role>_origin`) runs at import time on manifest records and its verdict is not stored on `Asset3D`. So eligibility is status + bounds only; the origin conventions are upstream process guarantees, not API-checked per-asset proof. The seed track owes no extra hash-bound normalization evidence for 09a1. C17-C21's other technical clarifications are approved as written.
 ## 3. Approved engine/editor/render rules
 
 One parentless FLOOR/WALL root only; no cross-unit spanning or depth 2. Guest footprint leaves 3 cm

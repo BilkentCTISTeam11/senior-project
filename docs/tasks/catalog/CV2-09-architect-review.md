@@ -333,9 +333,7 @@ historical finding record. The old 09a/09b combined drafts are pointers. In part
 is rejected, its earlier closure claim is withdrawn, and deck/chain remains deferred (not closed).
 09a1 is inert; 09b1 and 09b2 share a release. All D1–D8 choices are settled, not reopened by this map.
 The additive strict-current payload and origin eligibility proof in 09a1 make C5/C17 implementable
-without changing existing validator inputs during the inert data/API slice. **Status of C17-C21:** these
-appended audit items are pending owner confirmation, not owner-ratified; `recessOriginVerified` and the admin
-attestation extend D2 (index §2, 09a1). The split review (CV2-09-split-review.md, S-01..S-09) adds the
+without changing existing validator inputs during the inert data/API slice. **Status of C17-C21:** approved as written by the owner on 2026-10-27, except that owner decision E1 removes `recessOriginVerified`, the admin attestation and the evidence field (index §2, 09a1). The split review (CV2-09-split-review.md, S-01..S-09) adds the
 `RECESS_ENABLED` activation gate, the single `pickCurrentValidated` helper, the `recessCutoutsByHost` ownership
 split and the rows marked "split review" below.
 
@@ -366,15 +364,36 @@ split and the rows marked "split review" below.
 | D6 | [09b1 §2](CV2-09b1-recess-editor.md#2-datageometry-and-placement-actions-c5-c9-d6); 09b2 §2: current participant geometry/drift, assetVersion unchanged |
 | D7 | [09b2 §6](CV2-09b2-recess-render.md#6-acceptance-tests-evidence-and-out-of-scope-c15-d7): frame-time record-only first, hard resource gates, native pending |
 | D8 | [09a1 §2](CV2-09a1-recess-data-api.md#2-data-defaults-and-admission-c3-c12-d1-d8); 09b2 §2/§6: authored rectangular masks only; ellipse deferred |
-| C17 (appended audit; pending owner confirmation) | [09a1 §3](CV2-09a1-recess-data-api.md#3-resolution-and-response-contract-c5-c6-c17-d6); 09a2 §2/§4; 09b1 §2: server eligibility/origin proof, hydrate cards, strict current |
-| C18 (appended audit; pending owner confirmation) | [09a1 §2, §4, §6](CV2-09a1-recess-data-api.md#4-moderated-writes-and-administrative-ux-c7-c18-d2-d5): explicit finite DB/DTO checks, preserved PUT semantics, locks/revision/conflicts/contentVersion limit |
-| C19 (appended audit; pending owner confirmation) | [09a2 §3, §6](CV2-09a2-recess-engine.md#3-pair-issues-capacity-and-localisation-c10-c11-d4): explicit SAT epsilon, edge/micro-overlap, ordinary warning retained |
-| C20 (appended audit; pending owner confirmation) | 09b1 §2 pointer-down topY; [09b2 §3–4, §6](CV2-09b2-recess-render.md#3-material-and-lifecycle-contract): callbacks before clone, owned shadow materials, explicit varying/unlit/SVG distinctions |
-| C21 (appended audit; pending owner confirmation) | Index §4 and each part's verified baseline/exact files; obsolete combined code-reference tables replaced with pointers; reference checks against df1673c |
+| C17 (appended audit; approved 2026-10-27, origin proof dropped by E1) | [09a1 §3](CV2-09a1-recess-data-api.md#3-resolution-and-response-contract-c5-c6-c17-d6); 09a2 §2/§4; 09b1 §2: server eligibility = current VALIDATED + finite bounds (no origin attestation), hydrate cards, strict current |
+| C18 (appended audit; approved 2026-10-27) | [09a1 §2, §4, §6](CV2-09a1-recess-data-api.md#4-moderated-writes-and-administrative-ux-c7-c18-d2-d5): explicit finite DB/DTO checks, preserved PUT semantics, locks/revision/conflicts/contentVersion limit |
+| C19 (appended audit; approved 2026-10-27) | [09a2 §3, §6](CV2-09a2-recess-engine.md#3-pair-issues-capacity-and-localisation-c10-c11-d4): explicit SAT epsilon, edge/micro-overlap, ordinary warning retained |
+| C20 (appended audit; approved 2026-10-27) | 09b1 §2 pointer-down topY; [09b2 §3–4, §6](CV2-09b2-recess-render.md#3-material-and-lifecycle-contract): callbacks before clone, owned shadow materials, explicit varying/unlit/SVG distinctions |
+| C21 (appended audit; approved 2026-10-27) | Index §4 and each part's verified baseline/exact files; obsolete combined code-reference tables replaced with pointers; reference checks against df1673c |
 | S-01 (split review) | [Index §1](CV2-09-recessed-items.md#1-reviewable-parts-and-release-order) activation gate and enable step; 09a1 §1/§3/§5/§6 env key, wiring, tests; 09a2 §1/§6; 09b1 header/§6; 09b2 §1/§6 |
 | S-02 (split review) | [09a1 §3, §6](CV2-09a1-recess-data-api.md#3-resolution-and-response-contract-c5-c6-c17-d6) `pickCurrentValidated` + parity matrix; 09a2 §2/§6; 09b1 §6; index §2 |
 | S-03 (split review) | 09a2 §2/§6 `recessCutoutsByHost`; 09b1 §5/§6 `recessSelectors.ts`; 09b2 §1/§2/§6; index §3 |
 | S-04 (split review) | 09a2 §2/§6 ProductDims fields and per-query root override; 09b1 §2 |
 | S-05 (split review) | 09a1 §2 migration deploy rule; index §1 table and §4 correction |
-| S-06 (split review) | Index §2 pending-owner-confirmation paragraph; 09a1 header/§2/§3/§4; rows C17-C21 above |
+| S-06 (split review) | Resolved by owner decision E1: index §2 "Owner decision E1" paragraph; 09a1 header/§2/§3/§4 (column, attestation, evidence removed); rows C17-C21 above |
 | S-07, S-08, S-09 (split review) | 09a2 §6 + 09b2 §2/§6 rounded-corner fixtures; 09a1 §4 PATCH body and `admin-placement.controller.ts:48` |
+
+## Owner decisions 2026-10-27 (E1, E2)
+
+**E1 (S-06): no origin attestation.** The owner delegated this to the orchestrator's recommendation. The separate
+`recessOriginVerified` column (`recess_origin_verified`), the admin attestation and the `originEvidence` field are
+dropped entirely, together with the seed-track hash-bound normalization evidence they implied. Recess eligibility
+relies only on: the product's current VALIDATED asset (`pickCurrentValidated`); finite measured bounds with depth <
+height; and the asset's existing automated origin-rule result where the pipeline records one. Verified against the tree: nothing per-asset is persisted. `Asset3D` (`apps/api/prisma/schema.prisma:712`) stores measured bounds (`:726-728`), `heightMap`, `status` and `rejectionReason` but no origin field. The worker normalises every uploaded GLB to centre X/Z and rest on y=0 (`normalizeGlb`, `apps/worker/src/glb.ts:268`, called at `apps/worker/src/pipeline.ts:101`) without recording a result. The catalogue manifest origin gate (`packages/catalog-manifest/src/gate.ts:268-329`: `origin_policy_unbound`, `origin_rule_missing` at `:276`, `<role>_origin`) runs at import time on manifest records and its verdict is not stored on `Asset3D`. So eligibility is status + bounds only; the origin conventions are upstream process guarantees, not API-checked per-asset proof.
+The approved D1/D8 shape and range admission is unchanged. C17-C21's other technical clarifications are approved as
+written, so every "pending owner confirmation" marker is replaced by this decision.
+
+Spec effect: 09a1 loses the migration column, the DTO field (`recessOriginVerified` on the batch/detail asset
+responses), the admin-only PATCH keys, the approve/PATCH/make-current origin checks, the seed handoff evidence
+requirement and the attestation tests; 09a1/09a2 eligibility is status + bounds (+ admitted shape/range); index §2
+carries the decision; mapping rows C17-C21 and S-06 above are updated.
+
+**E2: positive depth may be stored while the gate is off.** While `RECESS_ENABLED` is off, admin/vendor may still
+store a positive recess depth. It stays inert (the three resolved fields are gated, index §1) and there is no
+code-level write block. This replaces the earlier rule that no positive `recessDepth` or `defaultRecessDepth`
+may be written to live data before the enable step. Recorded in index §1 and 09a1 §3 "Gate wiring". The enable step
+starts from whatever is stored at that moment.

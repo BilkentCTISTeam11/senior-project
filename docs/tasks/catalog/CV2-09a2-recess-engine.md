@@ -38,7 +38,7 @@ never merged into the shared dims map; the only case where the two differ is a r
 which uses listing size in the recess path (same as the server today).
 Only `item.anchor === SURFACE` activates depth or recessPlacementReason. FLOOR/WALL/CEILING ignore
 depth metadata and retain existing placement: a FLOOR cooker with authored depth remains ordinary.
-Depth >0 requires strict current validated normalized asset with server-derived recessEligible/origin proof, authored RECTANGLE flange and
+Depth >0 requires strict current validated normalized asset with server-derived recessEligible, authored RECTANGLE flange and
 `0 < depth < geometricHeight`, depth<=1.5. Invalid metadata, or no current asset while the category
 default is positive, or the current asset's raw depth is positive, BLOCK recess-depth/recess-shape; never
 borrow a historical non-current model, and never read a non-current asset's raw metadata for diagnosis

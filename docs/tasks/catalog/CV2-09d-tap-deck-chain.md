@@ -61,7 +61,7 @@ depth-2 behaviour must not ride silently on `RECESS_ENABLED` (index §1): its ow
 explicit extension of that gate, is decided in the future mechanism spec and needs the owner's go; the future
 chain extends `recessCutoutsByHost` (09a2 owner) and the `recessSelectors.ts` selector (09b1 owner) instead of
 adding a second cutout feed; a new Asset3D column or attestation (for example `deckRegions`) is a data/process
-extension that needs owner confirmation, like `recessOriginVerified` (index §2).
+extension that needs owner confirmation (the analogous `recessOriginVerified` column was dropped by owner decision E1, index §2).
 
 ## 3. Exact future file touchpoints (not a current implementation allowlist)
 

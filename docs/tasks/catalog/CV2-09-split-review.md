@@ -6,6 +6,8 @@ CV2-09 split (index, 09a1, 09a2, 09b1, 09b2, 09d, the two pointer files, the map
 `df1673c`. Docs only: no code, DB, server, network, test run, commit or stash. The only file written is this one.
 A previous reviewer's two open points are confirmed below as S-01 and S-02.
 
+> **Update 2026-10-27:** the owner resolved S-06 (decision E1: no `recessOriginVerified` column, attestation or evidence field) and accepted E2. References to `recessOriginVerified`/`originEvidence` below, including the S-01 and S-08 quoted text, are historical; the specs no longer contain them (see `CV2-09-architect-review.md`, "Owner decisions 2026-10-27 (E1, E2)").
+
 ## Verdict: APPROVE WITH FIXES
 
 The split is faithful to the approved decisions, internally consistent on the rejected deck rule, and the
@@ -253,7 +255,7 @@ types is on `:48` (`:47` is the preceding `@ApiPropertyOptional`). Change to `:4
 ## 4. Verdict
 
 **APPROVE WITH FIXES.** Apply S-01, S-02, S-03 before dispatching any part; S-04..S-09 in the same pass.
-No fix reopens D1-D8; S-06 asks the owner to confirm the post-D additions (C17-C21).
+No fix reopens D1-D8; S-06 asked the owner to confirm the post-D additions (C17-C21); resolved 2026-10-27 as E1.
 
 ## Fixes applied (2026-10-27, docs only)
 
@@ -274,7 +276,7 @@ specs that construct them directly; and the `designs.service.ts:224` / `products
 | S-03 (Medium) cutout feed ownership | 09a2 §2 (`recessCutoutsByHost` export, `RecessCutout`), §3 renderer-fallback sentence, §6 tests; 09b1 §5 (`recessSelectors.ts` owned by b1), §6; 09b2 header and §2 last bullet (draws exactly `cutouts`, no sort/slice), §6; index §1 table and §3; mapping C11 and S-03 rows |
 | S-04 (Low-Medium) ProductDims names, per-query override | 09a2 §2 (`recessEligible`, `recessAssetId`, `recessAssetVersion`, override sentence), §6 override test; 09b1 §2 (mirrored sentence); mapping S-04 row |
 | S-05 (Low) migration deploy rule | 09a1 §2 "Deploy rule for this migration"; index §1 table row for 09a1 and §4 correction of the "no live write" claim; mapping S-05 row |
-| S-06 (Low) C17-C21 and `recessOriginVerified` pending owner confirmation | Index §2 "Pending owner confirmation" paragraph (extension of D2, decline fallback, orchestrator to report to owner); 09a1 header note, §2 column row and handoff evidence, §3 eligibility sentence and DTO row, §4 attestation, approve and make-current sentences; `CV2-09-architect-review.md` reconciliation paragraph and rows C17-C21 relabelled; spec content kept |
+| S-06 (Low) C17-C21 and `recessOriginVerified` (resolved by owner decision E1: column, attestation and evidence removed) | originally applied as a "pending owner confirmation" paragraph in index §2 and markers in 09a1; since 2026-10-27 index §2 carries the "Owner decision E1" paragraph and 09a1 no longer has the column, attestation or evidence (see the update note at the top of this file) |
 | S-07 (Low) rounded-corner fixtures | 09b2 §2 sentence and §6 "Visual regression fixtures" (exact text); 09a2 §6 (same sentence for fixture (b)) |
 | S-08 (Low) PATCH body | 09a1 §4 body replaced with the exact text (`originEvidence`, admin-only, vendor DTO rejects both keys) |
 | S-09 (Info) line reference | 09a1 §4 `admin-placement.controller.ts:47` changed to `:48` |
