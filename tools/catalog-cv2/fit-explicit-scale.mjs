@@ -39,6 +39,43 @@ export async function loadFit(file) {
   await checked(file, FIT_SHA);
   return module;
 }
+/**
+ * The glTF writer may regroup buffer views and renumber accessors. Compare accessors by full
+ * content row (data hash included): primitives point at that row, the list is a sorted multiset.
+ */
+export function canonicalSnapshot(snapshot) {
+  const rows = (snapshot.accessors ?? []).map((accessor) =>
+    JSON.stringify(Object.entries(accessor).sort(([a], [b]) => (a < b ? -1 : 1))),
+  );
+  const canonical = deserialize(serialize(snapshot)),
+    row = (index) =>
+      Number.isInteger(index) && index >= 0 && index < rows.length
+        ? rows[index]
+        : { unresolved: index };
+  const remap = (attributes) => {
+    for (const key of Object.keys(attributes)) attributes[key] = row(attributes[key]);
+  };
+  for (const mesh of canonical.meshes ?? [])
+    for (const primitive of mesh.primitives ?? []) {
+      remap(primitive.attributes ?? {});
+      for (const target of primitive.targets ?? []) remap(target);
+      if ('indices' in primitive) primitive.indices = row(primitive.indices);
+    }
+  if (canonical.accessors) canonical.accessors = [...rows].sort();
+  return canonical;
+}
+/** Key-sorted serialisation: receipt hashes must not depend on JSON key order. */
+function stable(value) {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, stable(value[key])]),
+    );
+  return value;
+}
+const contentHash = (fit, snapshot) => fit.sha256(Buffer.from(JSON.stringify(stable(snapshot))));
 function near(a, b) {
   return Number.isFinite(a) && Math.abs(a - b) <= Math.max(1e-7, Math.abs(b) * 1e-6);
 }
@@ -62,7 +99,7 @@ export async function transform(bytes, input, worker, fit, equivalent) {
   );
   const raw = fit.parseGlb(bytes);
   fit.supported(raw);
-  const snapshot = fit.contentSnapshot(raw),
+  const snapshot = canonicalSnapshot(fit.contentSnapshot(raw)),
     doc = await worker.readGlb(bytes),
     source = fit.geometry(doc, worker);
   need(
@@ -99,7 +136,8 @@ export async function transform(bytes, input, worker, fit, equivalent) {
     'WRAPPER_PRESERVATION_FAILURE',
   );
   compare.json.scenes[0].nodes = raw.json.scenes[0].nodes;
-  need(isDeepStrictEqual(snapshot, fit.contentSnapshot(compare)), 'CONTENT_PRESERVATION_FAILURE');
+  const outputSnapshot = canonicalSnapshot(fit.contentSnapshot(compare));
+  need(isDeepStrictEqual(snapshot, outputSnapshot), 'CONTENT_PRESERVATION_FAILURE');
   const final = fit.geometry(await worker.readGlb(output), worker);
   for (const side of ['min', 'max'])
     for (let i = 0; i < 3; i++)
@@ -143,8 +181,8 @@ export async function transform(bytes, input, worker, fit, equivalent) {
     ),
     preservation: {
       accessors_mesh_materials_images: true,
-      source_content_sha256: fit.sha256(Buffer.from(JSON.stringify(snapshot))),
-      output_content_sha256: fit.sha256(Buffer.from(JSON.stringify(fit.contentSnapshot(compare)))),
+      source_content_sha256: contentHash(fit, snapshot),
+      output_content_sha256: contentHash(fit, outputSnapshot),
     },
   };
 }

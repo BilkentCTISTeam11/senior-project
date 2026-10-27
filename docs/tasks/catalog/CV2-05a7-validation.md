@@ -369,7 +369,8 @@ above all ran with the refreshed list. Logs: `/private/tmp/cv2-05a7-review-node.
 `/private/tmp/cv2-05a7-review-eslint.log`, `/private/tmp/cv2-05a7-review-manifest.log`.
 
 Updated `tools/catalog-cv2/cv2-05a7-tools.sha256` SHA-256:
-`1e6d39f7bd8ab4e93b21f151bce8ea537ce816355dfca2d57b5ede16ca076c09`.
+`1e6d39f7bd8ab4e93b21f151bce8ea537ce816355dfca2d57b5ede16ca076c09`
+(superseded by `c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc`, see the accessor-order fix section).
 Renderer bytes remain `2aafc15c9470a1dde0d3bc873946df25a8c26d8f011c420cecb349aed3c73ee9`.
 
 Independent cross-review of amended builder/runbook integration found no new blocker. Independent
@@ -456,7 +457,7 @@ parallel unrelated WIP need not be discarded. Keep the printed LOCAL path and PA
   done
   LOCAL=$(mktemp -d /private/tmp/cv2-05a7c-owner-XXXXXX)
   git archive --format=tar "$COMMIT" -- "${BOOT[@]}" | tar -xf - -C "$LOCAL"
-  TL=1e6d39f7bd8ab4e93b21f151bce8ea537ce816355dfca2d57b5ede16ca076c09
+  TL=c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc
   python3 -I -B "$LOCAL/tools/catalog-cv2/pack-cv2-05a7c.py" \
     --repo "$PWD" --out "$LOCAL/cv2-05a7c-tools.tar" --tools-list-sha256 "$TL" > "$LOCAL/PACK.json"
   python3 -I -B -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["commit"]==sys.argv[2], "HEAD changed: restart preparation"' "$LOCAL/PACK.json" "$COMMIT"
@@ -519,7 +520,7 @@ staging. It does not run `discover`, `preflight`, `start`, A-01 or any source-mo
   pin() { case "$1" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill SHA-256 pin'; exit 1;; esac; test "${#1}" -eq 64 || { echo 'STOP: SHA-256 length'; exit 1; }; }
   DROP=REPLACE_UNIQUE_DROP_NAME; COMMIT=REPLACE_COMMIT_40_HEX
   TAR_SHA=REPLACE_ARCHIVE_SHA256; BOOT_SHA=REPLACE_BOOTSTRAP_MANIFEST_SHA256; HELPER_SHA=REPLACE_STAGE_HELPER_SHA256
-  TL=1e6d39f7bd8ab4e93b21f151bce8ea537ce816355dfca2d57b5ede16ca076c09
+  TL=c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc
   pin "$TAR_SHA"; pin "$BOOT_SHA"; pin "$HELPER_SHA"; pin "$TL"
   case "$DROP" in *REPLACE_*|''|*[!A-Za-z0-9_-]*) echo 'STOP: fill DROP'; exit 1;; esac
   case "$COMMIT" in *REPLACE_*|''|*[!0-9a-f]*) echo 'STOP: fill commit'; exit 1;; esac
@@ -558,7 +559,7 @@ before any real-item use; this is not G1/G2 approval and does not rerender real 
   printf '%s  %s\n' "$BOOT_SHA" BOOTSTRAP.sha256 | sha256sum --strict --check -
   sha256sum --strict --check BOOTSTRAP.sha256
   B="$HOME/catalog-assets/cv2-05a7-20261026"
-  TL=1e6d39f7bd8ab4e93b21f151bce8ea537ce816355dfca2d57b5ede16ca076c09
+  TL=c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc
   python3 -I -B "$I/smoke-cv2-05a7c.py" --tools-dir "$B/tools-reviewed-v1" --tools-list-sha256 "$TL" --dry-run
   python3 -I -B "$I/smoke-cv2-05a7c.py" --tools-dir "$B/tools-reviewed-v1" --tools-list-sha256 "$TL"
 )
@@ -626,7 +627,7 @@ Logs: `/private/tmp/cv2-05a7c-pack-tests.log`, `/private/tmp/cv2-05a7c-stage-tes
 
 - A (local): pack of HEAD `4ce13a85e3ae8c6f3e11b493b314bb5f830b9c95`; archive 133120 bytes,
   SHA-256 `0952cc9c4d6794e23aaee669d8a57e2131a26e3dc654ba4ee5abc5fd727c8da9`; tools list
-  `1e6d39f7…076c09`; BOOTSTRAP.sha256 `cdffa48c…0872cb`; stage helper `9e6df86c…8e4184`.
+  `1e6d39f7…076c09` (superseded by `c294add5…782bdc`, see the accessor-order fix section); BOOTSTRAP.sha256 `cdffa48c…0872cb`; stage helper `9e6df86c…8e4184`.
 - B/C: exclusive drop `~/catalog-assets/cv2-05a7-incoming-v1/d20261027a/`; six files uploaded by scp.
 - D: bootstrap manifest, all three bootstrap files and the archive verified against the pins; sidecar
   compared as plain text; dry-run then stage succeeded. `~/catalog-assets/cv2-05a7-20261026/` now holds
@@ -641,3 +642,39 @@ Logs: `/private/tmp/cv2-05a7c-pack-tests.log`, `/private/tmp/cv2-05a7c-stage-tes
   counter top against the backsplash and hangs on the wall at the expected height; lighting and
   materials render. This proves headless dependencies only; it is not G1/G2 acceptance.
 - Next (manual, spec §6): discovery/preflight, then `start` + scale for the 13 SAM items and 2 hobs.
+
+## tv-40-stand accessor-order fix (2026-10-27)
+
+- Root cause: the real 2-primitive SAM `tv-40-stand` failed `CONTENT_PRESERVATION_FAILURE` in
+  `fit-explicit-scale.mjs`. The gltf-transform writer regroups buffer views and renumbers accessors
+  (source primitive 1 used POS4 NRM5 UV6 IDX7, the output POS5 NRM6 UV7 IDX4). That is a pure
+  permutation: every accessor data hash, the image, materials, texture, sampler and nodes were identical,
+  but `isDeepStrictEqual` on `fit.contentSnapshot` compares accessor indices positionally.
+- Change (only `tools/catalog-cv2/fit-explicit-scale.mjs`; `fit-nominal.mjs` stays pinned `4fe5df0f…`):
+  new exported `canonicalSnapshot(snapshot)` replaces each primitive's `attributes`, morph `targets` and
+  `indices` accessor index by that accessor's full snapshot row (data hash, min/max, type, count) and
+  compares the accessor list as a sorted multiset. A non-integer or out-of-range index becomes
+  `{unresolved: index}`, never valid content (review F3). Images, materials, textures, samplers, nodes and
+  meshes stay strictly compared. Error code unchanged.
+- Receipt hashes (review F1): `source_content_sha256` and `output_content_sha256` are now taken over a
+  recursively key-sorted serialisation of the canonical snapshot, so they do not depend on JSON key order
+  (the SAM source and the writer output order keys differently). They are equal when content is preserved,
+  and the real tv-40-stand test asserts it. Receipts from before this change used plain `JSON.stringify`.
+- Tests (`tools/catalog-cv2/test_explicit_scale.mjs`): synthetic 2-primitive mesh whose accessors the
+  writer permutes (accepted, identical canonical hash); rejected: swapped TEXCOORD_0 between primitives,
+  extra accessor, changed min, changed max, mutated accessor data, reversed primitive order, swapped
+  materials (distinct materials), mode 4 -> 5, flipped `normalized`, added morph target, removed
+  `indices`, POSITION/NORMAL swapped inside a primitive; unit cases for dropped, duplicated and swapped
+  accessors, reversed primitive list and invalid indices in `canonicalSnapshot`; real tv GLB
+  (`KEYIF_TV_GLB=<path>`, skipped if unset) also asserts source hash == output hash.
+- Results: `KEYIF_A_TOOLS=/Users/ulasctmac/projects/keyif-mobile-m8/tools/catalog-assets
+  KEYIF_TV_GLB=<tv-40-stand.glb> node --test tools/catalog-cv2/test_explicit_scale.mjs`: 11/11 pass.
+  Real tv-40-stand, scale 0.9891, mount floor: measured 906 x 298 x 554 mm (width x depth x height),
+  delta 0/0/0 mm, status staged. eslint on `tools/catalog-cv2` clean; python tests in `tools/catalog-cv2`
+  (`unittest discover`): see final run below.
+- New hashes: `fit-explicit-scale.mjs` `dbf07c092e20c27a0c8838511488b38e69cf269a117a847654e28b88d0c5f715`
+  (was `162250a4…13a382`, then `47452c24…7e3c` before the review fixes). Tools list `cv2-05a7-tools.sha256`
+  `c294add5b5924ae087db1dbf089378340379fd9cf6d6995f3784654e2b782bdc` (supersedes `1e6d39f7…076c09` and the interim `c22a0429…fb12d9`).
+  The earlier 05a7c server staging used the old list and must be re-packed and re-staged with the new pin
+  before any real stage run; the earlier run's records above stay as history.
+- Independent review: `CV2-05a7-accessor-fix-review.md` (ACCEPT WITH FIXES, F1-F4 applied).

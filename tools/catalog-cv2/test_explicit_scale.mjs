@@ -9,6 +9,7 @@ import { pathToFileURL, fileURLToPath, URL } from 'node:url';
 import {
   loadFit,
   transform,
+  canonicalSnapshot,
   sourceBasis,
   run,
   FIT_SHA,
@@ -33,6 +34,192 @@ async function box(size) {
 function input(eq) {
   return { scale: eq.scale, mount: 'floor' };
 }
+async function twoPrimitiveBox(size) {
+  const doc = await worker.readGlb(await worker.buildParametricBox(size)),
+    mesh = doc.getRoot().listMeshes()[0],
+    first = mesh.listPrimitives()[0],
+    material = first.getMaterial().clone().setBaseColorFactor([0.2, 0.4, 0.6, 1]),
+    second = doc.createPrimitive().setMaterial(material);
+  for (const semantic of first.listSemantics()) {
+    const accessor = first.getAttribute(semantic).clone();
+    accessor.setArray(accessor.getArray().map((n) => n * 0.5));
+    second.setAttribute(semantic, accessor);
+  }
+  second.setIndices(first.getIndices().clone());
+  mesh.addPrimitive(second);
+  doc.getRoot().setDefaultScene(doc.getRoot().listScenes()[0]);
+  return Buffer.from(await worker.writeGlb(doc));
+}
+/** Rewrites only the JSON chunk of a GLB, so accessor data and bytes stay untouched. */
+function rewriteJson(glb, edit) {
+  const jsonLength = glb.readUInt32LE(12),
+    json = JSON.parse(glb.subarray(20, 20 + jsonLength).toString('utf8'));
+  edit(json);
+  let text = Buffer.from(JSON.stringify(json));
+  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const rest = glb.subarray(20 + jsonLength),
+    head = Buffer.alloc(20);
+  head.writeUInt32LE(0x46546c67, 0);
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(20 + text.length + rest.length, 8);
+  head.writeUInt32LE(text.length, 12);
+  head.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([head, text, rest]);
+}
+function permuteAccessors(json, order) {
+  const where = new Map(order.map((from, to) => [from, to]));
+  json.accessors = order.map((from) => json.accessors[from]);
+  for (const mesh of json.meshes)
+    for (const primitive of mesh.primitives) {
+      for (const key of Object.keys(primitive.attributes))
+        primitive.attributes[key] = where.get(primitive.attributes[key]);
+      primitive.indices = where.get(primitive.indices);
+    }
+}
+const writing = (edit) => ({
+  ...worker,
+  writeGlb: async (doc) => rewriteJson(Buffer.from(await worker.writeGlb(doc)), edit),
+});
+test('writer accessor renumbering of a two-primitive mesh is accepted', async () => {
+  const eq = item('tv-40-stand'),
+    bytes = await twoPrimitiveBox(eq.modelDims);
+  const plain = await transform(bytes, input(eq), worker, fit, eq);
+  const reversed = await transform(
+    bytes,
+    input(eq),
+    writing((json) =>
+      permuteAccessors(
+        json,
+        json.accessors.map((_, i) => json.accessors.length - 1 - i),
+      ),
+    ),
+    fit,
+    eq,
+  );
+  assert.equal(reversed.status, 'staged');
+  assert.equal(
+    reversed.preservation.source_content_sha256,
+    reversed.preservation.output_content_sha256,
+  );
+  assert.equal(
+    reversed.preservation.output_content_sha256,
+    plain.preservation.output_content_sha256,
+  );
+  const meshJson = fit.parseGlb(reversed.output).json.meshes[0].primitives;
+  assert.equal(meshJson.length, 2);
+  assert.notDeepEqual(meshJson, fit.parseGlb(plain.output).json.meshes[0].primitives);
+});
+test('accessor-order tolerance still fails on real content changes', async () => {
+  const eq = item('tv-40-stand'),
+    bytes = await twoPrimitiveBox(eq.modelDims),
+    fails = (edit) =>
+      assert.rejects(
+        transform(bytes, input(eq), writing(edit), fit, eq),
+        /CONTENT_PRESERVATION_FAILURE/,
+      );
+  await fails((json) => {
+    const [a, b] = json.meshes[0].primitives;
+    [a.attributes.TEXCOORD_0, b.attributes.TEXCOORD_0] = [
+      b.attributes.TEXCOORD_0,
+      a.attributes.TEXCOORD_0,
+    ];
+  });
+  await fails((json) => json.accessors.push({ ...json.accessors[0] }));
+  await fails((json) => json.meshes[0].primitives.reverse());
+  await fails((json) => {
+    const [a, b] = json.meshes[0].primitives;
+    [a.material, b.material] = [b.material, a.material];
+  });
+  await fails((json) => {
+    json.meshes[0].primitives[0].mode = 5;
+  });
+  await fails((json) => {
+    const index = json.meshes[0].primitives[1].attributes.NORMAL;
+    json.accessors[index].normalized = !json.accessors[index].normalized;
+  });
+  await fails((json) => {
+    const primitive = json.meshes[0].primitives[1];
+    primitive.targets = [{ POSITION: primitive.attributes.POSITION }];
+  });
+  await fails((json) => {
+    delete json.meshes[0].primitives[1].indices;
+  });
+  await fails((json) => {
+    const { attributes } = json.meshes[0].primitives[0];
+    [attributes.POSITION, attributes.NORMAL] = [attributes.NORMAL, attributes.POSITION];
+  });
+  await fails((json) => {
+    json.accessors[json.meshes[0].primitives[1].attributes.POSITION].max[0] += 0.001;
+  });
+  await fails((json) => {
+    json.accessors[json.meshes[0].primitives[1].attributes.POSITION].min[0] -= 0.001;
+  });
+  const mutated = {
+    ...worker,
+    writeGlb: async (doc) => {
+      const position = doc.getRoot().listMeshes()[0].listPrimitives()[1].getAttribute('POSITION'),
+        array = position.getArray().slice();
+      array[1] += 0.0003;
+      position.setArray(array);
+      return worker.writeGlb(doc);
+    },
+  };
+  await assert.rejects(
+    transform(bytes, input(eq), mutated, fit, eq),
+    /CONTENT_PRESERVATION_FAILURE/,
+  );
+});
+test('canonicalSnapshot compares accessors as a multiset keyed by full content row', () => {
+  const row = (data) => ({ componentType: 5126, count: 3, type: 'VEC3', data_sha256: data });
+  const snapshot = (accessors, a, b) => ({
+    accessors,
+    meshes: [{ primitives: [{ attributes: { POSITION: a }, indices: b, mode: 4 }] }],
+  });
+  const base = [row('a'), row('b')];
+  const same = canonicalSnapshot(snapshot(base, 0, 1));
+  assert.deepEqual(canonicalSnapshot(snapshot([base[1], base[0]], 1, 0)), same);
+  assert.notDeepEqual(canonicalSnapshot(snapshot([base[1], base[0]], 0, 1)), same);
+  assert.notDeepEqual(canonicalSnapshot(snapshot([...base, base[0]], 0, 1)), same);
+  assert.notDeepEqual(canonicalSnapshot(snapshot([base[0]], 0, 0)), same);
+  assert.notDeepEqual(
+    canonicalSnapshot(snapshot([row('a'), { ...row('b'), min: [0] }], 0, 1)),
+    same,
+  );
+  assert.notDeepEqual(canonicalSnapshot(snapshot([base[0], base[0]], 0, 1)), same);
+  const two = (order) => ({
+    accessors: base,
+    meshes: [
+      {
+        primitives: order.map((n) => ({ attributes: { POSITION: n }, indices: n, mode: 4 })),
+      },
+    ],
+  });
+  assert.notDeepEqual(canonicalSnapshot(two([1, 0])), canonicalSnapshot(two([0, 1])));
+  for (const bad of ['0', 1.5, -1, 2, NaN, undefined])
+    assert.notDeepEqual(canonicalSnapshot(snapshot(base, bad, 1)), same);
+  assert.notDeepEqual(
+    canonicalSnapshot(snapshot(base, '0', 1)),
+    canonicalSnapshot(snapshot(base, 'length', 1)),
+  );
+});
+test(
+  'real SAM tv-40-stand model passes with the approved uniform scale',
+  { skip: !process.env.KEYIF_TV_GLB },
+  async (t) => {
+    const eq = item('tv-40-stand'),
+      bytes = await fs.readFile(process.env.KEYIF_TV_GLB);
+    assert.equal(eq.scale, 0.9891);
+    const result = await transform(bytes, { scale: 0.9891, mount: 'floor' }, worker, fit, eq);
+    assert.equal(result.status, 'staged');
+    assert.equal(
+      result.preservation.source_content_sha256,
+      result.preservation.output_content_sha256,
+    );
+    t.diagnostic(
+      `tv-40-stand ${JSON.stringify({ mm: result.measured_mm, delta: result.delta_mm })}`,
+    );
+  },
+);
 test('all thirteen approved uniform scales preserve raw content and measured mm identity', async () => {
   for (const eq of items) {
     const bytes = Buffer.from(await box(eq.modelDims));
