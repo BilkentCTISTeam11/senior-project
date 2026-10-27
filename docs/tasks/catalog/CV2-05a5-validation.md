@@ -223,3 +223,14 @@ Worker tests live in `apps/worker/src/catalog/a09-cli.test.ts`.
 - **Checks:** packages build, `pnpm -r typecheck` and `pnpm lint` pass. `pnpm -r test` exits 0:
   catalog-manifest 167, worker 170, api-client 13, scene-schema 16, scene-engine 330, api 279, web 325,
   mobile 473.
+
+## K9 — read-only parse of the real final-v1 (orchestrator, ai-server, 2026-10-27 08:02Z)
+
+Bundle `catalog-inspector-97861069c2161d38.cjs` (commit 9244e34, sha256 `97861069…3828`) copied with scp; runbook
+6.0+6.1 extracted verbatim into `a09-k9-20261027.sh` (sha256 `488baa17…95d3`) and run in the server's
+`catalog-inspect` tmux session (`A09_RUN=20261027T080224Z`). Image `sha256:84202a62…7ac`; pins manifest
+`0ae2cb32…1f0f`, COMPLETED `acd6ee7d…379b` (= A's committed HASHES.txt). Result: `a09-parse exit 0`;
+records 285 (abo 216, renoda-fixture 36, renoda-sam3d 33); accepted 254, quarantined 27, rejected 4; input pins
+4546, distinct references 4526; reasons a02_fit_failed 14, excluded_binding 11, final_a01_missing 30,
+scale_basis_missing 28, image_set_insufficient 5, owner_drop_visual_hold 4, legacy/visual/replaced 1 each. The S1
+kind-equality risk did not occur. Output `~/catalog-inspect/k9-20261027.out`.

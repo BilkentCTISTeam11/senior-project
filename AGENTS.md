@@ -120,3 +120,14 @@ Handoff and environment: `docs/tasks/catalog/CV2-01-handoff.md`.
 - fal.ai: only the models the owner named (`fal-ai/sam-3/3d-objects`); ask before any other paid
   endpoint. Key lives in `~/.config/renoda/fal.env`, never in chat, logs or commits.
 - No GPL/AGPL dependencies in the shipped app. Licence of every third-party asset is recorded.
+
+## Owner decisions 2026-10-27
+
+- Live writes for the catalogue seed/import (CV2-05b–05e: R2 and the live DB) are approved by the owner;
+  still only through `main` + `infra/deploy.sh origin/main`, after a manual backup. Push/PR timing is confirmed
+  with the owner when that step is reached.
+- New work goes to Codex panes in this window; independent catalogue subtasks may run in parallel in a separate
+  Codex pane without waiting for the seed track. The orchestrator conserves its own Claude limit
+  (`/Users/ulasctmac/agent-workflow/ORCHESTRATOR.md`; resources in `docs/tasks/catalog/ORCHESTRATOR-RESOURCES.md`).
+- ClickUp: status notes for completed tasks in both the mobile (M7/M8) and catalog-v2 plans are authorised.
+- The owner's SSH pane may be used for scp to/from `ulas@ai-server` (the bundle upload went this way).
