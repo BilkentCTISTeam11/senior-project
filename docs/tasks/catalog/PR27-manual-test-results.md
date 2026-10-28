@@ -46,3 +46,32 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
 - A12 note: the placement rule page has no "Düzenle" button; editing happens in the right-hand panel (checklist wording to fix, not a defect).
 - A14: owner asked the orchestrator to run it via Claude in Chrome (too many steps by hand).
 - A14 side notes (not branch-related → ClickUp): mixed language on vendor/admin screens; uppercase headers render a Turkish dotted İ in English ("ACTİONS", "MİSMATCHED"); vendor panel shows "Active listings 16 / 10" (plan limit exceeded by existing data).
+
+## Round 2 — B group (2026-10-28)
+
+| Step | Result | Owner note |
+|---|---|---|
+| B1 | PASS | |
+| B2 | PASS | |
+| B3 | PASS | |
+| B4 Yüzeye yerleştirme | PASS | Üstüne yerleştireceğim ürünü seçme kısmında belli sıkıntılar var (iş olarak verildi). Bunun dışında sıkıntı görmüyorum. |
+| B5 Duvara montaj | PASS (bug) | Saat taktım ve kaydetmeye çalıştığımda ürünün bir kısmı dışarıda hatası verdi. Bu başka bir üründen saate geçtiğimde oldu. |
+| B6 | PASS | |
+| B7 Mobil editör | PASS (bug) | Mobilde kaydettim ama koltuk yerine farklı ürün yaptım, yerini de değiştirdim ama gelmedi. |
+| B8 Gömme ürünler kapalı | PASS | Gömme ürünler ne zaman gelecek? Spotlight da bunun içine girecek mi? |
+| B9 | PASS | |
+| B10 | PASS | |
+| B11 | PASS | |
+| B12 Zemin/Yüzey seçeneği | FAIL | Zemine koyamadım. Yüzeyde de koltuğa koymak istedim ama onu da yapamadım. Sadece sehpa gibi alanlar kabul aldı. |
+| B13 Montaj anahtarı sınırları | pending | Montelenebilir ama zemine de konabilen bir ürünü önce masaya yerleştirip öyle zemine almam gerekiyor. Tek seferde zemine mi yüzey üstüne mi koymak istediğimi seçmek istiyorum. Daha detaylı test adımı istendi. |
+| B14 | PASS | |
+| B15 | PASS | |
+| B16 | PASS | |
+| B17 | PASS | |
+
+### Follow-ups from round 2
+- B5: replacing another wall item with a clock, then saving, gives a "partly outside" (ROOM_BOUNDARY) error — investigate replace on WALL items (height/position not re-derived for the new product).
+- B7: on mobile, a replace plus a move was saved but did not persist after reopening — investigate.
+- B12: a FLOOR+SURFACE product could not be put on the floor, and sofas are not accepted as hosts (e.g. kirlent on a sofa). Chooser is 12c-2; sofa as a host needs a carrying rule/seat support decision.
+- B13: owner wants the single-step choice (= 12c-2 chooser); needs clearer test steps.
+- Mobile (not branch): double-tap zooms the editor page and cannot be undone; added to the CV2-13A ClickUp card.
