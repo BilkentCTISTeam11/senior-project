@@ -1,292 +1,297 @@
-# CV2-04 — Doors, windows, curtains as products bound to openings, and the legacy replacement (05L slice)
+# CV2-04 — Doors, windows, curtains as products bound to openings; legacy replacement and removal (05L slice)
 
-ClickUp z8tj1hpghn (subtask 3), plus the owner's 2026-10-28 request to replace the legacy placeholder products.
-Status: SPEC rev 1 (2026-10-28), not yet architect-reviewed. No code, DB write, server work or fal call was done.
-Facts below were checked on `feature/catalog-v2-next`, the local `keyif_catalog` DB (read-only `psql`) and the data
-files under `packages/catalog-manifest/data` and `docs/tasks/catalog/assets` (read-only). `tools/catalog-cv2`,
-`CV2-03-assets-handoff.md` and `assets/` were read but not changed.
+ClickUp z8tj1hpghn (subtask 3), the owner's 2026-10-28 replacement request, and ClickUp z8tj1hrf0t (recessed ceiling spot, pulled in as part 04g).
+Status: SPEC rev 2 (2026-10-28). Rev 1 got APPROVE WITH CHANGES (17 findings, `CV2-04-architect-review.md`); every finding was
+re-checked against the tree and is resolved in the table of section 11. No code, DB write, server work or fal call was done.
+Facts were checked on `feature/catalog-v2-next` (including uncommitted CV2-12 work), the local `keyif_catalog` DB (read-only `psql`),
+`packages/catalog-manifest/data`, `docs/tasks/catalog/assets` and, read-only, the M8 worktree docs. `tools/catalog-cv2`,
+`CV2-03-assets-handoff.md` and `assets/` are not changed.
 
 ## 0. Owner decisions (2026-10-28, binding)
 
-1. "Yapı elemanları" (3 doors + 3 windows of `mera-form`, procedural box GLBs, flat gradient photos,
-   `apps/api/prisma/seed/generateBuildingElementModels.ts`) **stay visible until real replacements exist**.
-2. Spot: the owner disliked both the photo and the type. Replace with a similar ABO product or a Blender-drawn model.
-3. Curtains: the legacy curtains were very poor. Regenerate them, or pull ABO curtains into the seed (05f has 14 `perde`).
-4. Recessed ceiling spot is a **separate ClickUp task**; here it is related only (section 4.4).
-5. fal.ai SAM 3D only with the owner's approval per use, no extra spend. Prefer ABO and Blender headless on the
-   ai-server (reachable only through the owner's SSH pane; renders and models never leave it unreviewed).
+1. "Yapı elemanları" (3 doors + 3 windows of `mera-form`, box GLBs, gradient photos) stay visible only until the real replacements are ACTIVE; then they are **hidden at once** (Q7).
+2. Spots: both a **track/rail spot** and a **recessed ceiling spot** (Q5). Blender-drawn; ABO has no spot.
+3. Curtains: **Blender drawing** (Q4). ABO has no real curtain: all 17 `perde` models are wall art.
+4. Q1 size: a chosen door/window product with a different size **changes the room's opening** (explicit "resize opening to product", section 2.5). Q2 fit: 8 percent stretch, otherwise offer the resize.
+5. Q3 price: door and window prices count in the design total. A cross-cutting RoomPlan-scan pricing rule applies to all items (section 4).
+6. Q6 (balcony door, **binding answer 2026-10-28**): the balcony door belongs under **Kapı** (DOOR). Real balcony doors vary (glazed sliding doors, hinged glazed doors), so **doors have types**: hinged, double, sliding and glazed balcony door (section 2.9).
+7. Q8: the 14 ABO "perde" are posters and prints and are moved to `tablo` (section 7.7). Q9: first-wave counts OK (phased, section 5.2).
+8. Q10: the legacy vendors `lal-ev`, `mera-form`, `odak-nesne` and all their products **go away** (section 8). Only vendors that carry ABO/seed products remain. The owner's own account `ulascete12@hotmail.com` and his captured real rooms appearing on live is a **separate plan**; this spec only avoids blocking it (section 8.5).
+9. fal.ai SAM 3D only with per-use approval, no extra spend. ABO and Blender headless on the ai-server (owner's SSH pane) first.
 
 ## 1. Verified findings
 
 ### 1.1 Legacy products (45 ACTIVE, local DB)
-
-Vendors `lal-ev` (16), `mera-form` (24), `odak-nesne` (5, vendor still PENDING); the 267 seed products sit under
-`renoda-acik-katalog` (212 ABO), `renoda-studyo` (55: 27 fixtures + 28 SAM). Each legacy product has 1 photo; 40 have a
-current VALIDATED asset (5 have none). Local references to legacy products: 13 design rows mention one (5 live designs),
-4 bundle rows each as bundle and member (the `set` bundle), 31 variants, 45 images, 40 assets, 19 interaction events,
-1 inquiry, 1 model request, 0 favourites/reviews/campaigns.
-
-Real equivalents (same leaf category, seed rows in the DB):
+Vendors `lal-ev` 16, `mera-form` 24, `odak-nesne` 5 (46 product rows incl. one deleted). The 267 seed products are `renoda-acik-katalog` 212 (ABO) and
+`renoda-studyo` 55 (27 fixtures + 28 SAM). Each legacy product has 1 photo; 40 have a current VALIDATED asset. References: 4 bundle rows as bundle and 4 as member
+(`sade-oturma-grubu-seti`), 31 variants, 45 images, 40 assets, 19 interaction events, 1 inquiry, 1 model request, 0 favourites/reviews/campaigns.
+**Designs:** 71 rows locally, 5 not deleted; 13 rows mention a legacy product, all soft-deleted, **0 live** (the local DB is e2e-polluted, so only a T0 run on the live DB, with the owner's go, gives a real number).
 
 | Group | Legacy | Seed in the same leaf | Verdict |
 |---|---|---|---|
-| Furniture and decor in 17 covered leaves (kanepe, koltuk, berjer, yatak, yemek-masasi, sehpa, sandalye, komodin, gardirop, kitaplik, hali, ayna, tablo, lambader, masa-lambasi, avize-sarkit, duvar-aplik) | 29 | 3 to 15 each | Replaceable by the 05L numeric mapping (05b section 3.3, within 25 percent in width, depth, height). Not part of this spec |
-| `kapi` | 3 | 0 | Section 4.1 |
-| `pencere` | 3 | 0 | Section 4.2 |
-| `perde` | 3 | 0 | Section 4.3 (ABO has none, see 1.2) |
-| `spot` | 2 (`gomme-led-spot` recessed, `ray-spot-armaturu` track) | 0 | Section 4.4 |
-| `led-serit` | 2 | 0 | Stretchable task z8tj1hpgxy, only listed as blocked |
-| `duvar-kagidi` | 2 | 0 (no SURFACE product seeded yet) | Surface finishes task z8tj1hpghm / CV2-03c |
-| `set` bundle `sade-oturma-grubu-seti` | 1 | n/a | Retired with its members under 05L |
+| 17 covered leaves (kanepe, koltuk, berjer, yatak, yemek-masasi, sehpa, sandalye, komodin, gardirop, kitaplik, hali, ayna, tablo, lambader, masa-lambasi, avize-sarkit, duvar-aplik) | 29 | 3 to 15 each | 05L numeric mapping, not designed here |
+| `kapi` / `pencere` / `perde` | 3 / 3 / 3 | 0 | sections 2, 3, 5 |
+| `spot` (`gomme-led-spot` recessed, `ray-spot-armaturu` track) | 2 | 0 | sections 5, 6 (04g) |
+| `led-serit` | 2 | 0 | stretchable task z8tj1hpgxy; only listed |
+| `duvar-kagidi` | 2 | 0 (no SURFACE product seeded) | surface finishes z8tj1hpghm / CV2-03c |
+| `set` bundle | 1 | n/a | removed with the members |
 
 ### 1.2 ABO has no real curtains, doors, windows or spotlights
+All 17 ABO `perde` models (product type `CURTAIN`) are wall art (names "Wall Art / Print / Poster / Mural", 0.013 to 0.07 m deep); 3 are already `tablo` overrides (`category-overrides-r3.json`), 14 remain
+(05f lines 60, 82, quarantined as `role_unsupported`). No name matches curtain, drape, sheer, valance, blind, spotlight, downlight; door and window hits are cabinets, planters, a nightstand, a tripod floor lamp.
+Ceiling `LIGHT_FIXTURE` models are flush shades/pendants, not spots.
 
-From `assets/abo-mapped.json` (7,515 models): all 17 `perde` models have ABO product type `CURTAIN` but are **wall art**
-(names like "Wall Art Mural", "Print", "Poster", sizes 0.01 to 0.07 m deep). No name matches curtain, drape, valance,
-sheer, blind, roller, shutter (as a product), door (only cabinet and wardrobe doors), window (only planters and a
-nightstand), spotlight or downlight (only a tripod floor lamp with "Spotlight" in its name). The ceiling
-`LIGHT_FIXTURE` models (`plafonyer` 18, `avize-sarkit` 19 flush mounts) are pendants or flush shades, not spots. So the
-owner's "pull ABO curtains in" is not possible; the 14 `perde` outside A's set (and the 3 already moved to `tablo`,
-CV2-05a2) are mislabelled wall art and belong in `tablo` (question Q8).
-
-### 1.3 Blender fixtures already exist for doors and windows
-
-`packages/catalog-manifest/data/selection-r2-sources/fixture-sources.json` lists A's `gen_fixture.py` outputs
-(CC0, "generated by Renoda"), all excluded with `opening_cv2_04`: doors `door-flat-oak`, `door-flat-anthracite`,
-`door-glazed-white`, `door-panel2-white`, `door-panel6-white` (all "900x2100", declared outer 1.04 x 2.17 x 0.13 m) and
-windows `window-pvc-single-600x1300` (0.70 x 1.30 x 0.25), `window-pvc-double-1200x1300` (1.30 x 1.30), `window-pvc-balcony-900x2200`
-(1.00 x 2.20). Names carry the clear opening, the declared dimensions include frame and sill, so **the catalogue
-`width/height` is not the hole size**. Role table: `kapi` and `pencere` already have role `opening`, mount wall,
-`renoda-fixture` origin rule `opening-bottom-centre`; `perde`, `kornis`, `stor` have role `opening` with
-`back-bottom` origin. `FIXTURE_KIND_CATEGORY` already maps `door` to `kapi`, `window` to `pencere`; no curtain, rod or
-spot kind exists yet.
+### 1.3 Blender doors and windows already exist
+`selection-r2-sources/fixture-sources.json` (A's `gen_fixture.py`, CC0, "generated by Renoda"): doors `door-{flat-oak,flat-anthracite,glazed-white,panel2-white,panel6-white}-900x2100`
+(declared 1.04 x 2.17 x 0.13 m) and windows `window-pvc-{single-600x1300 (0.70x1.30x0.25), double-1200x1300 (1.30x1.30x0.25), balcony-900x2200 (1.00x2.20x0.25)}`, all excluded with `opening_cv2_04`.
+Declared sizes are **outer** (door: casing 0.07 per side; window: 0.05 per side, equal height). Doors carry only `{finish, style}` params; only windows carry `width_mm/height_mm`, so clear sizes must be emitted explicitly (04-0b).
 
 ### 1.4 How openings work today
+- The room owns openings (`RoomOpeningSchema`, `room_openings`); wall hole, frame collision (`OPENING_FRAME_DEPTH` 0.06, window sill reach `WINDOW_SILL_INWARD_REACH`, wall slab `WALL_THICKNESS` 0.1), door arcs, baseboard cuts read only `room.openings`.
+- The design owns the look: `SceneDocument.openings: OpeningFinish {openingId, style?, color?}`; `OpeningMesh.tsx` draws transparent box parts with `userData.base` for the wall-fade loop. Openings are added only through the draft flow (`editor.store.ts` `addOpening`), and a draft's id changes on confirm (`rooms.service.ts` keeps client ids only for existing openings; the editor remaps `scene.openings` with `moveOpeningFinishId`).
+- Catalogue `kapi`/`pencere` products are ordinary WALL items today, unrelated to any opening. Curtains (`perde`, ceiling-hung via `mountRules.ts`) get `CURTAIN_NOT_ON_WINDOW` (WARNING) and are exempt only from the frame of the window they overlap.
+- Scene parsing strips unknown keys (plain `z.object`), on the server (`designs.service.ts` read and save) and in stale browser bundles. `PlacedItemSchema` states "scale is always 1 (FR-VND-07)".
+- Scan data: captured objects are **`room.capturedObjects`** (proxy wrappers, never reconstructed meshes, never priced, FR-SCAN-10), not `PlacedItem`s; `cost.ts` prices `scene.items` only. `PlacedItem.origin` is `MANUAL | AI` (AI = assistant autoplacement, priced like any item); nothing marks a scan match on this branch. On `feature/mobile-m8` (M8-12, unmerged) "replace a captured object" creates an ordinary `PlacedItem` and a per-design `capturedEdits[].replacedByItemId`.
+- `catalogFor` filters `kind OBJECT`, `deletedAt null`, no status; the editor batch returns INACTIVE rows (`available:false`). Saved designs therefore keep resolving a hidden product.
+- Licences: ABO CC BY 4.0 (credit "Amazon.com"); Renoda-generated geometry CC0; SAM 3D output under Meta's SAM licence via the fal endpoint (05a); fabric textures CC0 per input. Blender, `bpy` and the scripts are GPL tooling, nothing of them ships in the app (record version and container digest).
 
-- Room document owns them: `RoomOpeningSchema {id, wallIndex, type DOOR|WINDOW|OPENING, width, height, sillHeight, offset, swing}`
-  (`packages/scene-schema/src/index.ts`); `room_openings` rows mirror them. The wall hole, frame collision
-  (`openingCollisionVolumes`, `OPENING_FRAME_DEPTH`), door-swing arcs, baseboard cuts and surface cutouts all read only `room.openings`.
-- The design owns the look: `SceneDocument.openings: OpeningFinish[] {openingId, style?, color?}`; style is a closed enum
-  (`FLAT, PANEL, GLAZED, DOUBLE, SINGLE, GRID, TRANSOM`) and colour a 7-entry palette; `OpeningMesh.tsx` draws procedural boxes.
-  Doors and windows are added through the draft-opening flow (`editor.store.ts` `addOpening`), never from the catalogue.
-- Catalogue `kapi`/`pencere` products are today **ordinary WALL-anchored items** (`PlacedItem`), with no relation to an
-  opening: placing one cuts no hole, and it duplicates the procedural opening. They are decorative boxes.
-- Curtains: category `perde` (`CURTAIN_CATEGORIES`) is hung from the ceiling (`mountRules.ts`), gets the
-  `CURTAIN_NOT_ON_WINDOW` warning when its span overlaps no window on its wall, and is exempt from that window's frame
-  collision. CV2-12 section 8 (owner decision 6) derives a curtain-to-window link geometrically only at resize time.
-- Saved designs resolve products by id irrespective of status: `catalogFor` filters `deletedAt: null` only, the editor
-  batch keeps INACTIVE and historical rows (`available:false`, all asset versions). `ProductStatus` has `INACTIVE`.
-- Licences: ABO is CC BY 4.0 (credit "Amazon.com", no brand in public text); Renoda-generated geometry is CC0; SAM 3D
-  output is under Meta's SAM licence via the fal endpoint, recorded per product by 05a.
+## 2. Binding model
 
-## 2. Binding model (design)
+Principle: **the room keeps the geometry, the design chooses the product** (doors, windows); curtains and rails are items bound to a window. Q1 adds one explicit action that edits the room (2.5).
 
-Principle: **the room keeps the geometry, the design chooses the product.** A door or window product never changes the
-hole; it replaces how the opening in a given design looks. Curtains are not openings; they are items linked to a window.
+### 2.1 Storage: a 1:1 profile table, not a JSON column (finding 6)
+`product_opening_profiles(product_id PK FK, kind DOOR|WINDOW|CURTAIN|ROD, door_type HINGED|DOUBLE|SLIDING|BALCONY (DOOR only), operation HINGED|SLIDING, leaves, slide_depth, clear_width, clear_height, sill_height, tolerance, swings[], z_min, z_max, overhang, min_width, max_width)`
+with CHECKs (positive sizes, `tolerance` 0.02..0.15, `z_min <= 0 <= z_max`, curtain-only columns null otherwise), OBJECT-only guarantee via the same deferred trigger pattern as `ProductSurfaceProfile`, and a `content_version` touch. The category (`kapi`/`pencere`) is irrelevant to the check; the profile `kind` is the type (Q6: a balcony door is `DOOR`, `door_type = BALCONY`). CHECKs tie the door columns together (2.9). The **profile row is the discriminator** for "opening product" everywhere (the role `opening` exists only in the manifest JSON, not in the DB).
+Editor batch, product detail and list expose `openingProfile`; list filter `openingKind` is a column filter.
 
-### 2.1 Doors and windows: `OpeningFinish` gains a product
+### 2.2 Scene fields (all additive, optional)
+`OpeningFinish`: `productId`, `assetVersion`, `variantId`, `scanMatch`. `PlacedItem`: `openingId` (only `anchor: WALL`, same `wallIndex`, opening type WINDOW), `scanMatch`.
+`SceneDocument.features?: string[]`: the writer sets `['openingProducts']` whenever any `productId` finish, `openingId` item or `scanMatch` exists.
+When `productId` is set, `style`/`color` are ignored for rendering and the style/colour pickers are hidden; **"Use standard opening"** clears `productId`, `assetVersion`, `variantId` and `scanMatch` in one undo step (`setOpeningFinish` merges patches today, so this is a new explicit action). Finishes are capped at the room's opening count.
 
-Additive optional fields on `OpeningFinishSchema` (no `SCHEMA_VERSION` bump, same rule as 05v): `productId`,
-`assetVersion`, `variantId` (tint). When `productId` is present, `style` and `colour` are ignored for rendering, and
-`OpeningMesh` renders the product GLB instead of the procedural boxes. Absent means today's behaviour, byte for byte.
+### 2.3 Old-client and rollback protection (finding 4)
+Stale tabs and a rolled-back API would silently strip the new keys on the next autosave (mobile is not at risk: it uses the server-served WebView). Rules:
+- Server `save` compares the stored scene with the incoming one: stored has `features` containing `openingProducts` and incoming lacks it, or any stored binding disappears without an explicit clear, then **409 `CLIENT_OUTDATED`** (next to `VERSION_CONFLICT`); the web handles it by reloading.
+- Deploy order: API first, then web. After any binding is stored, the API is not rolled back below this release (or a read-compat release keeps the schema). Listed under Risks.
 
-- Placement frame: GLB origin at the bottom-centre of the **clear opening** on the wall's centre plane, front facing +Z
-  (rule `opening-bottom-centre`, already in the role table). The engine positions it at `offset + width/2` along the wall,
-  `sillHeight` up. Product depth beyond `OPENING_FRAME_DEPTH` must be inside the existing collision volume (importer gate).
-- Swing: modelled closed; hinge side from `opening.swing` by mirroring in X (negative scale; the renderer already
-  flips winding for negative determinants). Windows ignore swing.
-- Fit: new nullable product metadata `openingFit` (JSON, Zod-validated in `@keyif/catalog-manifest`):
-  `{openingType: 'DOOR'|'WINDOW', clearWidth, clearHeight, sillHeight?, tolerance, swings[]}` in metres. Derived at import from the
-  fixture `params` (`width_mm`, `height_mm`, name suffix), never hand-entered. `fitState(opening, product)` returns
-  `EXACT` (within 0.01 m), `STRETCH` (within `tolerance`, default 0.08 of each side: the model is scaled in X and Y only, depth
-  unchanged), or `MISFIT`.
-- Picker: the openings sheet lists compatible products first (type match, `EXACT` then `STRETCH`), with a "Resize opening to
-  this size" action for `MISFIT`; that action is a normal room edit through the existing opening drag and save flow and is
-  refused (not applied) if the new size would collide, using the existing opening validation.
-- From the catalogue: a door or window product opened in the editor does not drop a floating item; it asks "Which opening?"
-  (list of compatible openings plus "New opening of this size" via the draft-opening flow, prefilled from `openingFit`).
-  The generic WALL placement of `kapi`/`pencere` products is removed for new products by the category rule (section 3.3).
-- Validation (engine and server parity, new codes): `OPENING_PRODUCT_TYPE_MISMATCH` (BLOCK: door product on a window or the
-  reverse), `OPENING_PRODUCT_MISFIT` (WARNING, never BLOCK so a resized room does not invalidate a saved design),
-  `OPENING_PRODUCT_UNAVAILABLE` (WARNING when the product is INACTIVE or its asset version is gone; the opening falls back to the
-  procedural look). A product on a deleted opening is ignored like an orphan finish today.
-- Cost: an opening with a product contributes one line to `summarizeCost` (price of the product, tint delta). Decision Q3.
+### 2.4 `effectiveFit`: one definition of size (finding 1, 7)
+A pure engine function `effectiveFit(profile, target) -> {state, scaleX, scaleY, width, height}` (target = opening, or window plus free span for curtains) used by `validateScene`, `reconcileOpeningBindings`, the renderer and the server. It is **derived, never stored**; this is a deliberate, bounded exception to FR-VND-07 (the document comment is amended).
+- Door/window: ratio per axis `|clear_target - clear_product| / clear_product`; `EXACT` below 0.005, `STRETCH` up to `tolerance` (default 0.08) **and** at most 0.12 m absolute per axis, else `MISFIT`. Only X/Y scale; depth never scales. Collision stays the room's frame volume; the exception affects render only.
+- Curtain: `targetWidth = clamp(window.width + 2 * overhang, free span)`; inside `[min_width, max_width]` it scales in X, outside it warns (3.2). Collision, `WALL_TOO_SHORT` and curtain-overlap checks use the **effective width** for bound curtains (`ProductDims` is passed an override per item).
+- Parity tests: editor store vs server `validateScene` on the same scene (bound curtain, stretched window).
+- Size set (from real data): the editor default window is 1.2 x 1.2, sill 0.9, doors 0.9 x 2.1, scans give arbitrary sizes. Wave 1 windows: widths 0.6/0.9/1.2/1.5/1.8, heights 1.2 and 1.4 (covers 1.1 to 1.5 within 8 percent), plus 0.9x2.2 balcony; doors 0.8/0.9/1.0 x 2.1. MISFIT remains common for scans, so the resize action (2.5) is a main path, not an edge case.
 
-### 2.2 Curtains and rails: `PlacedItem.openingId`
+### 2.5 Q1: "Resize opening to product" (explicit room edit) — recommendation
+Options: **A** edit the shared room document with a warning; **B** a design-level size override on the finish.
+**Recommended: A, with safeguards.** Why: the opening size is a physical fact of the room (scans and measured rooms); B would force an "effective room" (room + per-design overrides) into extrusion, wall holes, baseboard cuts, snap, collision, walkthrough, surface cutouts, floor plan and server parity, which is the largest blast radius in the editor, and it would make the same room show two different holes. A reuses the existing opening edit and save flow.
+Safeguards (04c, 04b2):
+- Confirm text shows the product and new size, and `designCount` from the rooms API: "N other designs use this room".
+- The edit is applied to the room and this design in one transaction of the existing flow; the design is re-validated first and the action is **refused** if the new size would collide (existing opening validation).
+- Other designs are never rewritten: at load they run `reconcileOpeningBindings` (bound curtains follow, not dirty) and the server may return `OPENING_PRODUCT_MISFIT` / `OPENING_BINDING_STALE` WARNINGs (never BLOCK).
+- When `designCount > 1` the confirm offers "Cancel" and "Apply to the room". A "copy the room first" choice needs a room-duplicate endpoint that does not exist; listed as a follow-up (owner Q-A), not built in this spec.
 
-Additive optional `openingId` on `PlacedItemSchema` (only valid with `anchor: WALL`, `wallIndex` equal to the opening's wall,
-opening type WINDOW). Meaning: **the item is bound to that window.**
+### 2.6 Placement flow and `OPENING_PRODUCT_AS_ITEM` (finding 5)
+New opening products have **no free-placement anchor** (the profile row means "not an item"). The category rule stays as is for the legacy placeholders (they have no profile row, so nothing legacy changes until retirement). Server rule: any `PlacedItem.productId` that has an opening profile is `OPENING_PRODUCT_AS_ITEM`: BLOCK for new references, compat baseline (WARNING, like C1) for stored ones. Editor and mobile deep link (`product/[slug]/place`, `?place=`) route on `openingProfile` to the "Which opening?" picker; a stale client that still tries a wall drop is stopped by the server.
+- Picker: compatible openings of the right kind first (`EXACT`, then `STRETCH`), `MISFIT` ones with the resize action, plus "New opening of this size" via the draft flow prefilled from the profile.
+- New references check the catalogue viewability test (`ACTIVE`, not taken down, vendor APPROVED), not just existence (finding 17c).
 
-- Centre: `offset + width/2` of the window, always; vertical stays the ceiling-hung rule for `perde`, and the rail (`kornis`) at
-  a product-declared height above the window head (default 0.15 m).
-- Width follows the window: `targetWidth = window.width + 2 * overhang` (overhang from product metadata
-  `curtainFit {overhang, minWidth, maxWidth}`, default 0.25 m per side). Stage 1 (this spec): the product model is scaled in
-  X within `[minWidth, maxWidth]` (fabric is forgiving, about +/- 15 percent) and the editor picks the **nearest size member**
-  of the curtain family (05v) for larger gaps. Stage 2: the end-cap plus repeating-middle-slice model of z8tj1hpgxy replaces
-  the stretch; that task defines the slice contract and must treat `openingFit/curtainFit` as an input, nothing here changes.
-- Follows resize: on a window move or resize, bound items are updated in the same engine pass as CV2-12 `reprojectWallItems`
-  (item with `openingId` takes the opening rule, unbound curtains keep the proportional rule; the CV2-12 geometric link
-  becomes a fallback only for items with no `openingId`). Window deleted: the item keeps its position, loses the binding and gets
-  `CURTAIN_NOT_ON_WINDOW`; never deleted or silently moved.
-- Binding is made explicitly when a curtain is placed from the window ("Add curtain" on a selected window) or by the existing
-  drag when it is dropped onto a window span (snap, then bind). Free placement stays possible.
-- The rail and the curtain are separate products (rail `kornis`, P1 in CV2-00). A curtain product may include its own rod in
-  the mesh; the picker never forces a rail.
+### 2.7 Validation codes (finding 8)
+`OPENING_PRODUCT_TYPE_MISMATCH` (BLOCK only for a **new or changed** assignment, diffed against the stored scene; WARNING when kept, with procedural fallback render), `OPENING_PRODUCT_MISFIT` (WARNING), `OPENING_PRODUCT_UNAVAILABLE` (WARNING; the catalogue snapshot gains an `available` flag, which `catalogFor` lacks today), `OPENING_PRODUCT_AS_ITEM`, `OPENING_BINDING_STALE` (WARNING), `CURTAIN_WIDTH_MISMATCH` (WARNING). A stored finish never blocks saving after the room changed.
 
-### 2.3 API and schema changes (all additive, nothing existing is rewritten)
+### 2.8 Renderer (finding 11)
+`OpeningMesh` gets a product branch: clone GLB materials, set transparent + the same `userData.base` so `RoomShell` wall fade and `FadingOpening`/`OpeningTransition` treat it like the wall; keep raycast/selection of `DraggableOpening`; load and error fallback to the procedural look; shadows and disposal; origin conversion (`OpeningMesh` is centred vertically, the product origin is bottom-centre); mirror in X for swing (negative scale, winding handled). Window sill from the product replaces the engine ledge visual when `productId` is set (render only). Tests in 04c: wall fade, selection, fallback, mirrored swing.
 
-| Layer | Change |
+### 2.9 Door types (Q6)
+
+The profile `door_type` is the catalogue-facing type; `operation` and `leaves` are the mechanics the engine reads (CHECKs keep them consistent).
+
+| `door_type` | operation | leaves | Look | Needs from the opening | Clearance and validation |
+|---|---|---|---|---|---|
+| HINGED | HINGED | 1 | flat, panel2, panel6, glazed | `swing` is one of the four hinged values (L/R = hinge side) | existing quarter-circle arc, radius = opening width, only INWARD sweeps block (`doorSwingPolygon`), `DOOR_SWING` BLOCK for items in it |
+| DOUBLE | HINGED | 2 | same styles, two equal leaves | `swing` INWARD/OUTWARD; L/R ignored (symmetric) | two quarter arcs of radius width/2 from both jambs (new `effectiveDoorClearance`, replaces the single arc for this product) |
+| SLIDING | SLIDING | 2 or more panels | surface track on the inside face, one panel moves | `swing` L/R = the side the moving panel stacks to; INWARD/OUTWARD ignored | no arc. New `DOOR_SLIDE_CLEARANCE`: a thin volume `slide_depth` (default 0.12 m) deep over the stack-side panel length, door height; BLOCK for wall items and tall floor items inside it, WARNING otherwise. Walkway strip `doorFrontPolygon` still applies |
+| BALCONY | HINGED or SLIDING | 1, 2 or 3 | full-height glazed (glass, no panels), threshold, `sill_height` 0, usually 0.9 to 2.4 m wide | as the operation it uses | as the matching row above; glazed so the door stays see-through for the light/window logic of the renderer |
+
+- The room keeps the real-world `swing` (shared fact, floor plan and 2D draw it). The design's door type changes what is checked: `effectiveDoorClearance(opening, profile?)` returns the arc(s) or the slide volume; with no product it is exactly today's behaviour. A HINGED/DOUBLE/BALCONY-hinged product on an opening with `swing = NONE`, or a SLIDING one without an L/R side, makes the picker ask for the missing swing; that is the same explicit room edit and confirm as 2.5.
+- Assignment rules: leaf-size limits (DOUBLE at least 0.6 m per leaf, SLIDING at least 1.0 m wide) are profile CHECKs and gate rules, not user-facing codes. The double arcs and `DOOR_SLIDE_CLEARANCE` follow the BLOCK-only-for-new-assignment rule of 2.7. The collision frame stays `OPENING_FRAME_DEPTH`, except SLIDING, whose track volume (`slide_depth`) is added; the gate z limit for sliding doors is `[-WALL_THICKNESS, slide_depth]`.
+- Rendering: HINGED/DOUBLE modelled closed, hinge mirrored from `swing`; SLIDING modelled with the moving panel at its closed position and mirrored from the stack side; open-state animation is out of scope.
+- Relation to CV2-05v families: **type is not a family axis.** Hinged, double, sliding and balcony models are different geometry with different clearance, so each (style, type) pair is its own family. Inside a family the axes are `SIZE` (clear width x height, the size set of 2.4) and `COLOUR`/`COLOUR_SIZE` (finish). A type change in the picker is an ordinary new assignment (validated and priced as such), not a family swap. The picker groups by `style` (provenance param) and shows the type as a filter chip and badge (`openingKind=DOOR&doorType=...` column filter), so "one door style available as hinged, double, sliding" is a facet, not membership. 05v sibling attach (`FAMILY_ATTACH`) is used for sizes and finishes only.
+
+## 3. Curtains and rails
+
+### 3.1 Binding and lifecycle
+`PlacedItem.openingId` binds a curtain/rail to a WINDOW. Centre = window centre; the wall comes from the opening id in the **new** room (not `nearestMountWall`), also when the wall count changes.
+
+| Event | Rule |
 |---|---|
-| `scene-schema` | `OpeningFinishSchema` + `productId/assetVersion/variantId`; `PlacedItemSchema` + `openingId`; both optional, defaults keep old documents identical |
-| Prisma | `Product.openingFit Json?` (nullable; also carries `curtainFit` under a discriminated key), one additive migration; no data rewrite |
-| catalog-manifest | Zod `OpeningFitSchema`; manifest field `openingFit` per fixture record, derived and range-checked (clear size within declared outer size minus frame, tolerance 0.02 to 0.15) |
-| API | product list/detail/editor batch expose `openingFit`; list filter `openingType=DOOR|WINDOW|CURTAIN`; the designs service passes the openings' products into `catalogFor`, so server `validateScene` and `summarizeCost` see them; OpenAPI and `api-client` regenerated; parity test |
-| Web | `resolveOpeningFinish` returns product-or-procedural; `OpeningMesh` product branch; openings sheet picker; curtain bind actions; i18n tr/en |
-| Mobile | none (same WebView editor) |
+| Place from a selected window ("Add curtain") or drop onto a window span | snap and bind |
+| Drag a bound curtain along the wall | constrained to the window centre; dragging away asks "Unbind?" (unbind keeps position) |
+| Duplicate | copy keeps `openingId` only if a free target exists, else unbound |
+| Replace product | keeps `openingId` |
+| `setItemAnchor` / non-WALL | drops the binding |
+| Window moved/resized | `reconcileOpeningBindings` (3.3) |
+| Window type changed or deleted | binding dropped, position kept, `CURTAIN_NOT_ON_WINDOW`; never deleted or silently moved |
+| Undo of a bind | one undo step with the placement |
 
-## 3. Sourcing plan per category
+### 3.2 Geometry (finding 9)
+- Vertical: curtain and rail both follow the existing ceiling-hung rule (`mountRules.ts`, `CEILING_HUNG_CATEGORIES` gains `kornis`); no separate "0.15 m above the head" offset. The curtain mesh carries its own hook offset below the rail.
+- Width: `window.width + 2 * overhang` (default 0.25 m per side) **clamped to the free span** between neighbouring door frames and the wall ends, so the frame-collision BLOCK is not triggered; only the owning window's frame is exempt as today. Outside `[min_width, max_width]` the curtain keeps the nearest bound and warns (`CURTAIN_WIDTH_MISMATCH`). **No automatic product swap** (05v-2/5/6 are not delivered and a swap would silently change price/variant); the picker offers size members instead. Stage 2 is the end-cap + repeating slice of z8tj1hpgxy consuming this profile.
+- Interplay with CV2-12 12b: for bound items the binding supersedes the proportional/geometric path; unbound curtains keep it unchanged (align with 12b's owner; its code is uncommitted).
 
-Admission is the 05b gate unchanged: at least 2 genuine photos, a validated GLB within the file, size and triangle budgets,
-recorded licence. Photos for generated products are Blender studio renders by the same tool as A's fixtures (not gradients).
+### 3.3 `reconcileOpeningBindings(room, scene, dims)` (finding 3)
+A pure engine function, separate from `reprojectWallItems` (which returns the scene unchanged when polygon and ceiling are unchanged, so a window move/resize never reaches it). Called from `setRoom`, from `load` (not dirty, like 12b self-heal) and after a draft confirm, **ordered before** the 12b proportional pass. Server: no fan-out; it returns `OPENING_BINDING_STALE`. Draft confirm remaps ids in **items, finishes, history (past and future) and the cancel path**, not only `scene.openings`. Unit matrix: window move, resize, delete, wall-count change, draft confirm, undo, second design on the same room.
+
+## 4. Cross-cutting rule: pricing of RoomPlan-scanned objects (Q3)
+
+Rule for **all** items, not just openings:
+1. A scanned object auto-matched by the app to a catalogue product (similarity match) is **not priced**: the user already owns it.
+2. A scanned object the user replaces with a catalogue product themselves **is priced**.
+
+Contract (this branch has no auto-matcher; M7 visual search / M8 capture produce it later):
+- Marker: optional `scanMatch?: {source: 'AUTO', capturedObjectId?: string}` on `PlacedItem` and `OpeningFinish`. Absent means user-chosen, hence priced. It is a separate field, **not** a new `origin` enum value, because `PlacementOriginSchema` is a closed `z.enum` and stale clients would then fail to parse the whole scene. `origin: 'AI'` (assistant) stays priced.
+- Set only by the matcher when it creates the item/finish. Cleared when the user changes the product (replacement is priced) or uses "Use standard opening"; moving/rotating keeps it. M8-12's user "replace a captured object" creates an unmarked item, so it is priced.
+- Cost: `CostLine` gains `kind: 'ITEM'|'OPENING'`, `openingId: string|null`, `owned: boolean` (`itemId` becomes nullable for opening lines; `CostSheet` keys on `itemId ?? openingId`). Owned lines are listed with `unitPrice` 0 and an "already yours" label and are **excluded from vendor subtotals, `total` and priced `itemCount`**; `CostSummary.ownedCount` is added. The inquiry snapshot (`Omit<CostLine,'itemId'>`) carries `openingId` and drops owned lines, so vendors never see them.
+- Quota (FR-SUB-10 `design.place`): counts `scene.items` that are not `scanMatch`-marked, and **not** opening products (bounded by room openings). `Design.itemCount` keeps its meaning (all `scene.items`).
+- Events: PLACE event and `place_count` fire on first user assignment: new items without `scanMatch` and new finishes with a `productId` and no `scanMatch`; a diff against the stored scene decides (as today for items). AUTO matches emit none.
+- `catalogFor` and the editor batch also collect product ids from `scene.openings[].productId`.
+- Validation `SCAN_MATCH_WITHOUT_CAPTURE` (WARNING) when the flag exists on a room without captured data. Faking the flag only affects the user's own total; vendors see nothing.
+- Prices of opening products: leaf defaults (7.3), platform vendor `renoda-studyo` as for fixtures. Legacy `mera-form` lines move to another vendor at T2, so inquiry totals change (listed in the dry run).
+
+## 5. Sourcing plan per category
 
 | Category | Source | Why | Licence record |
 |---|---|---|---|
-| `kapi` | **Blender procedural** (A's `gen_fixture.py`: the 5 existing doors, more styles later) | no ABO door; parametric fits exactly; CC0 | CC0 1.0, generator commit and params in provenance |
-| `pencere` | **Blender procedural** (3 existing windows; add 900/1500/1800 widths and a casement style) | same | CC0 |
-| `perde`, `kornis` | **Blender procedural** cloth (gathered pleats, rod, rings) with **CC0 fabric textures** (ambientCG or Poly Haven, texture URL and licence recorded per fabric); colour variants as tints | ABO has none (1.2); SAM is poor on thin cloth and costs money | CC0 + per-texture CC0 |
-| `spot` | **Blender procedural** surface-mounted spot (1-, 2-, 3-head bar, round plate) with `Glow` mesh per CV2-14 and PBR metal; photos from studio renders | ABO has no spot (1.2); the nearest ABO ceiling fixtures are flush shades, not "similar" | CC0 |
-| SAM 3D | **not planned**; fallback only for a real licensed photo of an item Blender cannot do, one product at a time, each with the owner's per-use approval and a stated cost (zero budget otherwise) | rule 0.5 | Meta SAM licence + photo licence |
-| Real photoscans (own capture, Poly Haven if a CC0 door or window exists, unverified) | optional; never in the critical path | | per source |
+| `kapi` | Blender procedural (A's `gen_fixture.py`) | no ABO door; parametric fit | CC0, generator version, container digest, params |
+| `pencere` | Blender procedural | same | CC0 |
+| `perde`, `kornis` | Blender procedural cloth (pleats, rod, rings) + **CC0 fabric textures**; colours as tints | ABO has none; SAM poor on thin cloth and paid | CC0 + per-texture `inputs[]` |
+| `spot` track/rail and surface | Blender procedural with `Glow` mesh (CV2-14), PBR metal | ABO has none | CC0 |
+| `spot` recessed (04g) | Blender procedural, ring + trim only, `recess` data | same | CC0 |
+| SAM 3D | not planned; a licensed photo of something Blender cannot do, one product, each with approval and stated cost | rule 0.9 | SAM licence + photo licence |
 
-Blender work runs headless on the ai-server through the owner's SSH pane (container `renoda/blender:4.2.3`); inputs and
-outputs go through the same manifest hash pinning as 05a. Asset production is the main window's job (A); this window owns
-the repo contract (manifest fields, gate, importer, API, editor). A hands over a manifest; nothing here edits `assets/`.
+### 5.1 Blender contract (04-0b, finding 13/7)
+Frozen with A before 04d: explicit `clearWidth/clearHeight/sillHeight` (hash-pinned, not parsed from a name suffix); origin = centre of the clear opening **in the wall plane on the inside face** (`opening-bottom-centre`), signed z extents `[zMin, zMax]` gated against `[-WALL_THICKNESS, max(OPENING_FRAME_DEPTH, WINDOW_SILL_INWARD_REACH)]` with an origin receipt (the generic bbox bottom-centre check does not cover this); door `clear <= outer`, `outer - clear <= 0.20` per axis, windows `outer height == clear height`; swing modelled closed, hinge on the left; tint material names; spot `Glow` mesh and ceiling origin receipt; texture and HDRI inputs recorded per file (URL, sha256, licence capture), fetched on the dev machine and copied through the owner's pane (the ai-server container stays network-less, as 05a); triangle and texture budget line (`DEFAULT_ASSET_BUDGET`: pleated cloth and 4K maps will hit it, so 2K maps and a mobile derivation); records say "renders" (`studio_render`, `room_render`, CC0), the owner's photo review of the DRAFT batch is the quality gate.
 
-### 3.1 Targets (first wave, proposal)
+#### Generator parameters per door type (`gen_fixture.py`, kind `door`)
+Common: `style` (flat|panel2|panel6|glazed|full_glass), `finish`, `clear_width_mm`, `clear_height_mm`, `sill_height_mm` (0), `casing_mm` (70 per side), `wall_thickness_mm` (100), `threshold_mm`, `door_type`, `operation`, `leaves`, plus tint material names. All doors are emitted closed.
+- `hinged`: `leaves=1`, `hinge_side=left`, `leaf_thickness_mm=40`, `handle_height_mm=1000`, `reveal_mm=15`.
+- `double`: `leaves=2`, `leaf_ratio=0.5`, `meeting_stile_mm=30`, `active_leaf=left`, handles on both leaves (asymmetric ratios later).
+- `sliding`: `panels=2` (3 allowed), `moving_panel=right`, `stack_side=left`, `mount=surface_inside`, `track_depth_mm=80` (must be `<= slide_depth`), `rail_height_mm=40`, `panel_overlap_mm=60`, recessed pull handle, head rail visible. Emits `slide_depth` and the stack side in the manifest.
+- `balcony`: `operation=hinged|sliding`, `leaves=1|2|3` (hinged: 1 or 2), `style=full_glass` (or `glazed` with a lower rail), `glass_thickness_mm=24`, `threshold_mm=20`, `clear_width_mm` 900 to 2400, `clear_height_mm` 2000 to 2400; sliding balcony inherits the `sliding` rail parameters; hinged balcony inherits `hinged`/`double`.
+The manifest carries `door_type`, `operation`, `leaves`, `slide_depth` and the clear sizes; the gate cross-checks them against the model's z extents and the CHECKs of 2.1.
 
-Doors 5 existing styles x sizes 800/900/1000 (family members, 05v: anchor 900) = 15 products or 5 families; windows 3 existing +
-3 sizes x 2 styles; curtains 6 (sheer, blackout, linen, patterned, velvet, double-layer) x widths 140/200/300; rails 2; spots 4.
-Counts are a proposal for the owner; fewer is acceptable if the photo gate holds.
+### 5.2 Waves (Q9 phased, finding 17b)
+1a: 5 hinged door styles at 900 + the best style at 800 and 1000, one double (1.4 x 2.1), one sliding (1.8 x 2.1), two balcony doors (hinged 0.9 x 2.2 and sliding 2.1 x 2.2); windows 3 existing + the size set of 2.4 in 2 styles. 1b: remaining door sizes, 6 curtains (sheer, blackout, linen, patterned, velvet, double-layer) with 3 widths each, 2 rails, 2 track spots. 1c (04g): recessed spot 2 variants. Each wave is a separate DRAFT batch the owner reviews.
 
-### 3.2 Photos
+## 6. Part 04g — recessed ceiling spot (ClickUp z8tj1hrf0t, Q5)
 
-Studio render set per product: 3/4 front, front, detail (minimum 2, target 3), 1600 px, neutral background, deterministic
-camera from the model bounds. A door and a window also get an in-room render (wall segment) so the card reads as an opening.
+The request: sunk into the ceiling (ring + light only), usable in a dropped ceiling or ceiling area, depth validated against the ceiling, light cast downward, compatible with CV2-14 glow.
+Verified base: CV2-09 recess (gate `RECESS_ENABLED`, off) models **hosts that are SURFACE-anchored objects** (`category-recess-v1.json` hosts: `tezgah`, `mutfak-dolabi`, `lavabo-dolabi`); a CEILING root is explicitly out of scope in 09a2. So 04g is an **extension, not a data row**:
+- Ceiling is a new host kind: the room ceiling and `ceilingAreas`/`ceilingFrame` (a drop of `elevation` gives the usable depth). A guest with `anchor: CEILING`, `recess_depth > 0`, `recess_shape` circle. Validation: `recessDepth <= slab/drop depth`, margin to ceiling-area edges, no overlap with other ceiling guests, wall and opening clearance; same issue-code family as 09a2.
+- Render (09b2 shader): the ceiling plane discards a circle under the guest and the guest shows ring + glow only.
+- Stays behind `RECESS_ENABLED` (off). With the flag off the recessed spot is hidden from the picker (`recessEligible=false` rule), so the legacy `gomme-led-spot` is hidden (T1) only after 04g is live.
+- Depends on 09a1/09a2/09b1/09b2 (flag off), CV2-14 glow, the recessed asset (04d), the spot gate of 04e2. Own spec `CV2-04g-recessed-ceiling-spot.md` and architect review before code; not started here.
 
-### 3.3 Category rules
+## 7. Import path (finding 2)
 
-`category-placement` for `kapi`/`pencere`: new products are `placementMode: OPENING` (not WALL): the editor never offers a
-free wall drop. The legacy placeholders keep their WALL rule while visible (decision 0.1); the rule is selected per product
-by presence of `openingFit` (null means legacy wall item), so nothing legacy changes until retirement.
+Reuse the 05b/05f machinery, but this is a concrete change list, not "gate unchanged".
+1. **Gate (`gate.ts`)**: `role_unsupported` (line 281) is lifted **only** for `source: renoda-fixture` records whose kind has an opening profile; new `opening` block: clear vs outer size, z extents, origin receipt, swing/mirror test, tint names, `Glow` mesh for spots, texture `inputs[]` licences; new reason codes; tests.
+2. **Roles/defaults/pins**: do not edit pinned `category-roles.json` (sha is a 05f pin) nor `seed-import-defaults.json`; add overlay files `category-roles-openings.json` (rows for `kornis`, curtain, `spot` ceiling origin `renoda-fixture` attested, SPOT fixture type) and `seed-import-defaults-openings.json` (leaves `kapi`, `pencere`, `perde`, `kornis`; `spot`/`ray-spot` SPOT; deterministic indicative prices), loaded by the delta only; regenerate their pins and `seed-data` embedding.
+3. **Converter**: new source file `fixture-sources-openings.json` (A) and a converter path; the pinned 36-row `fixture-sources.json` (sha `071f4d4d...`, r3 source artifact) and the 05a3 `requireObservedSet` constants are untouched. `FIXTURE_KIND_CATEGORY` gains `curtain`, `curtain_rod`, `spot_track`, `spot_recessed`; the 8 exclusions are lifted by pointing at the new set (reason strings made consistent with `roller-blind`, which stays excluded and gets a reason).
+4. **Batch**: **same kind `SEED`** with a superset selection (new records CREATE, unchanged NOOP, tripwire counts updated), because `apply.ts:229` writes `SEED` and `rollback.ts` accepts only `SEED`; no new kind, no rollback/verify/report/smoke rewrites. Profile rows are written in the same transaction.
+5. **Selection base/order**: `selection-r3-openings.json` = r3 + the opening set, independent of the 05f bulk pair `selection-r4-*` (which is not a `SelectionSchema` revision). Openings delta goes live **before** the bulk; 05f rebases its base onto it before its own go (note added to 05f).
+6. **Split**: 04e1 doors and windows (sizes known, no origin gap); 04e2 curtains, rails, spots (needs texture `inputs[]`, ceiling origin, glow gate).
+7. **Q8 move to `tablo`**: the 14 ABO "perde" are pinned inputs, so no edit: a new `category-overrides` revision (as 05a5 did for 3) or a later small delta; they then enter the `tablo` front-screen sample. If 05f has already run when this lands, the delta re-categorises the imported rows by NOOP-safe update of the category only (owner-visible in the dry run).
+8. Profiles: local `keyif_catalog`, then e2e (`keyif_catalog_e2e`); live only with the owner's go, backup first, via `main` + `infra/deploy.sh origin/main`.
 
-## 4. Per-category notes
+## 8. Retirement and removal of the legacy products and vendors (Q7, Q10)
 
-### 4.1 Doors
-Swing and handle side from `opening.swing`; glazed doors keep alpha. Threshold sill height 0. Door-swing check (FR-DSN-26) is untouched
-(it reads `opening.swing`, not the product). Collision frame stays the existing volume.
+Tiers (normative here; 05L imports them, finding 12). Tiers apply per group, **T1 as soon as the group's replacements are ACTIVE (Q7)**.
 
-### 4.2 Windows
-`sillHeight` from the opening; sill ledge from `windowHasSillLedge`; the product's own sill replaces the engine ledge when
-`productId` is set (renderer rule, no engine change). Balcony door (900x2200) is a WINDOW opening with `sillHeight 0`; type
-mapping decided in Q6.
+| Tier | Action | Reversible |
+|---|---|---|
+| T0 | Read-only inventory per target DB (designs incl. deleted ones, bundle members both columns, favourites, inquiries and their captured JSON snapshots, events, reviews, Q&A, model requests, campaigns, variants, images, assets, storage keys `products/<slug>/*`) | n/a |
+| T1 | Hide: `status = INACTIVE`. Leaves listings/search, not offered by the editor, still resolves in saved designs. **Public detail returns 404** (requires ACTIVE), so e2e fixtures move first (8.2) | yes |
+| T2 | Rewrite references to the mapped product: bump `version`, respect `baseVersion` conflicts, include or explicitly skip soft-deleted designs, leave inquiry snapshots untouched. A legacy `kapi`/`pencere` WALL item becomes the overlapping opening's `OpeningFinish.productId` using the **validator's overlap test** and a deterministic pick among several overlapping openings (largest overlap, then lowest index); unmatched items are reported and kept | by dump restore |
+| T3 | Delete rows and exact storage keys in a separate transaction; vendors and users last (8.3) | by dump restore |
 
-### 4.3 Curtains
-Ceiling-hung rule (`mountRules.ts`) and `CURTAIN_NOT_ON_WINDOW` stay. Colour variants use the existing tint `ProductVariant`
-(fabric colour), size members use 05v. Wallpapers and the LED strips are not in this spec.
+### 8.1 Mapping and contract
+`legacy-replacement-v1.json` does not exist yet and 05L is a section of the 05b plan (3.3). 04f writes it for these groups; the 25 percent rule is replaced for openings by `effectiveFit` (`EXACT`/`STRETCH`), otherwise "no acceptable target" and the product stays T1, never deleted. Curtain and spot rows map by group (`tul-perde` to a sheer, `blackout-perde` to a blackout, `desenli-perde` to a patterned; `ray-spot-armaturu` to a track spot; `gomme-led-spot` to the recessed spot of 04g, it stays T1 until then). Aggregates never move to the replacement. 05L's other 29 products follow the 05b mapping.
 
-### 4.4 Spot (and the related recessed spot)
-`spot`/`ray-spot` get the SPOT fixture type and a fixed ceiling height (CV2-14 Q4 answered yes). The **recessed** (gömme) spot is
-the separate ClickUp task that builds on the CV2-09 recess engine; the legacy `gomme-led-spot` is therefore retired in the same
-tier as its replacement, whichever task delivers first, and is not replaced here by a surface spot.
+### 8.2 CI, e2e and seed dependencies (verified)
+- CI runs `pnpm seed` (`.github/workflows/ci.yml:169`); `apps/api/prisma/seed/catalog.ts` requires **exactly 3 vendors and 24 to 50 products** (lines 292 to 293) and the seed tests read `seed/catalog.json` for the 114-category tree (`catalog-v2-tree.test`, `category-*.test`, `catalog-kirlent.test`, `placement-seed.test`, `catalog-seed.spec`, `spike-scenes.ts`).
+- Split `seed/catalog.json`: keep categories and retired slugs (tree), remove legacy vendors/products; relax the validator; keep CI green.
+- Users of the legacy vendor accounts and public password `vendor12345`: `apps/web/e2e/first-increment.spec.ts`, `apps/web/e2e/curtain.spec.ts` (fetches `/products/blackout-perde`), `apps/mobile/e2e/web/{messages,vendor-inbox,panel,roles}.spec.ts`, `apps/mobile/e2e/maestro/{messages-reply.js,vendor-inbox.yaml,panel.yaml}`, `apps/worker/test/cleanup-demo-rehearsal.cjs`, `README.md:69`, `docs/ops/deploy.md:53`, `docs/ops/deploy-ai-server.md:126`.
+- Replacement: a **test-only fixture vendor** (and one product set) seeded only under a CI/e2e profile with a non-public password from env, never in the live profile; the e2e files above are repointed to it, and `curtain.spec.ts` to a seed/replacement curtain. `pnpm seed` refuses the live profile and any DB that already has a `SEED` batch (05b R2-7). The generators `generateBuildingElementModels.ts` and `generateFixtureModels.ts` (and their `seed/assets` outputs) are removed or marked dev-only in the same part.
 
-## 5. Import path
+### 8.3 Vendor removal
+Only vendors carrying ABO/seed products remain (`renoda-acik-katalog`, `renoda-studyo`, importer vendors). After T3 for every product: delete members/profiles/users of `lal-ev`, `mera-form`, `odak-nesne` (the `*@vendor.keyif.local` accounts), their locations/documents/invites, and the 1 inquiry thread and 1 model request that reference them (reported first; the inquiry is a test artefact locally, the live count is T0's job). The public password disappears with the accounts; docs updated. Order: replacements ACTIVE, e2e/CI moved, T1, T2, T3, vendors.
 
-Reuse the 05b/05f machinery; no new importer.
+### 8.4 Photos and storage
+Legacy images and GLBs (`products/<slug>/*`) are deleted only at T3 by exact key list; replacements use new keys.
 
-1. Manifest: A's fixture manifest records for `kapi`/`pencere`/`perde`/`kornis`/`spot` with `openingFit`/`curtainFit`
-   (section 2.3). `fixture-policy.ts`: drop the `opening_cv2_04` exclusion for doors and windows (keep it for `stor`
-   until the blind task), extend `FIXTURE_KIND_CATEGORY` with `curtain: 'perde'`, `curtain_rod: 'kornis'`, `spot_surface: 'spot'`.
-   Selection revision 5 (new pinned file, same hash rules as r2/r3), reason string "owner 2026-10-28: openings (CV2-04)".
-2. Gate: `gate.ts` gains an opening block (clear size vs declared outer size, origin attestation `opening-bottom-centre`, swing
-   mirror test, glow mesh present on spots); all-or-nothing as before.
-3. Importer: a delta batch of kind `OPENING_PRODUCTS` (batches are `kind: String`, so no enum change) on the existing provenance
-   tables, `INSERT` only, deterministic ids `uuid5(NS, productKey)`; siblings as 05v family members once 05v-1/2/5/6 exist, or as
-   independent products first (the family attach is a follow-up batch, no rework). Rollback is the batch rollback.
-4. Profiles: local `keyif_catalog` first, then e2e; live only with the owner's go, after backup, with the other live
-   steps (R2 and DB), via `main` + `infra/deploy.sh origin/main` (AGENTS.md).
-5. Attribution: generated CC0 needs no credit; per-texture CC0 recorded in provenance; the ABO credit surface (05g) is unchanged.
+### 8.5 Owner account and captured real rooms on live
+Separate plan (not specified here). This spec only avoids blocking it: no live user, room or design is rewritten except via T2's reported, reversible rewrite of designs that reference legacy products, and `pnpm seed` can no longer reset any account.
 
-## 6. Retiring the legacy products safely
-
-Reuses 05b section 3.3 (05L) contract and adds tiers so the owner's "keep visible until real ones exist" holds.
-
-| Tier | Action | Trigger | Reversible |
-|---|---|---|---|
-| T0 | Read-only inventory per target DB: designs (scene JSON), `bundle_members` (both columns), favourites, inquiries (+ snapshots), events, reviews, Q&A, model requests, campaigns, variants, images, assets, storage keys `products/<slug>/*` | before any retirement | n/a |
-| T1 | **Hide**: `status = INACTIVE` for a legacy product once its replacement is ACTIVE (per group: doors, windows, curtains, spots). The product leaves listings and search, is not offered by the editor, but **still resolves in saved designs** (editor batch returns `available:false`, assets all versions). Photos, vendor and storage objects untouched | replacement ACTIVE and the owner's go per group | yes (set ACTIVE) |
-| T2 | **Rewrite** references to the mapped product (05L rules: pose kept, `variantId` NULL, `assetVersion` of the new asset, re-validate, report invalid placements, never silently move). For doors and windows the mapping target is not an item but an **opening finish**: a legacy `kapi`/`pencere` WALL item that overlaps an opening of the same type is converted into that opening's `OpeningFinish.productId` and the item removed; an item overlapping no opening is reported and kept | after T1 soak and a dry-run diff the owner has seen | by dump restore |
-| T3 | Delete rows and the exact storage keys, in a separate transaction | after T2 verified, owner go | by dump restore |
-
-Rules specific to this spec:
-- Mapping rows for the 11 legacy products in these groups are added to `legacy-replacement-v1.json` with a per-row reason; the numeric
-  25 percent size rule is replaced for openings by `fitState` (`EXACT` or `STRETCH`), otherwise the row is "no acceptable target"
-  and the product stays at T1, never deleted.
-- Curtain and spot rows map by group, not by name (`tul-perde` to a sheer, `blackout-perde` to a blackout, `desenli-perde` to a
-  patterned; `gomme-led-spot` to a recessed spot only when that task exists, else it stays T1; `ray-spot-armaturu` to a surface spot).
-- The legacy seed is the re-creation vector (05b R2-7): `pnpm seed` must refuse the live profile and any DB with a `SEED` batch; the
-  fate of `lal-ev`, `mera-form`, `odak-nesne` (kept, never reset by anything new) stays the 05L owner question.
-- Vendors are not touched here. `mera-form` keeps owning its products until T3; after T3 it may be left empty and APPROVED.
-- Photos: legacy product images are removed only at T3 with their exact keys; replacement photos are new keys (no overwrite).
-- Aggregates (`average_score`, `review_count`, `place_count`) never move to the replacement.
-
-## 7. Parts, order, tests
+## 9. Parts, order, tests (finding 16)
 
 | Part | Scope | Depends on | Tests |
 |---|---|---|---|
-| 04-0 | Read-only inventory script and report for local DB (and live read-only on the owner's go); this spec's section 1 numbers become a committed report | none | script test on fixture DB, no writes asserted |
-| 04a | `openingFit` schema, Prisma migration (additive), manifest Zod, API DTO/filter/OpenAPI, scene-schema optional fields | 04-0 | schema round trip of old documents (byte-identical), migration test, DTO and parity tests, openapi diff |
-| 04b | Engine: `fitState`, product-opening validation codes, `openingId` binding and resize pass, `summarizeCost`, server parity in `designs.service` | 04a, CV2-12 `reprojectWallItems` | unit: exact/stretch/misfit, type mismatch, orphan opening, binding follow on move/resize/delete, old scenes unchanged, cost lines |
-| 04c | Editor: openings sheet picker, "Which opening?" flow, mirrored swing render, curtain bind actions, i18n | 04b | store tests, `OpeningMesh` render test (product vs procedural, mirrored), Playwright desktop + mobile: add window, pick product, resize room, curtain follows |
-| 04d | Assets (A): doors, windows, curtains, rails, spots, studio photos, provenance | none (parallel) | hash-pinned manifest, photo gate, GLB checks on the ai-server |
-| 04e | Gate + `OPENING_PRODUCTS` batch + local import + smoke | 04a, 04d | gate unit tests (bad size, no glow, wrong origin), idempotent re-run, rollback, e2e import |
-| 04f | Legacy retirement T0 to T3 for these groups, `pnpm seed` guard | 04c, 04e | dry-run diff report, restore rehearsal, designs still open after T1 and T2, no orphan rows |
+| 04-0 | Read-only inventory script and report (local; live read-only on the owner's go) | none | script test, asserts no writes |
+| 04-0b | Asset contract freeze with A (5.1) | 04-0 | contract fixture validated by the gate |
+| 04a | Profile table + migration, scene fields, `features` marker + 409, API fields/filter/OpenAPI/api-client, `scanMatch` | 04-0 | old-document round trip byte-identical, stripping detection, migration + CHECK tests, parity |
+| 04b | Engine: `effectiveFit`, `reconcileOpeningBindings`, validation codes, cost with `owned` | 04a, **12b merged** | fit matrix, binding matrix (3.3), cost/owned, parity editor/server |
+| 04b2 | Server: `catalogFor` opening ids, `available` flag, quota/itemCount/PLACE diff, `OPENING_PRODUCT_AS_ITEM`, viewability, inquiry snapshot | 04a, 04b | API e2e: quota, events, stale-client 409, inquiry without owned lines |
+| 04c | Editor: picker, "Which opening?", resize action (2.5), clear action, renderer branch, curtain bind lifecycle, i18n | 04b, 04b2; touches `PlacedItemMesh`, `Viewport`, `EditorPage`, `StyleSheets` after their uncommitted edits land | store tests, `OpeningMesh` render tests, Playwright desktop+mobile |
+| 04d | Assets by A | 04-0b | hashes, budget, photo review |
+| 04e1 | Gate + importer for doors/windows (7.1 to 7.5) | 04a, 04d(doors/windows) | gate unit tests, idempotent re-run, rollback, e2e import |
+| 04e2 | Curtains, rails, spots (`inputs[]`, ceiling origin, glow gate, width rules) | 04e1, 04d, CV2-14 | same + texture licence tests |
+| 04g | Recessed ceiling spot (section 6) | 09a/09b, CV2-14, 04e2 | own spec |
+| 04f | Retirement T0 to T3, vendor removal, seed split, e2e repoint, `pnpm seed` guard, Q8 move | 04c, 04e1/2, 05L contract | dry-run diff, restore rehearsal, designs open after T1/T2, no orphans, CI green |
 
-Order: 04-0, 04a, 04b, 04c in this window (04c needs the CV2-12 resize part merged to avoid two wall-reprojection edits);
-04d in parallel at the main window; 04e after both; 04f last and gated. 04a to 04c can ship with the flag-free
-additive fields, because nothing writes `productId` until 04e brings products.
+Order: 04-0, 04-0b, 04a, 04b (after 12b), then 04e1 in parallel with 04d, 04b2, 04c, 04e2, 04g, 04f (T1 per group, then T2, T3 separately). Per part: independent architect review, then code, web/editor, API and security reviewers. Security notes: ownership and viewability checks on new references, JSON/array size caps, no new public write path, `scanMatch` forgery harmless (4).
 
-Independent architect review of this spec, then code, web/editor, API and security reviewers per part. Security points to review:
-`openingId`/`productId` ownership checks (design owner only; product must be ACTIVE OBJECT of role `opening`), JSON size caps on the
-new fields, no new public write path.
-
-## 8. Risks
+## 10. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Non-uniform scaling distorts frames | Tolerance 8 percent, depth never scaled; exact sizes via family members; stretch slices later |
-| Wall hole and product disagree (product visually larger than the hole) | `clearWidth/Height` come from params, gate compares to the declared outer size; the hole is still the room's |
-| Resize edits collide with CV2-12 | Same engine pass, 04c waits for 12b |
-| Saved designs lose a retired door | T1 keeps resolving; T2 converts items to finishes only after dry run |
-| Generated look is still "toy-like" | Studio renders, PBR fabric/metal, photo review by the owner before ACTIVE (batch is DRAFT until approved) |
-| 14 ABO `perde` entering the bulk import as curtains | 05f maps them to `tablo` (Q8) before S1 |
+| Stale tab or API rollback strips bindings | `features` marker + 409 `CLIENT_OUTDATED`, deploy order API first |
+| Effective size differs between renderer, engine, server | one `effectiveFit`, parity tests |
+| Resize edits a shared room | explicit confirm with `designCount`, refuse on collision, other designs only warned |
+| 12b / `PlacedItemMesh` etc. uncommitted edits collide | 04b waits for 12b; 04c rebases on landed edits |
+| Generated look still toy-like | PBR fabric/metal, studio renders, DRAFT batch + owner review |
+| Legacy removal breaks CI/e2e | fixture vendor, seed split, repoint before T1 |
+| 05f bulk base mismatch | openings delta first, 05f rebases (7.5) |
+| Hiding the legacy doors before replacements | T1 only when the group's replacements are ACTIVE |
 
-## 9. Owner questions (Türkçe)
+## 11. Review findings resolution
 
-1. **Bağlama modeli.** Kapı/pencere ürünü odanın deliğini değiştirmesin, yalnızca o tasarımda açıklığın görünümü olsun
-   (aynı oda farklı tasarımlarda farklı kapı alabilir). Uygun mu? Alternatif: ürün odanın deliğini de kendi ölçüsüne göre değiştirsin.
-2. **Ölçü uyumsuzluğu.** Açıklık ürüne uymazsa: %8'e kadar esnetelim, daha fazlasında "açıklığı bu ölçüye getir" önerelim
-   (oda belgesi değişir), ya da hiç göstermeyelim? Önerim ilk ikisi.
-3. **Fiyat.** Kapı/pencere ürünleri tasarımın toplam maliyetine eklensin mi? Önerim: evet, açıklık başına bir satır.
-4. **Perde kaynağı.** ABO'da gerçek perde yok (14 "perde" aslında duvar sanatı). Önerim: Blender ile kumaş dokulu (CC0) yeni
-   perde ve korniş çizelim, renkleri varyant yapalım. SAM 3D ile fotoğraftan perde denemek ister misin (ücretli, her seferinde
-   onay) yoksa hayır mı?
-5. **Spot.** ABO'da spot da yok. Blender ile yüzey spotu (1-2-3 başlıklı) ve ray spot çizelim, gömme spot ayrı görev kalsın;
-   kabul mü? Eski `gomme-led-spot` gömme spot görevi gelene kadar gizli (T1) kalsın mı?
-6. **Balkon kapısı** (900x2200) pencere açıklığı olarak mı (yerden başlayan), kapı olarak mı sunulsun?
-7. **Eski ürünleri emekli etme.** Yeni gerçek ürünler ACTIVE olunca eski 3 kapı, 3 pencere, 3 perde, 2 spotu hemen gizleyelim
-   (T1, tasarımlar yine açılır) ve silmeyi (T3) ayrı onayınıza bırakalım mı? Kararınıza göre "görünür kalsın" kuralı yalnız
-   yeni ürünler gelene kadar geçerli.
-8. **14 ABO "perde"** (duvar sanatı olarak etiketli) 05f toplu importta `tablo` yaprağına yeniden sınıflansın mı?
-9. İlk dalga hedef sayıları (kapı 5 stil x 3 boy, pencere 6, perde 6 x 3 en, korniş 2, spot 4) uygun mu, azaltalım mı?
-10. `lal-ev`, `mera-form`, `odak-nesne` satıcı hesapları ve herkese açık `vendor12345` şifresi için 05L'deki bekleyen karar
-    (varsayılan: hesaplar kalsın, şifre bir daha sıfırlanmasın) bu iş için de geçerli mi?
+| # | Sev | Finding | Verified | Resolution |
+|---|---|---|---|---|
+| 1 | H | scale-1 invariant, no effective size | yes (`index.ts:182-185`, validation uses `dims.width`) | `effectiveFit`, bounded FR-VND-07 exception, parity tests (2.4) |
+| 2 | H | "gate unchanged"; importer work understated | yes (`gate.ts:281`, `apply.ts:229`, pins) | concrete change list, overlays, same `SEED` kind, selection order, 04e1/04e2 split (7) |
+| 3 | H | follow pass does not exist where assumed | yes (`wallReproject.ts:159`) | `reconcileOpeningBindings`, id remap, load reconcile, stale warning, 04b after 12b (3.3) |
+| 4 | H | old-client stripping | yes (plain `z.object`) | `features` marker + 409, deploy order (2.3) |
+| 5 | H | opening products as items; discriminator not in DB | yes (no `placementMode`; role only in JSON) | profile row discriminator, no free anchor, `OPENING_PRODUCT_AS_ITEM`, mobile deep link (2.6) |
+| 6 | M | JSON vs 1:1 profile table | agreed (`ProductSurfaceProfile` precedent) | `product_opening_profiles` with CHECKs (2.1) |
+| 7 | M | fit numbers, shared room, door params, z extents | yes (editor default 1.2x1.2; doors lack `width_mm`) | ratio+absolute fit, size set, explicit clear sizes, signed z gate, resize safeguards (2.4, 2.5, 5.1) |
+| 8 | M | BLOCK on stored mismatch | yes (save evaluates whole scene) | BLOCK only new assignments, `available` flag; Q6 answered: balcony door is a DOOR with door types (2.7, 2.9, 0.6) |
+| 9 | M | curtain rules conflict | yes | ceiling rule for both, span clamp, no auto swap, lifecycle table (3) |
+| 10 | M | cost/quota/analytics | yes (`designs.service.ts:175-210`, `cost.ts`) | `CostLine` kind/openingId/owned, quota, events, `catalogFor` ids, inquiry snapshot (4) |
+| 11 | M | renderer integration | yes | product branch, fade, fallback, clear action (2.8, 2.2) |
+| 12 | M | retirement contract absent; e2e/CI break | yes (`curtain.spec.ts:52`, ci.yml:169) | tiers normative here, e2e/seed section, T2 details (8) |
+| 13 | M | Blender licences/provenance | yes (`gate.ts:365`) | `inputs[]`, offline textures, "renders", budget (5.1, 7.1) |
+| 14 | M | Q8 touches 05f pins | yes | overrides revision or delta, run-order note (7.7) |
+| 15 | L | inventory wording | yes (71 designs, 13 mention, all deleted) | corrected (1.1) |
+| 16 | L | part order | agreed | 04-0b, 04b after 12b, split, 04g, 04f deps (9) |
+| 17 | L | minor (roller-blind reason, wave size, viewability) | yes | consistent reason, phased waves, viewability test (7.3, 5.2, 2.6) |
+
+## 12. Sahibe sorular (Türkçe)
+
+Karar verilenler (tekrar sorulmuyor): kapı/pencere ürünü odadaki boşluğu ürüne göre değiştirir (Q1), %8 esnetme (Q2), fiyat toplama girer (Q3), perde Blender (Q4), hem ray hem gömme spot (Q5), eski ürünler yenisi gelince gizlenir (Q7), eski satıcılar silinir (Q10).
+
+- **Q6 (kesinleşti):** Balkon kapısı Kapı altında. Kapıların türleri olacak: tek kanatlı (menteşeli), çift kanatlı, sürgülü ve camlı balkon kapısı (menteşeli veya sürgülü). Örneğin 90x220 cm menteşeli cam balkon kapısı ile 210x220 cm sürgülü cam kapı ayrı ürünlerdir. Sürgülü kapıda kapı açılma yayı yoktur, onun yerine kanadın kaydığı yan tarafta boş yer aranır.
+- **Q8, neden `tablo`?** Amazon verisinde "Curtain" (perde) etiketli 17 modelin hepsi aslında duvara asılan poster, baskı ve kanvas tablo (ör. "Wall Art Mural", "Print on Canvas", kalınlık 1-7 cm). Gerçek perde değiller; perde diye kalırlarsa kataloğa yanlış girer. Bu yüzden "Tablo" kategorisine taşınacaklar (3'ü zaten taşındı, 14'ü kalıyor). Onaylıyor musun?
+- **Q-A (yeni):** Bir oda birden fazla tasarımda kullanılıyorsa ve ürün boyutu için oda ölçüsü değişecekse, şu an uyarı gösterip odayı değiştiriyorum (öneri). İleride "önce odanın kopyasını al" seçeneği de ister misin? (Bu ayrı bir oda-kopyalama uç noktası gerektirir, şimdilik yapılmıyor.)
+- **Q-B (yeni):** Tarama ile otomatik eşleşen nesnelerde "sende zaten var" satırı gösterilsin (fiyatı 0, toplamda yok) mü, yoksa listede hiç görünmesin mi? Önerim: görünsün, "Sende var" etiketiyle.
+- **Q-C (yeni):** Satıcı hesaplarını silerken yerel `inquiry` ve model isteği kayıtları test verisidir; canlıda varsa T0 sayımını sana göstermeden silmeyeceğim. Uygun mu?
+- **Q-D:** Test-only e2e satıcısı yalnızca CI/e2e profilinde, parolası ortam değişkeninden gelecek şekilde oluşturulsun (herkese açık `vendor12345` kalkar). Uygun mu?
