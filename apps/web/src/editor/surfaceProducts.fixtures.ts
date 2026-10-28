@@ -1,0 +1,86 @@
+import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
+import { type EditorProduct } from './editor.api';
+
+export const surfaceRoom = RoomDocumentSchema.parse({
+  schemaVersion: 1,
+  source: 'CONFIGURATOR_RECT',
+  originClass: 'C',
+  units: 'm',
+  floorPolygon: [
+    [0, 0],
+    [3.2, 0],
+    [3.2, 3.6],
+    [0, 3.6],
+  ],
+  ceilingHeight: 2.5,
+});
+export const oak: EditorProduct = {
+  id: '00000000-0000-4000-8000-000000000001',
+  slug: 'surface-demo-oak-parquet',
+  name: 'Meşe parke',
+  kind: 'SURFACE',
+  price: 180,
+  currency: 'TRY',
+  width: 1,
+  depth: 1,
+  height: 0.01,
+  anchorType: 'FLOOR',
+  fixtureType: 'NONE',
+  thumbnailUrl: null,
+  available: true,
+  asset: null,
+  assetVersions: [],
+  opening: null,
+  vendor: { id: 'vendor', slug: 'lal-ev', companyName: 'Lâl Ev' },
+  variants: [
+    {
+      id: '00000000-0000-4000-8000-000000000002',
+      name: 'Koyu',
+      type: 'COLOUR',
+      value: '#aa8877',
+      priceDelta: 20,
+      available: true,
+    },
+    {
+      id: '00000000-0000-4000-8000-000000000003',
+      name: 'Doku',
+      type: 'MATERIAL',
+      value: 'https://example.test/alternate.jpg',
+      priceDelta: 0,
+      available: true,
+    },
+  ],
+  surface: {
+    productId: '00000000-0000-4000-8000-000000000001',
+    targets: ['FLOOR', 'WALL', 'CEILING'],
+    priceUnit: 'M2',
+    repeatWidth: 1,
+    repeatHeight: 0.5,
+    colorMapUrl: 'https://example.test/oak.jpg',
+    normalMapUrl: null,
+    roughnessMapUrl: null,
+    paintHex: null,
+    paintCode: null,
+    coverageM2PerLitre: null,
+    coats: 2,
+  },
+};
+export const paint: EditorProduct = {
+  ...oak,
+  id: '00000000-0000-4000-8000-000000000004',
+  slug: 'surface-demo-white-paint',
+  name: 'Beyaz boya',
+  price: 330,
+  variants: [],
+  surface: {
+    ...oak.surface!,
+    productId: '00000000-0000-4000-8000-000000000004',
+    targets: ['WALL', 'CEILING'],
+    priceUnit: 'LITRE',
+    colorMapUrl: null,
+    paintHex: '#ffffff',
+    coverageM2PerLitre: 10,
+    coats: 2,
+  },
+};
+export const surfaceScene = () => emptyScene('room');

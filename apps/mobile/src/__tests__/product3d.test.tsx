@@ -65,6 +65,9 @@ const { useLocalSearchParams, router } = jest.requireMock('expo-router') as {
 };
 const { useProduct } = jest.requireMock('../catalog/queries') as { useProduct: jest.Mock };
 const product: ProductDetail = {
+  kind: 'OBJECT',
+  surface: null,
+  opening: null,
   id: 'chair',
   slug: 'chair',
   name: 'Chair',

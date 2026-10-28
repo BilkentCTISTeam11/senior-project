@@ -1,5 +1,5 @@
-import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { ceilingElevationAt, geometricSize } from '@keyif/scene-engine';
+import { type CurtainRail, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { CEILING_EDGE_THICKNESS, ceilingElevationAt, geometricSize, railAt, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 
 type HeightProduct = Pick<EditorProduct, 'anchorType' | 'fixtureType' | 'categorySlug'>;
@@ -23,17 +23,57 @@ export function isHeightAdjustable(product: HeightProduct): boolean {
   return false;
 }
 
-/** For a fixed-height item, the only height it may have: its top at the local ceiling. */
+/** A curtain (54-C): hangs from a curtain rail, its top at the rod. */
+export function isCurtain(product: Pick<EditorProduct, 'anchorType' | 'categorySlug'>): boolean {
+  return product.anchorType === 'WALL' && CEILING_HUNG_CATEGORIES.has(product.categorySlug ?? '');
+}
+
+/**
+ * 54-B: how deep a spot may sink into the ceiling slab, in metres: the slab's thickness, or the
+ * spot's own height if that is less (its light face must stay visible). 0 for anything else.
+ */
+export function maxRecess(product: HeightProduct & Parameters<typeof geometricSize>[0]): number {
+  if (product.anchorType !== 'CEILING' || product.fixtureType !== 'SPOT') return 0;
+  // 2 mm short of its full height, so its face never sits on (and flickers with) the ceiling plane.
+  return Math.max(0, Math.min(CEILING_EDGE_THICKNESS, geometricSize(product).height - 0.002));
+}
+
+/** A spot's recess from the scene's fixture settings, kept within `maxRecess`. */
+export function recessOf(
+  scene: Pick<SceneDocument, 'lighting'>,
+  itemId: string,
+  product: HeightProduct & Parameters<typeof geometricSize>[0],
+): number {
+  const recess = scene.lighting.fixtures?.find((f) => f.itemId === itemId)?.recess ?? 0;
+  return Math.max(0, Math.min(maxRecess(product), recess));
+}
+
+/**
+ * For a fixed-height item, the only height it may have: its top at the local ceiling, or for a
+ * recessed spot (54-B) its top `recess` metres up inside the ceiling slab.
+ */
 export function pinnedHeight(
   room: RoomDocument,
-  item: Pick<PlacedItem, 'position'>,
+  item: Pick<PlacedItem, 'position'> & Partial<Pick<PlacedItem, 'wallIndex'>>,
   product: HeightProduct & Parameters<typeof geometricSize>[0],
+  recess = 0,
+  rails?: readonly CurtainRail[],
 ): number | null {
   if (product.anchorType !== 'WALL' && product.anchorType !== 'CEILING') return null;
   if (isHeightAdjustable(product)) return null;
+  // 54-C: a curtain on a rail hangs from the rod, not from the ceiling.
+  const wall = item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+  if (rails && wall && isCurtain(product)) {
+    const along =
+      (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+    const rail = railAt(rails, item.wallIndex, along);
+    if (rail) return Math.max(0, rail.height - geometricSize(product).height);
+  }
   return Math.max(
     0,
-    ceilingElevationAt(room, item.position.x, item.position.z) - geometricSize(product).height,
+    ceilingElevationAt(room, item.position.x, item.position.z) -
+      geometricSize(product).height +
+      Math.max(0, Math.min(maxRecess(product), recess)),
   );
 }
 
@@ -50,7 +90,9 @@ export function pinFixedItems(
   let changed = false;
   const items = scene.items.map((item) => {
     const product = products[item.productId];
-    const y = product ? pinnedHeight(room, item, product) : null;
+    const y = product
+      ? pinnedHeight(room, item, product, recessOf(scene, item.id, product), scene.curtainRails)
+      : null;
     if (y === null || Math.abs(item.position.y - y) < 1e-6) return item;
     changed = true;
     return { ...item, position: { ...item.position, y } };

@@ -93,6 +93,7 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
+    if (req.method !== 'GET' && product.kind === 'SURFACE') throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind', message: 'Surface materials do not have 3D models.' });
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach the model in the "file" field.' });
     const format = detectFormat(file.buffer, file.originalname);
     if (!format) {
@@ -142,6 +143,7 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
+    if (req.method !== 'GET' && product.kind === 'SURFACE') throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind', message: 'Surface materials do not have 3D models.' });
     const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const photo = dto.usePhoto === false ? null : await this.prisma.productImage.findFirst({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
     const asset = await this.prisma.asset3D.create({
@@ -184,6 +186,7 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
+    if (req.method !== 'GET' && product.kind === 'SURFACE') throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind', message: 'Surface materials do not have 3D models.' });
     const asset = await this.prisma.asset3D.findFirst({ where: { id: assetId, productId: product.id, status: AssetStatus.VALIDATED } });
     if (!asset) throw new BadRequestException({ code: 'ASSET_NOT_VALIDATED', message: 'Only a validated version can be made current.' });
     await this.prisma.$transaction([

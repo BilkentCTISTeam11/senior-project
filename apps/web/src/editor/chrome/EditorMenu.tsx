@@ -1,4 +1,4 @@
-import { ChevronLeft, Menu } from 'lucide-react';
+import { ChevronLeft, Menu, Share2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -16,7 +16,7 @@ const itemClass =
  * It holds a text field, so it is a disclosure (button + `aria-expanded` + a plain group), not an
  * ARIA menu: everything in it stays in the Tab order and Escape returns focus to the button.
  */
-export function EditorMenu() {
+export function EditorMenu({ onShare }: { onShare?: () => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -64,6 +64,7 @@ export function EditorMenu() {
                 className="mb-2 mt-1.5 h-10 w-full rounded-lg border border-ink-500 bg-white px-3 text-sm font-medium normal-case tracking-normal text-ink-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600"
               />
             </label>
+            {onShare && <button type="button" className={itemClass} onClick={() => { setOpen(false); trigger.current?.focus(); onShare(); }}><Share2 className="size-4 text-ink-500" aria-hidden />{t('editor.share')}</button>}
             <Link to="/rooms" className={itemClass}>
               <ChevronLeft className="size-4 text-ink-500" aria-hidden />
               {t('editor.backToRooms')}

@@ -17,6 +17,8 @@ import {
   footprintCorners,
   footprintInsidePolygon,
   openingCollisionVolumes,
+  openingFrameFootprint,
+  swingArc,
   polygonDistance,
   placedItemRotationY,
   OPENING_FRAME_DEPTH,
@@ -27,7 +29,10 @@ import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
+import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
+import { CEILING_EDGE_THICKNESS } from './extrude';
+import { railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 
 /** What the engine needs to know about a product; comes from the catalog, never from the client scene. */
@@ -85,6 +90,7 @@ export type IssueCode =
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
   | 'CURTAIN_NOT_ON_WINDOW'
+  | 'CURTAIN_NOT_ON_RAIL'
   | 'UNKNOWN_PRODUCT';
 
 export interface PlacementIssue {
@@ -233,6 +239,27 @@ export function validateScene(
         : null;
     })
     .filter((f): f is OpeningFrame => f !== null);
+  // Task 50-E: a door/window in an interior wall has a frame on both faces, and a door keeps the
+  // walkway-wide strip in front of it clear on both sides.
+  const structureFaces = new Map(
+    (room.structures ?? [])
+      .filter((s) => s.kind === 'WALL')
+      .map((s, k) => [s.id, interiorWallFaces(s, k)] as const),
+  );
+  for (const o of room.structureOpenings ?? []) {
+    const faces = structureFaces.get(o.structureId);
+    if (!faces) continue;
+    for (const face of faces) {
+      openingFrames.push({ wall: face, volumes: openingCollisionVolumes(face, o), type: o.type, offset: o.offset, width: o.width });
+      if (o.type === 'DOOR')
+        doorFronts.push({ id: o.id, poly: openingFrameFootprint(face, o, opt.walkwayWidth).corners });
+    }
+    // 55-C: its leaf sweeps the face it opens toward (INWARD: the first face, OUTWARD: the other).
+    if (o.type === 'DOOR' && o.swing !== 'NONE') {
+      const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
+      doorArcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal) });
+    }
+  }
 
   for (const p of placed) {
     // Anchor surface (FR-DSN-04): the stored anchor must match the product's anchor type; SURFACE needs a host.
@@ -286,9 +313,17 @@ export function validateScene(
       ceilingElevationAt(room, p.fp.cx, p.fp.cz),
       ...p.corners.map(([x, z]) => ceilingElevationAt(room, x, z)),
     );
+    // 54-B: a recessed ceiling spot sits partly inside the ceiling slab, at most its thickness.
+    const recess =
+      p.anchor === 'CEILING'
+        ? Math.min(
+            CEILING_EDGE_THICKNESS,
+            Math.max(0, scene.lighting.fixtures?.find((f) => f.itemId === p.id)?.recess ?? 0),
+          )
+        : 0;
     if (
       p.item.position.y < localFloor - 1e-6 ||
-      Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + 1e-6
+      Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + recess + 1e-6
     ) {
       issues.push({
         code: 'VERTICAL_BOUNDARY',
@@ -355,6 +390,15 @@ export function validateScene(
               severity: 'WARNING',
               itemIds: [p.id],
               message: 'This curtain is not on a wall with a window.',
+            });
+          }
+          // 54-C: a curtain hangs only from a curtain rail (korniş) on its wall.
+          if (!railAt(scene.curtainRails, p.item.wallIndex, along)) {
+            issues.push({
+              code: 'CURTAIN_NOT_ON_RAIL',
+              severity: 'BLOCK',
+              itemIds: [p.id],
+              message: 'A curtain can only hang from a curtain rail. Add one over the window first.',
             });
           }
         }

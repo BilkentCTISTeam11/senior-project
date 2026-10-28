@@ -5,17 +5,23 @@ import { type PricedProduct, summarizeCost } from '@keyif/scene-engine';
 import { formatPrice } from '../../catalog/catalog.api';
 import { Button } from '../../components/ui/Button';
 import { useEditorStore } from '../editor.store';
+import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
 
 /** Client-side mirror of the server summary (same engine); the server figure is authoritative at save/inquiry time. */
 export function useCostSummary() {
+  const publicCost = useEditorStore(s => s.publicCost);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
+  const room = useEditorStore((s) => s.room);
   return useMemo(() => {
+    if (publicCost) return publicCost;
     if (!scene) return null;
     const priced = new Map<string, PricedProduct>();
     for (const p of Object.values(products)) {
       priced.set(p.id, {
+        surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
+        opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
         productId: p.id,
         name: p.name,
         price: p.price,
@@ -28,8 +34,8 @@ export function useCostSummary() {
         })),
       });
     }
-    return summarizeCost(scene, priced);
-  }, [scene, products]);
+    return summarizeCost(scene, priced, room ?? undefined);
+  }, [scene, products, room, publicCost]);
 }
 
 /** Screen 13 — Cost summary panel [FR-DSN-15/16 · FR-SCAN-10 · NFR-LEG-05]: one group per vendor, grand total, "Satıcılara sor". */
@@ -38,6 +44,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   const cost = useCostSummary();
   const products = useEditorStore((s) => s.products);
   const designId = useEditorStore((s) => s.designId);
+  const readOnly = useEditorStore(s => s.readOnly);
   const dirty = useEditorStore((s) => s.dirty);
   const navigate = useNavigate();
   if (!cost) return null;
@@ -71,6 +78,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
                         {l.name}
                         {l.variantName && <span className="text-ink-500"> · {l.variantName}</span>}
                       </Link>
+                      {p && <Link to={`/p/${p.slug}`} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs text-emerald-600 underline">{t('share.productLink')}</Link>}
                       <span className="shrink-0 font-medium">
                         {formatPrice(l.unitPrice, cost.currency)}
                       </span>
@@ -78,6 +86,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
                   );
                 })}
             </ul>
+            <SurfaceCostLines lines={(cost.surfaceLines ?? []).filter((line) => line.vendorId === v.vendorId)} currency={cost.currency} />
             <p className="mt-2 text-right text-xs text-ink-500">
               {t('editor.subtotal')}{' '}
               <strong className="text-ink-950">{formatPrice(v.subtotal, cost.currency)}</strong>
@@ -96,14 +105,14 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
           {t('editor.unpriced', { count: cost.unpriced.length })}
         </p>
       )}
-      <Button
+      {!readOnly && <Button
         block
         className="mt-4 rounded-[10px]"
         disabled={cost.vendors.length === 0 || dirty}
         onClick={() => navigate(`/messages/new?design=${designId}`)}
       >
         {t('editor.askVendors')}
-      </Button>
+      </Button>}
       {dirty && <p className="mt-1.5 text-center text-xs text-ink-500">{t('editor.saveFirst')}</p>}
       <p className="mt-3 text-xs text-ink-500">{t('editor.capturedNotPriced')}</p>
       <p className="text-xs text-ink-500">{t('app.notASeller')}</p>

@@ -12,18 +12,20 @@ import {
   NIGHT_PRESET,
   resolveExterior,
   resolveFixtureLights,
+  railAt,
   validateOpeningResize,
   type FixtureType,
   wallsOf,
 } from '@keyif/scene-engine';
-import { type RoomOpening } from '@keyif/scene-schema';
+import { type MaterialRef, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
-import { type OpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
+import { type OpeningInput, type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
+import { OpeningProductPicker } from './OpeningProductPicker';
 import {
   CEILING_MATERIALS,
   FLOOR_MATERIALS,
@@ -38,11 +40,20 @@ import {
   BASEBOARD_HEIGHT_MIN,
   selectSelectedItem,
   useEditorStore,
+  structureTargetId,
 } from '../editor.store';
+import { structureSurfaceRef } from '../surfaceProducts';
 import { availableVariants } from '../variants';
-import { DOOR_STYLES, OPENING_COLORS, resolveOpeningFinish, WINDOW_STYLES } from '../openings';
+import {
+  DOOR_STYLES,
+  OPENING_COLORS,
+  resolveOpeningFinish,
+  resolveOpeningProduct,
+  WINDOW_STYLES,
+} from '../openings';
 import { DimensionsTab } from './DimensionsTab';
 import { StructuresTab } from './StructuresTab';
+import { SurfacePicker } from './SurfaceCatalog';
 import { Sheet } from './Sheet';
 import { cachedSurfacePreview, surfacePreviewUrl } from '../three/surfaceTextures';
 
@@ -149,9 +160,12 @@ function Swatches({
 
 /** FR-DSN-06: floor material from the library, applied within 1 s (it is a colour swap). */
 function FloorTab() {
-  const key = useEditorStore((s) => s.scene?.floor.key ?? '');
+  const current = useEditorStore((s) => s.scene?.floor);
   const setFloor = useEditorStore((s) => s.setFloor);
-  return <Swatches items={FLOOR_MATERIALS} current={key} onPick={setFloor} />;
+  if (!current) return null;
+  return <SurfacePicker target="FLOOR" current={current} onPick={setFloor}>
+    <Swatches items={FLOOR_MATERIALS} current={current.productId ? '' : current.key} onPick={setFloor} />
+  </SurfacePicker>;
 }
 
 const WALL_GROUPS: MaterialGroup[] = ['paint', 'brick', 'wallpaper'];
@@ -205,15 +219,26 @@ function WallTab() {
   const target = useEditorStore((s) => s.wallTarget);
   const setTarget = useEditorStore((s) => s.setWallTarget);
   const startWallPick = useEditorStore((s) => s.startWallPick);
+  const setStructureMaterial = useEditorStore((s) => s.setStructureMaterial);
   if (!scene || !room) return null;
   const walls = wallsOf(room.floorPolygon);
+  // 53-C: columns and interior walls are targets here too, numbered as in Kolon & duvar. Their
+  // material is the same `structureFinishes` entry the structure card writes.
+  const structures = room.structures ?? [];
+  const structureId = structureTargetId(target);
   const current =
-    target === 'all'
-      ? scene.defaultWall.key
-      : (scene.walls.find((w) => w.wallIndex === target)?.material.key ?? scene.defaultWall.key);
+    structureId !== null
+      ? structureSurfaceRef(scene, structureId)
+      : target === 'all'
+        ? scene.defaultWall
+        : (scene.walls.find((w) => w.wallIndex === target)?.material ?? scene.defaultWall);
+  const apply = (material: string | MaterialRef) =>
+    structureId !== null
+      ? setStructureMaterial(structureId, material)
+      : setWall(material, typeof target === 'number' ? target : undefined);
   return (
     <>
-      <Button variant="secondary" size="sm" className="mb-3" onClick={startWallPick}>
+      <Button variant="secondary" size="sm" className="mb-3" onClick={() => startWallPick()}>
         {t('editor.pickWall')}
       </Button>
       <ChipRow className="-mx-5 mb-3 px-5">
@@ -230,11 +255,21 @@ function WallTab() {
             {t('editor.wallN', { n: w.index + 1 })}
           </Chip>
         ))}
+        {structures.map((s) => (
+          <Chip
+            key={s.id}
+            active={structureId === s.id}
+            onClick={() => setTarget(`structure:${s.id}`)}
+          >
+            {t(s.kind === 'COLUMN' ? 'editor.structures.columnN' : 'editor.structures.wallN', {
+              n: structures.filter((x) => x.kind === s.kind).indexOf(s) + 1,
+            })}
+          </Chip>
+        ))}
       </ChipRow>
-      <WallMaterialPicker
-        current={current}
-        onPick={(k) => setWall(k, target === 'all' ? undefined : target)}
-      />
+      <SurfacePicker target="WALL" current={current} onPick={apply}>
+        <WallMaterialPicker current={current.productId ? '' : current.key} onPick={apply} />
+      </SurfacePicker>
       <BaseboardSection />
     </>
   );
@@ -327,18 +362,20 @@ function BaseboardSection() {
 
 /** New choices use the wall library; legacy ceiling keys remain visible and render unchanged. */
 function CeilingTab() {
-  const key = useEditorStore((s) => resolveCeilingKey(s.scene?.ceiling?.key));
+  const ceiling = useEditorStore((s) => s.scene?.ceiling);
+  const key = resolveCeilingKey(ceiling?.key);
+  const current = { ...ceiling, key };
   const setCeiling = useEditorStore((s) => s.setCeiling);
   const legacy = CEILING_MATERIALS.find((m) => m.key === key);
   return (
-    <>
+    <SurfacePicker target="CEILING" current={current} onPick={setCeiling}>
       {legacy && (
         <div className="mb-4">
-          <Swatches items={[legacy]} current={key} onPick={setCeiling} />
+          <Swatches items={[legacy]} current={current.productId ? '' : key} onPick={setCeiling} />
         </div>
       )}
-      <WallMaterialPicker current={key} onPick={setCeiling} />
-    </>
+      <WallMaterialPicker current={current.productId ? '' : key} onPick={setCeiling} />
+    </SurfacePicker>
   );
 }
 
@@ -352,11 +389,29 @@ interface SizeDraft {
   height: string;
   sillHeight: string;
 }
-const sizeDraftOf = (o: RoomOpening): SizeDraft => ({
+/** A door/window in an outer wall, or in an interior wall (task 50-E). */
+type AnyOpening = RoomOpening | StructureOpening;
+const inInteriorWall = (o: AnyOpening): o is StructureOpening => 'structureId' in o;
+const inOuterWall = (o: AnyOpening): o is RoomOpening => !inInteriorWall(o);
+
+const sizeDraftOf = (o: Pick<AnyOpening, 'width' | 'height' | 'sillHeight'>): SizeDraft => ({
   width: cm(o.width),
   height: cm(o.height),
   sillHeight: cm(o.sillHeight),
 });
+
+function toStructureOpeningInput(o: StructureOpening): StructureOpeningInput {
+  return {
+    id: o.id,
+    structureId: o.structureId,
+    type: o.type,
+    width: o.width,
+    height: o.height,
+    sillHeight: o.sillHeight,
+    offset: o.offset,
+    swing: o.swing,
+  };
+}
 
 function toOpeningInput(o: RoomOpening): OpeningInput {
   return {
@@ -369,6 +424,98 @@ function toOpeningInput(o: RoomOpening): OpeningInput {
     offset: o.offset,
     swing: o.swing,
   };
+}
+
+const SWINGS = ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const;
+
+/**
+ * 55-A/B: which way a door opens (saved with the room, like its size; a draft keeps it until
+ * confirmed), and a view-only toggle that shows it open in 3D so what blocks it is plain to see.
+ */
+function DoorSwingControls({
+  door,
+  isDraft,
+  busy,
+  onSave,
+}: {
+  door: AnyOpening;
+  isDraft: boolean;
+  busy: boolean;
+  onSave: (swing: AnyOpening['swing']) => void;
+}) {
+  const { t } = useTranslation();
+  const setOpeningDraftSwing = useEditorStore((s) => s.setOpeningDraftSwing);
+  const open = useEditorStore((s) => Boolean(s.openDoors[door.id]));
+  const toggleDoorOpen = useEditorStore((s) => s.toggleDoorOpen);
+  return (
+    <>
+      <p className="mt-2 text-xs text-ink-500">{t('editor.doorSwing.title')}</p>
+      <ChipRow className="mt-1">
+        {SWINGS.map((swing) => (
+          <Chip
+            key={swing}
+            active={door.swing === swing}
+            disabled={busy}
+            onClick={() => (isDraft ? setOpeningDraftSwing(swing) : onSave(swing))}
+          >
+            {swing === 'NONE' ? t('editor.doorSwing.none') : t(`rooms.openings.swings.${swing}`)}
+          </Chip>
+        ))}
+      </ChipRow>
+      {door.swing !== 'NONE' && (
+        <Button size="sm" variant="secondary" className="mt-2" aria-pressed={open} onClick={() => toggleDoorOpen(door.id)}>
+          {t(open ? 'editor.doorSwing.close' : 'editor.doorSwing.open')}
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * 54-C: a window's curtain rail (korniş). Curtains hang only from a rail, so the window card offers
+ * one, a bit wider than the window and above its head; its length can be changed or it removed.
+ */
+function CurtainRailControls({ window: o }: { window: RoomOpening }) {
+  const { t } = useTranslation();
+  const rails = useEditorStore((s) => s.scene?.curtainRails);
+  const addCurtainRail = useEditorStore((s) => s.addCurtainRail);
+  const setCurtainRailLength = useEditorStore((s) => s.setCurtainRailLength);
+  const removeCurtainRail = useEditorStore((s) => s.removeCurtainRail);
+  const rail = railAt(rails, o.wallIndex, o.offset + o.width / 2);
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!rail)
+    return (
+      <Button size="sm" variant="secondary" block className="mt-3" onClick={() => addCurtainRail(o.id)}>
+        {t('editor.curtainRail.add')}
+      </Button>
+    );
+  const commit = () => {
+    if (draft !== null && Number.isFinite(Number(draft))) setCurtainRailLength(rail.id, Number(draft) / 100);
+    setDraft(null);
+  };
+  return (
+    <div className="mt-3 flex items-end gap-2 border-t border-ink-200 pt-3">
+      <Field
+        className="min-w-0 flex-1"
+        label={t('editor.curtainRail.length')}
+        type="number"
+        inputMode="decimal"
+        min="30"
+        value={draft ?? cm(rail.length)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          }
+        }}
+      />
+      <Button size="sm" variant="ghost" onClick={() => removeCurtainRail(rail.id)}>
+        {t('editor.curtainRail.remove')}
+      </Button>
+    </div>
+  );
 }
 
 /**
@@ -387,13 +534,14 @@ function OpeningsTab() {
   const setOpeningFinish = useEditorStore((s) => s.setOpeningFinish);
   const setRoom = useEditorStore((s) => s.setRoom);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
-  const addOpeningDraft = useEditorStore((s) => s.addOpeningDraft);
   const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
   const confirmOpeningDraft = useEditorStore((s) => s.confirmOpeningDraft);
   const resizeOpeningDraft = useEditorStore((s) => s.resizeOpeningDraft);
+  const startWallPick = useEditorStore((s) => s.startWallPick);
+  const products = useEditorStore((s) => s.products);
+  const openingPickFailed = useEditorStore((s) => s.openingPickFailed);
   const update = useUpdateRoom();
   const [adding, setAdding] = useState(false);
-  const [wallIndex, setWallIndex] = useState(0);
   const [newType, setNewType] = useState<(typeof NEW_OPENING_TYPES)[number]>('DOOR');
   const [error, setError] = useState('');
   const [sizeDrafts, setSizeDrafts] = useState<Record<string, SizeDraft>>({});
@@ -409,9 +557,26 @@ function OpeningsTab() {
 
   if (!scene || !room || !roomId) return null;
   const walls = wallsOf(room.floorPolygon);
+  const interiorWalls = (room.structures ?? []).filter((s) => s.kind === 'WALL');
+  const allOpenings: AnyOpening[] = [...room.openings, ...(room.structureOpenings ?? [])];
+  const hostLength = (o: AnyOpening) =>
+    inInteriorWall(o)
+      ? (interiorWalls.find((s) => s.id === o.structureId)?.width ?? 0)
+      : (walls[o.wallIndex]?.length ?? 0);
+  const siblingsOf = (o: AnyOpening) =>
+    allOpenings.filter((x) =>
+      x.id !== o.id &&
+      (inInteriorWall(o)
+        ? inInteriorWall(x) && x.structureId === o.structureId
+        : !inInteriorWall(x) && x.wallIndex === o.wallIndex),
+    );
+  const hostLabel = (o: AnyOpening) =>
+    inInteriorWall(o)
+      ? t('editor.structures.wallN', { n: interiorWalls.findIndex((s) => s.id === o.structureId) + 1 })
+      : t('editor.wallN', { n: o.wallIndex + 1 });
 
   const persist = async (
-    openings: RoomOpening[],
+    openings: AnyOpening[],
     onError: (message: string) => void = setError,
   ): Promise<boolean> => {
     setError('');
@@ -419,11 +584,16 @@ function OpeningsTab() {
       // A drag can update the Zustand room before this panel's render catches up. The current
       // draft is authoritative, including its last offset and any locally edited dimensions.
       const current = useEditorStore.getState();
-      const draft = current.room?.openings.find((o) => o.id === current.draftOpeningId);
+      const draft = [...(current.room?.openings ?? []), ...(current.room?.structureOpenings ?? [])].find(
+        (o) => o.id === current.draftOpeningId,
+      );
       const latestOpenings = openings.map((o) => (o.id === draft?.id ? draft : o));
       const result = await update.mutateAsync({
         id: roomId,
-        input: { openings: latestOpenings.map(toOpeningInput) },
+        input: {
+          openings: latestOpenings.filter(inOuterWall).map(toOpeningInput),
+          structureOpenings: latestOpenings.filter(inInteriorWall).map(toStructureOpeningInput),
+        },
       });
       qc.setQueryData(['room', roomId], result);
       if (draft) confirmOpeningDraft(result.document);
@@ -435,7 +605,9 @@ function OpeningsTab() {
           ? t('common.error')
           : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
             ? t('editor.structures.blocksOpening')
-            : e.message,
+            : e.code === 'STRUCTURE_OPENING_INVALID' // task 50-E: junction, fit or overlap in an interior wall
+              ? t('editor.structureOpeningInvalid')
+              : e.message,
       );
       return false;
     }
@@ -443,8 +615,8 @@ function OpeningsTab() {
 
   // Width/height/sillHeight edit as cm strings, committed by the card's save button (or Enter).
   // Draft openings stay local until confirmation; existing openings PATCH on save.
-  const draftFor = (o: RoomOpening): SizeDraft => sizeDrafts[o.id] ?? sizeDraftOf(o);
-  const sizeChanged = (o: RoomOpening): boolean => {
+  const draftFor = (o: AnyOpening): SizeDraft => sizeDrafts[o.id] ?? sizeDraftOf(o);
+  const sizeChanged = (o: AnyOpening): boolean => {
     const draft = sizeDrafts[o.id];
     if (!draft) return false;
     const saved = sizeDraftOf(o);
@@ -454,7 +626,7 @@ function OpeningsTab() {
       (o.type === 'WINDOW' && draft.sillHeight !== saved.sillHeight)
     );
   };
-  const setDraftField = (o: RoomOpening, field: keyof SizeDraft, value: string) => {
+  const setDraftField = (o: AnyOpening, field: keyof SizeDraft, value: string) => {
     setSizeStatus((status) => (status?.id === o.id ? null : status));
     setSizeDrafts((prev) => ({
       ...prev,
@@ -467,7 +639,7 @@ function OpeningsTab() {
     TOO_TALL: 'editor.openingSizeTooTall',
     OVERLAP: 'editor.openingSizeOverlap',
   } as const;
-  const commitSize = async (o: RoomOpening) => {
+  const commitSize = async (o: AnyOpening) => {
     const draft = sizeDrafts[o.id];
     if (!draft || !sizeChanged(o)) return; // nothing typed: nothing to send
     const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
@@ -475,21 +647,20 @@ function OpeningsTab() {
     const width = fromCm(draft.width);
     const height = fromCm(draft.height);
     const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : 0;
-    const wall = walls[o.wallIndex];
     const problem = validateOpeningResize({
       offset: o.offset,
       width,
       height,
       sillHeight,
-      wallLength: wall?.length ?? 0,
+      wallLength: hostLength(o),
       ceilingHeight: room.ceilingHeight,
-      siblings: room.openings.filter((x) => x.id !== o.id && x.wallIndex === o.wallIndex),
+      siblings: siblingsOf(o),
     });
     if (problem) {
       fail(t(SIZE_ERROR_KEY[problem]));
       return;
     }
-    const updated: RoomOpening = { ...o, width, height, sillHeight };
+    const updated: AnyOpening = { ...o, width, height, sillHeight };
     if (o.id === draftOpeningId) {
       resizeOpeningDraft({ width, height, sillHeight });
       setSizeDrafts((prev) => {
@@ -501,7 +672,7 @@ function OpeningsTab() {
       return;
     }
     const ok = await persist(
-      room.openings.map((x) => (x.id === o.id ? updated : x)),
+      allOpenings.map((x) => (x.id === o.id ? updated : x)),
       fail,
     );
     if (ok) {
@@ -514,19 +685,53 @@ function OpeningsTab() {
     }
   };
 
+  // Task 50-A: fitting a product sets the opening to the product's frame-inclusive size, with the
+  // same fit/overlap checks as typing a size. The message shows in that opening's card.
+  const resizeTo = async (o: AnyOpening, size: { width: number; height: number }) => {
+    const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
+    setSizeStatus(null);
+    const problem = validateOpeningResize({
+      offset: o.offset,
+      width: size.width,
+      height: size.height,
+      sillHeight: o.sillHeight,
+      wallLength: hostLength(o),
+      ceilingHeight: room.ceilingHeight,
+      siblings: siblingsOf(o),
+    });
+    if (problem) {
+      fail(t(SIZE_ERROR_KEY[problem]));
+      return false;
+    }
+    const ok = await persist(
+      allOpenings.map((x) => (x.id === o.id ? { ...o, ...size } : x)),
+      fail,
+    );
+    if (ok)
+      setSizeDrafts((prev) => {
+        const next = { ...prev };
+        delete next[o.id];
+        return next;
+      });
+    return ok;
+  };
+
   const startAdd = () => {
     setError('');
     setAdding(true);
   };
-  const confirmAdd = () => {
-    const id = addOpeningDraft(wallIndex, newType);
-    if (!id) {
-      setError(t('editor.addOpeningNoRoom'));
-      return;
-    }
+  // Task 50-B: the wall is picked by clicking it in the room, like the wall sheet's "Duvar seç";
+  // the new opening starts where the wall was clicked (see `finishWallPick`).
+  const pickWall = () => {
     setAdding(false);
     setError('');
+    startWallPick({ kind: 'opening', type: newType });
   };
+  // Task 50-D: the draft (just added) opening's card comes first, so its size, shape and colour are
+  // in view without scrolling past every other opening.
+  const ordered = [...allOpenings].sort(
+    (a, b) => Number(b.id === draftOpeningId) - Number(a.id === draftOpeningId),
+  );
 
   const counters: Record<string, number> = {};
   return (
@@ -547,19 +752,6 @@ function OpeningsTab() {
         <section className="space-y-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3">
           <p className="text-xs text-ink-500">{t('editor.addOpeningPickWall')}</p>
           <ChipRow className="mt-1">
-            {walls.map((w) => (
-              <Chip
-                key={w.index}
-                active={wallIndex === w.index}
-                disabled={w.length < 0.3}
-                onClick={() => setWallIndex(w.index)}
-                title={`${w.length.toFixed(1)} m`}
-              >
-                {t('editor.wallN', { n: w.index + 1 })}
-              </Chip>
-            ))}
-          </ChipRow>
-          <ChipRow className="mt-1">
             {NEW_OPENING_TYPES.map((ty) => (
               <Chip key={ty} active={newType === ty} onClick={() => setNewType(ty)}>
                 {t(`editor.openingTypes.${ty}`)}
@@ -567,8 +759,8 @@ function OpeningsTab() {
             ))}
           </ChipRow>
           <div className="flex gap-2 pt-1">
-            <Button size="sm" onClick={confirmAdd}>
-              {t('editor.addOpeningConfirm')}
+            <Button size="sm" onClick={pickWall}>
+              {t('editor.pickWall')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
               {t('editor.addOpeningCancel')}
@@ -578,17 +770,25 @@ function OpeningsTab() {
       )}
 
       {error && <Alert tone="danger">{error}</Alert>}
+      {openingPickFailed === 'noRoom' && !error && (
+        <Alert tone="danger">{t('editor.addOpeningNoRoom')}</Alert>
+      )}
 
-      {room.openings.length === 0 ? (
+      {allOpenings.length === 0 ? (
         !adding && <p className="text-sm text-ink-500">{t('editor.noOpenings')}</p>
       ) : (
         <>
-          {room.openings.map((o) => {
-            counters[o.type] = (counters[o.type] ?? 0) + 1;
+          {ordered.map((o) => {
+            // Numbered in room order, not display order, so "Kapı 2" stays "Kapı 2" while it is the draft.
+            counters[o.type] = allOpenings
+              .filter((x) => x.type === o.type)
+              .findIndex((x) => x.id === o.id) + 1;
             const finish = resolveOpeningFinish(scene, o);
             const styles = o.type === 'DOOR' ? DOOR_STYLES : WINDOW_STYLES;
             const styleNs = o.type === 'DOOR' ? 'editor.doorStyles' : 'editor.windowStyles';
             const isDraft = o.id === draftOpeningId;
+            // A fitted product brings its own look: the procedural shape/colour choices step aside.
+            const fitted = resolveOpeningProduct(scene, o, products) !== null;
             return (
               <section
                 key={o.id}
@@ -602,7 +802,7 @@ function OpeningsTab() {
                     {t(`editor.openingTypes.${o.type}`)} {counters[o.type]}
                     <span className="font-normal text-ink-500">
                       {' '}
-                      · {t('editor.wallN', { n: o.wallIndex + 1 })}
+                      · {hostLabel(o)}
                     </span>
                   </p>
                   {!isDraft && (
@@ -611,7 +811,7 @@ function OpeningsTab() {
                       aria-label={t('editor.removeOpening')}
                       title={t('editor.removeOpening')}
                       disabled={update.isPending}
-                      onClick={() => void persist(room.openings.filter((x) => x.id !== o.id))}
+                      onClick={() => void persist(allOpenings.filter((x) => x.id !== o.id))}
                       className="shrink-0 rounded-full p-1.5 text-ink-500 hover:bg-danger-600/10 hover:text-danger-600 disabled:opacity-50"
                     >
                       <Trash2 className="size-4" />
@@ -680,7 +880,15 @@ function OpeningsTab() {
                     {t(isDraft ? 'editor.applyOpeningSize' : 'editor.saveOpeningSize')}
                   </Button>
                 </form>
-                {o.type !== 'OPENING' && (
+                {o.type === 'DOOR' && (
+                  <DoorSwingControls
+                    door={o}
+                    isDraft={isDraft}
+                    busy={update.isPending}
+                    onSave={(swing) => void persist(allOpenings.map((x) => (x.id === o.id ? { ...o, swing } : x)))}
+                  />
+                )}
+                {o.type !== 'OPENING' && !fitted && (
                   <>
                     <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
                     <ChipRow className="mt-1">
@@ -696,6 +904,8 @@ function OpeningsTab() {
                     </ChipRow>
                   </>
                 )}
+                {!fitted && (
+                <>
                 <p className="mt-2 text-xs text-ink-500">{t('editor.color')}</p>
                 <div className="mt-1 flex flex-wrap gap-2">
                   {OPENING_COLORS.map((c) => (
@@ -714,6 +924,17 @@ function OpeningsTab() {
                     />
                   ))}
                 </div>
+                </>
+                )}
+                {!isDraft && o.type === 'WINDOW' && !inInteriorWall(o) && (
+                  <CurtainRailControls window={o} />
+                )}
+                {!isDraft && o.type !== 'OPENING' && (
+                  <OpeningProductPicker
+                    opening={{ ...o, type: o.type }}
+                    resize={(size) => resizeTo(o, size)}
+                  />
+                )}
                 {isDraft && (
                   <div className="mt-3 flex gap-2">
                     <Button
@@ -721,7 +942,7 @@ function OpeningsTab() {
                       loading={update.isPending}
                       onClick={() => {
                         const latest = useEditorStore.getState().room;
-                        if (latest) void persist(latest.openings);
+                        if (latest) void persist([...latest.openings, ...(latest.structureOpenings ?? [])]);
                       }}
                     >
                       {t('editor.openingDraftConfirm')}
@@ -1183,7 +1404,15 @@ export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void 
         {tab === 'wall' && <WallTab />}
         {tab === 'ceiling' && <CeilingTab />}
         {tab === 'openings' && <OpeningsTab />}
-        {tab === 'structures' && <StructuresTab />}
+        {tab === 'structures' && (
+          <StructuresTab
+            materialPicker={(current, onPick) => (
+              <SurfacePicker target="WALL" current={current} onPick={onPick}>
+                <WallMaterialPicker current={current.productId ? '' : current.key} onPick={onPick} />
+              </SurfacePicker>
+            )}
+          />
+        )}
         {tab === 'lighting' && <LightingTab />}
       </div>
     </Sheet>

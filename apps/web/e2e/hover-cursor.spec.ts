@@ -75,10 +75,13 @@ test('dimensions show once a product is selected, and the idle cursor is the pla
   await catalog.getByRole('searchbox', { name: 'Ara' }).fill('İnce Ahşap Sandalye');
   await catalog.locator('button').filter({ hasText: 'İnce Ahşap Sandalye' }).first().click();
   await catalog.waitFor({ state: 'detached' });
+  // Task 54-D: one dimension line per edge, each with its own label, instead of one badge.
   const badge = page.getByTestId('item-measurement');
   await expect(badge).toBeVisible();
-  await expect(badge).toContainText('48×52×84 cm');
-  await expect(badge.locator('div.text-\\[9px\\]')).toHaveCount(0);
+  await expect(badge).toHaveText('48 cm');
+  await expect(page.getByTestId('item-measurement-depth')).toHaveText('52 cm');
+  await expect(page.getByTestId('item-measurement-height')).toHaveText('84 cm');
+  await expect(page.getByTestId('item-spacing')).toHaveCount(0);
 
   // Removing the selected item (a real DOM button, the toolbar's delete) takes the badge with it —
   // the badge cannot outlive the selection it is drawn for.

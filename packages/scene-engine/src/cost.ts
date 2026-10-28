@@ -3,9 +3,14 @@
  * grand total. Captured objects are never priced (FR-SCAN-10). Pure function; the server
  * computes the authoritative figures from the catalog at save/inquiry time.
  */
-import { type SceneDocument } from '@keyif/scene-schema';
+import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { openingProductRefs, roomOpenings } from './openingProducts';
+import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
 
 export interface PricedProduct {
+  surface?: { priceUnit: 'M2' | 'LITRE'; coverageM2PerLitre?: number | null; coats?: number };
+  /** Set for an active door/window product (task 50-A); only those can fill an opening. */
+  opening?: { openingType: 'DOOR' | 'WINDOW' };
   productId: string;
   name: string;
   price: number;
@@ -15,6 +20,7 @@ export interface PricedProduct {
 }
 
 export interface CostLine {
+  /** The placed item's id, or `opening:<openingId>` for a door/window product fitted into an opening. */
   itemId: string;
   productId: string;
   name: string;
@@ -31,7 +37,23 @@ export interface VendorSubtotal {
   subtotal: number;
 }
 
+export interface SurfaceCostLine {
+  target: 'FLOOR' | 'WALL' | 'CEILING';
+  wallIndexes: number[];
+  /** 51-B: columns and interior walls in this line (target WALL); absent when there are none. */
+  structureIds?: string[];
+  productId: string;
+  name: string;
+  variantName: string | null;
+  area: number;
+  quantity: number;
+  unit: 'M2' | 'LITRE';
+  unitPrice: number;
+  total: number;
+  vendorId: string;
+}
 export interface CostSummary {
+  surfaceLines: SurfaceCostLine[];
   currency: string;
   lines: CostLine[];
   vendors: VendorSubtotal[];
@@ -41,8 +63,9 @@ export interface CostSummary {
   unpriced: string[];
 }
 
-export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string, PricedProduct>): CostSummary {
+export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string, PricedProduct>, room?: RoomDocument): CostSummary {
   const lines: CostLine[] = [];
+  const grouped = new Map<string, SurfaceCostLine>();
   const unpriced: string[] = [];
   let currency = 'TRY';
   for (const item of scene.items) {
@@ -62,6 +85,27 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
       vendorId: p.vendor.id,
     });
   }
+  // Task 50-A: a door/window product fitted into an opening is priced like one placed item.
+  if (room) {
+    const types = new Map(roomOpenings(room).map((o) => [o.id, o.type]));
+    for (const ref of openingProductRefs(scene, room)) {
+      const p = products.get(ref.productId);
+      if (!p?.opening || p.opening.openingType !== types.get(ref.openingId)) {
+        unpriced.push(`opening:${ref.openingId}`);
+        continue;
+      }
+      currency = p.currency;
+      const variant = ref.variantId ? p.variants.find((v) => v.id === ref.variantId) : undefined;
+      lines.push({
+        itemId: `opening:${ref.openingId}`,
+        productId: p.productId,
+        name: p.name,
+        variantName: variant?.name ?? null,
+        unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
+        vendorId: p.vendor.id,
+      });
+    }
+  }
   const byVendor = new Map<string, VendorSubtotal>();
   for (const line of lines) {
     const p = products.get(line.productId)!;
@@ -70,9 +114,67 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
     v.subtotal = round2(v.subtotal + line.unitPrice);
     byVendor.set(line.vendorId, v);
   }
+  if (room)
+    for (const ref of surfaceReferences(scene, room)) {
+      if (!ref.material.productId) continue;
+      const p = products.get(ref.material.productId);
+      if (!p?.surface) {
+        unpriced.push(
+          `surface:${ref.target}${ref.wallIndex === undefined ? '' : `:${ref.wallIndex}`}${ref.structureId === undefined ? '' : `:${ref.structureId}`}`,
+        );
+        continue;
+      }
+      currency = p.currency;
+      const variant = p.variants.find((v) => v.id === ref.material.variantId);
+      const key = `${p.productId}:${variant?.id ?? ''}:${ref.target}`;
+      const line = grouped.get(key) ?? {
+        target: ref.target,
+        wallIndexes: [],
+        productId: p.productId,
+        name: p.name,
+        variantName: variant?.name ?? null,
+        area: 0,
+        quantity: 0,
+        unit: p.surface.priceUnit,
+        unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
+        total: 0,
+        vendorId: p.vendor.id,
+      };
+      line.area +=
+        ref.structureId !== undefined
+          ? structureArea(room, ref.structureId)
+          : ref.target === 'FLOOR'
+            ? floorArea(room)
+            : ref.target === 'CEILING'
+              ? ceilingArea(room)
+              : wallArea(room, ref.wallIndex!);
+      if (ref.wallIndex !== undefined) line.wallIndexes.push(ref.wallIndex);
+      if (ref.structureId !== undefined) (line.structureIds ??= []).push(ref.structureId);
+      grouped.set(key, line);
+    }
+  const surfaceLines = [...grouped.values()];
+  for (const line of surfaceLines) {
+    const p = products.get(line.productId)!;
+    const spec = p.surface!;
+    line.quantity =
+      spec.priceUnit === 'M2'
+        ? Math.ceil(line.area * 100 - 1e-9) / 100
+        : Math.ceil(((line.area * (spec.coats ?? 2)) / (spec.coverageM2PerLitre ?? 10)) * 10 - 1e-9) / 10;
+    line.total = round2(line.quantity * line.unitPrice);
+    const v = byVendor.get(line.vendorId) ?? {
+      vendorId: p.vendor.id,
+      vendorSlug: p.vendor.slug,
+      companyName: p.vendor.companyName,
+      itemCount: 0,
+      subtotal: 0,
+    };
+    v.subtotal = round2(v.subtotal + line.total);
+    byVendor.set(line.vendorId, v);
+  }
   const vendors = [...byVendor.values()].sort((a, b) => b.subtotal - a.subtotal);
   return {
     currency,
+    surfaceLines,
     lines,
     vendors,
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),

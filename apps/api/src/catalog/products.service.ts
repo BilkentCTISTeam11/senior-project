@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, Prisma } from '../generated/prisma/client';
+import { InteractionType, Prisma, type ProductSurfaceSpec, type ProductOpeningSpec } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 
@@ -50,13 +50,21 @@ export class ProductsService {
 
     if (query) conditions.push(Prisma.sql`p."searchVector" @@ keyif_search_query(${query})`);
     if (q.category) {
+      // One slug, or several comma-separated (the editor's Dekorasyon section lists decoration
+      // plus curtains, spots and LED strips); each includes its descendants.
+      const slugs = q.category.split(',').map((slug) => slug.trim()).filter(Boolean);
       conditions.push(Prisma.sql`p.category_id IN (
         WITH RECURSIVE sub AS (
-          SELECT id FROM categories WHERE slug = ${q.category}
+          SELECT id FROM categories WHERE slug = ANY(${slugs})
           UNION ALL
           SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
         ) SELECT id FROM sub)`);
     }
+    if (q.kind) conditions.push(Prisma.sql`p.kind = ${q.kind}::"ProductKind"`);
+    if (q.surfaceTarget)
+      conditions.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM product_surface_specs ss WHERE ss.product_id = p.id AND ${q.surfaceTarget}::"SurfaceTarget" = ANY(ss.targets))`,
+      );
     if (q.priceMin !== undefined) conditions.push(Prisma.sql`p.price >= ${q.priceMin}`);
     if (q.priceMax !== undefined) conditions.push(Prisma.sql`p.price <= ${q.priceMax}`);
     if (q.colour?.length) conditions.push(Prisma.sql`p.colours && ${q.colour}::text[]`);
@@ -125,6 +133,8 @@ export class ProductsService {
     const rows = await this.prisma.product.findMany({
       where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
       include: {
+        surface: true,
+        opening: true,
         vendor: { select: { id: true, slug: true, companyName: true } },
         category: { select: { id: true, slug: true, name: true } },
         images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
@@ -137,6 +147,9 @@ export class ProductsService {
       .map((id) => byId.get(id))
       .filter((r): r is NonNullable<typeof r> => Boolean(r))
       .map((p) => ({
+        kind: p.kind,
+        surface: p.surface,
+        opening: p.opening,
         id: p.id,
         slug: p.slug,
         name: p.name,
@@ -148,7 +161,7 @@ export class ProductsService {
         anchorType: p.anchorType,
         thumbnailUrl: p.images[0]?.url ?? null,
         images: p.images,
-        has3d: p.assets.length > 0 || p.isBundle,
+        has3d: p.kind === 'OBJECT' && (p.assets.length > 0 || p.isBundle),
         isBundle: p.isBundle,
         bundleItemCount: p._count.bundleMembers,
         averageScore: Number(p.averageScore),
@@ -161,6 +174,9 @@ export class ProductsService {
   /** The common shape `editorBatch` needs from a product row — shared by the top-level products
    *  and, one level deep, by a bundle's own member products (task 19; no nested bundles). */
   private toEditorProduct(p: {
+    kind: string;
+    surface: ProductSurfaceSpec | null;
+    opening: ProductOpeningSpec | null;
     id: string;
     slug: string;
     name: string;
@@ -199,8 +215,11 @@ export class ProductsService {
       isCurrent: boolean;
     }[];
   }) {
-    const current = p.assets.find((a) => a.isCurrent) ?? p.assets[0] ?? null;
+    const current = p.kind === 'SURFACE' ? null : (p.assets.find((a) => a.isCurrent) ?? p.assets[0] ?? null);
     return {
+      kind: p.kind,
+      surface: p.surface,
+      opening: p.opening,
       id: p.id,
       slug: p.slug,
       name: p.name,
@@ -238,7 +257,7 @@ export class ProductsService {
           }
         : null,
       /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
-      assetVersions: p.assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl, mobileGlbUrl: a.mobileGlbUrl })),
+      assetVersions: (p.kind === 'SURFACE' ? [] : p.assets).map((a) => ({ version: a.version, glbUrl: a.glbUrl, mobileGlbUrl: a.mobileGlbUrl })),
     };
   }
 
@@ -251,6 +270,8 @@ export class ProductsService {
   async editorBatch(ids: string[]) {
     if (ids.length === 0) return [];
     const memberInclude = {
+      surface: true,
+      opening: true,
       vendor: { select: { id: true, slug: true, companyName: true, status: true } },
       category: { select: { slug: true } },
       images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
@@ -288,6 +309,8 @@ export class ProductsService {
     const p = await this.prisma.product.findFirst({
       where: { slug, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
       include: {
+        surface: true,
+        opening: true,
         vendor: {
           select: {
             id: true,
@@ -360,8 +383,11 @@ export class ProductsService {
         .catch(() => undefined);
     }
 
-    const asset = p.assets[0];
+    const asset = p.kind === 'SURFACE' ? undefined : p.assets[0];
     return {
+      kind: p.kind,
+      surface: p.surface,
+      opening: p.opening,
       id: p.id,
       slug: p.slug,
       name: p.name,

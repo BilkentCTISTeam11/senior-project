@@ -2,9 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type CostSummary, type HeightMap, type ValidationResult } from '@keyif/scene-engine';
 import { api } from '../api/client';
+import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
 import { deviceTier } from '../lib/device';
 
 export interface EditorProduct {
+  kind?: 'OBJECT' | 'SURFACE';
+  surface?: SurfaceSpec | null;
+  opening?: OpeningSpec | null;
   id: string;
   slug: string;
   name: string;
@@ -96,9 +100,11 @@ export const useRoom = (id: string | undefined) =>
 
 export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
-  const products = await api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(ids.join(','))}`, {
-    anonymous: true,
-  });
+  const unique = [...new Set(ids)];
+  const batches: Promise<EditorProduct[]>[] = [];
+  for (let start = 0; start < unique.length; start += 100)
+    batches.push(api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(unique.slice(start, start + 100).join(','))}`, { anonymous: true }));
+  const products = (await Promise.all(batches)).flat();
   return mapMobileAssetUrls(products, deviceTier());
 }
 

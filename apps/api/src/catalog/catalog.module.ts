@@ -6,6 +6,7 @@ import { HomeController } from './home.controller';
 import { HomeService } from './home.service';
 import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
+import { VendorSurfaceTexturesController } from './vendor-surface-textures.controller';
 import { VendorProductsController } from './vendor-products.controller';
 import { VendorsPublicController } from './vendors-public.controller';
 
@@ -15,6 +16,7 @@ import { VendorsPublicController } from './vendors-public.controller';
     ProductsController,
     VendorsPublicController,
     VendorProductsController,
+    VendorSurfaceTexturesController,
     FavoritesController,
     HomeController,
   ],

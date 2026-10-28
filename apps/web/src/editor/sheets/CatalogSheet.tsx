@@ -38,12 +38,26 @@ export function CatalogSheet({
   // panel is locked to it) — one entry per level descended, so chips can reach a leaf category.
   const [path, setPath] = useState<CategoryNode[]>([]);
   const categories = useCategoryTree();
-  const lockedRoot = fixedCategory
-    ? categories.data?.find((c) => c.slug === fixedCategory)
-    : undefined;
+  // The panel may be locked to several categories (the Dekorasyon section: decoration plus
+  // curtains, spots and LED strips). Its chips are the first one's subcategories, then the others.
+  const fixedSlugs = fixedCategory ? fixedCategory.split(',') : [];
+  const findNode = (nodes: CategoryNode[], slug: string): CategoryNode | undefined => {
+    for (const node of nodes) {
+      if (node.slug === slug) return node;
+      const found = findNode(node.children, slug);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const lockedRoots = fixedSlugs.flatMap((slug) => {
+    const node = findNode(categories.data ?? [], slug);
+    return node ? [node] : [];
+  });
   const chipNodes = path.length
     ? path[path.length - 1]!.children
-    : (lockedRoot?.children ?? categories.data ?? []);
+    : fixedSlugs.length
+      ? [...(lockedRoots[0]?.children ?? []), ...lockedRoots.slice(1)]
+      : (categories.data ?? []);
   const category = path.length ? path[path.length - 1]!.slug : fixedCategory;
   const products = useInfiniteProducts({
     q: q || undefined,

@@ -623,9 +623,11 @@ export function surfaceMaps(key: string): SurfaceMaps {
   map.colorSpace = SRGBColorSpace;
   map.wrapS = map.wrapT = RepeatWrapping;
   map.anisotropy = 8;
+  map.repeat.set(1 / def.surface.tile, 1 / def.surface.tile);
   const bumpMap = new CanvasTexture(bump);
   bumpMap.wrapS = bumpMap.wrapT = RepeatWrapping;
   bumpMap.anisotropy = 8;
+  bumpMap.repeat.copy(map.repeat);
   const maps: SurfaceMaps = {
     map,
     bumpMap,

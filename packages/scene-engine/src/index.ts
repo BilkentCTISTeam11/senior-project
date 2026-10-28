@@ -15,4 +15,8 @@ export * from './snap';
 export * from './openingCollision';
 export * from './geometricSize';
 export * from './openings';
+export * from './openingProducts';
+export * from './structureOpenings';
+export * from './curtainRails';
 export * from './elevation';
+export * from './surfaces';
