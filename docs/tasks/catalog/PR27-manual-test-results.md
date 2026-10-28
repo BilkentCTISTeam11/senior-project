@@ -34,3 +34,4 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
 - A10-b: "mountable" must mean: on a wall, or on a vertical face of another product (e.g. a TV on the TV unit's upright); a TV may also stand on a carrying top. Adding such a product must first ask where and how (wall mount / product vertical face / on top), then place it.
 - A10-c: after placing a TV unit, adding a TV gave no way to choose where it goes; host-pick (tap a highlighted surface) did not work as expected.
 - A10-d: a wall-mounted TV must not show its stand/legs (needs per-mode geometry or a mount variant).
+- Room resize (owner, 2026-10-28): after enlarging a room, wall-attached items can stay floating at the old wall position. Wall items (and their surface guests) must follow their wall when the room is resized; if a wall becomes too short for an item, keep it and show a warning. ClickUp task to be opened; fold into CV2-12.
