@@ -353,3 +353,8 @@ Not in the Vitrin (4 of 267):
 Database check: `demo@renoda.local` owns exactly these two designs (Vitrin 263 items, version 2; Örnek Daire 38 items, version 2); the ottoman is stored at `{"x":1.55,"y":0,"z":5.25}`. Script outputs are in `scratchpad/seed-local/showcase-out.txt` and `design-out.txt`. Both scripts also created their rooms ("Renoda Vitrin", "Renoda Örnek Daire"); the earlier rooms were removed by the cleanup.
 
 Not done / unchanged: no commit, no repo source file modified (only this section appended), `CV2-03-assets-handoff.md` and `docs/tasks/catalog/assets/` untouched, the editor smoke and phone check listed in section E were not part of this run.
+
+
+## Addendum 2026-10-28 (CV2-14 14a): pins re-issued
+
+The defaults file, the seed metadata and the height maps were re-pinned by CV2-14 14a (fixture types, beds to `yatak`, bed prices). The shas quoted above are the history of the first generate and are NOT the current ones. Current: defaults `e0b074d6e5a1bd67bb0522a773cb920f0c657c086ba4a2bdd26a118dc3ba591c`, seed metadata `4dc646674581ecf313979e37b4e1946874c119bcbed7a99d6b633f74a8b186c5`, height maps `5018b53205e1d85fc4b51a17755933c73f49cc13f23d79ce81a9c03d08a19493`. Unchanged: `uploadPlanSha256` `8381f047...`, key digest `200bd882...`, report `7c15cbcd...`. See `CV2-14-validation.md` "CV2-14a validation".

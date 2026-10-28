@@ -118,3 +118,8 @@ Not done, by design: the review's note that ancestor checks are path-based rathe
 
 Changed files in this round: `packages/catalog-manifest/src/seed-import.ts`, `packages/catalog-manifest/src/seed-import.test.ts`,
 `tools/catalog-cv2/export-cv2-05b.py`, `tools/catalog-cv2/test_export_cv2_05b.py`, and this document.
+
+
+## Addendum 2026-10-28 (CV2-14 14a): pins re-issued
+
+The defaults file, the seed metadata and the height maps were re-pinned by CV2-14 14a (fixture types, beds to `yatak`, bed prices). The shas quoted above are the history of the first generate and are NOT the current ones. Current: defaults `e0b074d6e5a1bd67bb0522a773cb920f0c657c086ba4a2bdd26a118dc3ba591c`, seed metadata `4dc646674581ecf313979e37b4e1946874c119bcbed7a99d6b633f74a8b186c5`, height maps `5018b53205e1d85fc4b51a17755933c73f49cc13f23d79ce81a9c03d08a19493`. Unchanged: `uploadPlanSha256` `8381f047...`, key digest `200bd882...`, report `7c15cbcd...`. See `CV2-14-validation.md` "CV2-14a validation".
