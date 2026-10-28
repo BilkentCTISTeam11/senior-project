@@ -46,12 +46,11 @@ The intended workflow, for when it is written: on a `v*` tag, build and push
 `production` holding `VPS_HOST`, `VPS_USER` (`deploy`), `VPS_SSH_KEY` and the repository secret
 `VITE_MAPTILER_KEY`.
 
-First deploy only: the seed is not shipped in the image. Seed production data with `pnpm seed`
-from a dev machine pointed at the production `DATABASE_URL` and bucket (an SSH tunnel to a
-localhost-only Postgres port, see deploy-ai-server.md §4), or create the admin/plans by hand.
-On R2 the seed skips the bucket policy (R2 has none) and the bucket's custom domain makes the
-assets public. The seeded vendors share the public password `vendor12345`: change it before
-anyone else can sign in.
+First deploy only: a fresh database has no plan definitions, so sign-up fails with 500 until you run the production
+bootstrap in the api container: `docker compose ... exec -T api node /app/api/dist/bootstrap/cli.js` (plans, room
+templates and, only with `--create-admin`, the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`; see deploy-ai-server.md §4.1). Do **not** run
+`pnpm seed` against a live database: it creates the admin with default credentials and the legacy demo vendors with the
+public password `vendor12345` (deploy-ai-server.md §4.2).
 
 FBX conversion (Blender) does not work in this composition as written: see _Known limitations_
 in deploy-ai-server.md.

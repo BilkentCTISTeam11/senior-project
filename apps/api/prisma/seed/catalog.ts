@@ -8,19 +8,16 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getBounds, NodeIO } from '@gltf-transform/core';
-import { RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
 import { hashPassword } from '../../src/auth/password';
+import { seedRoomTemplates } from '../../src/bootstrap/roomTemplates';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   AssetSourceFormat,
   AssetStatus,
   AssetTier,
-  CapabilityClass,
-  Prisma,
   type PrismaClient,
   Role,
-  RoomSource,
   AnchorType,
   FixtureType,
   type ProductStatus,
@@ -103,12 +100,6 @@ interface CatalogSeed {
   categories: CategorySeed[];
   vendors: VendorSeed[];
   products: ProductSeed[];
-}
-
-interface RoomIndexEntry {
-  key: string;
-  name: string;
-  file: string;
 }
 
 interface ModelMetrics {
@@ -591,62 +582,9 @@ async function seedProducts(
 }
 
 async function seedRooms(prisma: PrismaClient): Promise<void> {
-  const index = await readJson<RoomIndexEntry[]>(path.join(seedRoot, 'rooms/index.json'));
-  let openingCount = 0;
-
-  for (const entry of index) {
-    const input = await readJson<unknown>(path.join(seedRoot, 'rooms', entry.file));
-    const document: RoomDocument = RoomDocumentSchema.parse(input);
-    const jsonDocument = document as unknown as Prisma.InputJsonValue;
-    const floorPolygon = document.floorPolygon as unknown as Prisma.InputJsonValue;
-    const room = await prisma.room.upsert({
-      where: { templateKey: entry.key },
-      create: {
-        userId: null,
-        name: entry.name,
-        source: RoomSource.TEMPLATE,
-        originClass: CapabilityClass.C,
-        isTemplate: true,
-        templateKey: entry.key,
-        floorPolygon,
-        ceilingHeight: document.ceilingHeight,
-        document: jsonDocument,
-        schemaVersion: document.schemaVersion,
-      },
-      update: {
-        userId: null,
-        name: entry.name,
-        source: RoomSource.TEMPLATE,
-        originClass: CapabilityClass.C,
-        isTemplate: true,
-        floorPolygon,
-        ceilingHeight: document.ceilingHeight,
-        document: jsonDocument,
-        schemaVersion: document.schemaVersion,
-        deletedAt: null,
-      },
-    });
-
-    await prisma.roomOpening.deleteMany({ where: { roomId: room.id } });
-    if (document.openings.length > 0) {
-      await prisma.roomOpening.createMany({
-        data: document.openings.map((opening) => ({
-          roomId: room.id,
-          wallIndex: opening.wallIndex,
-          type: opening.type,
-          width: opening.width,
-          height: opening.height,
-          sillHeight: opening.sillHeight,
-          offset: opening.offset,
-          swing: opening.swing,
-        })),
-      });
-    }
-    openingCount += document.openings.length;
-  }
-
-  console.log(`room templates: ${index.length} upserted`);
-  console.log(`room openings: ${openingCount} replaced`);
+  const { templates, openings } = await seedRoomTemplates(prisma, path.join(seedRoot, 'rooms'));
+  console.log(`room templates: ${templates} upserted`);
+  console.log(`room openings: ${openings} replaced`);
 }
 
 /** task 19: resolves each bundle's members by slug (order-independent — a bundle may list a
