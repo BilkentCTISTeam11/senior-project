@@ -779,6 +779,14 @@ enum ReviewStatus {
   PUBLISHED
   /// Hidden by an admin after a report was upheld (V22).
   HIDDEN
+  /// Removed for good by an admin: never shown or counted, cannot be restored; the row stays for the audit trail.
+  REMOVED
+}
+
+/// Who filed a review report: the reviewed store, or a signed-in customer.
+enum ReportSource {
+  VENDOR
+  USER
 }
 
 enum ReplyStatus {
@@ -801,6 +809,8 @@ model ProductReview {
   rating    Int
   body      String
   status    ReviewStatus @default(PUBLISHED)
+  /// Set when the author edits the review.
+  editedAt  DateTime?    @map("edited_at")
   createdAt DateTime     @default(now()) @map("created_at")
 
   product Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -824,6 +834,8 @@ model StoreReview {
   responseSpeed Int?         @map("response_speed")
   body          String
   status        ReviewStatus @default(PUBLISHED)
+  /// Set when the author edits the review.
+  editedAt      DateTime?    @map("edited_at")
   createdAt     DateTime     @default(now()) @map("created_at")
 
   vendor  VendorProfile  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
@@ -867,6 +879,7 @@ model ReviewReport {
   storeReviewId   String?      @map("store_review_id")
   vendorId        String       @map("vendor_id")
   reporterId      String       @map("reporter_id")
+  source          ReportSource @default(VENDOR)
   reason          String
   status          ReportStatus @default(OPEN)
   decidedAt       DateTime?    @map("decided_at")
@@ -876,6 +889,7 @@ model ReviewReport {
   productReview ProductReview? @relation(fields: [productReviewId], references: [id], onDelete: Cascade)
   storeReview   StoreReview?   @relation(fields: [storeReviewId], references: [id], onDelete: Cascade)
 
+  @@index([reporterId, status])
   @@index([vendorId, status])
   @@map("review_reports")
 }

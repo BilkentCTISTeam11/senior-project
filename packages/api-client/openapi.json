@@ -4344,6 +4344,19 @@
         ],
         "type": "object"
       },
+      "ReportReviewDto": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "ReportThreadDto": {
         "properties": {
           "messageId": {
@@ -5674,6 +5687,21 @@
         },
         "type": "object"
       },
+      "UpdateProductReviewDto": {
+        "properties": {
+          "body": {
+            "maxLength": 1500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "rating": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "UpdateProxyMeshDto": {
         "properties": {
           "anchorType": {
@@ -5991,6 +6019,36 @@
           },
           "websiteUrl": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateStoreReviewDto": {
+        "properties": {
+          "accuracy": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "body": {
+            "maxLength": 1500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "communication": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "rating": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
+          },
+          "responseSpeed": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "number"
           }
         },
         "type": "object"
@@ -7075,7 +7133,7 @@
             }
           },
           {
-            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report",
+            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report, product_review, store_review",
             "in": "query",
             "name": "targetType",
             "required": false,
@@ -7158,7 +7216,7 @@
             }
           },
           {
-            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report",
+            "description": "vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report, product_review, store_review",
             "in": "query",
             "name": "targetType",
             "required": false,
@@ -9534,6 +9592,19 @@
             }
           },
           {
+            "description": "Only reports from stores or only from customers",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "enum": [
+                "VENDOR",
+                "USER"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Open longer than the sla.reportHours setting (A06 \"Yüksek öncelik\")",
             "in": "query",
             "name": "priority",
@@ -9711,6 +9782,53 @@
           }
         ],
         "summary": "Hide a published review (reversible): not shown, not counted; reason required",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/reviews/{kind}/{id}/remove": {
+      "post": {
+        "operationId": "AdminReviewsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a review for good (published or hidden): never shown again, open reports on it upheld; reason required",
         "tags": [
           "admin"
         ]
@@ -13154,6 +13272,99 @@
         ]
       }
     },
+    "/api/v1/products/{id}/reviews/mine": {
+      "delete": {
+        "operationId": "ReviewsPublicController_deleteProductReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete your product review with its reply",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "get": {
+        "operationId": "ReviewsPublicController_myProductReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Your own review of this product in any status, or null",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "patch": {
+        "operationId": "ReviewsPublicController_updateProductReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductReviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit your product review (not once a moderator hid or removed it)",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
     "/api/v1/products/{slug}": {
       "get": {
         "operationId": "ProductsController_detail_v1",
@@ -13233,6 +13444,53 @@
         "summary": "Read the current saved design without a session; invalid/revoked/expired links return 404",
         "tags": [
           "sharing"
+        ]
+      }
+    },
+    "/api/v1/reviews/{kind}/{id}/report": {
+      "post": {
+        "operationId": "ReviewsPublicController_report_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportReviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Report someone else's published review to the moderators",
+        "tags": [
+          "reviews"
         ]
       }
     },
@@ -16670,6 +16928,99 @@
           }
         ],
         "summary": "Rate a store you have talked to (one rating per store)",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/vendors/{slug}/reviews/mine": {
+      "delete": {
+        "operationId": "ReviewsPublicController_deleteStoreReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete your store rating with its reply",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "get": {
+        "operationId": "ReviewsPublicController_myStoreReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Your own rating of this store in any status, or null",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "patch": {
+        "operationId": "ReviewsPublicController_updateStoreReview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStoreReviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit your store rating (not once a moderator hid or removed it)",
         "tags": [
           "reviews"
         ]

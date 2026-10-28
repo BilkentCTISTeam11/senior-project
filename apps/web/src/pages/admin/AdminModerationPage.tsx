@@ -16,11 +16,11 @@ import { AdminCard } from '../../admin/components/AdminCard';
 import { Button } from '../../components/ui/Button';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 
-type Filter = 'all' | 'product' | 'store' | 'ai' | 'high';
+type Filter = 'all' | 'product' | 'store' | 'customer' | 'ai' | 'high';
 
 const excerpt = (text: string, max = 48) => (text.length > max ? `${text.slice(0, max).trimEnd()}…` : text);
 
-/** A06 Moderasyon Kuyruğu [FR-REV-11]: reports on reviews, oldest first; "Gizle" upholds the report. */
+/** A06 Moderasyon Kuyruğu [FR-REV-11]: store and customer reports on reviews, oldest first; "Gizle" upholds the report. */
 export function AdminModerationPage() {
   const { t } = useTranslation();
   const counts = useModerationCounts();
@@ -29,7 +29,15 @@ export function AdminModerationPage() {
   const decide = useReportDecision();
 
   const params: ListParams =
-    filter === 'product' ? { type: 'product' } : filter === 'store' ? { type: 'store' } : filter === 'high' ? { priority: 'high' } : {};
+    filter === 'product'
+      ? { type: 'product' }
+      : filter === 'store'
+        ? { type: 'store' }
+        : filter === 'customer'
+          ? { source: 'USER' }
+          : filter === 'high'
+            ? { priority: 'high' }
+            : {};
   const list = useAdminList<ReportRow>(['moderation', 'reports', filter], '/admin/reviews/reports', params);
 
   const columns: Column<ReportRow>[] = [
@@ -48,7 +56,17 @@ export function AdminModerationPage() {
         return t(`admin.moderation.source.${kind}`, { name: subject });
       },
     },
-    { key: 'reason', header: t('admin.moderation.columns.reason'), className: 'w-[240px]', render: (r) => excerpt(r.reason, 60) },
+    {
+      key: 'reason',
+      header: t('admin.moderation.columns.reason'),
+      className: 'w-[240px]',
+      render: (r) => (
+        <>
+          <span className="block text-[11px] font-semibold uppercase text-ink-500">{t(`admin.moderation.reporter.${r.source}`)}</span>
+          {excerpt(r.reason, 60)}
+        </>
+      ),
+    },
     { key: 'date', header: t('admin.moderation.columns.date'), className: 'w-[130px]', render: (r) => formatDate(r.createdAt) },
     {
       key: 'actions',
@@ -86,7 +104,7 @@ export function AdminModerationPage() {
         label={t('admin.moderation.filters.label')}
         value={filter}
         onChange={setFilter}
-        options={(['all', 'product', 'store', 'ai', 'high'] as const).map((value) => ({
+        options={(['all', 'product', 'store', 'customer', 'ai', 'high'] as const).map((value) => ({
           value,
           label: value === 'high' ? t('admin.moderation.filters.high', { hours: c?.priorityHours ?? 24 }) : t(`admin.moderation.filters.${value}`),
         }))}

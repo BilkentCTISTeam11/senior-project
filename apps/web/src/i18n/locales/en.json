@@ -880,13 +880,18 @@
         "all": "All",
         "product": "Product reviews",
         "store": "Store reviews",
+        "customer": "Customer reports",
         "ai": "AI output",
         "high": "High priority ({{hours}} h+)"
       },
       "listTitle": "Waiting for review",
       "oldestFirst": "Oldest reports first",
       "empty": "No open reports",
-      "emptyHint": "Reviews reported by vendors show up here.",
+      "emptyHint": "Reviews reported by stores and customers show up here.",
+      "reporter": {
+        "VENDOR": "Store",
+        "USER": "Customer"
+      },
       "aiEmpty": "No AI output moderation",
       "aiEmptyHint": "The AI assistant (V10/V11) is not live, so there is no AI output to report.",
       "hideModal": {
@@ -898,6 +903,7 @@
         "inquired": "Asked the store"
       },
       "hidden": "Hidden",
+      "removed": "Removed",
       "replyStatus": {
         "PENDING": "waiting for approval",
         "PUBLISHED": "published",
@@ -917,6 +923,8 @@
         "reportCount_other": "{{count}} reports",
         "reply": "Reply by {{vendor}}",
         "reasons": "Report reasons",
+        "reportedByUser": "Reported by customer: {{name}}",
+        "reportedByStore": "Reported by store: {{vendor}}",
         "decision": "Decision",
         "logged": "Every action is recorded with the admin, the date and the reason.",
         "decided": "This report is decided: {{status}}.",
@@ -926,7 +934,8 @@
           "uphold": "Uphold and hide",
           "dismiss": "Dismiss, keep the review",
           "hide": "Hide review",
-          "restore": "Restore review"
+          "restore": "Restore review",
+          "remove": "Remove review for good"
         },
         "rulePlaceholder": "Choose a community rule",
         "notePlaceholder": "Add an internal note",
@@ -935,7 +944,8 @@
           "uphold": "The review is hidden and not counted; hiding can be undone.",
           "dismiss": "The review stays published.",
           "hide": "The review is hidden and not counted; this can be undone.",
-          "restore": "The review is published again and counted."
+          "restore": "The review is published again and counted.",
+          "remove": "The review is removed for good: nobody sees it, it is not counted and this cannot be undone. Open reports count as upheld."
         }
       }
     },
@@ -4178,6 +4188,60 @@
     "loading": "Loading 3D model…",
     "error": "The 3D preview could not be loaded.",
     "dimensions": "Width × depth × height in centimetres"
+  },
+  "reviews": {
+    "title": {
+      "product": "Reviews",
+      "store": "Store ratings"
+    },
+    "count_one": "{{count}} review",
+    "count_other": "{{count}} reviews",
+    "stars_one": "{{count}} star",
+    "stars_other": "{{count}} stars",
+    "empty": {
+      "product": "No reviews for this product yet.",
+      "store": "No ratings for this store yet."
+    },
+    "signIn": "Sign in to write a review",
+    "edited": "edited",
+    "reply": "Reply from the store",
+    "form": {
+      "write": {
+        "product": "Write a review",
+        "store": "Rate this store"
+      },
+      "rating": "Your rating",
+      "body": {
+        "product": "Your review of the product",
+        "store": "Your review of the store"
+      },
+      "save": "Save",
+      "created": "Your review is published.",
+      "updated": "Your review is updated."
+    },
+    "mine": {
+      "title": "Your review",
+      "edit": "Edit",
+      "delete": "Delete",
+      "confirmDelete": "Delete your review for good?",
+      "deleted": "Your review is deleted.",
+      "hidden": "A moderator hid this review: others can't see it and it can't be edited. You can still delete it.",
+      "removed": "This review was removed for breaking the community rules."
+    },
+    "report": {
+      "open": "Report",
+      "reason": "Why are you reporting it?",
+      "hint": "Moderators review it and decide. At least 5 characters.",
+      "send": "Send report",
+      "sent": "Your report was sent to the moderators."
+    },
+    "errors": {
+      "REVIEW_NOT_ELIGIBLE": "You can review after placing the product in a design or asking the store a question.",
+      "REVIEW_EXISTS": "You already reviewed this; you can edit your review.",
+      "REVIEW_MODERATED": "A moderator hid or removed this review, so it can't be edited.",
+      "REPORT_EXISTS": "You already reported this review; it's waiting for a decision.",
+      "REPORT_OWN_REVIEW": "You can't report your own review."
+    }
   },
   "surfaceProducts": {
     "kind": "Product kind",
