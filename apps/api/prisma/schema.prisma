@@ -301,6 +301,8 @@ model VendorProfile {
   documents    VendorDocument[]
 
   catalogImportVendor CatalogImportVendor?
+  /// CV2-05v-1: product families of this vendor (a family and all of its members share one vendor).
+  families            ProductFamily[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -624,6 +626,8 @@ model Product {
   surfaceProfile  ProductSurfaceProfile?
 
   catalogSourceProduct CatalogSourceProduct?
+  /// CV2-05v-1: membership of a product family (colour/size sibling set); at most one, absent for standalone products.
+  familyMember         ProductFamilyMember?
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -643,6 +647,56 @@ model ProductSurfaceProfile {
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@map("product_surface_profiles")
+}
+
+/// CV2-05v-1: how the members of a family differ. Union over the members is shown on cards.
+enum FamilyAxis {
+  COLOUR
+  SIZE
+  COLOUR_SIZE
+  OTHER
+}
+
+/// CV2-05v-1: a set of OBJECT products that are the same article in different colours/sizes. Exists only for sets
+/// of two or more products (a lone product has no family; the importer creates the row on the first attach).
+/// `vendor_id` is immutable (product_families_vendor_immutable) and equals every member's vendor
+/// (trigger function product_family_members_object_only; failing constraint product_family_members_vendor_match). Raw SQL in migration 20261028120000_product_families adds the CHECKs, the
+/// partial unique default index and the triggers that Prisma cannot express.
+model ProductFamily {
+  /// uuid5 for imported families; application-supplied uuidv7 otherwise (no database default on purpose).
+  id        String   @id
+  vendorId  String   @map("vendor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  vendor  VendorProfile         @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  members ProductFamilyMember[]
+
+  @@index([vendorId])
+  @@map("product_families")
+}
+
+/// CV2-05v-1: one row per family member; a product belongs to at most one family (primary key = product).
+/// Each member stays an ordinary Product (own Asset3D, images, dimensions, price). Deleting a member's product removes
+/// only this row (siblings and the family stay).
+model ProductFamilyMember {
+  productId String     @id @map("product_id")
+  familyId  String     @map("family_id")
+  /// Public Turkish option label, 1..40 chars, trimmed, unique within the family ("Lacivert", "87 inç", "40 × 60 cm").
+  label     String
+  axis      FamilyAxis
+  /// Swatch colour `#rrggbb` (lowercase), only for axis COLOUR/COLOUR_SIZE; null renders a text chip.
+  colourHex String?    @map("colour_hex")
+  /// At most one default per family (partial unique index product_family_members_one_default).
+  isDefault Boolean    @default(false) @map("is_default")
+  sortOrder Int        @default(0) @map("sort_order")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  product Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  family  ProductFamily @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@unique([familyId, label])
+  @@index([familyId, sortOrder])
+  @@map("product_family_members")
 }
 
 enum VariantType {

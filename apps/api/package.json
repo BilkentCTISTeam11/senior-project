@@ -21,7 +21,8 @@
     "generate:fixture-models": "tsx prisma/seed/generateFixtureModels.ts",
     "generate:building-elements": "tsx prisma/seed/generateBuildingElementModels.ts",
     "test:promotion-locks:reviewed": "vitest run --config vitest.promotion-locks.config.ts",
-    "test:surface-admission:reviewed": "node test/run-surface-admission.cjs"
+    "test:surface-admission:reviewed": "node test/run-surface-admission.cjs",
+    "test:product-family:reviewed": "node test/run-product-family.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1129.0",
