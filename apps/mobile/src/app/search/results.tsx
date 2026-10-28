@@ -4,7 +4,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { FlatList, Platform, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { ProductCard } from '../../catalog/ProductCard';
-import { useProductsInfinite } from '../../catalog/catalog';
+import { flattenProductPages, useProductsInfinite } from '../../catalog/catalog';
 import { activeFilterCount, filtersFromParams, paramsFromFilters } from '../../catalog/searchState';
 import { colors, spacing } from '../../theme';
 import { AppBar, Button, EmptyState, Screen, Spinner } from '../../ui';
@@ -18,7 +18,7 @@ export default function SearchResults() {
   const filters = useMemo(() => filtersFromParams(params), [params]);
   const routeKey = JSON.stringify(paramsFromFilters(filters));
   const products = useProductsInfinite(filters);
-  const items = useMemo(() => products.data?.pages.flatMap((page) => page.items) ?? [], [products.data]);
+  const items = useMemo(() => flattenProductPages(products.data?.pages), [products.data]);
   const listRef = useRef<FlatList<Product>>(null);
   const restoring = useRef(!!scrollOffsets.get(routeKey));
   const restoreOffset = useCallback(() => {

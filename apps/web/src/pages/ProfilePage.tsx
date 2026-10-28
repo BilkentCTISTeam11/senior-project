@@ -152,7 +152,6 @@ export function ProfilePage() {
         <LogOut className="size-4" aria-hidden />
         {t('auth.signOut')}
       </Button>
-      <p className="text-center text-xs text-ink-500">{t('app.notASeller')}</p>
     </div>
   );
 }

@@ -34,8 +34,7 @@
   },
   "app": {
     "name": "Renoda",
-    "tagline": "See local vendors' products in your own room.",
-    "notASeller": "Renoda does not sell products. Prices are vendor-supplied and indicative."
+    "tagline": "See local vendors' products in your own room."
   },
   "nav": {
     "discover": "Discover",
