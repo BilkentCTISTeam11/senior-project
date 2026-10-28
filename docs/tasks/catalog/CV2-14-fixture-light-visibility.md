@@ -176,3 +176,13 @@ browser, no DB write: room lights up but drum and frame still do not look on).
 5. Işık listesinin başına "tüm lambaları aç/kapat" anahtarı eklensin mi? (Vitrin tasarımında 22 lamba var.)
 6. Aynı anda ışık veren lamba sınırı 6 kalsın mı? Öneri: kalsın (8 her materyali yavaşlatır); aşan lambalar yalnızca parlar ve satırda "yalnız parlama" etiketi görünür.
 7. Tam yatakların fiyatı yeni `yatak` kategorisinin bandına (10.000-45.000 TL) geçsin mi, yoksa şimdiki fiyatlar (2.550-10.100 TL) kalsın? Öneri: yatak bandına geçsin.
+
+## Owner answers (2026-10-28, binding)
+- Q1: Yes. Flush mounts (plafonyer) emit light as PENDANT.
+- Q2: Yes. Ceiling-fan lamps are lit, at a lower per-type strength.
+- Q3: Agreed. 14b (self-glow) first; the halo (14c) is decided after the owner sees 14b.
+- Q4: Yes. spot / ray-spot get SPOT and led-serit gets LED_STRIP.
+- Q5: Yes. Add a master on/off switch for all lamps.
+- Q6: The limit stays at 6 lit slots. Which lamps get real light is decided automatically; the others only glow, and the list marks them.
+- Q7: Yes. Priority is chandeliers/pendants first, then nearest the room centre, and the rule is shown in the panel.
+- Seed metadata re-pin (14a combined with CV2-12a beds → `yatak`, bed prices in the `yatak` band): approved as the way to make the live import carry these decisions.
