@@ -42,7 +42,7 @@ const product = (overrides: Partial<EditorProduct>): EditorProduct => ({
   anchorType: 'FLOOR',
   allowedAnchors: ['FLOOR', 'WALL', 'SURFACE'],
   mountable: true,
-  categorySlug: 'televizyon',
+  categorySlug: 'ayna',
   fixtureType: 'NONE',
   thumbnailUrl: null,
   available: true,
@@ -154,6 +154,57 @@ describe('mount switch in the selection toolbar', () => {
     expect(radio('editor.surface.mount')).toBeDefined();
     // An older payload without allowedAnchors falls back to the default anchor alone.
     show([item()], [product({ allowedAnchors: undefined })]);
+    expect(group()).toBeNull();
+  });
+
+  it('hides the wall option of a TV that has no stand-less variant: only "on top" is left, so no switch', () => {
+    const tv = product({ categorySlug: 'televizyon', anchorType: 'SURFACE', allowedAnchors: ['WALL', 'SURFACE'] });
+    show([item({ anchor: 'SURFACE', parentItemId: 'unit' })], [tv]);
+    expect(group()).toBeNull();
+    // A TV already hung on a wall keeps its current option and can be moved on top (not back, once it leaves).
+    show([item({ anchor: 'WALL', wallIndex: 0, position: { x: 2, y: 1, z: 0.05 } })], [tv]);
+    expect(group()).not.toBeNull();
+    expect(radio('editor.mount.wall').getAttribute('aria-checked')).toBe('true');
+    expect(radio('editor.surface.mount')).toBeDefined();
+    // A wall TV that is its own wall product (a stand-less model) is not hidden.
+    show([item({ anchor: 'SURFACE', parentItemId: 'unit' })], [{ ...tv, anchorType: 'WALL' }]);
+    expect(group()).not.toBeNull();
+  });
+
+  it('a TV saved on the floor (no longer allowed) shows the hint but no dead "lower to the floor" button', () => {
+    const tv = product({ categorySlug: 'televizyon', anchorType: 'SURFACE', allowedAnchors: ['WALL', 'SURFACE'] });
+    show([item({ anchor: 'FLOOR' })], [tv]);
+    expect(group()).not.toBeNull();
+    expect(radio('editor.mount.floor').getAttribute('aria-checked')).toBe('true');
+    expect(host.querySelector('[data-testid="mount-not-offered"]')?.textContent).toBe('editor.mount.notOffered');
+    expect(host.querySelector('[data-testid="mount-lower-to-floor"]')).toBeNull();
+    expect(radio('editor.mount.wall')).toBeUndefined(); // hidden: no stand-less variant
+    expect(radio('editor.surface.mount')).toBeDefined(); // the way out is "on top"
+  });
+
+  it('disables the wall option of a bed-sized product with the reason', () => {
+    show([item()], [product({ categorySlug: 'yatak-basligi', depth: 2.1, height: 1.4 })]);
+    const wall = radio('editor.mount.wall');
+    expect(wall.getAttribute('aria-disabled')).toBe('true');
+    expect(wall.title).toBe('editor.mount.tooDeep');
+    act(() => wall.click());
+    expect(useEditorStore.getState().scene!.items[0]!.anchor).toBe('FLOOR');
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('editor.mount.tooDeep');
+  });
+
+  it('keeps a way back for an item on a wall it is no longer allowed on: checked, "not offered", and "lower to the floor"', () => {
+    const bed = product({ categorySlug: 'yatak-basligi', allowedAnchors: ['FLOOR'], mountable: false, depth: 0.1, height: 0.7 });
+    show([item({ anchor: 'WALL', wallIndex: 0, position: { x: 2, y: 1.27, z: 0.05 } })], [bed]);
+    expect(group()).not.toBeNull();
+    expect(radio('editor.mount.wall').getAttribute('aria-checked')).toBe('true');
+    expect(radio('editor.mount.wall').getAttribute('data-stale')).toBe('true');
+    expect(host.querySelector('[data-testid="mount-not-offered"]')?.textContent).toBe('editor.mount.notOffered');
+    const lower = host.querySelector<HTMLButtonElement>('[data-testid="mount-lower-to-floor"]')!;
+    expect(lower.textContent).toBe('editor.mount.lowerToFloor');
+    act(() => lower.click());
+    expect(useEditorStore.getState().scene!.items[0]).toMatchObject({ anchor: 'FLOOR', position: { y: 0 } });
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    // Back on the floor the stale hint is gone and, with one allowed option, so is the switch.
     expect(group()).toBeNull();
   });
 

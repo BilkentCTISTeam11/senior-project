@@ -7,13 +7,10 @@ import {
   BASEBOARD_THICKNESS_MIN,
   DAY_PRESET,
   DEFAULT_BASEBOARD_THICKNESS,
-  geometricSize,
   lightBudget,
   NIGHT_PRESET,
   resolveExterior,
-  resolveFixtureLights,
   validateOpeningResize,
-  type FixtureType,
   wallsOf,
 } from '@keyif/scene-engine';
 import { type RoomOpening } from '@keyif/scene-schema';
@@ -23,7 +20,9 @@ import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
+import { deviceTier } from '../../lib/device';
 import { type OpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
+import { resolveLights } from '../three/fixtureLights';
 import {
   CEILING_MATERIALS,
   FLOOR_MATERIALS,
@@ -867,30 +866,23 @@ function LightingTab() {
   const resetExteriorLight = useEditorStore((s) => s.resetExteriorLight);
   const setFixture = useEditorStore((s) => s.setFixture);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
+  const setAllFixturesOn = useEditorStore((s) => s.setAllFixturesOn);
   if (!scene || !room) return null;
   const fixtures = scene.items.filter(
     (i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',
   );
   const exterior = resolveExterior(scene.lighting);
-  const resolved = resolveFixtureLights({
-    room,
-    scene,
-    fixtures: new Map(
-      Object.values(products).map((product) => [
-        product.id,
-        {
-          productId: product.id,
-          fixtureType: product.fixtureType as FixtureType,
-          ...geometricSize(product),
-          anchorType: product.anchorType,
-        },
-      ]),
-    ),
-    budget: lightBudget('desktop'),
-  });
+  // The same cached resolution the viewport lights and the toolbar use (CV2-14 review 7).
+  const tier = deviceTier();
+  const { resolved, litIds } = resolveLights(room, scene, products, tier);
   const shadowCasters = new Set(
     resolved.filter((light) => light.castShadow).map((light) => light.itemId),
   );
+  // CV2-14d: an `on` lamp outside the lit set only glows.
+  const isOn = (id: string) => scene.lighting.fixtures?.find((entry) => entry.itemId === id)?.on ?? true;
+  const onCount = fixtures.filter((fixture) => isOn(fixture.id)).length;
+  const allOn = fixtures.length > 0 && onCount === fixtures.length;
+  const glowOnlyCount = fixtures.filter((fixture) => isOn(fixture.id) && !litIds.has(fixture.id)).length;
   const option = (active: boolean) =>
     cn(
       'w-full rounded-xl bg-white px-3 py-2 text-left text-sm ring-1 transition-shadow',
@@ -1063,6 +1055,31 @@ function LightingTab() {
         <p className="text-sm text-ink-500">{t('editor.addLamp')}</p>
       ) : (
         <div className="space-y-2">
+          <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white p-3">
+            <p className="truncate text-sm font-medium">{t('editor.allLamps')}</p>
+            <button
+              type="button"
+              // A toggle button, not a switch: `aria-pressed` may be "mixed" (some lamps on); a press then turns every lamp on.
+              aria-pressed={allOn ? true : onCount > 0 ? 'mixed' : false}
+              aria-label={t('editor.allLampsOnOff')}
+              onClick={() => setAllFixturesOn(!allOn)}
+              className={cn(
+                'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+                allOn
+                  ? 'bg-amber-400 text-ink-950'
+                  : onCount > 0
+                    ? 'bg-amber-100 text-ink-950'
+                    : 'bg-ink-200 text-ink-600',
+              )}
+            >
+              {allOn ? t('editor.on') : onCount > 0 ? `${onCount}/${fixtures.length}` : t('editor.off')}
+            </button>
+          </div>
+          {glowOnlyCount > 0 && (
+            <p data-testid="lamp-priority-hint" className="text-xs text-ink-500">
+              {t('editor.lampPriorityHint', { slots: lightBudget(tier).interiorSlots, total: onCount })}
+            </p>
+          )}
           {fixtures.map((fixture) => {
             const light = scene.lighting.fixtures?.find((entry) => entry.itemId === fixture.id);
             const on = light?.on ?? true;
@@ -1074,7 +1091,17 @@ function LightingTab() {
             return (
               <section key={fixture.id} className="rounded-xl border border-ink-200 bg-ink-50 p-3">
                 <div className="flex min-w-0 items-center justify-between gap-3">
-                  <p className="truncate text-sm font-medium">{product.name}</p>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{product.name}</p>
+                    {on && !litIds.has(fixture.id) && (
+                      <span
+                        data-testid="glow-only-badge"
+                        className="mt-1 inline-block rounded-full bg-ink-200 px-2 py-0.5 text-xs text-ink-700"
+                      >
+                        {t('editor.glowOnly')}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     role="switch"

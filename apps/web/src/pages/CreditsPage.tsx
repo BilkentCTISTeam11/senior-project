@@ -28,7 +28,7 @@ export function CreditsPage() {
 
   return (
     <section className="mx-auto max-w-3xl space-y-5" data-testid="credits-page">
-      <PageHeader title={t('credits.title')} back />
+      <PageHeader title={t('credits.title')} back="/profile" />
       <p className="text-sm text-ink-700">{t('credits.intro')}</p>
 
       {credits.isPending && (

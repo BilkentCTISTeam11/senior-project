@@ -47,7 +47,8 @@ const product = (overrides: Partial<EditorProduct>): EditorProduct => ({
   ...overrides,
 });
 
-const tv = product({});
+// A wall TV (stand-less): a TV that the category rule alone lets onto a wall is hidden from the wall by the CV2-12 guard.
+const tv = product({ anchorType: 'WALL' });
 const cabinet = product({
   id: 'cabinet',
   categorySlug: 'mutfak-dolabi',

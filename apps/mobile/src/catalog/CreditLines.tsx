@@ -6,13 +6,16 @@ import { useTranslation } from 'react-i18next';
 import { colors, spacing, typography } from '../theme';
 import { groupImageCredits, isHttpUrl, isUnmodified, useProductCredits } from './credits';
 
+/** Swipe-down dismissable sheet with a visible close button labelled by the OS ("Kapat"); the app stays underneath. */
+export const BROWSER_OPTIONS = (): WebBrowser.WebBrowserOpenOptions => ({ presentationStyle: WebBrowser.WebBrowserPresentationStyle.AUTOMATIC, dismissButtonStyle: 'close' });
+
 const link = { color: colors.emerald[600], textDecorationLine: 'underline' as const, lineHeight: 24 };
 
 /** Only http(s) URLs become links (the API filters too); `context` makes repeated link texts distinct for screen readers. */
 export function CreditLink({ href, children, context, testID }: { href: string | null | undefined; children: string; context?: string; testID?: string }) {
   const { t } = useTranslation();
   if (!isHttpUrl(href)) return <Text>{children}</Text>;
-  return <Text testID={testID} accessibilityRole="link" accessibilityLabel={context ? `${children} (${context})` : children} accessibilityHint={t('credits.opensBrowser')} pressRetentionOffset={{ top: 12, bottom: 12, left: 12, right: 12 }} onPress={() => { void WebBrowser.openBrowserAsync(href); }} style={link}>{children}</Text>;
+  return <Text testID={testID} accessibilityRole="link" accessibilityLabel={context ? `${children} (${context})` : children} accessibilityHint={t('credits.opensBrowser')} pressRetentionOffset={{ top: 12, bottom: 12, left: 12, right: 12 }} onPress={() => { void WebBrowser.openBrowserAsync(href, BROWSER_OPTIONS()); }} style={link}>{children}</Text>;
 }
 
 export function ChangeNote({ changes }: { changes: string }) {

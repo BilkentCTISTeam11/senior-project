@@ -64,7 +64,11 @@ import {
   type ValidationOptions,
   type ValidationResult,
   wallMountPoint,
+  wallMountRefusal,
   wallsOf,
+  type WallSegment,
+  reprojectWallItems,
+  repairDetachedWallItems,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
 import { recessNoticeKey } from './recessNotices';
@@ -302,10 +306,15 @@ export interface EditorState {
     },
     options?: { transient?: boolean },
   ) => void;
+  /** CV2-14d: switches every fixture on or off in ONE history step (a no-op, and no step, when none changes). */
+  setAllFixturesOn: (on: boolean) => void;
   undo: () => void;
   redo: () => void;
-  /** `savedScene` is the scene the server stored; it becomes the validation baseline. */
-  markSaved: (version: number, savedScene?: SceneDocument) => void;
+  /**
+   * `savedScene` is the scene the server stored; it becomes the validation baseline. `sent` is what the request carried:
+   * an edit made while the save was in flight leaves the editor dirty (B7), instead of being marked saved unsaved.
+   */
+  markSaved: (version: number, savedScene?: SceneDocument, sent?: { scene: SceneDocument; name: string }) => void;
   setName: (name: string) => void;
   /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
   setRoom: (room: RoomDocument) => void;
@@ -470,6 +479,27 @@ function settleOnFloor(
     room.floorPolygon,
   );
   return { x: clamped.cx, y: floorElevationAt(room, clamped.cx, clamped.cz), z: clamped.cz };
+}
+
+/**
+ * The wall a new WALL product goes on (CV2-12a, never mid-air, never a wall shorter than the item): with a drop point the
+ * nearest wall that holds it, else (or when that point is outside every usable wall) the first wall long enough. Null when
+ * no wall is long enough, which the callers report as `editor.mount.noWall`.
+ */
+function wallForNewItem(
+  room: RoomDocument,
+  size: { width: number },
+  point?: { x: number; z: number },
+): WallSegment | null {
+  const walls = wallsOf(room.floorPolygon);
+  const fits = (wall: WallSegment) => wall.length >= size.width - 1e-6;
+  return (
+    (point
+      ? nearestMountWall(walls, [point.x, point.z], [point.x, point.z], size.width)
+      : null) ??
+    walls.find(fits) ??
+    null
+  );
 }
 
 /**
@@ -981,7 +1011,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     if (!pick || !room || !scene) return;
     const dims = dimsOf(products);
     // A recessed guest's spots are lifted to the physical host top: the base height is never the ray plane.
-    const hit = surfaceRayHit(origin, direction, rayPlanesOf(pick.spots), scene.items, dims, room.floorPolygon);
+    const hit = surfaceRayHit(origin, direction, rayPlanesOf(pick.spots), scene.items, dims, room.floorPolygon, { body: true });
     if (!hit) {
       if (options?.hover) {
         if (pick.hint !== 'editor.surface.hoverHost') set({ surfacePick: { ...pick, hint: 'editor.surface.hoverHost' } });
@@ -1012,14 +1042,12 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       set({ surfacePick: { ...pick, index: pick.spots.findIndex((spot) => spot.hostId === hit.host.id), preview, reason, hint: null } });
       return;
     }
-    const result = itemSurfaceSupport(
-      hit.host,
-      dims.get(hit.host.productId)!,
-      guest,
-      guestDims,
-      room.floorPolygon,
-    );
-    const preview = { ...guest, position: { ...guest.position, y: result.supported ? surfaceGuestBase(result.topY) : guest.position.y } };
+    // A tap near the edge of a top (or on the body, which previews at the spot) is pulled inside the support range, so
+    // the same tap never says "does not fit" when the product fits a little further in (CV2-12c).
+    const hostDims = dims.get(hit.host.productId)!;
+    const inside = clampSurfaceGuest(hit.host, hostDims, guest, guestDims, room.floorPolygon);
+    const result = itemSurfaceSupport(hit.host, hostDims, inside, guestDims, room.floorPolygon);
+    const preview = { ...inside, position: { ...inside.position, y: result.supported ? surfaceGuestBase(result.topY) : inside.position.y } };
     const reason = result.supported ? null : 'editor.surface.' + result.reason;
     if (pick.preview && sameSurfacePlacement(pick.preview, preview) && pick.reason === reason && pick.hint === null) return;
     set({ surfacePick: { ...pick, index: pick.spots.findIndex((spot) => spot.hostId === hit.host.id), preview, reason, hint: null } });
@@ -1129,7 +1157,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   load: ({ designId, roomId, name, version, room, scene: saved, products }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
     // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
-    const pinned = pinFixedItems(room, saved, map);
+    // CV2-12b: the previous room is unknown here, so only wall items that are detached from their wall (or have no
+    // wall) are put back flush; this is not an edit (not dirty, not undoable) and the baseline stays the saved scene.
+    const attached = repairDetachedWallItems(room, saved, dimsOf(map));
+    const pinned = pinFixedItems(room, attached, map);
     const snappedItems = pinned.items.map((item) => {
       if (item.anchor !== 'SURFACE') return item;
       const snapped = supportGuest(room, pinned.items, map, item);
@@ -1343,14 +1374,24 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     let cx: number;
     let cz: number;
     let wallIndex: number | undefined;
-    if (anchor === 'WALL' && !position) {
-      // A wall item can only ever go on a wall — never floating mid-room like a floor item.
-      // Default to wall 0's centre, nudged along the wall so repeated adds do not stack exactly.
-      wallIndex = 0;
-      const wall = wallsOf(room.floorPolygon)[wallIndex]!;
-      const along = wall.length / 2 + (scene.items.length % 3) * 0.3;
-      cx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (size.depth / 2);
-      cz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (size.depth / 2);
+    if (anchor === 'WALL') {
+      // A wall item can only ever go on a wall — never floating mid-room like a floor item, and never on a
+      // wall too short for it (CV2-12a). Without a drop point: the first wall long enough, at its centre, nudged
+      // along the wall so repeated adds do not stack exactly. With one: the nearest wall long enough.
+      const refusal = wallMountRefusal(product, product.categorySlug, size, room.ceilingHeight, {
+        walls: wallsOf(room.floorPolygon),
+      });
+      const wall = refusal.ok ? wallForNewItem(room, size, position) : null;
+      if (!wall) {
+        const reason = !refusal.ok ? `editor.mount.${refusal.reason}` : 'editor.mount.noWall';
+        set({ placementNotice: reason });
+        return { ok: false, reason };
+      }
+      wallIndex = wall.index;
+      const along = position
+        ? alongWall(wall, position.x, position.z)
+        : wall.length / 2 + (scene.items.length % 3) * 0.3;
+      ({ x: cx, z: cz } = wallMountPoint(wall, along, size));
     } else {
       // Default drop point for floor/ceiling items (or an explicit position): room centre, nudged
       // so repeated adds do not stack exactly.
@@ -1358,7 +1399,6 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       const zs = room.floorPolygon.map((p) => p[1]);
       cx = position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
       cz = position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
-      if (anchor === 'WALL') wallIndex = 0;
     }
     // The local ceiling (task 15's dropped-ceiling areas/whole-room frame, "asma tavan") is read at
     // the item's real position — right on its wall for a WALL item, now that cx/cz sit there instead
@@ -1427,6 +1467,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       position?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2 + (scene.items.length % 3) * 0.3;
     const baseZ =
       position?.z ?? (Math.min(...zs) + Math.max(...zs)) / 2 + (scene.items.length % 2) * 0.3;
+    let noWall = false;
     const items: PlacedItem[] = bundleProduct.bundleMembers.map((member) => {
       const product = member.product;
       const size = geometricSize(product);
@@ -1439,11 +1480,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         // an actual wall, the same as a lone addItem's WALL default. offsetX shifts it along that
         // wall from the wall's own centre; offsetZ is meaningless here (depth from the wall is
         // fixed by the product itself) and is ignored, matching addItem's own WALL branch.
-        wallIndex = 0;
-        const wall = wallsOf(room.floorPolygon)[wallIndex]!;
-        const along = wall.length / 2 + member.offsetX;
-        mx = wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * (size.depth / 2);
-        mz = wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * (size.depth / 2);
+        const wall = wallForNewItem(room, size);
+        if (!wall) {
+          noWall = true;
+          return {} as PlacedItem; // the whole bundle is refused below
+        }
+        wallIndex = wall.index;
+        ({ x: mx, z: mz } = wallMountPoint(wall, wall.length / 2 + member.offsetX, size));
       } else {
         mx = baseX + member.offsetX;
         mz = baseZ + member.offsetZ;
@@ -1470,6 +1513,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         ...(wallIndex !== undefined ? { wallIndex } : {}),
       };
     });
+    // CV2-12a: a WALL member needs a wall long enough, the same width-checked path as `addItem`; all or nothing.
+    if (noWall) return { ok: false, reason: 'editor.mount.noWall' };
     for (let index = 0; index < items.length; index++) {
       const guest = items[index]!;
       if (guest.anchor !== 'SURFACE') continue;
@@ -1525,10 +1570,16 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     // A wall item stays on its wall: back face flush for the new depth, inside the wall's ends for
     // the new width.
     let { x, z } = item.position;
-    const wall =
-      item.anchor === 'WALL' && item.wallIndex !== undefined
-        ? wallsOf(room.floorPolygon)[item.wallIndex]
-        : undefined;
+    const walls = wallsOf(room.floorPolygon);
+    let wall =
+      item.anchor === 'WALL' && item.wallIndex !== undefined ? walls[item.wallIndex] : undefined;
+    // A wall item whose wall is unknown (no stored index, or an index the room no longer has) is re-attached to the wall
+    // nearest its back, like the floor -> wall switch does; keeping its old x/z would leave the new depth through the wall.
+    if (item.anchor === 'WALL' && !wall) {
+      wall =
+        nearestMountWall(walls, [x, z], backFaceMidpoint(x, z, item.rotationY, size.depth), size.width) ?? undefined;
+      if (!wall) return { ok: false, reason: 'editor.mount.noWall' };
+    }
     if (wall) ({ x, z } = wallMountPoint(wall, alongWall(wall, x, z), size));
     // Fixed-height items (spots, curtains) keep the ceiling line `pinFixedItems` holds them to;
     // anything else stays under the lowest ceiling over its new footprint (C7).
@@ -1551,6 +1602,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       assetVersion: product.asset?.version ?? 1,
       variantId: null,
       position: { x, y, z },
+      // A wall item faces into the room from its wall (the stored angle can be stale or missing).
+      ...(item.anchor === 'WALL' && wall
+        ? { wallIndex: wall.index, rotationY: normalizeAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1])) }
+        : {}),
     };
     const updatedProducts = { ...get().products, [product.id]: product };
     // The whole replacement is proposed first and refused as a whole: a recess refusal carries its own reason,
@@ -1692,9 +1747,25 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       }
       return get().startSurfacePick(item);
     }
+    if (anchor === 'WALL') {
+      // CV2-12a wall guard: a wall the category rule grants is refused for a bed-sized, tall or stand-bound product.
+      const refusal = wallMountRefusal(
+        product,
+        product.categorySlug,
+        geometricSize(product),
+        ceilingElevationAt(room, item.position.x, item.position.z),
+      );
+      if (!refusal.ok) {
+        set({ placementNotice: `editor.mount.${refusal.reason}` });
+        return false;
+      }
+    }
     const next =
       anchor === 'WALL' ? mountOnWall(room, item, product) : standOnFloor(room, item, product);
-    if (!next) return false;
+    if (!next) {
+      if (anchor === 'WALL') set({ placementNotice: 'editor.mount.noWall' });
+      return false;
+    }
     // Carried direct guests are validated in the proposed scene (a wall kitchen/vanity unit never keeps a recessed
     // child): an invalid recess root is refused whole instead of dropping its guests.
     const moved = carryAndRelevel(
@@ -2030,6 +2101,29 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     }
     get().commit(mutate);
   },
+  setAllFixturesOn: (on) =>
+    get().commit((scene) => {
+      const { products } = get();
+      const ids = scene.items
+        .filter((item) => {
+          const fixtureType = products[item.productId]?.fixtureType;
+          return fixtureType !== undefined && fixtureType !== 'NONE';
+        })
+        .map((item) => item.id);
+      const fixtures = scene.lighting.fixtures ?? [];
+      const isOn = (id: string) => fixtures.find((fixture) => fixture.itemId === id)?.on ?? true;
+      const changing = ids.filter((id) => isOn(id) !== on);
+      if (changing.length === 0) return scene;
+      const touched = new Set(changing);
+      const next = [
+        ...fixtures.filter((fixture) => !touched.has(fixture.itemId)),
+        ...changing.map((id) => {
+          const current = fixtures.find((fixture) => fixture.itemId === id);
+          return { itemId: id, intensity: 1, ...current, on };
+        }),
+      ];
+      return { ...scene, lighting: { ...scene.lighting, fixtures: next } };
+    }),
   undo: () => {
     const { past, scene, room, products } = get();
     const prev = past[past.length - 1];
@@ -2056,14 +2150,15 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       validation: validateEditorScene(room, next, products, get().validationBaseline, get().surfaceValidationBaseline),
     });
   },
-  markSaved: (version, savedScene) =>
+  markSaved: (version, savedScene, sent) =>
     set((s) => {
       // The server compares the next save with what it stored now, so the editor does too.
       const validationBaseline = previousAnchorsOf(savedScene ?? s.scene ?? { items: [] });
       const surfaceValidationBaseline = savedScene ? previousSurfaceBindingsOf(savedScene) : s.surfaceValidationBaseline;
       return {
         version,
-        dirty: false,
+        // Anything changed since the request left (a move, a replace, the name) is not on the server yet.
+        dirty: sent ? s.scene !== sent.scene || s.name !== sent.name : false,
         lastSavedAt: Date.now(),
         validationBaseline,
         surfaceValidationBaseline,
@@ -2076,9 +2171,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setName: (name) => set({ name, dirty: true }),
   setRoom: (room) =>
     set((s) => {
-      // Floor items follow the floor; spots and curtains follow the ceiling (task 43).
+      // Floor items follow the floor; spots and curtains follow the ceiling (task 43). CV2-12b: wall items (and
+      // floor items against a wall) follow their wall first, because the ceiling height under a dropped area depends
+      // on where the item is. Order: re-attach -> pin -> floor relevel -> carry guests.
+      const dims = s.room ? dimsOf(s.products) : null;
       const relevel = (original: SceneDocument): SceneDocument => {
-        const pinned = pinFixedItems(room, original, s.products);
+        const attached = s.room && dims ? reprojectWallItems(s.room, room, original, dims) : original;
+        const pinned = pinFixedItems(room, attached, s.products);
         const next = {
           ...pinned,
           items: pinned.items.map((item) =>

@@ -84,9 +84,11 @@ const TABLE_CATEGORIES = new Set(['yemek-masasi', 'sehpa', 'masa', 'calisma-masa
 const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
 /** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
  *  purely decorative curtain elsewhere is a legitimate choice. */
-const CURTAIN_CATEGORIES = new Set(['perde']);
+export const CURTAIN_CATEGORIES = new Set(['perde']);
 /** Floor items this thin are treated as rugs even without a category. */
 const RUG_MAX_HEIGHT = 0.03;
+/** Metres: a wall item wider than its wall by more than this is `WALL_TOO_SHORT`. */
+export const WALL_LENGTH_EPSILON = 1e-6;
 
 export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorType): ProductKind {
   const slug = dims.categorySlug ?? '';
@@ -115,6 +117,8 @@ export type IssueCode =
   | 'WALL_PENETRATION'
   | 'OPENING_FRAME_COLLISION'
   | 'CURTAIN_NOT_ON_WINDOW'
+  | 'WALL_ITEM_DETACHED'
+  | 'WALL_TOO_SHORT'
   | 'UNKNOWN_PRODUCT';
 
 export interface PlacementIssue {
@@ -363,11 +367,16 @@ export function validateScene(
       }
     }
 
+    // A wall item wider than its wall (CV2-12b) is kept centred on it and only warned about: its ends
+    // then reach past the wall, so the boundary check softens for exactly that item.
+    const itemWall = p.anchor === 'WALL' && p.item.wallIndex !== undefined ? walls[p.item.wallIndex] : undefined;
+    const wallTooShort = itemWall !== undefined && p.dims.width > itemWall.length + WALL_LENGTH_EPSILON;
+
     // Room boundary.
     if (!footprintInsidePolygon(p.corners, polygon)) {
       issues.push({
         code: 'ROOM_BOUNDARY',
-        severity: 'BLOCK',
+        severity: wallTooShort ? 'WARNING' : 'BLOCK',
         itemIds: [p.id],
         message: 'Part of this item is outside the room.',
       });
@@ -433,6 +442,24 @@ export function validateScene(
             severity: 'BLOCK',
             itemIds: [p.id],
             message: 'This item goes through the wall.',
+          });
+        } else if (d > expected + opt.wallTolerance) {
+          // CV2-12b: the back face floats off the wall (e.g. the room grew); WARNING only, the editor re-attaches it.
+          issues.push({
+            code: 'WALL_ITEM_DETACHED',
+            severity: 'WARNING',
+            itemIds: [p.id],
+            message: 'This wall item is not on its wall.',
+            details: { gap: Math.round((d - expected) * 100) / 100 },
+          });
+        }
+        if (wallTooShort) {
+          issues.push({
+            code: 'WALL_TOO_SHORT',
+            severity: 'WARNING',
+            itemIds: [p.id],
+            message: 'This item is wider than its wall.',
+            details: { width: Math.round(p.dims.width * 100) / 100, length: Math.round(wall.length * 100) / 100 },
           });
         }
 

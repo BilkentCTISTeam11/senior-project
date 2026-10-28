@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +19,7 @@ export default function CreditsScreen() {
   const pages = data ? Math.max(1, Math.ceil(data.total / CREDITS_PAGE_SIZE)) : 1;
   const pick = (next: Source | undefined) => { setSource(next); setPage(1); };
   const small = { color: colors.ink[700], fontSize: typography.sizes[14] };
-  return <Screen padded={false}><AppBar title={t('credits.title')} back safeArea={false} />
+  return <Screen padded={false}><AppBar title={t('credits.title')} back onBack={() => { if (router.canGoBack()) router.back(); else router.replace('/(tabs)/profile'); }} safeArea={false} />
     {credits.isPending ? <Spinner /> : credits.isError || !data ? <EmptyState title={t('common.error')} body={t('credits.error')} action={<Button onPress={() => { void credits.refetch(); }}>{t('common.retry')}</Button>} />
       : <ScrollView testID="credits-screen" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[4], paddingBottom: spacing[12] }}>
         <Text style={small}>{t('credits.intro')}</Text>

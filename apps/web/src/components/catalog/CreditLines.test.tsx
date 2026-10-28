@@ -121,7 +121,7 @@ it('credits an ABO model and groups photos that share author and licence', async
   expect(el.textContent).toContain('origin translation; optimisation');
   expect(el.textContent).toContain('credits.unmodified');
   const links = [...el.querySelectorAll('a')];
-  expect(links.every((a) => a.rel.includes('noopener') && a.target === '_blank')).toBe(true);
+  expect(links.every((a) => a.rel.includes('noopener') && a.target === '')).toBe(true);
   expect(links.map((a) => a.href)).toContain('https://creativecommons.org/licenses/by/4.0/');
   // One grouped photo line carrying both source links.
   expect(el.textContent?.match(/credits\.photos/g)).toHaveLength(1);
@@ -191,12 +191,12 @@ it('lists licence groups and per-product credits on the global page, read-only',
   expect(state.lastCatalogQuery).toEqual({ source: 'renoda-sam3d', page: 1 });
 });
 
-it('announces new-tab links and gives repeated link texts a distinct accessible name', async () => {
+it('gives repeated link texts a distinct accessible name and no new-tab hint', async () => {
   const el = await mount(<ModelCreditView credit={abo} />);
   const names = [...el.querySelectorAll('a')].map((a) => a.getAttribute('aria-label'));
-  expect(names.every((n) => n?.includes('credits.newTab'))).toBe(true);
-  expect(names).toContain('credits.source (credits.model) - credits.newTab');
-  expect(names).toContain('credits.source 1 (credits.photos 1) - credits.newTab');
+  expect(names.some((n) => n?.includes('credits.newTab'))).toBe(false);
+  expect(names).toContain('credits.source (credits.model)');
+  expect(names).toContain('credits.source 1 (credits.photos 1)');
   expect(new Set(names).size).toBe(names.length);
 });
 
@@ -218,4 +218,12 @@ it('renders a non-http(s) credit URL as plain text, never as a link', async () =
   );
   expect([...unsafe.querySelectorAll('a')]).toHaveLength(0);
   expect(unsafe.textContent).toContain('CC BY 4.0');
+});
+
+it('opens external credit links in the same tab (browser Back works), keeping rel', async () => {
+  const el = await mount(<CreditLink href="https://ok.example/x">ok</CreditLink>);
+  const link = el.querySelector('a')!;
+  expect(link.hasAttribute('target')).toBe(false);
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer nofollow');
+  expect(link.getAttribute('aria-label')).toBe('ok');
 });

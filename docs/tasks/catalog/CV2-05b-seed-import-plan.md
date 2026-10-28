@@ -287,7 +287,7 @@ Placement data (CV2-07/08/09a1):
 
 - **Rule parity preflight (read-only):** every planned `anchor_type` must be in the `allowed_anchors` of the target's `category_placement_rules` row for its category. The architect
   verified `mounts ⊆ allowed_anchors` for every object leaf against `20261024100000_catalog_placement_rules` + `20261027200000_catalog_mount_widening`. A target without them gets
-  `placement_rule_missing`/`placement_anchor_not_allowed` and zero writes. The importer never writes `category_placement_rules`.
+  `placement_rule_missing` and zero writes (CV2-12 F4: `placement_anchor_not_allowed` is no longer produced; the effective set is the rule UNION the record's own anchor). The importer never writes `category_placement_rules`.
 - **Anchor-SURFACE guests (4 `ocak`, `lavabo`, `batarya`, lamps, microwaves, …):** ordinary CV2-08 guests. **Recessed mounting stays CV2-09 and inert** (`RECESS_ENABLED=false`):
   `recess_depth`/`recess_shape` NULL = inherit the category default (NULL for every leaf, verified) = ordinary. No manifest field carries recess data; none is invented. The DB-check
   asserts both NULL for all rows.

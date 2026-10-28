@@ -1,5 +1,6 @@
 import { Button } from '../components/ui/Button';
 import { isTouchFirst } from '../lib/device';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
@@ -9,7 +10,11 @@ import { useRecessRenderRefused } from './three/recessRenderIssues';
 /** Shared notice and keyboard/touch affordances. Confirmation stays inside the WebView. */
 export function SurfacePlacementUI() {
   const { t } = useTranslation();
-  const touch = isTouchFirst();
+  // Touch devices and narrow windows (a phone-sized browser has no keyboard to hint at) get the touch copy; both follow
+  // window resizes.
+  const narrow = useMediaQuery('(max-width: 767px)');
+  const touchPointer = useMediaQuery('(hover: none), (pointer: coarse)');
+  const touch = narrow || touchPointer || isTouchFirst();
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       const state = useEditorStore.getState();
@@ -76,8 +81,9 @@ export function SurfacePlacementUI() {
       )}
       <div
         className={
+          // On a phone the tool rail runs down the right edge from the same height: the banner stops short of it.
           pick
-            ? 'absolute inset-x-3 top-20 z-20 mx-auto max-w-lg rounded-xl bg-ink-950/90 p-3 text-sm text-white'
+            ? 'absolute left-3 right-[var(--tool-rail-clearance)] top-20 z-20 rounded-xl bg-ink-950/90 p-3 text-sm text-white md:inset-x-3 md:mx-auto md:max-w-lg'
             : 'sr-only'
         }
         data-testid="surface-picker"
@@ -94,41 +100,46 @@ export function SurfacePlacementUI() {
             : ''}
         </p>
         {pick && (
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-            <button
-              className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
-              type="button"
-              aria-label={t('editor.surface.previous')}
-              onClick={() => useEditorStore.getState().cycleSurfaceHost(-1)}
-            >
-              ←
-            </button>
-            <span className="min-w-0 flex-1 truncate" title={hostName}>
-              {hostName} · {pick.index + 1} / {pick.spots.length}
-            </span>
-            <button
-              className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
-              type="button"
-              aria-label={t('editor.surface.next')}
-              onClick={() => useEditorStore.getState().cycleSurfaceHost(1)}
-            >
-              →
-            </button>
-            <button
-              className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
-              type="button"
-              disabled={!pick.preview || !!pick.reason}
-              onClick={() => useEditorStore.getState().placeSurface()}
-            >
-              {t('editor.surface.place')}
-            </button>
-            <button
-              className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
-              type="button"
-              onClick={() => useEditorStore.getState().cancelSurfacePick()}
-            >
-              {t('common.cancel')}
-            </button>
+          <div className="mt-2 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
+                type="button"
+                aria-label={t('editor.surface.previous')}
+                onClick={() => useEditorStore.getState().cycleSurfaceHost(-1)}
+              >
+                ←
+              </button>
+              <span className="min-w-0 flex-1 truncate text-center" title={hostName}>
+                {hostName} · {pick.index + 1} / {pick.spots.length}
+              </span>
+              <button
+                className="min-h-11 min-w-11 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2"
+                type="button"
+                aria-label={t('editor.surface.next')}
+                onClick={() => useEditorStore.getState().cycleSurfaceHost(1)}
+              >
+                →
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <button
+                className="min-h-11 flex-1 rounded-lg bg-white px-3 py-2 text-ink-950 focus-visible:outline focus-visible:outline-2 disabled:opacity-50"
+                type="button"
+                disabled={!pick.preview || !!pick.reason}
+                onClick={() => useEditorStore.getState().placeSurface()}
+              >
+                {t('editor.surface.place')}
+              </button>
+              <button
+                className="min-h-11 flex-1 rounded-lg border border-white/60 px-3 py-2 text-white focus-visible:outline focus-visible:outline-2"
+                type="button"
+                data-testid="surface-cancel"
+                onClick={() => useEditorStore.getState().cancelSurfacePick()}
+              >
+                {t('common.cancel')}
+              </button>
+            </div>
           </div>
         )}
       </div>

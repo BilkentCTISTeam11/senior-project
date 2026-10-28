@@ -153,7 +153,56 @@ export function surfaceContainsPoint(
   return Math.abs(dx * c - dz * s) <= dims.width / 2 && Math.abs(dx * s + dz * c) <= dims.depth / 2;
 }
 
-/** Ray vs cached top planes; point containment is cheap, support is checked only for nearest host. */
+/**
+ * Entry distance of a ray into the host's whole body (its oriented width x height x depth box, from the host's
+ * base to its top), or null. `topFace` tells whether the ray enters through the top face (then the top-plane hit
+ * is the precise answer) or through a side.
+ */
+function bodyEntry(
+  origin: { x: number; y: number; z: number },
+  direction: { x: number; y: number; z: number },
+  host: PlacedItem,
+  dims: ProductDims,
+  polygon: readonly Vec2[],
+): { distance: number; topFace: boolean } | null {
+  const theta = placedItemRotationY(host, polygon),
+    c = Math.cos(theta),
+    s = Math.sin(theta);
+  // Host-local frame, the same rotation convention as `surfaceContainsPoint`.
+  const ox = origin.x - host.position.x,
+    oz = origin.z - host.position.z;
+  const o = [ox * c - oz * s, origin.y - host.position.y, ox * s + oz * c];
+  const d = [direction.x * c - direction.z * s, direction.y, direction.x * s + direction.z * c];
+  const lo = [-dims.width / 2, 0, -dims.depth / 2],
+    hi = [dims.width / 2, dims.height, dims.depth / 2];
+  let near = 0,
+    far = Infinity,
+    axis = -1;
+  for (let k = 0; k < 3; k++) {
+    if (Math.abs(d[k]!) < 1e-12) {
+      if (o[k]! < lo[k]! || o[k]! > hi[k]!) return null;
+      continue;
+    }
+    const t1 = (lo[k]! - o[k]!) / d[k]!,
+      t2 = (hi[k]! - o[k]!) / d[k]!;
+    const enter = Math.min(t1, t2),
+      leave = Math.max(t1, t2);
+    if (enter > near) {
+      near = enter;
+      axis = k;
+    }
+    far = Math.min(far, leave);
+    if (near > far) return null;
+  }
+  return { distance: near, topFace: axis === 1 && d[1]! < 0 };
+}
+
+/**
+ * Ray vs cached top planes; point containment is cheap, support is checked only for nearest host.
+ * With `body` (host picking, CV2-12c) the ray is also tested against each host's whole body: a tap on the front
+ * or side of a unit selects that host, previewed at its spot (the same spot a tap on its top would use for the
+ * centre). `body` is never set while dragging a placed guest, which only ever follows tops.
+ */
 export function surfaceRayHit(
   origin: { x: number; y: number; z: number },
   direction: { x: number; y: number; z: number },
@@ -161,20 +210,32 @@ export function surfaceRayHit(
   items: readonly PlacedItem[],
   products: ReadonlyMap<string, ProductDims>,
   polygon: readonly Vec2[],
+  options: { body?: boolean } = {},
 ) {
-  if (Math.abs(direction.y) < 1e-9) return null;
-  let nearest: { host: PlacedItem; position: PlacedItem['position']; distance: number } | null =
-    null;
+  let nearest: {
+    host: PlacedItem;
+    position: PlacedItem['position'];
+    distance: number;
+    body?: boolean;
+  } | null = null;
   for (const spot of spots) {
     const host = items.find((i) => i.id === spot.hostId),
       dims = host && products.get(host.productId);
     if (!host || !dims) continue;
-    const t = (spot.position.y - origin.y) / direction.y;
-    if (t < 0 || (nearest && t >= nearest.distance)) continue;
-    const x = origin.x + t * direction.x,
-      z = origin.z + t * direction.z;
-    if (!surfaceContainsPoint(host, dims, { x, z }, polygon)) continue;
-    nearest = { host, position: { x, y: spot.position.y, z }, distance: t };
+    if (Math.abs(direction.y) >= 1e-9) {
+      const t = (spot.position.y - origin.y) / direction.y;
+      if (t >= 0 && (!nearest || t < nearest.distance)) {
+        const x = origin.x + t * direction.x,
+          z = origin.z + t * direction.z;
+        if (surfaceContainsPoint(host, dims, { x, z }, polygon))
+          nearest = { host, position: { x, y: spot.position.y, z }, distance: t };
+      }
+    }
+    if (!options.body) continue;
+    const entry = bodyEntry(origin, direction, host, dims, polygon);
+    // A top-face entry is the top-plane hit above (or lies on the box top, which that plane test covers).
+    if (!entry || entry.topFace || (nearest && entry.distance >= nearest.distance)) continue;
+    nearest = { host, position: spot.position, distance: entry.distance, body: true };
   }
   return nearest;
 }
