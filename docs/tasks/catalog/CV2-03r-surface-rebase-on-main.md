@@ -262,3 +262,9 @@ owners for the cutover (this spec touches no tmux). M8 databases are never invol
 3. **Admin takedown/inceleme:** Yüzeyler artık herkese açık olduğundan admin ürün listesinde ve takedown/restore akışında görünecek (yeni "yüzey" kontrol seti ile). Ayrı bir `admin/surface-products` kuyruğu istemiyorsak bu varsayılan kalsın; onaylıyor musun?
 4. **Sıra:** Canlıya önce bootstrap'i ayrı küçük bir PR ile `main`'e alıp `main`'i dağıtmak (bölüm 12, adım 1-2), sonra PR #27. Bootstrap commit'i importer preflight'ına da dokunduğu için bölünecek; bu plan uygun mu?
 5. **Yerel DB:** `keyif_catalog` yeniden kurulum (bölüm 11) sırasında dev API/web/worker kısa süre durmalı. Ne zaman uygun? (İki silinmiş test taslağı yüzey kaybolur; 312 ürün ve 5 demo tasarım korunur.)
+
+## Owner answers (2026-10-28, binding)
+1. Yes: add the `hali-kaplama` and `tas` leaves under `yuzey-malzemeleri`.
+2. Yes: a surface must sit under `yuzey-malzemeleri` when it is published.
+3. Admin takedown and review of surfaces use the existing admin products list.
+4. The local dev API, web and worker may be stopped for the DB cutover at any time.
