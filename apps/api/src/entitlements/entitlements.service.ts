@@ -169,6 +169,7 @@ export class EntitlementsService {
     // Legacy accounts without a subscription fall back to the default end-user plan.
     const plan = await this.prisma.planDefinition.findFirstOrThrow({
       where: { audience: PlanAudience.END_USER, isDefault: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
     // Vendor and admin accounts have no customer side: report the default limits (GET /users/me keeps its shape) but
     // never subscribe them to an end-user plan. Their customer routes answer 403 before any quota is checked.

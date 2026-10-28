@@ -116,3 +116,28 @@ Production `pnpm seed` with a real `ADMIN_PASSWORD` passes the new guard, then u
 3. Verify one default per audience in the database after seeding; demote others in `--sync-plans` (finding 3).
 4. Move the existing-user check into the preflight and add `--expect-database` (finding 4), or correct the claims.
 5. Then findings 5 to 9 as time allows.
+
+## Verification (round 2, 2026-10-28)
+
+Read-only again. Checks: `pnpm --filter @keyif/api typecheck` clean; full api `vitest run` 39 files / 572 tests pass (includes `bootstrap.spec.ts`, 16 cases, and the auth and entitlements specs). `run-bootstrap.cjs` was not re-run (it creates a scratch database); its 42/42 is the implementer's report, and I read its header and the compiled-run setup (lines 27-28, 130-132, 226-250).
+
+| # | Finding | Status | Evidence |
+| --- | --- | --- | --- |
+| 1 | Half-set / placeholder `ADMIN_*` aborts the run; no way around | **Fixed** | `bootstrap.ts:46-49`: `ADMIN_*` are read only with `--create-admin`; without it they are ignored whatever they hold. Runbook 236-242 says so, explains that `exec` sees only the creation-time environment, orders "plans first, admin later", and warns about `docker inspect` and the `$`/` #` compose pitfalls (finding 7 lines). |
+| 2 | Password rules gated on `NODE_ENV` | **Fixed** | `admin.ts:26-36`: default password, `<...>` placeholder, 12-character minimum and e-mail shape are unconditional. `NODE_ENV` is no longer an input of `assertAdminAcceptable`. |
+| 3 | Default uniqueness only against the code list | **Fixed** | `plans.ts` `assertOneDefaultPerAudience` counts defaults per audience in the database after seeding and throws on 0 or 2+; `--sync-plans` demotes other defaults of the audience (`updateMany ... code: { not }`). `auth.service.ts:564-567` and `entitlements.service.ts:171-174` now use `orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]`: deterministic, and no regression (same filter, only an added ordering; `createdAt` and `sortOrder` exist on `PlanDefinition`, typecheck and specs pass). The built-in defaults have `sortOrder` 0, so with a hand-made second default the built-in one wins only if the other has a higher `sortOrder` or is newer. |
+| 4 | Refusals after writes; DB name checked late | **Fixed** | `bootstrap.ts:60-74`: `preflight` is async and read-only: pure checks, `current_database()` against `--expect-database`, then `assertAdminTarget` (non-admin account on `ADMIN_EMAIL`). Writes start only after it returns (`runBootstrap` 82-87). The remaining after-write refusal is the default-count check, documented (runbook 244). |
+| 5 | Room template semantics | Open, accepted | `roomTemplates.ts` unchanged: still overwrites differing rows, `deletedAt: null` still resurrects, no transaction. Low; acceptable if documented (not seen in the diff of the runbook). |
+| 6 | Compiled path not exercised | **Mostly fixed** | The runner now runs `dist/bootstrap/cli.js` built with tsc into an image-like layout (`<tmp>/app/api/dist`, `<tmp>/app/seed/rooms`) with plain node, so the upward directory walk and the module graph are covered. Residual: it is tsc output, while `nest build` uses swc (I compiled `cli.ts` and `roomTemplates.ts` with swc in round 1 and saw no problem). Not blocking. |
+| 7 | Error output and env details | **Fixed** | `refusal.ts`: only `Refusal` messages are printed as is; any other error is printed as name plus Prisma code with "details withheld", so no argument or hash can reach the tee'd evidence file. Compose env-file character advice is in the runbook. |
+| 8 | Dev seed promotes / overwrites | **Fixed** | `seed.ts:42-47` throws when `NODE_ENV=production`. |
+| 9 | Nits | Partly | `assertAdminAcceptable` lost the redundant `[<>]` test; the others (placeholder shapes, `num` validation, pre-run counts) were optional. |
+
+### New findings in this round
+
+1. **Low, docs/ops/deploy-ai-server.md:128 — wrong command.** `pnpm --filter @keyif/api seed:bootstrap -- --expect-database <name>` fails: this pnpm forwards the literal `--`, and `parseArgs` rejects it (verified: output `tsx prisma/seed-bootstrap.ts -- --bogus` then `Unknown argument: --`, exit 2, no database touched). Without the `--` it works (`... seed:bootstrap --bogus` reaches `Unknown argument: --bogus`). Fix: drop the `--` in the doc, or have `parseArgs` skip a bare `--`. It fails safe, but this is the documented dev-machine path.
+2. **Nit, `plans.ts` create-only:** when an admin default already exists, the bootstrap still inserts `user_free` with `isDefault: true`, then `assertOneDefaultPerAudience` throws after the write, leaving two defaults (now deterministic through the `orderBy`, and the message tells the operator what to do). Creating the missing built-in plan with `isDefault: false` when another default exists would avoid the intermediate bad state. Optional.
+
+### Verdict: APPROVE
+
+Findings 1 to 4 and the security-relevant lower findings (2, 7, 8) are fixed and covered by the spec and, per the implementer, by the runner. Fix new finding 1 (one line in `deploy-ai-server.md`) with the next doc touch; it is not a reason to hold the live run, whose runbook command (`c exec -T api node /app/api/dist/bootstrap/cli.js --expect-database keyif`) is correct.
