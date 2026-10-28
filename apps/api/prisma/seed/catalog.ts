@@ -30,6 +30,7 @@ import {
   type ProductStatus,
   type VariantType,
   type VendorStatus,
+  VendorMemberRole,
 } from '../../src/generated/prisma/client';
 
 interface CategorySeed {
@@ -544,6 +545,12 @@ async function seedVendors(prisma: PrismaClient, vendors: VendorSeed[]): Promise
       },
     });
 
+    // The vendor panel admits only team members (TenantGuard); the applicant is the team owner.
+    await prisma.vendorMember.upsert({
+      where: { userId: user.id },
+      create: { vendorId: profile.id, userId: user.id, role: VendorMemberRole.OWNER },
+      update: { vendorId: profile.id, role: VendorMemberRole.OWNER },
+    });
     for (const location of vendor.locations) {
       const existing = await prisma.storeLocation.findFirst({
         where: { vendorId: profile.id, name: location.name },
