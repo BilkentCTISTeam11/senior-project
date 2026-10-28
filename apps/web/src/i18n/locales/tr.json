@@ -18,6 +18,7 @@
     "UNKNOWN": "Model doğrulamadan geçemedi."
   },
   "apiErrors": {
+    "INQUIRY_DISABLED": "Bu satıcı şu anda ürün sorusu almıyor.",
     "VENDOR_MEMBERSHIP_ENDED": "Artık bu satıcının ekibinde değilsin; oturumun kapatıldı.",
     "NOT_FOUND": "Bulunamadı. Silinmiş olabilir ya da görme yetkin yok.",
     "FORBIDDEN": "Bu işlem için yetkin yok.",
@@ -220,7 +221,8 @@
     "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
     "planShort": "Plan",
-    "privacyShort": "Gizlilik"
+    "privacyShort": "Gizlilik",
+    "credits": "Lisanslar ve katkılar"
   },
   "plans": {
     "title": "Planını seç",
@@ -2290,6 +2292,34 @@
     "previous": "Önceki",
     "nextItem": "Sonraki"
   },
+  "credits": {
+    "title": "Lisanslar ve katkılar",
+    "intro": "Katalogdaki modeller ve fotoğraflar açık veri kümelerinden ve üretilmiş 3B modellerden gelir. Aşağıdaki her kayıt yazarı, lisansı ve orijinalin değiştirilip değiştirilmediğini belirtir.",
+    "productTitle": "Katkılar ve lisanslar",
+    "model": "3B model",
+    "photos": "Fotoğraflar",
+    "sourcePhoto": "Kaynak fotoğraf",
+    "generatedWith": "{{name}} ile üretildi",
+    "generatorTerms": "Üretici şartları",
+    "changed": "Değiştirildi",
+    "unmodified": "Değiştirilmedi",
+    "source": "Kaynak",
+    "newTab": "yeni sekmede açılır",
+    "allCredits": "Tüm lisanslar ve katkılar",
+    "summary": "Kullanılan lisanslar",
+    "products_one": "{{count}} ürün",
+    "products_other": "{{count}} ürün",
+    "listTitle": "Ürünlere göre katkılar",
+    "filterAll": "Tüm kaynaklar",
+    "empty": "Gösterilecek kayıt yok.",
+    "error": "Katkılar yüklenemedi.",
+    "pageOf": "Sayfa {{page}} / {{pages}}",
+    "sources": {
+      "abo": "Amazon Berkeley Objects",
+      "renoda-fixture": "Renoda hazır modeller",
+      "renoda-sam3d": "Renoda Stüdyo (üretilmiş 3B)"
+    }
+  },
   "health": {
     "title": "Sistem durumu",
     "apiUp": "API çalışıyor",
@@ -2951,6 +2981,7 @@
     }
   },
   "messages": {
+    "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
     "emptyVendor": "Henüz soru gelmedi.",
     "you": "Sen",

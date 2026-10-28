@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { MediaViewer } from '../components/catalog/MediaViewer';
+import { ProductCreditsSection } from '../components/catalog/CreditLines';
 import { ModelViewer } from '../components/catalog/ModelViewer';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { Button } from '../components/ui/Button';
@@ -34,6 +35,8 @@ export function ProductPage() {
   const price = p.price + (variant?.priceDelta ?? 0);
   const image = p.images[imageIndex] ?? p.images[0];
   const primaryLocation = p.vendor.locations[0];
+  // F15: a vendor nobody serves (inquiry switched off) gets no contact action.
+  const canInquire = p.vendor.contactPrefs?.inquiry !== false;
 
   return (
     <article className="pb-28 md:pb-8">
@@ -194,7 +197,9 @@ export function ProductPage() {
             </div>
           )}
 
-          <div className="hidden gap-3 md:grid md:grid-cols-2">
+          <div
+            className={cn('hidden gap-3 md:grid', canInquire ? 'md:grid-cols-2' : 'md:grid-cols-1')}
+          >
             <Button
               size="sm"
               className="h-10 rounded-lg"
@@ -204,14 +209,16 @@ export function ProductPage() {
             >
               {t('catalog.placeInRoom')}
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-10 rounded-lg"
-              onClick={() => navigate(`/messages/new?product=${p.slug}`)}
-            >
-              {t('catalog.askVendor')}
-            </Button>
+            {canInquire && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-10 rounded-lg"
+                onClick={() => navigate(`/messages/new?product=${p.slug}`)}
+              >
+                {t('catalog.askVendor')}
+              </Button>
+            )}
           </div>
 
           {(p.materials.length > 0 || p.colours.length > 0) && (
@@ -241,6 +248,7 @@ export function ProductPage() {
               <ExternalLink className="size-4" aria-hidden /> {t('catalog.vendorSite')}
             </a>
           )}
+          <ProductCreditsSection slug={p.slug} />
           <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
         </div>
       </div>
@@ -265,13 +273,15 @@ export function ProductPage() {
           >
             {t('catalog.placeInRoom')}
           </Button>
-          <Button
-            block
-            variant="secondary"
-            onClick={() => navigate(`/messages/new?product=${p.slug}`)}
-          >
-            {t('catalog.askVendor')}
-          </Button>
+          {canInquire && (
+            <Button
+              block
+              variant="secondary"
+              onClick={() => navigate(`/messages/new?product=${p.slug}`)}
+            >
+              {t('catalog.askVendor')}
+            </Button>
+          )}
         </div>
       </div>
 

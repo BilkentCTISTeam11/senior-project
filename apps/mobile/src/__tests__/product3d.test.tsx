@@ -24,6 +24,10 @@ jest.mock('../catalog/favorites', () => ({
   useFavoriteIds: () => ({ data: [] }),
   useToggleFavorite: () => ({ mutate: jest.fn() }),
 }));
+jest.mock('../catalog/CreditLines', () => {
+  const { View } = jest.requireActual('react-native') as typeof ReactNative;
+  return { ProductCreditsSection: () => <View testID="credits-slot" /> };
+});
 jest.mock('../catalog/searchState', () => ({
   recordRecentlyViewed: jest.fn(),
   cardFromDetail: jest.fn(),
@@ -96,6 +100,7 @@ const product: ProductDetail = {
   externalUrl: null,
   vendor: {
     id: 'vendor',
+    contactPrefs: { inquiry: true, directions: true, website: true },
     description: null,
     websiteUrl: null,
     slug: 'vendor',
@@ -187,6 +192,17 @@ it('shows a gallery badge only for a model and opens media?mode=3d', async () =>
   useProduct.mockReturnValue({ data: { ...product, asset: null } });
   await screen.rerender(wrap(<ProductScreen />));
   expect(screen.queryByTestId('product-3d-badge')).toBeNull();
+});
+
+it('hides the ask-the-vendor action when the vendor switched inquiries off (F15), keeps it otherwise', async () => {
+  const screen = await render(wrap(<ProductScreen />));
+  expect(screen.getByTestId('ask-vendor')).toBeTruthy();
+  expect(screen.getByTestId('credits-slot')).toBeTruthy();
+  useProduct.mockReturnValue({
+    data: { ...product, vendor: { ...product.vendor, contactPrefs: { inquiry: false, directions: true, website: true } } },
+  });
+  await screen.rerender(wrap(<ProductScreen />));
+  expect(screen.queryByTestId('ask-vendor')).toBeNull();
 });
 
 it('accepts only ready/error from the trusted viewer and rejects sibling iframe messages', () => {

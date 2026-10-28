@@ -152,11 +152,18 @@ export class VendorLocationResponse {
   @ApiProperty({ type: Number, nullable: true }) longitude!: number | null;
 }
 
+export class ContactPrefsResponse {
+  @ApiProperty({ type: Boolean, description: 'false hides the "ask the vendor" action (the vendor has switched inquiries off).' }) inquiry!: boolean;
+  @ApiProperty({ type: Boolean }) directions!: boolean;
+  @ApiProperty({ type: Boolean }) website!: boolean;
+}
+
 export class ProductDetailVendorResponse extends ProductVendorResponse {
   @ApiProperty({ type: String, nullable: true }) description!: string | null;
   @ApiProperty({ type: String, nullable: true }) websiteUrl!: string | null;
   @ApiProperty({ type: Number }) averageRating!: number;
   @ApiProperty({ type: Number }) ratingCount!: number;
+  @ApiProperty({ type: ContactPrefsResponse }) contactPrefs!: ContactPrefsResponse;
   @ApiProperty({ type: VendorLocationResponse, isArray: true })
   locations!: VendorLocationResponse[];
 }

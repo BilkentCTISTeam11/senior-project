@@ -110,6 +110,8 @@ export interface ProductDetail {
     websiteUrl: string | null;
     averageRating: number;
     ratingCount: number;
+    /** F15: `inquiry: false` hides the "ask the vendor" action. */
+    contactPrefs?: { inquiry?: boolean; directions?: boolean; website?: boolean };
     locations: StoreLocation[];
   };
   category: {

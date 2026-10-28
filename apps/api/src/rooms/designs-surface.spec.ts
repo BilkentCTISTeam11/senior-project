@@ -65,6 +65,7 @@ function setup(saved = proposed, enabled = true) {
       }),
     },
     room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
+    vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async () =>
         ['table', 'lamp', 'other', 'replacement-table'].map((id) => ({

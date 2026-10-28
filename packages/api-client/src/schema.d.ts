@@ -2155,6 +2155,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Licence summary and credits of every public product with import provenance (paged) */
+        get: operations["CreditsController_catalog_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs": {
         parameters: {
             query?: never;
@@ -2562,6 +2579,23 @@ export interface paths {
         };
         /** Product detail (FR-CAT-03) */
         get: operations["ProductsController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{slug}/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Model, generator and photo credits of a public product (empty for products without provenance) */
+        get: operations["CreditsController_forProduct_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4151,6 +4185,14 @@ export interface components {
             /** @enum {string} */
             type: "COLLECTION" | "STORE_PROMO" | "EDITORS_PICK";
         };
+        CatalogCreditsResponse: {
+            /** @description Licence summary over the whole public catalogue. */
+            groups: components["schemas"]["CreditGroupResponse"][];
+            items: components["schemas"]["CreditItemResponse"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
         CategoryParentResponse: {
             name: string;
             slug: string;
@@ -4183,6 +4225,12 @@ export interface components {
             type: string;
             /** Format: date-time */
             withdrawnAt: string | null;
+        };
+        ContactPrefsResponse: {
+            directions: boolean;
+            /** @description false hides the "ask the vendor" action (the vendor has switched inquiries off). */
+            inquiry: boolean;
+            website: boolean;
         };
         CostResponse: {
             currency: string;
@@ -4473,6 +4521,36 @@ export interface components {
             /** @description Unique, nonempty; stored FLOOR/WALL/CEILING order */
             targets: ("FLOOR" | "WALL" | "CEILING")[];
         };
+        CreditGroupResponse: {
+            /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
+            attribution: string;
+            author: string;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            /** @description Publicly visible products under this credit. */
+            productCount: number;
+            source: components["schemas"]["CreditSource"];
+        };
+        CreditItemResponse: {
+            /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
+            attribution: string;
+            author: string;
+            /** @description "unmodified" or a description of the changes made to the original. */
+            changes: string;
+            generator: components["schemas"]["GeneratorCreditResponse"] | null;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            /** @description Generated models: the credited source photograph (never published). */
+            photo: components["schemas"]["PhotoCreditResponse"] | null;
+            productName: string;
+            productSlug: string;
+            source: components["schemas"]["CreditSource"];
+            sourceUrl: string | null;
+        };
+        /** @enum {string} */
+        CreditSource: "abo" | "renoda-fixture" | "renoda-sam3d";
         DecideDto: {
             /** @enum {string} */
             decision: "NO_VIOLATION" | "WARN" | "RESTRICT";
@@ -4586,11 +4664,27 @@ export interface components {
             /** @example ayse@example.com */
             email: string;
         };
+        GeneratorCreditResponse: {
+            /** @description Generator endpoint or tool name. */
+            name: string;
+            termsUrl: string | null;
+        };
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
             /** Format: date-time */
             time: string;
+        };
+        ImageCreditResponse: {
+            /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
+            attribution: string;
+            author: string;
+            changes: string;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            role: string;
+            sourceUrl: string | null;
         };
         InboxContextCustomerResponse: {
             id: string;
@@ -4808,6 +4902,22 @@ export interface components {
             /** Format: date-time */
             sentAt: string;
         };
+        ModelCreditResponse: {
+            /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
+            attribution: string;
+            author: string;
+            /** @description "unmodified" or a description of the changes made to the original. */
+            changes: string;
+            generator: components["schemas"]["GeneratorCreditResponse"] | null;
+            images: components["schemas"]["ImageCreditResponse"][];
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            /** @description Generated models: the credited source photograph (never published). */
+            photo: components["schemas"]["PhotoCreditResponse"] | null;
+            source: components["schemas"]["CreditSource"];
+            sourceUrl: string | null;
+        };
         ModerationNoteDto: {
             note?: string;
             /** @enum {string} */
@@ -4864,6 +4974,14 @@ export interface components {
              * @default true
              */
             usePhoto: boolean;
+        };
+        PhotoCreditResponse: {
+            author: string;
+            changes: string;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            sourceUrl: string | null;
         };
         PlanLimitsDto: {
             /** @description AI uses per period */
@@ -4971,6 +5089,12 @@ export interface components {
             name: string;
             slug: string;
         };
+        ProductCreditsResponse: {
+            /** @description Empty for products without import provenance. */
+            models: components["schemas"]["ModelCreditResponse"][];
+            productName: string;
+            productSlug: string;
+        };
         ProductDecisionDto: {
             /** @description Shown to the vendor. */
             note: string;
@@ -5063,6 +5187,7 @@ export interface components {
         ProductDetailVendorResponse: {
             averageRating: number;
             companyName: string;
+            contactPrefs: components["schemas"]["ContactPrefsResponse"];
             description: string | null;
             id: string;
             locations: components["schemas"]["VendorLocationResponse"][];
@@ -8877,6 +9002,38 @@ export interface operations {
             };
         };
     };
+    CreditsController_catalog_v1: {
+        parameters: {
+            query?: {
+                /** @description Only credits of one catalogue source. */
+                source?: components["schemas"]["CreditSource"];
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogCreditsResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     DesignsController_list_v1: {
         parameters: {
             query?: {
@@ -9653,6 +9810,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    CreditsController_forProduct_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductCreditsResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
             default: {

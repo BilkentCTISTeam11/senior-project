@@ -646,6 +646,40 @@
         ],
         "type": "object"
       },
+      "CatalogCreditsResponse": {
+        "properties": {
+          "groups": {
+            "description": "Licence summary over the whole public catalogue.",
+            "items": {
+              "$ref": "#/components/schemas/CreditGroupResponse"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreditItemResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "groups",
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object"
+      },
       "CategoryParentResponse": {
         "properties": {
           "name": {
@@ -780,6 +814,26 @@
           "type",
           "grantedAt",
           "withdrawnAt"
+        ],
+        "type": "object"
+      },
+      "ContactPrefsResponse": {
+        "properties": {
+          "directions": {
+            "type": "boolean"
+          },
+          "inquiry": {
+            "description": "false hides the \"ask the vendor\" action (the vendor has switched inquiries off).",
+            "type": "boolean"
+          },
+          "website": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "inquiry",
+          "directions",
+          "website"
         ],
         "type": "object"
       },
@@ -1545,6 +1599,140 @@
         ],
         "type": "object"
       },
+      "CreditGroupResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productCount": {
+            "description": "Publicly visible products under this credit.",
+            "type": "number"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreditSource"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "productCount"
+        ],
+        "type": "object"
+      },
+      "CreditItemResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "description": "\"unmodified\" or a description of the changes made to the original.",
+            "type": "string"
+          },
+          "generator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeneratorCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Generated models: the credited source photograph (never published)."
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productSlug": {
+            "type": "string"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreditSource"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "changes",
+          "sourceUrl",
+          "generator",
+          "photo",
+          "productSlug",
+          "productName"
+        ],
+        "type": "object"
+      },
+      "CreditSource": {
+        "enum": [
+          "abo",
+          "renoda-fixture",
+          "renoda-sam3d"
+        ],
+        "type": "string"
+      },
       "DecideDto": {
         "properties": {
           "decision": {
@@ -1968,6 +2156,25 @@
         ],
         "type": "object"
       },
+      "GeneratorCreditResponse": {
+        "properties": {
+          "name": {
+            "description": "Generator endpoint or tool name.",
+            "type": "string"
+          },
+          "termsUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "termsUrl"
+        ],
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -1984,6 +2191,52 @@
         "required": [
           "status",
           "time"
+        ],
+        "type": "object"
+      },
+      "ImageCreditResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "sourceUrl",
+          "changes"
         ],
         "type": "object"
       },
@@ -2919,6 +3172,87 @@
         ],
         "type": "object"
       },
+      "ModelCreditResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Credit line built by the API from structured fields (author, generator, photo); not the stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "description": "\"unmodified\" or a description of the changes made to the original.",
+            "type": "string"
+          },
+          "generator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeneratorCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ImageCreditResponse"
+            },
+            "type": "array"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoCreditResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Generated models: the credited source photograph (never published)."
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreditSource"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "changes",
+          "sourceUrl",
+          "generator",
+          "photo",
+          "images"
+        ],
+        "type": "object"
+      },
       "ModerationNoteDto": {
         "properties": {
           "note": {
@@ -3080,6 +3414,43 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "PhotoCreditResponse": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "author",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "sourceUrl",
+          "changes"
+        ],
         "type": "object"
       },
       "PlanLimitsDto": {
@@ -3535,6 +3906,29 @@
         ],
         "type": "object"
       },
+      "ProductCreditsResponse": {
+        "properties": {
+          "models": {
+            "description": "Empty for products without import provenance.",
+            "items": {
+              "$ref": "#/components/schemas/ModelCreditResponse"
+            },
+            "type": "array"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productSlug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productSlug",
+          "productName",
+          "models"
+        ],
+        "type": "object"
+      },
       "ProductDecisionDto": {
         "properties": {
           "note": {
@@ -3980,6 +4374,9 @@
           "companyName": {
             "type": "string"
           },
+          "contactPrefs": {
+            "$ref": "#/components/schemas/ContactPrefsResponse"
+          },
           "description": {
             "type": [
               "string",
@@ -4016,6 +4413,7 @@
           "websiteUrl",
           "averageRating",
           "ratingCount",
+          "contactPrefs",
           "locations"
         ],
         "type": "object"
@@ -12046,6 +12444,68 @@
         ]
       }
     },
+    "/api/v1/credits": {
+      "get": {
+        "operationId": "CreditsController_catalog_v1",
+        "parameters": [
+          {
+            "description": "Only credits of one catalogue source.",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CreditSource"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogCreditsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Licence summary and credits of every public product with import provenance (paged)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/v1/designs": {
       "get": {
         "operationId": "DesignsController_list_v1",
@@ -13377,6 +13837,57 @@
           }
         },
         "summary": "Product detail (FR-CAT-03)",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/products/{slug}/credits": {
+      "get": {
+        "operationId": "CreditsController_forProduct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCreditsResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Model, generator and photo credits of a public product (empty for products without provenance)",
         "tags": [
           "catalog"
         ]

@@ -8,7 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
 import { requireAuth } from '../../auth/requireAuth';
 import { formatPrice } from '../../catalog/catalog';
-import { dimensions, productShareUrl, rating, variantPrice } from '../../catalog/detail';
+import { ProductCreditsSection } from '../../catalog/CreditLines';
+import { canInquire, dimensions, productShareUrl, rating, variantPrice } from '../../catalog/detail';
 import { useFavoriteIds, useToggleFavorite } from '../../catalog/favorites';
 import { useProduct } from '../../catalog/queries';
 import { cardFromDetail, recordRecentlyViewed } from '../../catalog/searchState';
@@ -61,12 +62,13 @@ export default function ProductScreen() {
             {!!p.description && <View style={{ gap: spacing[2] }}><Text style={{ fontWeight: typography.weights.semibold }}>{t('catalog.description')}</Text><Text style={{ color: colors.ink[700] }}>{p.description}</Text></View>}
             {([['colours', p.colours, 'catalog.colours'], ['materials', p.materials, 'catalog.materials'], ['styles', p.styleTags, 'mobile.styles']] as const).map(([key, values, label]) => values.length ? <View key={key} style={{ gap: spacing[1] }}><Text style={{ color: colors.ink[500] }}>{t(label)}</Text><Text style={{ color: colors.ink[950] }}>{values.join(', ')}</Text></View> : null)}
             {!!p.otherFromVendor.length && <View style={{ gap: spacing[3] }}><Text style={{ fontWeight: typography.weights.semibold }}>{t('catalog.otherFromVendor', { vendor: p.vendor.companyName })}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing[3] }}>{p.otherFromVendor.map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.name} onPress={() => router.push({ pathname: '/product/[slug]', params: { slug: item.slug } })} style={{ width: 170, gap: spacing[1] }}><View style={{ height: 120, borderRadius: radii.card, backgroundColor: colors.ink[100], overflow: 'hidden' }}>{!!item.thumbnailUrl && <Image source={{ uri: item.thumbnailUrl }} contentFit="cover" style={{ width: 170, height: 120 }} />}</View><Text numberOfLines={2} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{item.name}</Text><Text style={{ color: colors.ink[700] }}>{formatPrice(item.price, item.currency, i18n.language)}</Text></Pressable>)}</ScrollView></View>}
+            <ProductCreditsSection slug={p.slug} />
             <Text style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('app.notASeller')}</Text>
           </View>
         </ScrollView>
         <View style={{ padding: spacing.gutter, gap: spacing[2], borderTopWidth: 1, borderColor: colors.ink[200], backgroundColor: colors.white }}>
           {!!p.asset?.glbUrl && <Button testID="place-in-saved-room" block onPress={() => { if (requireAuth('rooms', `/product/${p.slug}`)) router.push({ pathname: '/product/[slug]/place', params: { slug: p.slug } }); }}>{t('placement.savedRoom')}</Button>}
-          <Button testID="ask-vendor" variant="secondary" block onPress={() => router.push({ pathname: '/messages/new', params: { product: p.slug } })}>{t('messages.ask')}</Button>
+          {canInquire(p) && <Button testID="ask-vendor" variant="secondary" block onPress={() => router.push({ pathname: '/messages/new', params: { product: p.slug } })}>{t('messages.ask')}</Button>}
           {!!p.externalUrl && <Button testID="visit-vendor-store" variant={p.asset?.glbUrl ? 'secondary' : 'primary'} block onPress={() => { void WebBrowser.openBrowserAsync(p.externalUrl!); }}>{t('mobile.visitVendorStore')}</Button>}
         </View>
       </>}

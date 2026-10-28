@@ -59,6 +59,7 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false)
       }),
     },
     room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
+    vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async () =>
         ['tv', 'other'].map((id) => ({
@@ -129,4 +130,19 @@ describe('design placement rule/baseline wiring (CV2-07a)', () => {
       await expect(service.save('u', 'd', { scene: changed, baseVersion: 1 })).rejects.toThrow();
     },
   );
+});
+
+describe('design cost vendors carry the inquiry flag (CV2-05g F15)', () => {
+  it.each([
+    [{ inquiry: false }, false],
+    [null, true],
+    [{ inquiry: true }, true],
+  ])('get() marks a vendor with contactPrefs %j as acceptsInquiries=%s', async (contactPrefs, expected) => {
+    const service = setup(['FLOOR']);
+    const internals = service as unknown as { prisma: { vendorProfile: { findMany: ReturnType<typeof vi.fn> } } };
+    internals.prisma.vendorProfile.findMany.mockResolvedValue([{ id: 'v', contactPrefs }]);
+    const result = await service.get('u', 'd');
+    expect(result.cost.vendors.length).toBeGreaterThan(0);
+    for (const vendor of result.cost.vendors) expect(vendor).toMatchObject({ vendorId: 'v', acceptsInquiries: expected });
+  });
 });

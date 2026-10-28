@@ -52,6 +52,7 @@ export default function RootLayout() {
             <Stack.Screen name="vendor/[slug]" />
             <Stack.Screen name="map" />
             <Stack.Screen name="favorites" />
+            <Stack.Screen name="credits" />
             <Stack.Screen name="editor/[designId]" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
           </Stack.Protected>
           <Stack.Protected guard={role === 'VENDOR_USER'}>

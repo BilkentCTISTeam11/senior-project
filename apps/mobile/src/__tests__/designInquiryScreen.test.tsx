@@ -9,7 +9,7 @@ import { toast } from '../ui/Toast';
 import i18n from '../i18n';
 
 const mockOpen = jest.fn();
-const vendors = [
+const vendors: { vendorId: string; companyName: string; itemCount: number; subtotal: number; acceptsInquiries?: boolean }[] = [
   { vendorId: 'a', companyName: 'Store A', itemCount: 1, subtotal: 100 },
   { vendorId: 'b', companyName: 'Store B', itemCount: 2, subtotal: 200 },
 ];
@@ -60,6 +60,28 @@ it('lists failed vendors and retries them, then returns to Messages with a count
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/messages'));
   expect(mockOpen.mock.calls.map(([input]) => input.vendorId)).toEqual(['a', 'b', 'b']);
   expect(toast.show).toHaveBeenCalledWith('Sent to 2 vendors');
+});
+it('skips vendors that do not accept messages up front, says so, and sends only to the others (F15)', async () => {
+  mockVendors = [{ ...vendors[0]!, acceptsInquiries: false }, vendors[1]!];
+  mockOpen.mockResolvedValue({ thread: { id: 'thread-b' } });
+  const view = await render(screen());
+  expect(view.getByTestId('select-vendor-a').props.accessibilityState.checked).toBe(false);
+  expect(view.getByTestId('select-vendor-a').props.accessibilityState.disabled).toBe(true);
+  expect(view.getByTestId('select-vendor-b').props.accessibilityState.checked).toBe(true);
+  expect(view.getByTestId('vendor-skipped-a')).toBeTruthy();
+  expect(view.getByTestId('vendors-skipped').props.children).toBe(i18n.t('messages.vendorsSkipped', { names: 'Store A' }));
+  await fireEvent.press(view.getByTestId('message-send'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith({ pathname: '/messages/[id]', params: { id: 'thread-b' } }));
+  expect(mockOpen.mock.calls.map(([input]) => input.vendorId)).toEqual(['b']);
+  expect(toast.show).toHaveBeenCalledWith(i18n.t('messages.vendorsSkipped', { names: 'Store A' }));
+});
+it('treats a mid-loop 409 INQUIRY_DISABLED as skipped, continues, and does not offer a retry for it (F15)', async () => {
+  mockOpen.mockResolvedValueOnce({ thread: { id: 'thread-a' } }).mockRejectedValueOnce(new ApiError(409, 'INQUIRY_DISABLED', 'off'));
+  const view = await render(screen());
+  await fireEvent.press(view.getByTestId('message-send'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith({ pathname: '/messages/[id]', params: { id: 'thread-a' } }));
+  expect(mockOpen.mock.calls.map(([input]) => input.vendorId)).toEqual(['a', 'b']);
+  expect(toast.show).toHaveBeenCalledWith(i18n.t('messages.vendorsSkipped', { names: 'Store B' }));
 });
 it('explains designs with no vendor products', async () => {
   mockVendors = [];

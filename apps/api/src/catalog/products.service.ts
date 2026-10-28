@@ -5,6 +5,7 @@ import { InteractionType, Prisma, type AnchorType } from '../generated/prisma/cl
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
+import { publicContactPrefs } from './contact-prefs';
 import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './placement';
 import { assembleRecess, currentValidatedAssetOf } from './recess';
 
@@ -45,7 +46,7 @@ export interface ProductPage {
 }
 
 // A product an admin took down (A11) is hidden everywhere public, whatever its own status is.
-const PUBLIC_WHERE = Prisma.sql`p.kind = 'OBJECT' AND p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
+export const PUBLIC_WHERE = Prisma.sql`p.kind = 'OBJECT' AND p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
 
 @Injectable()
 export class ProductsService {
@@ -355,6 +356,7 @@ export class ProductsService {
             websiteUrl: true,
             averageRating: true,
             ratingCount: true,
+            contactPrefs: true,
             locations: {
               select: {
                 id: true,
@@ -463,7 +465,7 @@ export class ProductsService {
         : null,
       currentValidatedAsset: currentValidatedAssetOf(currentValidated),
       ...recess,
-      vendor: { ...p.vendor, averageRating: Number(p.vendor.averageRating) },
+      vendor: { ...p.vendor, contactPrefs: publicContactPrefs(p.vendor.contactPrefs), averageRating: Number(p.vendor.averageRating) },
       category: {
         id: p.category.id,
         slug: p.category.slug,

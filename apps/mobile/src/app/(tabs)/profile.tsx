@@ -78,5 +78,6 @@ export default function ProfileScreen() {
       {me.isError && <Button variant="secondary" onPress={() => { void me.refetch(); }}>{t('common.retry')}</Button>}
       <Button variant="secondary" onPress={() => void logout().catch(() => toast.show(t('profile.signOutError')))}>{t('auth.signOut')}</Button>
     </> : null}
+    <ListGroup><ListRow title={t('profile.credits')} onPress={() => router.push('/credits')} /></ListGroup>
   </View></Screen>;
 }

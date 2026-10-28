@@ -60,4 +60,53 @@ describe('direct legacy product interactions', () => {
       lines: [expect.objectContaining({ productId: 'product', vendorId: 'vendor' })], vendors: [expect.objectContaining({ vendorId: 'vendor' })] }) }) });
     expect(mail.sendInquiryNotification).toHaveBeenCalledOnce();
   });
+
+  it.each([{ inquiry: false }, { inquiry: false, website: true }])(
+    'refuses a new product inquiry with 409 INQUIRY_DISABLED when the vendor switched inquiries off (F15) %j',
+    async (contactPrefs) => {
+      const prisma = {
+        product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor' }) },
+        vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', contactPrefs, user: { email: 'v@example.test' } }) },
+        design: { findFirst: vi.fn() }, $transaction: vi.fn(),
+      };
+      const mail = { sendInquiryNotification: vi.fn() };
+      const designs = { catalogFor: vi.fn() };
+      const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService);
+      await expect(service.openThread(user, { productId: 'product', body: 'Ask' })).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'INQUIRY_DISABLED' },
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(mail.sendInquiryNotification).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([null, {}, { inquiry: true }, { inquiry: 'no' }])('still opens a product inquiry when contactPrefs is %j', async (contactPrefs) => {
+    const prisma = {
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor' }) },
+      vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', contactPrefs, user: { email: 'v@example.test' } }) },
+      inquiryThread: { create: vi.fn().mockResolvedValue({ id: 'thread' }) }, message: { create: vi.fn().mockResolvedValue({}) },
+      interactionEvent: { create: vi.fn() }, user: { findUnique: vi.fn().mockResolvedValue({ name: 'User' }) },
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
+    };
+    const mail = { sendInquiryNotification: vi.fn() };
+    const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, { catalogFor: vi.fn() } as unknown as DesignsService);
+    vi.spyOn(service, 'threadDetail').mockResolvedValue({ thread: {} as never, messages: [] });
+    await service.openThread(user, { productId: 'product', body: 'Ask' });
+    expect(prisma.inquiryThread.create).toHaveBeenCalled();
+  });
+
+  it('also refuses a vendor-only (design) inquiry when the vendor switched inquiries off', async () => {
+    const prisma = {
+      vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', contactPrefs: { inquiry: false }, user: { email: 'v@example.test' } }) },
+      design: { findFirst: vi.fn() }, $transaction: vi.fn(),
+    };
+    const mail = { sendInquiryNotification: vi.fn() };
+    const designs = { catalogFor: vi.fn() };
+    const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService);
+    await expect(service.openThread(user, { vendorId: 'vendor', body: 'Ask', designId: 'design' })).rejects.toMatchObject({ status: 409, response: { code: 'INQUIRY_DISABLED' } });
+    expect(designs.catalogFor).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(mail.sendInquiryNotification).not.toHaveBeenCalled();
+  });
 });

@@ -1,3 +1,4 @@
+import { publicContactPrefs } from '../catalog/contact-prefs';
 import { hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
@@ -106,7 +107,22 @@ export class DesignsService {
     const scene = SceneDocumentSchema.parse(design.scene);
     // The stored scene is its own baseline: a rule narrowed since the save only warns (CV2-07a C1).
     const { validation, cost } = await this.evaluate(design.roomId, scene, scene);
-    return { ...this.view(design), validation, cost };
+    return { ...this.view(design), validation, cost: await this.withInquiryFlags(cost) };
+  }
+
+  /**
+   * CV2-05g F15: tells the design-inquiry screens which vendors of the design take new inquiries, so a vendor with
+   * `inquiry=false` can be skipped up front (the server still refuses it with INQUIRY_DISABLED). Only the read
+   * endpoint carries it; a save does not pay for the extra query. Absent or non-boolean prefs mean "on".
+   */
+  private async withInquiryFlags(cost: CostSummary): Promise<CostSummary> {
+    if (!cost.vendors.length) return cost;
+    const rows = await this.prisma.vendorProfile.findMany({
+      where: { id: { in: cost.vendors.map((v) => v.vendorId) } },
+      select: { id: true, contactPrefs: true },
+    });
+    const accepts = new Map(rows.map((r) => [r.id, publicContactPrefs(r.contactPrefs).inquiry]));
+    return { ...cost, vendors: cost.vendors.map((v) => Object.assign({}, v, { acceptsInquiries: accepts.get(v.vendorId) ?? true })) };
   }
 
   async create(userId: string, roomId: string, name: string): Promise<DesignView> {

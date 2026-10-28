@@ -51,6 +51,7 @@ import { DiscoverPage } from './pages/DiscoverPage';
 import { FavoritesPage } from './pages/FavoritesPage';
 import { MapPage } from './pages/MapPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { CreditsPage } from './pages/CreditsPage';
 import { ProductPage } from './pages/ProductPage';
 import { SearchPage } from './pages/SearchPage';
 import { VendorPage } from './pages/VendorPage';
@@ -113,6 +114,7 @@ export const router = createBrowserRouter([
       { path: 'search', Component: SearchPage },
       { path: 'p/:slug', Component: ProductPage },
       { path: 'v/:slug', Component: VendorPage },
+      { path: 'credits', Component: CreditsPage },
       { path: 'map', Component: MapPage },
       {
         path: 'rooms',
