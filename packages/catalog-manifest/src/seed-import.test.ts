@@ -794,7 +794,7 @@ describe('package entries and sizes (R2-3)', () => {
         const text = readFileSync(dist(name), 'utf8');
         for (const marker of embeddedMarkers) expect(text).not.toContain(marker);
         expect(text).not.toContain('SEED_IMPORT_PINS');
-        expect(statSync(dist(name)).size).toBeLessThan(160_000);
+        expect(statSync(dist(name)).size).toBeLessThan(170_000); // CV2-05f1b: code growth (gate profile, additions, r4 loaders), not embedded data
       }
     },
   );

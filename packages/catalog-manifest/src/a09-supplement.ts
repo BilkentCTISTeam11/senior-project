@@ -17,6 +17,14 @@ import {
 } from './a09-final';
 import { byteCompare, sha256, stableJson } from './identity';
 import { HashSchema, TextSchema } from './schema';
+import {
+  mergeA09Additions,
+  parseSiblingOfSeeded,
+  BULK_REVIEWED_PINS,
+  assertBulkPinsSet,
+  type A09AdditionsInfo,
+  type A09AdditionsInput,
+} from './a09-additions';
 import { parseStrictJson } from './strict-json';
 
 /** C4: digest of the committed `tools/catalog-cv2/cv2-05a7-base-expectations.json` (8b04fce). */
@@ -66,7 +74,11 @@ export interface A09SupplementInfo {
   replaced: string[];
   statuses: Record<string, number>;
 }
-export type MergedA09Final = ParsedA09Final & { supplement: A09SupplementInfo | null };
+export type MergedA09Final = ParsedA09Final & {
+  supplement: A09SupplementInfo | null;
+  /** CV2-05f1b: present only when the bulk additions bundle was merged (strict-only runs omit it). */
+  additions?: A09AdditionsInfo;
+};
 
 function check(ok: boolean, code: string): void {
   if (!ok) throw new Error(code);
@@ -169,15 +181,37 @@ export function mergeA09Supplement(
   };
 }
 
-/** Parses final-v1 and, when given, the supplement (each bundle on its own), then merges. */
+/**
+ * Parses final-v1 and, when given, the supplement (each bundle on its own), then merges; the CV2-05f
+ * additions bundle, when given, is parsed on its own and merged last (`mergeA09Additions`).
+ */
 export function parseA09Bundles(
   bundle: A09FinalBundle,
   supplement?: A09SupplementInput,
+  additions?: A09AdditionsInput,
 ): MergedA09Final {
   const base = parseA09Final(bundle);
-  if (!supplement) return { ...base, supplement: null };
-  check(HashSchema.safeParse(supplement.bundle.manifestSha256).success, 'a09_manifest_pin_missing');
-  return mergeA09Supplement(base, parseA09Final(supplement.bundle), supplement.expectations);
+  let merged: MergedA09Final = { ...base, supplement: null };
+  if (supplement) {
+    check(
+      HashSchema.safeParse(supplement.bundle.manifestSha256).success,
+      'a09_manifest_pin_missing',
+    );
+    merged = mergeA09Supplement(base, parseA09Final(supplement.bundle), supplement.expectations);
+  }
+  if (!additions) return merged;
+  const pins = additions.pins ?? BULK_REVIEWED_PINS;
+  check(HashSchema.safeParse(additions.bundle.manifestSha256).success, 'a09_manifest_pin_missing');
+  // Fails closed before reading further when the reviewed pins are not filled in.
+  assertBulkPinsSet(pins);
+  parseSiblingOfSeeded(additions.siblingOfSeeded, pins.siblingOfSeededSha256 ?? '');
+  return mergeA09Additions(
+    merged,
+    parseA09Final(additions.bundle),
+    additions.siblingOfSeeded,
+    pins,
+    additions.seeded,
+  );
 }
 export const A09_SUPPLEMENT_ROOT = 'supplement';
 /** Manifest artifacts for the supplement's bound files (`supplement:<file>`). */

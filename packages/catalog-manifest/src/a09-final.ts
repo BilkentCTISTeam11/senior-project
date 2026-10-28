@@ -8,6 +8,7 @@ import { safeRelativePath } from './gate';
 import { byteCompare, sha256, stableJson } from './identity';
 import { parseStrictJson } from './strict-json';
 import {
+  FRONT_SCREEN_BASIS,
   HashSchema,
   LicenceSchema,
   ScaleEvidenceInputSchema,
@@ -22,6 +23,8 @@ export const A09_MEASURED_BASIS_NOTE =
 export const A09_ROOTS = ['catalog', 'abo', 'fixtures', 'sam'] as const;
 export type A09Root = (typeof A09_ROOTS)[number];
 export const A09_OUTPUT_ROOT = 'output';
+/** CV2-05f §2.2: the only reviewer string numeric evidence may carry (12 hex of the S1f receipt). */
+export const NUMERIC_GATE_REVIEWER_PATTERN = /^numeric-gate:cv2-05f-front-features-[0-9a-f]{12}$/;
 /** Every file A's builder writes; COMPLETED.json must bind exactly this set. */
 export const A09_FINAL_FILES = [
   'A-09-final-manifest-report.md',
@@ -153,6 +156,9 @@ export const A09RecordSchema = z
           sourceSha256: HashSchema,
           finalPrimarySha256: HashSchema,
           lineageSha256: HashSchema,
+          /** CV2-05f1b: both or neither; see `superRefine`. Absent in A's own records. */
+          basis: z.literal(FRONT_SCREEN_BASIS).optional(),
+          reviewer: z.string().max(256).optional(),
         })
         .optional(),
       appearance: z
@@ -212,6 +218,15 @@ export const A09RecordSchema = z
     )
       issue('a09_rejected_invalid');
     if (r.mobile && r.mobileMissingReason !== null) issue('a09_mobile_reason_invalid');
+    // CV2-05f1b: numeric front evidence names its basis and a numeric-gate reviewer, and nothing
+    // else may ever carry the `numeric-gate:` reviewer (so no human-looking reviewer can appear).
+    const front = r.attestations.front;
+    if (
+      front &&
+      ((front.basis === undefined) !== (front.reviewer === undefined) ||
+        (front.reviewer !== undefined && !NUMERIC_GATE_REVIEWER_PATTERN.test(front.reviewer)))
+    )
+      issue('a09_front_basis_invalid');
   });
 export type A09Record = z.infer<typeof A09RecordSchema>;
 

@@ -4,6 +4,7 @@
  * expectations. No I/O: digests of every A reference come from the worker CLI's re-hash.
  */
 import { z } from 'zod';
+import { additionsArtifacts, bulkReportBlock, type A09AdditionsInput } from './a09-additions';
 import {
   A09_FINAL_FILES,
   A09_OUTPUT_ROOT,
@@ -27,7 +28,7 @@ import {
   type MergedA09Final,
 } from './a09-supplement';
 import { FIXTURE_GENERATOR, FIXTURE_KIND_CATEGORY } from './fixture-policy';
-import { boundsSize, SAM_ENDPOINT, WORKER_MOBILE_SOURCES } from './gate';
+import { boundsSize, BULK_GATE_PROFILE, SAM_ENDPOINT, WORKER_MOBILE_SOURCES } from './gate';
 import { byteCompare, indexRegistry, sha256, stableJson, type FamilyRegistry } from './identity';
 import { derivePublicName } from './names';
 import { generatorParamAxes, referenceDeviation, roundDimensionsMm } from './reference-dimensions';
@@ -35,6 +36,8 @@ import { jsonDepth, parseStrictJson } from './strict-json';
 import {
   AXIS_MAPPING,
   DimensionsSchema,
+  FRONT_SCREEN_BASIS,
+  FRONT_SCREEN_RECEIPT_KIND,
   ManifestSchema,
   ProcessedFactsSchema,
   ScaleEvidenceInputSchema,
@@ -80,9 +83,22 @@ export const A09_REVIEW_REASONS: readonly string[] = Object.freeze([
   'scale_outside_tolerance',
   'visible_brand_mark',
   'visual_asset_failure',
+  // CV2-05f1b: numeric screens of the bulk run (a reviewable, reversible decision, never a fault of the evidence).
+  'category_cap_exceeded',
+  'category_not_canonical_leaf',
+  'front_suspect_flipped',
+  'images_near_duplicate',
+  'mount_default_conflict',
+  'mount_geometry_suspect',
+  'owner_drop_family',
+  'role_unsupported',
+  'scale_basis_mismatch',
+  'scale_outlier',
 ]);
 /** C9: numeric budget failures. */
 export const A09_BUDGET_REASONS: readonly string[] = Object.freeze([
+  // CV2-05f1b: the importer's own budget quarantine of the processed set (CV2-05f §1.2).
+  'budget_failed',
   'mobile_texture',
   'mobile_triangles',
   'primary_texture',
@@ -105,6 +121,7 @@ export const A09_EVIDENCE_REASONS: readonly string[] = Object.freeze([
   'dimensions_mismatch',
   'duplicate_json_key',
   'evidence_invalid',
+  'file_missing',
   'file_missing_or_too_large',
   'final_a01_missing',
   'final_numeric_failed',
@@ -190,6 +207,20 @@ export const A09_FLAG_DISPOSITION: Readonly<Record<string, A09FlagDisposition>> 
   selection_difference: { disposition: 'information' },
   visual_not_checked: { disposition: 'block', reason: 'visual_not_checked' },
 });
+/**
+ * CV2-05f1b: dispositions that differ under the `bulk-abo-1` profile (additions bundle only). Every
+ * other flag keeps its strict disposition; an unlisted flag still blocks (`source_flag_unknown`).
+ * `numeric_gate_only` is the marker flag of the numeric-gate-only run (detail = profile + policy
+ * digest); `front_unscreened` and `category_pt_conflict` are information, never quarantine.
+ */
+export const A09_BULK_FLAG_DISPOSITION: Readonly<Record<string, A09FlagDisposition>> =
+  Object.freeze({
+    ...A09_FLAG_DISPOSITION,
+    category_pt_conflict: { disposition: 'information' },
+    front_unscreened: { disposition: 'information' },
+    numeric_gate_only: { disposition: 'information' },
+    visual_not_checked: { disposition: 'information' },
+  });
 /** C1 (owner 2026-10-26): reported deviation threshold; never blocks admission. */
 export const REFERENCE_DEVIATION_GROSS_RATIO = 0.25;
 const CC0_TERMS = 'https://creativecommons.org/publicdomain/zero/1.0/';
@@ -222,6 +253,8 @@ export interface A09AdapterContext {
   samEquivalents?: SamEquivalents;
   /** CV2-05a7b: the supplement bundle replacing the 15 allowlisted records (parsed on its own). */
   supplement?: A09SupplementInput;
+  /** CV2-05f1b: the bulk additions bundle (profile `bulk-abo-1`); absent → strict-only run. */
+  additions?: A09AdditionsInput;
 }
 /** S8: output-schema caps; a record over them is blocked (`a09_record_too_large`), never aborted. */
 export const A09_RECORD_CAPS = Object.freeze({
@@ -310,7 +343,20 @@ function aliasSlug(slug: string): string {
  * record-level problems become blockers or information so every record stays in the report.
  */
 export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
-  const parsed: MergedA09Final = parseA09Bundles(bundle, ctx.supplement);
+  const parsed: MergedA09Final = parseA09Bundles(
+    bundle,
+    ctx.supplement,
+    ctx.additions
+      ? {
+          ...ctx.additions,
+          seeded: new Set(
+            SelectionSchema.parse(ctx.selection).records.map((r) => idOf(r.source, r.modelId)),
+          ),
+        }
+      : undefined,
+  );
+  // CV2-05f1b: the profile belongs to the additions bundle; every other record is evaluated strict.
+  const bulkSourceIds = new Set(parsed.additions?.sourceIds ?? []);
   const selection = SelectionSchema.parse(ctx.selection);
   // K4: the selection's own provenance must be among the artifacts this run actually loaded.
   for (const artifact of selection.sourceArtifacts)
@@ -371,6 +417,7 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
     })),
     // §7.5: the supplement's own bound files, next to `output:<file>`.
     ...(parsed.supplement ? supplementArtifacts(parsed.supplement) : []),
+    ...(parsed.additions ? additionsArtifacts(parsed.additions) : []),
   ];
   const bySource = new Map<Source, CatalogRecord[]>(A09_SOURCES.map((s) => [s, []]));
   const evidenceBySource = new Map<Source, Map<string, Artifact>>(
@@ -417,13 +464,42 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
     for (const code of unrecognised) (unrecognisedReasons[code] ??= []).push(r.sourceId);
     if (r.status === 'rejected') blockers.add('owner_drop');
 
+    // CV2-05f1b: numeric-gate-only evidence exists only in the additions bundle and only there.
+    const bulk = bulkSourceIds.has(r.sourceId);
+    if (bulk) {
+      const numeric = r.flags.filter((f) => f.code === 'numeric_gate_only');
+      if (
+        numeric.length !== 1 ||
+        stableJson(numeric[0]!.detail) !==
+          stableJson({ profile: BULK_GATE_PROFILE, policySha256: parsed.additions!.policySha256 })
+      )
+        blockers.add('numeric_gate_flag_invalid');
+      else
+        information.push({
+          code: 'numeric_gate_only',
+          profile: BULK_GATE_PROFILE,
+          policySha256: parsed.additions!.policySha256,
+        });
+      if (
+        r.visual.state !== 'not_checked' ||
+        r.visual.ledger ||
+        r.attestations.appearance ||
+        r.receipts.a03.length ||
+        r.sourceArtifacts.some((a) => a.kind === 'render_receipt' || a.kind === 'visual_ledger')
+      )
+        blockers.add('profile_evidence_mixed');
+    } else if (
+      r.attestations.front?.basis !== undefined ||
+      r.sourceArtifacts.some((a) => a.kind === FRONT_SCREEN_RECEIPT_KIND)
+    )
+      blockers.add('profile_evidence_mixed');
+    const dispositions = bulk ? A09_BULK_FLAG_DISPOSITION : A09_FLAG_DISPOSITION;
+
     // C3 flag dispositions.
     const flagRows: A09ReportRow['flags'] = [];
     const informed = new Set<string>();
     for (const flag of r.flags) {
-      const rule = Object.hasOwn(A09_FLAG_DISPOSITION, flag.code)
-        ? A09_FLAG_DISPOSITION[flag.code]!
-        : undefined;
+      const rule = Object.hasOwn(dispositions, flag.code) ? dispositions[flag.code]! : undefined;
       flagRows.push({
         code: flag.code,
         disposition: rule?.disposition ?? 'block',
@@ -532,8 +608,14 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
     const a04 = r.receipts.a04;
     // S2: the front evidence must be one of this record's own re-hashed render receipts.
     const frontInput = r.attestations.front;
+    // CV2-05f1b: bulk front evidence is a numeric screen receipt, never a render receipt.
+    const frontCandidates = bulk
+      ? frontInput?.basis === FRONT_SCREEN_BASIS
+        ? r.sourceArtifacts.filter((a) => a.kind === FRONT_SCREEN_RECEIPT_KIND)
+        : []
+      : [...r.receipts.a03, ...r.sourceArtifacts.filter((a) => a.kind === 'render_receipt')];
     const frontView = frontInput
-      ? [...r.receipts.a03, ...r.sourceArtifacts.filter((a) => a.kind === 'render_receipt')].find(
+      ? frontCandidates.find(
           (value) =>
             value.root !== A09_OUTPUT_ROOT &&
             value.sha256 === frontInput.evidenceSha256 &&
@@ -548,10 +630,16 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
       a04 &&
       frontInput.finalPrimarySha256 === r.primary.sha256 &&
       frontInput.lineageSha256 === a04.sha256
-        ? { value: '+Z', artifactSha256: frontInput.evidenceSha256, lineageSha256: a04.sha256 }
+        ? {
+            value: '+Z',
+            artifactSha256: frontInput.evidenceSha256,
+            lineageSha256: a04.sha256,
+            ...(bulk ? ({ basis: FRONT_SCREEN_BASIS } as const) : {}),
+          }
         : undefined;
-    const ledger = r.visual.ledger;
-    const appearanceInput = r.attestations.appearance;
+    // A bulk record never carries visual evidence, even if it was (wrongly) supplied.
+    const ledger = bulk ? null : r.visual.ledger;
+    const appearanceInput = bulk ? undefined : r.attestations.appearance;
     const appearance =
       appearanceInput &&
       r.visual.state === 'pass' &&
@@ -941,6 +1029,8 @@ export function adaptA09Final(bundle: A09FinalBundle, ctx: A09AdapterContext) {
       ? { revision: ctx.categoryOverrides.revision, sha256: ctx.categoryOverrides.sha256 }
       : null,
     samEquivalentsSha256: ctx.samEquivalents?.sha256 ?? null,
+    /** CV2-05f1b §4.1.3: present only when the bulk additions bundle was merged. */
+    ...(parsed.additions ? { bulk: bulkReportBlock(parsed.additions, parsed.records) } : {}),
     /** CV2-05a7b §7.5: which records the supplement replaced and its pins. */
     supplement: parsed.supplement
       ? {
