@@ -79,3 +79,26 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
   - Legacy spot and curtain products: the owner disliked both (poor photo and type). Replace the spot with an ABO equivalent or a Blender-drawn model; regenerate the curtains or pull ABO curtains (05f has 14 `perde`) into the seed. Goes into the legacy-replacement work (05L).
   - Q7: yes, the 5 moved beds take the `yatak` price band.
   - Hosts accept only suitable guests: beds take pillows, duvets/quilts and blankets; sofas take only cushions (kirlent/yastık). Fold into CV2-12 12c-2 as a host→guest compatibility rule (seat/mattress support surface plus an allowed-guest category list).
+
+## Round 3 — C to G (2026-10-28)
+
+| Step | Result | Owner note |
+|---|---|---|
+| B13 | PASS | (see round 2 note; single-step choice = 12c-2) |
+| C1 ABO kaynak satırları | PASS (bug) | Reader açılıyor ve o readerdan çıkamıyorum. |
+| C2 SAM kaynak satırları | PASS (bug) | Reader açılıyor ve o readerdan çıkamıyorum. |
+| C3 Lisanslar sayfası | PASS (bug) | Sayfalı liste geliyor ama o sayfadan çıkamıyorum. |
+| C4 Mobil lisanslar | PASS | |
+| C5 Eski ürünlerde kaynak yok | PASS | |
+| D1 Seed "Satıcıya sor" | PASS | İstersem Renoda Stüdyo vendorüne gidip cevap verebiliyor muyum? |
+| D2 Ayar kapatınca buton gizleniyor | FAIL | Mesaj seçeneğini kapatmayı göremedim. Playwright'ta dene. |
+| D3–D6 | SKIPPED | Playwright'ta (D5 telefonda/emülasyonda) test edilsin. |
+| E1–E2 | SKIPPED | Başka türlü gönderemiyor muyum? Playwright'ta dene. |
+| F1 | SKIPPED | Boyadan kastım: Filli Boya gibi sadece boya satan bir firmanın boya ürünlerini seçerek uygulamada duvarlara boya koyabilmesi; bu da satış ürünlerine girecekti. Playwright'ta test et. |
+| F2–F3 | SKIPPED | Playwright'ta test et. |
+| G1–G4 | PASS | |
+
+### Follow-ups from round 3
+- C1–C3: after opening a source link (in-app reader/browser) or the credits page, the owner cannot get back. Investigate navigation/back on web and in the app.
+- D2: the vendor "mesaj" contact switch (Mağaza > Konumlar) was not discoverable; run D2–D6 in Playwright and check discoverability.
+- E1–E2, F1–F3: run in Playwright.
