@@ -1,0 +1,124 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** A room (with the given structures) and an empty design on it, opened in the editor. */
+async function setup(page: Page, room: { openings?: unknown[]; structures?: unknown[]; structureOpenings?: unknown[] }) {
+  const registration = await page.request.post('/api/v1/auth/register', {
+    data: { name: 'Opening Products Test', email: `opening-products-${stamp()}@test.local`, password: 'password123', privacyConsent: true },
+  });
+  expect(registration.ok()).toBeTruthy();
+  const { accessToken } = (await registration.json()) as { accessToken: string };
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const created = await page.request.post('/api/v1/rooms/rect', {
+    headers,
+    data: { name: 'Opening products room', ceilingHeight: 2.7, width: 4.2, depth: 3.6 },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id: roomId } = (await created.json()) as { id: string };
+  const patched = await page.request.patch(`/api/v1/rooms/${roomId}`, { headers, data: room });
+  expect(patched.ok()).toBeTruthy();
+  const design = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Opening products design' } });
+  expect(design.ok()).toBeTruthy();
+  const { id: designId } = (await design.json()) as { id: string };
+  await page.context().addInitScript((token) => {
+    if (!localStorage.getItem('keyif.auth'))
+      localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 }));
+  }, accessToken);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  return { roomId, designId, headers };
+}
+
+async function r3f(page: Page) {
+  return page.evaluate(async () => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    return !!_roots.get(document.querySelector('canvas'))?.store.getState().scene;
+  });
+}
+
+const wall = { id: 'iw', kind: 'WALL', shape: 'RECT', x: 2.1, z: 1.8, width: 2, depth: 0.1, rotationY: 0 };
+// In front of the interior wall as the default camera sees the room, so a press lands on it.
+const column = { id: 'col', kind: 'COLUMN', shape: 'RECT', x: 1, z: 2.8, width: 0.4, depth: 0.4, rotationY: 0 };
+
+test('a column is dragged in 3D, saved and kept after reload (53-A)', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'Mouse drag in the 3D view');
+  test.setTimeout(120_000);
+  const { roomId, headers } = await setup(page, { structures: [wall, column] });
+  await expect.poll(() => r3f(page)).toBe(true);
+  // Project the column's centre and a point 1.5 m along +x, 1 m up, through the live camera.
+  const [from, to] = await page.evaluate(async () => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    const root = _roots.get(document.querySelector('canvas')).store.getState();
+    const r = root.gl.domElement.getBoundingClientRect();
+    const at = (x: number, y: number, z: number) => {
+      const p = root.camera.position.clone().set(x, y, z).project(root.camera);
+      return { x: r.left + ((p.x + 1) * r.width) / 2, y: r.top + ((1 - p.y) * r.height) / 2 };
+    };
+    // Grab the middle of the column's front face; the drag follows the floor plane under the ray.
+    return [at(1, 1.2, 3.01), at(2.5, 1.2, 3.01)];
+  });
+  await page.mouse.move(from!.x, from!.y);
+  await page.mouse.down();
+  await page.mouse.move(to!.x, to!.y, { steps: 12 });
+  await page.mouse.up();
+  const read = async () => {
+    const res = await page.request.get(`/api/v1/rooms/${roomId}`, { headers });
+    const { document } = (await res.json()) as { document: { structures: { id: string; x: number; z: number }[] } };
+    return document.structures.find((s) => s.id === 'col');
+  };
+  // Perspective: the floor-plane move under a ray grabbed 1.2 m up is not exactly 1.5 m.
+  await expect.poll(async () => (await read())?.x ?? 0, { timeout: 15_000 }).toBeGreaterThan(1.6);
+  const saved = await read();
+  expect(Math.abs(saved!.z - 2.8)).toBeLessThan(0.5);
+  await page.reload();
+  await expect.poll(() => r3f(page)).toBe(true);
+  expect((await read())!.x).toBeCloseTo(saved!.x, 5);
+});
+
+test('the baseboard runs round columns and interior walls (53-B)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId, headers } = await setup(page, { structures: [wall, column] });
+  const d = (await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json()) as {
+    version: number;
+    scene: Record<string, unknown>;
+  };
+  const put = await page.request.put(`/api/v1/designs/${designId}`, {
+    headers,
+    data: { baseVersion: d.version, scene: { ...d.scene, baseboard: { key: 'wall/paint-white', height: 0.1, thickness: 0.015 } } },
+  });
+  expect(put.ok()).toBeTruthy();
+  await page.reload();
+  await expect.poll(() => r3f(page)).toBe(true);
+  const names = () =>
+    page.evaluate(async () => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+      const root = _roots.get(document.querySelector('canvas')).store.getState();
+      return ['iw', 'col'].map((id) => !!root.scene.getObjectByName(`structure-baseboard-${id}`));
+    });
+  await expect.poll(names).toEqual([true, true]);
+});
+
+test('the wall sheet lists interior walls and columns and paints them (53-C)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId, headers } = await setup(page, { structures: [wall, column] });
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Duvar', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Duvar', exact: true });
+  await expect(panel.getByRole('button', { name: 'Kolon 1', exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'İç duvar 1', exact: true }).click();
+  await panel.getByRole('button', { name: 'Adaçayı', exact: true }).click();
+  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await page.getByRole('button', { name: 'Kaydet' }).click();
+  await expect
+    .poll(async () => {
+      const body = (await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json()) as {
+        scene: { structureFinishes?: { structureId: string; material: { key: string } }[]; walls: unknown[] };
+      };
+      return { finishes: body.scene.structureFinishes, walls: body.scene.walls };
+    })
+    .toEqual({ finishes: [{ structureId: 'iw', material: { key: 'wall/paint-sage' } }], walls: [] });
+});

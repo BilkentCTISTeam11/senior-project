@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  type MaterialRef,
   type ExteriorLight,
   type FixtureLight,
   type OpeningFinish,
@@ -9,6 +10,7 @@ import {
   type RoomOpening,
   type RoomStructure,
   type SceneDocument,
+  type StructureOpening,
 } from '@keyif/scene-schema';
 import {
   BASEBOARD_THICKNESS_MAX,
@@ -19,17 +21,24 @@ import {
   floorElevationAt,
   geometricSize,
   DEFAULT_BASEBOARD_THICKNESS,
+  interiorWallJunctions,
+  offsetAtPoint,
+  curtainOnRail,
+  nearestRail,
+  railForWindow,
+  structureOpeningsOf,
   placedItemRotationY,
   resolveExterior,
   snapFootprintToWalls,
   structureFaces,
   wallsOf,
+  type CostSummary,
   type ProductDims,
   type ValidationResult,
   validateScene,
 } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { isHeightAdjustable, pinFixedItems, pinnedHeight } from './heightRules';
+import { isCurtain, isHeightAdjustable, maxRecess, pinFixedItems, pinnedHeight, recessOf } from './heightRules';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
 import {
   type MeasurementKind,
@@ -44,6 +53,16 @@ export type CameraRequestKind = 'reset' | 'focus' | 'zoomIn' | 'zoomOut';
 
 export type CameraMode =
   'ORBIT' | 'TOP_DOWN' | 'TOP_3D' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
+export type WallTarget = number | 'all' | `structure:${string}`;
+/** The structure id a wall-sheet target names, or null for a room wall / all walls. */
+export const structureTargetId = (target: WallTarget): string | null =>
+  typeof target === 'string' && target.startsWith('structure:') ? target.slice('structure:'.length) : null;
+
+/** See `EditorState.wallPickPurpose`. */
+export type WallPickPurpose =
+  | { kind: 'material' }
+  | { kind: 'opening'; type: Extract<OpeningType, 'DOOR' | 'WINDOW'> };
+
 export type Sheet =
   | null
   | 'catalog'
@@ -65,6 +84,8 @@ export const BASEBOARD_HEIGHT_MIN = 0.04;
 export const BASEBOARD_HEIGHT_MAX = 0.2;
 
 interface EditorState {
+  readOnly: boolean;
+  publicCost: CostSummary | null;
   designId: string | null;
   roomId: string | null;
   name: string;
@@ -86,8 +107,19 @@ interface EditorState {
   walkthroughReturn: CameraMode;
   sheet: Sheet;
   /** Wall picker target; shared with the 3D wall click handler. */
-  wallTarget: number | 'all';
+  /** A room wall's index, every wall, or (53-C) a column/interior wall as `structure:<id>`. */
+  wallTarget: WallTarget;
   wallPick: boolean;
+  /**
+   * What a click on a wall does while `wallPick` is on: pick the wall-material target (the wall
+   * sheet's "Duvar seç"), or start a new door/window draft at the clicked point (task 50-B).
+   */
+  wallPickPurpose: WallPickPurpose;
+  /**
+   * Why the last door/window pick did not add one: no room on that wall (shown in the openings
+   * tab), or a column was clicked (shown in the pick prompt, which stays open).
+   */
+  openingPickFailed: false | 'noRoom' | 'column';
   hoveredWall: number | null;
   /** Set alongside `sheet: 'catalog'` by `startReplace`: the catalog panel opens in replace mode
    * for this item instead of adding a new one. Cleared whenever `openSheet` is called directly. */
@@ -101,6 +133,14 @@ interface EditorState {
    * and collision keep using the saved room.
    */
   structureDrafts: RoomStructure[] | null;
+  /**
+   * 53-A: a column/interior wall dropped after a drag in the 3D view, waiting to be PATCHed (by
+   * `useStructureMovePersister`, outside the canvas). Its new layout is drawn through
+   * `structureDrafts` meanwhile.
+   */
+  structureMove: { id: string; structures: RoomStructure[] } | null;
+  /** Why the last dragged structure could not be saved; shown briefly over the editor. */
+  structureMoveError: string | null;
   /** The structure whose card is being edited (highlighted in 3D); a click on one in 3D picks it. */
   activeStructureId: string | null;
   /** Center of the selection toolbar in viewport pixels; null uses the bottom-center default. */
@@ -131,6 +171,8 @@ interface EditorState {
     room: RoomDocument;
     scene: SceneDocument;
     products: EditorProduct[];
+    readOnly?: boolean;
+    publicCost?: CostSummary;
   }) => void;
   addProducts: (products: EditorProduct[]) => void;
   select: (id: string | null) => void;
@@ -142,10 +184,11 @@ interface EditorState {
   enterWalkthrough: () => void;
   exitWalkthrough: () => void;
   openSheet: (sheet: Sheet) => void;
-  setWallTarget: (target: number | 'all') => void;
-  startWallPick: () => void;
+  setWallTarget: (target: WallTarget) => void;
+  startWallPick: (purpose?: WallPickPurpose) => void;
   cancelWallPick: () => void;
-  finishWallPick: (index: number) => void;
+  /** `along`: metres from the wall's start to the clicked point, used to place a new opening. */
+  finishWallPick: (index: number, along?: number) => void;
   setHoveredWall: (index: number | null) => void;
   /** Opens the catalog panel in replace mode for this item (see `replaceItemId`). */
   startReplace: (itemId: string) => void;
@@ -179,9 +222,21 @@ interface EditorState {
   setRotation: (id: string, radians: number) => void;
   removeItem: (id: string) => void;
   setVariant: (id: string, variantId: string | null) => void;
-  setFloor: (key: string) => void;
-  setWall: (key: string, wallIndex?: number) => void;
-  setCeiling: (key: string) => void;
+  setFloor: (material: string | MaterialRef) => void;
+  setWall: (material: string | MaterialRef, wallIndex?: number) => void;
+  /**
+   * 51-B: paints a column or interior wall (a library key or a surface product), or with null
+   * returns it to the room's default wall material. One undo step.
+   */
+  setStructureMaterial: (structureId: string, material: string | MaterialRef | null) => void;
+  /**
+   * 54-C: curtain rails. Adding one over a window (by its opening id), changing its length or
+   * removing it is one undo step; curtains under a new or longer rail are hung on it.
+   */
+  addCurtainRail: (openingId: string) => void;
+  setCurtainRailLength: (railId: string, length: number) => void;
+  removeCurtainRail: (railId: string) => void;
+  setCeiling: (material: string | MaterialRef) => void;
   /** `null` turns the baseboard off; a key turns it on (or changes its colour), keeping its
    * existing dimensions if it was already on, else using the defaults. */
   setBaseboardMaterial: (key: string | null) => void;
@@ -189,6 +244,11 @@ interface EditorState {
   setBaseboardThickness: (thickness: number, options?: { transient?: boolean }) => void;
   /** Door / window shape or colour for one opening (merged into the scene's `openings`). */
   setOpeningFinish: (openingId: string, patch: Omit<OpeningFinish, 'openingId'>) => void;
+  /**
+   * Task 50-A: fits a door/window product into an opening ("Ürünle değiştir"), or with null takes
+   * it out again so the procedural style and colour show. One undo step either way.
+   */
+  setOpeningProduct: (openingId: string, product: { productId: string; variantId?: string } | null) => void;
   setExteriorLight: (
     patch: Omit<Partial<ExteriorLight>, 'colorTemp'> & {
       /** `null` clears back to the mode's implicit default (daylight white). */
@@ -201,7 +261,7 @@ interface EditorState {
   setFixtureLight: (
     itemId: string,
     patch: Omit<
-      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle'>>,
+      Partial<Pick<FixtureLight, 'on' | 'intensity' | 'colorTemp' | 'angle' | 'recess'>>,
       'colorTemp' | 'angle'
     > & {
       colorTemp?: number | null;
@@ -221,12 +281,31 @@ interface EditorState {
   addOpeningDraft: (
     wallIndex: number,
     type: Extract<OpeningType, 'DOOR' | 'WINDOW'>,
+    /** Centre the new opening here (metres along the wall) when it fits; else a free spot. */
+    along?: number,
   ) => string | null;
+  /**
+   * Task 50-E: as `addOpeningDraft`, in an interior wall: the draft goes into
+   * `room.structureOpenings`, clear of its other openings and of any junction with another wall
+   * or a column. Returns its id, or null when nothing fits.
+   */
+  addStructureOpeningDraft: (
+    structureId: string,
+    type: Extract<OpeningType, 'DOOR' | 'WINDOW'>,
+    along?: number,
+  ) => string | null;
+  /** A click on a column or interior wall while picking a wall for a new door/window. */
+  finishStructurePick: (structureId: string, along?: number) => void;
   /** Repositions the current draft opening along its wall (clamped to the wall's own length; the
    * caller — the drag handler — is responsible for keeping it clear of other openings). */
   moveOpeningDraft: (offset: number) => void;
   /** Changes a draft's dimensions locally; the room PATCH happens only on confirmation. */
   resizeOpeningDraft: (size: Pick<RoomOpening, 'width' | 'height' | 'sillHeight'>) => void;
+  /** 55-A: sets the draft door's swing locally (saved with the draft on confirmation). */
+  setOpeningDraftSwing: (swing: RoomOpening['swing']) => void;
+  /** 55-B: which doors are shown open in 3D — view state only, never saved or undone. */
+  openDoors: Record<string, true>;
+  toggleDoorOpen: (openingId: string) => void;
   /** Discards the draft opening (removes it from `room.openings` again). */
   cancelOpeningDraft: () => void;
   /** Replaces the draft with the server room and re-keys its scene finish to the server id. */
@@ -234,10 +313,70 @@ interface EditorState {
   /** Drops the draft flag without changing the room (used by older local flows). */
   clearDraftOpening: () => void;
   setStructureDrafts: (structures: RoomStructure[] | null) => void;
+  requestStructureMove: (id: string, structures: RoomStructure[]) => void;
+  finishStructureMove: (error?: string | null) => void;
   setActiveStructure: (id: string | null) => void;
 }
 
 /** Move (or discard) a draft finish in both the current scene and its undo history. */
+/**
+ * 54-C: hangs every curtain that sits along a rail's span on that rail: in front of the window,
+ * its top at the rod. A curtain off every rail is left where it is (validation blocks it).
+ */
+function hangCurtains(
+  scene: SceneDocument,
+  room: RoomDocument,
+  products: Record<string, EditorProduct>,
+): SceneDocument {
+  const walls = wallsOf(room.floorPolygon);
+  let changed = false;
+  const items = scene.items.map((item) => {
+    const product = products[item.productId];
+    const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
+    if (!product || !wall || !isCurtain(product)) return item;
+    const along = (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+    const rail = (scene.curtainRails ?? []).find(
+      (r) => r.wallIndex === item.wallIndex && along >= r.offset - 0.3 && along <= r.offset + r.length + 0.3,
+    );
+    if (!rail) return item;
+    const hung = curtainOnRail(rail, wall, along, geometricSize(product).height);
+    if (
+      Math.abs(hung.x - item.position.x) < 1e-6 &&
+      Math.abs(hung.y - item.position.y) < 1e-6 &&
+      Math.abs(hung.z - item.position.z) < 1e-6
+    )
+      return item;
+    changed = true;
+    return { ...item, position: { x: hung.x, y: hung.y, z: hung.z } };
+  });
+  return changed ? { ...scene, items } : scene;
+}
+
+/** The room with one opening, outer wall or interior wall (50-E), changed. */
+function patchOpening(
+  room: RoomDocument,
+  id: string,
+  patch: Partial<Pick<RoomOpening, 'offset' | 'width' | 'height' | 'sillHeight' | 'swing'>>,
+): RoomDocument {
+  return {
+    ...room,
+    openings: room.openings.map((o) => (o.id === id ? { ...o, ...patch } : o)),
+    ...(room.structureOpenings
+      ? { structureOpenings: room.structureOpenings.map((o) => (o.id === id ? { ...o, ...patch } : o)) }
+      : {}),
+  };
+}
+
+function withoutOpening(room: RoomDocument, id: string): RoomDocument {
+  return {
+    ...room,
+    openings: room.openings.filter((o) => o.id !== id),
+    ...(room.structureOpenings
+      ? { structureOpenings: room.structureOpenings.filter((o) => o.id !== id) }
+      : {}),
+  };
+}
+
 function moveOpeningFinishId(scene: SceneDocument, from: string, to: string | null): SceneDocument {
   const finishes = scene.openings ?? [];
   const draftFinish = finishes.find((finish) => finish.openingId === from);
@@ -294,7 +433,17 @@ function newId(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export const useEditorStore = create<EditorState>()((set, get) => ({
+/** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
+export const VIEWER_ACTIONS = new Set(['load', 'openSheet', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting']);
+
+function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
+  return (...args: never[]) => readOnly() ? fallback : action(...args);
+}
+
+export const useEditorStore = create<EditorState>()((set, get) => {
+const state: EditorState = {
+  readOnly: false,
+  publicCost: null,
   designId: null,
   roomId: null,
   name: '',
@@ -312,6 +461,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   sheet: null,
   wallTarget: 'all',
   wallPick: false,
+  wallPickPurpose: { kind: 'material' },
+  openingPickFailed: false,
   hoveredWall: null,
   replaceItemId: null,
   toolbarPosition: null,
@@ -329,13 +480,18 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   measurements: readMeasurementsPref(),
   draftOpeningId: null,
   structureDrafts: null,
+  structureMove: null,
+  structureMoveError: null,
   activeStructureId: null,
 
-  load: ({ designId, roomId, name, version, room, scene: saved, products }) => {
+  load: ({ designId, roomId, name, version, room, scene: saved, products, readOnly = false, publicCost }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
     // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
     const scene = pinFixedItems(room, saved, map);
     set({
+      readOnly,
+      publicCost: readOnly ? publicCost ?? null : null,
+      ...(readOnly ? { sheet: null, cameraMode: 'ORBIT' as const, ...planZoomState(1) } : {}),
       designId,
       roomId,
       name,
@@ -346,6 +502,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       selectedId: null,
       wallTarget: 'all',
       wallPick: false,
+      wallPickPurpose: { kind: 'material' },
+      openingPickFailed: false,
       hoveredWall: null,
       hoveredItemId: null,
       hoveredHandle: null,
@@ -397,19 +555,51 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         : s,
     ),
   openSheet: (sheet) =>
-    set({ sheet, wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) }),
+    set({ sheet: get().readOnly && sheet !== 'cost' ? null : sheet, wallPick: false, hoveredWall: null, replaceItemId: null, ...(sheet === 'wall' ? { wallTarget: 'all' } : {}) }),
   setWallTarget: (wallTarget) => set({ wallTarget }),
-  startWallPick: () => set((s) => ({
+  startWallPick: (purpose = { kind: 'material' }) => set((s) => ({
     sheet: null,
     wallPick: true,
+    wallPickPurpose: purpose,
+    openingPickFailed: false,
     hoveredWall: null,
     hoveredItemId: null,
     hoveredHandle: null,
     selectedId: null,
     cameraMode: s.cameraMode === 'FLOOR_PLAN' ? 'ORBIT' : s.cameraMode,
   })),
-  cancelWallPick: () => set({ sheet: 'wall', wallPick: false, hoveredWall: null }),
-  finishWallPick: (wallTarget) => set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget }),
+  cancelWallPick: () =>
+    set((s) => ({
+      sheet: s.wallPickPurpose.kind === 'opening' ? 'openings' : 'wall',
+      wallPick: false,
+      hoveredWall: null,
+    })),
+  finishStructurePick: (structureId, along) => {
+    const { wallPickPurpose: purpose, room } = get();
+    // 53-C: picking the wall to paint also takes a column or interior wall.
+    if (purpose.kind === 'material') {
+      set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget: `structure:${structureId}` });
+      return;
+    }
+    // A column has no far side to open into: say so and stay in pick mode for another click.
+    if (room?.structures?.find((s) => s.id === structureId)?.kind !== 'WALL') {
+      set({ openingPickFailed: 'column' });
+      return;
+    }
+    set({ wallPick: false, hoveredWall: null });
+    const id = get().addStructureOpeningDraft(structureId, purpose.type, along);
+    set({ sheet: 'openings', openingPickFailed: id === null ? 'noRoom' : false });
+  },
+  finishWallPick: (index, along) => {
+    const purpose = get().wallPickPurpose;
+    if (purpose.kind === 'material') {
+      set({ sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget: index });
+      return;
+    }
+    set({ wallPick: false, hoveredWall: null });
+    const id = get().addOpeningDraft(index, purpose.type, along);
+    set({ sheet: 'openings', openingPickFailed: id === null ? 'noRoom' : false });
+  },
   setHoveredWall: (hoveredWall) => set({ hoveredWall }),
   startReplace: (itemId) => set({ sheet: 'catalog', replaceItemId: itemId }),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
@@ -658,12 +848,6 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           );
           position = { ...position, x: snapped.cx, z: snapped.cz };
         }
-        if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
-          position = { ...position, y: floorElevationAt(room, position.x, position.z) };
-        }
-        // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
-        const pinned = item && room && product ? pinnedHeight(room, { position }, product) : null;
-        if (pinned !== null) position = { ...position, y: pinned };
         // Never let a floor/surface/ceiling item leave the room — wall items are already
         // confined to their wall's own length in Draggable, and to a wall's plane by construction.
         if (item && room && product && item.anchor !== 'WALL') {
@@ -680,6 +864,35 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           );
           position = { ...position, x: clamped.cx, z: clamped.cz };
         }
+        if (item && room && (item.anchor === 'FLOOR' || item.anchor === 'SURFACE')) {
+          position = { ...position, y: floorElevationAt(room, position.x, position.z) };
+        }
+        // A fixed-height item follows the local ceiling as it moves (e.g. under a dropped border).
+        // 54-C: a curtain dragged along a wall snaps onto that wall's nearest curtain rail, in front
+        // of the window frame and sill, its top at the rod (`curtainOnRail`).
+        const onWall = wallIndex ?? item?.wallIndex;
+        const curtainWall = room && onWall !== undefined ? wallsOf(room.floorPolygon)[onWall] : undefined;
+        if (item && product && curtainWall && isCurtain(product)) {
+          const along =
+            (position.x - curtainWall.start[0]) * curtainWall.dir[0] +
+            (position.z - curtainWall.start[1]) * curtainWall.dir[1];
+          const rail = nearestRail(s.curtainRails, onWall, along);
+          if (rail) {
+            const hung = curtainOnRail(rail, curtainWall, along, geometricSize(product).height);
+            position = { x: hung.x, y: hung.y, z: hung.z };
+          }
+        }
+        const pinned =
+          item && room && product
+            ? pinnedHeight(
+                room,
+                { position, wallIndex: onWall },
+                product,
+                recessOf(s, item.id, product),
+                s.curtainRails,
+              )
+            : null;
+        if (pinned !== null) position = { ...position, y: pinned };
         if (
           !item ||
           (item.position.x === position.x &&
@@ -758,20 +971,67 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       ...s,
       items: s.items.map((i) => (i.id === id ? { ...i, variantId } : i)),
     })),
-  setFloor: (key) => get().commit((s) => ({ ...s, floor: { key } })),
-  setWall: (key, wallIndex) =>
+  setFloor: (material) => get().commit((s) => ({ ...s, floor: typeof material === 'string' ? { key: material } : { ...material } })),
+  setWall: (material, wallIndex) =>
     get().commit((s) =>
       wallIndex === undefined
-        ? { ...s, defaultWall: { key }, walls: [] }
+        ? { ...s, defaultWall: typeof material === 'string' ? { key: material } : { ...material }, walls: [] }
         : {
             ...s,
             walls: [
               ...s.walls.filter((w) => w.wallIndex !== wallIndex),
-              { wallIndex, material: { key } },
+              { wallIndex, material: typeof material === 'string' ? { key: material } : { ...material } },
             ],
           },
     ),
-  setCeiling: (key) => get().commit((s) => ({ ...s, ceiling: { key } })),
+  setStructureMaterial: (structureId, material) =>
+    get().commit((s) => {
+      const others = (s.structureFinishes ?? []).filter((f) => f.structureId !== structureId);
+      const next = material === null
+        ? others
+        : [...others, { structureId, material: typeof material === 'string' ? { key: material } : { ...material } }];
+      // Dropped when empty, so a scene that never painted a structure stays byte for byte the same.
+      if (next.length > 0) return { ...s, structureFinishes: next };
+      const { structureFinishes: _removed, ...rest } = s;
+      return rest;
+    }),
+  addCurtainRail: (openingId) => {
+    const { room, products } = get();
+    const opening = room?.openings.find((o) => o.id === openingId && o.type === 'WINDOW');
+    const wall = room && opening ? wallsOf(room.floorPolygon)[opening.wallIndex] : undefined;
+    if (!room || !opening || !wall) return;
+    const rail = railForWindow(opening, wall, room.ceilingHeight, newId());
+    get().commit((s) => hangCurtains({ ...s, curtainRails: [...(s.curtainRails ?? []), rail] }, room, products));
+  },
+  setCurtainRailLength: (railId, length) => {
+    const { room, products } = get();
+    if (!room || !Number.isFinite(length)) return;
+    get().commit((s) => {
+      const rails = s.curtainRails ?? [];
+      const rail = rails.find((r) => r.id === railId);
+      const wall = rail ? wallsOf(room.floorPolygon)[rail.wallIndex] : undefined;
+      if (!rail || !wall) return s;
+      // Kept on its wall: it grows or shrinks about its centre, within the wall's ends.
+      const centre = rail.offset + rail.length / 2;
+      const mm = (m: number) => Math.round(m * 1000) / 1000;
+      const next = mm(Math.max(0.3, Math.min(wall.length, length)));
+      const offset = mm(Math.max(0, Math.min(wall.length - next, centre - next / 2)));
+      if (Math.abs(next - rail.length) < 1e-6 && Math.abs(offset - rail.offset) < 1e-6) return s;
+      return hangCurtains(
+        { ...s, curtainRails: rails.map((r) => (r.id === railId ? { ...r, offset, length: next } : r)) },
+        room,
+        products,
+      );
+    });
+  },
+  removeCurtainRail: (railId) =>
+    get().commit((s) => {
+      const rails = (s.curtainRails ?? []).filter((r) => r.id !== railId);
+      if (rails.length > 0) return { ...s, curtainRails: rails };
+      const { curtainRails: _removed, ...rest } = s;
+      return rest;
+    }),
+  setCeiling: (material) => get().commit((s) => ({ ...s, ceiling: typeof material === 'string' ? { key: material } : { ...material } })),
   setBaseboardMaterial: (key) =>
     get().commit((s) => {
       if (key === null) {
@@ -857,6 +1117,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           { ...current, openingId, ...patch },
         ],
       };
+    }),
+  setOpeningProduct: (openingId, product) =>
+    get().commit((s) => {
+      const existing = s.openings ?? [];
+      const { productId: _p, variantId: _v, ...rest } =
+        existing.find((o) => o.openingId === openingId) ?? { openingId };
+      const next: OpeningFinish = {
+        ...rest,
+        openingId,
+        ...(product
+          ? { productId: product.productId, ...(product.variantId ? { variantId: product.variantId } : {}) }
+          : {}),
+      };
+      const others = existing.filter((o) => o.openingId !== openingId);
+      // A finish left with nothing but its id is dropped, so taking a product out restores the
+      // scene byte for byte when no style or colour was ever set.
+      return { ...s, openings: Object.keys(next).length > 1 ? [...others, next] : others };
     }),
   setExteriorLight: (patch, options) => {
     const mutate = (scene: SceneDocument): SceneDocument => {
@@ -959,23 +1236,43 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       if (patch.angle === null) delete next.angle;
       else if (patch.angle !== undefined && Number.isFinite(patch.angle))
         next.angle = Math.max(10, Math.min(90, patch.angle));
+      // 54-B: a spot's depth into the ceiling slab; 0 clears it (flush, as before).
+      const state = get();
+      const item = scene.items.find((candidate) => candidate.id === itemId);
+      const product = item ? state.products[item.productId] : undefined;
+      if (patch.recess !== undefined && product && Number.isFinite(patch.recess)) {
+        const recess = Math.round(Math.max(0, Math.min(maxRecess(product), patch.recess)) * 1000) / 1000;
+        if (recess > 0) next.recess = recess;
+        else delete next.recess;
+      }
       // A slider that is released, then blurred, reports the same value twice: the second is no edit.
       const unchanged = current
         ? current.on === next.on &&
           current.intensity === next.intensity &&
           current.colorTemp === next.colorTemp &&
-          current.angle === next.angle
+          current.angle === next.angle &&
+          current.recess === next.recess
         : next.on &&
           next.intensity === 1 &&
           next.colorTemp === undefined &&
-          next.angle === undefined;
+          next.angle === undefined &&
+          next.recess === undefined;
       if (unchanged) return scene;
+      const lighting = {
+        ...scene.lighting,
+        fixtures: [...fixtures.filter((fixture) => fixture.itemId !== itemId), next],
+      };
+      // The spot's own height follows its recess in the same step (one undo entry).
+      const y =
+        item && product && state.room && (current?.recess ?? 0) !== (next.recess ?? 0)
+          ? pinnedHeight(state.room, item, product, next.recess ?? 0)
+          : null;
       return {
         ...scene,
-        lighting: {
-          ...scene.lighting,
-          fixtures: [...fixtures.filter((fixture) => fixture.itemId !== itemId), next],
-        },
+        lighting,
+        ...(y === null
+          ? {}
+          : { items: scene.items.map((i) => (i.id === itemId ? { ...i, position: { ...i.position, y } } : i)) }),
       };
     };
     const transient = options?.transient ?? false;
@@ -1057,7 +1354,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         validation: scene ? validateScene(room, scene, dimsOf(s.products)) : s.validation,
       };
     }),
-  addOpeningDraft: (wallIndex, type) => {
+  addOpeningDraft: (wallIndex, type, along) => {
     const room = get().room;
     if (!room) return null;
     const wall = wallsOf(room.floorPolygon)[wallIndex];
@@ -1065,7 +1362,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     const size = type === 'DOOR' ? DEFAULT_DOOR_SIZE : DEFAULT_WINDOW_SIZE;
     const width = Math.min(size.width, Math.max(0.3, wall.length - 0.1));
     const onSameWall = room.openings.filter((o) => o.wallIndex === wallIndex);
-    const offset = findFreeOffsetOnWall(onSameWall, wall.length, width);
+    const offset =
+      (along === undefined ? null : offsetAtPoint(onSameWall, wall.length, width, along)) ??
+      findFreeOffsetOnWall(onSameWall, wall.length, width);
     if (offset === null) return null;
     const opening: RoomOpening = {
       id: newId(),
@@ -1075,32 +1374,71 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       height: size.height,
       sillHeight: size.sillHeight,
       offset,
-      swing: 'NONE',
+      // 55-A: a new door opens inward from its left jamb, like the room configurator's, so its
+      // swing is drawn and checked from the start.
+      swing: type === 'DOOR' ? 'INWARD_LEFT' : 'NONE',
     };
     set({ room: { ...room, openings: [...room.openings, opening] }, draftOpeningId: opening.id });
+    return opening.id;
+  },
+  addStructureOpeningDraft: (structureId, type, along) => {
+    const room = get().room;
+    const wall = room?.structures?.find((s) => s.id === structureId && s.kind === 'WALL');
+    if (!room || !wall || wall.width < 0.3) return null;
+    const size = type === 'DOOR' ? DEFAULT_DOOR_SIZE : DEFAULT_WINDOW_SIZE;
+    const width = Math.min(size.width, Math.max(0.3, wall.width - 0.1));
+    // Junctions with other walls and columns are as off-limits as the wall's other openings.
+    const taken = [
+      ...structureOpeningsOf(room, structureId),
+      ...interiorWallJunctions(wall, room.structures ?? []).map((j) => ({ offset: j.from, width: j.to - j.from })),
+    ];
+    const offset =
+      (along === undefined ? null : offsetAtPoint(taken, wall.width, width, along)) ??
+      findFreeOffsetOnWall(taken, wall.width, width);
+    if (offset === null) return null;
+    const opening: StructureOpening = {
+      id: newId(),
+      structureId,
+      type,
+      width,
+      height: size.height,
+      sillHeight: size.sillHeight,
+      offset,
+      // 55-A: a new door opens inward from its left jamb, like the room configurator's, so its
+      // swing is drawn and checked from the start.
+      swing: type === 'DOOR' ? 'INWARD_LEFT' : 'NONE',
+    };
+    set({
+      room: { ...room, structureOpenings: [...(room.structureOpenings ?? []), opening] },
+      draftOpeningId: opening.id,
+    });
     return opening.id;
   },
   moveOpeningDraft: (offset) => {
     const room = get().room;
     const draftId = get().draftOpeningId;
     if (!room || !draftId) return;
-    set({
-      room: {
-        ...room,
-        openings: room.openings.map((o) => (o.id === draftId ? { ...o, offset } : o)),
-      },
-    });
+    set({ room: patchOpening(room, draftId, { offset }) });
   },
+  setOpeningDraftSwing: (swing) => {
+    const room = get().room;
+    const draftId = get().draftOpeningId;
+    if (!room || !draftId) return;
+    set({ room: patchOpening(room, draftId, { swing }) });
+  },
+  openDoors: {},
+  toggleDoorOpen: (openingId) =>
+    set((s) => {
+      const next = { ...s.openDoors };
+      if (next[openingId]) delete next[openingId];
+      else next[openingId] = true;
+      return { openDoors: next };
+    }),
   resizeOpeningDraft: (size) => {
     const room = get().room;
     const draftId = get().draftOpeningId;
     if (!room || !draftId) return;
-    set({
-      room: {
-        ...room,
-        openings: room.openings.map((o) => (o.id === draftId ? { ...o, ...size } : o)),
-      },
-    });
+    set({ room: patchOpening(room, draftId, size) });
   },
   cancelOpeningDraft: () => {
     const room = get().room;
@@ -1111,7 +1449,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     }
     set((s) => {
       const scene = s.scene ? moveOpeningFinishId(s.scene, draftId, null) : null;
-      const withoutDraft = { ...room, openings: room.openings.filter((o) => o.id !== draftId) };
+      const withoutDraft = withoutOpening(room, draftId);
       return {
         room: withoutDraft,
         draftOpeningId: null,
@@ -1126,12 +1464,17 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   confirmOpeningDraft: (confirmedRoom) => {
     const { room, draftOpeningId } = get();
     if (!room || !draftOpeningId) return;
-    const draft = room.openings.find((o) => o.id === draftOpeningId);
+    const all = (r: RoomDocument): (RoomOpening | StructureOpening)[] => [
+      ...r.openings,
+      ...(r.structureOpenings ?? []),
+    ];
+    const draft = all(room).find((o) => o.id === draftOpeningId);
     if (!draft) return;
-    const existingIds = new Set(room.openings.filter((o) => o.id !== draftOpeningId).map((o) => o.id));
-    const newOpenings = confirmedRoom.openings.filter((o) => !existingIds.has(o.id));
+    const existingIds = new Set(all(room).filter((o) => o.id !== draftOpeningId).map((o) => o.id));
+    const newOpenings = all(confirmedRoom).filter((o) => !existingIds.has(o.id));
+    const host = (o: RoomOpening | StructureOpening) => ('structureId' in o ? o.structureId : o.wallIndex);
     const confirmed = newOpenings.find((o) =>
-      o.wallIndex === draft.wallIndex && o.type === draft.type &&
+      host(o) === host(draft) && o.type === draft.type &&
       Math.abs(o.offset - draft.offset) < 1e-6 && Math.abs(o.width - draft.width) < 1e-6,
     ) ?? (newOpenings.length === 1 ? newOpenings[0] : null);
     if (!confirmed) return;
@@ -1149,8 +1492,18 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   },
   clearDraftOpening: () => set({ draftOpeningId: null }),
   setStructureDrafts: (structureDrafts) => set({ structureDrafts }),
+  requestStructureMove: (id, structures) =>
+    set({ structureMove: { id, structures }, structureDrafts: structures, structureMoveError: null }),
+  finishStructureMove: (error = null) =>
+    set({ structureMove: null, structureDrafts: null, structureMoveError: error }),
   setActiveStructure: (activeStructureId) => set({ activeStructureId }),
-}));
+};
+  for (const [name, action] of Object.entries(state)) {
+    if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
+    Object.assign(state, { [name]: guardEditing(action, () => get().readOnly, name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'addOpeningDraft' ? null : undefined) });
+  }
+  return state;
+});
 
 function normalizeAngle(a: number): number {
   const twoPi = Math.PI * 2;

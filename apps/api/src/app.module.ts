@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
+import { redactUrl } from './common/redact-url';
 import { AdminModule } from './admin/admin.module';
 import { AssetsModule } from './assets/assets.module';
 import { AuditModule } from './audit/audit.module';
@@ -20,6 +21,7 @@ import { ReviewsModule } from './reviews/reviews.module';
 import { PlansModule } from './plans/plans.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
+import { SharingModule } from './sharing/sharing.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { UsersModule } from './users/users.module';
@@ -37,6 +39,12 @@ import { VendorModule } from './vendor/vendor.module';
             ? undefined
             : { target: 'pino-pretty', options: { singleLine: true, colorize: true } },
           redact: ['req.headers.authorization', 'req.headers.cookie'],
+          serializers: {
+            req: (req) => {
+              const url = redactUrl(req.url);
+              return { ...req, url, ...(url !== req.url ? { params: undefined, query: undefined } : {}) };
+            },
+          },
           autoLogging: { ignore: (req) => req.url?.startsWith('/api/v1/health') ?? false },
         },
       }),
@@ -60,6 +68,7 @@ import { VendorModule } from './vendor/vendor.module';
     CatalogModule,
     AssetsModule,
     RoomsModule,
+    SharingModule,
     MessagingModule,
     ReviewsModule,
   ],

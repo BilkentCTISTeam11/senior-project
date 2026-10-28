@@ -43,15 +43,24 @@
     { "name": "Ayna", "slug": "ayna", "parentSlug": "dekorasyon", "sortOrder": 1 },
     { "name": "Tablo", "slug": "tablo", "parentSlug": "dekorasyon", "sortOrder": 2 },
     { "name": "Yapı Elemanları", "slug": "yapi-elemanlari", "parentSlug": null, "sortOrder": 3 },
+    { "name": "Duvar paneli", "slug": "duvar-paneli", "parentSlug": "yapi-elemanlari", "sortOrder": 4 },
     { "name": "Kapı", "slug": "kapi", "parentSlug": "yapi-elemanlari", "sortOrder": 0 },
     { "name": "Pencere", "slug": "pencere", "parentSlug": "yapi-elemanlari", "sortOrder": 1 },
+    { "name": "Zemin ve Duvar", "slug": "zemin-ve-duvar", "parentSlug": null, "sortOrder": 4 },
     {
       "name": "Duvar Kağıdı",
       "slug": "duvar-kagidi",
-      "parentSlug": "yapi-elemanlari",
+      "parentSlug": "zemin-ve-duvar",
       "sortOrder": 2
     },
-    { "name": "Perde", "slug": "perde", "parentSlug": "yapi-elemanlari", "sortOrder": 3 }
+    { "name": "Perde", "slug": "perde", "parentSlug": "yapi-elemanlari", "sortOrder": 3 },
+    {"name": "Parke", "slug": "parke", "parentSlug": "zemin-ve-duvar", "sortOrder": 3},
+    {"name": "Laminat", "slug": "laminat", "parentSlug": "zemin-ve-duvar", "sortOrder": 4},
+    {"name": "Fayans", "slug": "fayans", "parentSlug": "zemin-ve-duvar", "sortOrder": 5},
+    {"name": "Seramik", "slug": "seramik", "parentSlug": "zemin-ve-duvar", "sortOrder": 6},
+    {"name": "Boya", "slug": "boya", "parentSlug": "zemin-ve-duvar", "sortOrder": 7},
+    {"name": "Halı Kaplama", "slug": "hali-kaplama", "parentSlug": "zemin-ve-duvar", "sortOrder": 8},
+    {"name": "Taş", "slug": "tas", "parentSlug": "zemin-ve-duvar", "sortOrder": 9}
   ],
   "vendors": [
     {
@@ -1137,7 +1146,7 @@
     },
     {
       "vendorSlug": "odak-nesne",
-      "categorySlug": "duvar-kagidi",
+      "categorySlug": "duvar-paneli",
       "name": "Geometrik Desenli Duvar Kağıdı Paneli",
       "slug": "geometrik-desenli-duvar-kagidi",
       "description": "Geometrik desenli duvar kağıdı paneli, mavi-gri tonlarındaki tekrar eden motifleriyle bir duvarı vurgulamak için tasarlandı. Hafif dokusuyla ışığı yumuşak biçimde yansıtır.",
@@ -1158,7 +1167,7 @@
     },
     {
       "vendorSlug": "odak-nesne",
-      "categorySlug": "duvar-kagidi",
+      "categorySlug": "duvar-paneli",
       "name": "Yaprak Desenli Duvar Kağıdı Paneli",
       "slug": "yaprak-desenli-duvar-kagidi",
       "description": "Yaprak desenli duvar kağıdı paneli, yeşil tonlarındaki botanik deseniyle salonlara doğal bir atmosfer katar. Mat yüzeyi günlük kullanımda leke tutmaya karşı dirençlidir.",

@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
-import { AnchorType } from '../../generated/prisma/client';
+import { AnchorType, ProductKind, SurfaceTarget } from '../../generated/prisma/client';
 
 export enum ProductSort {
   RELEVANCE = 'relevance',
@@ -24,13 +24,19 @@ const toBool = ({ value }: { value: unknown }): boolean | undefined =>
 
 /** FR-CAT-04/05/06: full-text query + combinable filters + sort, all optional. */
 export class ProductQueryDto {
+  @ApiPropertyOptional({ enum: ProductKind }) @IsOptional() @IsEnum(ProductKind) kind?: ProductKind;
+  @ApiPropertyOptional({ enum: SurfaceTarget })
+  @IsOptional()
+  @IsEnum(SurfaceTarget)
+  surfaceTarget?: SurfaceTarget;
+
   @ApiPropertyOptional({ description: 'Full-text query (Turkish-tolerant)', example: 'kirmizi koltuk' })
   @IsOptional()
   @IsString()
   @MaxLength(120)
   q?: string;
 
-  @ApiPropertyOptional({ description: 'Category slug; includes descendants' })
+  @ApiPropertyOptional({ description: 'Category slug, or several comma-separated; each includes its descendants' })
   @IsOptional()
   @IsString()
   category?: string;

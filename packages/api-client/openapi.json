@@ -482,6 +482,13 @@
             },
             "type": "array"
           },
+          "surfaceLines": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
           "total": {
             "type": "number"
           },
@@ -500,6 +507,7 @@
           }
         },
         "required": [
+          "surfaceLines",
           "currency",
           "lines",
           "vendors",
@@ -915,6 +923,13 @@
             "description": "Task 19: this product is a set of other products, placed together with one click",
             "type": "boolean"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "materials": {
             "example": [
               "kadife",
@@ -928,6 +943,16 @@
           "name": {
             "example": "Nordic üçlü kanepe",
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "price": {
             "example": 18999.9,
@@ -947,6 +972,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "surface": {
+            "$ref": "#/components/schemas/SurfaceSpecDto"
           },
           "variants": {
             "items": {
@@ -1149,6 +1177,17 @@
           "width",
           "depth"
         ],
+        "type": "object"
+      },
+      "CreateShareDto": {
+        "properties": {
+          "expiresInDays": {
+            "description": "Omitted means no expiry.",
+            "maximum": 365,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
         "type": "object"
       },
       "DecideDto": {
@@ -2259,6 +2298,46 @@
         ],
         "type": "object"
       },
+      "InviteAcceptedResponse": {
+        "properties": {
+          "designId": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "roomId",
+          "designId"
+        ],
+        "type": "object"
+      },
+      "InviteCreatedResponse": {
+        "properties": {
+          "code": {
+            "description": "256-bit base64url code; returned only on creation.",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "url",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "InviteDto": {
         "properties": {
           "email": {
@@ -2284,6 +2363,63 @@
           "email",
           "name",
           "role"
+        ],
+        "type": "object"
+      },
+      "InviteListResponse": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "usedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "expiresAt",
+          "usedAt",
+          "active"
+        ],
+        "type": "object"
+      },
+      "InvitePreviewResponse": {
+        "properties": {
+          "designName": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "roomName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "designName",
+          "roomName",
+          "itemCount",
+          "expiresAt"
         ],
         "type": "object"
       },
@@ -2678,6 +2814,62 @@
         ],
         "type": "object"
       },
+      "OpeningSpecDto": {
+        "properties": {
+          "openingType": {
+            "enum": [
+              "DOOR",
+              "WINDOW"
+            ],
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "SINGLE_LEAF",
+              "DOUBLE_LEAF",
+              "SLIDING",
+              "FIXED",
+              "TILT_TURN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "openingType",
+          "operation"
+        ],
+        "type": "object"
+      },
+      "OpeningSpecResponse": {
+        "properties": {
+          "openingType": {
+            "enum": [
+              "DOOR",
+              "WINDOW"
+            ],
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "SINGLE_LEAF",
+              "DOUBLE_LEAF",
+              "SLIDING",
+              "FIXED",
+              "TILT_TURN"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "openingType",
+          "operation",
+          "productId"
+        ],
+        "type": "object"
+      },
       "ParametricDto": {
         "properties": {
           "usePhoto": {
@@ -2913,14 +3105,41 @@
           "id": {
             "type": "string"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "price": {
             "type": "number"
           },
           "slug": {
             "type": "string"
+          },
+          "surface": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfaceSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "thumbnailUrl": {
             "type": [
@@ -2942,6 +3161,9 @@
           }
         },
         "required": [
+          "kind",
+          "surface",
+          "opening",
           "id",
           "slug",
           "name",
@@ -3327,6 +3549,13 @@
             },
             "type": "array"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "materials": {
             "items": {
               "type": "string"
@@ -3335,6 +3564,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "otherFromVendor": {
             "items": {
@@ -3357,6 +3596,16 @@
             },
             "type": "array"
           },
+          "surface": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfaceSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "variants": {
             "items": {
               "$ref": "#/components/schemas/ProductDetailVariantResponse"
@@ -3371,6 +3620,9 @@
           }
         },
         "required": [
+          "kind",
+          "surface",
+          "opening",
           "id",
           "slug",
           "name",
@@ -3614,6 +3866,89 @@
           "id",
           "slug",
           "companyName"
+        ],
+        "type": "object"
+      },
+      "PublicDesignResponse": {
+        "properties": {
+          "cost": {
+            "additionalProperties": true,
+            "description": "Authoritative scene-engine CostSummary.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "description": "SceneDocument v1.",
+            "type": "object"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scene",
+          "updatedAt",
+          "cost"
+        ],
+        "type": "object"
+      },
+      "PublicRoomResponse": {
+        "properties": {
+          "area": {
+            "type": "number"
+          },
+          "ceilingHeight": {
+            "type": "number"
+          },
+          "document": {
+            "additionalProperties": true,
+            "description": "Room geometry and finishes; excludes source, originClass and capturedObjects.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "area",
+          "ceilingHeight",
+          "document"
+        ],
+        "type": "object"
+      },
+      "PublicShareResponse": {
+        "properties": {
+          "design": {
+            "$ref": "#/components/schemas/PublicDesignResponse"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductBatchResponse"
+            },
+            "type": "array"
+          },
+          "room": {
+            "$ref": "#/components/schemas/PublicRoomResponse"
+          }
+        },
+        "required": [
+          "design",
+          "room",
+          "products"
         ],
         "type": "object"
       },
@@ -4421,6 +4756,75 @@
         ],
         "type": "object"
       },
+      "ShareCreatedResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "token": {
+            "description": "256-bit base64url token; returned only on creation.",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "token",
+          "url",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "ShareListResponse": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "expiresAt",
+          "revokedAt",
+          "active"
+        ],
+        "type": "object"
+      },
       "StockUpdateDto": {
         "properties": {
           "items": {
@@ -4533,6 +4937,191 @@
         "required": [
           "rating",
           "body"
+        ],
+        "type": "object"
+      },
+      "StructureOpeningInputDto": {
+        "properties": {
+          "height": {
+            "description": "metres",
+            "type": "number"
+          },
+          "id": {
+            "description": "Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted.",
+            "type": "string"
+          },
+          "offset": {
+            "description": "distance from the interior wall's start end (local −X), metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "default": 0,
+            "type": "number"
+          },
+          "structureId": {
+            "description": "id of an interior wall in `structures`",
+            "type": "string"
+          },
+          "swing": {
+            "default": "NONE",
+            "enum": [
+              "NONE",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "DOOR",
+              "WINDOW",
+              "OPENING"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "description": "metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "structureId",
+          "type",
+          "width",
+          "height",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "SurfaceSpecDto": {
+        "properties": {
+          "coats": {
+            "default": 2,
+            "type": "number"
+          },
+          "coverageM2PerLitre": {
+            "type": "number"
+          },
+          "paintCode": {
+            "type": "string"
+          },
+          "paintHex": {
+            "type": "string"
+          },
+          "priceUnit": {
+            "enum": [
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "repeatHeight": {
+            "type": "number"
+          },
+          "repeatWidth": {
+            "type": "number"
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "priceUnit",
+          "repeatWidth",
+          "repeatHeight"
+        ],
+        "type": "object"
+      },
+      "SurfaceSpecResponse": {
+        "properties": {
+          "coats": {
+            "default": 2,
+            "type": "number"
+          },
+          "colorMapUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coverageM2PerLitre": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "normalMapUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paintCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paintHex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priceUnit": {
+            "enum": [
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "repeatHeight": {
+            "type": "number"
+          },
+          "repeatWidth": {
+            "type": "number"
+          },
+          "roughnessMapUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targets": {
+            "items": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets",
+          "priceUnit",
+          "repeatWidth",
+          "repeatHeight",
+          "productId",
+          "colorMapUrl",
+          "normalMapUrl",
+          "roughnessMapUrl"
         ],
         "type": "object"
       },
@@ -5031,6 +5620,13 @@
             "description": "Task 19: this product is a set of other products, placed together with one click",
             "type": "boolean"
           },
+          "kind": {
+            "enum": [
+              "OBJECT",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
           "materials": {
             "example": [
               "kadife",
@@ -5044,6 +5640,16 @@
           "name": {
             "example": "Nordic üçlü kanepe",
             "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningSpecDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "price": {
             "example": 18999.9,
@@ -5063,6 +5669,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "surface": {
+            "$ref": "#/components/schemas/SurfaceSpecDto"
           },
           "variants": {
             "items": {
@@ -5279,6 +5888,13 @@
                 "elevation"
               ],
               "type": "object"
+            },
+            "type": "array"
+          },
+          "structureOpenings": {
+            "description": "Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped.",
+            "items": {
+              "$ref": "#/components/schemas/StructureOpeningInputDto"
             },
             "type": "array"
           },
@@ -11030,6 +11646,137 @@
         ]
       }
     },
+    "/api/v1/copy-invites/{code}": {
+      "get": {
+        "operationId": "SharingController_preview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePreviewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Preview a valid copy invite; requires login",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
+    "/api/v1/copy-invites/{code}/accept": {
+      "post": {
+        "operationId": "SharingController_accept_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteAcceptedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Copy room and design into your account atomically; enforces quotas and single use",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
+    "/api/v1/copy-invites/{id}": {
+      "delete": {
+        "operationId": "SharingController_revokeInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Expire an unused invite (owner only; idempotent)",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
     "/api/v1/designs": {
       "get": {
         "operationId": "DesignsController_list_v1",
@@ -11301,6 +12048,99 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/copy-invites": {
+      "get": {
+        "operationId": "SharingController_listInvites_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InviteListResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List copy invite metadata, newest first (no codes)",
+        "tags": [
+          "sharing"
+        ]
+      },
+      "post": {
+        "operationId": "SharingController_createInvite_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a single-use copy invite valid for seven days (owner only; max 20 active)",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/duplicate": {
       "post": {
         "operationId": "DesignsController_duplicate_v1",
@@ -11334,6 +12174,109 @@
         "summary": "Duplicate (quota enforced)",
         "tags": [
           "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/shares": {
+      "get": {
+        "operationId": "SharingController_listShares_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShareListResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List share metadata, newest first (no tokens)",
+        "tags": [
+          "sharing"
+        ]
+      },
+      "post": {
+        "operationId": "SharingController_createShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShareDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a read-only link to the current saved design (owner only; max 20 active)",
+        "tags": [
+          "sharing"
         ]
       }
     },
@@ -11988,6 +12931,31 @@
         "operationId": "ProductsController_list_v1",
         "parameters": [
           {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "OBJECT",
+                "SURFACE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "surfaceTarget",
+            "required": false,
+            "schema": {
+              "enum": [
+                "FLOOR",
+                "WALL",
+                "CEILING"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Full-text query (Turkish-tolerant)",
             "in": "query",
             "name": "q",
@@ -11998,7 +12966,7 @@
             }
           },
           {
-            "description": "Category slug; includes descendants",
+            "description": "Category slug, or several comma-separated; each includes its descendants",
             "in": "query",
             "name": "category",
             "required": false,
@@ -12438,6 +13406,47 @@
         ]
       }
     },
+    "/api/v1/public/shares/{token}": {
+      "get": {
+        "operationId": "SharingController_publicShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShareResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Read the current saved design without a session; invalid/revoked/expired links return 404",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
     "/api/v1/reviews/{kind}/{id}/report": {
       "post": {
         "operationId": "ReviewsPublicController_report_v1",
@@ -12755,6 +13764,45 @@
         "summary": "Rename / edit geometry or openings",
         "tags": [
           "rooms"
+        ]
+      }
+    },
+    "/api/v1/shares/{id}": {
+      "delete": {
+        "operationId": "SharingController_revokeShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke a share (owner only; idempotent)",
+        "tags": [
+          "sharing"
         ]
       }
     },
@@ -14707,6 +15755,92 @@
           }
         ],
         "summary": "Remove a photograph",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{id}/surface-textures/{slot}": {
+      "delete": {
+        "operationId": "VendorSurfaceTexturesController_deleteTexture_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorSurfaceTexturesController_uploadTexture_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "tags": [
           "vendor"
         ]

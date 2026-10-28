@@ -47,6 +47,34 @@ export class OpeningInputDto {
   swing?: SwingDirection;
 }
 
+/** Task 50-E: a door/window in an interior wall (`RoomDocument.structureOpenings`). */
+export class StructureOpeningInputDto {
+  @ApiPropertyOptional({
+    description: "Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted.",
+  })
+  @IsOptional()
+  @IsString()
+  id?: string;
+  @ApiProperty({ description: 'id of an interior wall in `structures`' }) @IsString() structureId!: string;
+  @ApiProperty({ enum: OpeningType }) @IsEnum(OpeningType) type!: OpeningType;
+  @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) width!: number;
+  @ApiProperty({ description: 'metres' }) @IsNumber() @Min(0.3) @Max(6) height!: number;
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(3)
+  sillHeight?: number;
+  @ApiProperty({ description: "distance from the interior wall's start end (local −X), metres" })
+  @IsNumber()
+  @Min(0)
+  offset!: number;
+  @ApiPropertyOptional({ enum: SwingDirection, default: SwingDirection.NONE })
+  @IsOptional()
+  @IsEnum(SwingDirection)
+  swing?: SwingDirection;
+}
+
 /** OpenAPI shape of one `RoomDocument.structures` item; the service validates it with the zod schema. */
 const STRUCTURE_ITEM_SCHEMA: SchemaObject = {
   type: 'object',
@@ -251,4 +279,15 @@ export class UpdateRoomDto {
   })
   @Allow()
   structures?: unknown;
+  @ApiPropertyOptional({
+    type: [StructureOpeningInputDto],
+    description:
+      'Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => StructureOpeningInputDto)
+  structureOpenings?: StructureOpeningInputDto[];
 }

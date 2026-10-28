@@ -1,8 +1,6 @@
-/**
- * Task 17: three.js Layers index reserved for the room shell's shadow-only occluders — meshes that
- * must keep blocking the exterior sun no matter what the interactive wall/ceiling fade currently
- * shows, and that must stay invisible to the interior lamps' own shadow cameras (each extra caster
- * there costs six cube-map passes). `RoomShell` puts its shadow-only meshes exclusively on this
- * layer; `Lights.tsx`'s exterior directional light enables it on its own shadow camera only.
+/** Shell occluders are camera-invisible through disabled color/depth writes.
+ * WebGLShadowMap filters objects against the view camera, so that camera includes this layer.
+ * Only the exterior shadow camera enables it: ShadowCaster checks this marker per pass and
+ * suppresses writes for fixture shadow maps.
  */
 export const SHADOW_ONLY_LAYER = 1;

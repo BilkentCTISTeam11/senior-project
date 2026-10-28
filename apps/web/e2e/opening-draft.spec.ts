@@ -42,12 +42,26 @@ async function openOpenings(page: Page) {
   return page.getByRole('dialog', { name: 'Kapı & pencere' });
 }
 
-async function addDraft(page: Page, type: 'DOOR' | 'WINDOW') {
+/** Where the back wall sits in the default camera view of this test room (see `dragDraft`). */
+const backWallPoint = (isMobile: boolean, type: 'DOOR' | 'WINDOW') =>
+  isMobile ? { x: 275, y: 250 } : { x: type === 'DOOR' ? 735 : 690, y: type === 'DOOR' ? 250 : 230 };
+
+/** Task 50-B: the wall is chosen by clicking it in the room; the draft starts at the clicked point. */
+async function addDraft(page: Page, type: 'DOOR' | 'WINDOW', isMobile: boolean) {
   const panel = await openOpenings(page);
   await panel.getByRole('button', { name: '+ Ekle' }).click();
   if (type === 'WINDOW') await panel.getByRole('button', { name: 'Pencere', exact: true }).click();
-  await panel.getByRole('button', { name: 'Ekle', exact: true }).click();
-  await expect(panel.getByText('Duvarda sürükleyerek konumlandırın, sonra onaylayın.')).toBeVisible();
+  await panel.getByRole('button', { name: 'Duvar seç', exact: true }).click();
+  await expect(page.getByText('Kapının/pencerenin ekleneceği duvara tıklayın')).toBeVisible();
+  const { x, y } = backWallPoint(isMobile, type);
+  // A wall click counts only when press and release are close in time (RoomShell's click gesture);
+  // the software-rendered mobile profile can drop a frame-starved tap, so tap again until the pick lands.
+  const hint = panel.getByText('Duvarda sürükleyerek konumlandırın, sonra onaylayın.');
+  await expect(async () => {
+    if (isMobile) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    await expect(hint).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   return panel;
 }
 
@@ -79,9 +93,11 @@ for (const { type, style, styleLabel, width, height, sillHeight } of [
   { type: 'DOOR', style: 'FLAT', styleLabel: 'Düz', width: 100, height: 200, sillHeight: 0 },
 ] as const) {
   test(`a new ${type.toLowerCase()} keeps its dragged position, size, style and colour after confirm`, async ({ page, isMobile }) => {
-    test.setTimeout(90_000);
+    // Picking the wall in the room (task 50-B) and applying the size add two steps; on the
+    // software-rendered mobile profile the whole round trip runs past 90 s.
+    test.setTimeout(120_000);
     const { roomId, designId, headers } = await setup(page);
-    let panel = await addDraft(page, type);
+    let panel = await addDraft(page, type, isMobile);
     await panel.getByRole('button', { name: styleLabel, exact: true }).click();
     await panel.getByRole('button', { name: 'Antrasit', exact: true }).click();
     const widthField = panel.getByLabel('Genişlik (cm)');
@@ -96,6 +112,9 @@ for (const { type, style, styleLabel, width, height, sillHeight } of [
       await sillField.blur();
     }
     await expect(widthField).toHaveValue(String(width));
+    // Since task 39 a size is applied with this button (or Enter), not on blur.
+    await panel.getByRole('button', { name: 'Ölçüleri uygula' }).click();
+    await expect(panel.getByText('Ölçüler uygulandı. Yerleştirmek için Onayla’ya basın.')).toBeVisible();
     await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
     await dragDraft(page, isMobile, type);
     panel = await openOpenings(page);
@@ -133,10 +152,10 @@ for (const { type, style, styleLabel, width, height, sillHeight } of [
   });
 }
 
-test('cancelling a styled draft leaves no opening or orphan finish', async ({ page }) => {
+test('cancelling a styled draft leaves no opening or orphan finish', async ({ page, isMobile }) => {
   test.setTimeout(90_000);
   const { roomId, designId, headers } = await setup(page);
-  const panel = await addDraft(page, 'WINDOW');
+  const panel = await addDraft(page, 'WINDOW', isMobile);
   await panel.getByRole('button', { name: 'Izgaralı', exact: true }).click();
   await panel.getByRole('button', { name: 'Antrasit', exact: true }).click();
   await panel.getByRole('button', { name: 'İptal', exact: true }).click();

@@ -22,7 +22,7 @@ import {
   orbitPoseOf,
   overheadPose,
 } from './cameraTransition';
-import { sunHandleFrame } from './sunHandleFrame';
+import { sunHandleFrame, type VisibleWindow } from './sunHandleFrame';
 
 const MIN_DISTANCE = 1.2;
 const DEFAULT_FOV = 50;
@@ -81,8 +81,24 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     () => room.ceilingHeight + topViewDistanceToFit(bounds.span, aspect),
     [room.ceilingHeight, bounds.span, aspect],
   );
+  // 54-F: the lighting frame is fitted to what the open panel leaves visible (see Sheet.tsx: on
+  // desktop a 420 px card 108 px from the right edge, on a phone a bottom sheet up to 78% tall),
+  // below the top bar. Never let the zoom limit pull it closer.
+  const lightingWindow = useMemo((): VisibleWindow => {
+    const width = Math.max(size.width, 1);
+    const height = Math.max(size.height, 1);
+    const top = Math.min(0.3, 90 / height);
+    return width >= 768
+      ? { left: 0, right: Math.max(0.3, (width - 528) / width), top, bottom: 1 }
+      : { left: 0, right: 1, top, bottom: Math.max(top + 0.1, 0.22) };
+  }, [size.width, size.height]);
+  const lightingDistance = useMemo(() => {
+    if (!lightingMode) return 0;
+    const pose = sunHandleFrame(bounds, room.ceilingHeight, lightingMode, aspect, DEFAULT_FOV, lightingWindow);
+    return new Vector3(...pose.position).distanceTo(new Vector3(...pose.target));
+  }, [lightingMode, bounds, room.ceilingHeight, aspect, lightingWindow]);
   const maxDistance = lightingMode
-    ? bounds.span * 4.5
+    ? Math.max(bounds.span * 4.5, lightingDistance * 1.25)
     : mode === 'TOP_3D' ? Math.max(bounds.span * 3, top3dDistance * 1.25) : bounds.span * 3;
   const elevation = useMemo(
     // A wall index left over from a bigger room must not take the whole viewport down.
@@ -130,7 +146,10 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     // Give the farther handle room at every azimuth, including straight overhead, only while the
     // lighting controls are open. Explicit focus requests keep their usual close-up framing.
     if (lightingMode && !focusing)
-      return { ...sunHandleFrame(bounds, room.ceilingHeight, lightingMode), fov: DEFAULT_FOV };
+      return {
+        ...sunHandleFrame(bounds, room.ceilingHeight, lightingMode, aspect, DEFAULT_FOV, lightingWindow),
+        fov: DEFAULT_FOV,
+      };
     if (focusing) {
       const item = scene?.items.find((i) => i.id === selectedId);
       if (item) target.set(item.position.x, item.position.y + 0.4, item.position.z);
