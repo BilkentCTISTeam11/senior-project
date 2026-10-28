@@ -74,6 +74,17 @@ it('Geri exits a root shortcut and a changed branch is initialized', () => {
   render('lighting');
   expect(queryCategory()).toBe('lighting');
 });
+it('keeps the generic catalogue title while entering and leaving a shortcut branch (A6)', () => {
+  mocks.tree = [node('decor', 1, [node('vase')]), node('lighting')];
+  const title = () => host.querySelector('[role="dialog"]')?.getAttribute('aria-label');
+  render('decor');
+  expect(title()).toBe('editor.catalog');
+  click('vase');
+  expect(title()).toBe('editor.catalog');
+  click('catalog.back');
+  click('catalog.all');
+  expect(title()).toBe('editor.catalog');
+});
 it('hides empty chips, keeps an empty branch reachable and shows its empty state with Tümü', () => {
   mocks.tree = [node('empty', 0), node('hidden-empty', 0), node('full', 1, [node('empty-child', 0)])];
   render('empty');
