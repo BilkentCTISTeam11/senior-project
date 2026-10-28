@@ -75,3 +75,7 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
 - B12: a FLOOR+SURFACE product could not be put on the floor, and sofas are not accepted as hosts (e.g. kirlent on a sofa). Chooser is 12c-2; sofa as a host needs a carrying rule/seat support decision.
 - B13: owner wants the single-step choice (= 12c-2 chooser); needs clearer test steps.
 - Mobile (not branch): double-tap zooms the editor page and cannot be undone; added to the CV2-13A ClickUp card.
+- Owner decisions (2026-10-28, after round 2):
+  - Legacy spot and curtain products: the owner disliked both (poor photo and type). Replace the spot with an ABO equivalent or a Blender-drawn model; regenerate the curtains or pull ABO curtains (05f has 14 `perde`) into the seed. Goes into the legacy-replacement work (05L).
+  - Q7: yes, the 5 moved beds take the `yatak` price band.
+  - Hosts accept only suitable guests: beds take pillows, duvets/quilts and blankets; sofas take only cushions (kirlent/yastık). Fold into CV2-12 12c-2 as a host→guest compatibility rule (seat/mattress support surface plus an allowed-guest category list).
