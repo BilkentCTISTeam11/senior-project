@@ -285,3 +285,71 @@ seedHeightMapsSha256: 'f003abe628cf4154bd06dc09898469cc6db6acd17fe2fe6d850a65e67
 **Changed files (uncommitted).** `packages/catalog-manifest/data/seed-v2-metadata.json` (new), `packages/catalog-manifest/data/seed-v2-heightmaps.json` (new), `packages/catalog-manifest/src/seed-import.ts` (2 pin lines), `packages/catalog-manifest/src/seed-data.ts` (embedded constants); `dist/` rebuilt (ignored by git). `docs/tasks/catalog/CV2-03-assets-handoff.md` and `docs/tasks/catalog/assets/` untouched.
 
 **Next (not run here).** Review of the two data files and the pin diff, then the commit, then runbook `plan` / `upload` / `apply` / `report` as listed in section E.
+
+## Local operation 2026-10-28 (runbook C to F, `keyif_catalog` and bucket `keyif-catalog`, HEAD `21c4318`)
+
+Run by a Claude agent on the owner's instruction (delete the 267 ad-hoc demo products and the two demo designs, re-import with the real importer, rebuild the designs). Only `keyif_catalog` and the local `keyif-catalog` bucket were written; no R2, no live system, no other database, no tmux pane, the API watch process on 3100 was not touched or restarted, no `prisma generate`, nothing committed. Backup taken beforehand: `~/catalog-scratch/backups/keyif_catalog-pre-05b3-20261028T1029.dump`. Target check: `current_database()` = `keyif_catalog`, port 5432; `ASSET_PUBLIC_URL=http://ulass-macbook-pro.local:9000/keyif-catalog`, `GIT_SHA=21c4318`.
+
+### 1. Migration
+
+`prisma migrate status`: 32 migrations, exactly one pending, `20261028090000_catalog_import_provenance`. `prisma migrate deploy`: "All migrations have been successfully applied." (only that migration).
+
+### 2. Database cleanup (`apps/worker/scripts/cleanup-demo-data.sql`)
+
+Ids saved to `~/catalog-scratch/cv2-05b-3/demo-product-ids.txt` first (`wc -l` = 267). The script ran through the documented `docker exec -i ... -v ON_ERROR_STOP=1 -v expect_db=keyif_catalog -v ids=...` path and printed exactly:
+
+```
+cleanup committed: 267 products, 1267 events, 9 designs, 9 rooms, 2 vendors, 2 users
+```
+
+### 3. Bucket cleanup (`cleanup-demo-objects`, profile `local-catalog`)
+
+- dry run: `{"target":{"bucket":"keyif-catalog"},"dryRun":true,"ids":267,"objects":1065,"deleted":0}` (inside the 900..1200 window, tool aborts on any key that is not `products/<id>/(assets|images)/<file>`; none did)
+- real run with `--yes --expect-objects 1065`: `{"target":{"bucket":"keyif-catalog"},"dryRun":false,"ids":267,"objects":1065,"deleted":1065}`
+
+Legacy `products/<slug>/` keys were never matched (the helper only lists `products/<id>/` prefixes).
+
+### 4. Import (bundle path, profile `local-catalog`)
+
+- `plan`: target `{"database":"keyif_catalog","schema":"public","port":5432,"bucket":"keyif-catalog"}`; `{"counts":{"CREATE":267,"NOOP":0,"CONFLICT":0,"BLOCK":0},"planSha256":"a710030f3156dc811498f64798657bcecc2c71ab4c53226326b0c9e419de8b6a","uploadPlanSha256":"8381f04777faadcdd2c4109ba2db5d1881f7ce0956a34eae61ef05d2adadd818","objects":1068,"bytes":711783057,"issues":[]}`
+- `upload --yes --upload-plan-sha256 8381f047...`: `{"objects":1068,"bytes":711783057,"uploaded":1068,"equal":0}` (8 s)
+- `apply --yes --plan-sha256 a710030f...`: `{"batchId":"f3c21fa7-5227-4c90-b1bc-f9c6d609389c","counts":{"CREATE":267,"NOOP":0,"CONFLICT":0,"BLOCK":0}}`
+- `report --sample 20`: `{"ok":true,"target":{"database":"keyif_catalog","bucket":"keyif-catalog"},"planned":267,"products":{"present":267,"active":267,"bySource":{"abo":212,"renoda-fixture":27,"renoda-sam3d":28}},"urlsOk":267,"vendorsBound":2,"objects":{"checked":1068,"equal":1068,"missing":0,"different":0},"publicSample":{"requested":20,"ok":20,"failed":0},"problems":[]}`
+- Row counts afterwards: 312 products (45 legacy + 267), 2 importer vendors, 267 `catalog_source_products`, 534 `product_images`, 267 `assets_3d` for the imported products.
+
+Raw outputs: `~/catalog-scratch/cv2-05b-3/{plan,upload,apply,report}-output.json`.
+
+### 5. Smoke check (API 3100, assets fetched through localhost:9000)
+
+- `GET /api/v1/products/batch?ids=...` for all 267 new ids (5 requests of at most 50): 267 products returned; every `asset.glbUrl` and `asset.mobileGlbUrl` starts with `http://ulass-macbook-pro.local:9000/keyif-catalog/products/<that product id>/` (0 outside); every product has a mobile URL.
+- HEAD on all 534 GLB and mobile GLB URLs (rewritten to localhost:9000): 534 x 200, 0 other.
+- Derived mobile GLBs, content sha256 (first 12) equal to the values in "Owner decisions applied" 1: `toilet-close-coupled` (`e5c38260-953c-532e-a8be-a0a97f54a4ec`) `e3a7569f9ce8`, `coffee-machine-espresso` (`05ae9214-de35-5dc2-b2b3-b92706a2bd1d`) `8a49099ddc5d`, `basin-pedestal` (`6daf1b4a-0ea2-56c3-8f7e-3459f4efe07e`) `d5febeddf334`; each `.mobile.glb` returns 200.
+
+### 6. Demo designs rebuilt (as `demo@renoda.local`, server validator decides)
+
+`scratchpad/seed-local/products.json` was regenerated from the new rows (267 entries, same fields; previous file kept as `products.old-20261027.json`). Compared with the old file by name, leaf, top, anchor type, carries, allowed anchors and all dimensions: identical except for the ids. `design.cjs` ottoman entry changed to x=1.55, z=5.25 (owner's saved v3), nothing else.
+
+`showcase.cjs` (deletes all designs of the demo user, creates "Renoda Vitrin"): round 0, 266 items laid out, 3 blocked (`ANCHOR_SURFACE`, surface items the validator does not accept on their host: two `kutu-sepet` and one `ocak`), those dropped, round 1 blocked 0.
+
+```
+{"roomId":"01a1816d-4e61-71fd-b208-bca198241609","designId":"01a1816d-4e6d-773b-a1ab-471f66c52b96","items":263,"distinctProducts":263,"of":267,"version":2}
+```
+
+Not in the Vitrin (4 of 267):
+
+| product | leaf | why |
+| --- | --- | --- |
+| Classic Stoneware 3-Piece Labeled Canister Set, White with Blue Lid | kutu-sepet | ANCHOR_SURFACE blocked (dropped) |
+| Foldable Storage Cubes (6 Pack), Navy | kutu-sepet | ANCHOR_SURFACE blocked (dropped) |
+| Hob Ceramic 77 | ocak | ANCHOR_SURFACE blocked (dropped) |
+| Tufted Outdoor Square Seat Patio Cushion, Pack of 2, Black Floral | kirlent | never laid out (the script found no free carrying host big enough; 266 of 267 in round 0) |
+
+`design.cjs` ("Renoda Örnek Daire"): no validator issues printed (no WARN, no BLOCK), saved.
+
+```
+{"roomId":"01a1816d-63ef-73fe-85f4-5dc06886e5cb","designId":"01a1816d-63f9-7079-a49f-d4e40cf65169","items":38,"version":2,"total":322500}
+```
+
+Database check: `demo@renoda.local` owns exactly these two designs (Vitrin 263 items, version 2; Örnek Daire 38 items, version 2); the ottoman is stored at `{"x":1.55,"y":0,"z":5.25}`. Script outputs are in `scratchpad/seed-local/showcase-out.txt` and `design-out.txt`. Both scripts also created their rooms ("Renoda Vitrin", "Renoda Örnek Daire"); the earlier rooms were removed by the cleanup.
+
+Not done / unchanged: no commit, no repo source file modified (only this section appended), `CV2-03-assets-handoff.md` and `docs/tasks/catalog/assets/` untouched, the editor smoke and phone check listed in section E were not part of this run.
