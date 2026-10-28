@@ -203,5 +203,6 @@ Android WebView behaves the same.
 - Two-finger twist to rotate an item: no.
 - Landscape mode in the editor: yes, supported.
 - Local Playwright WebKit download for real WebKit gesture tests: yes.
-- Pending: item moves only when already selected plus slop (recommended yes); page zoom locked only inside the editor (recommended yes).
+- An item moves only when it is already selected and the finger moved past a small slop: yes.
+- Page zoom is locked only inside the editor (catalogue pages keep pinch zoom): yes.
 - Double-tap page zoom in the editor (owner, round 2) is part of 13A.
