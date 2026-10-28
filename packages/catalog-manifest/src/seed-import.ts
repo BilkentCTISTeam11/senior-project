@@ -99,9 +99,9 @@ export const SEED_IMPORT_PINS: Readonly<SeedImportPins> = Object.freeze({
     'renoda-sam3d:toilet-close-coupled',
   ]),
   // SEED_METADATA_PIN (the `generate` mode rewrites exactly this line)
-  seedMetadataSha256: null,
+  seedMetadataSha256: '58d60b63228595d8f7bfbf474855d5e8c29f02660d2a5ff7a9fd38bb8a210aab',
   // SEED_HEIGHTMAPS_PIN (the `generate` mode rewrites exactly this line)
-  seedHeightMapsSha256: null,
+  seedHeightMapsSha256: 'f003abe628cf4154bd06dc09898469cc6db6acd17fe2fe6d850a65e67e69d875',
 });
 
 /* -------------------------------------------------------------- defaults */

@@ -245,3 +245,43 @@ The legacy-seed survival run on e2e passed this round (`node apps/worker/test/ru
 ## Temporary files
 
 All temporary tsconfigs, vitest configs and exploration scripts are removed (`apps/worker/tmp/` is empty). Work and evidence outside the repo: `~/catalog-scratch/cv2-05b-3/` (real-data scratch set and render sheets) and `/private/tmp/cv2-05b-2-<id>/` (runner evidence of each DB-check run).
+
+## Real generate (2026-10-28, runbook step E1, `/Users/ulasctmac/projects/keyif-catalog-v2` at `b0ec2c5`)
+
+Scope of this run: the real-data `generate` and the embedding, nothing else. No database, no bucket, no network, no migrate/upload/apply/cleanup, no `prisma generate`, no dev server or tmux pane touched, **not committed**. Run by a Claude agent on the owner's request.
+
+**Inputs.** `verify --scratch ~/catalog-scratch/cv2-05b-3` passed again (manifests `2d1b38d1...`, registry `caa0e1c0...`, report `7c15cbcd...`, 267 selected). The existing stage was reused (`out/stage.json` sha256 `46d1acbb0298db5dc0ec3466ea2ddcc158befeb08a2553a0152d10d7dab718e1`, 3 derived files in `out/derived/`); `stage` was not rerun (it would be `stage_exists`, and no stage source file changed after it was written). `generate` re-opened the bundle and `recheckStage` passed (height maps, mobile facts, image formats reproduce).
+
+**Command.** `cd apps/worker && node --import tsx src/catalog-import/cli.ts generate --scratch ~/catalog-scratch/cv2-05b-3 --repo /Users/ulasctmac/projects/keyif-catalog-v2` (no env file needed, the mode never opens a connection). Output: `{"ok":true,...,"bytes":1093575,"heightMapBytes":738911,"sha256":"58d60b63...","heightMapsSha256":"f003abe6...","pinned":true,"records":267}`.
+
+| file | bytes | cap | sha256 |
+| --- | --- | --- | --- |
+| `packages/catalog-manifest/data/seed-v2-metadata.json` | 1 093 575 | 1.5 MB | `58d60b63228595d8f7bfbf474855d5e8c29f02660d2a5ff7a9fd38bb8a210aab` |
+| `packages/catalog-manifest/data/seed-v2-heightmaps.json` | 738 911 | 1.5 MB | `f003abe628cf4154bd06dc09898469cc6db6acd17fe2fe6d850a65e67e69d875` |
+
+Both sizes are exactly the in-memory sizes predicted in review fix m9. 267 records. `derivedFrom.manifestPartSha256` = `6e0d79d8fc8ff35ce80d28e33c9cda9262bf1c119d5ff3e2577e7a6ea6bfdb71`.
+
+**Pins** (`packages/catalog-manifest/src/seed-import.ts`, diff is exactly these two lines, `null` before):
+
+```
+seedMetadataSha256: '58d60b63228595d8f7bfbf474855d5e8c29f02660d2a5ff7a9fd38bb8a210aab',
+seedHeightMapsSha256: 'f003abe628cf4154bd06dc09898469cc6db6acd17fe2fe6d850a65e67e69d875',
+```
+
+**Embedding and build.** `pnpm --filter @keyif/catalog-manifest seed-data` updated `src/seed-data.ts` (+4/-2 lines; `seed-data:check` passes afterwards). `pnpm --filter @keyif/catalog-manifest build` succeeded. Nothing running imports the package dist (checked earlier in this document), so no restart was needed.
+
+**Checks.**
+
+| check | result |
+| --- | --- |
+| `pnpm --filter @keyif/catalog-manifest test` (before and after the build) | 7 files, 254 tests passed, 0 skipped; with `dist` present the three dist tests ran: "dist/index.* contain none of the embedded constants and stay under their cap", "no module reachable from dist/index.* carries embedded data (graph level)", "the seed-import entry carries the data and stays under its cap"; also "the committed files, when present, equal the embedded bytes and their pins" and "seed-data.ts equals data/* byte for byte" |
+| `pnpm --filter @keyif/worker test` | 23 files, 289 tests passed |
+| `pnpm typecheck` (`pnpm -r typecheck`, all packages incl. catalog-manifest, worker, api, web, mobile) | passed, no errors |
+| determinism | a second `generate` against a scratch copy of the repo root (original `seed-import.ts` with the `null` pins, empty `data/`, because `generate` refuses to overwrite with `generate_exists`) gave byte-identical `seed-v2-metadata.json`, `seed-v2-heightmaps.json` and an identical pinned `seed-import.ts` (`cmp` clean, same sha256 values and byte counts) |
+| privacy scan of the committed files | `private_name`: 0, `/Users/`: 0, `/home/`: 0 (both files). `http` strings in the metadata are the licence/attribution block (CC licence URLs, ABO/Open Images source pages and image URLs, SAM 3D repo/fal.ai terms); no server or R2 URL |
+
+**Dist caps hold.** The cap rule is `400 000 + 2 x (metadata + height-map bytes) + 50 000` = 400 000 + 3 664 972 + 50 000 = **4 114 972 B** for `dist/seed-import.js` and `.cjs`. Actual sizes: `seed-import.js` 1 968 794 B, `seed-import.cjs` 2 016 171 B (both under the cap and containing the embedded markers). `dist/index.js` (81 997 B) and `dist/index.cjs` (136 575 B) stay under their 400 000 B cap and carry no embedded data, and nothing reachable from them does.
+
+**Changed files (uncommitted).** `packages/catalog-manifest/data/seed-v2-metadata.json` (new), `packages/catalog-manifest/data/seed-v2-heightmaps.json` (new), `packages/catalog-manifest/src/seed-import.ts` (2 pin lines), `packages/catalog-manifest/src/seed-data.ts` (embedded constants); `dist/` rebuilt (ignored by git). `docs/tasks/catalog/CV2-03-assets-handoff.md` and `docs/tasks/catalog/assets/` untouched.
+
+**Next (not run here).** Review of the two data files and the pin diff, then the commit, then runbook `plan` / `upload` / `apply` / `report` as listed in section E.
