@@ -18,9 +18,11 @@ import {
   geometricSize,
   isHeightAdjustable,
   isRecessGuest,
+  maxRecess,
   nearestMountWall,
   placedItemRotationY,
   RECESS_MAX_CUTOUTS,
+  recessOf,
   type RecessCutout,
   SPOT_DEFAULT_ANGLE_DEG,
   wallMountPoint,
@@ -57,6 +59,7 @@ import {
   prepareFixturePart,
   syncEmissiveTint,
 } from './fixtureEmission';
+import { applyItemFade, itemFadeAlpha } from './shellFade';
 
 interface Props {
   item: PlacedItem;
@@ -444,6 +447,9 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           </ToolbarButton>
         )}
         {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
+        {product.fixtureType === 'SPOT' && maxRecess({ ...product, anchor: item.anchor }) > 0 && (
+          <SpotRecessInput item={item} product={product} scene={scene} />
+        )}
         {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
         <MountSwitch item={item} product={product} />
         {item.anchor === 'SURFACE' && (
@@ -703,6 +709,81 @@ function SpotAngleInput({ item, scene }: { item: PlacedItem; scene: SceneDocumen
   );
 }
 
+/**
+ * 54-B: how far a spot sinks into the ceiling slab, in cm (0 = flush below the ceiling). Same
+ * commit-on-blur/Enter behaviour as the angle field beside it.
+ */
+function SpotRecessInput({
+  item,
+  product,
+  scene,
+}: {
+  item: PlacedItem;
+  product: EditorProduct;
+  scene: SceneDocument | null;
+}) {
+  const { t } = useTranslation();
+  const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
+  const subject = { ...product, anchor: item.anchor };
+  const stored = scene ? recessOf(scene, item.id, subject) : 0;
+  const shown = displayCentimetres(stored);
+  const [draft, setDraft] = useState(shown);
+  const input = useRef<HTMLInputElement>(null);
+  const edited = useRef(false);
+
+  useEffect(() => {
+    if (document.activeElement !== input.current) setDraft(shown);
+  }, [shown]);
+
+  const commit = () => {
+    if (!edited.current) {
+      setDraft(shown);
+      return;
+    }
+    edited.current = false;
+    const raw = draft.trim();
+    const centimetres = raw ? Number(raw.replace(',', '.')) : 0;
+    if (Number.isFinite(centimetres)) setFixtureLight(item.id, { recess: centimetres / 100 });
+    setDraft(shown);
+  };
+
+  return (
+    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
+      <input
+        ref={input}
+        type="number"
+        inputMode="decimal"
+        step="any"
+        min={0}
+        max={Math.round(maxRecess(subject) * 100)}
+        aria-label={t('editor.spotRecess')}
+        title={t('editor.spotRecess')}
+        value={draft}
+        onChange={(event) => {
+          edited.current = true;
+          setDraft(event.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === 'Escape') {
+            edited.current = false;
+            setDraft(shown);
+            event.currentTarget.blur();
+          }
+        }}
+        className="w-10 bg-transparent text-right text-xs tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      />
+      <span aria-hidden="true" className="text-xs">
+        cm
+      </span>
+    </div>
+  );
+}
+
 function displayCentimetres(metres: number): string {
   return String(Math.round(metres * 10000) / 100);
 }
@@ -780,7 +861,7 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
  * NFR-REL-01: a CDN/asset failure degrades this item to its proxy instead of taking the
  * whole editor down. Class component because React error boundaries have no hook form.
  */
-class ModelErrorBoundary extends Component<
+export class ModelErrorBoundary extends Component<
   { fallback: React.ReactNode; children: React.ReactNode },
   { failed: boolean }
 > {
@@ -801,7 +882,7 @@ function variantColour(p: Props): string | null {
   return v && v.type === 'COLOUR' && /^#([0-9a-f]{3}){1,2}$/i.test(v.value) ? v.value : null;
 }
 
-function Model({
+export function Model({
   url,
   variantValue,
   fixture,
@@ -1018,16 +1099,25 @@ function PhotoProxyBox({
   const [mesh, setMesh] = useState<Mesh | null>(null);
   // The box is a stand-in: picking drops hits above the opening's floor, whatever its listing height is.
   useRecessMasks(mesh, cutouts, { pick: 'above' });
-  // Box face order: +x, -x, +y (top), -y, +z (front), -z.
+  // Box face order: +x, -x, +y (top), -y, +z (front), -z. Built as one array and passed whole:
+  // six `attach="material-N"` children can leave holes in the mesh's material array, and a hole
+  // makes three's Mesh.raycast throw ("reading 'side'"), which kills every pointer event, so the
+  // item could not even be selected or dragged (task 52-A).
+  const faces = useMemo(() => {
+    const photo = () => new MeshStandardMaterial({ map: texture, roughness: 0.85 });
+    return [
+      photo(),
+      photo(),
+      new MeshStandardMaterial({ color: '#d9d2c8', roughness: 0.9 }),
+      new MeshStandardMaterial({ color: '#b8afa4', roughness: 0.9 }),
+      photo(),
+      photo(),
+    ];
+  }, [texture]);
+  useEffect(() => () => faces.forEach((m) => m.dispose()), [faces]);
   return (
-    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow={!emits}>
+    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow={!emits} material={faces}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
-      <meshStandardMaterial attach="material-0" map={texture} roughness={0.85} />
-      <meshStandardMaterial attach="material-1" map={texture} roughness={0.85} />
-      <meshStandardMaterial attach="material-2" color="#d9d2c8" roughness={0.9} />
-      <meshStandardMaterial attach="material-3" color="#b8afa4" roughness={0.9} />
-      <meshStandardMaterial attach="material-4" map={texture} roughness={0.85} />
-      <meshStandardMaterial attach="material-5" map={texture} roughness={0.85} />
     </mesh>
   );
 }
@@ -1236,6 +1326,7 @@ function Draggable({
   item,
   product,
   editable,
+  selected,
   touch,
   cutouts,
   children,
@@ -1254,6 +1345,18 @@ function Draggable({
     return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
   }, [touch, hasCutouts]);
   const { camera, gl } = useThree();
+  // 54-E: an item fixed to a wall or the ceiling fades with that surface (floor furniture never
+  // does). Re-applied every frame while faded, since a re-render resets declarative opacities.
+  // The selected one stays at least half visible, so what is being edited is clear.
+  const faded = useRef(1);
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    const alpha = selected ? Math.max(0.5, itemFadeAlpha(item)) : itemFadeAlpha(item);
+    if (alpha === 1 && faded.current === 1) return;
+    faded.current = alpha;
+    applyItemFade(g, alpha);
+  });
   const select = useEditorStore((s) => s.select);
   const moveItem = useEditorStore((s) => s.moveItem);
   const setDragging = useEditorStore((s) => s.setDragging);
@@ -1277,6 +1380,7 @@ function Draggable({
   const dragState = useRef<{
     plane: Plane;
     offset: Vector3;
+    grabHeight: number;
     /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
     wallIndex?: number;
     alongOffset: number;
@@ -1290,10 +1394,10 @@ function Draggable({
     if (e.button !== 0) return;
     // The grab plane is the physical host top for a recessed guest (its own y is the derived base, C20); the move
     // ray uses the same top planes (`rayPlanesOf`), so the grabbed point stays under the cursor.
-    const y = surfaceGrabPlaneY(item, useEditorStore.getState().products);
+    const y = item.anchor !== 'SURFACE' ? (item.anchor === 'WALL' ? item.position.y : e.point.y) : surfaceGrabPlaneY(item, useEditorStore.getState().products);
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
-    e.ray.intersectPlane(plane, hit);
+    if (!e.ray.intersectPlane(plane, hit)) return;
     // A wall item is followed on its wall's plane (see wallUnderRay); remember where along the wall it
     // was grabbed, so the grabbed point stays under the cursor.
     let alongOffset = 0;
@@ -1310,11 +1414,8 @@ function Draggable({
     }
     dragState.current = {
       plane,
-      // A ceiling item has no grab offset: it goes straight above the floor point under the cursor.
-      offset:
-        item.anchor === 'CEILING'
-          ? new Vector3()
-          : new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
+      grabHeight: y - item.position.y,
+      offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
       wallIndex: item.wallIndex,
       alongOffset,
     };
@@ -1372,18 +1473,16 @@ function Draggable({
       return;
     }
     if (item.anchor === 'FLOOR') {
-      // Test the raised plane first: if its projected centre lies on the platform, it is
-      // the surface under the pointer. Otherwise use the base plane. Both use the same drag offset.
+      // Retain the grabbed height above the support surface, including raised platforms.
       const elevation = room.raisedAreas[0]?.elevation ?? 0;
       const raisedHit = new Vector3();
-      const onRaised =
-        elevation > 0 &&
-        raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -elevation), raisedHit) &&
-        floorElevationAt(room, raisedHit.x + d.offset.x, raisedHit.z + d.offset.z) === elevation;
-      const level = onRaised ? elevation : 0;
+      const onRaised = elevation > 0 && raycaster.ray.intersectPlane(
+        new Plane(new Vector3(0, 1, 0), -(elevation + d.grabHeight)), raisedHit,
+      ) && floorElevationAt(room, raisedHit.x + d.offset.x, raisedHit.z + d.offset.z) === elevation;
+      const level = (onRaised ? elevation : 0) + d.grabHeight;
       if (!raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -level), hit)) return;
     } else if (item.anchor === 'CEILING') {
-      if (!ceilingDragTarget(raycaster.ray, 0, item.position.y, hit)) return;
+      if (!ceilingDragTarget(raycaster.ray, -d.plane.constant, hit)) return;
     } else if (!raycaster.ray.intersectPlane(d.plane, hit)) return;
     let x = hit.x + d.offset.x;
     let z = hit.z + d.offset.z;
@@ -1407,7 +1506,7 @@ function Draggable({
       wallIndex = best.index;
     }
     moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex, {
-      snap: item.anchor === 'FLOOR' && !e.altKey,
+      snap: false,
     });
   };
 
@@ -1416,6 +1515,11 @@ function Draggable({
     e.stopPropagation();
     dragState.current = null;
     (e.target as Element).releasePointerCapture?.(e.pointerId);
+    // Keep wall attraction on drop, without pulling the grabbed point off the cursor mid-drag.
+    if (item.anchor === 'FLOOR' && !e.altKey) {
+      const current = useEditorStore.getState().scene?.items.find((i) => i.id === item.id);
+      if (current) moveItem(item.id, current.position, current.wallIndex, { snap: true });
+    }
     setDragging(false);
   };
 
@@ -1428,6 +1532,7 @@ function Draggable({
   return (
     <group
       ref={group}
+      name={`placed-item-${item.id}`}
       position={[item.position.x, item.position.y, item.position.z]}
       rotation={rotation}
       onPointerDown={onPointerDown}

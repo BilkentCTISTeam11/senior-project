@@ -1,4 +1,4 @@
-import { hasRequiredGeometry, isObjectProduct } from './object-product';
+import { assertProductSpecs, assertSurfaceSpec, surfaceUpdateData } from './surface-spec';
 import {
   BadRequestException,
   Body,
@@ -7,7 +7,6 @@ import {
   Delete,
   Get,
   HttpCode,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -28,13 +27,12 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { AssetStatus, ProductStatus, Role } from '../generated/prisma/client';
+import { AssetStatus, Prisma, ProductStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { isSkuConflict } from '../vendor/sku';
-import { assertSkuFree, SKU_TAKEN, withFreshSlug } from './product-identity';
 import {
   type BundleMemberInputDto,
   CreateProductDto,
@@ -47,17 +45,32 @@ import {
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 type SerializableProduct = {
-  kind?: unknown;
-  width?: unknown;
-  depth?: unknown;
-  height?: unknown;
-  anchorType?: unknown;
   price: unknown;
   averageScore: unknown;
   variants?: { priceDelta: unknown }[];
   bundleMembers?: unknown;
   [k: string]: unknown;
 };
+
+/** True when a write lost the race for a slug another write took after `uniqueSlug` found it free. */
+function isSlugConflict(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
+  return `${JSON.stringify(error.meta ?? {})} ${error.message}`.toLowerCase().includes('slug');
+}
+
+function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[ıİ]/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ğ/g, 'g')
+    .replace(/ç/g, 'c')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 70);
+}
 
 /**
  * FR-VND-01/02/05/06 + FR-SUB-03: vendor product management, web-only (FR-VND-14).
@@ -81,7 +94,7 @@ export class VendorProductsController {
   async list(@VendorId() vendorId: string, @Query() q: VendorProductQueryDto) {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 30;
-    const where = { kind: 'OBJECT' as const, vendorId, deletedAt: null, ...(q.status ? { status: q.status as ProductStatus } : {}) };
+    const where = { vendorId, deletedAt: null, ...(q.status ? { status: q.status as ProductStatus } : {}) };
     const [items, total, byStatus, entitlements] = await Promise.all([
       this.prisma.product.findMany({
         where,
@@ -89,6 +102,8 @@ export class VendorProductsController {
         skip: (page - 1) * pageSize,
         take: pageSize,
         include: {
+          surface: true,
+          opening: true,
           category: { select: { id: true, slug: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
           // The version in use; without one, the newest upload, so a model in review or turned down shows as such.
@@ -97,11 +112,14 @@ export class VendorProductsController {
         },
       }),
       this.prisma.product.count({ where }),
-      this.prisma.product.groupBy({ by: ['status'], where: { kind: 'OBJECT', vendorId, deletedAt: null }, _count: { _all: true } }),
+      this.prisma.product.groupBy({ by: ['status'], where: { vendorId, deletedAt: null }, _count: { _all: true } }),
       this.entitlements.forVendor(vendorId),
     ]);
     return {
-      items: items.filter(isObjectProduct).map((p) => ({
+      items: items.map((p) => ({
+        kind: p.kind,
+        surface: p.surface,
+        opening: p.opening,
         id: p.id,
         slug: p.slug,
         name: p.name,
@@ -144,15 +162,16 @@ export class VendorProductsController {
   async create(@VendorId() vendorId: string, @Body() dto: CreateProductDto) {
     await this.assertLeafCategory(dto.categoryId);
     await this.assertSkuFree(vendorId, dto.sku);
-    const { variants, bundleMembers, isBundle, ...fields } = dto;
+    const { surface, opening, variants, bundleMembers, isBundle, ...fields } = dto;
+    assertProductSpecs(dto);
     if (isBundle) await this.assertBundleMembers(vendorId, null, bundleMembers ?? []);
-    // New legacy creates have a known OBJECT identity from the closed/defaulted schema contract.
-    this.assertFormProduct({ ...fields, kind: 'OBJECT', averageScore: 0, isBundle: isBundle ?? false, bundleMembers: [] });
     const product = await this.withFreshSlug(dto.name, (slug) =>
       this.prisma.product.create({
       data: {
         vendorId,
         ...fields,
+        surface: surface ? { create: surface } : undefined,
+        opening: opening ? { create: opening } : undefined,
         isBundle: isBundle ?? false,
         sku: fields.sku?.trim() || null,
         brand: fields.brand?.trim() || null,
@@ -167,7 +186,7 @@ export class VendorProductsController {
             ? { create: bundleMembers.map((m, i) => this.bundleMemberCreateData(m, i)) }
             : undefined,
       },
-      include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     }),
     ).catch(this.skuRace);
     return this.serialize(this.shapeBundleMembers(product));
@@ -192,25 +211,20 @@ export class VendorProductsController {
     const product = await this.owned(id, vendorId, user, req);
     if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
     if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
-    const { variants, bundleMembers, isBundle, ...fields } = dto;
+    const { variants, bundleMembers, isBundle } = dto;
+    const { fields, specs } = surfaceUpdateData(product, dto);
     const nextIsBundle = isBundle ?? product.isBundle;
     const turningOn = isBundle === true && !product.isBundle;
     const turningOff = isBundle === false && product.isBundle;
     const hasMembersToSync = (bundleMembers?.length ?? 0) > 0;
     // Membership is only ever touched when the caller actually sends a non-empty member list, or
     // explicitly flips the flag — re-affirming isBundle (or any other field) on an already-bundle
-    // product without resending bundleMembers must never require/wipe the list. Retained member
-    // identities are still checked by the prospective response preflight below.
+    // product without resending bundleMembers must never require, wipe, or re-validate membership.
     if (hasMembersToSync && !nextIsBundle) {
       throw new BadRequestException({ code: 'BUNDLE_MEMBERS_ON_NON_BUNDLE', message: 'Set isBundle to true to save bundle members.' });
     }
     if (turningOn || hasMembersToSync) await this.assertBundleMembers(vendorId, product.id, bundleMembers ?? []);
     const syncBundle = hasMembersToSync || turningOff;
-    // Prisma ignores undefined update fields. Validate the resulting form, not the old association:
-    // explicitly replacing/clearing members can repair an unsupported retained association.
-    const prospectiveFields = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
-    this.assertFormProduct({ ...product, ...prospectiveFields, isBundle: nextIsBundle,
-      bundleMembers: syncBundle ? [] : product.bundleMembers });
 
     const updated = await this.prisma
       .$transaction(async (tx) => {
@@ -242,8 +256,10 @@ export class VendorProductsController {
       };
       return tx.product.update({
         where: { id: product.id },
-        data,
+        data: { ...data, ...specs },
         include: {
+          surface: true,
+          opening: true,
           variants: { orderBy: { sortOrder: 'asc' } },
           images: { orderBy: { sortOrder: 'asc' } },
           bundleMembers: this.bundleMembersInclude,
@@ -259,7 +275,7 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image' })
   async activate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
-    this.assertFormProduct(product);
+    assertSurfaceSpec(product.kind, product.surface, true);
     if (product.status === ProductStatus.ACTIVE) return this.serialize(this.shapeBundleMembers(product));
     const imageCount = await this.prisma.productImage.count({ where: { productId: product.id } });
     if (imageCount === 0) {
@@ -274,7 +290,7 @@ export class VendorProductsController {
     const updated = await this.prisma.product.update({
       where: { id: product.id },
       data: { status: ProductStatus.ACTIVE },
-      include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
     return this.serialize(this.shapeBundleMembers(updated));
   }
@@ -283,11 +299,10 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Hide the listing from the public catalog (FR-VND-02)' })
   async deactivate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
-    this.assertFormProduct(product);
     const updated = await this.prisma.product.update({
       where: { id: product.id },
       data: { status: ProductStatus.INACTIVE },
-      include: { variants: true, images: true, bundleMembers: this.bundleMembersInclude },
+      include: { surface: true, opening: true, variants: true, images: true, bundleMembers: this.bundleMembersInclude },
     });
     return this.serialize(this.shapeBundleMembers(updated));
   }
@@ -386,14 +401,14 @@ export class VendorProductsController {
     const row = await this.prisma.product.findFirst({
       where: { id, deletedAt: null },
       include: {
+        surface: true,
+        opening: true,
         variants: { orderBy: { sortOrder: 'asc' } },
         images: { orderBy: { sortOrder: 'asc' } },
         bundleMembers: this.bundleMembersInclude,
       },
     });
-    const product = await this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
-    if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
-    return product;
+    return this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
   }
 
   /** task 19 (bundles): a member's summary as the vendor form needs it to render its picker. */
@@ -403,7 +418,6 @@ export class VendorProductsController {
       memberProduct: {
         select: {
           id: true,
-          kind: true,
           slug: true,
           name: true,
           images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
@@ -423,19 +437,9 @@ export class VendorProductsController {
     };
   }
 
-  /** Full old-form response only. Ownership/gallery/removal intentionally stay identity-only. */
-  private assertFormProduct(p: SerializableProduct): void {
-    const members = (p.bundleMembers ?? []) as { memberProduct: { kind?: unknown } | null }[];
-    if (!isObjectProduct(p) || !hasRequiredGeometry(p) ||
-      members.some((m) => !isObjectProduct(m.memberProduct))) {
-      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
-    }
-  }
-
   /** Reshapes the raw `bundleMembers` Prisma include into what the vendor form's `VendorProduct`
    *  type expects — a flat `product` summary per member, not the join row's own field names. */
   private shapeBundleMembers(p: SerializableProduct): SerializableProduct {
-    this.assertFormProduct(p);
     const members = p.bundleMembers as
       | {
           offsetX: number;
@@ -481,10 +485,11 @@ export class VendorProductsController {
       throw new BadRequestException({ code: 'BUNDLE_DUPLICATE_MEMBER', message: 'Each member product can only appear once.' });
     }
     const rows = await this.prisma.product.findMany({
+      // bundle_members_object_parents: a SURFACE can never be a member, so it is answered as unknown (400), never a 500.
       where: { kind: 'OBJECT', id: { in: ids }, vendorId, deletedAt: null },
-      select: { id: true, isBundle: true, kind: true },
+      select: { id: true, isBundle: true },
     });
-    if (rows.length !== ids.length || rows.some((r) => !isObjectProduct(r))) {
+    if (rows.length !== ids.length) {
       throw new BadRequestException({ code: 'BUNDLE_MEMBER_UNKNOWN', message: 'A bundle member must be one of your own products.' });
     }
     if (rows.some((r) => r.isBundle)) {
@@ -516,16 +521,43 @@ export class VendorProductsController {
 
   /** Two writes can pass the check above together; the unique index stops the second, which is reported the same way. */
   private skuRace = (error: unknown): never => {
-    if (isSkuConflict(error)) throw new ConflictException(SKU_TAKEN);
+    if (isSkuConflict(error)) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
     throw error;
   };
 
-  private assertSkuFree(vendorId: string, sku: string | undefined, exceptId?: string): Promise<void> {
-    return assertSkuFree(this.prisma, vendorId, sku, exceptId);
+  /** SKUs are unique per vendor among live products (case-insensitive). */
+  private async assertSkuFree(vendorId: string, sku: string | undefined, exceptId?: string): Promise<void> {
+    const value = sku?.trim();
+    if (!value) return;
+    const clash = await this.prisma.product.findFirst({
+      where: { vendorId, deletedAt: null, sku: { equals: value, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { id: true },
+    });
+    if (clash) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
   }
 
-  private withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
-    return withFreshSlug(this.prisma, name, create);
+  /**
+   * Creates with a free slug. Two listings with the same name can both find the same slug free; the database takes the
+   * first, and the other picks the next free one (a few tries), so it then fails only for a real reason such as its SKU.
+   */
+  private async withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await create(await this.uniqueSlug(name));
+      } catch (error) {
+        if (attempt >= 3 || !isSlugConflict(error)) throw error;
+      }
+    }
+  }
+
+  private async uniqueSlug(name: string): Promise<string> {
+    const base = slugify(name) || 'urun';
+    for (let i = 0; i < 50; i++) {
+      const candidate = i === 0 ? base : `${base}-${i + 1}`;
+      const taken = await this.prisma.product.findUnique({ where: { slug: candidate }, select: { id: true } });
+      if (!taken) return candidate;
+    }
+    return `${base}-${Date.now().toString(36)}`;
   }
 
   private serialize(p: SerializableProduct) {

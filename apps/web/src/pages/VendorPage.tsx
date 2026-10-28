@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { useVendor } from '../catalog/catalog.api';
 import { ProductGrid } from '../components/catalog/ProductCard';
+import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 
@@ -67,6 +68,8 @@ export function VendorPage() {
       ) : (
         <ProductGrid products={v.products} />
       )}
+
+      <ReviewsSection kind="store" refId={v.slug} average={v.averageRating} count={v.ratingCount} />
     </section>
   );
 }

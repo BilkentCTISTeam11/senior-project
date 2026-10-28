@@ -1,8 +1,22 @@
+import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ApiProperty } from '@nestjs/swagger';
 import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
-import { AnchorType, AssetTier, FixtureType, VariantType } from '../../generated/prisma/client';
+import { AnchorType, AssetTier, FixtureType, ProductKind, VariantType } from '../../generated/prisma/client';
 import { type ProductCard, type ProductPage } from '../products.service';
 
+export class SurfaceSpecResponse extends SurfaceSpecDto {
+  @ApiProperty({ type: String, nullable: true }) declare paintHex: string;
+  @ApiProperty({ type: String, nullable: true }) declare paintCode: string;
+  @ApiProperty({ type: Number, nullable: true }) declare coverageM2PerLitre: number;
+  @ApiProperty({ type: Number }) declare coats: number;
+  @ApiProperty({ type: String }) productId!: string;
+  @ApiProperty({ type: String, nullable: true }) colorMapUrl!: string | null;
+  @ApiProperty({ type: String, nullable: true }) normalMapUrl!: string | null;
+  @ApiProperty({ type: String, nullable: true }) roughnessMapUrl!: string | null;
+}
+export class OpeningSpecResponse extends OpeningSpecDto {
+  @ApiProperty({ type: String }) productId!: string;
+}
 type CardImage = ProductCard['images'][number];
 type CardVendor = ProductCard['vendor'];
 type CardCategory = ProductCard['category'];
@@ -27,6 +41,7 @@ export class ProductCategoryResponse implements CardCategory {
 }
 
 export class ProductCardResponse implements ProductCard {
+  @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
   @ApiProperty({ type: String }) name!: string;
@@ -96,6 +111,9 @@ export class AssetVersionResponse {
 }
 
 export class ProductBatchResponse {
+  @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
+  @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
+  @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
   @ApiProperty({ type: String }) name!: string;
@@ -179,6 +197,9 @@ export class ProductDetailCategoryResponse extends ProductCategoryResponse {
 }
 
 export class ProductDetailResponse {
+  @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
+  @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
+  @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: String }) slug!: string;
   @ApiProperty({ type: String }) name!: string;

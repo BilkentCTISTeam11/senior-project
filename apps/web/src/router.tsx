@@ -1,6 +1,8 @@
 import { EmbedPanel, panelErrorElement } from './embed/EmbedPanel';
 import { createBrowserRouter } from 'react-router';
 import { CommerceOnly, RequireAuth, RequireRole } from './auth/RequireAuth';
+import { SharePage } from './pages/SharePage';
+import { InvitePage } from './pages/InvitePage';
 import { EditorPage } from './editor/EditorPage';
 import { EmbedHost } from './embed/EmbedHost';
 import { MessagesPage } from './pages/messages/MessagesPage';
@@ -98,9 +100,12 @@ import { VendorRoute } from './vendor/components/VendorRoute';
  *   /admin     admin console (ADMIN)
  */
 export const router = createBrowserRouter([
+  { path: '/share/:token', Component: SharePage },
   {
     path: '/embed/product/:slug',
-    lazy: async () => ({ Component: (await import('./pages/ProductPreviewPage')).ProductPreviewPage }),
+    lazy: async () => ({
+      Component: (await import('./pages/ProductPreviewPage')).ProductPreviewPage,
+    }),
   },
   {
     path: '/',
@@ -175,6 +180,14 @@ export const router = createBrowserRouter([
       },
       { path: 'profile', Component: ProfilePage },
       { path: 'plans', Component: PlansPage },
+      {
+        path: 'invite/:code',
+        element: (
+          <RequireAuth>
+            <InvitePage />
+          </RequireAuth>
+        ),
+      },
       {
         path: 'settings',
         element: (

@@ -1,7 +1,7 @@
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { isObjectProduct } from '../catalog/object-product';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { SceneDocumentSchema } from '@keyif/scene-schema';
+import { SceneDocumentSchema, RoomDocumentSchema } from '@keyif/scene-schema';
 import { summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
 import { type AuthUser } from '../auth/auth.types';
 import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, ReportSide, Role, VendorStatus } from '../generated/prisma/client';
@@ -18,6 +18,7 @@ export interface DesignSnapshot {
   total: number;
   vendors: VendorSubtotal[];
   lines: Omit<CostLine, 'itemId'>[];
+  surfaceLines?: ReturnType<typeof summarizeCost>['surfaceLines'];
   otherVendorCount: number;
 }
 
@@ -358,12 +359,12 @@ export class MessagingService {
   private async designAttachment(userId: string, designId: string, recipientVendorId: string) {
     const design = await this.prisma.design.findFirst({
       where: { id: designId, userId, deletedAt: null },
-      include: { room: { select: { name: true } } },
+      include: { room: { select: { name: true, document: true } } },
     });
     if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
     const scene = SceneDocumentSchema.parse(design.scene);
     const { priced } = await this.designs.catalogFor(scene);
-    const cost = summarizeCost(scene, priced);
+    const cost = summarizeCost(scene, priced, RoomDocumentSchema.parse(design.room.document));
     const vendors = cost.vendors.filter((v) => v.vendorId === recipientVendorId);
     const lines = cost.lines.filter((l) => l.vendorId === recipientVendorId);
     const snapshot: DesignSnapshot = {
@@ -371,6 +372,7 @@ export class MessagingService {
       roomName: design.room.name,
       version: design.version,
       capturedAt: new Date().toISOString(),
+      surfaceLines: cost.surfaceLines.filter((line) => line.vendorId === recipientVendorId),
       currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,
       total: vendors[0]?.subtotal ?? 0,
       otherVendorCount: cost.vendors.length - vendors.length,

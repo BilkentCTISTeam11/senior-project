@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Ray, Vector3 } from 'three';
 import { wallsOf } from '@keyif/scene-engine';
-import { wallUnderRay } from './wallDrag';
+import { alongWallPlane, wallUnderRay } from './wallDrag';
 
 // A 6 x 4 room; wall 0 runs along z = 0 from x = 0 to 6 and faces +z (into the room).
 const walls = wallsOf([
@@ -56,5 +56,25 @@ describe('wallUnderRay', () => {
   it('ignores hits above the ceiling or below the floor', () => {
     const above = wallUnderRay(through([3, 1.6, 4], [3, 3.5, DEPTH]), walls, CEILING, DEPTH);
     expect(above?.wall.index ?? -1).not.toBe(0);
+  });
+});
+
+describe('alongWallPlane (task 50-C)', () => {
+  const camera: [number, number, number] = [3, 4, 5];
+
+  it('keeps following the pointer past both ends of the wall and above the ceiling', () => {
+    // The old drag (wallUnderRay on the draft's own wall) gave up here: the pointer is off its face.
+    expect(wallUnderRay(through(camera, [-1, 1, 0]), [walls[0]!], CEILING, 0)).toBeNull();
+    expect(alongWallPlane(through(camera, [-1, 1, 0]), walls[0]!, 0)).toBeCloseTo(-1, 6);
+    expect(alongWallPlane(through(camera, [7.5, 1, 0]), walls[0]!, 0)).toBeCloseTo(7.5, 6);
+    expect(alongWallPlane(through(camera, [4, CEILING + 1, 0]), walls[0]!, 0)).toBeCloseTo(4, 6);
+  });
+
+  it('works for a wall seen from behind (faded in the dollhouse view)', () => {
+    expect(alongWallPlane(through([3, 3, -6], [5, 1, 0]), walls[0]!, 0)).toBeCloseTo(5, 6);
+  });
+
+  it('returns null for a ray running along the wall', () => {
+    expect(alongWallPlane(new Ray(new Vector3(0, 1, 1), new Vector3(1, 0, 0)), walls[0]!, 0)).toBeNull();
   });
 });

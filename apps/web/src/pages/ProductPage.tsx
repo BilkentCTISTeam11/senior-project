@@ -8,6 +8,7 @@ import { MediaViewer } from '../components/catalog/MediaViewer';
 import { ProductCreditsSection } from '../components/catalog/CreditLines';
 import { ModelViewer } from '../components/catalog/ModelViewer';
 import { ProductGrid } from '../components/catalog/ProductCard';
+import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { cn } from '../lib/cn';
@@ -251,6 +252,8 @@ export function ProductPage() {
           <ProductCreditsSection slug={p.slug} />
         </div>
       </div>
+
+      <ReviewsSection kind="product" refId={p.id} average={p.averageScore} count={p.reviewCount} />
 
       {p.otherFromVendor.length > 0 && (
         <section className="mt-10">

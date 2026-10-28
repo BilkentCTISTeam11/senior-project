@@ -12,6 +12,8 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     )
   )
     return;
+  // A shared design is read-only: the viewer's own Escape handling lives in EditorShell.
+  if (s.readOnly) return;
   if (s.surfacePick) return; // SurfacePlacementUI owns picker keys.
   if (s.deleteTarget) return;
   if (s.wallPick && e.key === 'Escape') {

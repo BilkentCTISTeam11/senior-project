@@ -151,7 +151,6 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
-    if (!hasRequiredGeometry(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const photo = dto.usePhoto === false ? null : await this.prisma.productImage.findFirst({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
     const asset = await this.prisma.asset3D.create({
@@ -261,6 +260,8 @@ export class VendorAssetsController {
   private async owned(productId: string, vendorId: string, user: AuthUser, req: Request) {
     const row = await this.prisma.product.findFirst({ where: { id: productId, deletedAt: null } });
     const product = await this.tenant.assertOwned(row, vendorId, { user, resourceType: 'Product', method: req.method, path: req.originalUrl });
+    // CV2-03r parity: assets_3d is OBJECT-only in the database (assets_3d_object_parent), so a write on a SURFACE answers 400.
+    if (product.kind === 'SURFACE' && req.method !== 'GET') throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind', message: 'Surface materials do not have 3D models.' });
     if (!isObjectProduct(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     return product;
   }

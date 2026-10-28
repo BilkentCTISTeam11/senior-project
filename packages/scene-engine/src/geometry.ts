@@ -179,8 +179,21 @@ export function doorSwingPolygon(
   if (opening.swing === 'NONE') return null;
   const wall = wallsOf(polygon)[opening.wallIndex];
   if (!wall) return null;
-  const inward = opening.swing.startsWith('INWARD');
-  if (!inward) return null; // outward swings sweep outside the room and cannot block anything inside.
+  if (!opening.swing.startsWith('INWARD')) return null; // outward swings sweep outside the room and cannot block anything inside.
+  return swingArc(wall, opening, wall.inwardNormal, segments);
+}
+
+/**
+ * The floor area a door leaf sweeps, hinged on a wall face at `offset` (LEFT) or
+ * `offset + width` (RIGHT) and opening toward `towards`, from shut (along the face) to fully open.
+ * 55-C: an interior-wall door's swing uses this on either face.
+ */
+export function swingArc(
+  wall: Pick<WallSegment, 'start' | 'dir'>,
+  opening: { offset: number; width: number; swing: string },
+  towards: Vec2,
+  segments = 8,
+): Vec2[] {
   const hingeAtEnd = opening.swing.endsWith('RIGHT');
   const hinge: Vec2 = hingeAtEnd
     ? [
@@ -188,14 +201,13 @@ export function doorSwingPolygon(
         wall.start[1] + wall.dir[1] * (opening.offset + opening.width),
       ]
     : [wall.start[0] + wall.dir[0] * opening.offset, wall.start[1] + wall.dir[1] * opening.offset];
-  // Sweep from the closed position (along the wall, towards the other jamb) to fully open (inward normal).
+  // Sweep from the closed position (along the wall, towards the other jamb) to fully open.
   const closedDir: Vec2 = hingeAtEnd ? [-wall.dir[0], -wall.dir[1]] : [wall.dir[0], wall.dir[1]];
-  const openDir: Vec2 = [wall.inwardNormal[0], wall.inwardNormal[1]];
   const pts: Vec2[] = [hinge];
   for (let i = 0; i <= segments; i++) {
     const t = (i / segments) * (Math.PI / 2);
-    const dx = closedDir[0] * Math.cos(t) + openDir[0] * Math.sin(t);
-    const dz = closedDir[1] * Math.cos(t) + openDir[1] * Math.sin(t);
+    const dx = closedDir[0] * Math.cos(t) + towards[0] * Math.sin(t);
+    const dz = closedDir[1] * Math.cos(t) + towards[1] * Math.sin(t);
     pts.push([hinge[0] + dx * opening.width, hinge[1] + dz * opening.width]);
   }
   return pts;
@@ -252,7 +264,10 @@ export function openingFrameFootprint(
 }
 
 /** The two solid regions drawn by OpeningMesh, with their vertical bands. */
-export function openingCollisionVolumes(wall: WallSegment, opening: RoomOpening) {
+export function openingCollisionVolumes(
+  wall: WallSegment,
+  opening: Pick<RoomOpening, 'type' | 'offset' | 'width' | 'sillHeight' | 'height'>,
+) {
   const frame = openingFrameFootprint(wall, opening);
   if (!windowHasSillLedge(opening)) return [frame];
   const inwardStart = WINDOW_SILL_CENTER_INSET - WINDOW_SILL_DEPTH / 2;
@@ -267,59 +282,61 @@ export function openingCollisionVolumes(wall: WallSegment, opening: RoomOpening)
   return [frame, sill];
 }
 
-/**
- * Push a footprint's centre inward just enough that every corner stays inside (or on) the room
- * polygon — the live-drag counterpart to `footprintInsidePolygon`'s boolean check. Rotation and
- * size are preserved; only `cx`/`cz` move. For each wall, if any corner has crossed to its
- * outside, the whole footprint is pushed back along that wall's inward normal by the crossing
- * distance. Two passes so a footprint pushed clear of one wall by the first pass still settles
- * against a second wall it was also crossing (e.g. a corner). Exact for axis-aligned rectangular
- * rooms; a reasonable approximation for other convex polygons, since a wall's inward normal is not
- * always independent of its neighbours' there. For a concave (reflex-cornered) room this
- * approximation can still leave a corner outside near the reflex vertex, so a last fallback bisects
- * the remaining path toward the room's centroid — always interior for a simple room polygon — until
- * every corner is back inside.
+/** Nearest feasible centre, including concave rooms. The feasible boundary consists of
+ * vertex/edge contacts: room edges translated by footprint corners, and room vertices
+ * translated along footprint edges. Check projections and their intersections rather than
+ * treating a concave room as the intersection of all its wall half-planes.
  */
 export function clampFootprintToPolygon(
   footprint: Footprint,
   polygon: readonly Vec2[],
 ): { cx: number; cz: number } {
-  let cx = footprint.cx;
-  let cz = footprint.cz;
-  const walls = wallsOf(polygon);
-  for (let pass = 0; pass < 2; pass++) {
-    const corners = footprintCorners({ ...footprint, cx, cz });
-    for (const w of walls) {
-      let minDist = Infinity;
-      for (const c of corners) {
-        const d = (c[0] - w.start[0]) * w.inwardNormal[0] + (c[1] - w.start[1]) * w.inwardNormal[1];
-        if (d < minDist) minDist = d;
-      }
-      if (minDist < 0) {
-        cx -= w.inwardNormal[0] * minDist;
-        cz -= w.inwardNormal[1] * minDist;
-      }
+  const valid = (cx: number, cz: number) =>
+    footprintInsidePolygon(footprintCorners({ ...footprint, cx, cz }), polygon);
+  if (valid(footprint.cx, footprint.cz)) return { cx: footprint.cx, cz: footprint.cz };
+  const corners = footprintCorners({ ...footprint, cx: 0, cz: 0 });
+  const segments: [Vec2, Vec2][] = [];
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    for (let j = 0; j < corners.length; j++) {
+      const c = corners[j]!;
+      const d = corners[(j + 1) % corners.length]!;
+      segments.push([[a[0] - c[0], a[1] - c[1]], [b[0] - c[0], b[1] - c[1]]]);
+      segments.push([[a[0] - c[0], a[1] - c[1]], [a[0] - d[0], a[1] - d[1]]]);
     }
   }
-  if (footprintInsidePolygon(footprintCorners({ ...footprint, cx, cz }), polygon))
-    return { cx, cz };
-  let [tx, tz] = [0, 0];
-  for (const [px, pz] of polygon) {
-    tx += px;
-    tz += pz;
+  let best = { cx: footprint.cx, cz: footprint.cz };
+  let distance = Infinity;
+  const consider = (cx: number, cz: number) => {
+    const dd = (cx - footprint.cx) ** 2 + (cz - footprint.cz) ** 2;
+    if (dd < distance && valid(cx, cz)) {
+      best = { cx, cz };
+      distance = dd;
+    }
+  };
+  for (let i = 0; i < segments.length; i++) {
+    const [a, b] = segments[i]!;
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const length2 = dx * dx + dz * dz;
+    const t = length2 ? Math.max(0, Math.min(1,
+      ((footprint.cx - a[0]) * dx + (footprint.cz - a[1]) * dz) / length2)) : 0;
+    consider(a[0] + t * dx, a[1] + t * dz);
+    consider(a[0], a[1]);
+    consider(b[0], b[1]);
+    for (let j = 0; j < i; j++) {
+      const [c, d] = segments[j]!;
+      const ex = d[0] - c[0], ez = d[1] - c[1];
+      const cross = dx * ez - dz * ex;
+      if (Math.abs(cross) < 1e-12) continue;
+      const qx = c[0] - a[0], qz = c[1] - a[1];
+      const u = (qx * ez - qz * ex) / cross;
+      const v = (qx * dz - qz * dx) / cross;
+      if (u >= 0 && u <= 1 && v >= 0 && v <= 1) consider(a[0] + u * dx, a[1] + u * dz);
+    }
   }
-  tx /= polygon.length;
-  tz /= polygon.length;
-  let hi = 1; // 1 = the centroid itself, the guaranteed-inside end of the search.
-  for (let lo = 0, i = 0; i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    const mx = cx + (tx - cx) * mid;
-    const mz = cz + (tz - cz) * mid;
-    if (footprintInsidePolygon(footprintCorners({ ...footprint, cx: mx, cz: mz }), polygon))
-      hi = mid;
-    else lo = mid;
-  }
-  return { cx: cx + (tx - cx) * hi, cz: cz + (tz - cz) * hi };
+  // An oversized item may have no feasible placement; preserve it for validation to report.
+  return best;
 }
 
 /** Convenience: does any polygon edge intersect the segment? */

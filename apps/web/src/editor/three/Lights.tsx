@@ -76,9 +76,7 @@ function ExteriorLight({
   budget: ReturnType<typeof lightBudget>;
 }) {
   const light = useRef<DirectionalLight | null>(null);
-  // Task 17: the shell's shadow-only occluders (RoomShell) live exclusively on this layer so they
-  // never reach the interior lamps' shadow cameras; only the sun's own shadow camera needs to see
-  // them too, in addition to its default layer (furniture stays on the default layer).
+  // Mark the exterior shadow pass; shell occluders suppress writes for all other lights.
   useEffect(() => {
     light.current?.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
   }, []);

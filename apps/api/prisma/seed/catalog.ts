@@ -1,3 +1,4 @@
+import { seedSurfaces } from './surfaces';
 import {
   CreateBucketCommand,
   HeadBucketCommand,
@@ -748,6 +749,10 @@ export async function seedCatalog(prisma: PrismaClient): Promise<void> {
     await seedCategories(prisma, catalog.categories, catalog.retiredCategorySlugs);
     await seedVendors(prisma, catalog.vendors);
     await seedProducts(prisma, catalog, storage);
+    await seedSurfaces(prisma, catalog.products, async (file, key) => {
+      await uploadIfChanged(storage.client, storage.bucket, key, file, 'image/jpeg');
+      return `${storage.publicUrl}/${key}`;
+    });
     await seedBundleMembers(prisma, catalog);
     await seedRooms(prisma);
   } finally {

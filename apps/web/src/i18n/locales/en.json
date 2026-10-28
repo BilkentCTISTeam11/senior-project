@@ -114,7 +114,9 @@
     "rooms": "My Rooms",
     "favorites": "Favorites",
     "messages": "Messages",
-    "profile": "Profile"
+    "profile": "Profile",
+    "vendorPortal": "Vendor Portal",
+    "admin": "Admin"
   },
   "location": {
     "choose": "Choose location",
@@ -686,7 +688,13 @@
       "activity": {
         "active": "Active",
         "idle": "Idle"
-      }
+      },
+      "title": "Vendor applications",
+      "reason": "Reason (sent to the applicant)",
+      "approve": "Approve",
+      "reject": "Reject",
+      "suspend": "Suspend",
+      "reasonRequired": "Write a reason first."
     },
     "vendorReview": {
       "loadingTitle": "Vendor",
@@ -877,13 +885,18 @@
         "all": "All",
         "product": "Product reviews",
         "store": "Store reviews",
+        "customer": "Customer reports",
         "ai": "AI output",
         "high": "High priority ({{hours}} h+)"
       },
       "listTitle": "Waiting for review",
       "oldestFirst": "Oldest reports first",
       "empty": "No open reports",
-      "emptyHint": "Reviews reported by vendors show up here.",
+      "emptyHint": "Reviews reported by stores and customers show up here.",
+      "reporter": {
+        "VENDOR": "Store",
+        "USER": "Customer"
+      },
       "aiEmpty": "No AI output moderation",
       "aiEmptyHint": "The AI assistant (V10/V11) is not live, so there is no AI output to report.",
       "hideModal": {
@@ -895,6 +908,7 @@
         "inquired": "Asked the store"
       },
       "hidden": "Hidden",
+      "removed": "Removed",
       "replyStatus": {
         "PENDING": "waiting for approval",
         "PUBLISHED": "published",
@@ -914,6 +928,8 @@
         "reportCount_other": "{{count}} reports",
         "reply": "Reply by {{vendor}}",
         "reasons": "Report reasons",
+        "reportedByUser": "Reported by customer: {{name}}",
+        "reportedByStore": "Reported by store: {{vendor}}",
         "decision": "Decision",
         "logged": "Every action is recorded with the admin, the date and the reason.",
         "decided": "This report is decided: {{status}}.",
@@ -923,7 +939,8 @@
           "uphold": "Uphold and hide",
           "dismiss": "Dismiss, keep the review",
           "hide": "Hide review",
-          "restore": "Restore review"
+          "restore": "Restore review",
+          "remove": "Remove review for good"
         },
         "rulePlaceholder": "Choose a community rule",
         "notePlaceholder": "Add an internal note",
@@ -932,7 +949,8 @@
           "uphold": "The review is hidden and not counted; hiding can be undone.",
           "dismiss": "The review stays published.",
           "hide": "The review is hidden and not counted; this can be undone.",
-          "restore": "The review is published again and counted."
+          "restore": "The review is published again and counted.",
+          "remove": "The review is removed for good: nobody sees it, it is not counted and this cannot be undone. Open reports count as upheld."
         }
       }
     },
@@ -2480,9 +2498,15 @@
     },
     "dialogs": {
       "name": "Name",
-      "newDesign": { "title": "New design" },
-      "renameRoom": { "title": "Rename room" },
-      "renameDesign": { "title": "Rename design" },
+      "newDesign": {
+        "title": "New design"
+      },
+      "renameRoom": {
+        "title": "Rename room"
+      },
+      "renameDesign": {
+        "title": "Rename design"
+      },
       "deleteRoom": {
         "title": "Delete room?",
         "body": "“{{name}}” and all its designs will be deleted."
@@ -2696,7 +2720,7 @@
     "openings": "Doors & windows",
     "noOpenings": "This room has no doors or windows.",
     "addOpening": "+ Add",
-    "addOpeningPickWall": "Which wall should it go on?",
+    "addOpeningPickWall": "Choose the type, then click the wall it goes on in the room.",
     "addOpeningConfirm": "Add",
     "addOpeningCancel": "Cancel",
     "addOpeningNoRoom": "There's no room for it on that wall.",
@@ -2931,7 +2955,9 @@
         "STRUCTURE_BLOCKS_OPENING": "It covers a door or window.",
         "STRUCTURE_DOOR_SWING": "It is in the way of a door opening.",
         "STRUCTURE_SCHEMA": "The sizes are not valid."
-      }
+      },
+      "material": "Colour / material",
+      "materialReset": "Back to default"
     },
     "issues": {
       "ROOM_BOUNDARY": "Part of this item is outside the room.",
@@ -2952,7 +2978,8 @@
       "CURTAIN_NOT_ON_WINDOW": "This curtain is not on a wall with a window.",
       "WALL_ITEM_DETACHED": "This wall item is {{gap}} m away from its wall; mount it on the wall again.",
       "WALL_TOO_SHORT": "This item ({{width}} m) is wider than its wall ({{length}} m). It was kept; lengthen the wall or move the item to another wall.",
-      "UNKNOWN_PRODUCT": "This product is no longer available."
+      "UNKNOWN_PRODUCT": "This product is no longer available.",
+      "CURTAIN_NOT_ON_RAIL": "A curtain can only hang from a curtain rail. Add one from the window's card first."
     },
     "addLightingProduct": "Add lighting product",
     "surface": {
@@ -2999,7 +3026,45 @@
         "support": "There isn't enough flat worktop here. Move it to another spot.",
         "host": "This item isn't attached to a valid worktop. Pick a surface for it again."
       }
-    }
+    },
+    "pickWallForOpeningPrompt": "Click the wall the door/window goes on",
+    "surfaceProducts": {
+      "source": "Material source",
+      "library": "Library",
+      "catalog": "Catalog",
+      "returnToLibrary": "Return to library",
+      "unavailable": "This product is no longer available",
+      "search": "Search surface materials",
+      "variants": "Product variants",
+      "empty": "No products found for this surface.",
+      "costGroup": "Floor, walls and ceiling",
+      "structureCount_one": "{{count}} column/interior wall",
+      "structureCount_other": "{{count}} columns/interior walls"
+    },
+    "openingProducts": {
+      "replace": "Replace with product",
+      "remove": "Remove product",
+      "current": "Product",
+      "noneFit": "No product fits this size. Pick one below and the opening is resized to it.",
+      "othersResize": "Different size: picking one resizes the opening to the product.",
+      "empty": "No products of this type in the catalog."
+    },
+    "pickWallNotColumn": "A column can't take a door or window. Click a wall or an interior wall.",
+    "structureOpeningInvalid": "The door or window doesn't fit in this interior wall here, or it meets another wall or a column. Move or resize it.",
+    "spotRecess": "Recess into ceiling (cm)",
+    "curtainRail": {
+      "add": "Add curtain rail",
+      "remove": "Remove curtain rail",
+      "length": "Rail length (cm)",
+      "has": "This window has a curtain rail."
+    },
+    "doorSwing": {
+      "title": "Opens",
+      "none": "None",
+      "open": "Show open",
+      "close": "Show closed"
+    },
+    "share": "Share"
   },
   "messages": {
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
@@ -3051,7 +3116,8 @@
     "resend": "Did not arrive? Send again",
     "resent": "We sent another link. Check your inbox.",
     "sentBodyGeneric": "If an account uses that e-mail, a reset link is on its way.",
-    "requestNew": "Request a new link"
+    "requestNew": "Request a new link",
+    "notAvailable": "Password reset is not live yet; the team can help by e-mail."
   },
   "reset": {
     "title": "Set a new password",
@@ -4289,5 +4355,147 @@
     "OUTDOOR": "Balcony/garden",
     "OFFICE": "Office",
     "RETAIL": "Retail"
+  },
+  "reviews": {
+    "title": {
+      "product": "Reviews",
+      "store": "Store ratings"
+    },
+    "count_one": "{{count}} review",
+    "count_other": "{{count}} reviews",
+    "stars_one": "{{count}} star",
+    "stars_other": "{{count}} stars",
+    "empty": {
+      "product": "No reviews for this product yet.",
+      "store": "No ratings for this store yet."
+    },
+    "signIn": "Sign in to write a review",
+    "edited": "edited",
+    "reply": "Reply from the store",
+    "form": {
+      "write": {
+        "product": "Write a review",
+        "store": "Rate this store"
+      },
+      "rating": "Your rating",
+      "body": {
+        "product": "Your review of the product",
+        "store": "Your review of the store"
+      },
+      "save": "Save",
+      "created": "Your review is published.",
+      "updated": "Your review is updated."
+    },
+    "mine": {
+      "title": "Your review",
+      "edit": "Edit",
+      "delete": "Delete",
+      "confirmDelete": "Delete your review for good?",
+      "deleted": "Your review is deleted.",
+      "hidden": "A moderator hid this review: others can't see it and it can't be edited. You can still delete it.",
+      "removed": "This review was removed for breaking the community rules."
+    },
+    "report": {
+      "open": "Report",
+      "reason": "Why are you reporting it?",
+      "hint": "Moderators review it and decide. At least 5 characters.",
+      "send": "Send report",
+      "sent": "Your report was sent to the moderators."
+    },
+    "errors": {
+      "REVIEW_NOT_ELIGIBLE": "You can review after placing the product in a design or asking the store a question.",
+      "REVIEW_EXISTS": "You already reviewed this; you can edit your review.",
+      "REVIEW_MODERATED": "A moderator hid or removed this review, so it can't be edited.",
+      "REPORT_EXISTS": "You already reported this review; it's waiting for a decision.",
+      "REPORT_OWN_REVIEW": "You can't report your own review."
+    }
+  },
+  "surfaceProducts": {
+    "kind": "Product kind",
+    "OBJECT": "Object",
+    "SURFACE": "Surface material",
+    "targets": "Surface targets",
+    "FLOOR": "Floor",
+    "WALL": "Wall",
+    "CEILING": "Ceiling",
+    "priceUnit": "Price unit",
+    "litre": "litre",
+    "unitPrice": "Price (₺ / {{unit}})",
+    "repeatWidth": "Repeat width (cm)",
+    "repeatHeight": "Repeat height (cm)",
+    "paintHex": "Paint colour",
+    "paintCode": "Brand colour code",
+    "coverage": "Coverage (m²/litre)",
+    "coats": "Coats",
+    "color": "Colour map",
+    "normal": "Normal map",
+    "roughness": "Roughness map",
+    "remove": "Remove",
+    "saveFirst": "Save the draft before uploading textures.",
+    "uploadError": "Texture change failed. An active product needs its colour map.",
+    "operation": "Opening operation",
+    "frameNote": "Width × height includes the frame. Depth is the frame depth.",
+    "SINGLE_LEAF": "Single leaf",
+    "DOUBLE_LEAF": "Double leaf",
+    "SLIDING": "Sliding",
+    "FIXED": "Fixed",
+    "TILT_TURN": "Tilt and turn"
+  },
+  "share": {
+    "tabs": {
+      "link": "Link",
+      "invite": "Copy to account",
+      "image": "Image"
+    },
+    "expiry": "Expiry",
+    "forever": "No expiry",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "createLink": "Create link",
+    "createInvite": "Create invite",
+    "oneTime": "The link is only shown when created. Copy it now.",
+    "inviteInfo": "The invite is valid for 7 days and can only be used once.",
+    "unsaved": "This link and invite share the last saved version. Unsaved changes are not included.",
+    "url": "Sharing URL",
+    "copy": "Copy",
+    "copied": "Link copied",
+    "existing": "Existing shares",
+    "expires": "Expires: {{date}}",
+    "status": {
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked",
+      "used": "Used"
+    },
+    "revoke": "Revoke",
+    "cancelInvite": "Cancel",
+    "linkLimit": "This design can have up to 20 active links. Revoke a link first.",
+    "inviteLimit": "This design can have up to 20 active invites. Cancel an invite first.",
+    "error": "Sharing could not be loaded. Please try again.",
+    "retry": "Try again",
+    "invalid": "This link is invalid or has been removed",
+    "home": "Go home",
+    "readOnly": "Read only",
+    "designYourRoom": "Design your own room",
+    "myRooms": "My rooms",
+    "productLink": "View product",
+    "imageInfo": "The image includes the current 3D view and unsaved changes.",
+    "image3dOnly": "Image sharing works only in 3D views.",
+    "shareImage": "Share as image"
+  },
+  "invite": {
+    "title": "Copy this design to your account",
+    "room": "Room: {{name}}",
+    "items_one": "{{count}} product",
+    "items_other": "{{count}} products",
+    "accept": "Copy to my account",
+    "invalid": "This invite is invalid, used or expired",
+    "ownDesign": "You already own this design",
+    "quota": "Your current plan allows up to {{limit}} {{action}}. This action would use {{used}}.",
+    "rooms": "rooms",
+    "designs": "designs",
+    "placements": "placed products",
+    "plans": "Compare plans",
+    "accepted": "Design copied to your account"
   }
 }

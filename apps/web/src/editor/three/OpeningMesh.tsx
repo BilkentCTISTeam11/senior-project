@@ -48,9 +48,20 @@ function Part({
 export function OpeningMesh({
   opening,
   finish,
+  swing = 'NONE',
+  open = false,
+  leaf: showLeaf = true,
 }: {
-  opening: RoomOpening;
+  opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight'>;
   finish: ResolvedOpeningFinish;
+  /**
+   * 55-B: which way the leaf opens, in this mesh's own frame (z into the room in front of it):
+   * INWARD swings toward +z, LEFT is hinged at −x. With `open`, the leaf is drawn turned 90°.
+   */
+  swing?: string;
+  open?: boolean;
+  /** False draws the frame only (an interior-wall door's far face while it stands open). */
+  leaf?: boolean;
 }) {
   const { width: w, height: h } = opening;
   const color = finish.hex;
@@ -73,10 +84,23 @@ export function OpeningMesh({
     const handle = (x: number) => (
       <Part pos={[x, handleY, 0.07]} size={[0.13, 0.02, 0.025]} color={HANDLE} />
     );
+    // 55-B: a leaf turns about its hinge jamb. Toward +z (inward) a leaf hinged at −x turns by −90°,
+    // one hinged at +x by +90°; outward the other way.
+    const outward = swing.startsWith('OUTWARD');
+    const turn = (hingeX: number, node: React.ReactNode) => {
+      const angle = open && swing !== 'NONE' ? (hingeX < 0 ? -1 : 1) * (outward ? -1 : 1) * (Math.PI / 2) : 0;
+      return (
+        <group position={[hingeX, 0, 0]} rotation={[0, angle, 0]}>
+          <group position={[-hingeX, 0, 0]}>{node}</group>
+        </group>
+      );
+    };
+    const hinge = swing.endsWith('RIGHT') ? lw / 2 : -lw / 2;
     let leaf: React.ReactNode;
     switch (finish.style) {
       case 'PANEL':
-        leaf = (
+        leaf = turn(
+          hinge,
           <>
             <Part pos={[0, ly, 0.025]} size={[lw, lh, 0.04]} color={color} />
             <Part
@@ -89,16 +113,16 @@ export function OpeningMesh({
               size={[lw * 0.62, lh * 0.34, 0.012]}
               color={dark}
             />
-            {handle(lw / 2 - 0.14)}
-          </>
+            {handle(-hinge * 0.8)}
+          </>,
         );
         break;
       case 'GLAZED': {
         const half = lh / 2;
         const top = ly + half / 2; // centre of the upper half
-        return (
+        leaf = turn(
+          hinge,
           <>
-            {frame}
             <Part pos={[0, ly - half / 2, 0.025]} size={[lw, half, 0.04]} color={color} />
             <Part pos={[-(lw / 2 - 0.05), top, 0.025]} size={[0.1, half, 0.04]} color={color} />
             <Part pos={[lw / 2 - 0.05, top, 0.025]} size={[0.1, half, 0.04]} color={color} />
@@ -110,34 +134,47 @@ export function OpeningMesh({
               base={0.4}
               glass
             />
-            {handle(lw / 2 - 0.14)}
-          </>
+            {handle(-hinge * 0.8)}
+          </>,
         );
+        break;
       }
       case 'DOUBLE': {
+        // Two halves, each hinged on its own jamb.
         const half = lw / 2 - 0.006;
         leaf = (
           <>
-            <Part pos={[-(half / 2 + 0.006), ly, 0.025]} size={[half, lh, 0.04]} color={color} />
-            <Part pos={[half / 2 + 0.006, ly, 0.025]} size={[half, lh, 0.04]} color={color} />
-            {handle(-0.09)}
-            {handle(0.09)}
+            {turn(
+              -lw / 2,
+              <>
+                <Part pos={[-(half / 2 + 0.006), ly, 0.025]} size={[half, lh, 0.04]} color={color} />
+                {handle(-0.09)}
+              </>,
+            )}
+            {turn(
+              lw / 2,
+              <>
+                <Part pos={[half / 2 + 0.006, ly, 0.025]} size={[half, lh, 0.04]} color={color} />
+                {handle(0.09)}
+              </>,
+            )}
           </>
         );
         break;
       }
       default:
-        leaf = (
+        leaf = turn(
+          hinge,
           <>
             <Part pos={[0, ly, 0.025]} size={[lw, lh, 0.04]} color={color} />
-            {handle(lw / 2 - 0.14)}
-          </>
+            {handle(-hinge * 0.8)}
+          </>,
         );
     }
     return (
       <>
         {frame}
-        {leaf}
+        {showLeaf && leaf}
       </>
     );
   }

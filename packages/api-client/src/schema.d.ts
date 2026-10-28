@@ -1338,6 +1338,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reviews/{kind}/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a review for good (published or hidden): never shown again, open reports on it upheld; reason required */
+        post: operations["AdminReviewsController_remove_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reviews/{kind}/{id}/restore": {
         parameters: {
             query?: never;
@@ -1367,57 +1384,6 @@ export interface paths {
         /** Change some settings; each key and value is validated; the change is logged */
         put: operations["AdminSettingsController_put_v1"];
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/surface-products": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Undeleted surface metadata drafts, oldest change first */
-        get: operations["AdminSurfaceProductsController_list_v1"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/surface-products/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Surface draft metadata with its review state; no model preview */
-        get: operations["AdminSurfaceProductsController_detail_v1"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/surface-products/{id}/reviewed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Acknowledge exactly this metadata revision (metadata_only; does not publish) */
-        post: operations["AdminSurfaceProductsController_reviewed_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2155,6 +2121,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/copy-invites/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview a valid copy invite; requires login */
+        get: operations["SharingController_preview_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/copy-invites/{code}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy room and design into your account atomically; enforces quotas and single use */
+        post: operations["SharingController_accept_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/copy-invites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Expire an unused invite (owner only; idempotent) */
+        delete: operations["SharingController_revokeInvite_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/credits": {
         parameters: {
             query?: never;
@@ -2227,6 +2244,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/designs/{id}/copy-invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List copy invite metadata, newest first (no codes) */
+        get: operations["SharingController_listInvites_v1"];
+        put?: never;
+        /** Create a single-use copy invite valid for seven days (owner only; max 20 active) */
+        post: operations["SharingController_createInvite_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/duplicate": {
         parameters: {
             query?: never;
@@ -2238,6 +2273,24 @@ export interface paths {
         put?: never;
         /** Duplicate (quota enforced) */
         post: operations["DesignsController_duplicate_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List share metadata, newest first (no tokens) */
+        get: operations["SharingController_listShares_v1"];
+        put?: never;
+        /** Create a read-only link to the current saved design (owner only; max 20 active) */
+        post: operations["SharingController_createShare_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2570,6 +2623,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products/{id}/reviews/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your own review of this product in any status, or null */
+        get: operations["ReviewsPublicController_myProductReview_v1"];
+        put?: never;
+        post?: never;
+        /** Delete your product review with its reply */
+        delete: operations["ReviewsPublicController_deleteProductReview_v1"];
+        options?: never;
+        head?: never;
+        /** Edit your product review (not once a moderator hid or removed it) */
+        patch: operations["ReviewsPublicController_updateProductReview_v1"];
+        trace?: never;
+    };
     "/api/v1/products/{slug}": {
         parameters: {
             query?: never;
@@ -2598,6 +2670,40 @@ export interface paths {
         get: operations["CreditsController_forProduct_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/shares/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the current saved design without a session; invalid/revoked/expired links return 404 */
+        get: operations["SharingController_publicShare_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/{kind}/{id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report someone else's published review to the moderators */
+        post: operations["ReviewsPublicController_report_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2706,6 +2812,23 @@ export interface paths {
         head?: never;
         /** Rename / edit geometry or openings */
         patch: operations["RoomsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/shares/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a share (owner only; idempotent) */
+        delete: operations["SharingController_revokeShare_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/users/me": {
@@ -3504,6 +3627,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/products/{id}/surface-textures/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VendorSurfaceTexturesController_uploadTexture_v1"];
+        delete: operations["VendorSurfaceTexturesController_deleteTexture_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products/{productId}/assets": {
         parameters: {
             query?: never;
@@ -3829,43 +3968,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/vendor/surface-products": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Own undeleted surface metadata drafts */
-        get: operations["VendorSurfaceProductsController_list_v1"];
-        put?: never;
-        /** Create a nonpublic surface metadata draft (price per square metre) */
-        post: operations["VendorSurfaceProductsController_create_v1"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/vendor/surface-products/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Own surface draft detail */
-        get: operations["VendorSurfaceProductsController_detail_v1"];
-        put?: never;
-        post?: never;
-        /** Conditional soft deletion; no restoration route, no image/storage removal */
-        delete: operations["VendorSurfaceProductsController_remove_v1"];
-        options?: never;
-        head?: never;
-        /** Conditional metadata edit; 409 SURFACE_REVISION_CONFLICT when the revision is stale */
-        patch: operations["VendorSurfaceProductsController_update_v1"];
-        trace?: never;
-    };
     "/api/v1/vendor/team": {
         parameters: {
             query?: never;
@@ -4005,6 +4107,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendors/{slug}/reviews/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your own rating of this store in any status, or null */
+        get: operations["ReviewsPublicController_myStoreReview_v1"];
+        put?: never;
+        post?: never;
+        /** Delete your store rating with its reply */
+        delete: operations["ReviewsPublicController_deleteStoreReview_v1"];
+        options?: never;
+        head?: never;
+        /** Edit your store rating (not once a moderator hid or removed it) */
+        patch: operations["ReviewsPublicController_updateStoreReview_v1"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4012,60 +4133,6 @@ export interface components {
         AcceptVendorInviteDto: {
             password: string;
             token: string;
-        };
-        AdminSurfaceProductPageResponseDto: {
-            items: components["schemas"]["AdminSurfaceProductResponseDto"][];
-            page: number;
-            pageSize: number;
-            total: number;
-        };
-        AdminSurfaceProductResponseDto: {
-            /** @description Not applicable to a surface: always null */
-            anchorType: string | null;
-            brand: string | null;
-            category: components["schemas"]["SurfaceCategoryResponseDto"];
-            /** Format: date-time */
-            createdAt: string;
-            /** @enum {string} */
-            currency: "TRY";
-            /** @description Not applicable to a surface: always null */
-            depth: number | null;
-            description: string;
-            /** @description Not applicable to a surface: always null */
-            fixtureType: string | null;
-            /** @description Not applicable to a surface: always null */
-            height: number | null;
-            id: string;
-            /** @enum {boolean} */
-            isBundle: false;
-            /** @enum {string} */
-            kind: "SURFACE";
-            /** @description The team acknowledged exactly this revision of the metadata */
-            metadataReviewed: boolean;
-            /** Format: date-time */
-            moderatedAt: string | null;
-            moderatedById: string | null;
-            moderatedVersion: number | null;
-            name: string;
-            /** @description TRY per square metre */
-            price: number;
-            /** @enum {string} */
-            priceUnit: "SQUARE_METRE";
-            readiness: components["schemas"]["SurfaceReadinessDto"];
-            /** @description Inverse of metadataReviewed */
-            reviewPending: boolean;
-            /** @description Content-edit token for X-Surface-Revision; not an HTTP ETag */
-            revision: number;
-            sku: string | null;
-            slug: string;
-            /** @enum {string} */
-            status: "DRAFT";
-            targets: components["schemas"]["SurfaceTarget"][];
-            /** Format: date-time */
-            updatedAt: string;
-            vendorId: string;
-            /** @description Not applicable to a surface: always null */
-            width: number | null;
         };
         /** @enum {string} */
         AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
@@ -4238,6 +4305,9 @@ export interface components {
             lines: {
                 [key: string]: unknown;
             }[];
+            surfaceLines: {
+                [key: string]: unknown;
+            }[];
             total: number;
             unpriced: string[];
             vendors: {
@@ -4401,6 +4471,8 @@ export interface components {
              * @default false
              */
             isBundle: boolean;
+            /** @enum {string} */
+            kind?: "OBJECT" | "SURFACE";
             /**
              * @example [
              *       "kadife",
@@ -4410,6 +4482,7 @@ export interface components {
             materials?: string[];
             /** @example Nordic üçlü kanepe */
             name: string;
+            opening?: components["schemas"]["OpeningSpecDto"] | null;
             /** @example 18999.9 */
             price: number;
             /** @description Vendor stock code, unique among your products */
@@ -4421,6 +4494,7 @@ export interface components {
              *     ]
              */
             styleTags?: string[];
+            surface?: components["schemas"]["SurfaceSpecDto"];
             variants?: components["schemas"]["VariantInputDto"][];
             /**
              * @description metres
@@ -4495,31 +4569,9 @@ export interface components {
              */
             width: number;
         };
-        CreateSurfaceProductDto: {
-            /** @description Empty clears */
-            brand?: string;
-            /** @description Leaf category under yuzey-malzemeleri */
-            categoryId: string;
-            /** @enum {string} */
-            currency: "TRY";
-            /** @description Plain text; empty clears */
-            description?: string;
-            /** @example Mat saten iç cephe boyası */
-            name: string;
-            /**
-             * @description TRY per square metre (plan area), at most two decimals
-             * @example 389.9
-             */
-            price: number;
-            /**
-             * @description Explicit acknowledgement that the price is per square metre, not per pack/roll/can
-             * @enum {string}
-             */
-            priceUnit: "SQUARE_METRE";
-            /** @description Vendor stock code, unique among your live products of any kind; empty clears */
-            sku?: string;
-            /** @description Unique, nonempty; stored FLOOR/WALL/CEILING order */
-            targets: ("FLOOR" | "WALL" | "CEILING")[];
+        CreateShareDto: {
+            /** @description Omitted means no expiry. */
+            expiresInDays?: number;
         };
         CreditGroupResponse: {
             /** @description Credit line built by the API from structured fields (author, generator, photo); not the stored free text. */
@@ -4839,11 +4891,40 @@ export interface components {
             id: string;
             slug: string;
         };
+        InviteAcceptedResponse: {
+            designId: string;
+            roomId: string;
+        };
+        InviteCreatedResponse: {
+            /** @description 256-bit base64url code; returned only on creation. */
+            code: string;
+            /** Format: date-time */
+            expiresAt: string;
+            id: string;
+            url: string;
+        };
         InviteDto: {
             email: string;
             name: string;
             /** @enum {string} */
             role: "SUPER_ADMIN" | "MODERATOR" | "VENDOR_OPS" | "CONTENT_EDITOR" | "ANALYST";
+        };
+        InviteListResponse: {
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            id: string;
+            /** Format: date-time */
+            usedAt: string | null;
+        };
+        InvitePreviewResponse: {
+            designName: string;
+            /** Format: date-time */
+            expiresAt: string;
+            itemCount: number;
+            roomName: string;
         };
         LiftDto: {
             note: string;
@@ -4968,6 +5049,19 @@ export interface components {
             /** @description metres */
             width: number;
         };
+        OpeningSpecDto: {
+            /** @enum {string} */
+            openingType: "DOOR" | "WINDOW";
+            /** @enum {string} */
+            operation: "SINGLE_LEAF" | "DOUBLE_LEAF" | "SLIDING" | "FIXED" | "TILT_TURN";
+        };
+        OpeningSpecResponse: {
+            /** @enum {string} */
+            openingType: "DOOR" | "WINDOW";
+            /** @enum {string} */
+            operation: "SINGLE_LEAF" | "DOUBLE_LEAF" | "SLIDING" | "FIXED" | "TILT_TURN";
+            productId: string;
+        };
         ParametricDto: {
             /**
              * @description Texture the front face with the first product photo
@@ -5042,8 +5136,11 @@ export interface components {
             fixtureType: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE";
             height: number;
             id: string;
+            /** @enum {string} */
+            kind: "OBJECT" | "SURFACE";
             mountable: boolean;
             name: string;
+            opening: components["schemas"]["OpeningSpecResponse"] | null;
             price: number;
             /** @description Current VALIDATED asset with an admitted rectangular depth inside its measured height. */
             recessEligible: boolean;
@@ -5055,6 +5152,7 @@ export interface components {
             /** @description Server-derived effective recess depth (m); 0 is ordinary and always 0 while recess is not enabled. */
             resolvedRecessDepth: number;
             slug: string;
+            surface: components["schemas"]["SurfaceSpecResponse"] | null;
             thumbnailUrl: string | null;
             variants: components["schemas"]["BatchVariantResponse"][];
             vendor: components["schemas"]["ProductVendorResponse"];
@@ -5075,6 +5173,8 @@ export interface components {
             id: string;
             images: components["schemas"]["ProductImageResponse"][];
             isBundle: boolean;
+            /** @enum {string} */
+            kind: "OBJECT" | "SURFACE";
             mountable: boolean;
             name: string;
             price: number;
@@ -5152,9 +5252,12 @@ export interface components {
             height: number;
             id: string;
             images: components["schemas"]["ProductDetailImageResponse"][];
+            /** @enum {string} */
+            kind: "OBJECT" | "SURFACE";
             materials: string[];
             mountable: boolean;
             name: string;
+            opening: components["schemas"]["OpeningSpecResponse"] | null;
             otherFromVendor: components["schemas"]["ProductCardResponse"][];
             price: number;
             /** @description Current VALIDATED asset with an admitted rectangular depth inside its measured height. */
@@ -5169,6 +5272,7 @@ export interface components {
             reviewCount: number;
             slug: string;
             styleTags: string[];
+            surface: components["schemas"]["SurfaceSpecResponse"] | null;
             variants: components["schemas"]["ProductDetailVariantResponse"][];
             vendor: components["schemas"]["ProductDetailVendorResponse"];
             width: number;
@@ -5221,6 +5325,35 @@ export interface components {
             companyName: string;
             id: string;
             slug: string;
+        };
+        PublicDesignResponse: {
+            /** @description Authoritative scene-engine CostSummary. */
+            cost: {
+                [key: string]: unknown;
+            };
+            id: string;
+            name: string;
+            /** @description SceneDocument v1. */
+            scene: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PublicRoomResponse: {
+            area: number;
+            ceilingHeight: number;
+            /** @description Room geometry and finishes; excludes source, originClass and capturedObjects. */
+            document: {
+                [key: string]: unknown;
+            };
+            id: string;
+            name: string;
+        };
+        PublicShareResponse: {
+            design: components["schemas"]["PublicDesignResponse"];
+            products: components["schemas"]["ProductBatchResponse"][];
+            room: components["schemas"]["PublicRoomResponse"];
         };
         PublicVendorLocationResponse: {
             address: string;
@@ -5325,6 +5458,9 @@ export interface components {
         ReportDto: {
             reason: string;
         };
+        ReportReviewDto: {
+            reason: string;
+        };
         ReportThreadDto: {
             /** @description One message of the other side */
             messageId?: string;
@@ -5355,11 +5491,6 @@ export interface components {
             note: string;
             /** @enum {string} */
             reasonCode: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
-        };
-        ReviewSurfaceProductDto: {
-            /** @description The exact content revision the admin inspected */
-            expectedRevision: number;
-            note?: string;
         };
         ReviewedDto: {
             note?: string;
@@ -5432,6 +5563,26 @@ export interface components {
             /** @enum {string} */
             vendorStatus?: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
         };
+        ShareCreatedResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            id: string;
+            /** @description 256-bit base64url token; returned only on creation. */
+            token: string;
+            url: string;
+        };
+        ShareListResponse: {
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            id: string;
+            /** Format: date-time */
+            revokedAt: string | null;
+        };
         StockUpdateDto: {
             items: components["schemas"]["StockUpdateItemDto"][];
         };
@@ -5465,81 +5616,55 @@ export interface components {
             rating: number;
             responseSpeed?: number;
         };
-        /** @enum {string} */
-        SurfaceBlocker: "SURFACE_PUBLICATION_CLOSED" | "SURFACE_APPEARANCE_DEFERRED" | "SURFACE_METADATA_INCOMPLETE" | "VENDOR_NOT_APPROVED";
-        SurfaceCategoryResponseDto: {
-            id: string;
-            name: string;
-            slug: string;
-        };
-        SurfaceProductPageResponseDto: {
-            items: components["schemas"]["SurfaceProductResponseDto"][];
-            page: number;
-            pageSize: number;
-            total: number;
-        };
-        SurfaceProductResponseDto: {
-            /** @description Not applicable to a surface: always null */
-            anchorType: string | null;
-            brand: string | null;
-            category: components["schemas"]["SurfaceCategoryResponseDto"];
-            /** Format: date-time */
-            createdAt: string;
-            /** @enum {string} */
-            currency: "TRY";
-            /** @description Not applicable to a surface: always null */
-            depth: number | null;
-            description: string;
-            /** @description Not applicable to a surface: always null */
-            fixtureType: string | null;
-            /** @description Not applicable to a surface: always null */
-            height: number | null;
-            id: string;
-            /** @enum {boolean} */
-            isBundle: false;
-            /** @enum {string} */
-            kind: "SURFACE";
-            /** @description The team acknowledged exactly this revision of the metadata */
-            metadataReviewed: boolean;
-            name: string;
-            /** @description TRY per square metre */
-            price: number;
-            /** @enum {string} */
-            priceUnit: "SQUARE_METRE";
-            readiness: components["schemas"]["SurfaceReadinessDto"];
-            /** @description Content-edit token for X-Surface-Revision; not an HTTP ETag */
-            revision: number;
-            sku: string | null;
-            slug: string;
-            /** @enum {string} */
-            status: "DRAFT";
-            targets: components["schemas"]["SurfaceTarget"][];
-            /** Format: date-time */
-            updatedAt: string;
-            vendorId: string;
-            /** @description Not applicable to a surface: always null */
-            width: number | null;
-        };
-        SurfaceReadinessChecksDto: {
-            category: boolean;
-            /** @description True when the price is greater than 0 (a 0 draft price is admitted but is a placeholder) */
-            price: boolean;
-            targets: boolean;
-        };
-        SurfaceReadinessDto: {
-            blockers: components["schemas"]["SurfaceBlocker"][];
-            checks: components["schemas"]["SurfaceReadinessChecksDto"];
-            /** @description Metadata is complete; says nothing about appearance, licences or rendering */
-            metadataReady: boolean;
+        StructureOpeningInputDto: {
+            /** @description metres */
+            height: number;
+            /** @description Keep an existing opening's id when re-sending it, as for `openings`; a new id is generated when omitted. */
+            id?: string;
+            /** @description distance from the interior wall's start end (local −X), metres */
+            offset: number;
+            /** @default 0 */
+            sillHeight: number;
+            /** @description id of an interior wall in `structures` */
+            structureId: string;
             /**
-             * @description Always false: surface publication is closed
-             * @enum {boolean}
+             * @default NONE
+             * @enum {string}
              */
-            publicationReady: false;
-            vendorApproved: boolean;
+            swing: "NONE" | "INWARD_LEFT" | "INWARD_RIGHT" | "OUTWARD_LEFT" | "OUTWARD_RIGHT";
+            /** @enum {string} */
+            type: "DOOR" | "WINDOW" | "OPENING";
+            /** @description metres */
+            width: number;
         };
-        /** @enum {string} */
-        SurfaceTarget: "FLOOR" | "WALL" | "CEILING";
+        SurfaceSpecDto: {
+            /** @default 2 */
+            coats: number;
+            coverageM2PerLitre?: number;
+            paintCode?: string;
+            paintHex?: string;
+            /** @enum {string} */
+            priceUnit: "M2" | "LITRE";
+            repeatHeight: number;
+            repeatWidth: number;
+            targets: ("FLOOR" | "WALL" | "CEILING")[];
+        };
+        SurfaceSpecResponse: {
+            /** @default 2 */
+            coats: number;
+            colorMapUrl: string | null;
+            coverageM2PerLitre?: number | null;
+            normalMapUrl: string | null;
+            paintCode?: string | null;
+            paintHex?: string | null;
+            /** @enum {string} */
+            priceUnit: "M2" | "LITRE";
+            productId: string;
+            repeatHeight: number;
+            repeatWidth: number;
+            roughnessMapUrl: string | null;
+            targets: ("FLOOR" | "WALL" | "CEILING")[];
+        };
         SuspendDto: {
             /**
              * @description Days; omitted = until lifted
@@ -5687,6 +5812,8 @@ export interface components {
              * @default false
              */
             isBundle: boolean;
+            /** @enum {string} */
+            kind?: "OBJECT" | "SURFACE";
             /**
              * @example [
              *       "kadife",
@@ -5696,6 +5823,7 @@ export interface components {
             materials?: string[];
             /** @example Nordic üçlü kanepe */
             name?: string;
+            opening?: components["schemas"]["OpeningSpecDto"] | null;
             /** @example 18999.9 */
             price?: number;
             /** @description Vendor stock code, unique among your products */
@@ -5707,12 +5835,17 @@ export interface components {
              *     ]
              */
             styleTags?: string[];
+            surface?: components["schemas"]["SurfaceSpecDto"];
             variants?: components["schemas"]["VariantInputDto"][];
             /**
              * @description metres
              * @example 2.1
              */
             width?: number;
+        };
+        UpdateProductReviewDto: {
+            body?: string;
+            rating?: number;
         };
         UpdateProxyMeshDto: {
             /** @enum {string} */
@@ -5766,6 +5899,8 @@ export interface components {
                 x: number;
                 z: number;
             }[];
+            /** @description Replaces the doors/windows in interior walls (task 50-E); omit to leave them unchanged. Openings of an interior wall that `structures` removes are dropped. */
+            structureOpenings?: components["schemas"]["StructureOpeningInputDto"][];
             /** @description Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all */
             structures?: {
                 /** @description metres; the thickness of an interior wall */
@@ -5815,27 +5950,12 @@ export interface components {
             returnTerms?: string;
             websiteUrl?: string;
         };
-        UpdateSurfaceProductDto: {
-            /** @description Empty clears */
-            brand?: string;
-            categoryId?: string;
-            /**
-             * @description Must match when supplied; it does not count as an edit
-             * @enum {string}
-             */
-            currency?: "TRY";
-            /** @description Empty clears */
-            description?: string;
-            name?: string;
-            price?: number;
-            /**
-             * @description Must match when supplied; it does not count as an edit
-             * @enum {string}
-             */
-            priceUnit?: "SQUARE_METRE";
-            /** @description Empty clears */
-            sku?: string;
-            targets?: ("FLOOR" | "WALL" | "CEILING")[];
+        UpdateStoreReviewDto: {
+            accuracy?: number;
+            body?: string;
+            communication?: number;
+            rating?: number;
+            responseSpeed?: number;
         };
         UpdateTypeDto: {
             /** @description Fixtures only: the anchors a fixture fits */
@@ -6320,7 +6440,7 @@ export interface operations {
                 offset?: number;
                 /** @description Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated */
                 action?: string;
-                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report */
+                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report, product_review, store_review */
                 targetType?: string;
                 targetId?: string;
                 actorId?: string;
@@ -6350,7 +6470,7 @@ export interface operations {
             query?: {
                 /** @description Exact actions (vendor.suspend) or prefixes ending with a dot (review.), comma-separated */
                 action?: string;
-                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report */
+                /** @description vendor, vendor_appeal, asset, model_request, campaign, review_reply, review_report, product_review, store_review */
                 targetType?: string;
                 targetId?: string;
                 actorId?: string;
@@ -7700,6 +7820,8 @@ export interface operations {
                 vendorId?: string;
                 status?: "OPEN" | "UPHELD" | "DISMISSED";
                 type?: "product" | "store";
+                /** @description Only reports from stores or only from customers */
+                source?: "VENDOR" | "USER";
                 /** @description Open longer than the sla.reportHours setting (A06 "Yüksek öncelik") */
                 priority?: "high";
             };
@@ -7806,6 +7928,30 @@ export interface operations {
             };
         };
     };
+    AdminReviewsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDecisionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminReviewsController_restore_v1: {
         parameters: {
             query?: never;
@@ -7867,76 +8013,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    AdminSurfaceProductsController_list_v1: {
-        parameters: {
-            query?: {
-                page?: number;
-                pageSize?: number;
-                reviewState?: "all" | "pending" | "reviewed";
-                vendorId?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminSurfaceProductPageResponseDto"];
-                };
-            };
-        };
-    };
-    AdminSurfaceProductsController_detail_v1: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminSurfaceProductResponseDto"];
-                };
-            };
-        };
-    };
-    AdminSurfaceProductsController_reviewed_v1: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReviewSurfaceProductDto"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminSurfaceProductResponseDto"];
-                };
             };
         };
     };
@@ -9002,6 +9078,91 @@ export interface operations {
             };
         };
     };
+    SharingController_preview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePreviewResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SharingController_accept_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteAcceptedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SharingController_revokeInvite_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     CreditsController_catalog_v1: {
         parameters: {
             query?: {
@@ -9193,6 +9354,64 @@ export interface operations {
             };
         };
     };
+    SharingController_listInvites_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteListResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SharingController_createInvite_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCreatedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     DesignsController_duplicate_v1: {
         parameters: {
             query?: never;
@@ -9210,6 +9429,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DesignResponse"];
+                };
+            };
+        };
+    };
+    SharingController_listShares_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareListResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SharingController_createShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateShareDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareCreatedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
         };
@@ -9646,9 +9927,11 @@ export interface operations {
     ProductsController_list_v1: {
         parameters: {
             query?: {
+                kind?: "OBJECT" | "SURFACE";
+                surfaceTarget?: "FLOOR" | "WALL" | "CEILING";
                 /** @description Full-text query (Turkish-tolerant) */
                 q?: string;
-                /** @description Category slug; includes descendants */
+                /** @description Category slug, or several comma-separated; each includes its descendants */
                 category?: string;
                 /** @description Effective category room type */
                 roomType?: components["schemas"]["RoomType"];
@@ -9793,6 +10076,67 @@ export interface operations {
             };
         };
     };
+    ReviewsPublicController_myProductReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_deleteProductReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_updateProductReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProductReviewDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     ProductsController_detail_v1: {
         parameters: {
             query?: never;
@@ -9856,6 +10200,59 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
+            };
+        };
+    };
+    SharingController_publicShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicShareResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ReviewsPublicController_report_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportReviewDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -10027,6 +10424,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoomResponse"];
+                };
+            };
+        };
+    };
+    SharingController_revokeShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
         };
@@ -11280,6 +11704,53 @@ export interface operations {
             };
         };
     };
+    VendorSurfaceTexturesController_uploadTexture_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorSurfaceTexturesController_deleteTexture_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     VendorAssetsController_list_v1: {
         parameters: {
             query?: never;
@@ -11735,122 +12206,6 @@ export interface operations {
             };
         };
     };
-    VendorSurfaceProductsController_list_v1: {
-        parameters: {
-            query?: {
-                page?: number;
-                pageSize?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SurfaceProductPageResponseDto"];
-                };
-            };
-        };
-    };
-    VendorSurfaceProductsController_create_v1: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateSurfaceProductDto"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SurfaceProductResponseDto"];
-                };
-            };
-        };
-    };
-    VendorSurfaceProductsController_detail_v1: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SurfaceProductResponseDto"];
-                };
-            };
-        };
-    };
-    VendorSurfaceProductsController_remove_v1: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Current `revision` of the draft (one positive integer). A content-edit token, not an HTTP ETag. */
-                "X-Surface-Revision": string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    VendorSurfaceProductsController_update_v1: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Current `revision` of the draft (one positive integer). A content-edit token, not an HTTP ETag. */
-                "X-Surface-Revision": string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateSurfaceProductDto"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SurfaceProductResponseDto"];
-                };
-            };
-        };
-    };
     VendorTeamController_overview_v1: {
         parameters: {
             query?: never;
@@ -12071,6 +12426,67 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_myStoreReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_deleteStoreReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReviewsPublicController_updateStoreReview_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStoreReviewDto"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

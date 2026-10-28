@@ -1,7 +1,6 @@
 import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
-import { hasRequiredDimensions, hasRequiredGeometry, hasRequiredPlacement, isObjectProduct } from './object-product';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, Prisma, type AnchorType } from '../generated/prisma/client';
+import { InteractionType, Prisma, type AnchorType, type ProductKind, type ProductOpeningSpec, type ProductSurfaceSpec } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
@@ -10,6 +9,7 @@ import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './plac
 import { assembleRecess, currentValidatedAssetOf } from './recess';
 
 export interface ProductCard {
+  kind: ProductKind;
   id: string;
   slug: string;
   name: string;
@@ -46,7 +46,7 @@ export interface ProductPage {
 }
 
 // A product an admin took down (A11) is hidden everywhere public, whatever its own status is.
-export const PUBLIC_WHERE = Prisma.sql`p.kind = 'OBJECT' AND p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
+export const PUBLIC_WHERE = Prisma.sql`p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
 
 @Injectable()
 export class ProductsService {
@@ -64,13 +64,22 @@ export class ProductsService {
 
     if (query) conditions.push(Prisma.sql`p."searchVector" @@ keyif_search_query(${query})`);
     if (q.category) {
+      // One slug, or several comma-separated (the editor's Dekorasyon section lists decoration
+      // plus curtains, spots and LED strips); each includes its descendants.
+      const slugs = q.category.split(',').map((slug) => slug.trim()).filter(Boolean);
       conditions.push(Prisma.sql`p.category_id IN (
         WITH RECURSIVE sub AS (
-          SELECT id FROM categories WHERE slug = ${q.category}
+          SELECT id FROM categories WHERE slug = ANY(${slugs})
           UNION ALL
           SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
         ) SELECT id FROM sub)`);
     }
+    // CV2-03r: absent `kind` lists both kinds (objects and surface finishes); a caller that wants one sends it.
+    if (q.kind) conditions.push(Prisma.sql`p.kind = ${q.kind}::"ProductKind"`);
+    if (q.surfaceTarget)
+      conditions.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM product_surface_specs ss WHERE ss.product_id = p.id AND ${q.surfaceTarget}::"SurfaceTarget" = ANY(ss.targets))`,
+      );
     if (q.roomType) {
       conditions.push(Prisma.sql`p.category_id IN (
         WITH RECURSIVE tagged AS (
@@ -157,7 +166,7 @@ export class ProductsService {
    *  an id for a draft, deleted or unapproved-vendor product is silently dropped rather than shown. */
   async cardsByIds(ids: string[]): Promise<ProductCard[]> {
     const rows = await this.prisma.product.findMany({
-      where: { kind: 'OBJECT', id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
       include: {
         vendor: { select: { id: true, slug: true, companyName: true } },
         category: { select: { ...PLACEMENT_CATEGORY_SELECT, id: true, name: true } },
@@ -170,9 +179,10 @@ export class ProductsService {
     return ids
       .flatMap((id) => {
         const row = byId.get(id);
-        return row && isObjectProduct(row) && hasRequiredGeometry(row) ? [row] : [];
+        return row ? [row] : [];
       })
       .map((p) => ({
+        kind: p.kind,
         id: p.id,
         slug: p.slug,
         name: p.name,
@@ -185,7 +195,7 @@ export class ProductsService {
         ...productPlacement(p, p.category.placementRule),
         thumbnailUrl: p.images[0]?.url ?? null,
         images: p.images,
-        has3d: pickCurrentValidated(p.assets) !== null || p.isBundle,
+        has3d: p.kind === 'OBJECT' && (pickCurrentValidated(p.assets) !== null || p.isBundle),
         isBundle: p.isBundle,
         bundleItemCount: p._count.bundleMembers,
         averageScore: Number(p.averageScore),
@@ -199,16 +209,18 @@ export class ProductsService {
    *  and, one level deep, by a bundle's own member products (task 19; no nested bundles). */
   private toEditorProduct(p: {
     kind: string;
+    surface: ProductSurfaceSpec | null;
+    opening: ProductOpeningSpec | null;
     id: string;
     slug: string;
     name: string;
     price: Prisma.Decimal;
     currency: string;
-    width: number | null;
-    depth: number | null;
-    height: number | null;
-    anchorType: AnchorType | null;
-    fixtureType: string | null;
+    width: number;
+    depth: number;
+    height: number;
+    anchorType: AnchorType;
+    fixtureType: string;
     status: string;
     deletedAt: Date | null;
     takenDownAt: Date | null;
@@ -248,10 +260,15 @@ export class ProductsService {
       recessShape: string | null;
     }[];
   }, recessOn: boolean) {
-    if (!isObjectProduct(p) || !hasRequiredPlacement(p)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
-    const current = p.assets.find((a) => a.isCurrent) ?? p.assets[0] ?? null;
-    const { currentValidated, ...recess } = assembleRecess({ enabled: recessOn, isBundle: p.isBundle, rule: p.category.placementRule, assets: p.assets });
+    // A SURFACE has no 3D model: asset null, assetVersions [] (CV2-03r; its spec carries the appearance).
+    const object = p.kind === 'OBJECT';
+    const assets = object ? p.assets : [];
+    const current = assets.find((a) => a.isCurrent) ?? assets[0] ?? null;
+    const { currentValidated, ...recess } = assembleRecess({ enabled: recessOn && object, isBundle: p.isBundle, rule: p.category.placementRule, assets });
     return {
+      kind: p.kind,
+      surface: p.surface,
+      opening: p.opening,
       id: p.id,
       slug: p.slug,
       name: p.name,
@@ -296,7 +313,7 @@ export class ProductsService {
       currentValidatedAsset: currentValidatedAssetOf(currentValidated),
       ...recess,
       /** Every validated version, so a design pinned to an older assetVersion can still resolve its file (FR-AST-07). */
-      assetVersions: p.assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl, mobileGlbUrl: a.mobileGlbUrl })),
+      assetVersions: assets.map((a) => ({ version: a.version, glbUrl: a.glbUrl, mobileGlbUrl: a.mobileGlbUrl })),
     };
   }
 
@@ -310,6 +327,8 @@ export class ProductsService {
     if (ids.length === 0) return [];
     const recessOn = this.config.get('RECESS_ENABLED');
     const memberInclude = {
+      surface: true,
+      opening: true,
       vendor: { select: { id: true, slug: true, companyName: true, status: true } },
       category: { select: PLACEMENT_CATEGORY_SELECT },
       images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
@@ -317,7 +336,7 @@ export class ProductsService {
       assets: { where: { status: 'VALIDATED' as const }, orderBy: { version: 'desc' as const } },
     };
     const rows = await this.prisma.product.findMany({
-      where: { kind: 'OBJECT', id: { in: ids } },
+      where: { id: { in: ids } },
       include: {
         ...memberInclude,
         bundleMembers: {
@@ -326,9 +345,8 @@ export class ProductsService {
         },
       },
     });
-    return rows.filter((p) => isObjectProduct(p) && hasRequiredPlacement(p) &&
-      (!p.isBundle || p.bundleMembers.every((m) => isObjectProduct(m.memberProduct) && hasRequiredPlacement(m.memberProduct))))
-      .map((p) => ({
+    // A bundle's members stay OBJECTs (bundle_members_object_parents); a SURFACE id is returned as itself.
+    return rows.map((p) => ({
       ...this.toEditorProduct(p, recessOn),
       ...(p.isBundle && p.bundleMembers.length > 0
         ? {
@@ -347,8 +365,10 @@ export class ProductsService {
   /** FR-CAT-03: product detail incl. media, variants, current asset, vendor block + locations, vendor's other listings. */
   async detailBySlug(slug: string, viewerUserId?: string) {
     const p = await this.prisma.product.findFirst({
-      where: { kind: 'OBJECT', slug, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+      where: { slug, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
       include: {
+        surface: true,
+        opening: true,
         vendor: {
           select: {
             id: true,
@@ -403,11 +423,10 @@ export class ProductsService {
         },
       },
     });
-    if (!isObjectProduct(p) || !hasRequiredPlacement(p) ||
-      (p.isBundle && !p.bundleMembers.every((m) => isObjectProduct(m.memberProduct) && hasRequiredDimensions(m.memberProduct)))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
 
     const others = await this.prisma.product.findMany({
-      where: { kind: 'OBJECT', vendorId: p.vendorId, id: { not: p.id }, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
+      where: { vendorId: p.vendorId, id: { not: p.id }, status: 'ACTIVE', deletedAt: null, takenDownAt: null },
       orderBy: { placeCount: 'desc' },
       take: 6,
       select: { id: true },
@@ -424,9 +443,15 @@ export class ProductsService {
         .catch(() => undefined);
     }
 
-    const asset = p.assets[0];
-    const { currentValidated, ...recess } = assembleRecess({ enabled: this.config.get('RECESS_ENABLED'), isBundle: p.isBundle, rule: p.category.placementRule, assets: p.assets });
+    // A SURFACE has no 3D model; its `surface` spec is the appearance (CV2-03r).
+    const object = p.kind === 'OBJECT';
+    const assets = object ? p.assets : [];
+    const asset = assets[0];
+    const { currentValidated, ...recess } = assembleRecess({ enabled: this.config.get('RECESS_ENABLED') && object, isBundle: p.isBundle, rule: p.category.placementRule, assets });
     return {
+      kind: p.kind,
+      surface: p.surface,
+      opening: p.opening,
       id: p.id,
       slug: p.slug,
       name: p.name,

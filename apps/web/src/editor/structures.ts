@@ -1,9 +1,11 @@
 import {
+  clampFootprintToPolygon,
   DEFAULT_COLUMN_SIZE,
   DEFAULT_INTERIOR_WALL_LENGTH,
   DEFAULT_INTERIOR_WALL_THICKNESS,
   ensureCounterClockwise,
   interiorWallFromAttachment,
+  structureFootprint,
   wallAttachmentOf,
   wallsOf,
 } from '@keyif/scene-engine';
@@ -216,4 +218,37 @@ export function withPlacement(
     wallIndex: wall.index,
     offset: cm(attachment?.offset ?? wall.length / 2),
   };
+}
+
+/**
+ * 53-A: where a column or interior wall goes when dragged so its centre would be at `centre`. An
+ * interior wall attached to a room wall stays attached: it slides along that wall only, kept a
+ * half thickness inside its ends. Anything else moves freely, clamped into the room (the same
+ * nearest-valid-centre clamp items use). Rotation and size never change.
+ */
+export function draggedStructure(
+  s: RoomStructure,
+  polygon: readonly Vec2[],
+  centre: Vec2,
+): RoomStructure {
+  const attachment = s.kind === 'WALL' ? wallAttachmentOf(s, polygon) : null;
+  if (attachment) {
+    const wall = wallsOf(ensureCounterClockwise(polygon))[attachment.wallIndex]!;
+    const along = (centre[0] - wall.start[0]) * wall.dir[0] + (centre[1] - wall.start[1]) * wall.dir[1];
+    const half = s.depth / 2;
+    const offset = Math.max(half, Math.min(wall.length - half, along));
+    return (
+      interiorWallFromAttachment(
+        polygon,
+        { wallIndex: attachment.wallIndex, offset },
+        { length: s.width, thickness: s.depth },
+        s.id,
+      ) ?? s
+    );
+  }
+  const clamped = clampFootprintToPolygon(
+    structureFootprint({ ...s, x: centre[0], z: centre[1] }),
+    polygon,
+  );
+  return { ...s, x: clamped.cx, z: clamped.cz };
 }

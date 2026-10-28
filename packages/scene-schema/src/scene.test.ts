@@ -162,3 +162,31 @@ describe('scene lighting fixtures', () => {
     }
   });
 });
+
+describe('catalog material references', () => {
+  const productId = '00000000-0000-4000-8000-000000000001';
+  const variantId = '00000000-0000-4000-8000-000000000002';
+  it('round trips the legacy document unchanged', () =>
+    expect(parseSceneDocument(legacy)).toEqual(legacy));
+  it('round trips material and opening references without a version bump', () => {
+    const scene = {
+      ...legacy,
+      floor: { ...legacy.floor, productId, variantId },
+      defaultWall: { ...legacy.defaultWall, productId },
+      walls: [{ wallIndex: 0, material: { key: 'wall/paint-white', productId, variantId } }],
+      ceiling: { key: 'ceiling/white', productId },
+      openings: [{ openingId: 'door', productId, variantId }],
+    };
+    expect(parseSceneDocument(parseSceneDocument(scene))).toEqual(scene);
+  });
+  it('rejects invalid product and variant UUIDs', () => {
+    for (const field of ['productId', 'variantId']) {
+      expect(() =>
+        parseSceneDocument({ ...legacy, floor: { ...legacy.floor, [field]: 'bad' } }),
+      ).toThrow();
+      expect(() =>
+        parseSceneDocument({ ...legacy, openings: [{ openingId: 'door', [field]: 'bad' }] }),
+      ).toThrow();
+    }
+  });
+});

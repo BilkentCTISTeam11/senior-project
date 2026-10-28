@@ -1,0 +1,256 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
+import { randomUUID } from 'node:crypto';
+import { ProductsService } from '../catalog/products.service';
+import { AppConfigService } from '../config/app-config.service';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { type Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { DesignsService } from '../rooms/designs.service';
+import { RoomsService } from '../rooms/rooms.service';
+import { hashToken, newToken, toPublicDesign, toPublicRoom } from './sharing.views';
+
+const DAY = 86_400_000;
+const missing = () =>
+  new NotFoundException({ code: 'NOT_FOUND', message: 'Sharing resource not found.' });
+const liveDesign = { deletedAt: null, room: { deletedAt: null } };
+
+@Injectable()
+export class SharingService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+    private readonly products: ProductsService,
+    private readonly designs: DesignsService,
+    private readonly rooms: RoomsService,
+    private readonly entitlements: EntitlementsService,
+  ) {}
+
+  private async owned(db: Prisma.TransactionClient, userId: string, id: string) {
+    const design = await db.design.findFirst({ where: { id, userId, ...liveDesign } });
+    if (!design) throw missing();
+    return design;
+  }
+
+  private async lockDesign(tx: Prisma.TransactionClient, userId: string, id: string) {
+    await tx.$queryRaw`SELECT id FROM designs WHERE id = ${id} AND user_id = ${userId} FOR UPDATE`;
+    return this.owned(tx, userId, id);
+  }
+
+  async createShare(userId: string, designId: string, expiresInDays?: number) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockDesign(tx, userId, designId);
+      const now = new Date();
+      const count = await tx.designShare.count({
+        where: { designId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      });
+      if (count >= 20)
+        throw new ConflictException({
+          code: 'SHARE_LIMIT',
+          message: 'This design already has 20 active shares.',
+        });
+      const token = newToken();
+      const share = await tx.designShare.create({
+        data: {
+          designId,
+          createdById: userId,
+          tokenHash: hashToken(token),
+          createdAt: now,
+          expiresAt:
+            expiresInDays === undefined ? null : new Date(now.getTime() + expiresInDays * DAY),
+        },
+      });
+      return {
+        id: share.id,
+        token,
+        url: `${this.config.webUrl.replace(/\/$/, '')}/share/${token}`,
+        createdAt: share.createdAt.toISOString(),
+        expiresAt: share.expiresAt?.toISOString() ?? null,
+      };
+    });
+  }
+
+  async listShares(userId: string, designId: string) {
+    await this.owned(this.prisma, userId, designId);
+    const rows = await this.prisma.designShare.findMany({
+      where: { designId },
+      orderBy: { createdAt: 'desc' },
+    });
+    const now = new Date();
+    return rows.map((s) => ({
+      id: s.id,
+      createdAt: s.createdAt.toISOString(),
+      expiresAt: s.expiresAt?.toISOString() ?? null,
+      revokedAt: s.revokedAt?.toISOString() ?? null,
+      active: !s.revokedAt && (!s.expiresAt || s.expiresAt > now),
+    }));
+  }
+
+  async revokeShare(userId: string, id: string) {
+    const share = await this.prisma.designShare.findFirst({
+      where: { id, design: { userId, ...liveDesign } },
+    });
+    if (!share) throw missing();
+    await this.prisma.designShare.updateMany({
+      where: { id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  async publicShare(token: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw missing();
+    const share = await this.prisma.designShare.findFirst({
+      where: {
+        tokenHash: hashToken(token),
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        design: liveDesign,
+      },
+      include: { design: { include: { room: true } } },
+    });
+    if (!share) throw missing();
+    const scene = SceneDocumentSchema.parse(share.design.scene);
+    const ids = [...new Set(scene.items.map((i) => i.productId))];
+    const published = await this.prisma.product.findMany({
+      where: { id: { in: ids }, status: 'ACTIVE', deletedAt: null, vendor: { status: 'APPROVED' } },
+      select: { id: true },
+    });
+    const publishedIds = new Set(published.map((p) => p.id));
+    const { cost } = await this.designs.evaluate(share.design.roomId, scene, scene, publishedIds);
+    return {
+      design: {
+        ...toPublicDesign(share.design, cost),
+        scene: { ...scene, items: scene.items.filter((i) => publishedIds.has(i.productId)) },
+      },
+      room: toPublicRoom(share.design.room),
+      products: await this.products.editorBatch(published.map((p) => p.id)),
+    };
+  }
+
+  async createInvite(userId: string, designId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockDesign(tx, userId, designId);
+      const now = new Date();
+      const count = await tx.designCopyInvite.count({
+        where: { designId, usedAt: null, expiresAt: { gt: now } },
+      });
+      if (count >= 20)
+        throw new ConflictException({
+          code: 'INVITE_LIMIT',
+          message: 'This design already has 20 active invites.',
+        });
+      const code = newToken();
+      const invite = await tx.designCopyInvite.create({
+        data: {
+          designId,
+          createdById: userId,
+          codeHash: hashToken(code),
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + 7 * DAY),
+        },
+      });
+      return {
+        id: invite.id,
+        code,
+        url: `${this.config.webUrl.replace(/\/$/, '')}/invite/${code}`,
+        expiresAt: invite.expiresAt.toISOString(),
+      };
+    });
+  }
+
+  async listInvites(userId: string, designId: string) {
+    await this.owned(this.prisma, userId, designId);
+    const rows = await this.prisma.designCopyInvite.findMany({
+      where: { designId },
+      orderBy: { createdAt: 'desc' },
+    });
+    const now = new Date();
+    return rows.map((s) => ({
+      id: s.id,
+      createdAt: s.createdAt.toISOString(),
+      expiresAt: s.expiresAt.toISOString(),
+      usedAt: s.usedAt?.toISOString() ?? null,
+      active: !s.usedAt && s.expiresAt > now,
+    }));
+  }
+
+  async revokeInvite(userId: string, id: string) {
+    const invite = await this.prisma.designCopyInvite.findFirst({
+      where: { id, design: { userId, ...liveDesign } },
+    });
+    if (!invite) throw missing();
+    await this.prisma.designCopyInvite.updateMany({
+      where: { id, usedAt: null, expiresAt: { gt: new Date() } },
+      data: { expiresAt: new Date() },
+    });
+  }
+
+  private async invite(db: Prisma.TransactionClient, code: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) throw missing();
+    const invite = await db.designCopyInvite.findFirst({
+      where: {
+        codeHash: hashToken(code),
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+        design: liveDesign,
+      },
+      include: { design: { include: { room: true } } },
+    });
+    if (!invite) throw missing();
+    return invite;
+  }
+
+  async preview(code: string) {
+    const invite = await this.invite(this.prisma, code);
+    return {
+      designName: invite.design.name,
+      roomName: invite.design.room.name,
+      itemCount: SceneDocumentSchema.parse(invite.design.scene).items.length,
+      expiresAt: invite.expiresAt.toISOString(),
+    };
+  }
+
+  async accept(userId: string, code: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) throw missing();
+    return this.prisma.$transaction(async (tx) => {
+      // Serialise claims of one invite and copies into one account before checking quotas.
+      await tx.$queryRaw`SELECT id FROM design_copy_invites WHERE code_hash = ${hashToken(code)} FOR UPDATE`;
+      const invite = await this.invite(tx, code);
+      if (invite.design.userId === userId)
+        throw new ConflictException({
+          code: 'OWN_DESIGN',
+          message: 'You already own this design.',
+        });
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+      const scene = SceneDocumentSchema.parse(invite.design.scene);
+      await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
+      await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
+      await this.entitlements.assertUser(userId, 'design.place', scene.items.length, tx);
+      const document = RoomDocumentSchema.parse(invite.design.room.document);
+      const openingIds = new Map(document.openings.map((o) => [o.id, randomUUID()]));
+      const room = await this.rooms.copyDocument(tx, userId, invite.design.room, openingIds);
+      const design = await tx.design.create({
+        data: {
+          userId,
+          roomId: room.id,
+          name: invite.design.name,
+          version: 1,
+          itemCount: scene.items.length,
+          scene: {
+            ...scene,
+            roomId: room.id,
+            openings: scene.openings
+              .filter((o) => openingIds.has(o.openingId))
+              .map((o) => ({ ...o, openingId: openingIds.get(o.openingId)! })),
+          } as unknown as Prisma.InputJsonValue,
+        },
+      });
+      const claim = await tx.designCopyInvite.updateMany({
+        where: { id: invite.id, usedAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: new Date(), usedById: userId },
+      });
+      if (claim.count !== 1) throw missing();
+      return { roomId: room.id, designId: design.id };
+    });
+  }
+}
