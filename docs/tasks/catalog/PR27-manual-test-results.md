@@ -15,7 +15,8 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
 | A6 Editör kısayolları ağaçta dal açıyor | PASS (UX) | Dekorasyon tarafında geri ve tümü doğru çalışıyor, üstteki dekorasyon geri gidince katalog olmuyor da dekorasyon olarak kalmaya devam ediyor. Ben dekorasyon olarak tool altında olsun istemiyorum, katalogdan direkt olarak dekorasyon ürünlerini görebilmeliyim. Yine geçiyor ama ux pek iyi değil ve toolda görünsün istemiyorum. |
 | A7 Aydınlatma paneli kısayolu | PASS | Aydınlatmanın tool tarafta olmasının sebeplerinden biri lumen ayarlamak ve daha farklı seçenekleri var, o yüzden tool tarafında kalsın. Katalog aydınlatma tarafında açılıyor. |
 | A8 Boş kök kategoriler gizli | PASS (bugs) | Kök kategorilerin hepsinde kategorisine göre ürün geliyor. Filtreleme özelliği eklenirse daha düzgün çalışacaktır. Harita çipine bastığımda uygulama saçmalıyor ve geri kataloğa geçemiyorum. Yapı elemanları kısmında ürünlerin hem fotoğrafları hem 3D modelleri bozuk. |
-| A9 | pending | |
+| A9 Mobil arama filtreleri | PASS | |
+| A10 "Montelenebilir" ve "Yüzey üstü" işaretleri | FAIL | Montelenebilir kısmında büyük sıkıntı var. Öncelikle bir yatak eklediğimde bu montelenebilir içerisinden çağırıyorum ve bunu direkt olarak duvarın dibine montelenebilir olarak ve havada spawn ediyor. Bu olmaz ve bunun montelenebilir bir tarafı yok. Montelenebilir demek onu ya duvara ya da bir ürünün dikey yüzeyine montelemek olabilir. Örneğin ben televizyonu ki televizyonda bir duvara ya da tv ünitesinin dikey uzantısına monte edebilirsin ya da monte olmayacak şekilde tv ünitesinin üstüne eğer koyulabilir yüzeyi varsa koyabilirsin. Ki burada tv ünitesini koyduktan sonra televizyonu çağırdığımda televizyonu nereye koyacağımı bile seçemedim. Bunun için daha iyi bir ui/ux yapılması yani önce nereye monte etmek istediğimi ve hangi şekilde monte etmek istediğimi sorması gerekiyordu. Bütün montelenebilir ürünlere bakmadım ama gördüklerimde genel sıkıntı buydu. Yani gelen tap a highlighted surface modeli doğru çalışmıyor. Ayrıca eğer televizyon duvara montelenecekse ayaklarının gitmesi gerekiyor. |
 | A10–G4 | pending | |
 
 ### Follow-ups from round 1
@@ -29,3 +30,7 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
 - A7: Lighting stays a tool (lumen and other settings); its catalogue shortcut is fine.
 - A8-a: tapping the "Harita" chip breaks the page and the user cannot get back to the catalogue.
 - A8-b: "Yapı elemanları" products have broken photos and 3D models.
+- A10-a: a bed is offered under "Montelenebilir" and spawns against a wall, in the air. Beds are not mountable; the mountable classification and the add-from-filter placement are wrong.
+- A10-b: "mountable" must mean: on a wall, or on a vertical face of another product (e.g. a TV on the TV unit's upright); a TV may also stand on a carrying top. Adding such a product must first ask where and how (wall mount / product vertical face / on top), then place it.
+- A10-c: after placing a TV unit, adding a TV gave no way to choose where it goes; host-pick (tap a highlighted surface) did not work as expected.
+- A10-d: a wall-mounted TV must not show its stand/legs (needs per-mode geometry or a mount variant).
