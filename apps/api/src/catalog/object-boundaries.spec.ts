@@ -3,9 +3,6 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { AppConfigService } from '../config/app-config.service';
 import { Prisma } from '../generated/prisma/client';
 import { ProductsService } from './products.service';
-import { HomeService } from './home.service';
-import { FavoritesService } from './favorites.service';
-import { CategoriesController } from './categories.controller';
 import { VendorsPublicController } from './vendors-public.controller';
 import { hasRequiredDimensions, hasRequiredGeometry, hasRequiredPlacement, isObjectProduct } from './object-product';
 

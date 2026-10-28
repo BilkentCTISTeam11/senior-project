@@ -28,7 +28,7 @@
  */
 const { execFileSync, spawnSync } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
-const { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
 const { createRequire } = require('node:module');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
@@ -234,7 +234,7 @@ async function expectRefused(client, label, statements, constraint, { commit = t
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     const hit = error.constraint === constraint || (error.message || '').includes(constraint);
-    if (!hit) throw new Error(`${label}: refused by "${error.constraint || error.message}", expected ${constraint}`);
+    if (!hit) throw new Error(`${label}: refused by "${error.constraint || error.message}", expected ${constraint}`, { cause: error });
     return;
   }
   throw new Error(`${label}: was accepted, expected ${constraint}`);
@@ -246,7 +246,7 @@ async function expectAccepted(client, label, statements) {
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
-    throw new Error(`${label}: refused (${error.constraint || error.message})`);
+    throw new Error(`${label}: refused (${error.constraint || error.message})`, { cause: error });
   }
 }
 const PRODUCT = (id, kind, extra = '') =>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type * as ReactI18next from 'react-i18next';
+import type * as ProductsApi from '../../vendor/products.api';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +18,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 vi.mock('../../vendor/products.api', async (importOriginal) => {
   const mutation = () => ({ isPending: false, mutateAsync: vi.fn() });
   return {
-    ...(await importOriginal<typeof import('../../vendor/products.api')>()),
+    ...(await importOriginal<typeof ProductsApi>()),
     useVendorProduct: () => ({}),
     useVendorProducts: () => ({ data: { items: [] } }),
     useVendorAssets: () => ({}),

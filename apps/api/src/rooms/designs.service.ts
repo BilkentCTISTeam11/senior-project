@@ -1,5 +1,4 @@
 import { publicContactPrefs } from '../catalog/contact-prefs';
-import { hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
 import { AppConfigService } from '../config/app-config.service';
