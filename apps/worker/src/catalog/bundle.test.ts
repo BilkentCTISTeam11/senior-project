@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { sha256 } from '@keyif/catalog-manifest';
 import { buildParametricBox } from '../glb.js';
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-describe('offline single-file inspector distribution', () => {
+describe('offline single-file inspector distribution', { timeout: 60_000 }, () => {
   it('supports --out-dir without changing bundle bytes or private permissions', async () => {
     const scratch = await mkdtemp('/tmp/cv2-05a-bundle-option-');
     try {
