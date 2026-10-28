@@ -102,3 +102,21 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
 - C1–C3: after opening a source link (in-app reader/browser) or the credits page, the owner cannot get back. Investigate navigation/back on web and in the app.
 - D2: the vendor "mesaj" contact switch (Mağaza > Konumlar) was not discoverable; run D2–D6 in Playwright and check discoverability.
 - E1–E2, F1–F3: run in Playwright.
+
+### Round 3 Playwright run (orchestrator, 2026-10-28)
+| Step | Result | Note |
+|---|---|---|
+| D2 | PASS (UX) | Works, but the switch is hard to find: Mağaza > Mağaza Profili > "Konumlar ve çalışma saatleri" > bottom of /vendor/store/locations, labelled "Uygulama içi talep" (not "Mesaj"). |
+| D3 | PASS | UI shows "Bu satıcı şu anda ürün sorusu almıyor", Send disabled; direct POST 409 INQUIRY_DISABLED. |
+| D4 | PASS | lal-ev skipped with a notice; only mera-form got the thread. |
+| D5 | PASS | WebKit iPhone 14: no "Satıcıya sor" in the sticky bar while off. |
+| D6 | PASS | Restored; prefs back to all true. |
+| E1 | PASS | Placement alone made the customer eligible (201). |
+| E2 | PASS | Unrelated store 403 REVIEW_NOT_ELIGIBLE (throwaway customer). |
+| F1 | PASS | Paint draft 201, DRAFT, not public. |
+| F2 | PASS (spec) | NUL/negative/3-decimal/etc. 400. Price 0 is accepted as an incomplete draft by design (CV2-03c); checklist expectation was wrong. |
+| F3 | PASS | Object product edit still works; restored. |
+
+Residue (cannot be deleted via UI/API): two hidden reviews from demo (mera-form, lal-ev), one hidden review from a throwaway customer, one D4 test thread to mera-form, a throwaway customer account, and increased place counts on two legacy products.
+
+C1–C3 root cause: web PageHeader back does `navigate(-1)` even when there is no history entry (fresh tab/deep link), so Back does nothing on /credits opened directly; external credit links open in a new tab, which on phones/standalone views looks like an exit-less reader. Fix scheduled on the branch.
