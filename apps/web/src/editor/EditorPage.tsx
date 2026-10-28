@@ -286,7 +286,6 @@ export function EditorPage() {
           key={store.catalogSession}
           onClose={closeSheet}
           branch={store.catalogBranch ?? undefined}
-          title={store.catalogBranch === 'dekorasyon' ? t('editor.decor') : undefined}
           mode={store.replaceItemId ? 'replace' : 'add'}
           replaceItemId={store.replaceItemId ?? undefined}
           allowsAnchor={

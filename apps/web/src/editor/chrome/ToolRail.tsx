@@ -2,7 +2,6 @@ import {
   BrickWall,
   Columns3,
   DoorOpen,
-  Flower2,
   LayoutGrid,
   Lightbulb,
   type LucideIcon,
@@ -20,7 +19,7 @@ import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { ZoomButtons } from './ZoomButtons';
 
-type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog'> | 'decor';
+type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog'>;
 
 const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'floor', Icon: LayoutGrid, labelKey: 'editor.floor' },
@@ -29,7 +28,6 @@ const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'openings', Icon: DoorOpen, labelKey: 'editor.openings' },
   { key: 'structures', Icon: Columns3, labelKey: 'editor.structures.title' },
   { key: 'lighting', Icon: Lightbulb, labelKey: 'editor.lighting' },
-  { key: 'decor', Icon: Flower2, labelKey: 'editor.decor' },
 ];
 
 const MEASUREMENT_OPTIONS: { kind: MeasurementKind; labelKey: string }[] = [
@@ -78,7 +76,7 @@ function MeasurementsMenu() {
 }
 
 /**
- * Right edge of the editor: one "Özelleştir" dropdown that groups the room / decoration tools, and
+ * Right edge of the editor: one "Özelleştir" dropdown that groups the room tools, and
  * the always-visible "Ürün ekle" button (the primary action stays one tap away). Both buttons are
  * light and turn dark while pressed / open. A tool opens its panel to the left of these controls;
  * choosing a room tool again closes its panel; catalog shortcuts start a fresh branch. From md up
@@ -91,7 +89,6 @@ export function ToolRail() {
   const mode = useEditorStore((s) => s.cameraMode);
   const openSheet = useEditorStore((s) => s.openSheet);
   const openCatalog = useEditorStore((s) => s.openCatalog);
-  const catalogBranch = useEditorStore((s) => s.catalogBranch);
   const canPlace = mode !== 'FLOOR_PLAN';
   const catalogOpen = sheet === 'catalog';
 
@@ -112,11 +109,9 @@ export function ToolRail() {
               <MenuItem
                 key={key}
                 icon={<Icon className="size-4 text-ink-500" aria-hidden />}
-                active={key === 'decor' ? sheet === 'catalog' && catalogBranch === 'dekorasyon' : sheet === key}
-                disabled={!canPlace && key === 'decor'}
+                active={sheet === key}
                 onClick={() => {
-                  if (key === 'decor') openCatalog('dekorasyon');
-                  else openSheet(sheet === key ? null : key);
+                  openSheet(sheet === key ? null : key);
                   close();
                 }}
               >

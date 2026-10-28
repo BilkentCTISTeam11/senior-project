@@ -77,7 +77,8 @@ export function MapPage() {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
-    setParams(next);
+    // Filters replace the history entry: Back leaves the map for the catalogue instead of stepping through every filter.
+    setParams(next, { replace: true });
   };
 
   return (
@@ -86,7 +87,7 @@ export function MapPage() {
       <ChipRow className="mb-3">
         <Chip
           active={!category && !city && !vendor}
-          onClick={() => setParams(new URLSearchParams())}
+          onClick={() => setParams(new URLSearchParams(), { replace: true })}
         >
           {t('catalog.all')}
         </Chip>
