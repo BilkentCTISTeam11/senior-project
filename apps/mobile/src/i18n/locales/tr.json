@@ -34,8 +34,7 @@
   },
   "app": {
     "name": "Renoda",
-    "tagline": "Yerel satıcıların ürünlerini kendi odanda gör.",
-    "notASeller": "Renoda ürün satmaz. Fiyatlar satıcı tarafından sağlanır ve yol göstericidir."
+    "tagline": "Yerel satıcıların ürünlerini kendi odanda gör."
   },
   "nav": {
     "discover": "Keşfet",

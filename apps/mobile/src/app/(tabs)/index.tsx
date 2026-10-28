@@ -6,7 +6,7 @@ import { FlatList, Platform, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
 import { ProductCard } from '../../catalog/ProductCard';
-import { useCategories, useProductsInfinite } from '../../catalog/catalog';
+import { flattenProductPages, useCategories, useProductsInfinite } from '../../catalog/catalog';
 import { colors, spacing, typography } from '../../theme';
 import { BrandMark, Button, Card, Chip, ChipRow, EmptyState, Screen, Spinner } from '../../ui';
 
@@ -17,7 +17,7 @@ export default function DiscoverScreen() {
   const filters = useMemo(() => ({ category }), [category]);
   const categories = useCategories();
   const products = useProductsInfinite(filters);
-  const items = useMemo(() => products.data?.pages.flatMap((page) => page.items) ?? [], [products.data]);
+  const items = useMemo(() => flattenProductPages(products.data?.pages), [products.data]);
   const renderItem = useCallback(({ item }: { item: Product }) => <ProductCard product={item} />, []);
   const refresh = () => { void Promise.all([categories.refetch(), products.refetch()]); };
 
@@ -36,7 +36,6 @@ export default function DiscoverScreen() {
   const footer = <View style={{ gap: spacing[4], alignItems: 'center', paddingTop: spacing[6], paddingBottom: spacing[8] }}>
     {products.isFetchingNextPage && <Spinner />}
     {products.isFetchNextPageError && <Button variant="secondary" onPress={() => { void products.fetchNextPage(); }}>{t('common.retry')}</Button>}
-    <Text style={{ color: colors.ink[500], fontSize: typography.sizes[12], textAlign: 'center' }}>{t('app.notASeller')}</Text>
   </View>;
 
   return <Screen padded={false}><FlatList

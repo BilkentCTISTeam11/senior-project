@@ -111,16 +111,18 @@ export class ProductsService {
 
     const where = Prisma.join(conditions, ' AND ');
     const sort = q.sort ?? ProductSort.RELEVANCE;
+    // `p.id` closes every ordering: seeded/imported rows share created_at and place/view counts, and
+    // without a total order OFFSET paging returns some rows twice and never reaches others.
     const orderBy =
       sort === ProductSort.PRICE_ASC
-        ? Prisma.sql`p.price ASC, p.created_at DESC`
+        ? Prisma.sql`p.price ASC, p.created_at DESC, p.id ASC`
         : sort === ProductSort.PRICE_DESC
-          ? Prisma.sql`p.price DESC, p.created_at DESC`
+          ? Prisma.sql`p.price DESC, p.created_at DESC, p.id ASC`
           : sort === ProductSort.NEWEST
-            ? Prisma.sql`p.created_at DESC`
+            ? Prisma.sql`p.created_at DESC, p.id ASC`
             : query
-              ? Prisma.sql`ts_rank_cd(p."searchVector", keyif_search_query(${query})) DESC, p.created_at DESC`
-              : Prisma.sql`p.place_count DESC, p.view_count DESC, p.created_at DESC`;
+              ? Prisma.sql`ts_rank_cd(p."searchVector", keyif_search_query(${query})) DESC, p.created_at DESC, p.id ASC`
+              : Prisma.sql`p.place_count DESC, p.view_count DESC, p.created_at DESC, p.id ASC`;
 
     const [idRows, countRows, facetRows] = await Promise.all([
       this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`

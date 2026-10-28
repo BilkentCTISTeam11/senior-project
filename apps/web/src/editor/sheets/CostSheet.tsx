@@ -106,7 +106,6 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
       </Button>
       {dirty && <p className="mt-1.5 text-center text-xs text-ink-500">{t('editor.saveFirst')}</p>}
       <p className="mt-3 text-xs text-ink-500">{t('editor.capturedNotPriced')}</p>
-      <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
     </Sheet>
   );
 }

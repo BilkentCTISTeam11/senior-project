@@ -249,7 +249,6 @@ export function ProductPage() {
             </a>
           )}
           <ProductCreditsSection slug={p.slug} />
-          <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
         </div>
       </div>
 

@@ -153,7 +153,6 @@ export function NewMessagePage() {
       >
         {t('messages.send')}
       </Button>
-      <p className="text-xs text-ink-500">{t('app.notASeller')}</p>
     </form>
   );
 }

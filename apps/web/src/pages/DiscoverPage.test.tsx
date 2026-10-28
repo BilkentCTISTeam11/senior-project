@@ -9,12 +9,23 @@ import { DiscoverPage } from './DiscoverPage';
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   items: [] as { id: string; name: string }[],
+  /** Further pages the mocked infinite query still has (each a list of items). */
+  morePages: [] as { id: string; name: string }[][],
   isPlaceholderData: false,
+  hasNextPage: false,
+  fetchNextPage: vi.fn(),
 }));
 vi.mock('../catalog/catalog.api', () => ({
-  useProducts: (query: ProductQuery) => {
+  useInfiniteProducts: (query: ProductQuery) => {
     mocks.query(query);
-    return { data: { items: mocks.items }, isPlaceholderData: mocks.isPlaceholderData };
+    return {
+      data: { pages: [{ items: mocks.items }, ...mocks.morePages.map((items) => ({ items }))] },
+      isPlaceholderData: mocks.isPlaceholderData,
+      hasNextPage: mocks.hasNextPage,
+      isFetchingNextPage: false,
+      isError: false,
+      fetchNextPage: mocks.fetchNextPage,
+    };
   },
 }));
 vi.mock('../catalog/categories.api', () => ({
@@ -54,6 +65,9 @@ beforeEach(() => {
   );
   mocks.query.mockClear();
   mocks.items = [];
+  mocks.morePages = [];
+  mocks.hasNextPage = false;
+  mocks.fetchNextPage.mockClear();
   mocks.isPlaceholderData = false;
   host = document.createElement('div');
   document.body.append(host);
@@ -159,3 +173,61 @@ it.each([false, true])(
     expect(host.textContent!.includes('catalog.emptyMountable')).toBe(empty);
   },
 );
+
+const renderAgain = () =>
+  act(() =>
+    root.render(
+      <MemoryRouter>
+        <DiscoverPage />
+      </MemoryRouter>,
+    ),
+  );
+
+it('lists every loaded page, once per product, and offers more while a next page exists', () => {
+  mocks.items = [
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B' },
+  ];
+  // Page 2 repeats "b" (offset paging overlap) and brings "c".
+  mocks.morePages = [
+    [
+      { id: 'b', name: 'B' },
+      { id: 'c', name: 'C' },
+    ],
+  ];
+  mocks.hasNextPage = true;
+  renderAgain();
+  expect(
+    [...host.querySelectorAll('a[href^="/products/"]')].map((a) => a.getAttribute('href')),
+  ).toEqual(['/products/a', '/products/b', '/products/c']);
+  click('catalog.showMore');
+  expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1);
+});
+
+it('has no show-more control on the last page, and no disclaimer footer', () => {
+  mocks.items = [{ id: 'a', name: 'A' }];
+  renderAgain();
+  expect(host.textContent).not.toContain('catalog.showMore');
+  expect(host.textContent).not.toContain('app.notASeller');
+});
+
+it('loads the next page when the sentinel scrolls into view', () => {
+  let trigger: (entries: { isIntersecting: boolean }[]) => void = () => {};
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: typeof trigger) {
+        trigger = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  mocks.items = [{ id: 'a', name: 'A' }];
+  mocks.hasNextPage = true;
+  renderAgain();
+  act(() => trigger([{ isIntersecting: false }]));
+  expect(mocks.fetchNextPage).not.toHaveBeenCalled();
+  act(() => trigger([{ isIntersecting: true }]));
+  expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1);
+});
