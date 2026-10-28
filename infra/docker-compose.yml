@@ -62,6 +62,34 @@ services:
     volumes:
       - s3-data:/data
 
+  importer:
+    # CV2-05h: builds the API/worker image and runs the importer's DB-free checks in it (local rehearsal of the image the
+    # ai-server builds):
+    #   docker compose -f infra/docker-compose.yml --profile ops run --rm importer verify --smoke
+    # No network on purpose. The `local-catalog` and `e2e` profiles only accept a loopback database host, which a
+    # container cannot reach, so a local import still runs on the host (`pnpm --filter @keyif/worker catalog:import`).
+    # The live run is infra/catalog-import.sh on the ai-server.
+    profiles: ['ops']
+    image: renoda/api:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+      args:
+        GIT_SHA: ${IMAGE_TAG:-local}
+    entrypoint: ['node', '/app/worker/dist/catalog-import/cli.js']
+    command: ['verify', '--self-check']
+    working_dir: /app/worker
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: 'no'
+
 volumes:
   postgres-data:
   s3-data:

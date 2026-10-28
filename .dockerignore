@@ -21,3 +21,11 @@ test-results
 !**/.env.example
 **/*.log
 **/.DS_Store
+# Not used by any COPY in infra/docker/*.Dockerfile (they copy package manifests, packages/, apps/api, apps/worker, apps/web,
+# tsconfig.base.json and infra/Caddyfile): keep them out of the build context.
+docs
+tools
+seed
+apps/mobile
+.github
+.husky

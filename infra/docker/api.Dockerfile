@@ -1,5 +1,6 @@
-# Multi-stage build for the API and the worker (same image, different command).
-# Build context = repo root:  docker build -f infra/docker/api.Dockerfile -t keyif-api .
+# Multi-stage build for the API, the worker and the catalogue importer (same image, different command).
+# Build context = repo root:  docker build -f infra/docker/api.Dockerfile --build-arg GIT_SHA=$(git rev-parse --short=12 HEAD) -t keyif-api .
+# The importer (CV2-05h) is `node /app/worker/dist/catalog-import/cli.js`, run only through infra/catalog-import.sh.
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN corepack enable
@@ -12,6 +13,7 @@ COPY apps/worker/package.json apps/worker/
 COPY packages/scene-schema/package.json packages/scene-schema/
 COPY packages/scene-engine/package.json packages/scene-engine/
 COPY packages/jobs/package.json packages/jobs/
+COPY packages/catalog-manifest/package.json packages/catalog-manifest/
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 RUN pnpm install --frozen-lockfile --filter @keyif/api... --filter @keyif/worker...
 
@@ -37,6 +39,12 @@ COPY --from=build --chown=app:app /out /app
 # Prisma CLI is needed at runtime for `migrate deploy`.
 COPY --from=build --chown=app:app /app/apps/api/prisma /app/api/prisma
 COPY --from=build --chown=app:app /app/apps/api/prisma.config.ts /app/api/prisma.config.ts
+# The commit this image was built from (infra/docker-compose.tunnel.yml passes IMAGE_TAG). The catalogue importer
+# records it as `catalog_import_batches.tool_commit` and infra/catalog-import.sh refuses an image whose revision is not
+# the checkout's. Declared last so a new commit does not invalidate the layers above. `unknown` fails the importer closed.
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA
+LABEL org.opencontainers.image.revision=$GIT_SHA
 USER app
 EXPOSE 3000
 # Default: API. The worker service overrides the command (see docker-compose.prod.yml).

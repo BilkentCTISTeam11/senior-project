@@ -150,6 +150,10 @@ c restart api
   c start api worker
   ```
   Try it on a scratch database first.
+- **Manual backup and the catalogue importer**: before a deploy that migrates data, or a catalogue import, take a custom-format dump
+  (`pg_dump -Fc`, checked with `pg_restore --list` and a restore into a scratch database) and run the one-off importer through
+  `infra/catalog-import.sh`, never by typing `docker compose run` by hand. The exact commands, the 03c precondition SQL and the
+  R2 steps are in [CV2-05h-ops-runbook.md](../tasks/catalog/CV2-05h-ops-runbook.md).
 - **Detector training** shares the machine. Training uses the GPU and the app does not, but do not
   start a training run or a large build during a demo.
 - **Before a demo**: `c ps`, open `renoda.app` in a private window (Access code arrives by mail),

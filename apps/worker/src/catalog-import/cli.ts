@@ -30,6 +30,7 @@ import { resolveProfile } from './profile.js';
 import { publicVerifier } from './public-http.js';
 import { buildReport } from './report.js';
 import { assertPurgePreconditions, changeStatus, purgeObjects, rollback } from './rollback.js';
+import { selfCheck, smoke } from './smoke.js';
 import { scopeOfSource, snapshot } from './snapshot.js';
 import { derivedMobileOf, generateMetadata, loadStage, recheckStage, runStage } from './stage.js';
 import { connectStore, connectTarget } from './target.js';
@@ -64,7 +65,7 @@ const MODES = [
   'deactivate',
   'reactivate',
 ];
-const BOOLEAN_FLAGS = new Set(['--yes', '--purge-objects']);
+const BOOLEAN_FLAGS = new Set(['--yes', '--purge-objects', '--self-check', '--smoke']);
 
 function parseFlags(args: string[]) {
   const flags = new Map<string, string>();
@@ -203,6 +204,14 @@ export async function run(
   const [mode, ...args] = argv;
   const flags = parseFlags(args);
   if (!MODES.includes(mode ?? '')) throw new Error('invalid_mode');
+
+  // ---- in-image checks (05h): no scratch directory, no database, no storage ----
+  if (mode === 'verify' && (flags.has('--self-check') || flags.has('--smoke'))) {
+    if (flags.size !== 1) throw new Error('invalid_arguments');
+    print(flags.has('--self-check') ? selfCheck(env) : smoke());
+    return 0;
+  }
+  if (flags.has('--self-check') || flags.has('--smoke')) throw new Error('invalid_arguments');
 
   // ---- modes that never open a database connection ----
   if (mode === 'verify' || mode === 'stage' || mode === 'generate') {

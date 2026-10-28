@@ -5,6 +5,9 @@
   "description": "BullMQ consumer: 3D asset conversion, validation and derivative generation (FR-AST-02/03/05/06)",
   "type": "module",
   "main": "dist/main.js",
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "mobile:backfill": "tsx src/mobile-backfill.ts",
