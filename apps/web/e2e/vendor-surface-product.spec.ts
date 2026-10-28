@@ -32,7 +32,7 @@ test('vendor creates and publishes a surface material with a texture', async ({ 
     ).ok(),
   ).toBeTruthy();
   const categories = await (await page.request.get('/api/v1/categories')).json();
-  const root = categories.find((c: { slug: string }) => c.slug === 'zemin-ve-duvar');
+  const root = categories.find((c: { slug: string }) => c.slug === 'yuzey-malzemeleri');
   const parquet = root.children.find((c: { slug: string }) => c.slug === 'parke');
   await page.goto('/login');
   await page.getByLabel('E-posta').fill(email);

@@ -150,7 +150,12 @@ describe('design sharing', () => {
       .get(`${path}/designs/${designId}`)
       .set(bearer(a.accessToken))
       .expect(200);
-    expect(res.body.design.cost).toEqual(owned.body.cost);
+    // The owner's own view also tells which vendors take inquiries (CV2-05g); a shared view never carries that flag.
+    const ownedCost = {
+      ...owned.body.cost,
+      vendors: owned.body.cost.vendors.map(({ acceptsInquiries: _accepts, ...vendor }: Record<string, unknown>) => vendor),
+    };
+    expect(res.body.design.cost).toEqual(ownedCost);
     await t
       .http()
       .patch(`${path}/designs/${designId}`)
