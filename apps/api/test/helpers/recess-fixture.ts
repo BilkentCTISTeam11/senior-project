@@ -51,14 +51,29 @@ export interface RecessWorld {
   cleanup: () => Promise<void>;
 }
 
-/** The suite writes real rows: refuse unless the connection string names an `_e2e` database. */
-export function assertE2eDatabase(url = process.env.DATABASE_URL): string {
-  const name = url ? decodeURIComponent(new URL(url).pathname.replace(/^\//, '')) : '';
-  if (!name.endsWith('_e2e'))
-    throw new Error(
-      `recess e2e refuses to run against database "${name}": it must end in _e2e (keyif_catalog_e2e)`,
-    );
-  return name;
+/**
+ * The suite writes real rows: refuse unless the connection string names an `_e2e` database. The one other
+ * accepted target is the throwaway Postgres service container of GitHub Actions CI (database `keyif` on
+ * localhost:5432, see .github/workflows/ci.yml), recognised only when GITHUB_ACTIONS and CI are both `true`.
+ * Local databases (keyif_catalog, keyif_mobile, keyif_editor, even a local `keyif`) are still refused.
+ */
+export function assertE2eDatabase(
+  url = process.env.DATABASE_URL,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const parsed = url ? new URL(url) : undefined;
+  const name = parsed ? decodeURIComponent(parsed.pathname.replace(/^\//, '')) : '';
+  if (name.endsWith('_e2e')) return name;
+  const ephemeralCi =
+    env.GITHUB_ACTIONS === 'true' &&
+    env.CI === 'true' &&
+    name === 'keyif' &&
+    ['localhost', '127.0.0.1'].includes(parsed?.hostname ?? '') &&
+    (parsed?.port || '5432') === '5432';
+  if (ephemeralCi) return name;
+  throw new Error(
+    `recess e2e refuses to run against database "${name}": it must end in _e2e (keyif_catalog_e2e)`,
+  );
 }
 
 export async function createRecessWorld(

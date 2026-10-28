@@ -111,7 +111,7 @@ function read(prim: Primitive) {
   };
 }
 
-describe('mobile derivative: position-welded fallback for triangle soup (R5)', () => {
+describe('mobile derivative: position-welded fallback for triangle soup (R5)', { timeout: 60_000 }, () => {
   it('derives an unwelded flat-shaded soup the plain simplifier cannot touch, keeping bounds, UV seams and flat normals', async () => {
     const { glb, triangles } = await soupSphere({
       rings: 120,

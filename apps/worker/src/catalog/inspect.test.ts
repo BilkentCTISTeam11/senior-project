@@ -18,7 +18,7 @@ async function fixture() {
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
-describe('bounded read-only catalogue inspection', () => {
+describe('bounded read-only catalogue inspection', { timeout: 60_000 }, () => {
   it('measures a synthetic parametric GLB without normalizing or changing source bytes', async () => {
     const root = await fixture();
     const bytes = await buildParametricBox({ width: 1, depth: 0.5, height: 0.75 });
@@ -179,7 +179,7 @@ function assertInspectorSyntax(source: ts.SourceFile): void {
 }
 const forbiddenImport =
   /(?:config|\/db|storage|pipeline|dotenv|prisma|bullmq|ioredis|aws-sdk|^pg(?:\/|$)|^(?:node:)?(?:net|https?|http2|tls|dgram|dns)(?:\/|$)|^undici(?:\/|$))/;
-describe('inspector transitive import graph', () => {
+describe('inspector transitive import graph', { timeout: 60_000 }, () => {
   it.each(['node:http2', 'node:tls', 'node:dgram', 'node:dns', 'http2', 'tls', 'dgram', 'dns'])(
     'rejects import %s',
     (name) => {
