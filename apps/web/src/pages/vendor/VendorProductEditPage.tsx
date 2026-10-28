@@ -18,7 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../../api/client';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
-import { categoryLevels, nodeAtPath } from './categorySelection';
+import { categoryLevels, categoryTreeForKind, nodeAtPath } from './categorySelection';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card, SectionLabel } from '../../components/ui/Card';
@@ -308,7 +308,9 @@ export function VendorProductEditPage() {
     rootCategory?.slug === 'aydinlatma' ||
     form.anchorType === 'CEILING' ||
     form.anchorType === 'WALL';
-  const visibleCategoryLevels = categoryLevels(categories.data ?? [], form.categoryPath);
+  // A surface finish is picked from the Yüzey Malzemeleri subtree only (kind-aware picker).
+  const categoryTree = categoryTreeForKind(categories.data ?? [], form.kind);
+  const visibleCategoryLevels = categoryLevels(categoryTree, form.categoryPath);
   const busy = create.isPending || update.isPending || activate.isPending;
 
   const validate = (): boolean => {
@@ -445,7 +447,7 @@ export function VendorProductEditPage() {
   const selectCategory = (level: number, categoryId: string) => {
     const nextPath = [...form.categoryPath.slice(0, level), categoryId].filter(Boolean);
     const selected =
-      categoryId && categories.data ? nodeAtPath(categories.data, nextPath, level) : undefined;
+      categoryId && categoryTree.length > 0 ? nodeAtPath(categoryTree, nextPath, level) : undefined;
     setForm((current) => ({
       ...current,
       categoryPath: nextPath,
@@ -727,7 +729,24 @@ export function VendorProductEditPage() {
                   type="radio"
                   name="productKind"
                   checked={form.kind === kind}
-                  onChange={() => setForm((current) => ({ ...current, kind, isBundle: false }))}
+                  // The kind is fixed at creation (D6, products_kind_immutable): only a new product may choose it.
+                  disabled={Boolean(id)}
+                  title={id ? t('surfaceProducts.kindLocked') : undefined}
+                  onChange={() =>
+                    setForm((current) =>
+                      current.kind === kind
+                        ? current
+                        : {
+                            ...current,
+                            kind,
+                            isBundle: false,
+                            // The two kinds pick from different category subtrees, so the choice starts over.
+                            categoryId: '',
+                            categoryPath: [],
+                            opening: undefined,
+                          },
+                    )
+                  }
                 />
                 {t(`surfaceProducts.${kind}`)}
               </label>

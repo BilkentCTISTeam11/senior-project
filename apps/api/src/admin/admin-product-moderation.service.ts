@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
+import { surfaceCategoryEligibleSql } from '../catalog/surface-readiness';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 
@@ -86,19 +87,25 @@ export class AdminProductModerationService {
       WITH checked AS (
         SELECT p.id, p.name, p.slug, p.vendor_id, v.company_name, p.category_id, c.name AS category_name,
                p.content_updated_at, p.moderated_at, p.moderated_version, p.taken_down_at, p.takedown_reason,
-               (SELECT count(*) FROM product_images i WHERE i.product_id = p.id) >= ${MIN_IMAGES} AS images_ok,
+               (SELECT count(*) FROM product_images i WHERE i.product_id = p.id) >= (CASE WHEN p.kind = 'SURFACE' THEN 1 ELSE ${MIN_IMAGES} END) AS images_ok,
                char_length(p.description) >= ${MIN_DESCRIPTION} AS description_ok,
-               (p.width > 0 AND p.depth > 0 AND p.height > 0 AND
-                p.width <= ${MAX_DIMENSION_M} AND p.depth <= ${MAX_DIMENSION_M} AND p.height <= ${MAX_DIMENSION_M}) AS dimensions_ok,
-               cardinality(p.materials) > 0 AS materials_ok,
-               (c.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM categories k WHERE k.parent_id = c.id)) AS category_ok,
-               (r.category_id IS NULL OR p.anchor_type = ANY (r.allowed_anchors)) AS placement_ok,
+               -- A SURFACE has placeholder dimensions: its "size" is the repeat tile and its price (surface readiness, CV2-03r).
+               (CASE WHEN p.kind = 'SURFACE'
+                     THEN p.price > 0 AND COALESCE(s.repeat_width BETWEEN 0.05 AND 5 AND s.repeat_height BETWEEN 0.05 AND 5 AND s.coats BETWEEN 1 AND 3, false)
+                     ELSE p.width > 0 AND p.depth > 0 AND p.height > 0 AND
+                          p.width <= ${MAX_DIMENSION_M} AND p.depth <= ${MAX_DIMENSION_M} AND p.height <= ${MAX_DIMENSION_M} END) AS dimensions_ok,
+               (p.kind = 'SURFACE' OR cardinality(p.materials) > 0) AS materials_ok,
+               (CASE WHEN p.kind = 'SURFACE'
+                     THEN ${surfaceCategoryEligibleSql(Prisma.sql`p.category_id`)}
+                     ELSE c.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM categories k WHERE k.parent_id = c.id) END) AS category_ok,
+               (p.kind = 'SURFACE' OR r.category_id IS NULL OR p.anchor_type = ANY (r.allowed_anchors)) AS placement_ok,
                EXISTS (SELECT 1 FROM assets_3d a WHERE a.product_id = p.id AND a.is_current AND a.status = 'VALIDATED') AS has_model
           FROM products p
           JOIN vendor_profiles v ON v.id = p.vendor_id
           JOIN categories c ON c.id = p.category_id
           LEFT JOIN category_placement_rules r ON r.category_id = p.category_id
-         WHERE p.kind = 'OBJECT' AND p.deleted_at IS NULL
+          LEFT JOIN product_surface_specs s ON s.product_id = p.id
+         WHERE p.deleted_at IS NULL
            ${
              filter.view === 'any'
                ? Prisma.empty

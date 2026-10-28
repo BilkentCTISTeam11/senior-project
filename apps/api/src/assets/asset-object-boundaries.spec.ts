@@ -146,13 +146,21 @@ const pristine = (f: ReturnType<typeof fixture>) => {
 
 describe('asset OBJECT boundaries: vendor paths and ordering', () => {
   it.each(['SURFACE', undefined])('rejects owned %s roots across all vendor asset handlers before effects', async kind => {
-    for (const invoke of [
-      (f: ReturnType<typeof fixture>) => f.vendor.list('v', 'p', user, req),
-      (f: ReturnType<typeof fixture>) => f.vendor.one('v', 'p', 'a', user, req),
-      (f: ReturnType<typeof fixture>) => f.vendor.makeCurrent('v', 'p', 'a', user, req),
-      (f: ReturnType<typeof fixture>) => f.vendor.upload('v', 'p', file, user, req),
-      (f: ReturnType<typeof fixture>) => f.vendor.parametric('v', 'p', {}, user, req),
-    ]) { const f = fixture(); f.products[0]!.kind = kind; await error(invoke(f), 404, 'NOT_FOUND', 'Not found.'); pristine(f); }
+    // CV2-03r parity: a read of a non-OBJECT root stays a 404; a write on a SURFACE is a 400 (assets_3d_object_parent
+    // would refuse it in the database), never a 500. A root without a known kind is a 404 for every handler.
+    const get = { method: 'GET', originalUrl: '/test' } as unknown as Request;
+    for (const [invoke, write] of [
+      [(f: ReturnType<typeof fixture>) => f.vendor.list('v', 'p', user, get), false],
+      [(f: ReturnType<typeof fixture>) => f.vendor.one('v', 'p', 'a', user, get), false],
+      [(f: ReturnType<typeof fixture>) => f.vendor.makeCurrent('v', 'p', 'a', user, req), true],
+      [(f: ReturnType<typeof fixture>) => f.vendor.upload('v', 'p', file, user, req), true],
+      [(f: ReturnType<typeof fixture>) => f.vendor.parametric('v', 'p', {}, user, req), true],
+    ] as const) {
+      const f = fixture(); f.products[0]!.kind = kind;
+      if (write && kind === 'SURFACE') await error(invoke(f), 400, 'SURFACE_SPEC_INVALID');
+      else await error(invoke(f), 404, 'NOT_FOUND', 'Not found.');
+      pristine(f);
+    }
   });
   it('retains foreign-tenant audit before kind rejection for products and requests', async () => {
     for (const source of ['product', 'request']) {
@@ -163,7 +171,7 @@ describe('asset OBJECT boundaries: vendor paths and ordering', () => {
   });
   it('checks owned request identity before photo validation, open/quota reads or storage', async () => {
     const f = fixture(); f.products[0]!.kind = 'SURFACE';
-    await error(f.vendorRequests.create('v', { productId: 'p' }, undefined, user, req), 404, 'NOT_FOUND', 'Not found.');
+    await error(f.vendorRequests.create('v', { productId: 'p' }, undefined, user, req), 400, 'PRODUCT_KIND_UNSUPPORTED');
     expect(f.prisma.modelRequest.count).not.toHaveBeenCalled(); pristine(f);
     await error(f.vendorRequests.one('v', 'r', user, req), 404, 'NOT_FOUND', 'Not found.');
     expect(f.tenantLogs).toEqual([]); pristine(f);
@@ -173,14 +181,6 @@ describe('asset OBJECT boundaries: vendor paths and ordering', () => {
     const result = await f.vendorRequests.list('v'); expect(result.items.map(r => r.id)).toEqual(['r']); expect(result.quota.used).toBe(2);
     const one = await f.vendorRequests.one('v', 'r', user, req); expect(one.product).toEqual({ id: 'p', name: 'p', slug: 'p' });
     expect(f.prisma.modelRequest.count.mock.calls[0]![0]!.where).not.toHaveProperty('product');
-  });
-  it.each(['width', 'depth', 'height'])('rejects malformed upload %s before version allocation/storage', async field => {
-    const f = fixture(); f.products[0]![field] = null; await error(f.vendor.upload('v', 'p', file, user, req), 404, 'NOT_FOUND', 'Not found.');
-    expect(f.prisma.asset3D.count).not.toHaveBeenCalled(); pristine(f);
-    await error(f.vendor.upload('v', 'p', undefined, user, req), 400, 'FILE_REQUIRED');
-  });
-  it.each(['width', 'anchorType'])('rejects parametric %s before photo/count/write/queue', async field => {
-    const f = fixture(); f.products[0]![field] = null; await error(f.vendor.parametric('v', 'p', {}, user, req), 404, 'NOT_FOUND', 'Not found.'); pristine(f); expect(f.prisma.asset3D.count).not.toHaveBeenCalled();
   });
   it('keeps identity-only metadata and nested error contracts for malformed DRAFT OBJECTs', async () => {
     const f = fixture(); f.products[0]!.width = null;

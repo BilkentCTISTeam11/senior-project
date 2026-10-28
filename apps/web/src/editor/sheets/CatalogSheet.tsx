@@ -60,6 +60,7 @@ export function CatalogSheet({
   const products = useInfiniteProducts({
     q: q || undefined,
     category,
+    kind: 'OBJECT', // the object sheet lists placeable objects; surface finishes have their own material panels
     has3d: true, // only products with a 3D model can be placed in the editor
     allowsAnchor: mode === 'replace' ? allowsAnchor : undefined,
     mountable: mountable || undefined,

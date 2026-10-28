@@ -4438,7 +4438,8 @@
     "DOUBLE_LEAF": "Çift kanat",
     "SLIDING": "Sürgülü",
     "FIXED": "Sabit",
-    "TILT_TURN": "Çift açılım"
+    "TILT_TURN": "Çift açılım",
+    "kindLocked": "Ürün türü, ürün oluşturulduktan sonra değiştirilemez."
   },
   "share": {
     "tabs": {

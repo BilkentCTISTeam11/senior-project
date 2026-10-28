@@ -1,4 +1,9 @@
-import { AnchorType, FixtureType, type PrismaClient, type SurfaceTarget } from '../../src/generated/prisma/client';
+import {
+  AnchorType,
+  FixtureType,
+  type PrismaClient,
+  type SurfaceTarget,
+} from '../../src/generated/prisma/client';
 import path from 'node:path';
 
 const demos: {
@@ -122,9 +127,27 @@ const demos: {
  * production gets them only through the catalogue tree lineage if the owner ever wants them (CV2-03r, owner answer 1).
  * Placement rules follow PR #25: the anchors a finish may be applied to.
  */
-const demoLeaves: { slug: string; name: string; nameEn: string; sortOrder: number; anchors: AnchorType[] }[] = [
-  { slug: 'hali-kaplama', name: 'Halı Kaplama', nameEn: 'Carpet Flooring', sortOrder: 4, anchors: [AnchorType.FLOOR] },
-  { slug: 'tas', name: 'Taş', nameEn: 'Stone', sortOrder: 5, anchors: [AnchorType.FLOOR, AnchorType.WALL] },
+const demoLeaves: {
+  slug: string;
+  name: string;
+  nameEn: string;
+  sortOrder: number;
+  anchors: AnchorType[];
+}[] = [
+  {
+    slug: 'hali-kaplama',
+    name: 'Halı Kaplama',
+    nameEn: 'Carpet Flooring',
+    sortOrder: 4,
+    anchors: [AnchorType.FLOOR],
+  },
+  {
+    slug: 'tas',
+    name: 'Taş',
+    nameEn: 'Stone',
+    sortOrder: 5,
+    anchors: [AnchorType.FLOOR, AnchorType.WALL],
+  },
 ];
 
 async function seedDemoLeaves(prisma: PrismaClient) {
@@ -142,7 +165,11 @@ async function seedDemoLeaves(prisma: PrismaClient) {
       create: { slug: leaf.slug, ...data },
       update: data,
     });
-    const rule = { defaultAnchor: leaf.anchors[0]!, defaultFixture: FixtureType.NONE, allowedAnchors: leaf.anchors };
+    const rule = {
+      defaultAnchor: leaf.anchors[0]!,
+      defaultFixture: FixtureType.NONE,
+      allowedAnchors: leaf.anchors,
+    };
     await prisma.categoryPlacementRule.upsert({
       where: { categoryId: saved.id },
       create: { categoryId: saved.id, ...rule },
@@ -221,8 +248,13 @@ export async function seedSurfaces(
       where: { productId: p.id },
       orderBy: { sortOrder: 'asc' },
     });
-    if (existing) await prisma.productImage.update({ where: { id: existing.id }, data: image });
-    else await prisma.productImage.create({ data: { productId: p.id, ...image } });
+    // Rewriting an identical image row would still bump the product's content version on every seed run.
+    if (existing) {
+      const same = (['objectKey', 'url', 'width', 'height', 'sortOrder'] as const).every(
+        (key) => existing[key] === image[key],
+      );
+      if (!same) await prisma.productImage.update({ where: { id: existing.id }, data: image });
+    } else await prisma.productImage.create({ data: { productId: p.id, ...image } });
   }
   for (const seed of seededProducts.filter((p) => ['kapi', 'pencere'].includes(p.categorySlug))) {
     const p = await prisma.product.findUniqueOrThrow({ where: { slug: seed.slug } });

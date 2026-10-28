@@ -158,7 +158,7 @@ it('hides real React Query placeholder cards while a category or search response
   mocks.tree = [node('decor')];
   const card = { id: 'cached', name: 'Cached product', price: 1, currency: 'TRY', width: 1, depth: 1, height: 1, vendor: { companyName: 'Vendor' } };
   const page = { items: [card], page: 1, pageSize: 40, total: 1 } as ProductPage;
-  client.setQueryData(['products', 'infinite', { q: undefined, category: undefined, has3d: true, anchorType: undefined, pageSize: 40 }], { pages: [page], pageParams: [1] });
+  client.setQueryData(['products', 'infinite', { q: undefined, category: undefined, kind: 'OBJECT', has3d: true, anchorType: undefined, pageSize: 40 }], { pages: [page], pageParams: [1] });
   let resolve!: (page: ProductPage) => void;
   vi.mocked(api).mockImplementation(() => new Promise<ProductPage>(done => { resolve = done; }) as ReturnType<typeof api>);
   render();
@@ -246,6 +246,7 @@ it('keeps the catalogue open with a notice when replace or bundle placement is r
       {
         q: undefined,
         category: undefined,
+        kind: 'OBJECT',
         has3d: true,
         allowsAnchor: undefined,
         mountable: undefined,

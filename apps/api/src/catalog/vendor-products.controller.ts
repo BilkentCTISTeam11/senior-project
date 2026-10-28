@@ -1,4 +1,5 @@
-import { assertProductSpecs, assertSurfaceSpec, surfaceUpdateData } from './surface-spec';
+import { assertKindUnchanged, assertProductSpecs, surfaceUpdateData } from './surface-spec';
+import { assertSurfaceReady, surfaceCategoryEligible } from './surface-readiness';
 import {
   BadRequestException,
   Body,
@@ -209,10 +210,22 @@ export class VendorProductsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(id, vendorId, user, req);
+    // D6: before any lookup or write (and before surfaceUpdateData); the kind is fixed at creation.
+    assertKindUnchanged(product, dto);
     if (dto.categoryId) await this.assertLeafCategory(dto.categoryId);
     if (dto.sku !== undefined) await this.assertSkuFree(vendorId, dto.sku, product.id);
     const { variants, bundleMembers, isBundle } = dto;
-    const { fields, specs } = surfaceUpdateData(product, dto);
+    const { fields, specs, nextSpec } = surfaceUpdateData(product, dto);
+    // An ACTIVE surface cannot be edited into an unpublishable state (spec, price, category).
+    if (product.kind === 'SURFACE' && product.status === ProductStatus.ACTIVE) {
+      const categoryId = dto.categoryId ?? product.categoryId;
+      assertSurfaceReady({
+        spec: nextSpec,
+        price: dto.price ?? product.price,
+        categoryEligible: await surfaceCategoryEligible(this.prisma, categoryId),
+        active: true,
+      });
+    }
     const nextIsBundle = isBundle ?? product.isBundle;
     const turningOn = isBundle === true && !product.isBundle;
     const turningOff = isBundle === false && product.isBundle;
@@ -275,7 +288,13 @@ export class VendorProductsController {
   @ApiOperation({ summary: 'Publish the listing — quota enforced server-side (FR-SUB-03); requires ≥1 image' })
   async activate(@VendorId() vendorId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(id, vendorId, user, req);
-    assertSurfaceSpec(product.kind, product.surface, true);
+    if (product.kind === 'SURFACE')
+      assertSurfaceReady({
+        spec: product.surface,
+        price: product.price,
+        categoryEligible: await surfaceCategoryEligible(this.prisma, product.categoryId),
+        active: true,
+      });
     if (product.status === ProductStatus.ACTIVE) return this.serialize(this.shapeBundleMembers(product));
     const imageCount = await this.prisma.productImage.count({ where: { productId: product.id } });
     if (imageCount === 0) {

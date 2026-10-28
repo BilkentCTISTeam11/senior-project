@@ -4439,7 +4439,8 @@
     "DOUBLE_LEAF": "Double leaf",
     "SLIDING": "Sliding",
     "FIXED": "Fixed",
-    "TILT_TURN": "Tilt and turn"
+    "TILT_TURN": "Tilt and turn",
+    "kindLocked": "The product type is fixed once the product is created."
   },
   "share": {
     "tabs": {

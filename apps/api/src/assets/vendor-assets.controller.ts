@@ -23,7 +23,7 @@ import { IsBoolean, IsOptional } from 'class-validator';
 import { type Request } from 'express';
 import { extname } from 'node:path';
 import { type AuthUser } from '../auth/auth.types';
-import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
+import { isObjectProduct } from '../catalog/object-product';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
@@ -110,7 +110,6 @@ export class VendorAssetsController {
       });
     }
 
-    if (!hasRequiredDimensions(product)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
     const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const rawKey = this.storage.newKey(`products/${product.id}/raw`, format.toLowerCase());
     await this.storage.put(rawKey, file.buffer, file.mimetype || 'application/octet-stream', 'private, max-age=0');

@@ -4,9 +4,12 @@ import {
   defaultWallMountHeight,
   DEFAULT_WALL_MOUNT,
   FALLBACK_WALL_MOUNT_BOTTOM,
+  isCurtain,
   isHeightAdjustable,
+  maxRecess,
   pinFixedItems,
   pinnedHeight,
+  recessOf,
 } from './mountRules';
 
 describe('isHeightAdjustable', () => {
@@ -72,10 +75,32 @@ describe('pinnedHeight / pinFixedItems', () => {
     expect(pinnedHeight(room, item('FLOOR', 0), curtain)).toBeNull();
   });
 
+  it('hangs a curtain from its rail rod, not from the ceiling (54-C)', () => {
+    const rails = [{ id: 'r', wallIndex: 0, offset: 1, length: 2, height: 2.6 }];
+    const placed = { ...item('WALL', 0), wallIndex: 0 };
+    expect(isCurtain({ anchor: 'WALL', categorySlug: 'perde' })).toBe(true);
+    expect(isCurtain({ anchor: 'FLOOR', categorySlug: 'perde' })).toBe(false);
+    expect(pinnedHeight(room, placed, curtain, 0, rails)).toBeCloseTo(0.2);
+    // Off the rail it falls back to the ceiling pin.
+    expect(pinnedHeight(room, { ...placed, position: { x: 3.9, y: 0, z: 0.05 } }, curtain, 0, rails)).toBeCloseTo(0.3);
+  });
+
+  it('lets a spot sink into the ceiling slab, never past its own height (54-B)', () => {
+    const spot = { width: 0.1, depth: 0.1, height: 0.06, fixtureType: 'SPOT' };
+    const ceiling = { id: 's', productId: 'spot', variantId: null, assetVersion: 1, position: { x: 1, y: 2.64, z: 1 }, rotationY: 0, anchor: 'CEILING' as const, origin: 'MANUAL' as const };
+    expect(maxRecess({ ...spot, anchor: 'CEILING' })).toBeCloseTo(0.058);
+    expect(maxRecess({ ...spot, anchor: 'FLOOR' })).toBe(0);
+    expect(pinnedHeight(room, ceiling, spot, 0.04)).toBeCloseTo(2.68);
+    expect(pinnedHeight(room, ceiling, spot, 0.5)).toBeCloseTo(2.698);
+    const scene = { items: [ceiling], lighting: { fixtures: [{ itemId: 's', recess: 0.04 }] } } as unknown as SceneDocument;
+    expect(recessOf(scene, 's', { ...spot, anchor: 'CEILING' })).toBeCloseTo(0.04);
+    expect(pinFixedItems(room, scene, { spot }).items[0]!.position.y).toBeCloseTo(2.68);
+  });
+
   it('returns the same scene when nothing moves', () => {
-    const scene = { items: [item('WALL', 0.3)] } as unknown as SceneDocument;
+    const scene = { items: [item('WALL', 0.3)], lighting: {} } as unknown as SceneDocument;
     expect(pinFixedItems(room, scene, { curtain })).toBe(scene);
-    const pulled = { items: [item('WALL', 0.1)] } as unknown as SceneDocument;
+    const pulled = { items: [item('WALL', 0.1)], lighting: {} } as unknown as SceneDocument;
     expect(pinFixedItems(room, pulled, { curtain }).items[0]!.position.y).toBeCloseTo(0.3);
   });
 });

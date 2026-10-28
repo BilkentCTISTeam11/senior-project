@@ -37,7 +37,7 @@ export function OpeningProductPicker({
   const [busy, setBusy] = useState<string | null>(null);
   const current = scene ? resolveOpeningProduct(scene, opening, products) : null;
 
-  const listing = useInfiniteProducts({ category: CATEGORY[opening.type], has3d: true, pageSize: 40 });
+  const listing = useInfiniteProducts({ category: CATEGORY[opening.type], kind: 'OBJECT', has3d: true, pageSize: 40 });
   const cards = listing.data?.pages.flatMap((page) => page.items) ?? [];
   const ids = cards.map((card) => card.id);
   const batch = useQuery({

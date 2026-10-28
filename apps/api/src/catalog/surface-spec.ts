@@ -13,7 +13,9 @@ export const surfaceSpecSchema = z
     targets: z
       .array(z.enum(['FLOOR', 'WALL', 'CEILING']))
       .min(1)
-      .max(3),
+      .max(3)
+      // surface_spec_targets_valid refuses duplicates in the database; answer 400 with the field instead of a 500.
+      .refine((targets) => new Set(targets).size === targets.length, { message: 'Targets must be unique.' }),
     priceUnit: z.enum(['M2', 'LITRE']),
     repeatWidth: z.number().finite().min(0.05).max(5),
     repeatHeight: z.number().finite().min(0.05).max(5),
@@ -44,20 +46,35 @@ export const surfaceSpecSchema = z
           ctx.addIssue({ code: 'custom', path: [key], message: 'Paint cannot have textures.' });
     }
   });
-export function assertSurfaceSpec(kind: string, spec: unknown, active = false): void {
-  if (kind !== 'SURFACE') return;
+/** The first problem of a surface spec (null = fine). `active`: an M2 finish also needs its colour map to be published. */
+export function surfaceSpecProblem(spec: unknown, active = false): { field: string; message: string } | null {
   const result = surfaceSpecSchema.safeParse(spec);
   if (!result.success)
-    throw new BadRequestException({
-      code: 'SURFACE_SPEC_INVALID',
-      field: result.error.issues[0]?.path[0] ?? 'surface',
-      message: result.error.issues[0]?.message,
-    });
+    return {
+      field: String(result.error.issues[0]?.path[0] ?? 'surface'),
+      message: result.error.issues[0]?.message ?? 'Invalid surface spec.',
+    };
   if (active && result.data.priceUnit === 'M2' && !result.data.colorMapUrl)
+    return { field: 'colorMapUrl', message: 'Upload a colour map before publishing.' };
+  return null;
+}
+
+export function assertSurfaceSpec(kind: string, spec: unknown, active = false): void {
+  if (kind !== 'SURFACE') return;
+  const problem = surfaceSpecProblem(spec, active);
+  if (problem) throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', ...problem });
+}
+
+/**
+ * D6 (CV2-03r): a product's kind is its identity and is fixed at creation (products_kind_immutable in the database).
+ * An update that names another kind is answered 400 here, before anything is written; naming the same kind is a no-op.
+ */
+export function assertKindUnchanged(product: Pick<Product, 'kind'>, dto: Pick<UpdateProductDto, 'kind'>): void {
+  if (dto.kind !== undefined && dto.kind !== product.kind)
     throw new BadRequestException({
-      code: 'SURFACE_SPEC_INVALID',
-      field: 'colorMapUrl',
-      message: 'Upload a colour map before publishing.',
+      code: 'PRODUCT_KIND_IMMUTABLE',
+      field: 'kind',
+      message: 'A product keeps the kind it was created with. Create a new product instead.',
     });
 }
 
@@ -75,18 +92,21 @@ export function surfaceUpdateData(
   product: Product & { surface: ProductSurfaceSpec | null; opening: ProductOpeningSpec | null },
   dto: UpdateProductDto,
 ) {
+  assertKindUnchanged(product, dto);
   const {
     surface,
     opening,
     variants: _variants,
     bundleMembers: _members,
     isBundle: _bundle,
+    kind: _kind,
     ...fields
   } = dto;
   void _variants;
   void _members;
   void _bundle;
-  const kind = dto.kind ?? product.kind;
+  void _kind;
+  const kind = product.kind;
   if (surface && kind !== 'SURFACE')
     throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind' });
   if (kind === 'SURFACE' && (dto.isBundle ?? product.isBundle))
@@ -100,24 +120,20 @@ export function surfaceUpdateData(
     surface?.priceUnit === 'LITRE'
       ? { colorMapUrl: null, normalMapUrl: null, roughnessMapUrl: null }
       : { paintHex: null, coverageM2PerLitre: null };
-  assertSurfaceSpec(
-    kind,
-    surface ? { ...product.surface, ...surface, ...clear } : product.surface,
-    product.status === 'ACTIVE',
-  );
+  const nextSpec = surface ? { ...product.surface, ...surface, ...clear } : product.surface;
+  assertSurfaceSpec(kind, nextSpec, product.status === 'ACTIVE');
   const specs: Pick<Prisma.ProductUpdateInput, 'surface' | 'opening'> = {
+    // The kind never changes, so a spec is only ever created or updated here, never deleted (the database refuses it).
     surface:
       kind === 'SURFACE' && surface
         ? { upsert: { create: surface, update: { ...surface, ...clear } } }
-        : kind === 'OBJECT' && product.surface
-          ? { delete: true }
-          : undefined,
+        : undefined,
     opening:
-      (kind === 'SURFACE' || opening === null) && product.opening
+      opening === null && product.opening
         ? { delete: true }
         : opening
           ? { upsert: { create: opening, update: opening } }
           : undefined,
   };
-  return { fields, specs };
+  return { fields, specs, nextSpec };
 }
