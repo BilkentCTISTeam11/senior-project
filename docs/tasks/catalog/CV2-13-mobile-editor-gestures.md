@@ -198,3 +198,10 @@ Android WebView behaves the same.
 5. Jest sırasında arayüz düğmeleri silikleşip dokunmayı geçirsin mi (temiz görüntü), yoksa hep aynı mı kalsın?
 6. Gerçek WebKit testi için Playwright WebKit'i yerel olarak indirmemize izin var mı (sadece indirme, deploy yok)?
 7. Hızlı düzeltmeler (CV2-13A) PR #27'yi beklemeden `main`'den ayrı küçük bir PR ile mi gitsin, yoksa PR #27 ile birlikte mi?
+
+## Owner answers (2026-10-28)
+- Two-finger twist to rotate an item: no.
+- Landscape mode in the editor: yes, supported.
+- Local Playwright WebKit download for real WebKit gesture tests: yes.
+- Pending: item moves only when already selected plus slop (recommended yes); page zoom locked only inside the editor (recommended yes).
+- Double-tap page zoom in the editor (owner, round 2) is part of 13A.
