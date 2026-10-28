@@ -18,6 +18,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "seed": "tsx prisma/seed.ts",
+    "seed:bootstrap": "tsx prisma/seed-bootstrap.ts",
     "generate:fixture-models": "tsx prisma/seed/generateFixtureModels.ts",
     "generate:building-elements": "tsx prisma/seed/generateBuildingElementModels.ts"
   },
