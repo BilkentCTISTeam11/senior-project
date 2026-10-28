@@ -561,7 +561,10 @@ export class AuthService {
   }
 
   private async defaultPlan(audience: PlanAudience) {
-    const plan = await this.prisma.planDefinition.findFirst({ where: { audience, isDefault: true } });
+    const plan = await this.prisma.planDefinition.findFirst({
+      where: { audience, isDefault: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
     if (!plan) throw new Error(`No default ${audience} plan seeded`);
     return plan;
   }

@@ -11,7 +11,7 @@ import {
   type PlanSource,
 } from '@keyif/catalog-manifest/seed-import';
 import type { ImportTarget } from './profile.js';
-import { scopeOfSource, snapshot } from './snapshot.js';
+import { requireVendorFreePlan, scopeOfSource, snapshot } from './snapshot.js';
 /**
  * Review m9 (owner decision 2026-10-28): the importer vendors get a password hash of a secret that exists only inside
  * this function: 32 bytes from `crypto.randomBytes`, hashed with the API's own argon2id scheme (same parameters and
@@ -186,7 +186,7 @@ export async function apply(client: pg.Client, input: ApplyInput) {
   if (!stagedAll) throw new Error('stage_required');
   const plan = (locked: boolean) =>
     snapshot(client, locked, scopeOfSource(source)).then((snap) =>
-      planSeedImport({ ...input.plan, snapshot: snap }),
+      planSeedImport({ ...input.plan, snapshot: requireVendorFreePlan(snap) }),
     );
   // Spec §2.4 / F6: apply refuses to start unless a planned primary object is publicly reachable with
   // the expected length. It runs before BEGIN so no network I/O happens while the advisory lock is held.

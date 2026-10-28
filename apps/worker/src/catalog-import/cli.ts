@@ -31,7 +31,7 @@ import { publicVerifier } from './public-http.js';
 import { buildReport } from './report.js';
 import { assertPurgePreconditions, changeStatus, purgeObjects, rollback } from './rollback.js';
 import { selfCheck, smoke } from './smoke.js';
-import { scopeOfSource, snapshot } from './snapshot.js';
+import { requireVendorFreePlan, scopeOfSource, snapshot } from './snapshot.js';
 import { derivedMobileOf, generateMetadata, loadStage, recheckStage, runStage } from './stage.js';
 import { connectStore, connectTarget } from './target.js';
 import { probeConditionalPut, uploadObjects, type ConditionalMode } from './upload.js';
@@ -321,7 +321,7 @@ export async function run(
       const source = planSourceOf(sources.plan);
       const plan = planSeedImport({
         ...sources.plan,
-        snapshot: await snapshot(client, false, scopeOfSource(source)),
+        snapshot: requireVendorFreePlan(await snapshot(client, false, scopeOfSource(source))),
       });
       if (mode === 'plan') {
         print(summary(plan));

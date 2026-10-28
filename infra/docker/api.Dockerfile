@@ -24,6 +24,8 @@ COPY tsconfig.base.json ./
 COPY packages ./packages
 COPY apps/api ./apps/api
 COPY apps/worker ./apps/worker
+# Room templates for the production bootstrap (`node /app/api/dist/bootstrap/cli.js`); database rows only, no catalogue.
+COPY seed/rooms ./seed/rooms
 RUN pnpm --filter './packages/*' build \
  && pnpm --filter @keyif/api prisma:generate \
  && pnpm --filter @keyif/api build \
@@ -36,6 +38,7 @@ ENV NODE_ENV=production
 WORKDIR /app
 RUN useradd -m -u 10001 app
 COPY --from=build --chown=app:app /out /app
+COPY --from=build --chown=app:app /app/seed/rooms /app/seed/rooms
 # Prisma CLI is needed at runtime for `migrate deploy`.
 COPY --from=build --chown=app:app /app/apps/api/prisma /app/api/prisma
 COPY --from=build --chown=app:app /app/apps/api/prisma.config.ts /app/api/prisma.config.ts

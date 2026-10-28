@@ -106,26 +106,35 @@ builds. Release tags go on `main` after the PR is merged: `git tag v0.2.0 && git
 **Rollback**: `infra/deploy.sh <previous tag>`. Migrations only move forward; rolling back across
 a migration that dropped or renamed something needs a database restore (section 5).
 
-## 4. Demo data (first deploy)
+## 4. First data on a fresh server
 
-Postgres listens on `127.0.0.1:5433` on the server only. Seed from a development machine through
-an SSH tunnel, with the production storage settings so the seed uploads the catalog to R2:
+A deploy only runs migrations. They create the categories, placement rules and policies, but **no plan definitions**: until
+they exist, sign-up answers 500 `No default END_USER plan seeded` and the catalogue importer refuses to run.
+
+### 4.1 Bootstrap (required, safe for the live database)
+
+Right after `infra/deploy.sh` reports a healthy api, on the server in the deployment checkout:
 
 ```bash
-ssh -N -L 5433:127.0.0.1:5433 ai-server &      # keep it open while seeding
-DATABASE_URL='postgresql://keyif:<POSTGRES_PASSWORD>@127.0.0.1:5433/keyif?schema=public' \
-S3_ENDPOINT=… S3_BUCKET=renoda-demo S3_ACCESS_KEY_ID=… S3_SECRET_ACCESS_KEY=… \
-ASSET_PUBLIC_URL=https://assets.renoda.app ADMIN_EMAIL=… ADMIN_PASSWORD=… \
-  pnpm seed && pnpm --filter @keyif/worker mobile:backfill
+c exec -T api node /app/api/dist/bootstrap/cli.js --expect-database keyif
 ```
 
-Variables set on the command line win over the repository `.env`. Then, before anyone else can
-sign in:
+It upserts the plan definitions (create-only) and the room templates (database rows only). The admin is created only
+with `--create-admin`, and then `ADMIN_EMAIL` and `ADMIN_PASSWORD` must both be set in the environment the running
+container was created with (`exec` does not see later edits of `infra/.env.production`); without the flag they are
+ignored. The bootstrap refuses `admin12345`, a placeholder or fewer than 12 characters. No catalogue, vendors, products or
+demo users, no R2. Safe to re-run. Details, expected output and checks:
+[CV2-05h-ops-runbook.md](../tasks/catalog/CV2-05h-ops-runbook.md) step 2.1. From a development machine the same code is
+`pnpm --filter @keyif/api seed:bootstrap --expect-database <name>` with `DATABASE_URL` pointing at the target.
 
-- **Change the seeded vendor passwords.** `seed/catalog.json` gives every demo vendor the password
-  `vendor12345`, which is public in the repository, and `m.renoda.app` is reachable without Access.
-  Sign in as each vendor on `renoda.app` and change it.
-- Sign in as the admin and check the catalog, the map and one design.
+### 4.2 Legacy demo seed (**wrong for the live database; do not run**)
+
+`pnpm seed` is the development seed. Against `renoda.app` it would create the admin with the default credentials unless
+`ADMIN_*` are set, the legacy demo vendors `lal-ev`, `mera-form` and `odak-nesne` with the public password `vendor12345`
+(`seed/catalog.json`; `m.renoda.app` is reachable without Access) and the legacy demo products, and upload their files to
+R2. The owner has decided those vendors and products go away, so live gets the real catalogue only through the importer
+(runbook sections 3 to 5), after 4.1. The earlier instructions here (SSH tunnel to `127.0.0.1:5433` plus `pnpm seed` and
+`mobile:backfill`) are withdrawn for live; keep `pnpm seed` for local and throwaway databases.
 
 ## 5. Running it
 
@@ -188,11 +197,12 @@ why both hostnames are in `CORS_ORIGINS`.
 
 ## Troubleshooting
 
-| Symptom                                             | Look at                                                                                                                                   |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Cloudflare error 1033 / 502                         | `c ps cloudflared web`; the tunnel shows _Healthy_ in Zero Trust                                                                          |
-| The Access code never arrives                       | the address is not in the Access policy (Cloudflare does not say so, it just sends nothing), or the mail is in spam                       |
-| `infra/deploy.sh` stops at "did not become healthy" | the printed `migrate`/`api` logs; most often a missing or invalid value in `infra/.env.production` (the API lists every invalid variable) |
-| 3D models do not load, photos do                    | bucket CORS (section 1, step 3)                                                                                                           |
-| Everybody gets "too many requests" at once          | the API sees one address for everyone: check that `c exec web cat /etc/caddy/Caddyfile` shows `client_ip_headers Cf-Connecting-Ip`        |
-| `pnpm seed` prints "bucket policies unsupported"    | expected on R2; the custom domain makes the bucket public                                                                                 |
+| Symptom                                               | Look at                                                                                                                                   |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare error 1033 / 502                           | `c ps cloudflared web`; the tunnel shows _Healthy_ in Zero Trust                                                                          |
+| The Access code never arrives                         | the address is not in the Access policy (Cloudflare does not say so, it just sends nothing), or the mail is in spam                       |
+| `infra/deploy.sh` stops at "did not become healthy"   | the printed `migrate`/`api` logs; most often a missing or invalid value in `infra/.env.production` (the API lists every invalid variable) |
+| 3D models do not load, photos do                      | bucket CORS (section 1, step 3)                                                                                                           |
+| Everybody gets "too many requests" at once            | the API sees one address for everyone: check that `c exec web cat /etc/caddy/Caddyfile` shows `client_ip_headers Cf-Connecting-Ip`        |
+| Sign-up answers 500 `No default END_USER plan seeded` | the bootstrap (4.1) was not run on this database                                                                                          |
+| `pnpm seed` prints "bucket policies unsupported"      | expected on R2; the custom domain makes the bucket public (development only; never run `pnpm seed` on live, see 4.2)                      |

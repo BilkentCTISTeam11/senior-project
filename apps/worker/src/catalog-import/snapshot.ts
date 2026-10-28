@@ -36,6 +36,15 @@ export function scopeOfSource(source: PlanSource): SnapshotScope {
   };
 }
 /**
+ * Preflight: a database without the `vendor_free` plan was never bootstrapped, so every record would BLOCK with
+ * `plan_vendor_free_missing`. Say so once, with one stable code, instead of thousands of per-record issues. The
+ * remedy is `seed:bootstrap` (docs/tasks/catalog/CV2-05h-ops-runbook.md, step 2.1). Runs before any write.
+ */
+export function requireVendorFreePlan(snap: SeedSnapshot): SeedSnapshot {
+  if (!snap.vendorFreePlan) throw new Error('plan_vendor_free_missing');
+  return snap;
+}
+/**
  * Read-only description of the target for the plan. Each query runs in READ COMMITTED, so this is not a
  * single point in time; that is safe because `apply` recomputes the plan under the advisory lock with FOR SHARE
  * and unique constraints are the backstop (worst case `plan_stale` or a rolled-back transaction).

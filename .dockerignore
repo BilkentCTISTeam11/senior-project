@@ -26,6 +26,8 @@ test-results
 docs
 tools
 seed
+# ...except the room templates (28 KB of JSON) that the production bootstrap (apps/api/src/bootstrap) writes as database rows.
+!seed/rooms
 apps/mobile
 .github
 .husky

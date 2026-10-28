@@ -47,6 +47,7 @@ Rehearsed locally: trigger present gives `problems=0` rc 0; a database with a ba
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------- |
 | 1    | pre-deploy read-only checks, **03c precondition SQL**, DB backup, restore rehearsal, `migrate deploy` rehearsal on the restored copy, R2 inventory | none (read-only, scratch DB only) | 1       |
 | 2    | `infra/deploy.sh origin/main` (applies every pending catalogue-v2 migration, forward only)                                                         | **G-D1**                          | 2       |
+| 2b   | **bootstrap of the fresh live DB**: plan definitions, room templates, optional admin (`node dist/bootstrap/cli.js` in the api container)           | **G-D1** (same go; writes live)   | 2.1     |
 | 3    | post-deploy checks, importer `self-check`, `smoke`, scratch directory, `verify`, `plan`                                                            | none (read-only)                  | 3       |
 | 4    | R2 upload of the 1,068 objects (05c)                                                                                                               | **G-R1**                          | 4       |
 | 5    | fresh DB backup + restore rehearsal, live apply (05d), verification                                                                                | **G-B1**, **G-A1**                | 5       |
@@ -220,6 +221,56 @@ The 45 legacy Kenney objects are `products/<slug>/<file>`.
 Only with the owner's go, after 1.5 printed `G-D1 GO/NO-GO: GO.`: `infra/deploy.sh origin/main`. It builds the images with `GIT_SHA` baked in, runs `migrate` and restarts the stack. If it fails at a migration, follow
 the failure recovery in `CV2-03c-validation.md` ("If it fails").
 
+### 2.1 Bootstrap the fresh live database (after the deploy, before anything else; **untested on the server**)
+
+**Why.** A database that has only had `prisma migrate deploy` has categories, placement rules, placement types and policies (all from migrations) but **no plan definitions**. Registration then answers 500
+`No default END_USER plan seeded` (`AuthService.defaultPlan`), a vendor sign-up fails the same way for `VENDOR`, and the importer BLOCKs every record with `plan_vendor_free_missing`.
+`pnpm seed` is **not** the answer on live: it also seeds the admin with the default password and the legacy demo vendors (`lal-ev`, `mera-form`, `odak-nesne`, public password `vendor12345`) and products, and uploads to R2.
+
+**What it writes** (`apps/api/src/bootstrap`, rehearsed by `apps/api/test/run-bootstrap.cjs`, including the compiled `dist/bootstrap/cli.js` laid out like the image): the six plan definitions (`user_free`, `user_premium_monthly`,
+`user_premium_annual`, `vendor_free`, `vendor_pro_monthly`, `vendor_pro_annual`; create-only, an existing row is never overwritten unless `--sync-plans`, which also demotes any other default of the audience) and the six room templates
+(`rooms` where `is_template`, 12 `room_openings`; database rows only; a template that differs from the file is overwritten and an admin-deleted one comes back, `--no-rooms` skips them). After the plan writes it checks the **database**:
+exactly one default plan per audience, else it exits 1 with the codes (registration would still fail or be ambiguous). It seeds no catalogue, vendor, product or demo user, opens no R2 or Redis connection and does not read `.env` files.
+Not needed (verified in code): `system_settings` (a missing key reads as its default) and `home_modules` (none = empty Discover page; admins create them).
+
+**The admin is opt-in.** `ADMIN_EMAIL`/`ADMIN_PASSWORD` are **ignored unless you pass `--create-admin`** (`ADMIN_EMAIL` doubles as the team mailbox and `.env.production.example` ships a placeholder password, so a half-set or placeholder env
+must not stop the plans). With the flag both must be set; the password must not be `admin12345` (refused whatever `NODE_ENV` is), a `<...>` placeholder, or shorter than 12 characters; an existing account is never modified and a non-admin
+account is never promoted. Use only letters, digits and `-_.` in a generated password: compose `env_file` expands `$` and treats ` #` as a comment, which would silently change the password. Sign in at once to verify it.
+
+**`exec` sees only the environment the container was created with.** Editing `infra/.env.production` now changes nothing for `c exec -T api ...` (a recreate, `c up -d --force-recreate api`, is a restart of a live service; avoid it). If the
+admin pair is not in the running container, run the plan step without `--create-admin` first (that is what fixes registration) and create the admin later after a normal recreate or deploy. `docker inspect` of the api, worker, migrate and
+backup containers shows `ADMIN_PASSWORD` while it is in the env file; blanking it takes effect only after a recreate.
+
+Refusal timing: every refusal that can be decided by reading (bad flags, a bad admin pair, a non-admin account on `ADMIN_EMAIL`, `--expect-database` mismatch, missing room templates) happens **before the first write**. The only refusal
+after writes is the default-plan count, which is re-checked on every run (re-running is safe).
+
+Gate: the owner's go for G-D1 covers it (it writes plans and templates into a database that has none; take the counts below before the run). Run it right after `infra/deploy.sh` reports a healthy api, from the deployment checkout, never during a demo:
+
+```bash
+c ps api                                                                  # api Up (healthy), and it is the image of this checkout (deploy.sh just built it)
+c exec -T api ls /app/api/dist/bootstrap/cli.js /app/seed/rooms/index.json   # both exist; if not, the image predates the bootstrap: STOP (redeploy origin/main)
+c exec -T postgres psql -U keyif -d keyif -At -c "SELECT (SELECT count(*) FROM plan_definitions) AS plans, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM rooms WHERE is_template) AS templates"   # expect 0|0|0 on a fresh live DB
+c exec -T api node /app/api/dist/bootstrap/cli.js --expect-database keyif 2>&1 | tee "$BK/bootstrap-$(stamp).txt"; echo "bootstrap exit ${PIPESTATUS[0]}"
+# later, only if the admin pair is in the running container's environment (see above):
+#   c exec -T api node /app/api/dist/bootstrap/cli.js --expect-database keyif --create-admin
+```
+
+Expected output (credentials and hashes are never printed; non-bootstrap errors are printed by name and code only): `bootstrap: database=keyif NODE_ENV=production`, `plans: created [user_free, ..., vendor_pro_annual] updated [] kept []`,
+`room templates: 6 upserted, 12 openings`, `admin: not requested` (`admin: created` with `--create-admin`). Exit 0. A refusal prints `bootstrap failed: <reason>` and exits 1. `--expect-database keyif` makes a wrong target a refusal
+before any write. Re-running is safe: `plans: ... kept [all six]`, `admin: existing`, no row changes.
+
+```bash
+c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 -At <<'SQL'
+SELECT code || ':' || audience || ':' || is_default FROM plan_definitions ORDER BY audience, sort_order;     -- 6 rows; vendor_free and user_free are true
+SELECT count(*) AS room_templates FROM rooms WHERE is_template;                                              -- 6
+SELECT count(*) AS admins FROM users WHERE role = 'ADMIN';                                                   -- 1 after --create-admin, else 0
+SELECT (SELECT count(*) FROM vendor_profiles) AS vendors, (SELECT count(*) FROM products) AS products;       -- 0 | 0 until the import
+SQL
+```
+
+A first sign-up on `renoda.app` (the owner's own account) proves registration works.
+Undo (before any real user exists): `DELETE FROM plan_definitions` fails once a subscription or vendor references a plan, so use the pre-deploy dump (section 6.2) rather than ad hoc deletes if anything looks wrong.
+
 ## 3. After the deploy: importer preflight (read-only)
 
 ### 3.1 Live checks
@@ -235,7 +286,7 @@ SELECT count(*) AS vendor_free FROM plan_definitions WHERE code = 'vendor_free';
 SQL
 ```
 
-The importer's `plan` (3.4) is the authoritative preflight for categories, placement rules and `vendor_free`; the queries above (column names checked against the schema, run read-only on `keyif_catalog_e2e`) only give early sight.
+The importer's `plan` (3.4) is the authoritative preflight for categories, placement rules and `vendor_free` (a database without the plan stops it at once with `plan_vendor_free_missing` and exit 2: run 2.1); the queries above (column names checked against the schema, run read-only on `keyif_catalog_e2e`) only give early sight.
 
 ### 3.2 `self-check` and `smoke` (no database, no network, no secrets)
 
