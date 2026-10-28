@@ -146,6 +146,48 @@ describe('surface editor geometry', () => {
   });
 });
 
+describe('whole-host body hit (CV2-12c)', () => {
+  // A TV unit: 2 m wide, 0.5 m deep, 0.6 m high, standing at (4, 0, 4) facing +z.
+  const unit: PlacedItem = { ...host, id: 'unit', rotationY: 0, position: { x: 4, y: 0, z: 4 } };
+  const ud: ProductDims = { ...hd, width: 2, depth: 0.5, height: 0.6 };
+  const tv: ProductDims = { ...gd, width: 0.9, depth: 0.3, height: 0.55 };
+  const spots = [surfaceSpot(unit, ud, guest, tv, room.floorPolygon)!];
+  const dims = new Map([[ud.productId, ud]]);
+  const hit = (origin: { x: number; y: number; z: number }, direction: { x: number; y: number; z: number }, body = true) =>
+    surfaceRayHit(origin, direction, spots, [unit], dims, room.floorPolygon, { body });
+
+  it('a ray into the front of the unit selects it and previews at its spot', () => {
+    const front = hit({ x: 4.3, y: 0.3, z: 7 }, { x: 0, y: 0, z: -1 });
+    expect(front?.host.id).toBe('unit');
+    expect(front?.body).toBe(true);
+    expect(front?.position).toEqual(spots[0]!.position);
+    expect(front?.distance).toBeCloseTo(7 - 4.25, 9);
+  });
+
+  it('a slanted ray through the side or the front face also hits; a miss above, beside or behind does not', () => {
+    expect(hit({ x: 7, y: 0.4, z: 4 }, { x: -1, y: 0, z: 0 })?.host.id).toBe('unit');
+    expect(hit({ x: 4, y: 1.5, z: 7 }, { x: 0, y: -0.4, z: -1 })?.host.id).toBe('unit');
+    expect(hit({ x: 4, y: 0.9, z: 7 }, { x: 0, y: 0, z: -1 })).toBeNull(); // passes over the unit
+    expect(hit({ x: 6.5, y: 0.3, z: 7 }, { x: 0, y: 0, z: -1 })).toBeNull(); // beside it
+    expect(hit({ x: 4, y: 0.3, z: 7 }, { x: 0, y: 0, z: 1 })).toBeNull(); // pointing away
+  });
+
+  it('a hit on the top still gives the exact top point, and without body nothing changes', () => {
+    const top = hit({ x: 4.5, y: 4, z: 4.1 }, { x: 0, y: -1, z: 0 });
+    expect(top?.body).toBeUndefined();
+    expect(top?.position.x).toBeCloseTo(4.5, 9);
+    expect(top?.position.y).toBe(spots[0]!.position.y);
+    expect(hit({ x: 4.3, y: 0.3, z: 7 }, { x: 0, y: 0, z: -1 }, false)).toBeNull();
+  });
+
+  it('the nearest host wins when a unit stands in front of another', () => {
+    const behind: PlacedItem = { ...unit, id: 'behind', position: { x: 4, y: 0, z: 2 } };
+    const both = [...spots, surfaceSpot(behind, ud, guest, tv, room.floorPolygon)!];
+    const result = surfaceRayHit({ x: 4, y: 0.3, z: 7 }, { x: 0, y: 0, z: -1 }, both, [unit, behind], dims, room.floorPolygon, { body: true });
+    expect(result?.host.id).toBe('unit');
+  });
+});
+
 describe('recessed guests share the spot, clamp and base policy (CV2-09a2)', () => {
   const recessed: ProductDims = { ...gd, width: 0.6, depth: 0.4, height: 0.25, resolvedRecessDepth: 0.2, recessEligible: true };
   const root: ProductDims = { ...hd, width: 2, depth: 0.6, height: 0.9 };

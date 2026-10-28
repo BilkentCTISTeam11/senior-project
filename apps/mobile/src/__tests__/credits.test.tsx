@@ -11,9 +11,9 @@ import i18n from '../i18n';
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual('react-native') as typeof ReactNative;
-  return { router: { push: jest.fn(), back: jest.fn() }, Link: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text> };
+  return { router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn() }, Link: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text> };
 });
-jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(), WebBrowserPresentationStyle: { AUTOMATIC: 'automatic' } }));
 jest.mock('../api/client', () => ({ client: {} }));
 jest.mock('../catalog/credits', () => ({
   ...(jest.requireActual('../catalog/credits') as object),
@@ -21,7 +21,7 @@ jest.mock('../catalog/credits', () => ({
   useCatalogCredits: jest.fn(),
 }));
 const { useProductCredits, useCatalogCredits } = jest.requireMock('../catalog/credits') as { useProductCredits: jest.Mock; useCatalogCredits: jest.Mock };
-const { router } = jest.requireMock('expo-router') as { router: { push: jest.Mock } };
+const { router } = jest.requireMock('expo-router') as { router: { push: jest.Mock; back: jest.Mock; replace: jest.Mock; canGoBack: jest.Mock } };
 
 const image = { role: 'catalogue_photo', licenceId: 'CC-BY-4.0', licenceName: 'CC BY 4.0', licenceUrl: 'https://creativecommons.org/licenses/by/4.0/', author: 'Amazon.com', attribution: 'a', changes: 'unmodified' };
 const abo: ModelCredit = {
@@ -57,7 +57,7 @@ it('renders the ABO credit with a licence link that opens in the in-app browser,
   const screen = await render(wrap(<ProductCreditsSection slug="x" />));
   expect(screen.getByText(i18n.t('credits.productTitle'))).toBeTruthy();
   await fireEvent.press(screen.getAllByText('CC BY 4.0')[0]!);
-  expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('https://creativecommons.org/licenses/by/4.0/');
+  expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('https://creativecommons.org/licenses/by/4.0/', { presentationStyle: 'automatic', dismissButtonStyle: 'close' });
   await fireEvent.press(screen.getByTestId('all-credits'));
   expect(router.push).toHaveBeenCalledWith('/credits');
 });
@@ -127,4 +127,16 @@ it('gives links a descriptive hint and distinct names, never the raw URL', async
   for (const link of links) expect(link.props.accessibilityHint).toBe(i18n.t('credits.opensBrowser'));
   const names = links.map((link) => link.props.accessibilityLabel as string);
   expect(new Set(names).size).toBe(names.length);
+});
+
+it.each([
+  [true, 'back'],
+  [false, 'replace'],
+])('credits back: canGoBack=%s uses router.%s', async (canGoBack, used) => {
+  router.canGoBack.mockReturnValue(canGoBack);
+  useCatalogCredits.mockReturnValue({ data: { groups: [], items: [], page: 1, pageSize: 50, total: 0 }, isPending: false, isError: false });
+  const screen = await render(wrap(<CreditsScreen />));
+  await fireEvent.press(screen.getByLabelText(i18n.t('common.back')));
+  if (used === 'back') { expect(router.back).toHaveBeenCalled(); expect(router.replace).not.toHaveBeenCalled(); }
+  else { expect(router.replace).toHaveBeenCalledWith('/(tabs)/profile'); expect(router.back).not.toHaveBeenCalled(); }
 });

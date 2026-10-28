@@ -418,7 +418,7 @@ describe('rotate, move, height, raised floor and room relevel carry direct guest
   });
 
   it('a wall kitchen/vanity unit refuses to take the sink with it: atomic, no partial history', () => {
-    const unit = counter('unit', { categorySlug: 'mutfak-dolabi', allowedAnchors: ['FLOOR', 'WALL'] });
+    const unit = counter('unit', { categorySlug: 'mutfak-dolabi', allowedAnchors: ['FLOOR', 'WALL'], depth: 0.35 });
     loadScene(sceneOf([hostItem('host', 'unit'), sinkItem('s', 3)]), [unit, sink()]);
     const before = baseline();
     expect(state().setItemAnchor('host', 'WALL')).toBe(false);

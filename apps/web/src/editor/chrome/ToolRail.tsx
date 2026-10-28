@@ -92,6 +92,7 @@ export function ToolRail() {
   const canPlace = mode !== 'FLOOR_PLAN';
   const catalogOpen = sheet === 'catalog';
 
+  // Phone footprint: 48 px buttons at right-3. Full-width banners keep `--tool-rail-clearance` (styles.css) clear of it.
   return (
     <div
       role="group"

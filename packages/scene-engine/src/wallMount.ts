@@ -2,7 +2,7 @@
  * CV2-07b — which wall a wall item goes on and where on it. One pure definition shared by the
  * editor's wall drag snap and the floor ↔ wall mount switch, so both pick the same wall (D3).
  */
-import { type Vec2 } from '@keyif/scene-schema';
+import { type AnchorType, type Vec2 } from '@keyif/scene-schema';
 import { distancePointToSegment } from './geometry';
 import { pointInPolygon, wallsOf, type WallSegment } from './polygon';
 
@@ -36,12 +36,7 @@ export function clampPointToPolygon(point: Vec2, polygon: readonly Vec2[]): Vec2
 }
 
 /** The middle of an item's back face (its local −Z side; the front is +Z, see the asset contract). */
-export function backFaceMidpoint(
-  cx: number,
-  cz: number,
-  rotationY: number,
-  depth: number,
-): Vec2 {
+export function backFaceMidpoint(cx: number, cz: number, rotationY: number, depth: number): Vec2 {
   return [cx - Math.sin(rotationY) * (depth / 2), cz - Math.cos(rotationY) * (depth / 2)];
 }
 
@@ -87,4 +82,56 @@ export function wallMountPoint(
     x: wall.start[0] + wall.dir[0] * t + wall.inwardNormal[0] * (size.depth / 2),
     z: wall.start[1] + wall.dir[1] * t + wall.inwardNormal[1] * (size.depth / 2),
   };
+}
+
+/** Metres: a rule-granted wall item must be shallower than this (base units and beds are not wall items). */
+export const WALL_GUARD_MAX_DEPTH = 0.6;
+/** Metres: a rule-granted wall item must leave more than this much room between its top and the ceiling (a 2.10 m unit under a 2.70 m ceiling is refused). */
+export const WALL_GUARD_CEILING_CLEARANCE = 0.6;
+/**
+ * Metres: the ceiling the tall-item rule assumes at most, however high the room is. A 2.10 m kitchen tall unit is refused in a
+ * 3.0 m room too, so the guard does not change with the room (until the per-product override of 12d replaces it).
+ */
+export const WALL_GUARD_CEILING_CAP = 2.7;
+/** Metres: measured heights within 1 mm of the limit count as at the limit (the boundary is inclusive). */
+export const WALL_GUARD_HEIGHT_MARGIN = 1e-3;
+/**
+ * Categories whose wall mount needs a stand-less variant of the product (CV2-12, owner decision 2): the TV
+ * with its stand visible is never hung on a wall. Interim list until the product family offers a MOUNT member (12g).
+ */
+export const WALL_VARIANT_CATEGORIES: ReadonlySet<string> = new Set(['televizyon', 'monitor']);
+
+export type WallMountRefusalReason = 'needsVariant' | 'tooDeep' | 'tooTall' | 'noWall';
+export type WallMountRefusal = { ok: true } | { ok: false; reason: WallMountRefusalReason };
+
+/**
+ * CV2-12a wall guard. Whether `product` may be put on a wall, judged on its measured size.
+ * The size rules (`needsVariant`, `tooDeep`, `tooTall`) apply ONLY to a WALL that the category rule grants;
+ * a product that is itself a wall product (`anchorType === 'WALL'`: mirrors, awnings, long shelves, kitchen
+ * wall units) is never refused for its size. `noWall` (when `walls` is given: no wall is long enough) applies
+ * to every product, so nothing is ever placed in mid-air.
+ */
+export function wallMountRefusal(
+  product: { anchorType: AnchorType | null },
+  categorySlug: string | undefined,
+  size: { width: number; depth: number; height: number },
+  ceilingHeight: number,
+  options: { hasWallVariant?: boolean; walls?: readonly WallSegment[] } = {},
+): WallMountRefusal {
+  if (product.anchorType !== 'WALL') {
+    if (categorySlug && WALL_VARIANT_CATEGORIES.has(categorySlug) && !options.hasWallVariant)
+      return { ok: false, reason: 'needsVariant' };
+    if (size.depth >= WALL_GUARD_MAX_DEPTH - EPSILON) return { ok: false, reason: 'tooDeep' };
+    // `ceilingHeight` is the LOCAL ceiling where the item would hang; the absolute cap keeps tall units refused in high rooms.
+    if (
+      size.height >
+      Math.min(ceilingHeight, WALL_GUARD_CEILING_CAP) -
+        WALL_GUARD_CEILING_CLEARANCE -
+        WALL_GUARD_HEIGHT_MARGIN
+    )
+      return { ok: false, reason: 'tooTall' };
+  }
+  if (options.walls && !options.walls.some((wall) => wall.length >= size.width - EPSILON))
+    return { ok: false, reason: 'noWall' };
+  return { ok: true };
 }

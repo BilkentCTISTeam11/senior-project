@@ -79,7 +79,7 @@ export function EditorPage() {
         name: s.name,
         autosave,
       });
-      s.markSaved(result.version, result.scene);
+      s.markSaved(result.version, result.scene, { scene: s.scene, name: s.name });
     } catch (e) {
       if (isApiError(e) && e.code === 'VERSION_CONFLICT') setSaveError(t('editor.conflict'));
       else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')

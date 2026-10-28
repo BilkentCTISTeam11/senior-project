@@ -220,6 +220,23 @@ it('uses touch instructions instead of keyboard instructions', () => {
   expect(container.textContent).not.toContain('editor.surface.prompt');
 });
 
+it('a phone-sized window gets the touch copy even without a touch pointer, and Cancel is always there', () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width') }));
+  act(() => {
+    useEditorStore.getState().addItem(lamp);
+  });
+  expect(container.textContent).toContain('editor.surface.touchPrompt');
+  expect(container.textContent).not.toContain('editor.surface.prompt');
+  const banner = container.querySelector<HTMLElement>('[data-testid="surface-picker"]')!;
+  // The banner stops short of the tool rail on the right edge (390 px), and only fills the width from md up.
+  expect(banner.className).toContain('right-[var(--tool-rail-clearance)]');
+  expect(banner.className).toContain('md:inset-x-3');
+  const cancel = container.querySelector<HTMLButtonElement>('[data-testid="surface-cancel"]')!;
+  expect(cancel.textContent).toBe('common.cancel');
+  act(() => cancel.click());
+  expect(useEditorStore.getState().surfacePick).toBeNull();
+});
+
 it('keeps the picker live region mounted and swaps its text across entry, hover, cancel and place', () => {
   const banner = container.querySelector('[data-testid="surface-picker"]')!;
   expect(banner.getAttribute('role')).toBe('status');

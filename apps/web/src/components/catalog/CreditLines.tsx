@@ -10,7 +10,7 @@ import {
 } from '../../catalog/credits.api';
 
 /**
- * CV2-05g: external credit links open in a new tab and never leak the referrer. Only http(s) URLs become links (the
+ * CV2-05g: external credit links open in the SAME tab (so browser Back always works, also in app/embedded browsers) and never leak the referrer. Only http(s) URLs become links (the
  * API filters too); anything else renders as plain text. `context` makes repeated link texts ("Kaynak") distinct.
  */
 export function CreditLink({
@@ -22,13 +22,11 @@ export function CreditLink({
   children: string;
   context?: string;
 }) {
-  const { t } = useTranslation();
   if (!isHttpUrl(href)) return <>{children}</>;
-  const label = `${children}${context ? ` (${context})` : ''} - ${t('credits.newTab')}`;
+  const label = `${children}${context ? ` (${context})` : ''}`;
   return (
     <a
       href={href}
-      target="_blank"
       rel="noopener noreferrer nofollow"
       aria-label={label}
       className="text-emerald-600 underline-offset-2 hover:underline"

@@ -21,10 +21,15 @@ export interface FixtureProfile {
   gain: number;
   distance: number;
   shadowRank: number;
+  /**
+   * CV2-14b: strength of the fixture body's own glow (`emissiveIntensity` of the base-colour map) while it is switched on.
+   * Daylight hides a real lamp's light, so the body itself has to say "on". Tuned from screenshots.
+   */
+  glow: number;
 }
 
 export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
-  NONE: { heightFactor: 0, offsetY: 0, offsetOut: 0, gain: 0, distance: 0, shadowRank: Infinity },
+  NONE: { heightFactor: 0, offsetY: 0, offsetOut: 0, gain: 0, distance: 0, shadowRank: Infinity, glow: 0 },
   CHANDELIER: {
     heightFactor: 0,
     offsetY: -0.06,
@@ -32,10 +37,27 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
     gain: 1,
     distance: 10,
     shadowRank: 0,
+    glow: 0.4,
   },
-  PENDANT: { heightFactor: 0, offsetY: -0.05, offsetOut: 0, gain: 0.8, distance: 8, shadowRank: 1 },
+  PENDANT: {
+    heightFactor: 0,
+    offsetY: -0.05,
+    offsetOut: 0,
+    gain: 0.8,
+    distance: 8,
+    shadowRank: 1,
+    glow: 0.4,
+  },
   // gain 0.5 → 0.9 (task 41): at 0.5 the pool under a 2.6–3 m ceiling was a faint smudge.
-  SPOT: { heightFactor: 0, offsetY: -0.02, offsetOut: 0, gain: 0.9, distance: 6, shadowRank: 2 },
+  SPOT: {
+    heightFactor: 0,
+    offsetY: -0.02,
+    offsetOut: 0,
+    gain: 0.9,
+    distance: 6,
+    shadowRank: 2,
+    glow: 0.3,
+  },
   LED_STRIP: {
     heightFactor: 0.5,
     offsetY: 0,
@@ -43,6 +65,7 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
     gain: 0.25,
     distance: 3,
     shadowRank: 6,
+    glow: 0.3,
   },
   FLOOR_LAMP: {
     heightFactor: 1,
@@ -51,6 +74,7 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
     gain: 0.55,
     distance: 6,
     shadowRank: 3,
+    glow: 0.4,
   },
   TABLE_LAMP: {
     heightFactor: 1,
@@ -59,9 +83,33 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
     gain: 0.35,
     distance: 4,
     shadowRank: 4,
+    glow: 0.4,
   },
-  SCONCE: { heightFactor: 0.6, offsetY: 0, offsetOut: 0.12, gain: 0.3, distance: 4, shadowRank: 5 },
+  SCONCE: {
+    heightFactor: 0.6,
+    offsetY: 0,
+    offsetOut: 0.12,
+    gain: 0.3,
+    distance: 4,
+    shadowRank: 5,
+    glow: 0.35,
+  },
 };
+
+/**
+ * CV2-14b: categories whose glow is lower than their fixture type's. Ceiling fans are PENDANT (CV2-14 Q1/Q2) but their
+ * blades must not glow like a lampshade. A product without a category slug uses its type's glow.
+ */
+export const FIXTURE_GLOW_BY_CATEGORY: Readonly<Record<string, number>> = {
+  'tavan-vantilatoru': 0.12,
+};
+
+/** Ceiling-hung types: the only ones that get the bulb / disc light proxy (CV2-14b). Lamps' bulbs sit inside their shades. */
+export const CEILING_PROXY_TYPES: ReadonlySet<FixtureType> = new Set<FixtureType>([
+  'CHANDELIER',
+  'PENDANT',
+  'SPOT',
+]);
 
 // Raised from 4 to 6 (task 11, decision: (b)) — most rooms carry more than 4 spots at once. Each
 // non-shadow-casting slot is still a real, cheap point/spot light; `LightBudget.interiorShadows`
@@ -331,6 +379,43 @@ export function resolveFixtureLights(input: {
         }
       : {}),
   }));
+}
+
+/** The items that really cast light now (at most `budget.interiorSlots`); the rest of the `on` fixtures only glow (CV2-14b/d). */
+export function litFixtureIds(input: Parameters<typeof resolveFixtureLights>[0]): Set<string> {
+  return new Set(resolveFixtureLights(input).map((light) => light.itemId));
+}
+
+/** A fixture type's body glow, lowered by its category when listed in `FIXTURE_GLOW_BY_CATEGORY` (CV2-14b). */
+export function fixtureGlow(fixtureType: string, categorySlug?: string): number {
+  if (!isFixtureType(fixtureType)) return 0;
+  const byCategory = categorySlug === undefined ? undefined : FIXTURE_GLOW_BY_CATEGORY[categorySlug];
+  return Math.min(FIXTURE_PROFILES[fixtureType].glow, byCategory ?? Infinity);
+}
+
+export interface FixtureEmission {
+  on: boolean;
+  /** Light colour the body glows in (multiplied with the material's own colour). */
+  color: string;
+  /** `emissiveIntensity` while on: the type/category glow scaled by the brightness override, clamped to 0…1. */
+  strength: number;
+  /** The per-item brightness override clamped to 0..1 (the light proxy fades with it); 0 while off. */
+  brightness: number;
+}
+
+/** Emission of one placed fixture from its type, category and per-item override; `on` follows the override (default on). */
+export function fixtureEmission(
+  fixtureType: string,
+  categorySlug: string | undefined,
+  override?: { on?: boolean; intensity?: number; colorTemp?: number },
+): FixtureEmission {
+  const on = fixtureType !== 'NONE' && isFixtureType(fixtureType) && override?.on !== false;
+  return {
+    on,
+    color: override?.colorTemp === undefined ? DEFAULT_FIXTURE_COLOR : kelvinToHex(override.colorTemp),
+    strength: on ? clamp(fixtureGlow(fixtureType, categorySlug) * (override?.intensity ?? 1), 0, 1) : 0,
+    brightness: on ? clamp(override?.intensity ?? 1, 0, 1) : 0,
+  };
 }
 
 function isFixtureType(value: string): value is FixtureType {

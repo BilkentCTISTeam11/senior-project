@@ -1,26 +1,56 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type PlacedItem } from '@keyif/scene-schema';
-import { backFaceMidpoint, geometricSize, nearestMountWall, wallsOf } from '@keyif/scene-engine';
+import {
+  backFaceMidpoint,
+  ceilingElevationAt,
+  geometricSize,
+  nearestMountWall,
+  WALL_VARIANT_CATEGORIES,
+  wallMountRefusal,
+  wallsOf,
+} from '@keyif/scene-engine';
 import { cn } from '../../lib/cn';
 import { type EditorProduct } from '../editor.api';
 import { allowedAnchorsOf, recessNoHostKey, surfaceRepickAvailable, useEditorStore } from '../editor.store';
 
 type MountAnchor = 'FLOOR' | 'WALL' | 'SURFACE';
-type DisabledCause = 'editor.mount.noWall' | 'editor.recess.noHost' | 'editor.recess.noSpot';
+type DisabledCause =
+  | 'editor.mount.noWall'
+  | 'editor.mount.tooDeep'
+  | 'editor.mount.tooTall'
+  | 'editor.recess.noHost'
+  | 'editor.recess.noSpot';
 const OPTIONS: readonly MountAnchor[] = ['FLOOR', 'WALL', 'SURFACE'];
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
-/** Any two allowed FLOOR/WALL/SURFACE anchors offer a switch (CV2-08b E8). */
+/**
+ * The options the switch shows (CV2-12a). The allowed anchors, except a WALL the editor hides because the product
+ * would hang with its stand visible (a TV without a stand-less variant); plus the item's CURRENT anchor even when it
+ * is no longer allowed, so an item saved on a wall it may no longer use keeps a way back ("Zemine indir").
+ */
+export function mountOptionsOf(
+  item: Pick<PlacedItem, 'anchor'>,
+  product: Pick<EditorProduct, 'anchorType' | 'allowedAnchors' | 'categorySlug'>,
+): { options: MountAnchor[]; stale: boolean } {
+  const allowed = allowedAnchorsOf(product);
+  const hideWall =
+    product.anchorType !== 'WALL' && WALL_VARIANT_CATEGORIES.has(product.categorySlug ?? '');
+  return {
+    options: OPTIONS.filter(
+      (anchor) =>
+        (allowed.includes(anchor) && !(anchor === 'WALL' && hideWall)) || anchor === item.anchor,
+    ),
+    stale: OPTIONS.includes(item.anchor as MountAnchor) && !allowed.includes(item.anchor),
+  };
+}
+
+/** Any two offered FLOOR/WALL/SURFACE anchors offer a switch (CV2-08b E8); a stale current anchor counts. */
 export function offersMountSwitch(
   item: Pick<PlacedItem, 'anchor'>,
-  product: Pick<EditorProduct, 'anchorType' | 'allowedAnchors'>,
+  product: Pick<EditorProduct, 'anchorType' | 'allowedAnchors' | 'categorySlug'>,
 ): boolean {
-  const allowed = allowedAnchorsOf(product);
-  return (
-    OPTIONS.filter((anchor) => allowed.includes(anchor)).length >= 2 &&
-    OPTIONS.includes(item.anchor as MountAnchor)
-  );
+  return mountOptionsOf(item, product).options.length >= 2 && OPTIONS.includes(item.anchor as MountAnchor);
 }
 
 /** Accessible anchor radio group; SURFACE enters a deferred host pick. */
@@ -59,9 +89,21 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
         backFaceMidpoint(item.position.x, item.position.z, item.rotationY, size.depth),
         size.width,
       ) !== null);
-  const options = OPTIONS.filter((anchor) => allowedAnchorsOf(product).includes(anchor));
+  const { options, stale } = mountOptionsOf(item, product);
+  // CV2-12a wall guard: a rule-granted wall is refused for a deep or tall product (the TV is hidden above).
+  const refusal =
+    room && item.anchor !== 'WALL'
+      ? wallMountRefusal(
+          product,
+          product.categorySlug,
+          size,
+          ceilingElevationAt(room, item.position.x, item.position.z),
+        )
+      : { ok: true as const };
   const causeFor = (anchor: MountAnchor): DisabledCause | null =>
-    anchor === 'WALL' && !wallFits
+    anchor === 'WALL' && !refusal.ok && (refusal.reason === 'tooDeep' || refusal.reason === 'tooTall')
+      ? `editor.mount.${refusal.reason}`
+      : anchor === 'WALL' && !wallFits
       ? 'editor.mount.noWall'
       : anchor === 'SURFACE' && !surfaceFits && item.anchor !== 'SURFACE'
         ? recessNoHostKey({ items: items ?? [] }, products, item)
@@ -71,6 +113,9 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
     const cause = causeFor(anchor);
     return cause ? t(cause) : null;
   };
+  // A stale item already on the floor (a TV saved there) has nothing to lower: only the hint stays.
+  const floorTarget =
+    stale && item.anchor !== 'FLOOR' && options.includes('FLOOR') && !disabled('FLOOR');
   const reasons = options.flatMap((anchor) => {
     const cause = causeFor(anchor);
     return cause ? [{ anchor, cause, text: t(cause) }] : [];
@@ -109,6 +154,7 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
           const checked = item.anchor === anchor;
           const off = disabled(anchor);
           const why = off ? reasonFor(anchor) : null;
+          const staleHint = stale && checked ? t('editor.mount.notOffered') : undefined;
           return (
             <button
               key={anchor}
@@ -122,8 +168,9 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
               // aria-disabled, not disabled: the option stays tappable so it can say why.
               aria-disabled={off || undefined}
               aria-describedby={why ? `${reasonId}-${anchor}` : undefined}
+              data-stale={stale && checked ? 'true' : undefined}
               tabIndex={checked ? 0 : -1}
-              title={why ?? undefined}
+              title={why ?? staleHint}
               onClick={() => choose(anchor)}
               onKeyDown={(event) => {
                 // Only the arrows belong to the radio group; undo, save, delete, rotate and Escape
@@ -157,6 +204,23 @@ export function MountSwitch({ item, product }: { item: PlacedItem; product: Edit
           </span>
         ))}
       </div>
+      {stale && (
+        <div className="flex w-full flex-wrap items-center justify-center gap-2 text-[11px] text-warning-600">
+          <p role="status" data-testid="mount-not-offered">
+            {t('editor.mount.notOffered')}
+          </p>
+          {floorTarget && (
+            <button
+              type="button"
+              data-testid="mount-lower-to-floor"
+              className="min-h-9 rounded-md border border-ink-200 px-2 text-xs font-medium text-ink-700 hover:bg-ink-100"
+              onClick={() => setItemAnchor(item.id, 'FLOOR')}
+            >
+              {t('editor.mount.lowerToFloor')}
+            </button>
+          )}
+        </div>
+      )}
       {notice &&
         notice.itemId === item.id &&
         notice.anchor !== item.anchor &&

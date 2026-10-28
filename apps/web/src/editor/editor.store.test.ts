@@ -1001,6 +1001,52 @@ describe('replacing a placed item', () => {
     expect(useEditorStore.getState().scene?.items[0]?.position.y).toBe(1.4);
   });
 
+  it('re-attaches a wall item that has no wall index to its nearest wall when it is replaced (B5)', () => {
+    // A thin print flush on wall 0 whose wall index was never stored: a deeper replacement must not poke through the wall.
+    const thin: EditorProduct = { ...wallProduct, id: 'thin-print', width: 0.4, depth: 0.013, height: 0.4 };
+    const clock: EditorProduct = { ...wallProduct, id: 'clock', width: 0.3, depth: 0.06, height: 0.3 };
+    const { wallIndex: _wallIndex, ...legacy } = scene.items[0]!;
+    reset(
+      { ...scene, items: [{ ...legacy, productId: 'thin-print', position: { x: 2.5, y: 1.4, z: 0.0065 } }] },
+      room,
+      { 'thin-print': thin, clock },
+    );
+    const result = useEditorStore.getState().replaceItem('wall', clock);
+    expect(result.ok).toBe(true);
+    const item = useEditorStore.getState().scene!.items[0]!;
+    expect(item).toMatchObject({ productId: 'clock', wallIndex: 0, rotationY: 0 });
+    expect(item.position.x).toBeCloseTo(2.5);
+    expect(item.position.z).toBeCloseTo(0.03); // back face flush, half the new depth
+    expect(useEditorStore.getState().validation!.issues.map((i) => i.code)).not.toContain('ROOM_BOUNDARY');
+  });
+
+  it('refuses to replace a wall item that has no wall index when no wall can hold the replacement', () => {
+    const wide: EditorProduct = { ...wallProduct, id: 'too-wide', width: 6, depth: 0.05, height: 0.4 };
+    const { wallIndex: _wallIndex, ...legacy } = scene.items[0]!;
+    reset({ ...scene, items: [{ ...legacy, position: { x: 2, y: 1.4, z: 0.1 } }] }, room, {
+      'wall-product': wallProduct,
+      'too-wide': wide,
+    });
+    const before = useEditorStore.getState().scene;
+    expect(useEditorStore.getState().replaceItem('wall', wide)).toEqual({ ok: false, reason: 'editor.mount.noWall' });
+    expect(useEditorStore.getState().scene).toBe(before);
+  });
+
+  it('keeps a replaced wall item flush on a non-first wall and re-faces it (B5)', () => {
+    const clock: EditorProduct = { ...wallProduct, id: 'clock', width: 0.3, depth: 0.06, height: 0.3 };
+    reset(
+      { ...scene, items: [{ ...scene.items[0]!, wallIndex: 2, rotationY: 0, position: { x: 1, y: 1.4, z: 2.9 } }] },
+      room,
+      { 'wall-product': wallProduct, clock },
+    );
+    expect(useEditorStore.getState().replaceItem('wall', clock).ok).toBe(true);
+    const item = useEditorStore.getState().scene!.items[0]!;
+    expect(item.wallIndex).toBe(2);
+    expect(item.position.z).toBeCloseTo(2.97); // wall z = 3, centre half the depth in front
+    expect(item.rotationY).toBeCloseTo(Math.PI);
+    expect(useEditorStore.getState().validation!.issues.map((i) => i.code)).not.toContain('ROOM_BOUNDARY');
+  });
+
   it('puts a ceiling item flush again for the new product, like a fresh add', () => {
     reset(fixtureScene, room, { 'fixture-product': fixtureProduct, 'wall-product': wallProduct });
     useEditorStore.getState().replaceItem('lamp', lowCeilingProduct);
@@ -1040,6 +1086,41 @@ describe('replacing a placed item', () => {
     useEditorStore.getState().replaceItem('missing', tallerFloorProduct);
     expect(useEditorStore.getState().scene).toBe(scene);
     expect(useEditorStore.getState().past).toHaveLength(0);
+  });
+});
+
+describe('marking a save as done (B7)', () => {
+  const reset = () =>
+    useEditorStore.setState({ scene, room, products: {}, past: [], future: [], dirty: false, name: 'Tasarım', version: 1 });
+
+  it('clears the dirty flag when nothing changed while the request was in flight', () => {
+    reset();
+    useEditorStore.getState().moveItem('floor', { x: 1, y: 0, z: 1 });
+    const sent = useEditorStore.getState();
+    expect(sent.dirty).toBe(true);
+    sent.markSaved(2, sent.scene!, { scene: sent.scene!, name: sent.name });
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(useEditorStore.getState().version).toBe(2);
+  });
+
+  it('stays dirty when an item was moved after the request left, so the move is not lost', () => {
+    reset();
+    useEditorStore.getState().moveItem('floor', { x: 1, y: 0, z: 1 });
+    const sent = useEditorStore.getState(); // what the PUT carried
+    useEditorStore.getState().moveItem('floor', { x: 2, y: 0, z: 2 }); // edited while the save was pending
+    sent.markSaved(2, sent.scene!, { scene: sent.scene!, name: sent.name });
+    const after = useEditorStore.getState();
+    expect(after.version).toBe(2); // the next save is based on the version just stored
+    expect(after.dirty).toBe(true);
+    expect(after.scene!.items[1]!.position).toMatchObject({ x: 2, z: 2 });
+  });
+
+  it('stays dirty when the name was changed after the request left', () => {
+    reset();
+    const sent = useEditorStore.getState();
+    useEditorStore.getState().setName('Yeni ad');
+    sent.markSaved(2, scene, { scene: sent.scene!, name: sent.name });
+    expect(useEditorStore.getState().dirty).toBe(true);
   });
 });
 

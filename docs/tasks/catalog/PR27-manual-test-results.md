@@ -119,4 +119,6 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
 
 Residue (cannot be deleted via UI/API): two hidden reviews from demo (mera-form, lal-ev), one hidden review from a throwaway customer, one D4 test thread to mera-form, a throwaway customer account, and increased place counts on two legacy products.
 
-C1–C3 root cause: web PageHeader back does `navigate(-1)` even when there is no history entry (fresh tab/deep link), so Back does nothing on /credits opened directly; external credit links open in a new tab, which on phones/standalone views looks like an exit-less reader. Fix scheduled on the branch.
+C1–C3 root cause: web PageHeader back does `navigate(-1)` even when there is no history entry (fresh tab/deep link), so Back does nothing on /credits opened directly; external credit links opened in a new tab, which in app/embedded browser panes without tab controls is an exit-less reader. Fix on the branch: PageHeader falls back to its `back` path (`/profile` for credits) and web credit links now open in the SAME tab everywhere (no target=_blank, no "new tab" aria suffix), so browser Back always returns.
+
+Checklist wording update (C1): "source links open in the same tab; browser Back returns to the credits page" (was: "open in a new tab").

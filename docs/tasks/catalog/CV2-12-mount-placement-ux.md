@@ -22,7 +22,16 @@ the cited code lines and DB values; where the review's DB-derived claims differ 
    along the wall in the wall's own frame, from its start, kept); items linked to an opening (curtains) follow their
    opening; too-short wall keeps the rule (keep, warn, never delete). Section 8.
 7. Yes: a single placement mode places without asking; several modes ask.
-Still open: Q8-Q11 in section 12.
+8. (Q8, 2026-10-28) Yes: floor items standing against a wall that moves on resize ALSO move with that wall: translated
+   perpendicular to the wall by its displacement (the back-face gap is kept) and slid along it proportionally, by the same
+   `f = along_old / L_old` rule as wall items. "Against a wall" = back face within 0.05 m of the wall (`WALL_CONTACT_BAND`) with
+   the front facing into the room (within about 10 degrees); free-standing floor items keep their world position. Same wall count
+   only. Implemented in 12b-1 (`reprojectWallItems`).
+9. (Q9) The chooser (12c-2) goes in the next PR, not PR #27.
+10. (Q10) The stand-less TV is a family member (MOUNT axis, 12g): a separate product row in the family, price equal to the default.
+11. (Q11) The four doubtful products (Argenton column, Idro, Inari, Indre) are FLOOR-only until a source says wall-hung (12d).
+    The TV-back LED strip becomes a separate task (not part of CV2-12).
+12. (Q12) Face mount applies only to TV units that really have an upright (declared faces); a unit without one offers no face mount.
 
 ## 1. Verified findings
 
@@ -164,8 +173,9 @@ create-only (`catalog.ts` `skipDuplicates`), so the JSON edit only affects fresh
    `{ok:false, reason}` (today `mountOnWall` returns `null` and `setItemAnchor` `false` silently, `editor.store.ts:1679-1699`;
    add a `DisabledCause` in `MountSwitch.tsx:10` and tr/en keys). Applies **only to WALL admitted by the category rule**,
    never when `product.anchorType === 'WALL'` (mirrors, awnings, long shelves, kitchen wall units are unaffected). Uses
-   `geometricSize` (measured GLB bounds), reasons: `tooDeep` (depth >= 0.6 m), `tooTall` (height > ceiling - 0.6 m, i.e.
-   it cannot hang with 0.6 m clearance; catches the 2.10 m kitchen tall units), `needsVariant` (below), `noWall`. The
+   `geometricSize` (measured GLB bounds), reasons: `tooDeep` (depth >= 0.6 m), `tooTall` (height >= min(local ceiling, 2.7 m) - 0.6 m, inclusive:
+   it needs MORE than 0.6 m clearance, and the 2.7 m cap keeps the 2.10 m kitchen tall units refused in a 3.0 m room too; the local
+   ceiling is read at the item's position, drop ceilings included), `needsVariant` (below), `noWall`. The
    chooser (12c-2) reuses it so it never offers a refused mode. It does not catch every wrong product in 1.4 (base units
    are 0.6 deep and 0.82 high); those wait for 12d. Server side the guard does not exist: the server relies on the data fix
    (a new WALL bed is then an `ANCHOR_SURFACE` BLOCK).
@@ -332,7 +342,7 @@ validation (`productDimsOf`/`geometricSize`).
 - **Known limits:** `carryGuests` takes both rotations with the NEW polygon (`surfacePlacement.ts`), so for a WALL host the
   delta is 0 when a polygon edit rotates a wall: the guest guarantee is translation for rectangles (rotation needs the old room,
   follow-up). If a polygon edit moves the min corner (`buildDocument` re-bases), FLOOR items shift too: existing gap outside 12b;
-  the dimension tab keeps the min corner at (0,0) (precondition test). FLOOR items against a moved wall stay put (Q8). A wall
+  the dimension tab keeps the min corner at (0,0) (precondition test). FLOOR items against a moved wall follow it (owner decision 8); free-standing ones stay put. A wall
   item may now land on a window that kept its absolute offset: the existing overlap checks report it.
 - **Tests:** proportional grow and shrink (item at 40% stays at 40%, on walls 1-3 whose start corner moves), clamp at the ends,
   too-short keeps and warns, corner wall, guest on a wall shelf follows (translation), curtain + window on wall 2 growing
@@ -404,9 +414,7 @@ Yanıtlananlar (2026-10-28, bölüm 0): 1 evet; 2 TV'de şimdilik yalnızca "Üs
 ile kesim, fal yok; 4 dikey yüze montaj yalnızca TV üniteleri (konsol değil) + tüm montelenebilir ürünlerin denetimi; 5 denetim
 tablosunda; 6 evet, orantılı hareket; 7 evet.
 
-Açık sorular:
-8. Oda büyüyünce duvara dayalı zemin eşyaları (ör. kanepe) yerinde kalır, duvar eşyaları duvarla orantılı gider. Zemin
-   eşyalarının da duvara yapışık kalmasını ister misin (ayrı iş)?
+Açık sorular (8–11 sonradan yanıtlandı, bkz. bölüm 0 madde 8–12):
 9. "Nereye/nasıl" seçim ekranını PR #27'ye alalım mı (12c-2), yoksa önce yalnızca yüzey seçimi düzeltmeleri (12c-1) ile test
    edip seçim ekranını sonraki PR'a mı bırakalım? Önerim: sonraki PR. (Yalnızca TV çok seçenekli kaldığı için ekran şu an
    neredeyse görünmez olur: yatak/dolap düzeltmeleri sonrası "montelenebilir" listesi 19'dan 1'e iner.)

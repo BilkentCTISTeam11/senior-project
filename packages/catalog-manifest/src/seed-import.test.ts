@@ -605,10 +605,54 @@ describe('planSeedImport', () => {
       class: 'BLOCK',
       code: 'placement_rule_missing',
     });
-    expect(row(run({ placementRules: { ...base.placementRules, [slug]: [] } }))).toMatchObject({
+    // CV2-12 F4: an empty rule row still admits a record whose mount the reviewed role table allows for its category;
+    // the refusing case (neither rule nor role) is `CV2-12 F4: admits by the rule, or by the role table ...` below.
+    expect(row(run({ placementRules: { ...base.placementRules, [slug]: [] } })).class).toBe(
+      'CREATE',
+    );
+  });
+  it('CV2-12 F4: admits by the rule, or by the role table for the record mount; refuses everything else', () => {
+    const s = seedScenario();
+    const v = verify(s);
+    const derived = Object.fromEntries(
+      v.selected
+        .filter((r) => r.mobilePending)
+        .map((r) => [r.modelKey, { sha256: 'd'.repeat(64), bytes: 1234 }]),
+    );
+    const first = v.selected[0]!;
+    const slug = first.record.categorySlug;
+    const classify = (
+      mount: 'floor' | 'wall',
+      anchorType: 'FLOOR' | 'WALL',
+      roleMounts: ('floor' | 'wall')[],
+      rule: ('FLOOR' | 'WALL')[],
+    ) => {
+      const verified = {
+        ...v,
+        roles: { ...v.roles, [slug]: { ...v.roles[slug]!, mounts: roleMounts } },
+        selected: v.selected.map((r, i) =>
+          i === 0 ? { ...r, record: { ...r.record, mount, anchorType } } : r,
+        ),
+      };
+      const plan = planSeedImport({
+        verified,
+        imageFormats: s.imageFormats,
+        derivedMobile: derived,
+        snapshot: openSnapshot(s, {
+          placementRules: { ...openSnapshot(s).placementRules, [slug]: rule },
+        }),
+      });
+      return plan.records.find((r) => r.productKey === first.productKey)!;
+    };
+    // A wall headboard under a narrowed rule {FLOOR}: the role table allows wall for the category -> admitted.
+    expect(classify('wall', 'WALL', ['floor', 'wall'], ['FLOOR']).class).toBe('CREATE');
+    // A sofa with WALL: the rule has no WALL and the role allows floor only -> refused.
+    expect(classify('wall', 'WALL', ['floor'], ['FLOOR'])).toMatchObject({
       class: 'BLOCK',
       code: 'placement_anchor_not_allowed',
     });
+    // The rule alone admits (no role entry needed for that mount): the floor record under {FLOOR}.
+    expect(classify('floor', 'FLOOR', [], ['FLOOR']).class).toBe('CREATE');
   });
   it('CONFLICT in one record does not change the other records classification', () => {
     const { s, v } = plan();

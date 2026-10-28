@@ -4,10 +4,15 @@ import {
   DAY_PRESET,
   DEFAULT_EXTERIOR,
   exteriorLight,
+  FIXTURE_GLOW_BY_CATEGORY,
   FIXTURE_PROFILES,
+  fixtureEmission,
+  fixtureGlow,
   INTERIOR_SLOTS,
+  type FixtureType,
   kelvinToHex,
   lightBudget,
+  litFixtureIds,
   NIGHT_PRESET,
   POINT_DECAY,
   resolveExterior,
@@ -381,5 +386,113 @@ describe('lighting helpers', () => {
     } as SceneDocument['lighting']);
     expect(sun.mode).toBe('SUN');
     expect(sun.azimuth).toBe(120); // the sun's own position is never reset by a mode switch
+  });
+});
+
+describe('fixture glow and the lit set (CV2-14b/d)', () => {
+  const spots = new Map([
+    ...fixtures,
+    [
+      'spot',
+      { productId: 'spot', fixtureType: 'SPOT' as const, width: 0.1, depth: 0.1, height: 0.05, anchorType: 'CEILING' as const },
+    ],
+    [
+      'flush',
+      { productId: 'flush', fixtureType: 'PENDANT' as const, width: 0.4, depth: 0.4, height: 0.12, anchorType: 'CEILING' as const },
+    ],
+    [
+      'plain',
+      { productId: 'plain', fixtureType: 'NONE' as const, width: 1, depth: 1, height: 1, anchorType: 'FLOOR' as const },
+    ],
+  ]);
+  const input = (items: SceneDocument['items'], lighting: SceneDocument['lighting'], tier: 'desktop' | 'touch' = 'desktop') => ({
+    room,
+    scene: scene(items, lighting),
+    fixtures: spots,
+    budget: lightBudget(tier),
+  });
+
+  it('every type has a glow strength; NONE has none; a fan category glows less than its type', () => {
+    for (const type of Object.keys(FIXTURE_PROFILES) as (keyof typeof FIXTURE_PROFILES)[]) {
+      expect(FIXTURE_PROFILES[type].glow).toBeGreaterThanOrEqual(0);
+      expect(FIXTURE_PROFILES[type].glow).toBeLessThanOrEqual(1);
+    }
+    expect(FIXTURE_PROFILES.NONE.glow).toBe(0);
+    expect(fixtureGlow('PENDANT')).toBe(FIXTURE_PROFILES.PENDANT.glow);
+    expect(fixtureGlow('PENDANT', 'tavan-vantilatoru')).toBe(FIXTURE_GLOW_BY_CATEGORY['tavan-vantilatoru']);
+    expect(fixtureGlow('PENDANT', 'tavan-vantilatoru')).toBeLessThan(fixtureGlow('PENDANT', 'plafonyer'));
+    // A category override never raises a type's glow.
+    expect(fixtureGlow('NONE', 'tavan-vantilatoru')).toBe(0);
+    expect(fixtureGlow('TABLE_LAMP', 'tavan-vantilatoru')).toBeLessThanOrEqual(FIXTURE_PROFILES.TABLE_LAMP.glow);
+  });
+
+  it('fixtureEmission follows on/off, brightness (clamped to 0..1) and colour temperature', () => {
+    expect(fixtureEmission('FLOOR_LAMP', undefined)).toEqual({
+      on: true,
+      color: '#fff2d6',
+      strength: FIXTURE_PROFILES.FLOOR_LAMP.glow,
+      brightness: 1,
+    });
+    expect(fixtureEmission('FLOOR_LAMP', undefined, { on: false })).toMatchObject({ on: false, strength: 0 });
+    expect(fixtureEmission('NONE', undefined)).toMatchObject({ on: false, strength: 0 });
+    expect(fixtureEmission('FLOOR_LAMP', undefined, { intensity: 0.5 }).strength).toBeCloseTo(FIXTURE_PROFILES.FLOOR_LAMP.glow * 0.5);
+    expect(fixtureEmission('FLOOR_LAMP', undefined, { intensity: 0.5 }).brightness).toBe(0.5);
+    expect(fixtureEmission('FLOOR_LAMP', undefined, { intensity: 3 }).brightness).toBe(1);
+    expect(fixtureEmission('FLOOR_LAMP', undefined, { on: false }).brightness).toBe(0);
+    expect(fixtureEmission('CHANDELIER', undefined, { intensity: 3 }).strength).toBeLessThanOrEqual(1);
+    expect(fixtureEmission('FLOOR_LAMP', undefined, { colorTemp: 2700 }).color).toBe(kelvinToHex(2700));
+  });
+
+  it('litFixtureIds: off, NONE and over-budget fixtures are excluded; a PENDANT flush mount counts and outranks lamps', () => {
+    const items = [
+      fixture('chandelier', 'chandelier', 3, 2.05, 2.5),
+      fixture('flush', 'flush', 3.2, 2.58, 2.5),
+      fixture('plain', 'plain', 3, 0, 2.5),
+      fixture('off', 'floor', 3, 0, 2.6),
+      ...Array.from({ length: 6 }, (_, i) => fixture(`floor-${i}`, 'floor', 1 + i * 0.4, 0, 1)),
+    ];
+    const ids = litFixtureIds(
+      input(items, {
+        preset: 'DAYLIGHT',
+        fixtureItemId: null,
+        fixtures: [{ itemId: 'off', on: false, intensity: 1 }],
+      }),
+    );
+    expect(ids.size).toBe(INTERIOR_SLOTS);
+    expect(ids.has('chandelier')).toBe(true);
+    expect(ids.has('flush')).toBe(true);
+    expect(ids.has('plain')).toBe(false);
+    expect(ids.has('off')).toBe(false);
+    // 6 slots: chandelier, flush, then the four floor lamps nearest the room centre (x 1..3: floor-3, -4, -5, -2); the last two only glow.
+    expect([...ids].sort()).toEqual(['chandelier', 'floor-2', 'floor-3', 'floor-4', 'floor-5', 'flush']);
+  });
+
+  it('the lit set is the same on both device tiers (slots do not depend on the tier)', () => {
+    const items = Array.from({ length: 9 }, (_, i) => fixture(`floor-${i}`, 'floor', 1 + i * 0.3, 0, 1));
+    const lighting = { preset: 'DAYLIGHT', fixtureItemId: null } as SceneDocument['lighting'];
+    expect([...litFixtureIds(input(items, lighting, 'touch'))].sort()).toEqual(
+      [...litFixtureIds(input(items, lighting, 'desktop'))].sort(),
+    );
+  });
+
+  it('pins the priority order the Lamps panel sentence states: legacy lamp, then chandelier > pendant > spot > floor > table > sconce > LED strip, then nearest the room centre', () => {
+    const dims = (fixtureType: FixtureType) => ({ productId: fixtureType, fixtureType, width: 0.3, depth: 0.3, height: 0.3, anchorType: 'FLOOR' as const });
+    const types: FixtureType[] = ['LED_STRIP', 'SCONCE', 'TABLE_LAMP', 'FLOOR_LAMP', 'SPOT', 'PENDANT', 'CHANDELIER'];
+    const all = new Map(types.map((type) => [type, dims(type)]));
+    // Room centre is (3, 2.5); the types are placed so that distance would give the OPPOSITE order (LED nearest).
+    const items = types.map((type, index) => fixture(type, type, 3 + index * 0.4, 1, 2.5));
+    const order = (legacy: string | null, list = items) =>
+      resolveFixtureLights({
+        room,
+        scene: scene(list, { preset: 'DAYLIGHT', fixtureItemId: legacy }),
+        fixtures: all,
+        budget: lightBudget('desktop'),
+      }).map((light) => light.itemId);
+    expect(order(null)).toEqual(['CHANDELIER', 'PENDANT', 'SPOT', 'FLOOR_LAMP', 'TABLE_LAMP', 'SCONCE']);
+    // The legacy priority lamp comes first and takes a slot from the lowest-ranked one.
+    expect(order('LED_STRIP')).toEqual(['LED_STRIP', 'CHANDELIER', 'PENDANT', 'SPOT', 'FLOOR_LAMP', 'TABLE_LAMP']);
+    // Within a type, the lamp nearest the room centre lights first (distance is measured from the light position).
+    const two = [fixture('far', 'FLOOR_LAMP', 5.5, 0, 0.5), fixture('near', 'FLOOR_LAMP', 3.1, 0, 2.5)];
+    expect(order(null, two)).toEqual(['near', 'far']);
   });
 });

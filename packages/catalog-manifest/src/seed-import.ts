@@ -1329,6 +1329,11 @@ function planObjects(
   return { primary, mobile, images };
 }
 
+let embeddedRolesCache: CategoryRoles | undefined;
+function embeddedRoles(): CategoryRoles {
+  return (embeddedRolesCache ??= CategoryRolesSchema.parse(parseStrictJson(SEED_DATA.categoryRoles)));
+}
+
 /**
  * Pure per-record classification (§2.7) plus a deterministic `planSha256`. Keys only: no URLs.
  * BLOCK classes abort an apply with zero writes; CONFLICT classes skip that record (exit 3).
@@ -1347,6 +1352,8 @@ export function planSeedImport(input: PlanInput): SeedImportPlan {
       .filter(([modelKey]) => !plannedModels.has(modelKey))
       .map(([, row]) => row.productKey),
   );
+  // The reviewed role table of the verified bundle; the committed-metadata path uses the pinned embedded copy.
+  const roles = input.verified?.roles ?? embeddedRoles();
   const upload = new Map<string, SeedObject>();
   const records = source.records.map((s): PlanRecord => {
     const m = s.record;
@@ -1368,7 +1375,11 @@ export function planSeedImport(input: PlanInput): SeedImportPlan {
         ? snapshot.placementRules[m.categorySlug]
         : undefined;
       if (!rule) return { class: 'BLOCK', code: 'placement_rule_missing' };
-      if (!rule.includes(anchorType))
+      // CV2-12 F4: a product's effective anchors are its category rule UNION its own anchor type at run time, but the
+      // importer must not admit just any anchor. A record is admitted when the DB rule lists its anchor (a narrowed
+      // `yatak-basligi` = FLOOR still admits floor beds) OR the reviewed role table allows the record's mount for that
+      // category (a real wall panel under `yatak-basligi`, whose role lists `wall`); otherwise it BLOCKs.
+      if (!rule.includes(anchorType) && !roles[m.categorySlug]?.mounts.includes(m.mount))
         return { class: 'BLOCK', code: 'placement_anchor_not_allowed' };
       if (s.mobilePending && !objects.mobile)
         return { class: 'BLOCK', code: 'mobile_derivation_pending' };

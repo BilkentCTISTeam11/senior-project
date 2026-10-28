@@ -11,6 +11,7 @@ import { RoomMeasurements } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { RoomShell } from './RoomShell';
 import { WalkthroughRig } from './WalkthroughRig';
+import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { Lights } from './Lights';
 import { SunHandle } from './SunHandle';
 
@@ -57,6 +58,8 @@ function SceneContents() {
     () => invalidate(),
     [scene, selectedId, validation, mode, structureDrafts, activeStructureId, invalidate],
   );
+  // CV2-14b: which fixtures really cast light; the other `on` fixtures only glow.
+  const litIds = useLitFixtureIds(room, scene, products);
   // Task 40: while the structures panel has unsaved edits, draw those instead of the saved ones.
   const shellRoom = useMemo(
     () => (room && structureDrafts ? { ...room, structures: structureDrafts } : room),
@@ -107,9 +110,7 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
-            emitsLight={
-              product.fixtureType !== 'NONE' && fixtureOverrides.get(item.id)?.on !== false
-            }
+            {...fixtureProps(product, fixtureOverrides.get(item.id), litIds.has(item.id))}
           />
         );
       })}
