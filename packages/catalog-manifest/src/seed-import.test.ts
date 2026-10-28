@@ -114,21 +114,27 @@ describe('embedded data and pins', () => {
     expect(Object.isFrozen(SEED_IMPORT_PINS)).toBe(true);
     expect(SEED_IMPORT_PINS.mobileDerivationPendingIds).toHaveLength(3);
   });
-  it('the defaults file covers every object leaf, plafonyer is NONE, prices are step-50', () => {
+  it('the defaults file covers every object leaf, light fixtures are typed (CV2-14), prices are step-50', () => {
     const defaults = SeedImportDefaultsSchema.parse(JSON.parse(SEED_DATA.seedImportDefaults));
     const objects = Object.entries(ROLES)
       .filter(([, v]) => v.role === 'object')
       .map(([k]) => k)
       .sort();
     expect(Object.keys(defaults.leaves).sort()).toEqual(objects);
-    expect(defaults.leaves['plafonyer']!.fixtureType).toBe('NONE');
+    expect(defaults.revision).toBe('cv2-14-defaults-2');
+    // CV2-14 14a (owner answers 2026-10-28): flush mounts and fans emit light as PENDANT; spots and strips are pinned types.
+    expect(defaults.leaves['plafonyer']!.fixtureType).toBe('PENDANT');
+    expect(defaults.leaves['tavan-vantilatoru']!.fixtureType).toBe('PENDANT');
+    expect(defaults.leaves['spot']!.fixtureType).toBe('SPOT');
+    expect(defaults.leaves['ray-spot']!.fixtureType).toBe('SPOT');
+    expect(defaults.leaves['led-serit']!.fixtureType).toBe('LED_STRIP');
     expect(defaults.leaves['avize-sarkit']!.fixtureType).toBe('CHANDELIER');
     expect(defaults.leaves['lambader']!.fixtureType).toBe('FLOOR_LAMP');
     expect(defaults.leaves['masa-lambasi']!.fixtureType).toBe('TABLE_LAMP');
     expect(defaults.leaves['duvar-aplik']!.fixtureType).toBe('SCONCE');
     expect(
       Object.entries(defaults.leaves).filter(([, v]) => v.fixtureType !== 'NONE'),
-    ).toHaveLength(4);
+    ).toHaveLength(9);
     expect(defaults.vendors.map((v) => v.slug)).toEqual(['renoda-acik-katalog', 'renoda-studyo']);
   });
 });
@@ -395,7 +401,7 @@ describe('ids, keys, slugs, prices', () => {
     expect(slug.length).toBeLessThanOrEqual(69);
     expect(seedSlug('!!!', 'k')).toMatch(/^product-[0-9a-f]{8}$/);
   });
-  it('prices: deterministic, step 50, inside the leaf range; plafonyer NONE and lamps typed', () => {
+  it('prices: deterministic, step 50, inside the leaf range; flush mounts, spots and strips typed', () => {
     const defaults = SeedImportDefaultsSchema.parse(JSON.parse(SEED_DATA.seedImportDefaults));
     for (const [slug, row] of Object.entries(defaults.leaves))
       for (let i = 0; i < 40; i++) {
@@ -407,7 +413,10 @@ describe('ids, keys, slugs, prices', () => {
         expect(a.price).toBeGreaterThanOrEqual(row.priceTry.min);
         expect(a.price).toBeLessThanOrEqual(row.priceTry.max);
       }
-    expect(seedProductDefaults('k', 'plafonyer', defaults).fixtureType).toBe('NONE');
+    expect(seedProductDefaults('k', 'plafonyer', defaults).fixtureType).toBe('PENDANT');
+    expect(seedProductDefaults('k', 'tavan-vantilatoru', defaults).fixtureType).toBe('PENDANT');
+    expect(seedProductDefaults('k', 'spot', defaults).fixtureType).toBe('SPOT');
+    expect(seedProductDefaults('k', 'led-serit', defaults).fixtureType).toBe('LED_STRIP');
     expect(code(() => seedProductDefaults('k', 'perde', defaults))).toBe(
       'defaults_category_missing',
     );
@@ -726,6 +735,106 @@ describe('deriveSeedMetadata (pure manifest-derived part)', () => {
   });
 });
 
+describe('categoryRemap (CV2-14 14a, CV2-12a F1)', () => {
+  /** A synthetic scenario whose defaults carry `remap`; the defaults pin follows the new raw bytes. */
+  const withRemap = (remap: Record<string, string> | undefined) => {
+    const s = seedScenario();
+    const defaults = JSON.parse(s.data.seedImportDefaults) as Record<string, unknown>;
+    delete defaults['categoryRemap'];
+    if (remap) defaults['categoryRemap'] = remap;
+    const text = `${JSON.stringify(defaults, null, 2)}\n`;
+    const data = { ...s.data, seedImportDefaults: text };
+    const pins = { ...s.pins, defaultsSha256: sha256(text) };
+    const verified = verifySeedInputs(s.bytes, pins, data);
+    return { s, data, pins, verified, text };
+  };
+  const aboKey = (v: ReturnType<typeof verify>) =>
+    v.selected.find((r) => r.record.source === 'abo')!.productKey;
+
+  it('the schema stays strict and the field is optional', () => {
+    const real = JSON.parse(SEED_DATA.seedImportDefaults) as Record<string, unknown>;
+    expect(SeedImportDefaultsSchema.safeParse(real).success).toBe(true);
+    const without = { ...real };
+    delete without['categoryRemap'];
+    expect(SeedImportDefaultsSchema.safeParse(without).success).toBe(true);
+    expect(SeedImportDefaultsSchema.safeParse({ ...real, categoryRemap: { a: 1 } }).success).toBe(
+      false,
+    );
+    expect(SeedImportDefaultsSchema.safeParse({ ...real, categoryRemaps: {} }).success).toBe(false);
+  });
+  it('moves the derived category and price only; recordSha256 keeps hashing the unmodified manifest record', () => {
+    const plain = withRemap(undefined);
+    const key = aboKey(plain.verified);
+    const moved = withRemap({ [key]: 'yatak' });
+    const a = deriveSeedMetadata(plain.verified, plain.s.imageFormats);
+    const b = deriveSeedMetadata(moved.verified, moved.s.imageFormats);
+    const ra = a.records.find((r) => r.productKey === key)!;
+    const rb = b.records.find((r) => r.productKey === key)!;
+    expect(ra.categorySlug).toBe('sehpa');
+    expect(rb.categorySlug).toBe('yatak');
+    const band = JSON.parse(moved.text).leaves.yatak.priceTry as { min: number; max: number };
+    expect(rb.price).toBeGreaterThanOrEqual(band.min);
+    expect(rb.price).toBeLessThanOrEqual(band.max);
+    expect(rb.recordSha256).toBe(ra.recordSha256);
+    expect(rb.recordSha256).toBe(
+      sha256(stableJson(moved.verified.selected.find((r) => r.productKey === key)!.record)),
+    );
+    // The manifest record itself still says `sehpa`; only the other fields of this record and the manifest part move.
+    expect(moved.verified.selected.find((r) => r.productKey === key)!.record.categorySlug).toBe(
+      'sehpa',
+    );
+    expect({ ...rb, categorySlug: ra.categorySlug, price: ra.price }).toEqual(ra);
+    expect(b.derivedFrom.manifestPartSha256).not.toBe(a.derivedFrom.manifestPartSha256);
+    // The other records are untouched and the derivations of the moved record are self-consistent.
+    expect(b.records.filter((r) => r.productKey !== key)).toEqual(
+      a.records.filter((r) => r.productKey !== key),
+    );
+    const defaults = SeedImportDefaultsSchema.parse(JSON.parse(moved.text));
+    expect(() =>
+      assertMetadataDerivations(
+        buildSeedMetadataFile(b, syntheticStage(moved.s, moved.verified)),
+        defaults,
+      ),
+    ).not.toThrow();
+  });
+  it('refuses a leaf outside the defaults or the role table, and a leaf that does not allow the record mount', () => {
+    const key = aboKey(withRemap(undefined).verified);
+    const bad = (leaf: string) => {
+      try {
+        withRemap({ [key]: leaf });
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return 'no error';
+    };
+    expect(bad('no-such-leaf')).toBe('category_remap_leaf_missing');
+    expect(bad('perde')).toBe('category_remap_leaf_missing'); // not an object leaf of the defaults
+    expect(bad('duvar-aplik')).toBe('category_remap_mount_mismatch'); // wall only, the record is a floor item
+    expect(() => withRemap({ 'abo:family:unselected': 'yatak' })).not.toThrow(); // inert here, asserted on real data below
+  });
+  it('is applied to the committed metadata: every remapped key is there under its new leaf, inside that leaf band', () => {
+    const defaults = SeedImportDefaultsSchema.parse(JSON.parse(SEED_DATA.seedImportDefaults));
+    const remap = Object.entries(defaults.categoryRemap ?? {});
+    expect(remap).toHaveLength(5);
+    const loaded = loadSeedMetadata();
+    for (const [key, leaf] of remap) {
+      const record = loaded.file.records.find((r) => r.productKey === key);
+      expect(record, key).toBeDefined();
+      expect(record!.categorySlug).toBe(leaf);
+      expect(record!.price).toBeGreaterThanOrEqual(defaults.leaves[leaf]!.priceTry.min);
+      expect(record!.price).toBeLessThanOrEqual(defaults.leaves[leaf]!.priceTry.max);
+    }
+    // Nothing else sits in the headboard leaf, and the light fixtures carry their reviewed types.
+    expect(loaded.file.records.filter((r) => r.categorySlug === 'yatak-basligi')).toHaveLength(0);
+    const typed = (leaf: string) =>
+      loaded.file.records.filter((r) => r.categorySlug === leaf).map((r) => r.fixtureType);
+    for (const leaf of ['plafonyer', 'tavan-vantilatoru'])
+      expect(new Set(typed(leaf)), leaf).toEqual(new Set(['PENDANT']));
+    expect(typed('plafonyer')).toHaveLength(3);
+    expect(typed('tavan-vantilatoru')).toHaveLength(2);
+  });
+});
+
 describe('assetFactsViolations extraction', () => {
   it('equals the gate reasons for the gate fixtures and keeps dimsMatch behaviour', () => {
     const s = seedScenario();
@@ -827,7 +936,7 @@ describe('package entries and sizes (R2-3)', () => {
   const r3 = JSON.parse(SEED_DATA.selectionR3) as { records: { modelId: string }[] };
   const embeddedMarkers = [
     r3.records[100]!.modelId,
-    'cv2-05b-defaults-1',
+    'cv2-14-defaults-2',
     '"ayakkabilik-portmanto"',
   ];
   // Run after `pnpm build`; the verification step builds first.

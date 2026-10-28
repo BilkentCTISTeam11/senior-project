@@ -189,10 +189,10 @@ print('\n'.join(sorted(keys)))
 PY
 PLAN_KEYS="$BK/plan-keys-$UTC.txt"
 # asserted, not eyeballed: the metadata is the pinned file and the key list has exactly the pinned count and digest, else PLAN_KEYS is unset and every later step fails
-if [[ "$(sha256sum < "$M" | cut -d' ' -f1)" == 58d60b63228595d8f7bfbf474855d5e8c29f02660d2a5ff7a9fd38bb8a210aab \
+if [[ "$(sha256sum < "$M" | cut -d' ' -f1)" == 4dc646674581ecf313979e37b4e1946874c119bcbed7a99d6b633f74a8b186c5 \
   && "$(wc -l < "$PLAN_KEYS" | tr -d ' ')" == 1068 \
   && "$(sha256sum < "$PLAN_KEYS" | cut -d' ' -f1)" == 200bd88237c28f94b4d33c7098b28652bb44440ca36d1e412b817d6fdc9b8660 ]]; then
-  echo "plan keys OK: 1068 keys, sha256 200bd882..., metadata pin 58d60b63..."
+  echo "plan keys OK: 1068 keys, sha256 200bd882..., metadata pin 4dc64667..."
 else
   echo "STOP: the plan key list does not match the pins" >&2; unset PLAN_KEYS
 fi
@@ -297,19 +297,20 @@ infra/catalog-import.sh smoke
 
 `self-check` must print `"ok":true`, `"gitSha"` equal to `git rev-parse --short=12 HEAD`, `"records":267`, `"objects":1068`, `"bytes":711783057`, and
 `"uploadPlanSha256":"8381f04777faadcdd2c4109ba2db5d1881f7ce0956a34eae61ef05d2adadd818"`, plus the pins (selection `7e78ed6c…`, roles `2eb2704c…`, leaves `4ff6a88e…`,
-defaults `b4d3493530…`, seed metadata `58d60b63…`, heightmaps `f003abe6…`). `smoke` must print `"ok":true` with all 13 checks `true`. Any other output: STOP.
+defaults `e0b074d6e5…`, seed metadata `4dc64667…`, heightmaps `5018b532…`). `smoke` must print `"ok":true` with all 13 checks `true`. Any other output: STOP.
 
 ### 3.3 The scratch directory (owner scp, sha-verified)
 
 Layout the importer reads (`--scratch`): `in/{manifests,registry,report}.json` (pins `2d1b38d1…`, `caa0e1c0…`, `7c15cbcd…`), `bundle/seed-export.tar` and `.sha256`
 (tar sha256 must be `ba21e8523209789517c9180b85741052268a2ac198b98cbda1f32767664731ee`, the one the stage was bound to), `out/` (the stage output including `derived/`).
+After CV2-14a the stage was re-run: `out/stage.json` must have sha256 `23dbc210d548f73078cb167edb252cfe52a2f2523c5972f6a28cd8e03a405320` (it binds the new defaults sha; `derived/` and the tar are unchanged). An older copy fails closed at `verify` with `stage_inputs_mismatch`: re-copy `out/`. Never copy `out.pre-cv2-14a`.
 
 ```bash
 export SCRATCH_DIR=$HOME/catalog-scratch/cv2-05b
 mkdir -p "$SCRATCH_DIR" && chmod 700 "$SCRATCH_DIR"
 # from the Mac, in the owner's pane (host alias = the one used for the ssh pane; the tar is ~0.7 GB):
 #   scp -r ~/catalog-scratch/cv2-05b-3/{in,out,bundle} <ai-server-host>:catalog-scratch/cv2-05b/
-( cd "$SCRATCH_DIR" && sha256sum in/*.json bundle/seed-export.tar && cat bundle/seed-export.tar.sha256 )
+( cd "$SCRATCH_DIR" && sha256sum in/*.json bundle/seed-export.tar out/stage.json && cat bundle/seed-export.tar.sha256 )
 ```
 
 ### 3.4 `verify` and `plan`
@@ -324,8 +325,7 @@ infra/catalog-import.sh plan --scratch "$SCRATCH_DIR" | tee "$BK/plan-$UTC.json"
 
 `plan` first prints the target (`{"database":"keyif","schema":"public","port":5432,"bucket":"renoda-demo"}`: anything else exits 5), then
 `{"counts":{"CREATE":267,"NOOP":0,"CONFLICT":0,"BLOCK":0},"planSha256":"…","uploadPlanSha256":"8381f047…","objects":1068,"bytes":711783057,"issues":[]}`.
-Any CONFLICT or BLOCK is a stop for the owner. The local operation's `planSha256` was `a710030f3156dc811498f64798657bcecc2c71ab4c53226326b0c9e419de8b6a`; the live value should
-match when the live snapshot classifies identically, but the owner approves the live value, not this one. `plan` and `snapshot` run in a read-only database session.
+Any CONFLICT or BLOCK is a stop for the owner. The owner approves the live `planSha256` printed here (the plan body carries the defaults sha, fixture types and prices, so no earlier local value applies). `plan` and `snapshot` run in a read-only database session.
 
 Exit codes: 0 ok, 2 gate/pin/bundle failure or BLOCK (no writes), 3 conflicts, 4 stale plan, 5 unexpected target.
 
@@ -369,7 +369,7 @@ c exec -T postgres pg_dump -U keyif -Fc keyif > "$DUMP"
 ```
 
 2. Repeat 3.4 `plan` immediately before the go; the digest must equal the one quoted.
-3. Owner go G-A1 quoting: plan sha256, counts (267 CREATE), the pre-apply dump's file name and sha256, the defaults sha256 (`b4d3493530285d86e5502c0e2897b8042f8a0588d0619c34d26999b8e7cd5ed0`), and the sentence
+3. Owner go G-A1 quoting: plan sha256, counts (267 CREATE), the pre-apply dump's file name and sha256, the defaults sha256 (`e0b074d6e5a1bd67bb0522a773cb920f0c657c086ba4a2bdd26a118dc3ba591c`), and the sentence
    **"the 267 products become publicly visible immediately"**. Do not apply during a demo.
 4. Apply (one transaction, advisory lock; the importer first HEADs one planned object through `https://assets.renoda.app`). Save the digest next to the log: the kill switch needs it.
 
@@ -384,6 +384,19 @@ infra/catalog-import.sh report --scratch "$SCRATCH_DIR" --sample 25; echo "repor
 Expected report: `"ok":true`, `"products":{"present":267,"active":267,"bySource":{"abo":212,"renoda-fixture":27,"renoda-sam3d":28}}`, `"urlsOk":267`, `"vendorsBound":2`,
 `"objects":{"checked":1068,"equal":1068,"missing":0,"different":0}`, `"problems":[]`. `apply` is create-only: a rerun is a no-op and writes no batch row. The independent closing verification is §3.2 of the spec
 (`CV2-05d-validation.md`).
+
+**DB check after the report (CV2-14 14a; `plan`, `report` and `verify` cannot see this drift, they classify by `recordSha256`).** The seed carries `fixture_type` PENDANT for the three
+`plafonyer` and two `tavan-vantilatoru` products and the five whole beds in `yatak` at the `yatak` price band (10,000 to 45,000 TL). Run read-only on the live DB and compare:
+
+```sql
+SELECT c.slug, p.fixture_type, count(*) FROM products p JOIN categories c ON c.id = p.category_id JOIN catalog_source_products sp ON sp.product_id = p.id
+ WHERE c.slug IN ('plafonyer','tavan-vantilatoru','yatak','yatak-basligi') GROUP BY 1,2 ORDER BY 1,2;
+-- expect plafonyer|PENDANT|3, tavan-vantilatoru|PENDANT|2, yatak|NONE|14 (9 beds from A plus the 5 whole beds), and no yatak-basligi row from the seed
+SELECT p.id, p.price FROM products p WHERE p.id IN ('8bef46dc-5c1b-55bd-b3be-804e0f33e0ed','ba16a3e2-bf14-57d1-be92-0129c68612f9','596bd265-a81a-593a-816f-57b3b61a7186','58be37f2-1c62-5883-ba67-cf058362a6df','cea79442-ed31-59b2-84a7-b8be97f27cdc') ORDER BY 2;
+-- expect 10150, 13800, 17650, 24200, 37950
+```
+
+Any other result: STOP (the importer is create-only; do not re-apply, ask for a guarded SQL correction like the migration `catalog_fixture_types`).
 
 ## 6. Kill switch, rollback, restore, break-glass
 

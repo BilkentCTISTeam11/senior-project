@@ -88,7 +88,7 @@ export const SEED_IMPORT_PINS: Readonly<SeedImportPins> = Object.freeze({
   categoryRolesSha256: '2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9',
   categoryRolesStableSha256: '1972e8eafcfe00bcf485d264de3f998cb65dfb032161732161237a92336b6ca7',
   canonicalLeavesSha256: '4ff6a88e6b0604266650a49e953209ffabb488ef1dac58cba7b0473e1dbbcf6c',
-  defaultsSha256: 'b4d3493530285d86e5502c0e2897b8042f8a0588d0619c34d26999b8e7cd5ed0',
+  defaultsSha256: 'e0b074d6e5a1bd67bb0522a773cb920f0c657c086ba4a2bdd26a118dc3ba591c',
   finalManifestSha256: '0ae2cb32d36c4c13d545fe93c4d0ad3b6dbcdf42bbe85e955fa74c14427a1f0f',
   finalCompletedSha256: 'acd6ee7d81de7fb25fb6a209883c452bcd7368256191c3e42cf724e23f3e379b',
   supplementManifestSha256: 'd9395105692e775d785671fd2a57dd9c60773100041810987cdd8ff675a81f6f',
@@ -99,9 +99,9 @@ export const SEED_IMPORT_PINS: Readonly<SeedImportPins> = Object.freeze({
     'renoda-sam3d:toilet-close-coupled',
   ]),
   // SEED_METADATA_PIN (the `generate` mode rewrites exactly this line)
-  seedMetadataSha256: '58d60b63228595d8f7bfbf474855d5e8c29f02660d2a5ff7a9fd38bb8a210aab',
+  seedMetadataSha256: '4dc646674581ecf313979e37b4e1946874c119bcbed7a99d6b633f74a8b186c5',
   // SEED_HEIGHTMAPS_PIN (the `generate` mode rewrites exactly this line)
-  seedHeightMapsSha256: 'f003abe628cf4154bd06dc09898469cc6db6acd17fe2fe6d850a65e67e69d875',
+  seedHeightMapsSha256: '5018b53205e1d85fc4b51a17755933c73f49cc13f23d79ce81a9c03d08a19493',
 });
 
 /* -------------------------------------------------------------- defaults */
@@ -133,6 +133,11 @@ export const SeedImportDefaultsSchema = z.strictObject({
         .refine((p) => p.min <= p.max, 'Price range inverted'),
     }),
   ),
+  /**
+   * CV2-14 14a (CV2-12a F1): `productKey -> leaf` moves a record to another category in the DERIVED metadata only.
+   * `recordSha256` keeps hashing the unmodified manifest record. Validated in `verifySeedInputs`.
+   */
+  categoryRemap: z.record(z.string(), z.string()).optional(),
   vendors: z
     .array(
       z.strictObject({
@@ -268,6 +273,16 @@ export function seedProductDefaults(
     Math.max(row.priceTry.min, Math.round(raw / step) * step),
   );
   return { fixtureType: row.fixtureType, price };
+}
+
+/** The category a record is imported under: the optional reviewed `categoryRemap`, else the manifest's own leaf. */
+export function seedCategorySlug(
+  productKey: string,
+  manifestSlug: string,
+  defaults: SeedImportDefaults,
+): string {
+  const remap = defaults.categoryRemap;
+  return remap && Object.hasOwn(remap, productKey) ? remap[productKey]! : manifestSlug;
 }
 
 /* --------------------------------------------------------------- verify */
@@ -504,6 +519,22 @@ export function verifySeedInputs(
       'licence_incomplete',
     );
   }
+  // CV2-14 14a: a remap may only name an object leaf of the defaults and, for a selected product, a leaf that allows the
+  // record's mount (the role table), so it cannot smuggle a record into a category that would refuse it. A key that
+  // matches no selected product is inert here (the synthetic sets carry none); the real committed metadata is
+  // asserted to carry every remapped key by the package test "categoryRemap is applied to the committed metadata".
+  const selectedByKey = new Map(selected.map((s) => [s.productKey, s]));
+  for (const [key, leaf] of Object.entries(defaults.categoryRemap ?? {})) {
+    need(
+      Object.hasOwn(defaults.leaves, leaf) && Object.hasOwn(roles, leaf),
+      'category_remap_leaf_missing',
+    );
+    const target = selectedByKey.get(key);
+    need(
+      !target || roles[leaf]!.mounts.includes(target.record.mount),
+      'category_remap_mount_mismatch',
+    );
+  }
   return {
     hashes: {
       manifests: pins.manifestsSha256,
@@ -707,7 +738,8 @@ export function deriveSeedMetadata(
   const records = verified.selected.map((s): SeedMetadataRecord => {
     const r = s.record;
     const objects = recordObjects(s, formats, {});
-    const defaults = seedProductDefaults(s.productKey, r.categorySlug, verified.defaults);
+    const categorySlug = seedCategorySlug(s.productKey, r.categorySlug, verified.defaults);
+    const defaults = seedProductDefaults(s.productKey, categorySlug, verified.defaults);
     const licence = r.modelProvenance!.licence;
     return SeedMetadataRecordSchema.parse({
       productKey: s.productKey,
@@ -718,7 +750,7 @@ export function deriveSeedMetadata(
       ids: { productId: s.ids.productId, assetId: s.ids.assetId, imageIds: s.ids.imageIds },
       slug: seedSlug(s.publicName, s.productKey),
       publicName: s.publicName,
-      categorySlug: r.categorySlug,
+      categorySlug,
       mount: r.mount,
       anchorType: ANCHOR_TYPES[r.mount],
       fixtureType: defaults.fixtureType,

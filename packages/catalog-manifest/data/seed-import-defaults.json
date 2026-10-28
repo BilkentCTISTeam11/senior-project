@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "revision": "cv2-05b-defaults-1",
-  "note": "Indicative defaults for the CV2-05b seed import (owner Q1 2026-10-27: no approval needed). priceTry is min/max per leaf in TRY, multiples of 50; price = round(min + (max-min)*h, to 50) with h = first 32 bits of sha256(productKey) / 2^32. fixtureType follows mountRules.ts: plafonyer stays NONE (flush light, CV2-05b F13).",
+  "revision": "cv2-14-defaults-2",
+  "note": "Indicative defaults for the CV2-05b seed import (owner Q1 2026-10-27: no approval needed). priceTry is min/max per leaf in TRY, multiples of 50; price = round(min + (max-min)*h, to 50) with h = first 32 bits of sha256(productKey) / 2^32. fixtureType follows mountRules.ts. CV2-14 14a (owner answers 2026-10-28): plafonyer and tavan-vantilatoru are PENDANT (they emit light; ceiling pinning stays category-keyed, CV2-05b F13), spot and ray-spot are SPOT, led-serit is LED_STRIP. categoryRemap (CV2-12a, F1) moves the five whole beds from yatak-basligi to yatak in the derived metadata only; recordSha256 keeps hashing the unmodified manifest record, and the price follows the yatak band.",
   "priceRoundingTry": 50,
   "leaves": {
     "armut-koltuk": {
@@ -341,7 +341,7 @@
       }
     },
     "led-serit": {
-      "fixtureType": "NONE",
+      "fixtureType": "LED_STRIP",
       "priceTry": {
         "min": 150,
         "max": 1200
@@ -418,7 +418,7 @@
       }
     },
     "plafonyer": {
-      "fixtureType": "NONE",
+      "fixtureType": "PENDANT",
       "priceTry": {
         "min": 600,
         "max": 3500
@@ -439,7 +439,7 @@
       }
     },
     "ray-spot": {
-      "fixtureType": "NONE",
+      "fixtureType": "SPOT",
       "priceTry": {
         "min": 500,
         "max": 3500
@@ -488,7 +488,7 @@
       }
     },
     "spot": {
-      "fixtureType": "NONE",
+      "fixtureType": "SPOT",
       "priceTry": {
         "min": 100,
         "max": 800
@@ -523,7 +523,7 @@
       }
     },
     "tavan-vantilatoru": {
-      "fixtureType": "NONE",
+      "fixtureType": "PENDANT",
       "priceTry": {
         "min": 2500,
         "max": 9000
@@ -620,6 +620,13 @@
         "max": 35000
       }
     }
+  },
+  "categoryRemap": {
+    "abo:family:580aee19d463c879ae034b5306aaa0d0": "yatak",
+    "abo:family:63cc1b19a8bfc0c0463a4af78ae148cd": "yatak",
+    "abo:family:6eb92cca2e482a5fa50be08ddcc0dd8a": "yatak",
+    "abo:family:7189806c69ca247b60b568fdf92cca62": "yatak",
+    "abo:family:c2c47d47be3258a93aef133f1047d802": "yatak"
   },
   "vendors": [
     {

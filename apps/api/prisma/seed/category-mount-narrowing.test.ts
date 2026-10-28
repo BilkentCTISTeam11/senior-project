@@ -77,7 +77,8 @@ describe('CV2-12a mount narrowing v2 (no database)', () => {
     expect(sql).toContain('AND p.category_id = from_id');
     expect(sql).toContain('AND p.depth > 1.5');
     // F5: moderated beds stay moderated on the trigger-bumped content_version (one bump per row), in the move and in its inverse.
-    const keep = 'moderated_version = CASE WHEN p.moderated_version = p.content_version THEN p.content_version + 1 ELSE p.moderated_version END';
+    const keep =
+      'moderated_version = CASE WHEN p.moderated_version = p.content_version THEN p.content_version + 1 ELSE p.moderated_version END';
     expect(sql.split(keep).length - 1).toBe(2);
     for (const id of mountNarrowing().move.productIds) expect(sql).toContain(`'${id}'`);
     expect(sql).not.toMatch(/^\s*(DELETE|DROP|ALTER|TRUNCATE|INSERT)\b/m);
@@ -101,12 +102,16 @@ describe('CV2-12a mount narrowing v2 (no database)', () => {
         expect(rule.to.allowed, `${record.ids.productId} (${rule.slug})`).toContain(
           record.anchorType,
         );
-    // The moved products are exactly the pinned headboard-category records deeper than the guard.
-    const deep = records
-      .filter((r) => r.categorySlug === move.from && r.dimensions.depth > move.minDepth)
-      .map((r) => r.ids.productId)
-      .sort();
-    expect(deep).toEqual([...move.productIds].sort());
+    // CV2-14 14a: the pinned metadata already carries the five whole beds in the destination category (categoryRemap in
+    // seed-import-defaults.json), so a fresh import needs no move; the migration's move only serves databases imported
+    // before. No pinned record is left in the headboard category, and the moved ids are exactly the deep beds there.
+    expect(records.filter((r) => r.categorySlug === move.from)).toEqual([]);
+    const inDestination = records.filter((r) => move.productIds.includes(r.ids.productId));
+    expect(inDestination.map((r) => r.ids.productId).sort()).toEqual([...move.productIds].sort());
+    for (const record of inDestination) {
+      expect(record.categorySlug).toBe(move.to);
+      expect(record.dimensions.depth).toBeGreaterThan(move.minDepth);
+    }
     // The destination exists as a floor-only leaf in the role table that the seed gate pins.
     const table = roles();
     expect(table[move.to]!.mounts).toEqual(['floor']);
