@@ -295,3 +295,9 @@ Karar verilenler (tekrar sorulmuyor): kapı/pencere ürünü odadaki boşluğu �
 - **Q-B (yeni):** Tarama ile otomatik eşleşen nesnelerde "sende zaten var" satırı gösterilsin (fiyatı 0, toplamda yok) mü, yoksa listede hiç görünmesin mi? Önerim: görünsün, "Sende var" etiketiyle.
 - **Q-C (yeni):** Satıcı hesaplarını silerken yerel `inquiry` ve model isteği kayıtları test verisidir; canlıda varsa T0 sayımını sana göstermeden silmeyeceğim. Uygun mu?
 - **Q-D:** Test-only e2e satıcısı yalnızca CI/e2e profilinde, parolası ortam değişkeninden gelecek şekilde oluşturulsun (herkese açık `vendor12345` kalkar). Uygun mu?
+
+## Owner answers to Q-A..Q-D (2026-10-28, binding)
+- **Q-A.** No "copy the room" option. When a door or window product with a different size or type is chosen, the room is customised automatically: the opening's type, size and clearance (swing or slide) update in the room document. This is the same work the existing "resize opening" edit does today. The other designs that use the room get the existing load-time warnings.
+- **Q-B.** Auto-matched scan items stay visible in the cost list as "Sende var" at 0 ₺.
+- **Q-C.** Yes. The legacy inquiry and model-request rows are deleted only after the live T0 counts have been reviewed.
+- **Q-D.** Yes. A test-only e2e vendor takes its password from the environment and replaces `vendor12345`. Owner note: the live test environment only admits registered e-mails, so the password is low-risk there.
