@@ -18,6 +18,7 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
 | A9 Mobil arama filtreleri | PASS | |
 | A12 Yönetici: kategoriler ve kurallar | PASS | Orta sehpaya çalışma masası oda türü ekledim, 2'den 3'e çıktı. Düzenle diye bir buton yok; sağdaki düzenleme alanından bulup kaydettim. Kaydetme çalışıyor, diğerleri değişmeden kalıyor. |
 | A13 Satıcı ürün formu kategori seçimi | PASS | |
+| A14 Eski satıcı ve yönetici ürün işleri | PASS (orchestrator, Playwright) | Stok, kampanya, 3D model talebi, seed ürünlerinin satıcı listesinde görünmemesi, take down/restore ve kategori yerleşim kuralı çalıştı; değişiklikler geri alındı. Evidence: scratchpad/a14/ (39 screenshots). |
 | A10 "Montelenebilir" ve "Yüzey üstü" işaretleri | FAIL | Montelenebilir kısmında büyük sıkıntı var. Öncelikle bir yatak eklediğimde bu montelenebilir içerisinden çağırıyorum ve bunu direkt olarak duvarın dibine montelenebilir olarak ve havada spawn ediyor. Bu olmaz ve bunun montelenebilir bir tarafı yok. Montelenebilir demek onu ya duvara ya da bir ürünün dikey yüzeyine montelemek olabilir. Örneğin ben televizyonu ki televizyonda bir duvara ya da tv ünitesinin dikey uzantısına monte edebilirsin ya da monte olmayacak şekilde tv ünitesinin üstüne eğer koyulabilir yüzeyi varsa koyabilirsin. Ki burada tv ünitesini koyduktan sonra televizyonu çağırdığımda televizyonu nereye koyacağımı bile seçemedim. Bunun için daha iyi bir ui/ux yapılması yani önce nereye monte etmek istediğimi ve hangi şekilde monte etmek istediğimi sorması gerekiyordu. Bütün montelenebilir ürünlere bakmadım ama gördüklerimde genel sıkıntı buydu. Yani gelen tap a highlighted surface modeli doğru çalışmıyor. Ayrıca eğer televizyon duvara montelenecekse ayaklarının gitmesi gerekiyor. |
 | A10–G4 | pending | |
 
@@ -44,3 +45,4 @@ Owner notes are kept verbatim (Turkish); follow-ups in English below each failed
   - Owner wants ClickUp tasks for gesture handling and these mobile editor issues.
 - A12 note: the placement rule page has no "Düzenle" button; editing happens in the right-hand panel (checklist wording to fix, not a defect).
 - A14: owner asked the orchestrator to run it via Claude in Chrome (too many steps by hand).
+- A14 side notes (not branch-related → ClickUp): mixed language on vendor/admin screens; uppercase headers render a Turkish dotted İ in English ("ACTİONS", "MİSMATCHED"); vendor panel shows "Active listings 16 / 10" (plan limit exceeded by existing data).
