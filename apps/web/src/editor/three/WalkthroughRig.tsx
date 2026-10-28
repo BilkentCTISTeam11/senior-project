@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { type Camera, MathUtils, type PerspectiveCamera } from 'three';
 import { type RoomDocument, type Vec2 } from '@keyif/scene-schema';
+import { useEditorStore } from '../editor.store';
 import {
   clampMoveToPolygon,
   floorElevationAt,
@@ -22,14 +23,15 @@ import {
   walkKeys,
   yawDelta,
 } from './walkInput';
+import { WALK_LOCK_SELECTOR, walkExitsOnKey, walkLock } from './walkLock';
+
+export { WALK_LOCK_SELECTOR };
 
 /** Eye height above the floor for the first-person walkthrough (metres). */
 export const WALKTHROUGH_EYE_HEIGHT = 1.6;
-/** Selector the pointer-lock click handler is bound to (the Canvas wrapper), so UI clicks never lock. */
-export const WALK_LOCK_SELECTOR = '[data-walk-lock]';
 const WALK_SPEED = 1.5; // m/s
 const RUN_SPEED = 3; // m/s with Shift
-const TURN_SPEED = MathUtils.degToRad(100); // per second, Q/E keyboard turn
+const TURN_SPEED = MathUtils.degToRad(100); // per second, Z/C keyboard turn
 const ACCEL = 10; // damping lambda for velocity changes (higher = snappier)
 const WALK_FOV = 70;
 const DEFAULT_FOV = 50;
@@ -38,7 +40,8 @@ const PITCH_LIMIT = MathUtils.degToRad(75);
 /** Elements whose own keyboard handling wins over walking (mirrors the editor's shortcut guard). */
 const KEY_OWNERS = 'input, select, textarea, [contenteditable="true"], [role="menu"]';
 
-const KEYS: Record<string, WalkDir | 'reset'> = {
+// Q leaves the tour (Esc only pauses it while the pointer is locked), so the keyboard turn sits on Z/C.
+const KEYS: Record<string, WalkDir | 'reset' | 'exit'> = {
   KeyW: 'f',
   ArrowUp: 'f',
   KeyS: 'b',
@@ -47,8 +50,9 @@ const KEYS: Record<string, WalkDir | 'reset'> = {
   ArrowLeft: 'l',
   KeyD: 'r',
   ArrowRight: 'r',
-  KeyQ: 'tl',
-  KeyE: 'tr',
+  KeyZ: 'tl',
+  KeyC: 'tr',
+  KeyQ: 'exit',
   ShiftLeft: 'run',
   ShiftRight: 'run',
   KeyR: 'reset',
@@ -77,7 +81,9 @@ function setFov(camera: Camera, fov: number) {
 
 /**
  * WALKTHROUGH camera: mouse-look via pointer lock (click the canvas), WASD / arrow keys to walk at
- * eye height, Shift to run, Q/E to turn without the mouse, R to return to the start. Movement is
+ * eye height, Shift to run, Z/C to turn without the mouse, R to return to the start, Q to leave. Esc releases
+ * the pointer lock (the pause card in `WalkthroughExit` takes over); a refused lock falls back to
+ * drag-to-look. Movement is
  * velocity-damped so starts and stops feel smooth. Collision is the room boundary only
  * (`clampMoveToPolygon`); furniture is walkable. Desktop only — pointer lock has no touch story.
  * The camera is only touched from the frame loop so React never sees a hook value being mutated.
@@ -103,6 +109,12 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
       if (!d || e.ctrlKey || e.metaKey || e.altKey) return;
       if ((e.target as HTMLElement | null)?.closest(KEY_OWNERS)) return;
       if (document.querySelector('[role="dialog"]')) return;
+      if (d === 'exit') {
+        if (e.repeat || !walkExitsOnKey(walkLock.get(), e.code)) return;
+        e.preventDefault();
+        useEditorStore.getState().exitWalkthrough();
+        return;
+      }
       if (d === 'reset')
         spawned.current = null; // re-spawn on the next frame
       else setWalkKey(d, true);
@@ -110,17 +122,31 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
     };
     const up = (e: KeyboardEvent) => {
       const d = KEYS[e.code];
-      if (d && d !== 'reset') setWalkKey(d, false);
+      if (d && d !== 'reset' && d !== 'exit') setWalkKey(d, false);
     };
     const clear = () => clearWalkInput();
     const clearWhenHidden = () => {
       if (document.hidden) clearWalkInput();
     };
+    // Pointer-lock changes drive the pause card; a held key must not outlive the lock either.
+    const lockChange = () => {
+      const locked = Boolean(document.pointerLockElement);
+      if (!locked) clearWalkInput();
+      walkLock.dispatch({ type: 'lockChange', locked });
+    };
+    const lockError = () => walkLock.dispatch({ type: 'lockError' });
+    walkLock.reset();
+    if (document.pointerLockElement) walkLock.dispatch({ type: 'lockChange', locked: true });
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', clear);
     document.addEventListener('visibilitychange', clearWhenHidden);
+    document.addEventListener('pointerlockchange', lockChange);
+    document.addEventListener('pointerlockerror', lockError);
     return () => {
+      document.removeEventListener('pointerlockchange', lockChange);
+      document.removeEventListener('pointerlockerror', lockError);
+      walkLock.reset();
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', clear);
@@ -135,8 +161,11 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
 
   useEffect(() => {
     const element = gl.domElement;
+    // Drag-to-look: a finger always, the mouse when pointer lock was refused (embedded frame, browser).
+    const dragMouse = () => walkLock.get() === 'dragLook';
     const down = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') return;
+      if (event.pointerType === 'mouse' ? !dragMouse() || event.button !== 0 : event.pointerType !== 'touch')
+        return;
       lastTouchAt.current = Date.now();
       touchLook.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
       try {
@@ -168,7 +197,8 @@ export function WalkthroughRig({ room }: { room: RoomDocument }) {
     const click = (event: MouseEvent) => {
       if (touchLook.current || event.detail === 0) return;
       // A synthetic click follows touch release; PointerEvent pointerType is not available here.
-      if (Date.now() - lastTouchAt.current < 800) event.stopImmediatePropagation();
+      // In drag-to-look the lock is known to be refused: do not ask again on every click.
+      if (dragMouse() || Date.now() - lastTouchAt.current < 800) event.stopImmediatePropagation();
     };
     element.addEventListener('pointerdown', down, { capture: true, passive: false });
     element.addEventListener('pointermove', move, { capture: true, passive: false });

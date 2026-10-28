@@ -14,7 +14,7 @@ import { CameraMenu, ResetViewButton } from './chrome/CameraMenu';
 import { EditorMenu } from './chrome/EditorMenu';
 import { Fab, FLOAT_SHADOW, FloatPill } from './chrome/Fab';
 import { ToolRail } from './chrome/ToolRail';
-import { WalkthroughExit } from './chrome/Walkthrough';
+import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
@@ -313,6 +313,7 @@ export function EditorPage() {
             <WalkthroughExit />
           </div>
           <WalkthroughControls />
+          <WalkthroughOverlay />
         </>
       ) : (
         <div

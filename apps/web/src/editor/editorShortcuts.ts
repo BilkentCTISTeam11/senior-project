@@ -1,4 +1,5 @@
 import { useEditorStore } from './editor.store';
+import { walkExitsOnKey, walkLock } from './three/walkLock';
 
 export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   const s = useEditorStore.getState();
@@ -19,9 +20,16 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     return;
   }
   if (s.cameraMode === 'WALKTHROUGH') {
-    // Read-only tour: only Esc, and only when the pointer is not locked (the browser eats it then).
-    // The cost summary is the one panel that can be open over the tour; it takes the first Escape.
-    if (e.key === 'Escape' && !document.pointerLockElement) {
+    // Read-only tour: only Esc, and only when the pointer is not locked (the browser eats the first
+    // one, which pauses the tour; Q leaves from the rig). Some browsers still deliver that first Esc
+    // right after the unlock: it is not the second one. The cost summary is the one panel that can
+    // be open over the tour; it takes the first Escape.
+    if (
+      e.key === 'Escape' &&
+      !document.pointerLockElement &&
+      walkExitsOnKey(walkLock.get(), 'Escape') &&
+      !walkLock.isEscEcho()
+    ) {
       if (s.sheet === 'cost') s.openSheet(null);
       else s.exitWalkthrough();
     }
