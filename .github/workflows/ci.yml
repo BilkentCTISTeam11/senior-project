@@ -123,6 +123,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The migration chain job diffs against the base commit of the change.
+          fetch-depth: 0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -157,6 +160,13 @@ jobs:
 
       - name: Generate Prisma client
         run: pnpm db:generate
+
+      - name: Migration chain (empty to head, base to head, row contract, drift, immutability)
+        # Disposable chain_* databases on the CI server; see apps/api/test/run-migration-chain.cjs. The base is the PR's
+        # base commit (or the previous tip on a push), so a migration that collides with one already on the base fails here.
+        env:
+          CHAIN_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: pnpm --filter @keyif/api test:migration-chain
 
       - name: Apply migrations (Turkish FTS + PostGIS triggers)
         run: pnpm db:deploy

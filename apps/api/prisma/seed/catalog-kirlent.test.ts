@@ -5,9 +5,9 @@ const migrations = resolve(__dirname, '../migrations');
 const directory = readdirSync(migrations).find((name) => name.endsWith('_catalog_kirlent_leaf'))!;
 const sql = readFileSync(resolve(migrations, directory, 'migration.sql'), 'utf8');
 describe('additive kirlent migration SQL contract (no database)', () => {
-  it('runs after ProductKind foundation and only inserts one leaf, preserving conflicts', () => {
+  it('runs after the catalogue tree migration and only inserts one leaf, preserving conflicts', () => {
     expect(directory).toBeDefined();
-    expect(directory.split('_')[0]! > '20261023080000').toBe(true);
+    expect(directory.split('_')[0]! > '20261022101000').toBe(true);
     expect(sql.match(/INSERT INTO categories/g)).toHaveLength(1);
     expect(sql).toMatch(/ON CONFLICT \(slug\) DO NOTHING/);
     expect(sql).not.toMatch(/\b(?:UPDATE|DELETE|ALTER|DROP|TRUNCATE)\b/i);

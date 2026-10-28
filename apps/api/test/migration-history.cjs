@@ -1,7 +1,7 @@
 'use strict';
 /**
- * The one migration-history rule shared by the reviewed runner (test/run-surface-admission.cjs) and the db-check's
- * beforeAll (enforced before any fixture write). Pure and DB-free, so it is unit-tested (src/catalog/migration-history.spec.ts).
+ * The one migration-history rule shared by the reviewed runners (test/run-bootstrap.cjs and the promotion-locks
+ * db-check's beforeAll, enforced before any fixture write). Pure and DB-free, so it is unit-tested (src/catalog/migration-history.spec.ts).
  *
  * Rows come from `_prisma_migrations` (migration_name, checksum, finished_at, rolled_back_at). A failed migration that
  * was recovered with `prisma migrate resolve --rolled-back` has rolled_back_at set and is simply ignored; a successful

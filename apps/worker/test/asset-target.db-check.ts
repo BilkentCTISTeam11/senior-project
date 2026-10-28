@@ -97,14 +97,14 @@ describe('CV2-03b1 real OBJECT target/promotion safety', () => {
     connected = true;
     expect((await db.query('SELECT current_database() AS name, current_schema() AS schema')).rows)
       .toEqual([{ name: 'keyif_catalog_e2e', schema: 'public' }]);
-    // CV2-03c replaced the closed OBJECT-only gate with the shape/publication/commercial constraints.
+    // CV2-03r: the integrity constraints of the incremental surface migration (dims, commercial shape, no SURFACE bundle).
     const gate = await db.query(`SELECT conname, convalidated FROM pg_constraint WHERE conrelid = 'public.products'::regclass
-      AND conname IN ('products_kind_admission','products_kind_shape','products_surface_commercial','products_surface_publication_closed') ORDER BY conname`);
-    expect(gate.rows).toEqual([{ conname: 'products_kind_shape', convalidated: true }, { conname: 'products_surface_commercial', convalidated: true }, { conname: 'products_surface_publication_closed', convalidated: true }]);
+      AND conname IN ('products_dims_positive_finite','products_surface_commercial','products_surface_not_bundle') ORDER BY conname`);
+    expect(gate.rows).toEqual([{ conname: 'products_dims_positive_finite', convalidated: true }, { conname: 'products_surface_commercial', convalidated: true }, { conname: 'products_surface_not_bundle', convalidated: true }]);
     const column = await db.query(`SELECT is_nullable, column_default, udt_schema, udt_name FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'kind'`);
     expect(column.rows).toEqual([{ is_nullable: 'NO', column_default: `'OBJECT'::"ProductKind"`, udt_schema: 'public', udt_name: 'ProductKind' }]);
-    const migration = '20261023080000_product_kind_foundation';
+    const migration = '20261027213000_surface_integrity_on_specs';
     const sql = readFileSync(new URL(`../../api/prisma/migrations/${migration}/migration.sql`, import.meta.url), 'utf8');
     const history = await db.query('SELECT checksum, finished_at, rolled_back_at FROM _prisma_migrations WHERE migration_name = $1', [migration]);
     expect(history.rows).toHaveLength(1);
