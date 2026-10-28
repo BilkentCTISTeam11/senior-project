@@ -19,33 +19,31 @@ set -o pipefail      # a failing left side of `cmd | tee file` must not look lik
 set -o noclobber     # `> file` refuses to overwrite an existing dump or evidence file (use a new name, never `>|`)
 stamp() { date -u +%Y%m%dT%H%M%SZ; }
 
-# precheck <database>: the 03c precondition as a COUNT. Prints `problems=N`; returns 0 only when N is exactly 0.
-# It cannot pass on empty input: the SQL must come out of git non-empty and name the trigger, and psql must print a number.
-# Every step is checked explicitly (no reliance on `set -e`, which bash ignores inside `a && b` and `a || b` lists).
+# precheck <database>: the CV2-03r surface-integrity precheck (read only). Prints `precheck=ok` and returns 0 only when the
+# SQL ran to its final ROLLBACK without an exception. It cannot pass on empty input: the SQL must come out of git non-empty and
+# name the preflight, and psql (ON_ERROR_STOP) must print BEGIN, DO and ROLLBACK.
 precheck() {
   local ref="${PRECHECK_REF:-origin/main}" file out
   file="$BK/precheck-$1-$(stamp)-$RANDOM.sql"
-  git show "$ref:apps/api/prisma/preconditions/20261027213000_surface_draft_admission.precheck.sql" > "$file" \
-    && [[ -s "$file" ]] && grep -q 'products_kind_immutable_trg' "$file" \
+  git show "$ref:apps/api/prisma/preconditions/20261027213000_surface_integrity.precheck.sql" > "$file" \
+    && [[ -s "$file" ]] && grep -q 'surface_integrity preflight' "$file" \
     || { echo "precheck: the SQL is not readable from $ref" >&2; return 2; }
-  { echo 'SELECT count(*) AS problems FROM ('; sed 's/;[[:space:]]*$//' "$file"; echo ') q;'; } > "$file.count.sql" || return 2
-  out=$(c exec -T postgres psql -U keyif -d "$1" -v ON_ERROR_STOP=1 -At -f - < "$file.count.sql") \
-    || { echo "precheck: psql failed" >&2; return 2; }
-  [[ "$out" =~ ^[0-9]+$ ]] || { echo "precheck: unreadable result '$out'" >&2; return 2; }
-  echo "problems=$out"
-  [[ "$out" == 0 ]]
+  out=$(c exec -T postgres psql -U keyif -d "$1" -v ON_ERROR_STOP=1 -At -f - < "$file") \
+    || { echo "precheck: the preflight refused (see the message above: counts and up to 20 ids)" >&2; return 1; }
+  [[ "$out" == $'BEGIN\nDO\nROLLBACK' ]] || { echo "precheck: unexpected output '$out'" >&2; return 2; }
+  echo "precheck=ok"
 }
 ```
 
-`c` is the helper of `docs/ops/deploy-ai-server.md` §5. Secrets stay in `infra/.env.production`; no command below prints them. `precheck` wraps the reviewed read-only SELECT
-(`apps/api/prisma/preconditions/20261027213000_surface_draft_admission.precheck.sql`) unchanged in `SELECT count(*) ... FROM (...) q`, so a pass is a printed `problems=0`, never an empty output.
-Rehearsed locally: trigger present gives `problems=0` rc 0; a database with a bare `products` table gives `problems=1` rc 1; a bad git ref, a missing database and an unreadable result all fail non-zero.
+`c` is the helper of `docs/ops/deploy-ai-server.md` §5. Secrets stay in `infra/.env.production`; no command below prints them. `precheck` runs the reviewed read-only
+`apps/api/prisma/preconditions/20261027213000_surface_integrity.precheck.sql` (the same predicates as the migration preflight of `20261027213000_surface_integrity_on_specs`; a unit test compares the texts), so a pass is a printed
+`precheck=ok`, never an empty output. Rehearsed in CI (`test/run-migration-chain.cjs`, scenario S2b): a SURFACE row with stock makes it raise with the row id, and the head deploy then stops at the migration preflight with nothing applied.
 
 ## 0. Order of events
 
 | step | what                                                                                                                                               | gate                              | section |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------- |
-| 1    | pre-deploy read-only checks, **03c precondition SQL**, DB backup, restore rehearsal, `migrate deploy` rehearsal on the restored copy, R2 inventory | none (read-only, scratch DB only) | 1       |
+| 1    | pre-deploy read-only checks, **surface-integrity precheck**, DB backup, restore rehearsal, `migrate deploy` rehearsal on the restored copy, R2 inventory | none (read-only, scratch DB only) | 1       |
 | 2    | `infra/deploy.sh origin/main` (applies every pending catalogue-v2 migration, forward only)                                                         | **G-D1**                          | 2       |
 | 2b   | **bootstrap of the fresh live DB**: plan definitions, room templates, optional admin (`node dist/bootstrap/cli.js` in the api container)           | **G-D1** (same go; writes live)   | 2.1     |
 | 3    | post-deploy checks, importer `self-check`, `smoke`, scratch directory, `verify`, `plan`                                                            | none (read-only)                  | 3       |
@@ -60,30 +58,21 @@ Never start the `importer` service by hand or with the prod file alone.
 
 ## 1. Before the deploy (G-D1): checks, backup, rehearsals
 
-### 1.1 The 03c precondition (read-only)
+### 1.1 The surface-integrity precheck (read-only)
 
-The migration `20261027213000_surface_draft_admission` assumes the immutability trigger `products_kind_immutable_trg` is enabled. That trigger is created by `20261023080000_product_kind_foundation` (03a).
-Decide by migration history, not by the SQL alone:
+Live already runs main's `product_surface_specs` (PR #25). Since then vendors can create SURFACE rows that PR #25 accepts but the new integrity rules refuse (product `stock`, a bundle membership or model request on a SURFACE,
+duplicate `targets`, a LITRE paint without colour or coverage). The migration `20261027213000_surface_integrity_on_specs` stops the deploy on such a row (fail-closed, before the restart); this check finds it first, so the deploy never starts:
 
 ```bash
 git fetch --tags --prune origin
 git rev-parse --verify --quiet origin/main && git log -1 --format='origin/main %h %ci'          # the ref you are about to deploy
-A03=$(c exec -T postgres psql -U keyif -d keyif -At -c "SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261023080000_product_kind_foundation' AND finished_at IS NOT NULL AND rolled_back_at IS NULL")
-echo "03a applied on live: ${A03:-<unreadable>}"
-if [[ "$A03" == 1 ]]; then
-  precheck keyif && echo "GO: 03c precondition holds on live" || echo "STOP: do not deploy; repair only through a separately reviewed forward change"
-elif [[ "$A03" == 0 ]]; then
-  echo "03a not live yet: the gate is the migrated scratch copy in 1.5 (expect problems=1 here, informational)"; precheck keyif || true
-else
-  echo "STOP: could not read the migration history"
-fi
+precheck keyif && echo "GO: the surface-integrity precheck passes on live" || echo "STOP: do not deploy"
 ```
 
-- `03a applied = 1`: `precheck keyif` must print `problems=0`. Anything else is a STOP.
-- `03a applied = 0` (live is before 03a, the expected case): the trigger is created by the very deploy the gate protects, so this run cannot prevent anything (it prints `problems=1` by construction). The **preventive control is
-  the migrated scratch copy in 1.5**, which must print `problems=0`; the run in 3.1 right after the deploy only confirms it. Put the 1.5 result in the G-D1 request as an explicit go/no-go line.
+On a hit the deploy stops. The row is inspected and repaired by a separately reviewed forward statement, never by a silent UPDATE inside the migration, and the owner decides (CV2-03r section 12, question 1).
+The same precheck must also pass on the migrated scratch copy in 1.5 and again in 3.1.
 
-### 1.2 Live read-only facts (from `CV2-03c-validation.md`)
+### 1.2 Live read-only facts (history: `CV2-03c-validation.md`, superseded by CV2-03r)
 
 ```bash
 c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 -At <<'SQL' | tee "$BK/live-facts-$(stamp).txt"
@@ -97,7 +86,7 @@ SQL
 ```
 
 `unfinished_migrations` and `long_transactions` must be 0 (a failed migration row makes every later deploy fail with P3009; recovery is in `CV2-03c-validation.md`, "If it fails"). Note `migration_fingerprint`: 1.5 compares it
-after the rehearsal to prove live was not touched. The 03c data checks (`kind <> 'OBJECT'`, non-positive dimensions) need the `kind` column, which exists only after 03a, so on a pre-03a live they run in 1.5.
+after the rehearsal to prove live was not touched. The `kind` column already exists on live (PR #25).
 
 ### 1.3 Manual database backup (new procedure; F21)
 
@@ -162,9 +151,8 @@ command, and it can only reach `migrate` after the URL has been proven to point 
   [[ "$(c exec -T postgres psql -U keyif -d "$SCRATCH" -At -c "SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261028090000_catalog_import_provenance' AND finished_at IS NOT NULL")" == 1 ]]
   [[ "$(c exec -T postgres psql -U keyif -d "$SCRATCH" -At -c "SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL")" == 0 ]]
   [[ "$(c exec -T postgres psql -U keyif -d keyif -At -c "$FP")" == "$LIVE_BEFORE" ]]      # live history unchanged
-  precheck "$SCRATCH"                                                               # must print problems=0
-  [[ "$(c exec -T postgres psql -U keyif -d "$SCRATCH" -At -c "SELECT count(*) FROM products WHERE kind <> 'OBJECT'")" == 0 ]]
-  echo "G-D1 GO/NO-GO: GO. Migrations applied on the scratch copy, precheck problems=0, no non-OBJECT products, live migration history unchanged ($LIVE_BEFORE)."
+  precheck "$SCRATCH"                                                               # must print precheck=ok
+  echo "G-D1 GO/NO-GO: GO. Migrations applied on the scratch copy, precheck=ok, live migration history unchanged ($LIVE_BEFORE)."
 )
 if [[ $? == 0 ]]; then :; else echo "G-D1 GO/NO-GO: NO-GO. Read the error above; nothing live was changed by this block."; fi
 ```
@@ -276,7 +264,7 @@ Undo (before any real user exists): `DELETE FROM plan_definitions` fails once a 
 ### 3.1 Live checks
 
 ```bash
-precheck keyif && echo "GO: 03c precondition holds on live after the deploy" || echo "STOP: do not run the importer"      # confirms 1.5; it cannot prevent anything now
+precheck keyif && echo "GO: the surface-integrity precheck still passes on live" || echo "STOP: do not run the importer"      # confirms 1.1 and 1.5
 c exec -T postgres psql -U keyif -d keyif -v ON_ERROR_STOP=1 -At <<'SQL'
 SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;      -- 0
 SELECT to_regclass('public.catalog_import_batches') IS NOT NULL AS provenance_tables;               -- t

@@ -309,3 +309,5 @@ the coverage check can be repeated per room type when new scans bring new object
   "photos", or must they wait for manufacturer material / own capture?
 - Q5: Which manufacturers/shops to ask for permission (appliances, sanitaryware, heating, doors,
   windows, modular sofa modules)?
+
+> **Update 2026-10-28 (CV2-03r):** surface and opening products live on main's `product_surface_specs` / `product_opening_specs` (PR #25); the catalogue branch adds only the integrity migration `20261027213000_surface_integrity_on_specs`. See [CV2-03r](CV2-03r-surface-rebase-on-main.md).

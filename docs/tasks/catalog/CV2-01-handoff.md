@@ -67,3 +67,5 @@ realistic 3D model and ≥2 photos, in one category tree. Toy-like (Kenney) prod
 3. Subtask 2 (finishes as products) and 3 (openings) specs.
 4. Subtask 4 repo code (seed gate + importer) when the main window hands over the manifest.
 5. Subtasks 5–8.
+
+> **Update 2026-10-28 (CV2-03r):** the 03a/03c migrations and the `vendor|admin/surface-products` routes were replaced; DBs built from the old PR #27 need `prisma migrate reset`. CI now runs `test:migration-chain` (empty to head, base to head, row contract, drift, immutability). See [CV2-03r](CV2-03r-surface-rebase-on-main.md).
