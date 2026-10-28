@@ -30,7 +30,13 @@ import {
   type Selection,
   type Source,
 } from './schema';
-import { SEED_DATA, type SeedDataBytes } from './seed-data';
+import {
+  SEED_DATA,
+  SEED_HEIGHTMAPS_BYTES,
+  SEED_METADATA_BYTES,
+  type SeedDataBytes,
+} from './seed-data';
+export type { SeedDataBytes } from './seed-data';
 import { parseStrictJson } from './strict-json';
 
 /* ------------------------------------------------------------------ pins */
@@ -58,6 +64,13 @@ export interface SeedImportPins {
   supplementCompletedSha256: string | null;
   /** `mobileDerivationPending` ids (`<source>:<modelId>`), sorted. */
   mobileDerivationPendingIds: readonly string[];
+  /**
+   * Raw-bytes sha256 of the committed `data/seed-v2-metadata.json` (05b-3 `generate`). `null` until that
+   * file is generated and reviewed; then the data and the pin land in the same commit (R2-2).
+   */
+  seedMetadataSha256: string | null;
+  /** Raw-bytes sha256 of `data/seed-v2-heightmaps.json` (split from the metadata to fit the 1.5 MB cap, review m9). */
+  seedHeightMapsSha256: string | null;
 }
 
 /**
@@ -85,6 +98,10 @@ export const SEED_IMPORT_PINS: Readonly<SeedImportPins> = Object.freeze({
     'renoda-sam3d:coffee-machine-espresso',
     'renoda-sam3d:toilet-close-coupled',
   ]),
+  // SEED_METADATA_PIN (the `generate` mode rewrites exactly this line)
+  seedMetadataSha256: null,
+  // SEED_HEIGHTMAPS_PIN (the `generate` mode rewrites exactly this line)
+  seedHeightMapsSha256: null,
 });
 
 /* -------------------------------------------------------------- defaults */
@@ -564,8 +581,11 @@ function recordObjects(
 
 /* ------------------------------------------------------------- metadata */
 
+/** The committed object-key shape (D5): `products/<uuid>/(assets|images)/<file>`. */
+export const SEED_KEY_PATTERN =
+  /^products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(assets|images)\/[A-Za-z0-9._-]+$/;
 const ObjectSchema = z.strictObject({
-  key: z.string().min(1),
+  key: z.string().regex(SEED_KEY_PATTERN),
   sha256: HashSchema,
   bytes: z.number().int().positive(),
   contentType: z.string().min(1),
@@ -832,13 +852,481 @@ export const SeedImportPlanSchema = z.strictObject({
 export type SeedImportPlan = z.infer<typeof SeedImportPlanSchema>;
 export type PlanRecord = z.infer<typeof PlanRecordSchema>;
 
+/* ----------------------------------------------- committed metadata file */
+
+/** Height map as `computeHeightMap` produces it: `n x n` cells, both bounds null (empty) or both numbers. */
+export const HeightMapSchema = z
+  .strictObject({
+    n: z.number().int().min(1).max(64),
+    min: z.array(z.number().finite().nullable()),
+    max: z.array(z.number().finite().nullable()),
+  })
+  .superRefine((map, ctx) => {
+    const cells = map.n * map.n;
+    const bad = (message: string) => ctx.addIssue({ code: 'custom', message });
+    if (map.min.length !== cells || map.max.length !== cells) return bad('height_map_shape');
+    for (let i = 0; i < cells; i++) {
+      const lo = map.min[i];
+      const hi = map.max[i];
+      if ((lo === null) !== (hi === null)) return bad('height_map_cell');
+      if (lo !== null && hi !== null && lo! > hi!) return bad('height_map_cell');
+    }
+  });
+export type HeightMapValue = z.infer<typeof HeightMapSchema>;
+
+const BoundsValueSchema = z.strictObject({
+  min: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),
+  max: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),
+});
+/** Measured facts of a mobile file the worker derived (the manifest has none for it). */
+export const DerivedMobileFactsSchema = z.strictObject({
+  triangles: z.number().int().nonnegative(),
+  maxTexturePx: z.number().int().nonnegative(),
+  bounds: BoundsValueSchema,
+});
+export const SeedFileRecordSchema = SeedMetadataRecordSchema.omit({ mobile: true }).extend({
+  mobile: ObjectSchema.extend({ derived: DerivedMobileFactsSchema.optional() }),
+});
+export type SeedFileRecord = z.infer<typeof SeedFileRecordSchema>;
+/**
+ * The committed `data/seed-v2-metadata.json` (05b-3, R2-2, §2.15): the pure manifest-derived part plus the
+ * measured facts of derived mobile files. The height maps live in the sibling `seed-v2-heightmaps.json` (the
+ * spec's own contingency: together they exceed the 1.5 MB cap, 1.83 MB measured on the real S data). No binaries,
+ * no `private_name`, no server paths, no receipts, no URLs.
+ */
+export const SeedMetadataFileSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  derivedFrom: SeedMetadataSchema.shape.derivedFrom,
+  records: z.array(SeedFileRecordSchema),
+});
+export type SeedMetadataFile = z.infer<typeof SeedMetadataFileSchema>;
+/** The committed `data/seed-v2-heightmaps.json`: one 16 x 16 map per model, bound to the metadata by its manifest part. */
+export const SeedHeightMapsSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  manifestPartSha256: HashSchema,
+  maps: z.record(z.string(), HeightMapSchema),
+});
+export type SeedHeightMaps = z.infer<typeof SeedHeightMapsSchema>;
+/** Hard cap on each committed file (spec R2-3). */
+export const SEED_METADATA_MAX_BYTES = 1_500_000;
+
+/** Per-record stage output (`stage` mode): the facts only the bundle can give. */
+export const StageSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  inputs: z.strictObject({
+    manifestsSha256: HashSchema,
+    registrySha256: HashSchema,
+    reportSha256: HashSchema,
+    defaultsSha256: HashSchema,
+    bundleSha256: HashSchema,
+  }),
+  records: z.record(
+    z.string(),
+    z.strictObject({
+      heightMap: HeightMapSchema,
+      /** The mobile file as measured (A's, equal to the manifest) or the derived one. */
+      mobile: z.strictObject({ sha256: HashSchema, bytes: z.number().int().positive() }),
+    }),
+  ),
+  derived: z.record(
+    z.string(),
+    DerivedMobileFactsSchema.extend({ sha256: HashSchema, bytes: z.number().int().positive() }),
+  ),
+  /** sha256 -> `jpeg|png|webp` from the bundle index, cross-checked against decoded bytes. */
+  imageFormats: z.record(HashSchema, z.string()),
+});
+export type Stage = z.infer<typeof StageSchema>;
+
+/**
+ * Merges the stage output into the pure manifest-derived part. Pure and deterministic: the derived mobile
+ * records, the height maps and nothing else. Throws stable codes (`stage_record_missing`,
+ * `stage_record_extra`, `stage_mobile_mismatch`, `stage_derived_missing`, `stage_derived_extra`).
+ */
+export function buildSeedMetadataFile(pure: SeedMetadata, stage: Stage): SeedMetadataFile {
+  const keys = new Set(pure.records.map((r) => r.modelKey));
+  for (const k of Object.keys(stage.records)) need(keys.has(k), 'stage_record_extra');
+  const pending = new Set(
+    pure.records.filter((r) => 'derivation' in r.mobile).map((r) => r.modelKey),
+  );
+  for (const k of Object.keys(stage.derived)) need(pending.has(k), 'stage_derived_extra');
+  const records = pure.records.map((r): SeedFileRecord => {
+    const staged = Object.hasOwn(stage.records, r.modelKey) ? stage.records[r.modelKey] : undefined;
+    need(!!staged, 'stage_record_missing');
+    let mobile: SeedFileRecord['mobile'];
+    if ('derivation' in r.mobile) {
+      const derived = Object.hasOwn(stage.derived, r.modelKey)
+        ? stage.derived[r.modelKey]
+        : undefined;
+      need(!!derived, 'stage_derived_missing');
+      need(
+        staged!.mobile.sha256 === derived!.sha256 && staged!.mobile.bytes === derived!.bytes,
+        'stage_mobile_mismatch',
+      );
+      mobile = {
+        key: r.mobile.key,
+        sha256: derived!.sha256,
+        bytes: derived!.bytes,
+        contentType: r.mobile.contentType,
+        derived: {
+          triangles: derived!.triangles,
+          maxTexturePx: derived!.maxTexturePx,
+          bounds: derived!.bounds,
+        },
+      };
+    } else {
+      need(
+        staged!.mobile.sha256 === r.mobile.sha256 && staged!.mobile.bytes === r.mobile.bytes,
+        'stage_mobile_mismatch',
+      );
+      mobile = {
+        key: r.mobile.key,
+        sha256: r.mobile.sha256,
+        bytes: r.mobile.bytes,
+        contentType: r.mobile.contentType,
+      };
+    }
+    const { mobile: _drop, ...rest } = r;
+    void _drop;
+    return SeedFileRecordSchema.parse({ ...rest, mobile });
+  });
+  return SeedMetadataFileSchema.parse({
+    schemaVersion: 1,
+    derivedFrom: pure.derivedFrom,
+    records,
+  });
+}
+
+/** The height maps of the stage output as a committed file (same record order as the metadata). */
+export function buildSeedHeightMaps(pure: SeedMetadata, stage: Stage): SeedHeightMaps {
+  const maps: Record<string, HeightMapValue> = {};
+  for (const r of pure.records) {
+    const staged = Object.hasOwn(stage.records, r.modelKey) ? stage.records[r.modelKey] : undefined;
+    need(!!staged, 'stage_record_missing');
+    maps[r.modelKey] = staged!.heightMap;
+  }
+  return SeedHeightMapsSchema.parse({
+    schemaVersion: 1,
+    manifestPartSha256: pure.derivedFrom.manifestPartSha256,
+    maps,
+  });
+}
+
+/** Inverse of `buildSeedMetadataFile`: strips the derived mobile marker back to the pure shape. */
+export function manifestPartOf(file: SeedMetadataFile): SeedMetadata {
+  const records = file.records.map((r): SeedMetadataRecord => {
+    const { mobile, ...rest } = r;
+    const { derived, ...object } = mobile;
+    return SeedMetadataRecordSchema.parse({
+      ...rest,
+      mobile: derived
+        ? { key: object.key, contentType: object.contentType, derivation: 'worker' }
+        : object,
+    });
+  });
+  return { schemaVersion: 1, derivedFrom: file.derivedFrom, records };
+}
+
+/**
+ * The exact bytes `generate` commits. Keys sorted (byte order), objects pretty-printed with two spaces, arrays
+ * of scalars on one line without spaces (height maps are 2 x n*n numbers per record and must fit the
+ * 1.5 MB cap), trailing newline. Deterministic; the file is listed in `.prettierignore` because prettier
+ * would re-wrap the number arrays and so change the pinned bytes.
+ */
+export function serializeSeedMetadata(file: SeedMetadataFile | SeedHeightMaps): string {
+  const scalar = (v: unknown) => v === null || typeof v !== 'object';
+  const write = (value: unknown, indent: string): string => {
+    if (Array.isArray(value)) {
+      if (value.every(scalar)) return `[${value.map((v) => JSON.stringify(v)).join(',')}]`;
+      const inner = `${indent}  `;
+      return `[\n${value.map((v) => inner + write(v, inner)).join(',\n')}\n${indent}]`;
+    }
+    if (value && typeof value === 'object') {
+      const entries = Object.entries(value as Record<string, unknown>)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => byteCompare(a, b));
+      if (!entries.length) return '{}';
+      const inner = `${indent}  `;
+      return `{\n${entries
+        .map(([k, v]) => `${inner}${JSON.stringify(k)}: ${write(v, inner)}`)
+        .join(',\n')}\n${indent}}`;
+    }
+    return JSON.stringify(value);
+  };
+  return `${write(file, '')}\n`;
+}
+
+/** Same deterministic serialisation for the height-map file. */
+export const serializeHeightMaps = serializeSeedMetadata;
+
+export interface LoadedSeedMetadata {
+  file: SeedMetadataFile;
+  heightMaps: SeedHeightMaps;
+  defaults: SeedImportDefaults;
+  sha256: string;
+  heightMapsSha256: string;
+}
+/**
+ * Loads the committed metadata (embedded by default). Pin, size cap, strict parse, schema, the
+ * `manifestPartSha256` recomputation and the binding to the reviewed input pins are all checked;
+ * `seed_metadata_unavailable` when the file has not been generated yet.
+ */
+export function loadSeedMetadata(
+  bytes: Uint8Array | string | null = SEED_METADATA_BYTES,
+  pins: SeedImportPins = SEED_IMPORT_PINS,
+  data: SeedDataBytes = SEED_DATA,
+  heightMapBytes: Uint8Array | string | null = SEED_HEIGHTMAPS_BYTES,
+): LoadedSeedMetadata {
+  need(bytes !== null && heightMapBytes !== null, 'seed_metadata_unavailable');
+  need(
+    pins.seedMetadataSha256 !== null && pins.seedHeightMapsSha256 !== null,
+    'seed_metadata_unpinned',
+  );
+  const raw = typeof bytes === 'string' ? Buffer.from(bytes, 'utf8') : bytes!;
+  need(raw.length <= SEED_METADATA_MAX_BYTES, 'seed_metadata_too_large');
+  need(sha256(raw) === pins.seedMetadataSha256, 'input_pin_mismatch:seed_metadata');
+  const rawMaps =
+    typeof heightMapBytes === 'string' ? Buffer.from(heightMapBytes, 'utf8') : heightMapBytes!;
+  need(rawMaps.length <= SEED_METADATA_MAX_BYTES, 'seed_metadata_too_large');
+  need(sha256(rawMaps) === pins.seedHeightMapsSha256, 'input_pin_mismatch:seed_heightmaps');
+  assertEmbeddedSeedData(data, pins);
+  const file = SeedMetadataFileSchema.parse(strict(raw));
+  need(
+    sha256(stableJson(manifestPartOf(file).records)) === file.derivedFrom.manifestPartSha256,
+    'metadata_manifest_part_mismatch',
+  );
+  const from = file.derivedFrom;
+  need(
+    from.manifestsSha256 === pins.manifestsSha256 &&
+      from.registrySha256 === pins.registrySha256 &&
+      from.reportSha256 === pins.reportSha256 &&
+      from.selectionSha256 === pins.selection.sha256 &&
+      from.defaultsSha256 === pins.defaultsSha256,
+    'metadata_inputs_mismatch',
+  );
+  need(file.records.length === pins.selection.total, 'selected_count_mismatch');
+  const heightMaps = SeedHeightMapsSchema.parse(strict(rawMaps));
+  need(
+    heightMaps.manifestPartSha256 === file.derivedFrom.manifestPartSha256 &&
+      Object.keys(heightMaps.maps).length === file.records.length &&
+      file.records.every((r) => Object.hasOwn(heightMaps.maps, r.modelKey)),
+    'metadata_heightmaps_mismatch',
+  );
+  const defaults = SeedImportDefaultsSchema.parse(parseStrictJson(data.seedImportDefaults));
+  assertMetadataDerivations(file, defaults);
+  return { file, heightMaps, defaults, sha256: sha256(raw), heightMapsSha256: sha256(rawMaps) };
+}
+
+const IMAGE_EXT_BY_TYPE: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.values(IMAGE_FORMATS).map((f) => [f.contentType, f.ext]),
+);
+/**
+ * Defence in depth on top of the pin (review m6): every id, key, slug, anchor, fixture type, price and vendor of the
+ * committed file must equal what the reviewed formulas derive from the record's own keys and the embedded defaults.
+ */
+export function assertMetadataDerivations(file: SeedMetadataFile, defaults: SeedImportDefaults) {
+  for (const r of file.records) {
+    need(r.ids.productId === uuid5(r.productKey), 'metadata_derivation_mismatch');
+    need(r.ids.assetId === uuid5(`${r.modelKey}:asset:1`), 'metadata_derivation_mismatch');
+    const exts = r.images.map((i) => IMAGE_EXT_BY_TYPE[i.contentType]);
+    need(
+      exts.every((e) => !!e),
+      'metadata_derivation_mismatch',
+    );
+    need(
+      r.ids.imageIds.every((id, i) => id === uuid5(`${r.modelKey}:image:${r.images[i]!.sha256}`)),
+      'metadata_derivation_mismatch',
+    );
+    const keys = seedObjectKeys(
+      { productKey: r.productKey, modelKey: r.modelKey, ...r.ids },
+      exts as string[],
+    );
+    need(
+      r.primary.key === keys.primary &&
+        r.mobile.key === keys.mobile &&
+        r.images.every((i, n) => i.key === keys.images[n]) &&
+        r.primary.contentType === GLB_CONTENT_TYPE &&
+        r.mobile.contentType === GLB_CONTENT_TYPE,
+      'metadata_derivation_mismatch',
+    );
+    const own = seedProductDefaults(r.productKey, r.categorySlug, defaults);
+    need(
+      r.slug === seedSlug(r.publicName, r.productKey) &&
+        r.anchorType === ANCHOR_TYPES[r.mount] &&
+        r.fixtureType === own.fixtureType &&
+        r.price === own.price &&
+        defaults.vendors.find((v) => v.sources.includes(r.source))?.slug === r.vendorSlug,
+      'metadata_derivation_mismatch',
+    );
+  }
+}
+/**
+ * Review M1: once the metadata is committed and pinned, the stage output that `upload`/`apply`/`report` use on the
+ * bundle path (derived mobile files, height maps) must rebuild to exactly the committed bytes. Before the file exists
+ * (pin `null`) there is nothing to bind and this is a no-op. Throws `stage_metadata_mismatch`.
+ */
+export function assertStageBoundToMetadata(
+  verified: VerifiedSeedInputs,
+  stage: Stage,
+  bytes: Uint8Array | string | null = SEED_METADATA_BYTES,
+  pins: SeedImportPins = SEED_IMPORT_PINS,
+  data: SeedDataBytes = SEED_DATA,
+  heightMapBytes: Uint8Array | string | null = SEED_HEIGHTMAPS_BYTES,
+): void {
+  if (pins.seedMetadataSha256 === null && pins.seedHeightMapsSha256 === null) return;
+  loadSeedMetadata(bytes, pins, data, heightMapBytes); // pins, schemas, derivations, inputs
+  const pure = deriveSeedMetadata(verified, stage.imageFormats);
+  need(
+    sha256(serializeSeedMetadata(buildSeedMetadataFile(pure, stage))) === pins.seedMetadataSha256 &&
+      sha256(serializeHeightMaps(buildSeedHeightMaps(pure, stage))) === pins.seedHeightMapsSha256,
+    'stage_metadata_mismatch',
+  );
+}
+
+/**
+ * Rewrites the one marked pin line of `seed-import.ts` source (the `generate` mode does this when it
+ * writes the metadata file). Refuses a source without the marker rather than guessing.
+ */
+export function pinSeedMetadataSource(
+  source: string,
+  metadataSha256: string,
+  heightMapsSha256: string,
+): string {
+  need(
+    /^[a-f0-9]{64}$/.test(metadataSha256) && /^[a-f0-9]{64}$/.test(heightMapsSha256),
+    'invalid_pin',
+  );
+  const meta = /(\/\/ SEED_METADATA_PIN[^\n]*\n\s*seedMetadataSha256: )(null|'[a-f0-9]{64}')(,)/;
+  const maps =
+    /(\/\/ SEED_HEIGHTMAPS_PIN[^\n]*\n\s*seedHeightMapsSha256: )(null|'[a-f0-9]{64}')(,)/;
+  need(meta.test(source) && maps.test(source), 'pin_marker_missing');
+  return source.replace(meta, `$1'${metadataSha256}'$3`).replace(maps, `$1'${heightMapsSha256}'$3`);
+}
+
+/** What a plan is computed from, whichever way it was obtained (verified manifests or committed metadata). */
+export interface PlanSourceRecord {
+  /** Pure-shaped record: `mobile` is concrete, or `{derivation:'worker'}` while still pending. */
+  record: SeedMetadataRecord;
+  familyOriginalKey: string | null;
+  /** The manifest has no mobile file for this record yet (needs stage output). */
+  mobilePending: boolean;
+  /** The mobile file was derived by the worker (pending, or concrete in the committed file). */
+  mobileDerived: boolean;
+}
+export interface PlanSource {
+  inputs: SeedImportPlan['inputs'];
+  vendors: SeedImportDefaults['vendors'];
+  records: PlanSourceRecord[];
+  /** `derivedFrom.manifestPartSha256`: what `metadata_sha256` of a batch is built from. */
+  manifestPartSha256: string;
+  /** Present when the source already carries the bundle-dependent facts (committed metadata). */
+  staged: Readonly<
+    Record<string, { heightMap: HeightMapValue; mobile: { sha256: string; bytes: number } }>
+  > | null;
+}
+const omitDerived = (mobile: SeedFileRecord['mobile']) => ({
+  key: mobile.key,
+  sha256: mobile.sha256,
+  bytes: mobile.bytes,
+  contentType: mobile.contentType,
+});
+export function planSourceOf(input: PlanInput): PlanSource {
+  need(!!input.verified !== !!input.metadata, 'plan_input_invalid');
+  if (input.metadata) {
+    const { file, defaults } = input.metadata;
+    return {
+      inputs: {
+        manifestsSha256: file.derivedFrom.manifestsSha256,
+        registrySha256: file.derivedFrom.registrySha256,
+        reportSha256: file.derivedFrom.reportSha256,
+        selectionSha256: file.derivedFrom.selectionSha256,
+        gateSha256: file.derivedFrom.gateSha256,
+        defaultsSha256: file.derivedFrom.defaultsSha256,
+      },
+      vendors: defaults.vendors,
+      manifestPartSha256: file.derivedFrom.manifestPartSha256,
+      records: manifestPartOf(file).records.map((record, i) => ({
+        // The committed file keeps the mobile concrete; the derived marker lives on the file record.
+        record: file.records[i]!.mobile.derived
+          ? { ...record, mobile: omitDerived(file.records[i]!.mobile) }
+          : record,
+        familyOriginalKey: null,
+        mobilePending: false,
+        mobileDerived: !!file.records[i]!.mobile.derived,
+      })),
+      staged: Object.fromEntries(
+        file.records.map((r) => [
+          r.modelKey,
+          {
+            heightMap: input.metadata!.heightMaps.maps[r.modelKey]!,
+            mobile: { sha256: r.mobile.sha256, bytes: r.mobile.bytes },
+          },
+        ]),
+      ),
+    };
+  }
+  const verified = input.verified!;
+  const pure = deriveSeedMetadata(verified, input.imageFormats);
+  return {
+    inputs: {
+      manifestsSha256: verified.hashes.manifests,
+      registrySha256: verified.hashes.registry,
+      reportSha256: verified.hashes.report,
+      selectionSha256: verified.hashes.selection,
+      gateSha256: verified.hashes.gate,
+      defaultsSha256: verified.hashes.defaults,
+    },
+    vendors: verified.defaults.vendors,
+    manifestPartSha256: pure.derivedFrom.manifestPartSha256,
+    records: pure.records.map((record, i) => ({
+      record,
+      familyOriginalKey: verified.selected[i]!.familyOriginalKey,
+      mobilePending: 'derivation' in record.mobile,
+      mobileDerived: 'derivation' in record.mobile,
+    })),
+    staged: null,
+  };
+}
+
 export interface PlanInput {
-  verified: VerifiedSeedInputs;
-  /** sha256 -> `jpeg|png|webp` from the export index. */
+  /** Exactly one of `verified` (bundle path) and `metadata` (committed metadata, `local-seed`). */
+  verified?: VerifiedSeedInputs;
+  metadata?: LoadedSeedMetadata;
+  /** sha256 -> `jpeg|png|webp` from the export index (verified path only). */
   imageFormats: Readonly<Record<string, string>>;
   snapshot?: SeedSnapshot;
   /** Stage output for the `{derivation:'worker'}` records: modelKey -> sha256/bytes of the derived file. */
   derivedMobile?: Readonly<Record<string, { sha256: string; bytes: number }>>;
+}
+
+function planObjects(
+  s: PlanSourceRecord,
+  derived: Readonly<Record<string, { sha256: string; bytes: number }>>,
+) {
+  const m = s.record;
+  const primary: SeedObject = {
+    key: m.primary.key,
+    sha256: m.primary.sha256,
+    bytes: m.primary.bytes,
+    contentType: m.primary.contentType,
+  };
+  const derivedMobile = Object.hasOwn(derived, m.modelKey) ? derived[m.modelKey] : undefined;
+  const mobile: SeedObject | null = !('derivation' in m.mobile)
+    ? {
+        key: m.mobile.key,
+        sha256: m.mobile.sha256,
+        bytes: m.mobile.bytes,
+        contentType: m.mobile.contentType,
+      }
+    : derivedMobile
+      ? { key: m.mobile.key, ...derivedMobile, contentType: m.mobile.contentType }
+      : null;
+  const images: SeedObject[] = m.images.map((i) => ({
+    key: i.key,
+    sha256: i.sha256,
+    bytes: i.bytes,
+    contentType: i.contentType,
+  }));
+  return { primary, mobile, images };
 }
 
 /**
@@ -846,65 +1334,63 @@ export interface PlanInput {
  * BLOCK classes abort an apply with zero writes; CONFLICT classes skip that record (exit 3).
  */
 export function planSeedImport(input: PlanInput): SeedImportPlan {
-  const { verified } = input;
+  const source = planSourceOf(input);
   const snapshot = input.snapshot ?? EMPTY_SNAPSHOT;
   const derived = input.derivedMobile ?? {};
-  const formats = resolveImageFormats(verified, input.imageFormats);
   const bound = new Set(Object.keys(snapshot.boundProducts));
   const productIds = new Set(snapshot.productIds);
   const productSlugs = new Set(snapshot.productSlugs);
   // A bound family with a model the plan does not select is `family_has_unseen_child`.
-  const plannedModels = new Set(verified.selected.map((s) => s.modelKey));
+  const plannedModels = new Set(source.records.map((s) => s.record.modelKey));
   const unseenChild = new Set(
     Object.entries(snapshot.boundModels)
       .filter(([modelKey]) => !plannedModels.has(modelKey))
       .map(([, row]) => row.productKey),
   );
   const upload = new Map<string, SeedObject>();
-  const records = verified.selected.map((s): PlanRecord => {
-    const r = s.record;
-    const objects = recordObjects(s, formats, derived);
-    const defaults = seedProductDefaults(s.productKey, r.categorySlug, verified.defaults);
-    const slug = seedSlug(s.publicName, s.productKey);
-    const anchorType = ANCHOR_TYPES[r.mount];
-    const vendorSlug = vendorFor(verified, r.source);
-    const recordSha256 = sha256(stableJson(r));
+  const records = source.records.map((s): PlanRecord => {
+    const m = s.record;
+    const objects = planObjects(s, derived);
+    const slug = m.slug;
+    const anchorType = m.anchorType;
+    const vendorSlug = m.vendorSlug;
+    const recordSha256 = m.recordSha256;
     for (const object of [objects.primary, objects.mobile, ...objects.images])
       if (object) upload.set(object.key, object);
     const classify = (): { class: PlanClass; code: string | null } => {
-      const category = Object.hasOwn(snapshot.categories, r.categorySlug)
-        ? snapshot.categories[r.categorySlug]
+      const category = Object.hasOwn(snapshot.categories, m.categorySlug)
+        ? snapshot.categories[m.categorySlug]
         : undefined;
       if (!category || !category.leaf || !category.active)
         return { class: 'BLOCK', code: 'category_unusable' };
       if (!snapshot.vendorFreePlan) return { class: 'BLOCK', code: 'plan_vendor_free_missing' };
-      const rule = Object.hasOwn(snapshot.placementRules, r.categorySlug)
-        ? snapshot.placementRules[r.categorySlug]
+      const rule = Object.hasOwn(snapshot.placementRules, m.categorySlug)
+        ? snapshot.placementRules[m.categorySlug]
         : undefined;
       if (!rule) return { class: 'BLOCK', code: 'placement_rule_missing' };
       if (!rule.includes(anchorType))
         return { class: 'BLOCK', code: 'placement_anchor_not_allowed' };
       if (s.mobilePending && !objects.mobile)
         return { class: 'BLOCK', code: 'mobile_derivation_pending' };
-      const model = Object.hasOwn(snapshot.boundModels, s.modelKey)
-        ? snapshot.boundModels[s.modelKey]
+      const model = Object.hasOwn(snapshot.boundModels, m.modelKey)
+        ? snapshot.boundModels[m.modelKey]
         : undefined;
-      if (bound.has(s.productKey) || model) {
-        if (!model || !bound.has(s.productKey))
+      if (bound.has(m.productKey) || model) {
+        if (!model || !bound.has(m.productKey))
           return { class: 'CONFLICT', code: 'family_has_unseen_child' };
         // The bindings must describe this very product and family; never certify (or adopt) another.
         if (
-          snapshot.boundProducts[s.productKey]!.productId !== s.ids.productId ||
-          model.productKey !== s.productKey
+          snapshot.boundProducts[m.productKey]!.productId !== m.ids.productId ||
+          model.productKey !== m.productKey
         )
           return { class: 'CONFLICT', code: 'binding_inconsistent' };
-        if (unseenChild.has(s.productKey))
+        if (unseenChild.has(m.productKey))
           return { class: 'CONFLICT', code: 'family_has_unseen_child' };
         if (model.recordSha256 !== recordSha256)
           return { class: 'CONFLICT', code: 'source_revision_changed' };
         return { class: 'NOOP', code: null };
       }
-      if (productIds.has(s.ids.productId)) return { class: 'CONFLICT', code: 'id_taken' };
+      if (productIds.has(m.ids.productId)) return { class: 'CONFLICT', code: 'id_taken' };
       if (productSlugs.has(slug)) return { class: 'CONFLICT', code: 'slug_taken' };
       if (snapshot.vendors[vendorSlug] === 'unbound')
         return { class: 'CONFLICT', code: 'vendor_unbound' };
@@ -912,26 +1398,30 @@ export function planSeedImport(input: PlanInput): SeedImportPlan {
     };
     const outcome = classify();
     return {
-      productKey: s.productKey,
-      modelKey: s.modelKey,
+      productKey: m.productKey,
+      modelKey: m.modelKey,
       class: outcome.class,
       code: outcome.code,
-      productId: s.ids.productId,
-      assetId: s.ids.assetId,
+      productId: m.ids.productId,
+      assetId: m.ids.assetId,
       slug,
       vendorSlug,
       anchorType,
-      fixtureType: defaults.fixtureType,
-      price: defaults.price,
+      fixtureType: m.fixtureType,
+      price: m.price,
       recordSha256,
       familyOriginalKey: s.familyOriginalKey,
-      objectKeys: objects.keys,
+      objectKeys: {
+        primary: m.primary.key,
+        mobile: m.mobile.key,
+        images: m.images.map((i) => i.key),
+      },
     };
   });
   const counts = { CREATE: 0, NOOP: 0, CONFLICT: 0, BLOCK: 0 };
   for (const r of records) counts[r.class]++;
   const uploadPlan = [...upload.values()].sort((a, b) => byteCompare(a.key, b.key));
-  const vendors = verified.defaults.vendors.map((v) => ({
+  const vendors = source.vendors.map((v) => ({
     slug: v.slug,
     id: vendorId(v.slug),
     userEmail: v.email,
@@ -942,14 +1432,7 @@ export function planSeedImport(input: PlanInput): SeedImportPlan {
   }));
   const body = {
     schemaVersion: 1 as const,
-    inputs: {
-      manifestsSha256: verified.hashes.manifests,
-      registrySha256: verified.hashes.registry,
-      reportSha256: verified.hashes.report,
-      selectionSha256: verified.hashes.selection,
-      gateSha256: verified.hashes.gate,
-      defaultsSha256: verified.hashes.defaults,
-    },
+    inputs: source.inputs,
     vendors,
     records,
     counts,

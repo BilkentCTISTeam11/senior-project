@@ -114,6 +114,8 @@ export function seedScenario(options: SeedScenarioOptions = {}) {
     supplementManifestSha256: null,
     supplementCompletedSha256: null,
     mobileDerivationPendingIds: pending,
+    seedMetadataSha256: null,
+    seedHeightMapsSha256: null,
   };
   const pins = options.mutateSelectionPins ? options.mutateSelectionPins(rawPins) : rawPins;
   return {

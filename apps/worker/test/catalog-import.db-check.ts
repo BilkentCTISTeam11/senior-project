@@ -1,31 +1,58 @@
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  CreateBucketCommand,
+  DeleteBucketCommand,
+  DeleteObjectCommand,
+  ListObjectsV2Command,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  buildSeedMetadataFile,
   deriveSeedMetadata,
+  buildSeedHeightMaps,
+  loadSeedMetadata,
+  serializeHeightMaps,
   planSeedImport,
+  serializeSeedMetadata,
   verifySeedInputs,
   vendorId,
   uuid5,
+  type SeedImportPins,
 } from '@keyif/catalog-manifest/seed-import';
+import { sha256 } from '@keyif/catalog-manifest';
+import { realScenario, type RealScenario } from './support/bundle-scenario.js';
+import { startFakeS3, type FakeS3 } from './support/fake-s3.js';
+import { createHttpSource } from '../src/catalog-import/mirror.js';
+import { probeConditionalPut, uploadObjects } from '../src/catalog-import/upload.js';
 import { seedScenario } from '../../../packages/catalog-manifest/src/testing/seed-synthetic';
 import {
   apply,
   insert,
   metadataDigest,
   INSERT_COLUMNS,
-  IMPORT_PASSWORD_HASH,
+  randomUnusablePasswordHash,
   SQL_NOW,
   type ApplyInput,
 } from '../src/catalog-import/apply.js';
 import { run } from '../src/catalog-import/cli.js';
 import { resolveProfile } from '../src/catalog-import/profile.js';
-import { connectTarget } from '../src/catalog-import/target.js';
+import { connectStore, connectTarget } from '../src/catalog-import/target.js';
 import { snapshot, snapshotScope } from '../src/catalog-import/snapshot.js';
-import { rollback, changeStatus, referencingColumns } from '../src/catalog-import/rollback.js';
+import {
+  rollback,
+  changeStatus,
+  assertPurgePreconditions,
+  purgeObjects,
+  referencingColumns,
+  scenesReferencing,
+} from '../src/catalog-import/rollback.js';
 import { verifyPassword } from '../../api/src/auth/password';
 
 /**
@@ -33,6 +60,9 @@ import { verifyPassword } from '../../api/src/auth/password';
  * no network, no storage). Every row it writes carries a deterministic synthetic id or a random id tracked
  * below; `purge()` removes exactly those, and the run ends with a whole-database fingerprint comparison.
  */
+// CLI output lines are loosely typed on purpose: each mode prints its own shape.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = Record<string, any>;
 const s = seedScenario();
 const verified = verifySeedInputs(s.bytes, s.pins, s.data);
 const scope = snapshotScope(verified);
@@ -46,7 +76,7 @@ const staged = Object.fromEntries(
   verified.selected.map((x) => [
     x.modelKey,
     {
-      heightMap: { width: 1, height: 1, values: [0] },
+      heightMap: { n: 1, min: [0], max: [0.5] },
       mobile: derivedMobile[x.modelKey] ?? { sha256: 'd'.repeat(64), bytes: 1234 },
     },
   ]),
@@ -148,13 +178,18 @@ async function purge() {
     await db.query('DELETE FROM designs WHERE id=$1', [designId]);
     await db.query('DELETE FROM rooms WHERE id=$1', [roomId]);
     await db.query('DELETE FROM model_requests WHERE id=$1', [requestId]);
-    await db.query('DELETE FROM catalog_source_images WHERE product_image_id=ANY($1::text[])', [
-      imageIds,
-    ]);
-    await db.query('DELETE FROM catalog_source_models WHERE asset_id=ANY($1::text[])', [assetIds]);
+    // By product id (the real-bundle scenario has other image ids than the fake one, same products).
+    await db.query(
+      'DELETE FROM catalog_source_images WHERE source_model_id IN (SELECT m.id FROM catalog_source_models m JOIN catalog_source_products p ON p.id=m.source_product_id WHERE p.product_id=ANY($1::text[]))',
+      [ids],
+    );
+    await db.query(
+      'DELETE FROM catalog_source_models WHERE source_product_id IN (SELECT id FROM catalog_source_products WHERE product_id=ANY($1::text[]))',
+      [ids],
+    );
     await db.query('DELETE FROM catalog_source_products WHERE product_id=ANY($1::text[])', [ids]);
-    await db.query('DELETE FROM product_images WHERE id=ANY($1::text[])', [imageIds]);
-    await db.query('DELETE FROM assets_3d WHERE id=ANY($1::text[])', [assetIds]);
+    await db.query('DELETE FROM product_images WHERE product_id=ANY($1::text[])', [ids]);
+    await db.query('DELETE FROM assets_3d WHERE product_id=ANY($1::text[])', [ids]);
     await db.query('DELETE FROM products WHERE id=ANY($1::text[])', [[...ids, ...extra.products]]);
     await db.query('DELETE FROM catalog_import_vendors WHERE vendor_profile_id=ANY($1::text[])', [
       vendors,
@@ -661,10 +696,22 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
         ])
       ).rowCount,
     ).toBe(0);
-    // The importer password hash fails verification through the API's own verifier (no throw).
-    await expect(
-      verifyPassword(IMPORT_PASSWORD_HASH, 'deliberately-not-the-discarded-secret'),
-    ).resolves.toBe(false);
+    // m9: each importer vendor has its own random argon2id hash (API format); the API's own verifier accepts
+    // the format (no throw) and returns false for every password, so nobody can log in.
+    const hashes = (
+      await db.query('SELECT password_hash FROM users WHERE id=ANY($1::text[])', [users])
+    ).rows.map((r) => r.password_hash as string);
+    expect(hashes).toHaveLength(2);
+    expect(new Set(hashes).size).toBe(2);
+    for (const hash of hashes) {
+      expect(hash).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
+      for (const attempt of ['', 'deliberately-not-the-secret', 'RenodaDemo2026', hash])
+        await expect(verifyPassword(hash, attempt)).resolves.toBe(false);
+    }
+    // A second apply of the same vendors (after a rollback) draws new secrets: the hash is never a constant.
+    const again = await randomUnusablePasswordHash();
+    expect(hashes).not.toContain(again);
+    await expect(verifyPassword(again, 'x')).resolves.toBe(false);
   });
 
   it('M1: deactivate/reactivate touch only what DEACTIVATE changed (human statuses survive)', async () => {
@@ -1205,6 +1252,773 @@ describe('CV2-05b-2 isolated seed importer DB-check', () => {
     expect(bare.productIds).toEqual([]);
     expect(Object.keys(bare.vendors)).toEqual([]);
   });
+
+  /* ------------------------------------------------------------------ CV2-05b-3 */
+  describe('CV2-05b-3: bundle path, upload, report, local-seed, purge (synthetic bundle, fake S3)', () => {
+    let real: RealScenario;
+    let scratch: string;
+    let local: FakeS3; // stands in for the local RustFS bucket and its public URL
+    let r2: FakeS3; // stands in for public R2 (mirror source)
+    const deps = () => ({ pins: real.s.pins, data: real.s.data });
+    const env = (fake: FakeS3): Record<string, string | undefined> => ({
+      ...process.env,
+      S3_ENDPOINT: fake.url,
+      S3_BUCKET: 'keyif-catalog',
+      S3_ACCESS_KEY_ID: 'test',
+      S3_SECRET_ACCESS_KEY: 'test',
+      ASSET_PUBLIC_URL: `${fake.url}/keyif-catalog`,
+      GIT_SHA: '05b3abc',
+    });
+    /** Runs the CLI, capturing its JSON lines (never real stdout noise in the log). */
+    async function cli(
+      args: string[],
+      fake: FakeS3,
+      extra: Parameters<typeof run>[2] = deps(),
+    ): Promise<{ code: number; lines: Loose[] }> {
+      const lines: Loose[] = [];
+      const original = console.log;
+      const info = console.info;
+      console.log = console.info = (text: string) => {
+        try {
+          lines.push(JSON.parse(text));
+        } catch {
+          // ignore
+        }
+      };
+      try {
+        return { code: await run(args, env(fake), extra), lines };
+      } finally {
+        console.log = original;
+        console.info = info;
+      }
+    }
+    const last = (r: { lines: Loose[] }) => r.lines[r.lines.length - 1]!;
+    /** The committed metadata (both files) of the synthetic bundle, loaded under pins that carry their hashes. */
+    const synthMetadata = () => {
+      const verifiedReal = verifySeedInputs(real.s.bytes, real.s.pins, real.s.data);
+      const stageJson = JSON.parse(readFileSync(join(scratch, 'out', 'stage.json'), 'utf8'));
+      const pure = deriveSeedMetadata(verifiedReal, stageJson.imageFormats);
+      const text = serializeSeedMetadata(buildSeedMetadataFile(pure, stageJson));
+      const mapsText = serializeHeightMaps(buildSeedHeightMaps(pure, stageJson));
+      const pins: SeedImportPins = {
+        ...real.s.pins,
+        seedMetadataSha256: sha256(text),
+        seedHeightMapsSha256: sha256(mapsText),
+      };
+      return loadSeedMetadata(text, pins, real.s.data, mapsText);
+    };
+    const strip = (row: Loose) =>
+      Object.fromEntries(
+        Object.entries(row).filter(
+          ([k]) =>
+            !/_at$/.test(k) && !['searchVector', 'batch_id', 'family_original_key'].includes(k),
+        ),
+      );
+    async function snapshotRows() {
+      const q = async (sql: string) =>
+        (await db.query(sql, [ids])).rows.map((r) => strip(r.r as Loose));
+      return {
+        products: await q(
+          'SELECT to_jsonb(x) AS r FROM products x WHERE id=ANY($1::text[]) ORDER BY id',
+        ),
+        assets: await q(
+          'SELECT to_jsonb(x) AS r FROM assets_3d x WHERE product_id=ANY($1::text[]) ORDER BY id',
+        ),
+        images: await q(
+          'SELECT to_jsonb(x) AS r FROM product_images x WHERE product_id=ANY($1::text[]) ORDER BY id',
+        ),
+        models: await q(
+          'SELECT to_jsonb(m) AS r FROM catalog_source_models m JOIN catalog_source_products p ON p.id=m.source_product_id WHERE p.product_id=ANY($1::text[]) ORDER BY m.id',
+        ),
+        sourceImages: await q(
+          'SELECT to_jsonb(i) AS r FROM catalog_source_images i JOIN product_images pi ON pi.id=i.product_image_id WHERE pi.product_id=ANY($1::text[]) ORDER BY i.id',
+        ),
+      };
+    }
+    beforeAll(async () => {
+      real = await realScenario();
+      scratch = mkdtempSync(join(tmpdir(), 'cv2-05b3-db-'));
+      real.writeScratch(scratch);
+      local = await startFakeS3();
+      r2 = await startFakeS3();
+    });
+    afterAll(async () => {
+      await local?.close();
+      await r2?.close();
+      if (scratch) rmSync(scratch, { recursive: true, force: true });
+    });
+    const resetFakes = () => {
+      for (const f of [local, r2]) {
+        f.objects.clear();
+        f.log.length = 0;
+        f.options.publicStatus = 0;
+      }
+    };
+
+    it('verify, stage, plan, upload, apply, report and rollback --purge-objects through the CLI (bundle path)', async () => {
+      await purge();
+      resetFakes();
+      const before = await fingerprints();
+      const a = ['--scratch', scratch, '--profile', 'e2e'];
+      // verify/stage never open a connection and write only under out/.
+      const verify = await cli(['verify', '--scratch', scratch], local);
+      expect(verify.code).toBe(0);
+      expect(last(verify)).toMatchObject({ ok: true, selected: 3, bundle: { files: 11 } });
+      expect((await cli(['stage', '--scratch', scratch], local)).code).toBe(0);
+      expect(await fingerprints()).toEqual(before);
+      // plan: counts and digests only.
+      const plan = await cli(['plan', ...a], local);
+      expect(plan.code).toBe(0);
+      const p = last(plan);
+      expect(p.counts).toEqual({ CREATE: 3, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
+      expect(p.objects).toBe(12);
+      expect(JSON.stringify(p)).not.toMatch(/https?:|localhost|127\.0\.0\.1/);
+      // upload: acknowledgement and the exact upload-plan digest are required; nothing written otherwise.
+      await expect(cli(['upload', ...a], local)).rejects.toThrow('mutation_ack_required');
+      await expect(
+        cli(['upload', ...a, '--yes', '--upload-plan-sha256', 'a'.repeat(64)], local),
+      ).rejects.toThrow('upload_plan_mismatch');
+      expect(local.objects.size).toBe(0);
+      const up = await cli(
+        ['upload', ...a, '--yes', '--upload-plan-sha256', p.uploadPlanSha256],
+        local,
+      );
+      expect(up.code).toBe(0);
+      expect(local.objects.size).toBe(12);
+      expect(new Set(local.log.map((l) => l.method))).toEqual(new Set(['HEAD', 'PUT']));
+      // apply: wrong digest, then an anonymous public fetch that fails (no bucket policy): zero writes.
+      const common = ['apply', ...a, '--yes'];
+      await expect(cli([...common, '--plan-sha256', 'b'.repeat(64)], local)).rejects.toThrow(
+        'plan_stale',
+      );
+      local.options.publicStatus = 403;
+      await expect(cli([...common, '--plan-sha256', p.planSha256], local)).rejects.toThrow(
+        'public_object_preflight_failed',
+      );
+      local.options.publicStatus = 0;
+      expect(await fingerprints()).toEqual(before);
+      // the commit id is required for the batch row.
+      await expect(
+        run(
+          [...common, '--plan-sha256', p.planSha256],
+          { ...env(local), GIT_SHA: undefined },
+          deps(),
+        ),
+      ).rejects.toThrow('tool_commit_required');
+      const applied = await cli([...common, '--plan-sha256', p.planSha256], local);
+      expect(applied.code).toBe(0);
+      const batchId = last(applied).batchId as string;
+      batchIds.push(batchId);
+      const batch = (await db.query('SELECT * FROM catalog_import_batches WHERE id=$1', [batchId]))
+        .rows[0];
+      expect(batch.tool_commit).toBe('05b3abc');
+      expect(batch.upload_plan_sha256).toBe(p.uploadPlanSha256);
+      // All 3 rows exist with the staged height map and the derived mobile recorded by its facts.
+      const sam = (
+        await db.query(
+          "SELECT m.derivation, a.mobile_glb_url FROM catalog_source_models m JOIN assets_3d a ON a.id=m.asset_id WHERE m.model_key LIKE 'renoda-sam3d:%'",
+        )
+      ).rows[0];
+      expect(Object.keys(sam.derivation.mobile).sort()).toEqual(['bytes', 'sha256']);
+      expect(
+        (
+          await db.query('SELECT height_map FROM assets_3d WHERE id=ANY($1::text[])', [assetIds])
+        ).rows.every((r) => r.height_map.n === 16 && r.height_map.min.length === 256),
+      ).toBe(true);
+      // second apply is all-NOOP with no new batch row.
+      const again = await cli(
+        [...common, '--plan-sha256', (await cli(['plan', ...a], local)).lines.at(-1)!.planSha256],
+        local,
+      );
+      expect(again.code).toBe(0);
+      expect(last(again).batchId).toBeNull();
+      // report: everything matches, including a public sample re-hash.
+      const report = await cli(['report', ...a, '--sample', '3'], local);
+      expect(report.code).toBe(0);
+      expect(last(report)).toMatchObject({
+        ok: true,
+        planned: 3,
+        urlsOk: 3,
+        vendorsBound: 2,
+        objects: { checked: 12, equal: 12 },
+        publicSample: { ok: 3, failed: 0 },
+      });
+      // a missing object makes the report fail, with a stable problem code.
+      const victim = [...local.objects.keys()][0]!;
+      const kept = local.objects.get(victim)!;
+      local.objects.delete(victim);
+      const broken = await cli(['report', ...a], local);
+      expect(broken.code).toBe(2);
+      expect(last(broken).problems).toContain('objects_not_equal');
+      local.objects.set(victim, kept);
+      // rollback --purge-objects: only the keys of the batch's upload plan, only of products that are gone.
+      local.log.length = 0;
+      const rolled = await cli(
+        [
+          'rollback',
+          ...a,
+          '--batch',
+          batchId,
+          '--plan-sha256',
+          p.planSha256,
+          '--yes',
+          '--purge-objects',
+        ],
+        local,
+      );
+      expect(rolled.code).toBe(0);
+      expect(last(rolled).purged).toEqual({ deleted: 12, kept: 0, gone: 0, foreign: 0 });
+      expect(local.objects.size).toBe(0);
+      const deletes = local.log.filter((l) => l.method === 'DELETE');
+      expect(deletes).toHaveLength(12);
+      expect(local.log.filter((l) => l.method === 'GET' || l.method === 'PUT')).toHaveLength(0);
+      expect(
+        deletes.every((d) => /^\/keyif-catalog\/products\/[^/]+\/(assets|images)\//.test(d.path)),
+      ).toBe(true);
+      expect(
+        (await db.query('SELECT status FROM catalog_import_batches WHERE id=$1', [batchId])).rows[0]
+          .status,
+      ).toBe('ROLLED_BACK');
+    });
+
+    it('purge keeps the objects of a retained product, refuses live/foreign plans, and is restartable', async () => {
+      await purge();
+      resetFakes();
+      const a = ['--scratch', scratch, '--profile', 'e2e'];
+      await cli(['stage', '--scratch', scratch], local).catch(() => undefined); // out/ may exist already
+      const p = last(await cli(['plan', ...a], local));
+      await cli(['upload', ...a, '--yes', '--upload-plan-sha256', p.uploadPlanSha256], local);
+      const applied = await cli(['apply', ...a, '--yes', '--plan-sha256', p.planSha256], local);
+      const batchId = last(applied).batchId as string;
+      batchIds.push(batchId);
+      await fillInsert('favorites', {
+        user_id: await foreignUser(`purge-${randomUUID()}@renoda.invalid`),
+        product_id: ids[0],
+      });
+      const rolled = await cli(
+        [
+          'rollback',
+          ...a,
+          '--batch',
+          batchId,
+          '--plan-sha256',
+          p.planSha256,
+          '--yes',
+          '--purge-objects',
+        ],
+        local,
+      );
+      expect(rolled.code).toBe(3); // partial: one product retained
+      expect(last(rolled).purged).toEqual({ deleted: 8, kept: 4, gone: 0, foreign: 0 });
+      expect([...local.objects.keys()].every((k) => k.startsWith(`products/${ids[0]}/`))).toBe(
+        true,
+      );
+      // Restartable: a rerun deletes nothing more and keeps the same four.
+      const rerun = await cli(
+        [
+          'rollback',
+          ...a,
+          '--batch',
+          batchId,
+          '--plan-sha256',
+          p.planSha256,
+          '--yes',
+          '--purge-objects',
+        ],
+        local,
+      );
+      expect(last(rerun).purged).toEqual({ deleted: 0, kept: 4, gone: 8, foreign: 0 });
+      // The plan must hash to the batch's upload_plan_sha256.
+      const store = connectStore(target, env(local));
+      const planned = planSeedImport({ ...(await build()).plan }).uploadPlan;
+      await expect(purgeObjects(db, store, target, batchId, planned.slice(1))).rejects.toThrow(
+        'upload_plan_mismatch',
+      );
+      // Local profiles only: a live-shaped target is refused before any request.
+      await expect(
+        purgeObjects(db, store, { ...target, profile: 'live' }, batchId, planned),
+      ).rejects.toThrow('purge_local_only');
+      await expect(
+        purgeObjects(db, store, { ...target, bucket: 'other' }, batchId, planned),
+      ).rejects.toThrow('purge_local_only');
+    });
+
+    it('M2: a foreign object at a plan key is never deleted; every purge precondition is checked before the rollback commits', async () => {
+      await purge();
+      resetFakes();
+      const a = ['--scratch', scratch, '--profile', 'e2e'];
+      const p = last(await cli(['plan', ...a], local));
+      await cli(['upload', ...a, '--yes', '--upload-plan-sha256', p.uploadPlanSha256], local);
+      const applied = await cli(['apply', ...a, '--yes', '--plan-sha256', p.planSha256], local);
+      const batchId = last(applied).batchId as string;
+      batchIds.push(batchId);
+      const status = async () =>
+        (await db.query('SELECT status FROM catalog_import_batches WHERE id=$1', [batchId])).rows[0]
+          .status;
+      const rollbackArgs = [
+        'rollback',
+        ...a,
+        '--batch',
+        batchId,
+        '--plan-sha256',
+        p.planSha256,
+        '--yes',
+        '--purge-objects',
+      ];
+      // A wrong store (bucket name) stops BEFORE the rollback commits: the batch stays APPLIED, products stay.
+      await expect(
+        run(rollbackArgs, { ...env(local), S3_BUCKET: 'other-bucket' }, deps()),
+      ).rejects.toThrow('unexpected_target');
+      const wrongEndpoint = { ...env(local), S3_ENDPOINT: 'http://10.1.2.3:9000' };
+      await expect(run(rollbackArgs, wrongEndpoint, deps())).rejects.toThrow('unexpected_store');
+      expect(await status()).toBe('APPLIED');
+      expect(
+        (await db.query('SELECT count(*)::int n FROM products WHERE id=ANY($1::text[])', [ids]))
+          .rows[0].n,
+      ).toBe(3);
+      // The precondition function itself: a live-shaped target, another store, a plan of another hash, a bad key shape.
+      const store = connectStore(target, env(local));
+      const realPlan = (
+        await db.query('SELECT upload_plan_sha256 FROM catalog_import_batches WHERE id=$1', [
+          batchId,
+        ])
+      ).rows[0].upload_plan_sha256;
+      expect(realPlan).toBe(p.uploadPlanSha256);
+      await expect(
+        assertPurgePreconditions(db, store, { ...target, profile: 'live' }, batchId, []),
+      ).rejects.toThrow('purge_local_only');
+      await expect(
+        assertPurgePreconditions(db, store, { ...target, bucket: 'x' }, batchId, []),
+      ).rejects.toThrow('purge_local_only');
+      await expect(assertPurgePreconditions(db, store, target, batchId, [])).rejects.toThrow(
+        'upload_plan_mismatch',
+      );
+      expect(await status()).toBe('APPLIED');
+      // Another writer replaced one planned object after the upload: the purge leaves it and reports it (exit 3).
+      const victim = [...local.objects.keys()].find(
+        (k) => k.endsWith('.glb') && !k.endsWith('.mobile.glb'),
+      )!;
+      local.objects.set(victim, {
+        body: Buffer.from('somebody else wrote this'),
+        contentType: 'x',
+        cacheControl: '',
+        sha256: 'f'.repeat(64),
+      });
+      local.log.length = 0;
+      const rolled = await cli(rollbackArgs, local);
+      expect(rolled.code).toBe(3);
+      expect(last(rolled).purged).toEqual({ deleted: 11, kept: 0, gone: 0, foreign: 1 });
+      expect(local.objects.get(victim)!.body.toString()).toBe('somebody else wrote this');
+      expect([...local.objects.keys()]).toEqual([victim]);
+      expect(local.log.filter((l) => l.method === 'DELETE')).toHaveLength(11);
+    });
+
+    it('M1: once the metadata is pinned, a tampered stage (derived file, height map) is refused before plan/upload/apply', async () => {
+      await purge();
+      resetFakes();
+      const a = ['--scratch', scratch, '--profile', 'e2e'];
+      const verifiedReal = verifySeedInputs(real.s.bytes, real.s.pins, real.s.data);
+      const stagePath = join(scratch, 'out', 'stage.json');
+      const original = readFileSync(stagePath, 'utf8');
+      const stageJson = JSON.parse(original);
+      const pure = deriveSeedMetadata(verifiedReal, stageJson.imageFormats);
+      const text = serializeSeedMetadata(buildSeedMetadataFile(pure, stageJson));
+      const mapsText = serializeHeightMaps(buildSeedHeightMaps(pure, stageJson));
+      const pins: SeedImportPins = {
+        ...real.s.pins,
+        seedMetadataSha256: sha256(text),
+        seedHeightMapsSha256: sha256(mapsText),
+      };
+      const pinned = {
+        pins,
+        data: real.s.data,
+        committedMetadata: text,
+        committedHeightMaps: mapsText,
+      };
+      // The genuine stage passes the binding.
+      expect((await cli(['plan', ...a], local, pinned)).code).toBe(0);
+      // A hand-edited height map in stage.json (still self-consistent) is not the pinned one.
+      const edited = JSON.parse(original);
+      const key = Object.keys(edited.records)[0]!;
+      edited.records[key].heightMap.max[0] = 0.123;
+      writeFileSync(stagePath, JSON.stringify(edited, null, 2) + '\n');
+      try {
+        for (const mode of [
+          ['plan', ...a],
+          ['upload', ...a, '--yes', '--upload-plan-sha256', 'a'.repeat(64)],
+          ['apply', ...a, '--yes', '--plan-sha256', 'a'.repeat(64)],
+        ])
+          await expect(run(mode, env(local), pinned)).rejects.toThrow('stage_metadata_mismatch');
+        // A stage whose derived file changed (re-hashed, self-consistent) is refused as well.
+        const forged = JSON.parse(original);
+        const derivedKey = Object.keys(forged.derived)[0]!;
+        forged.derived[derivedKey].sha256 = 'e'.repeat(64);
+        forged.records[derivedKey].mobile.sha256 = 'e'.repeat(64);
+        writeFileSync(stagePath, JSON.stringify(forged, null, 2) + '\n');
+        // loadStage notices the missing derived file first; either way nothing is planned or written.
+        await expect(run(['plan', ...a], env(local), pinned)).rejects.toThrow(
+          'stage_derived_mismatch',
+        );
+      } finally {
+        writeFileSync(stagePath, original);
+      }
+      expect(local.objects.size).toBe(0);
+    });
+
+    it('CLI input hygiene: sidecar required, --sample and --limit validated, --yes needs the digest, cleanup mode is guarded', async () => {
+      await purge();
+      resetFakes();
+      // missing sidecar is an error, not a pass
+      const { renameSync } = await import('node:fs');
+      const sidecar = join(scratch, 'bundle', 'seed-export.tar.sha256');
+      renameSync(sidecar, `${sidecar}.moved`);
+      try {
+        await expect(cli(['verify', '--scratch', scratch], local)).rejects.toThrow(
+          'bundle_sidecar_missing',
+        );
+      } finally {
+        renameSync(`${sidecar}.moved`, sidecar);
+      }
+      const a = ['--scratch', scratch, '--profile', 'e2e'];
+      for (const bad of ['abc', '-1', '1.5', ''])
+        await expect(cli(['report', ...a, '--sample', bad || ' '], local)).rejects.toThrow(
+          'invalid_arguments',
+        );
+      const metadata = synthMetadata();
+      const seedDeps = {
+        metadata,
+        mirrorSource: createHttpSource({
+          origin: `${r2.url}/keyif-catalog`,
+          loopbackForTests: true,
+        }),
+      };
+      await expect(
+        cli(
+          ['local-seed', '--profile', 'e2e', '--yes', '--tool-commit', '05b3abc'],
+          local,
+          seedDeps,
+        ),
+      ).rejects.toThrow('mutation_ack_required');
+      await expect(
+        cli(['local-seed', '--profile', 'e2e', '--limit', '0'], local, seedDeps),
+      ).rejects.toThrow('invalid_arguments');
+      // plan-only local-seed runs in a read-only session: a write attempt through the same code path cannot succeed.
+      const before = await fingerprints();
+      expect((await cli(['local-seed', '--profile', 'e2e'], local, seedDeps)).code).toBe(0);
+      expect(await fingerprints()).toEqual(before);
+      // cleanup-demo-objects: ids file authoritative, local profiles only, dry run by default.
+      const idsFile = join(scratch, 'demo-ids.txt');
+      const demoIds = Array.from(
+        { length: 2 },
+        (_, i) => `0000000${i + 1}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`,
+      );
+      writeFileSync(idsFile, demoIds.join('\n') + '\n');
+      for (const id of demoIds) {
+        local.objects.set(`products/${id}/assets/primary.glb`, {
+          body: Buffer.from('g'),
+          contentType: 'x',
+          cacheControl: '',
+          sha256: undefined,
+        });
+        for (const k of [1, 2])
+          local.objects.set(`products/${id}/images/${k}.jpg`, {
+            body: Buffer.from('i'),
+            contentType: 'x',
+            cacheControl: '',
+            sha256: undefined,
+          });
+      }
+      local.objects.set('products/legacy-slug/model.glb', {
+        body: Buffer.from('l'),
+        contentType: 'x',
+        cacheControl: '',
+        sha256: undefined,
+      });
+      await expect(
+        cli(['cleanup-demo-objects', '--profile', 'live', '--ids-file', idsFile], local),
+      ).rejects.toThrow('unexpected_target');
+      // (the helper's own window is 900..1200 objects, so this tiny set is refused in the CLI: nothing deleted)
+      await expect(
+        cli(
+          ['cleanup-demo-objects', '--profile', 'e2e', '--ids-file', idsFile, '--expect-ids', '2'],
+          local,
+        ),
+      ).rejects.toThrow('cleanup_count_unexpected');
+      expect(local.objects.size).toBe(7);
+      expect(local.log.some((l) => l.method === 'DELETE')).toBe(false);
+    });
+
+    it('height_map_invalid and stage_required stop an apply before any write (m6)', async () => {
+      await purge();
+      const before = await fingerprints();
+      const input = await build();
+      const bad = {
+        ...input,
+        staged: {
+          ...staged,
+          [verified.selected[0]!.modelKey]: {
+            ...staged[verified.selected[0]!.modelKey]!,
+            heightMap: { width: 1 },
+          },
+        },
+      };
+      await expect(runApply(bad)).rejects.toThrow('height_map_invalid');
+      await expect(runApply({ ...input, staged: {} })).rejects.toThrow('stage_required');
+      await expect(runApply({ ...input, staged: undefined })).rejects.toThrow('stage_required');
+      expect(await fingerprints()).toEqual(before);
+    });
+
+    it('m3: one pass finds every product id in design scenes (uuid and non-uuid ids)', async () => {
+      await purge();
+      await db.query(
+        "INSERT INTO rooms(id,name,source,floor_polygon,ceiling_height,document,updated_at) VALUES($1,'CV2 importer fixture','CONFIGURATOR_RECT','[[0,0],[4,0],[4,4],[0,4]]',3,'{}',(now() AT TIME ZONE 'UTC'))",
+        [roomId],
+      );
+      await db.query(
+        "INSERT INTO designs(id,user_id,room_id,name,scene,updated_at) VALUES($1,$2,$3,'CV2 importer fixture',$4,(now() AT TIME ZONE 'UTC'))",
+        [
+          designId,
+          await foreignUser(`scene-${randomUUID()}@renoda.invalid`),
+          roomId,
+          JSON.stringify({
+            items: [{ productId: ids[0] }, { productId: ids[2], note: 'legacy-id-xyz' }],
+          }),
+        ],
+      );
+      const found = await scenesReferencing(db, [...ids, 'legacy-id-xyz', 'absent-id']);
+      expect([...found].sort()).toEqual([ids[0], ids[2], 'legacy-id-xyz'].sort());
+      expect((await scenesReferencing(db, [])).size).toBe(0);
+    });
+
+    it('local-seed from the committed metadata equals the bundle path row for row (same record_sha256)', async () => {
+      // Bundle path first: upload to the "R2" fake, apply against the "local" fake, snapshot the rows.
+      await purge();
+      resetFakes();
+      const a = ['--scratch', scratch, '--profile', 'e2e'];
+      const p = last(await cli(['plan', ...a], r2));
+      await cli(['upload', ...a, '--yes', '--upload-plan-sha256', p.uploadPlanSha256], r2);
+      const r2Objects = new Map(r2.objects);
+      for (const [k, v] of r2Objects) local.objects.set(k, v); // the bundle path writes the local bucket via upload
+      const first = await cli(['apply', ...a, '--yes', '--plan-sha256', p.planSha256], local);
+      batchIds.push(last(first).batchId);
+      const bundleRows = await snapshotRows();
+      const bundleFamilyKeys = (
+        await db.query(
+          'SELECT family_original_key FROM catalog_source_products WHERE product_id=ANY($1::text[])',
+          [ids],
+        )
+      ).rows
+        .map((r) => r.family_original_key)
+        .filter(Boolean);
+      expect(bundleFamilyKeys).toHaveLength(1); // ABO only
+      const metadata = synthMetadata();
+      // Remove the bundle-path rows and objects, then local-seed through the CLI.
+      const { batchId } = { batchId: batchIds[batchIds.length - 1]! };
+      await rollback(db, mutation(batchId, p.planSha256));
+      local.objects.clear();
+      local.log.length = 0;
+      const seedDeps = {
+        metadata,
+        mirrorSource: createHttpSource({
+          origin: `${r2.url}/keyif-catalog`,
+          loopbackForTests: true,
+        }),
+      };
+      const sa = ['--profile', 'e2e'];
+      // Without --yes it is a read-only plan: nothing mirrored, nothing written.
+      const dry = await cli(['local-seed', ...sa], local, seedDeps);
+      expect(dry.code).toBe(0);
+      expect(last(dry).counts).toEqual({ CREATE: 3, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
+      expect(local.objects.size).toBe(0);
+      const sp = last(dry).planSha256 as string;
+      await expect(
+        cli(
+          [
+            'local-seed',
+            ...sa,
+            '--yes',
+            '--plan-sha256',
+            'c'.repeat(64),
+            '--tool-commit',
+            '05b3abc',
+          ],
+          local,
+          seedDeps,
+        ),
+      ).rejects.toThrow('plan_stale');
+      expect(local.objects.size).toBe(0);
+      const seeded = await cli(
+        ['local-seed', ...sa, '--yes', '--plan-sha256', sp, '--tool-commit', '05b3abc'],
+        local,
+        seedDeps,
+      );
+      expect(seeded.code).toBe(0);
+      batchIds.push(last(seeded).batchId);
+      expect(last(seeded).mirror).toEqual({ objects: 12, downloaded: 12, skipped: 0 });
+      expect(local.objects.size).toBe(12);
+      // Row for row equal (timestamps, batch and the ABO original key aside): same record_sha256, URLs, maps.
+      expect(await snapshotRows()).toEqual(bundleRows);
+      const seedFamilyKeys = (
+        await db.query(
+          'SELECT family_original_key FROM catalog_source_products WHERE product_id=ANY($1::text[])',
+          [ids],
+        )
+      ).rows
+        .map((r) => r.family_original_key)
+        .filter(Boolean);
+      expect(seedFamilyKeys).toEqual([]); // never committed (R2-4): NULL for local-seed rows
+      // Rerun is all-NOOP, no mirror traffic needed, no new batch.
+      const rerunPlan = last(await cli(['local-seed', ...sa], local, seedDeps));
+      expect(rerunPlan.counts).toEqual({ CREATE: 0, NOOP: 3, CONFLICT: 0, BLOCK: 0 });
+      // The embedded (real) metadata is not generated yet: the CLI says so instead of guessing.
+      // (it throws before any connection is opened, so no database is touched).
+      await expect(run(['local-seed', '--profile', 'local-catalog'], env(local))).rejects.toThrow(
+        'seed_metadata_unavailable',
+      );
+      // --limit seeds a subset of records only.
+      await rollback(db, mutation(last(seeded).batchId, sp));
+      local.objects.clear();
+      const lp = last(await cli(['local-seed', ...sa, '--limit', '1'], local, seedDeps))
+        .planSha256 as string;
+      const limited = await cli(
+        [
+          'local-seed',
+          ...sa,
+          '--limit',
+          '1',
+          '--yes',
+          '--plan-sha256',
+          lp,
+          '--tool-commit',
+          '05b3abc',
+        ],
+        local,
+        seedDeps,
+      );
+      batchIds.push(last(limited).batchId);
+      expect(last(limited).mirror.objects).toBe(4);
+      expect(
+        (await db.query('SELECT count(*)::int AS n FROM products WHERE id=ANY($1::text[])', [ids]))
+          .rows[0].n,
+      ).toBe(1);
+    });
+
+    it('local-seed --assets remote and mirror failures: wrong profile, wrong digest, tampered source write nothing', async () => {
+      await purge();
+      resetFakes();
+      const metadata = synthMetadata();
+      const before = await fingerprints();
+      // Empty "R2": every GET is a 404, so the mirror stops on the first object and nothing is written.
+      const deps2 = {
+        metadata,
+        mirrorSource: createHttpSource({
+          origin: `${r2.url}/keyif-catalog`,
+          loopbackForTests: true,
+        }),
+      };
+      const plan = last(await cli(['local-seed', '--profile', 'e2e'], local, deps2));
+      await expect(
+        cli(
+          [
+            'local-seed',
+            '--profile',
+            'e2e',
+            '--yes',
+            '--plan-sha256',
+            plan.planSha256,
+            '--tool-commit',
+            '05b3abc',
+          ],
+          local,
+          deps2,
+        ),
+      ).rejects.toThrow(/^mirror_http_status:404$/);
+      expect(await fingerprints()).toEqual(before);
+      // `--assets remote` is local-catalog only with the R2 public URL; e2e refuses before connecting.
+      await expect(
+        cli(['local-seed', '--profile', 'e2e', '--assets', 'remote'], local, deps2),
+      ).rejects.toThrow('unexpected_target');
+    });
+  });
+
+  it.skipIf(process.env.CV2_05B_RUSTFS_PROBE !== '1')(
+    'RustFS probe (F20, R2-6): If-None-Match behaviour and the upload writer on a fresh scratch bucket, then the bucket is deleted',
+    async () => {
+      const client = new S3Client({
+        endpoint: process.env.CV2_05B_RUSTFS_ENDPOINT,
+        region: process.env.CV2_05B_RUSTFS_REGION || 'us-east-1',
+        forcePathStyle: true,
+        credentials: {
+          accessKeyId: process.env.CV2_05B_RUSTFS_KEY!,
+          secretAccessKey: process.env.CV2_05B_RUSTFS_SECRET!,
+        },
+      });
+      expect(new URL(process.env.CV2_05B_RUSTFS_ENDPOINT!).hostname).toMatch(
+        /^(localhost|127\.0\.0\.1)$/,
+      );
+      const bucket = `cv2-05b3-${randomUUID().slice(0, 18)}`;
+      expect(bucket).not.toBe('keyif-catalog');
+      const store = { client, bucket };
+      const evidence: Record<string, unknown> = { bucket, endpointHost: 'localhost' };
+      await client.send(new CreateBucketCommand({ Bucket: bucket }));
+      try {
+        const probe = await probeConditionalPut(store, randomUUID());
+        evidence.probe = probe;
+        expect(probe.firstStatus).toBe(200);
+        const body = (n: string) => {
+          const b = Buffer.from(`rustfs probe object ${n}`);
+          return {
+            b,
+            o: {
+              key: `products/probe/${n}.glb`,
+              sha256: sha256(b),
+              bytes: b.length,
+              contentType: 'model/gltf-binary',
+            },
+          };
+        };
+        const items = ['a', 'b', 'c'].map(body);
+        const mode = probe.enforced ? 'if-none-match' : 'head-then-put';
+        evidence.modeUsed = mode;
+        const plan = items.map((i) => i.o);
+        const bytes = new Map(items.map((i) => [i.o.key, i.b]));
+        const first = await uploadObjects(store, plan, async (o) => bytes.get(o.key)!, {
+          yes: true,
+          mode,
+        });
+        expect(first.uploaded).toBe(3);
+        const second = await uploadObjects(store, plan, async (o) => bytes.get(o.key)!, {
+          yes: true,
+          mode,
+        });
+        expect(second).toMatchObject({ uploaded: 0, equal: 3 });
+        evidence.upload = { first, second };
+        // A foreign object under a planned key is refused, whichever mode is in use.
+        const foreign = body('d');
+        await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: 'products/probe/c.glb' }));
+        await expect(
+          uploadObjects(
+            store,
+            [{ ...foreign.o, key: 'products/probe/a.glb' }],
+            async () => foreign.b,
+            { yes: true, mode },
+          ),
+        ).rejects.toThrow('object_exists_different');
+      } finally {
+        const listed = await client.send(new ListObjectsV2Command({ Bucket: bucket }));
+        for (const o of listed.Contents ?? [])
+          await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: o.Key! }));
+        await client.send(new DeleteBucketCommand({ Bucket: bucket }));
+        evidence.bucketDeleted = true;
+        writeFileSync(
+          `${process.env.CV2_05B_RUN_DIR}/rustfs-probe.json`,
+          JSON.stringify(evidence, null, 2) + '\n',
+          { flag: 'wx', mode: 0o600 },
+        );
+      }
+    },
+    120_000,
+  );
 
   it('keeps the legacy seed independent of importer rows (static review)', () => {
     // Static pin of the property; the real re-run is the gated test below.

@@ -57,6 +57,10 @@ export interface MobileDerivativeBudget {
 }
 
 export interface MobileDerivativeReport {
+  /** True when the position-welded fallback produced the result (the plain simplifier could not connect the mesh). */
+  weldedFallback?: boolean;
+  /** Largest simplifier error of the fallback (relative to the mesh extent), evidence for review. */
+  weldedError?: number;
   trianglesBefore: number;
   trianglesAfter: number;
   maxTexturePxBefore: number;
@@ -73,9 +77,11 @@ export async function buildMobileDerivative(
 ): Promise<{ buffer: Buffer; report: MobileDerivativeReport }> {
   if (budget.maxTriangles < 1 || budget.maxTexturePx < 1) throw new Error('Invalid mobile derivative budget');
   const before = await inspectGlb(source);
-  const doc = cloneDocument(source);
+  let doc = cloneDocument(source);
   const bytesBefore = sourceBytes ?? (await writeGlb(source)).length;
 
+  let weldedFallback = false;
+  let weldedError = 0;
   if (before.triangleCount > budget.maxTriangles) {
     await MeshoptSimplifier.ready;
     // A small geometric error usually suffices; allow a wider bound only when needed.
@@ -87,6 +93,18 @@ export async function buildMobileDerivative(
         lockBorder: true,
       }));
       if ((await inspectGlb(doc)).triangleCount <= budget.maxTriangles) break;
+    }
+    if ((await inspectGlb(doc)).triangleCount > budget.maxTriangles) {
+      // CV2-05b-3 (owner decision 2026-10-28, R5): meshes exported as unwelded triangle soup (every corner its own
+      // vertex, flat normals) cannot be simplified by position alone. Retry from the untouched source with a
+      // deterministic weld that keeps every UV seam and every distinct normal.
+      const welded = cloneDocument(source);
+      const outcome = await simplifyWelded(welded, budget.maxTriangles, before.triangleCount);
+      if (outcome.ok && (await inspectGlb(welded)).triangleCount <= budget.maxTriangles) {
+        doc = welded;
+        weldedFallback = true;
+        weldedError = outcome.error;
+      }
     }
     if ((await inspectGlb(doc)).triangleCount > budget.maxTriangles) {
       throw new Error(`Could not simplify asset to ${budget.maxTriangles} triangles without losing topology`);
@@ -116,6 +134,7 @@ export async function buildMobileDerivative(
   return {
     buffer,
     report: {
+      ...(weldedFallback ? { weldedFallback, weldedError } : {}),
       trianglesBefore: before.triangleCount,
       trianglesAfter: after.triangleCount,
       maxTexturePxBefore: before.maxTextureSize,
@@ -124,6 +143,237 @@ export async function buildMobileDerivative(
       bytesAfter: buffer.length,
     },
   };
+}
+
+const WELD_FLAT_FRACTION = 0.95;
+const WELD_FLAT_DOT = 0.999;
+const WELD_UV_WEIGHT = 0.5;
+
+type Vec = number[];
+interface PrimitiveData {
+  positions: Vec[];
+  /** Per vertex, `null` when the primitive has no normals. */
+  normals: Vec[] | null;
+  /** Other attributes (TEXCOORD_n, COLOR_n, ...) by semantic, per vertex. */
+  others: Map<string, Vec[]>;
+  /** Corner -> vertex (TRIANGLES). */
+  corners: number[];
+}
+function readPrimitive(prim: Primitive): PrimitiveData {
+  const read = (semantic: string) => {
+    const accessor = prim.getAttribute(semantic)!;
+    return Array.from({ length: accessor.getCount() }, (_, i) =>
+      accessor.getElement(i, new Array(accessor.getElementSize()).fill(0)),
+    );
+  };
+  const indices = prim.getIndices();
+  const count = prim.getAttribute('POSITION')!.getCount();
+  const corners = indices
+    ? Array.from(indices.getArray()! as ArrayLike<number>)
+    : Array.from({ length: count }, (_, i) => i);
+  const others = new Map<string, Vec[]>();
+  for (const s of prim.listSemantics())
+    if (s !== 'POSITION' && s !== 'NORMAL' && s !== 'TANGENT') others.set(s, read(s));
+  return {
+    positions: read('POSITION'),
+    normals: prim.getAttribute('NORMAL') ? read('NORMAL') : null,
+    others,
+    corners: corners.slice(0, Math.floor(corners.length / 3) * 3),
+  };
+}
+const faceNormalOf = (a: Vec, b: Vec, c: Vec): Vec | null => {
+  const u = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!];
+  const v = [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!];
+  const n = [
+    u[1]! * v[2]! - u[2]! * v[1]!,
+    u[2]! * v[0]! - u[0]! * v[2]!,
+    u[0]! * v[1]! - u[1]! * v[0]!,
+  ];
+  const length = Math.hypot(n[0]!, n[1]!, n[2]!);
+  return length > 0 ? [n[0]! / length, n[1]! / length, n[2]! / length] : null;
+};
+const f32 = new Float32Array(1);
+const u32 = new Uint32Array(f32.buffer);
+const bitsKey = (values: Vec) => {
+  let key = '';
+  for (const x of values) {
+    f32[0] = x + 0; // -0 welds with 0
+    key += u32[0]!.toString(36) + ',';
+  }
+  return key;
+};
+
+/**
+ * Position-welded simplification for triangle-soup meshes (CV2-05b-3, owner decision 2026-10-28, risk R5).
+ * Corners with the same position and the same value of every attribute except the normal are welded, so UV seams
+ * (and colours, extra UV sets) stay distinct vertices. If a primitive is flat-shaded (at least 95 percent of its
+ * triangles carry their own face normal) the source normal is dropped before simplification and exact face normals
+ * are rebuilt afterwards (flat stays flat); otherwise the normal is part of the weld key (distinct normals stay
+ * distinct). UVs enter the simplifier's error metric. Output is float32 and deterministic (first-use ordering, no
+ * randomness). Returns false and leaves the document untouched for primitives it does not understand (non-triangle
+ * modes, skinning, morph targets) or when the budget is still missed at the widest error bound.
+ */
+async function simplifyWelded(
+  doc: Document,
+  maxTriangles: number,
+  totalBefore: number,
+): Promise<{ ok: boolean; error: number }> {
+  await MeshoptSimplifier.ready;
+  const prims = doc
+    .getRoot()
+    .listMeshes()
+    .flatMap((m) => m.listPrimitives());
+  for (const p of prims) {
+    if (p.getMode() !== Primitive.Mode.TRIANGLES || p.listTargets().length)
+      return { ok: false, error: 0 };
+    const semantics = p.listSemantics();
+    if (
+      !semantics.includes('POSITION') ||
+      semantics.some((x) => x.startsWith('JOINTS') || x.startsWith('WEIGHTS'))
+    )
+      return { ok: false, error: 0 };
+  }
+  const data = prims.map(readPrimitive);
+  for (const error of [0.01, 0.05, 0.25, 1]) {
+    const results = data.map((d) => weldSimplifyPrimitive(d, maxTriangles / totalBefore, error));
+    const total = results.reduce((n, r) => n + r.triangles, 0);
+    if (total <= maxTriangles) {
+      prims.forEach((p, i) => writePrimitive(doc, p, results[i]!));
+      return { ok: true, error: Math.max(0, ...results.map((r) => r.error)) };
+    }
+  }
+  return { ok: false, error: 0 };
+}
+
+interface WeldResult {
+  triangles: number;
+  error: number;
+  positions: Float32Array;
+  normals: Float32Array | null;
+  others: Map<string, { width: number; array: Float32Array }>;
+  indices: Uint32Array;
+}
+function weldSimplifyPrimitive(d: PrimitiveData, ratio: number, error: number): WeldResult {
+  const triangles = d.corners.length / 3;
+  let flatTriangles = 0;
+  if (d.normals)
+    for (let t = 0; t < triangles; t++) {
+      const [a, b, c] = [0, 1, 2].map((k) => d.corners[t * 3 + k]!);
+      const f = faceNormalOf(d.positions[a!]!, d.positions[b!]!, d.positions[c!]!);
+      const n = d.normals[a!]!;
+      if (f && f[0]! * n[0]! + f[1]! * n[1]! + f[2]! * n[2]! > WELD_FLAT_DOT) flatTriangles++;
+    }
+  const flat = !!d.normals && flatTriangles >= WELD_FLAT_FRACTION * triangles;
+  const keyNormal = !!d.normals && !flat;
+  const index = new Map<string, number>();
+  const source: number[] = [];
+  const welded = new Uint32Array(d.corners.length);
+  d.corners.forEach((v, c) => {
+    let key = bitsKey(d.positions[v]!);
+    if (keyNormal) key += '|' + bitsKey(d.normals![v]!);
+    for (const values of d.others.values()) key += '|' + bitsKey(values[v]!);
+    let id = index.get(key);
+    if (id === undefined) {
+      id = source.length;
+      index.set(key, id);
+      source.push(v);
+    }
+    welded[c] = id;
+  });
+  const positions = new Float32Array(source.length * 3);
+  source.forEach((v, i) => positions.set(d.positions[v]!.slice(0, 3), i * 3));
+  const uvSemantics = [...d.others.keys()].filter((s) => s.startsWith('TEXCOORD')).slice(0, 2);
+  const stride = uvSemantics.length * 2;
+  const attributes = new Float32Array(source.length * stride);
+  uvSemantics.forEach((s, k) =>
+    source.forEach((v, i) => attributes.set(d.others.get(s)![v]!.slice(0, 2), i * stride + k * 2)),
+  );
+  const target = Math.max(3, Math.floor(triangles * ratio) * 3);
+  const [simplified, simplifyError] = stride
+    ? MeshoptSimplifier.simplifyWithAttributes(
+        welded,
+        positions,
+        3,
+        attributes,
+        stride,
+        new Array(stride).fill(WELD_UV_WEIGHT),
+        null,
+        target,
+        error,
+        ['LockBorder'],
+      )
+    : MeshoptSimplifier.simplify(welded, positions, 3, target, error, ['LockBorder']);
+  const kept: number[] = [];
+  for (let t = 0; t < simplified.length; t += 3) {
+    const [a, b, c] = [simplified[t]!, simplified[t + 1]!, simplified[t + 2]!];
+    if (a !== b && b !== c && a !== c) kept.push(a, b, c);
+  }
+  const outTriangles = kept.length / 3;
+  const widthOf = (s: string) => d.others.get(s)![0]?.length ?? 2;
+  if (flat) {
+    // One vertex per triangle corner, each triangle with its exact face normal.
+    const out = new Float32Array(outTriangles * 9);
+    const normals = new Float32Array(outTriangles * 9);
+    const others = new Map<string, { width: number; array: Float32Array }>();
+    for (const s of d.others.keys())
+      others.set(s, { width: widthOf(s), array: new Float32Array(outTriangles * 3 * widthOf(s)) });
+    for (let t = 0; t < outTriangles; t++) {
+      const corner = [0, 1, 2].map((k) => kept[t * 3 + k]!);
+      const p = corner.map((v) => Array.from(positions.subarray(v * 3, v * 3 + 3)));
+      const n = faceNormalOf(p[0]!, p[1]!, p[2]!) ?? [0, 1, 0];
+      corner.forEach((v, k) => {
+        out.set(p[k]!, (t * 3 + k) * 3);
+        normals.set(n, (t * 3 + k) * 3);
+        for (const [s, entry] of others)
+          entry.array.set(
+            d.others.get(s)![source[v]!]!.slice(0, entry.width),
+            (t * 3 + k) * entry.width,
+          );
+      });
+    }
+    return {
+      triangles: outTriangles,
+      error: simplifyError,
+      positions: out,
+      normals,
+      others,
+      indices: Uint32Array.from({ length: outTriangles * 3 }, (_, i) => i),
+    };
+  }
+  const order = new Map<number, number>();
+  for (const v of kept) if (!order.has(v)) order.set(v, order.size);
+  const used = [...order.keys()];
+  const pack = (width: number, valueOf: (v: number) => Vec) => {
+    const array = new Float32Array(used.length * width);
+    used.forEach((v, i) => array.set(valueOf(v).slice(0, width), i * width));
+    return array;
+  };
+  const others = new Map<string, { width: number; array: Float32Array }>();
+  for (const s of d.others.keys())
+    others.set(s, {
+      width: widthOf(s),
+      array: pack(widthOf(s), (v) => d.others.get(s)![source[v]!]!),
+    });
+  return {
+    triangles: outTriangles,
+    error: simplifyError,
+    positions: pack(3, (v) => Array.from(positions.subarray(v * 3, v * 3 + 3))),
+    normals: d.normals ? pack(3, (v) => d.normals![source[v]!]!) : null,
+    others,
+    indices: Uint32Array.from(kept, (v) => order.get(v)!),
+  };
+}
+function writePrimitive(doc: Document, prim: Primitive, r: WeldResult) {
+  const buffer = prim.getAttribute('POSITION')!.getBuffer();
+  const make = (type: 'SCALAR' | 'VEC2' | 'VEC3' | 'VEC4', array: Float32Array | Uint32Array) =>
+    doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+  const types = { 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4' } as const;
+  prim.setAttribute('TANGENT', null);
+  prim.setAttribute('POSITION', make('VEC3', r.positions));
+  prim.setAttribute('NORMAL', r.normals ? make('VEC3', r.normals) : null);
+  for (const [semantic, { width, array }] of r.others)
+    prim.setAttribute(semantic, make(types[width as 1 | 2 | 3 | 4], array));
+  prim.setIndices(make('SCALAR', r.indices));
 }
 
 function primitiveTriangles(prim: Primitive): number {

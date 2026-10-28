@@ -1,17 +1,34 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { argon2id } from 'hash-wasm';
 import type pg from 'pg';
 import { sha256, stableJson } from '@keyif/catalog-manifest';
 import {
-  deriveSeedMetadata,
+  HeightMapSchema,
   planSeedImport,
+  planSourceOf,
   uuid5,
   type PlanInput,
-  type SeedMetadataRecord,
+  type PlanSource,
 } from '@keyif/catalog-manifest/seed-import';
 import type { ImportTarget } from './profile.js';
-import { snapshot, snapshotScope } from './snapshot.js';
-export const IMPORT_PASSWORD_HASH =
-  '$argon2id$v=19$m=65536,t=3,p=4$DWRi1HAr5smFmfmX1TkPUQ$5cALyJbrzN/7VfOU30gq5N4/1HweL8aLVPayz6psPcQ';
+import { scopeOfSource, snapshot } from './snapshot.js';
+/**
+ * Review m9 (owner decision 2026-10-28): the importer vendors get a password hash of a secret that exists only inside
+ * this function: 32 bytes from `crypto.randomBytes`, hashed with the API's own argon2id scheme (same parameters and
+ * encoding as `apps/api/src/auth/password.ts`, so `verifyPassword` accepts the format), never returned, logged or
+ * stored. Nobody can log in until a person is bound through the vendor flow. One fresh hash per vendor per apply.
+ */
+export async function randomUnusablePasswordHash(): Promise<string> {
+  return argon2id({
+    password: randomBytes(32).toString('hex'),
+    salt: randomBytes(16),
+    parallelism: 4,
+    iterations: 3,
+    memorySize: 65536,
+    hashLength: 32,
+    outputType: 'encoded',
+  });
+}
 export interface StagedRecord {
   heightMap: unknown;
   mobile: { sha256: string; bytes: number };
@@ -27,7 +44,8 @@ export interface ApplyInput {
   planSha256: string;
   yes: boolean;
   toolCommit: string;
-  staged: Readonly<Record<string, StagedRecord>>;
+  /** Bundle-path stage output; omitted for committed metadata, which carries it (`local-seed`). */
+  staged?: Readonly<Record<string, StagedRecord>>;
   verifyPublicObject?: HeadVerifier;
 }
 export const INSERT_COLUMNS = {
@@ -163,8 +181,11 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     !/^[a-f0-9]{7,40}$/.test(input.toolCommit)
   )
     throw new Error('mutation_ack_required');
+  const source = planSourceOf(input.plan);
+  const stagedAll = input.staged ?? source.staged;
+  if (!stagedAll) throw new Error('stage_required');
   const plan = (locked: boolean) =>
-    snapshot(client, locked, snapshotScope(input.plan.verified)).then((snap) =>
+    snapshot(client, locked, scopeOfSource(source)).then((snap) =>
       planSeedImport({ ...input.plan, snapshot: snap }),
     );
   // Spec §2.4 / F6: apply refuses to start unless a planned primary object is publicly reachable with
@@ -184,6 +205,10 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     if (check.status !== 200 || check.bytes !== first.bytes)
       throw new Error('public_object_preflight_failed');
   }
+  // Hashing is slow (64 MiB, 3 passes): do it before the transaction and its advisory lock, one hash per vendor.
+  const passwordHashes = new Map<string, string>();
+  for (const v of early.vendors)
+    if (v.state === 'absent') passwordHashes.set(v.slug, await randomUnusablePasswordHash());
   return transaction(client, input.target, async () => {
     // Re-read the rows the plan depends on under FOR SHARE after the lock; any drift is plan_stale.
     const current = await plan(true);
@@ -191,10 +216,12 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     if (current.counts.BLOCK) throw new Error('plan_blocked');
     const creates = current.records.filter((r) => r.class === 'CREATE');
     if (!creates.length) return { batchId: null, counts: current.counts };
-    const metadata = deriveSeedMetadata(input.plan.verified, input.plan.imageFormats);
     for (const row of creates) {
-      const staged = input.staged[row.modelKey];
-      if (!staged || staged.heightMap == null) throw new Error('stage_required');
+      const staged = stagedAll[row.modelKey];
+      if (!staged) throw new Error('stage_required');
+      // m6: the height map is stored verbatim, so its shape is validated here as well as in `stage`.
+      if (!HeightMapSchema.safeParse(staged.heightMap).success)
+        throw new Error('height_map_invalid');
     }
     const batchId = randomUUID();
     await insert(client, 'catalog_import_batches', {
@@ -210,9 +237,17 @@ export async function apply(client: pg.Client, input: ApplyInput) {
       report_sha256: current.inputs.reportSha256,
       selection_sha256: current.inputs.selectionSha256,
       metadata_sha256: metadataDigest({
-        manifestPart: metadata.derivedFrom.manifestPartSha256,
+        manifestPart: source.manifestPartSha256,
         staged: Object.fromEntries(
-          input.plan.verified.selected.map((x) => [x.modelKey, input.staged[x.modelKey] ?? null]),
+          source.records.map((x) => [
+            x.record.modelKey,
+            stagedAll[x.record.modelKey]
+              ? {
+                  heightMap: stagedAll[x.record.modelKey]!.heightMap,
+                  mobile: stagedAll[x.record.modelKey]!.mobile,
+                }
+              : null,
+          ]),
         ),
       }),
       counts: JSON.stringify(current.counts),
@@ -224,7 +259,7 @@ export async function apply(client: pg.Client, input: ApplyInput) {
       await insert(client, 'users', {
         id: userId,
         email: vendor.userEmail,
-        password_hash: IMPORT_PASSWORD_HASH,
+        password_hash: passwordHashes.get(vendor.slug)!,
         role: 'VENDOR_USER',
         name: vendor.name,
         email_verified: true,
@@ -236,8 +271,7 @@ export async function apply(client: pg.Client, input: ApplyInput) {
         company_name: vendor.name,
         slug: vendor.slug,
         tax_id: `import-${vendor.id}`,
-        description: input.plan.verified.defaults.vendors.find((v) => v.slug === vendor.slug)!
-          .description,
+        description: source.vendors.find((v) => v.slug === vendor.slug)!.description,
         status: 'APPROVED',
         plan_id: (await client.query("SELECT id FROM plan_definitions WHERE code='vendor_free'"))
           .rows[0].id,
@@ -253,7 +287,8 @@ export async function apply(client: pg.Client, input: ApplyInput) {
       });
     }
     for (const row of creates) {
-      const m = metadata.records.find((m) => m.modelKey === row.modelKey)!;
+      const entry = source.records.find((s) => s.record.modelKey === row.modelKey)!;
+      const m = entry.record;
       const vendor = await client.query(
         'SELECT vendor_profile_id FROM catalog_import_vendors WHERE slug=$1',
         [row.vendorSlug],
@@ -263,11 +298,12 @@ export async function apply(client: pg.Client, input: ApplyInput) {
       ]);
       await insertRecord(
         client,
-        m,
+        entry,
         batchId,
         vendor.rows[0].vendor_profile_id,
         category.rows[0].id,
         input,
+        stagedAll[row.modelKey]!,
       );
     }
     // Baseline for rollback's "has a person touched this vendor?" test (any column of profile or user).
@@ -285,17 +321,17 @@ export async function apply(client: pg.Client, input: ApplyInput) {
 }
 async function insertRecord(
   client: pg.Client,
-  m: SeedMetadataRecord,
+  entry: PlanSource['records'][number],
   batch: string,
   vendor: string,
   category: string,
   input: ApplyInput,
+  staged: StagedRecord,
 ) {
+  const m = entry.record;
   const url = (key: string) => `${input.target.publicUrl.replace(/\/$/, '')}/${key}`;
-  const staged = input.staged[m.modelKey]!;
-  const mobile = input.plan.verified.selected.find((s) => s.modelKey === m.modelKey)!.mobilePending
-    ? staged.mobile
-    : m.mobile;
+  // Derived mobile files are recorded by their facts; A's own mobile by its metadata object.
+  const mobile = entry.mobileDerived ? staged.mobile : m.mobile;
   const plannedMobile = input.plan.derivedMobile?.[m.modelKey];
   if (
     'derivation' in m.mobile &&
@@ -354,8 +390,7 @@ async function insertRecord(
     source: m.source,
     product_key: m.productKey,
     product_id: m.ids.productId,
-    family_original_key: input.plan.verified.selected.find((s) => s.modelKey === m.modelKey)!
-      .familyOriginalKey,
+    family_original_key: entry.familyOriginalKey,
   });
   await insert(client, 'catalog_source_models', {
     id: modelId,

@@ -577,6 +577,9 @@ importers:
       dotenv:
         specifier: 17.4.2
         version: 17.4.2
+      hash-wasm:
+        specifier: 4.12.0
+        version: 4.12.0
       ioredis:
         specifier: 6.0.0
         version: 6.0.0(supports-color@10.2.2)

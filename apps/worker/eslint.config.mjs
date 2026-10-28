@@ -1,4 +1,32 @@
 import base from '../../eslint.config.mjs';
+const IMPORTER_FORBIDDEN = [
+  'dotenv',
+  'dotenv/*',
+  '**/config*',
+  '**/db*',
+  '**/storage*',
+  'bullmq',
+  'ioredis',
+  '*prisma*',
+];
+const NETWORK_MODULES = [
+  'node:http',
+  'node:https',
+  'node:http2',
+  'node:net',
+  'node:tls',
+  'node:dgram',
+  'node:dns',
+  'http',
+  'https',
+  'http2',
+  'net',
+  'tls',
+  'dgram',
+  'dns',
+  'undici',
+  'undici/*',
+];
 export default [
   ...base,
   {
@@ -74,16 +102,46 @@ export default [
         {
           patterns: [
             {
-              group: [
-                'dotenv',
-                'dotenv/*',
-                '**/config*',
-                '**/db*',
-                '**/storage*',
-                'bullmq',
-                'ioredis',
-                '*prisma*',
-              ],
+              group: IMPORTER_FORBIDDEN,
+              message: 'Importer must use explicit guarded target only.',
+            },
+            {
+              group: NETWORK_MODULES,
+              message:
+                'Network access belongs to catalog-import/public-http.ts only (reviewed, allowlisted hosts, no redirects).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // CV2-05b-3: the single reviewed network file (HEAD/GET of public asset URLs and the R2 mirror source).
+    files: ['src/catalog-import/public-http.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: IMPORTER_FORBIDDEN,
+              message: 'Importer must use explicit guarded target only.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Tests of the network layer run loopback servers; they may import the node HTTP modules.
+    files: ['src/catalog-import/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: IMPORTER_FORBIDDEN,
               message: 'Importer must use explicit guarded target only.',
             },
           ],

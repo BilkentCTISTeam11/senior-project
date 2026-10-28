@@ -108,7 +108,19 @@ export async function inspectModelInProcess(
   path: string,
   options: InspectionOptions = {},
 ): Promise<AssetFacts> {
-  const buffer = await readUnderRoot(root, path, options);
+  return inspectModelBuffer(await readUnderRoot(root, path, options), path, options);
+}
+/**
+ * Same measurement over bytes the caller already holds (CV2-05b-3: members of a verified bundle). The size
+ * cap applies exactly as for a file read; behaviour is otherwise identical to `inspectModelInProcess`.
+ */
+export async function inspectModelBuffer(
+  buffer: Buffer,
+  path: string,
+  options: InspectionOptions = {},
+): Promise<AssetFacts> {
+  if (buffer.length > (options.hardReadCap ?? DEFAULT_READ_CAP))
+    throw inspectionError(new Error('read_cap_exceeded'));
   requireEmbeddedGlb(buffer);
   const doc = await readGlb(buffer);
   // Bound embedded texture decoding before the existing report helper reads metadata.
@@ -159,7 +171,22 @@ export async function inspectImageInProcess(
   role: ImageFacts['role'],
   options: InspectionOptions = {},
 ): Promise<Omit<ImageFacts, 'licence'>> {
-  const buffer = await readUnderRoot(root, path, options);
+  // The decoded format is for the importer only; the inspector's output schema is strict.
+  const { format: _format, ...facts } = await inspectImageBuffer(
+    await readUnderRoot(root, path, options),
+    path,
+    role,
+    options,
+  );
+  return facts;
+}
+/** Same image measurement over caller-held bytes; also reports the decoded format (jpeg|png|webp). */
+export async function inspectImageBuffer(
+  buffer: Buffer,
+  path: string,
+  role: ImageFacts['role'],
+  options: InspectionOptions = {},
+): Promise<Omit<ImageFacts, 'licence'> & { format: string }> {
   if (!hasRasterMagic(buffer)) throw new Error('image_format_unsupported');
   const meta = await sharp(buffer, {
     limitInputPixels: options.maxInputPixels ?? MAX_INPUT_PIXELS,
@@ -174,6 +201,7 @@ export async function inspectImageInProcess(
     width: meta.width,
     height: meta.height,
     role,
+    format: meta.format!,
   };
 }
 /** Stage every output before publication; reserve final names to prevent overwrite races. */

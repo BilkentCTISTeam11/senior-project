@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import type pg from 'pg';
-import { transaction, insert, vendorFingerprint, IMPORT_PASSWORD_HASH } from './apply.js';
+import { sha256, stableJson } from '@keyif/catalog-manifest';
+import type { SeedObject } from '@keyif/catalog-manifest/seed-import';
+import { transaction, insert, vendorFingerprint } from './apply.js';
 import type { ImportTarget } from './profile.js';
+import type { ObjectStore } from './target.js';
 export interface BatchMutation {
   batchId: string;
   planSha256: string;
@@ -124,10 +128,13 @@ export async function rollback(client: pg.Client, input: BatchMutation) {
     );
     const removed: string[] = [],
       retained: string[] = [];
+    // m3: one pass over `designs` for the whole batch instead of one scan per product.
+    const inScenes = await scenesReferencing(
+      client,
+      products.rows.map((p) => p.product_id as string),
+    );
     for (const product of products.rows) {
-      const scene = await client.query('SELECT 1 FROM designs WHERE scene::text LIKE $1 LIMIT 1', [
-        `%${product.product_id}%`,
-      ]);
+      const scene = { rowCount: inScenes.has(product.product_id) ? 1 : 0 };
       // Ignored: only the importer's own provenance rows and the asset/image rows deleted below. Every
       // other FK (variants, favourites, reviews, bundles, requests, ...) keeps the product (R2-1, F19).
       if (
@@ -161,13 +168,11 @@ export async function rollback(client: pg.Client, input: BatchMutation) {
       [input.batchId],
     );
     for (const v of vendors.rows) {
-      const user = await client.query('SELECT password_hash FROM users WHERE id=$1 FOR UPDATE', [
-        v.user_id,
-      ]);
-      // Q6 + owner decision 2026-10-28: an untouched placeholder only. A changed credential, ANY change to the
-      // profile's own fields (vs. what apply wrote) or any referencing row protects the vendor.
+      await client.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [v.user_id]);
+      // Q6 + owner decision 2026-10-28: an untouched placeholder only. ANY change to the profile or user row (a
+      // changed credential included: the fingerprint was taken after the insert, so it covers the random hash) or
+      // any referencing row protects the vendor.
       if (
-        user.rows[0]?.password_hash !== IMPORT_PASSWORD_HASH ||
         (await profileChanged(client, v.vendor_profile_id, b.counts)) ||
         (await referenced(client, refs, 'vendor_profiles', v.vendor_profile_id, [
           'catalog_import_vendors',
@@ -194,6 +199,114 @@ export async function rollback(client: pg.Client, input: BatchMutation) {
       );
     return { removed, retained };
   });
+}
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+/**
+ * Product ids that appear anywhere in a saved design's scene JSON. One regexp pass for uuid ids (no regex
+ * metacharacters possible); any non-uuid id falls back to a bound substring search. `designs.scene` is a soft
+ * reference, so a design saved between this scan and COMMIT is not seen: run rollback after `deactivate`.
+ */
+export async function scenesReferencing(client: pg.Client, ids: readonly string[]) {
+  const found = new Set<string>();
+  const uuids = ids.filter((id) => UUID.test(id));
+  if (uuids.length) {
+    const rows = await client.query(
+      `SELECT DISTINCT m[1] AS id FROM designs d CROSS JOIN LATERAL regexp_matches(d.scene::text, $1, 'g') AS m`,
+      [`(${uuids.join('|')})`],
+    );
+    for (const r of rows.rows) found.add(r.id as string);
+  }
+  for (const id of ids.filter((x) => !UUID.test(x)))
+    if (
+      (
+        await client.query('SELECT 1 FROM designs WHERE position($1 in scene::text) > 0 LIMIT 1', [
+          id,
+        ])
+      ).rowCount
+    )
+      found.add(id);
+  return found;
+}
+/** The only key shape the importer ever writes (D5): `products/<uuid>/(assets|images)/<file>`. */
+const PURGE_KEY =
+  /^products\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(assets|images)\/[A-Za-z0-9._-]+$/;
+/**
+ * Everything `rollback --purge-objects` needs to be true, checked BEFORE the rollback commits: a local profile, the
+ * store of that profile, a SEED batch whose `upload_plan_sha256` equals the hash of the plan, and every plan key of
+ * the importer's shape. Read-only; throws `purge_local_only`, `upload_plan_mismatch`.
+ */
+export async function assertPurgePreconditions(
+  client: pg.Client,
+  store: ObjectStore,
+  target: ImportTarget,
+  batchId: string,
+  uploadPlan: readonly SeedObject[],
+) {
+  if (target.profile === 'live' || target.bucket !== store.bucket)
+    throw new Error('purge_local_only');
+  const row = (
+    await client.query(
+      "SELECT upload_plan_sha256 FROM catalog_import_batches WHERE id=$1 AND kind='SEED'",
+      [batchId],
+    )
+  ).rows[0];
+  if (!row || row.upload_plan_sha256 !== sha256(stableJson(uploadPlan)))
+    throw new Error('upload_plan_mismatch');
+  // The whole plan must have the importer's key shape before the first delete (nothing partial).
+  if (uploadPlan.some((o) => !PURGE_KEY.test(o.key))) throw new Error('upload_plan_mismatch');
+}
+/**
+ * `rollback --purge-objects` (§2.12, local profiles only): deletes exactly the keys of the batch's upload plan
+ * whose product no longer exists AND whose object is the one the importer uploaded (length and `sha256` metadata
+ * equal the plan). A key that holds anything else is reported as `foreign` and left alone. Runs after the rollback
+ * commit and is idempotent (an already absent key is `gone`; retained products keep their objects).
+ */
+export async function purgeObjects(
+  client: pg.Client,
+  store: ObjectStore,
+  target: ImportTarget,
+  batchId: string,
+  uploadPlan: readonly SeedObject[],
+) {
+  await assertPurgePreconditions(client, store, target, batchId, uploadPlan);
+  const productOf = (key: string) => PURGE_KEY.exec(key)![1]!;
+  const ids = [...new Set(uploadPlan.map((o) => productOf(o.key)))];
+  const existing = new Set(
+    (await client.query('SELECT id FROM products WHERE id=ANY($1::text[])', [ids])).rows.map(
+      (r) => r.id as string,
+    ),
+  );
+  let deleted = 0;
+  let kept = 0;
+  let gone = 0;
+  let foreign = 0;
+  for (const object of uploadPlan) {
+    if (existing.has(productOf(object.key))) {
+      kept++;
+      continue;
+    }
+    const head = await store.client
+      .send(new HeadObjectCommand({ Bucket: store.bucket, Key: object.key }))
+      .then(
+        (h) => h,
+        (error: { $metadata?: { httpStatusCode?: number } }) => {
+          if (error.$metadata?.httpStatusCode === 404) return null;
+          throw new Error('object_head_failed', { cause: error });
+        },
+      );
+    // A key already absent (an earlier, interrupted purge) is counted, not deleted again.
+    if (!head) {
+      gone++;
+      continue;
+    }
+    if (head.ContentLength !== object.bytes || head.Metadata?.sha256 !== object.sha256) {
+      foreign++;
+      continue;
+    }
+    await store.client.send(new DeleteObjectCommand({ Bucket: store.bucket, Key: object.key }));
+    deleted++;
+  }
+  return { deleted, kept, gone, foreign };
 }
 /**
  * True when the vendor's profile or user row differs in ANY column from what `apply` wrote (owner decision

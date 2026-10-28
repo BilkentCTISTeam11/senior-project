@@ -16,7 +16,23 @@ export interface ProfileOptions {
   mutating?: boolean;
   ack?: string;
   planSha?: string;
+  /**
+   * `local-seed --assets remote` (§2.15): rows carry `https://assets.renoda.app/<key>` directly. Only the
+   * `local-catalog` profile may use it, and only with exactly that public URL. Never a default.
+   */
+  remoteAssets?: boolean;
 }
+/**
+ * Public-URL hosts a LOCAL profile may write into the local DB (owner decision 2026-10-28): loopback, and exactly
+ * the owner's machine mDNS name, so a phone on the LAN can load the local assets. Never used for `live`
+ * (which pins `https://assets.renoda.app`) nor for `--assets remote`.
+ */
+export const LOCAL_PUBLIC_HOSTS: readonly string[] = Object.freeze([
+  'localhost',
+  '127.0.0.1',
+  '[::1]',
+  'ulass-macbook-pro.local',
+]);
 export function resolveProfile(
   env: Record<string, string | undefined>,
   profile: string,
@@ -63,7 +79,14 @@ export function resolveProfile(
       (mutating && (!planSha?.match(/^[a-f0-9]{64}$/) || ack !== planSha.slice(0, 12)))
     )
       return fail();
-  } else if (!['http:', 'https:'].includes(assets.protocol) || assets.pathname !== '/keyif-catalog')
+  } else if (options.remoteAssets) {
+    if (profile !== 'local-catalog' || publicUrl !== 'https://assets.renoda.app') return fail();
+  } else if (
+    // m7: a local profile writes only loopback URLs into the local DB (and HEADs only loopback hosts).
+    !['http:', 'https:'].includes(assets.protocol) ||
+    !LOCAL_PUBLIC_HOSTS.includes(assets.hostname) ||
+    assets.pathname !== '/keyif-catalog'
+  )
     return fail();
   url.search = '';
   return {

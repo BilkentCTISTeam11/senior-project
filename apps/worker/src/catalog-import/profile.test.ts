@@ -103,9 +103,19 @@ describe('CV2-05b profile fail-closed guards', () => {
       }),
     ).toThrow('unexpected_target');
   });
-  it('CLI apply has no unavailable-public-verifier bypass and never opens a connection', async () => {
+  it('CLI apply is wired through stage/bundle inputs: no inputs, no connection (05b-3)', async () => {
+    // The 05b-2 `public_object_preflight_unavailable` stop is gone; apply now needs its inputs first.
     await expect(run(['apply', '--profile', 'e2e', '--yes'], env)).rejects.toThrow(
-      'public_object_preflight_unavailable',
+      'scratch_required',
+    );
+    await expect(
+      run(['apply', '--profile', 'e2e', '--yes', '--scratch', 'relative/dir'], env),
+    ).rejects.toThrow('scratch_required');
+  });
+  it('local-seed refuses everything but local-catalog for the embedded (real) metadata', async () => {
+    await expect(run(['local-seed', '--profile', 'e2e'], env)).rejects.toThrow('unexpected_target');
+    await expect(run(['local-seed', '--profile', 'live'], env)).rejects.toThrow(
+      'unexpected_target',
     );
   });
   it('unknown and duplicate arguments refuse before connection', async () => {
@@ -126,4 +136,26 @@ it('CLI maps safe failure codes without leaking connection or SQL text', () => {
     code: 'catalog_import_failed',
     exitCode: 2,
   });
+});
+
+it('CLI keeps 05b-3 codes (with their model id) and still scrubs anything that is not a stable code', () => {
+  for (const code of [
+    'bundle_hash_mismatch',
+    'facts_mismatch:B07ABC:primary.triangles',
+    'mobile_derivation_failed:washer-front-white:mobile_origin',
+    'object_exists_different',
+    'mirror_http_status:404',
+    'seed_metadata_unavailable',
+    'unexpected_store',
+  ])
+    expect(cliFailure(new Error(code)).code).toBe(code);
+  expect(cliFailure(new Error('unexpected_store')).exitCode).toBe(5);
+  for (const leak of [
+    'postgres:secret',
+    'bundle_x /home/user/secret',
+    'object_put_failed\nSecretAccessKey=abc',
+    'ENOENT: no such file or directory',
+    'something_else_entirely',
+  ])
+    expect(cliFailure(new Error(leak)).code).toBe('catalog_import_failed');
 });

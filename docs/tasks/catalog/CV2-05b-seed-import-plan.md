@@ -256,8 +256,8 @@ CI, so a future migration breaks CI, not the live apply.
 - `productId = uuid5(NS, productKey)`, `assetId = uuid5(NS, modelKey + ':asset:1')`, `imageId = uuid5(NS, modelKey + ':image:' + sha256)`, vendor ids from `vendor:<slug>`.
 - Slug: `slugify(publicName)` (ASCII, lower, ≤60) + `-` + 8 hex of `sha256(productKey)`; stable after creation; the provenance row, not the slug, is the identity.
 - Vendors (CV2-00 §5b-3): `renoda-acik-katalog` ("Renoda Açık Katalog", ABO, description with "Model ve fotoğraflar: Amazon.com — Amazon Berkeley Objects, CC BY 4.0, düzenlendi") and
-  `renoda-studyo` ("Renoda Stüdyo", fixtures + SAM, generated 3D). Each = one `users` row (`VENDOR_USER`, email `…@renoda.invalid`, `email_verified` true, a fixed **valid**
-  argon2id hash of a discarded random secret, so **until a person is bound nobody can log in**; an API test proves login returns 401, not 500), one `vendor_profiles` row (`APPROVED`, plan `vendor_free`,
+  `renoda-studyo` ("Renoda Stüdyo", fixtures + SAM, generated 3D). Each = one `users` row (`VENDOR_USER`, email `…@renoda.invalid`, `email_verified` true, a **valid**
+  argon2id hash of a random secret that exists only inside `apply` (32 bytes from `crypto.randomBytes`, one fresh hash per vendor per apply, never stored or logged; 05b-3 review m9), so **until a person is bound nobody can log in**; an API test proves login returns 401, not 500), one `vendor_profiles` row (`APPROVED`, plan `vendor_free`,
   placeholder `tax_id`, **`contact_prefs = {"inquiry": false}`** until a person is bound, F15), no locations, plus one `catalog_import_vendors` row. **Owner Q6 (2026-10-27):** these are real vendor
   accounts that people will operate. `vendor_profiles.user_id` is required and unique, so the placeholder user stays the profile owner and a real person joins through the existing vendor membership flow
   (`vendor_members` / `vendor_invites`; the exact mechanism is fixed in the 05g/05d ops step, outside 05b). Binding a person is an ops step, not an importer mode. Product Q&A and reviews stay **open and visible**;
@@ -463,6 +463,7 @@ The metadata and the importer ship in the image too, so the live `apply` (05d) u
 
 - **Scope:** the catalog-v2 migrations are already live (G-D1). The apply writes: 2 users, 2 vendor profiles, the `catalog_import_vendors` rows, 267 products, 267 assets, 534 images, the provenance
   rows and one batch row. No category, plan, placement-rule, credential, room, bundle or design write. Existing live rows are never updated.
+- **Family key and the live path (05b-3 review m10):** `local-seed` rows carry `family_original_key = NULL` (the registry's original key is never committed). The live apply must therefore run the **bundle path** (run directory and export tar mounted, where the key exists) or the owner must accept committing that key; `--assets none` with the embedded metadata alone would leave NULL family keys that 05v needs.
 - **Prerequisites:** 05c verified; 05g deployed (credits visible, contact CTA hidden); 05h done; the live DB has the catalog-v2 migrations (preflight checks the tables, the 66 category leaves, rule parity,
   `vendor_free`); the importer vendor copy and the defaults-file sha in the go text.
 - **Procedure:** (1) live read-only `plan` via the wrapper with the run directory mounted (re-derives the manifest-derived part and compares its sub-hash and every `record_sha256`, §2.15; add the bundle to compare the whole file): counts by class (expect 267 CREATE, 0 CONFLICT), planned ids/slugs,

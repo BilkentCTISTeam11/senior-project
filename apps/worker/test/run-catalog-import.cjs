@@ -1,5 +1,5 @@
 'use strict';
-/** Reviewed CV2-05b-2 runner. Only e2e + a fresh named scratch DB; no resets, HTTP or real storage; the legacy seed only with --with-legacy-seed (e2e, fake loopback S3). */
+/** Reviewed CV2-05b-2/-3 runner. Only e2e + a fresh named scratch DB; no resets, HTTP or real storage; the legacy seed only with --with-legacy-seed (e2e, fake loopback S3). */
 const { createRequire } = require('node:module');
 const { join, resolve } = require('node:path');
 const { readdirSync, readFileSync, mkdirSync, writeFileSync } = require('node:fs');
@@ -8,6 +8,11 @@ const { spawnSync } = require('node:child_process');
 // Owner-approved 2026-10-28: `--with-legacy-seed` also re-runs the legacy prisma seed against keyif_catalog_e2e only
 // (from inside the DB-check, after an importer apply, with a loopback fake S3) and restores e2e afterwards.
 const legacySeed = process.argv.slice(2).includes('--with-legacy-seed');
+// 05b-3: `--manifest-src` resolves @keyif/catalog-manifest from its sources (when the package dist was not rebuilt).
+const manifestSrc = process.argv.slice(2).includes('--manifest-src');
+// 05b-3: `--rustfs-probe` additionally runs the local-RustFS probe (a fresh scratch bucket is created and deleted; the
+// existing keyif-catalog bucket and every other bucket are never touched). Credentials come from the repo .env.
+const rustfsProbe = process.argv.slice(2).includes('--rustfs-probe');
 const workerRoot = resolve(__dirname, '..'),
   repo = resolve(workerRoot, '../..');
 const req = createRequire(join(workerRoot, 'package.json'));
@@ -109,6 +114,8 @@ async function fingerprint(db) {
     if (JSON.stringify(before) !== JSON.stringify(after))
       throw new Error('Scratch migration rewrote existing rows');
     evidence.scratchMigration = { migrations: migrations.length, before, after, preserved: true };
+    // Owner runbook step D.2: the cleanup SQL rehearsed on this scratch database (never on keyif_catalog).
+    evidence.cleanupRehearsal = await require('./cleanup-demo-rehearsal.cjs')(scratchDb, scratch);
     await scratchDb.end();
     scratchDb = undefined;
     // Prisma applies only the new migration after the complete preceding-history check. No seed/reset.
@@ -146,6 +153,16 @@ async function fingerprint(db) {
           CV2_05B_DB_REVIEWED: '1',
           CV2_05B_RUN_DIR: output,
           CV2_05B_LEGACY_SEED: legacySeed ? '1' : '0',
+          CV2_05B_MANIFEST_SRC: manifestSrc ? '1' : '0',
+          ...(rustfsProbe
+            ? {
+                CV2_05B_RUSTFS_PROBE: '1',
+                CV2_05B_RUSTFS_ENDPOINT: input.S3_ENDPOINT,
+                CV2_05B_RUSTFS_KEY: input.S3_ACCESS_KEY_ID,
+                CV2_05B_RUSTFS_SECRET: input.S3_SECRET_ACCESS_KEY,
+                CV2_05B_RUSTFS_REGION: input.S3_REGION || 'us-east-1',
+              }
+            : {}),
           NODE_ENV: 'test',
         },
         encoding: 'utf8',
@@ -154,6 +171,8 @@ async function fingerprint(db) {
     writeFileSync(join(output, 'db-check.log'), run.stdout + run.stderr, { mode: 0o600 });
     evidence.dbCheckExit = run.status;
     evidence.legacySeedRequested = legacySeed;
+    evidence.manifestSrc = manifestSrc;
+    evidence.rustfsProbeRequested = rustfsProbe;
     if (run.status !== 0)
       throw new Error(`DB-check failed; see private db-check.log (exit ${run.status})`);
   } finally {

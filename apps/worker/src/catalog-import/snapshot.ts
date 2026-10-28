@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import {
   seedSlug,
+  type PlanSource,
   type SeedSnapshot,
   type VerifiedSeedInputs,
 } from '@keyif/catalog-manifest/seed-import';
@@ -23,6 +24,15 @@ export function snapshotScope(verified: VerifiedSeedInputs): SnapshotScope {
     vendorEmails: verified.defaults.vendors.map((v) => v.email.toLowerCase()),
     productIds: verified.selected.map((s) => s.ids.productId),
     productSlugs: verified.selected.map((s) => seedSlug(s.publicName, s.productKey)),
+  };
+}
+/** Same scope from a plan source (verified manifests or committed metadata). */
+export function scopeOfSource(source: PlanSource): SnapshotScope {
+  return {
+    vendorSlugs: source.vendors.map((v) => v.slug),
+    vendorEmails: source.vendors.map((v) => v.email.toLowerCase()),
+    productIds: source.records.map((s) => s.record.ids.productId),
+    productSlugs: source.records.map((s) => s.record.slug),
   };
 }
 /**

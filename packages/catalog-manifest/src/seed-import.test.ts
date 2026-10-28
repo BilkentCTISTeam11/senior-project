@@ -12,7 +12,21 @@ import {
 } from './index';
 import {
   assertEmbeddedSeedData,
+  assertMetadataDerivations,
+  assertStageBoundToMetadata,
+  buildSeedHeightMaps,
+  serializeHeightMaps,
+  buildSeedMetadataFile,
   deriveSeedMetadata,
+  HeightMapSchema,
+  loadSeedMetadata,
+  manifestPartOf,
+  pinSeedMetadataSource,
+  planSourceOf,
+  SEED_METADATA_MAX_BYTES,
+  serializeSeedMetadata,
+  StageSchema,
+  type Stage,
   imageFormatFromMagic,
   planSeedImport,
   seedIds,
@@ -21,13 +35,14 @@ import {
   seedSlug,
   SeedImportDefaultsSchema,
   SeedImportPlanSchema,
+  SeedMetadataFileSchema,
   SeedMetadataSchema,
   SEED_IMPORT_PINS,
   uuid5,
   verifySeedInputs,
   type SeedImportPins,
 } from './seed-import';
-import { SEED_DATA } from './seed-data';
+import { SEED_DATA, SEED_HEIGHTMAPS_BYTES, SEED_METADATA_BYTES } from './seed-data';
 import { aboRecord, fixtureRecord, LEAVES, ROLES, samRecord } from './testing/a09-synthetic';
 import { openSnapshot, seedScenario } from './testing/seed-synthetic';
 
@@ -761,7 +776,8 @@ describe('assetFactsViolations extraction', () => {
 });
 
 describe('package entries and sizes (R2-3)', () => {
-  const dist = (name: string) => new URL(`../dist/${name}`, import.meta.url);
+  const dist = (name: string) =>
+    new URL(`../${process.env.CATALOG_MANIFEST_DIST ?? 'dist'}/${name}`, import.meta.url);
   const built = existsSync(dist('seed-import.js'));
   // Strings only the embedded data holds (a selected model id of r3, the defaults revision, a role key).
   const r3 = JSON.parse(SEED_DATA.selectionR3) as { records: { modelId: string }[] };
@@ -802,12 +818,21 @@ describe('package entries and sizes (R2-3)', () => {
       }
     },
   );
+  // CV2-05b-3 (CV2-05b-1-validation Q-d): the cap is 400 KB without the committed metadata and is raised by
+  // the metadata size (hard cap 1.5 MB, escaped twice in js/cjs sources) in the commit that embeds it.
+  const metadataBytes =
+    (SEED_METADATA_BYTES === null ? 0 : Buffer.byteLength(SEED_METADATA_BYTES)) +
+    (SEED_HEIGHTMAPS_BYTES === null ? 0 : Buffer.byteLength(SEED_HEIGHTMAPS_BYTES));
+  const entryCap = 400_000 + (metadataBytes ? 2 * metadataBytes + 50_000 : 0);
   it.skipIf(!built)('the seed-import entry carries the data and stays under its cap', () => {
     for (const name of ['seed-import.js', 'seed-import.cjs']) {
       const text = readFileSync(dist(name), 'utf8');
       for (const marker of embeddedMarkers) expect(text).toContain(marker);
-      expect(statSync(dist(name)).size).toBeLessThan(400_000);
+      expect(statSync(dist(name)).size).toBeLessThan(entryCap);
     }
+  });
+  it('the raised cap applies only when the metadata is embedded', () => {
+    expect(entryCap).toBe(metadataBytes ? 400_000 + 2 * metadataBytes + 50_000 : 400_000);
   });
   it('the subpath export and tsup entry exist and index.ts does not re-export the importer', () => {
     const pkg = JSON.parse(file('package.json'));
@@ -834,5 +859,339 @@ describe('type-level guard', () => {
     const s = seedScenario();
     const pins: SeedImportPins = s.pins;
     expect(pins.selection.total).toBe(3);
+  });
+});
+
+/** Synthetic stage output for a scenario: valid height maps, a derived mobile for each pending record. */
+function syntheticStage(
+  s: ReturnType<typeof seedScenario>,
+  v: ReturnType<typeof verify>,
+  overrides: Partial<Stage> = {},
+): Stage {
+  const cell = { n: 2, min: [0, 0, null, null], max: [0.5, 0.6, null, null] };
+  const records: Stage['records'] = {};
+  const derived: Stage['derived'] = {};
+  for (const r of v.selected) {
+    const rec = r.record;
+    if (r.mobilePending) {
+      derived[r.modelKey] = {
+        sha256: 'd'.repeat(64),
+        bytes: 4321,
+        triangles: 900,
+        maxTexturePx: 512,
+        bounds: { min: [-0.3, 0, -0.29], max: [0.3, 0.85, 0.29] },
+      };
+      records[r.modelKey] = { heightMap: cell, mobile: { sha256: 'd'.repeat(64), bytes: 4321 } };
+    } else {
+      const mobile = rec.mobile as { sha256: string; bytes: number };
+      records[r.modelKey] = {
+        heightMap: cell,
+        mobile: { sha256: mobile.sha256, bytes: mobile.bytes },
+      };
+    }
+  }
+  return StageSchema.parse({
+    schemaVersion: 1,
+    inputs: {
+      manifestsSha256: v.hashes.manifests,
+      registrySha256: v.hashes.registry,
+      reportSha256: v.hashes.report,
+      defaultsSha256: v.hashes.defaults,
+      bundleSha256: 'b'.repeat(64),
+    },
+    records,
+    derived,
+    imageFormats: s.imageFormats,
+    ...overrides,
+  });
+}
+
+describe('seed metadata file (05b-3 generate, R2-2)', () => {
+  const build = () => {
+    const s = seedScenario();
+    const v = verify(s);
+    const pure = deriveSeedMetadata(v, s.imageFormats);
+    const stage = syntheticStage(s, v);
+    const file = buildSeedMetadataFile(pure, stage);
+    const maps = buildSeedHeightMaps(pure, stage);
+    const bytes = serializeSeedMetadata(file);
+    const mapBytes = serializeHeightMaps(maps);
+    const pins: SeedImportPins = {
+      ...s.pins,
+      seedMetadataSha256: sha256(bytes),
+      seedHeightMapsSha256: sha256(mapBytes),
+    };
+    return { s, v, pure, stage, file, maps, bytes, mapBytes, pins };
+  };
+  it('is deterministic and carries the derived mobile (height maps are the sibling file), and nothing private', () => {
+    const a = build();
+    const b = build();
+    expect(a.bytes).toBe(b.bytes);
+    expect(a.bytes.endsWith('}\n')).toBe(true);
+    // Round-trips through JSON.parse to the same value; height maps stay on one line each.
+    expect(JSON.parse(a.bytes)).toEqual(JSON.parse(JSON.stringify(a.file)));
+    expect(a.mapBytes).toContain('"max": [0.5,0.6,null,null]');
+    expect(a.bytes).not.toMatch(/heightMap|height_map/i);
+    const sam = a.file.records.find((r) => r.source === 'renoda-sam3d')!;
+    expect(sam.mobile).toMatchObject({ sha256: 'd'.repeat(64), bytes: 4321 });
+    expect(sam.mobile.derived).toMatchObject({ triangles: 900, maxTexturePx: 512 });
+    expect(Object.values(a.maps.maps).every((m) => m.n === 2)).toBe(true);
+    expect(a.maps.manifestPartSha256).toBe(a.file.derivedFrom.manifestPartSha256);
+    expect(a.mapBytes).toBe(build().mapBytes);
+    expect(a.bytes).not.toMatch(/private/i);
+    expect(a.bytes).not.toMatch(/receipt|sourceArtifacts|a09\/|\/home\/|renoda-veri/);
+    expect(a.bytes).not.toContain('Rivet');
+    expect(Buffer.byteLength(a.bytes)).toBeLessThan(SEED_METADATA_MAX_BYTES);
+  });
+  it('its manifest part is exactly the pure derivation (the live re-derivation sub-hash)', () => {
+    const { pure, file } = build();
+    expect(stableJson(manifestPartOf(file))).toBe(stableJson(pure));
+    expect(file.derivedFrom.manifestPartSha256).toBe(pure.derivedFrom.manifestPartSha256);
+  });
+  it('merge refuses missing, extra and inconsistent stage records by stable code', () => {
+    const { s, v, pure, stage } = build();
+    const without = structuredClone(stage);
+    delete without.records[Object.keys(without.records)[0]!];
+    expect(code(() => buildSeedMetadataFile(pure, without))).toBe('stage_record_missing');
+    const extra = structuredClone(stage);
+    extra.records['abo:model:nope'] = Object.values(stage.records)[0]!;
+    expect(code(() => buildSeedMetadataFile(pure, extra))).toBe('stage_record_extra');
+    const noDerived = syntheticStage(s, v, { derived: {} });
+    expect(code(() => buildSeedMetadataFile(pure, noDerived))).toBe('stage_derived_missing');
+    const wrongDerived = structuredClone(stage);
+    const pendingKey = Object.keys(wrongDerived.derived)[0]!;
+    wrongDerived.records[pendingKey]!.mobile.bytes += 1;
+    expect(code(() => buildSeedMetadataFile(pure, wrongDerived))).toBe('stage_mobile_mismatch');
+    const extraDerived = structuredClone(stage);
+    extraDerived.derived[Object.keys(stage.records).find((k) => !stage.derived[k])!] =
+      Object.values(stage.derived)[0]!;
+    expect(code(() => buildSeedMetadataFile(pure, extraDerived))).toBe('stage_derived_extra');
+    // An A mobile whose facts differ from the manifest (a swapped file) is refused too.
+    const swapped = structuredClone(stage);
+    const aboKey = Object.keys(swapped.records).find((k) => !swapped.derived[k])!;
+    swapped.records[aboKey]!.mobile.sha256 = 'e'.repeat(64);
+    expect(code(() => buildSeedMetadataFile(pure, swapped))).toBe('stage_mobile_mismatch');
+  });
+  it('height map shape is validated (m6)', () => {
+    const ok = { n: 2, min: [0, 0, null, null], max: [1, 1, null, null] };
+    expect(HeightMapSchema.safeParse(ok).success).toBe(true);
+    for (const bad of [
+      { ...ok, n: 3 },
+      { ...ok, min: [0, 0, null] },
+      { ...ok, max: [1, 1, 1, null] },
+      { ...ok, min: [2, 0, null, null] },
+      { ...ok, min: [0, 0, null, Number.NaN] },
+      { n: 0, min: [], max: [] },
+      { ...ok, extra: 1 },
+    ])
+      expect(HeightMapSchema.safeParse(bad).success).toBe(false);
+  });
+  it('loadSeedMetadata checks pin, size, schema, manifest part and input binding', () => {
+    const { s, file, maps, bytes, mapBytes, pins } = build();
+    expect(loadSeedMetadata(bytes, pins, s.data, mapBytes).file).toEqual(file);
+    expect(code(() => loadSeedMetadata(null, pins, s.data, mapBytes))).toBe(
+      'seed_metadata_unavailable',
+    );
+    expect(code(() => loadSeedMetadata(bytes, pins, s.data, null))).toBe(
+      'seed_metadata_unavailable',
+    );
+    expect(code(() => loadSeedMetadata(bytes, s.pins, s.data, mapBytes))).toBe(
+      'seed_metadata_unpinned',
+    );
+    expect(code(() => loadSeedMetadata(bytes + ' ', pins, s.data, mapBytes))).toBe(
+      'input_pin_mismatch:seed_metadata',
+    );
+    const huge = 'x'.repeat(SEED_METADATA_MAX_BYTES + 1);
+    expect(
+      code(() =>
+        loadSeedMetadata(huge, { ...pins, seedMetadataSha256: sha256(huge) }, s.data, mapBytes),
+      ),
+    ).toBe('seed_metadata_too_large');
+    // Re-pinned tampering is still caught by the structural checks.
+    const tamper = (mutate: (f: typeof file) => void) => {
+      const copy = structuredClone(file);
+      mutate(copy);
+      const text = serializeSeedMetadata(copy);
+      return code(() =>
+        loadSeedMetadata(text, { ...pins, seedMetadataSha256: sha256(text) }, s.data, mapBytes),
+      );
+    };
+    expect(tamper((f) => (f.records[0]!.price += 50))).toBe('metadata_manifest_part_mismatch');
+    expect(tamper((f) => (f.derivedFrom.manifestsSha256 = 'f'.repeat(64)))).toBe(
+      'metadata_inputs_mismatch',
+    );
+    expect(tamper((f) => f.records.pop())).toBe('metadata_manifest_part_mismatch');
+    expect(
+      tamper((f) => {
+        f.records.pop();
+        f.derivedFrom.manifestPartSha256 = sha256(stableJson(manifestPartOf(f).records));
+      }),
+    ).toBe('selected_count_mismatch');
+    expect(
+      code(() =>
+        loadSeedMetadata(
+          bytes,
+          { ...pins, selection: { ...pins.selection, total: 99 } },
+          s.data,
+          mapBytes,
+        ),
+      ),
+    ).toBe('selected_count_mismatch');
+    // A height map change is a different pin of the sibling file, so it cannot ride along; a map for another
+    // manifest part, or with a missing model, is refused even when re-pinned.
+    const hm = structuredClone(maps);
+    hm.maps[Object.keys(hm.maps)[0]!]!.max[0] = 9;
+    expect(sha256(serializeHeightMaps(hm))).not.toBe(pins.seedHeightMapsSha256);
+    expect(code(() => loadSeedMetadata(bytes, pins, s.data, serializeHeightMaps(hm)))).toBe(
+      'input_pin_mismatch:seed_heightmaps',
+    );
+    const rePin = (m: typeof maps) => {
+      const t = serializeHeightMaps(m);
+      return code(() =>
+        loadSeedMetadata(bytes, { ...pins, seedHeightMapsSha256: sha256(t) }, s.data, t),
+      );
+    };
+    const foreign = structuredClone(maps);
+    foreign.manifestPartSha256 = 'f'.repeat(64);
+    expect(rePin(foreign)).toBe('metadata_heightmaps_mismatch');
+    const missing = structuredClone(maps);
+    delete missing.maps[Object.keys(missing.maps)[0]!];
+    expect(rePin(missing)).toBe('metadata_heightmaps_mismatch');
+  });
+  it('re-derives every id, key, slug, anchor, fixture type, price and vendor (m6), and the key shape is enforced', () => {
+    const { s, file, maps, mapBytes, pins } = build();
+    const defaults = loadSeedMetadata(serializeSeedMetadata(file), pins, s.data, mapBytes).defaults;
+    // Each tamper is re-stamped (manifest-part hash in both files, both pins), so only the structural checks can catch it.
+    const tamper = (mutate: (f: typeof file) => void) => {
+      const copy = structuredClone(file);
+      mutate(copy);
+      copy.derivedFrom.manifestPartSha256 = sha256(stableJson(manifestPartOf(copy).records));
+      const text = serializeSeedMetadata(copy);
+      const restamped = { ...maps, manifestPartSha256: copy.derivedFrom.manifestPartSha256 };
+      const mapsText = serializeHeightMaps(restamped);
+      return code(() =>
+        loadSeedMetadata(
+          text,
+          { ...pins, seedMetadataSha256: sha256(text), seedHeightMapsSha256: sha256(mapsText) },
+          s.data,
+          mapsText,
+        ),
+      );
+    };
+    const otherUuid = 'aaaaaaaa-aaaa-5aaa-8aaa-aaaaaaaaaaaa';
+    expect(tamper((f) => (f.records[0]!.price += 50))).toBe('metadata_derivation_mismatch');
+    expect(tamper((f) => (f.records[0]!.slug = 'other-slug-12345678'))).toBe(
+      'metadata_derivation_mismatch',
+    );
+    expect(tamper((f) => (f.records[0]!.anchorType = 'WALL'))).toBe('metadata_derivation_mismatch');
+    expect(tamper((f) => (f.records[0]!.vendorSlug = 'renoda-studyo'))).toBe(
+      'metadata_derivation_mismatch',
+    );
+    expect(tamper((f) => (f.records[0]!.fixtureType = 'SPOT'))).toBe(
+      'metadata_derivation_mismatch',
+    );
+    expect(tamper((f) => (f.records[0]!.ids.productId = otherUuid))).toBe(
+      'metadata_derivation_mismatch',
+    );
+    expect(
+      tamper((f) => (f.records[0]!.primary.key = `products/${otherUuid}/assets/${otherUuid}.glb`)),
+    ).toBe('metadata_derivation_mismatch');
+    // A key outside the committed shape is refused by the schema itself.
+    for (const bad of [
+      'products/../../etc/passwd',
+      'other/x.glb',
+      `products/${otherUuid}/assets/../x.glb`,
+    ]) {
+      const copy = structuredClone(file);
+      copy.records[0]!.images[0]!.key = bad;
+      expect(SeedMetadataFileSchema.safeParse(copy).success, bad).toBe(false);
+    }
+    expect(() => assertMetadataDerivations(file, defaults)).not.toThrow();
+  });
+  it('binds the bundle-path stage output to the committed pin (M1): tampered derived sha, height map, nothing before the pin exists', () => {
+    const { s, v, stage, bytes, mapBytes, pins } = build();
+    expect(() => assertStageBoundToMetadata(v, stage, bytes, pins, s.data, mapBytes)).not.toThrow();
+    // Before the metadata exists (pin null) there is nothing to bind.
+    expect(() => assertStageBoundToMetadata(v, stage, null, s.pins, s.data)).not.toThrow();
+    const pendingKey = Object.keys(stage.derived)[0]!;
+    const derived = structuredClone(stage);
+    derived.derived[pendingKey]!.sha256 = 'e'.repeat(64);
+    derived.records[pendingKey]!.mobile.sha256 = 'e'.repeat(64);
+    expect(code(() => assertStageBoundToMetadata(v, derived, bytes, pins, s.data, mapBytes))).toBe(
+      'stage_metadata_mismatch',
+    );
+    const heights = structuredClone(stage);
+    heights.records[Object.keys(heights.records)[0]!]!.heightMap.max[0] = 0.9;
+    expect(code(() => assertStageBoundToMetadata(v, heights, bytes, pins, s.data, mapBytes))).toBe(
+      'stage_metadata_mismatch',
+    );
+    // A pin with missing bytes is not silently skipped.
+    expect(code(() => assertStageBoundToMetadata(v, stage, null, pins, s.data, mapBytes))).toBe(
+      'seed_metadata_unavailable',
+    );
+  });
+  it('plans from the metadata equal the plan from verified inputs (classes, keys, upload plan)', () => {
+    const { s, v, file, bytes, mapBytes, pins } = build();
+    const metadata = loadSeedMetadata(bytes, pins, s.data, mapBytes);
+    const snapshot = openSnapshot(s);
+    const fromVerified = planSeedImport({
+      verified: v,
+      imageFormats: s.imageFormats,
+      snapshot,
+      derivedMobile: Object.fromEntries(
+        Object.entries(syntheticStage(s, v).derived).map(([k, d]) => [
+          k,
+          { sha256: d.sha256, bytes: d.bytes },
+        ]),
+      ),
+    });
+    const fromMetadata = planSeedImport({ metadata, imageFormats: {}, snapshot });
+    expect(fromMetadata.counts).toEqual({ CREATE: 3, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
+    expect(fromMetadata.uploadPlanSha256).toBe(fromVerified.uploadPlanSha256);
+    expect(fromMetadata.inputs).toEqual(fromVerified.inputs);
+    const strip = (p: typeof fromVerified) =>
+      p.records.map(({ familyOriginalKey: _f, ...rest }) => rest);
+    expect(strip(fromMetadata)).toEqual(strip(fromVerified));
+    // Same record hash local and live; the original ABO key is never in the committed file.
+    expect(fromMetadata.records.every((r) => r.familyOriginalKey === null)).toBe(true);
+    expect(planSourceOf({ metadata, imageFormats: {} }).staged).not.toBeNull();
+    expect(file.records).toHaveLength(3);
+    expect(() => planSeedImport({ imageFormats: {} })).toThrow('plan_input_invalid');
+    expect(() => planSeedImport({ verified: v, metadata, imageFormats: {} })).toThrow(
+      'plan_input_invalid',
+    );
+  });
+  it('pinSeedMetadataSource rewrites exactly the marked line and refuses anything else', () => {
+    const source = readFileSync(new URL('./seed-import.ts', import.meta.url), 'utf8');
+    const sha = 'a'.repeat(64);
+    const maps = 'c'.repeat(64);
+    const pinned = pinSeedMetadataSource(source, sha, maps);
+    expect(pinned).toContain(`seedMetadataSha256: '${sha}',`);
+    expect(pinned).toContain(`seedHeightMapsSha256: '${maps}',`);
+    expect(pinSeedMetadataSource(pinned, 'b'.repeat(64), maps)).toContain(`'${'b'.repeat(64)}'`);
+    expect(pinned.split('\n').length).toBe(source.split('\n').length);
+    expect(code(() => pinSeedMetadataSource('no marker', sha, maps))).toBe('pin_marker_missing');
+    expect(code(() => pinSeedMetadataSource(source, 'xyz', maps))).toBe('invalid_pin');
+  });
+  it('the committed files, when present, equal the embedded bytes and their pins (no half-committed state)', () => {
+    const metaPath = new URL('../data/seed-v2-metadata.json', import.meta.url);
+    const mapsPath = new URL('../data/seed-v2-heightmaps.json', import.meta.url);
+    if (!existsSync(metaPath) && !existsSync(mapsPath)) {
+      expect(SEED_METADATA_BYTES).toBeNull();
+      expect(SEED_HEIGHTMAPS_BYTES).toBeNull();
+      expect(SEED_IMPORT_PINS.seedMetadataSha256).toBeNull();
+      expect(SEED_IMPORT_PINS.seedHeightMapsSha256).toBeNull();
+      return;
+    }
+    const text = readFileSync(metaPath, 'utf8');
+    const maps = readFileSync(mapsPath, 'utf8');
+    expect(SEED_METADATA_BYTES).toBe(text);
+    expect(SEED_HEIGHTMAPS_BYTES).toBe(maps);
+    expect(SEED_IMPORT_PINS.seedMetadataSha256).toBe(sha256(text));
+    expect(SEED_IMPORT_PINS.seedHeightMapsSha256).toBe(sha256(maps));
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(SEED_METADATA_MAX_BYTES);
+    expect(Buffer.byteLength(maps)).toBeLessThanOrEqual(SEED_METADATA_MAX_BYTES);
+    expect(text).not.toMatch(/"private_?name"|receipt|a09\/|\/home\/|renoda-veri/i);
+    expect(loadSeedMetadata().file.records).toHaveLength(SEED_IMPORT_PINS.selection.total);
   });
 });

@@ -465,6 +465,12 @@ The sheet is produced **before any R2 upload or DB write** (owner answer: "önce
 
 ## 6. Delivery parts, tests and acceptance (F16, F17, F12, F14)
 
+> **Note (CV2-05b-3 review, 2026-10-28): the inspection bundle is rebuilt from the commit that contains CV2-05b-3.** 05b-3 extracted
+> `inspectModelBuffer` / `inspectImageBuffer` out of `apps/worker/src/catalog/inspect-core.ts` (behaviour identical, pinned by
+> `src/catalog/inspect-equivalence.test.ts`), so the inspector bundle built from that commit has other bytes than the S-run bundle
+> `f5c6a8c8…` (still valid, historical evidence for the S run only). Every 05f inspection run builds its bundle from the 05b-3 commit or
+> later and records its sha256 in its run evidence; no 05f gate may pin the S-run bundle sha.
+
 Each part: concrete spec, independent architect, implementation (Codex pane; Claude implementation agents after the Codex quota is gone, 2026-10-30), code review (+ API-security where it touches API, web/mobile only if UI), fixes, scoped checks, local commit. No part is permission for the next. Prerequisites outside 05f: 05b, 05b2, 05b3 for the importer; **the 267 seed goes live first** (G-R1/G-A1), then bulk reuses the same gates with its own plan sha. 05f3b additionally needs 05v-1/2/5/6.
 
 **Shared contract first (F16).** Before 05f1 and 05f1b start in parallel, 05f1b commits a **golden fixture of 3 bulk records** (one accepted; one quarantined with each new reason class; one with a flag) plus the field names (`front_screen_receipt`, `basis`, the reason codes). Both implementations consume it; neither may invent names.
